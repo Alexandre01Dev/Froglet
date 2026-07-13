@@ -1,0 +1,143 @@
+module core;
+
+/// Creates a sprite at the requested position and returns its engine object.
+/// @param x Initial X coordinate.
+/// @param y Initial Y coordinate.
+/// @param texture Texture path or null for an untextured sprite.
+/// @param layer Render layer index.
+/// Real-time: unsafe. Allocation: possible.
+native fun createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite;
+
+/// Destroys a sprite and releases its engine-side state.
+/// @param sprite Sprite object or legacy integer handle to destroy.
+/// Real-time: unsafe. Allocation: none.
+native fun destroySprite(sprite: Any): Void;
+
+/// Returns whether a keyboard key is currently held down.
+/// @param key Engine key name such as LEFT or SPACE.
+/// Real-time: safe. Allocation: none.
+native fun keyDown(key: String): Bool;
+
+/// Returns whether a keyboard key was pressed during the current frame.
+/// @param key Engine key name such as LEFT or SPACE.
+/// Real-time: safe. Allocation: none.
+native fun keyPressed(key: String): Bool;
+
+/// Gets the current mouse X coordinate.
+/// Real-time: safe. Allocation: none.
+native fun mouseX(): Float;
+
+/// Gets the current mouse Y coordinate.
+/// Real-time: safe. Allocation: none.
+native fun mouseY(): Float;
+
+/// Sets the window clear color using normalized color channels.
+/// @param red Red channel from 0 to 1.
+/// @param green Green channel from 0 to 1.
+/// @param blue Blue channel from 0 to 1.
+/// @param alpha Alpha channel from 0 to 1.
+/// Real-time: safe. Allocation: none.
+native fun setBackground(red: Number, green: Number, blue: Number, alpha?: Number): Void;
+
+/// Sets a sprite tint using normalized color channels.
+/// @param sprite Sprite object or legacy integer handle to tint.
+/// @param red Red channel from 0 to 1.
+/// @param green Green channel from 0 to 1.
+/// @param blue Blue channel from 0 to 1.
+/// @param alpha Alpha channel from 0 to 1.
+/// Real-time: safe. Allocation: none.
+native fun setColor(sprite: Any, red: Number, green: Number, blue: Number, alpha?: Number): Void;
+
+/// Sets a sprite position.
+/// @param sprite Sprite object or legacy integer handle to move.
+/// @param x New X coordinate.
+/// @param y New Y coordinate.
+/// Real-time: safe. Allocation: none.
+native fun setPosition(sprite: Any, x: Number, y: Number): Void;
+
+/// Sets a sprite rotation in degrees.
+/// @param sprite Sprite object or legacy integer handle to rotate.
+/// @param degrees Clockwise rotation in degrees.
+/// Real-time: safe. Allocation: none.
+native fun setRotation(sprite: Any, degrees: Number): Void;
+
+/// Sets a sprite size in pixels.
+/// @param sprite Sprite object or legacy integer handle to resize.
+/// @param width New width.
+/// @param height New height.
+/// Real-time: safe. Allocation: none.
+native fun setSize(sprite: Any, width: Number, height: Number): Void;
+
+/// Shows or hides a sprite.
+/// @param sprite Sprite object or legacy integer handle to update.
+/// @param visible True to show the sprite.
+/// Real-time: unsafe. Allocation: none.
+native fun setVisible(sprite: Any, visible: Bool): Void;
+
+/// Gets a sprite X coordinate.
+/// @param sprite Sprite object or legacy integer handle to inspect.
+/// Real-time: safe. Allocation: none.
+native fun spriteX(sprite: Any): Float;
+
+/// Gets a sprite Y coordinate.
+/// @param sprite Sprite object or legacy integer handle to inspect.
+/// Real-time: safe. Allocation: none.
+native fun spriteY(sprite: Any): Float;
+
+/// Gets the current window height in pixels.
+/// Real-time: safe. Allocation: none.
+native fun windowHeight(): Int;
+
+/// Gets the current window width in pixels.
+/// Real-time: safe. Allocation: none.
+native fun windowWidth(): Int;
+
+native type Sprite {
+    /// Destroys this sprite.
+    /// Real-time: unsafe. Allocation: none.
+    native fun destroy(): Void;
+
+    /// Moves this sprite by a delta.
+    /// @param deltaX Horizontal movement.
+    /// @param deltaY Vertical movement.
+    /// Real-time: safe. Allocation: none.
+    native fun move(deltaX: Number, deltaY: Number): Void;
+
+    /// Sets this sprite tint using normalized channels.
+    /// @param red Red channel from 0 to 1.
+    /// @param green Green channel from 0 to 1.
+    /// @param blue Blue channel from 0 to 1.
+    /// @param alpha Alpha channel from 0 to 1.
+    /// Real-time: safe. Allocation: none.
+    native fun setColor(red: Number, green: Number, blue: Number, alpha?: Number): Void;
+
+    /// Sets this sprite position.
+    /// @param x New X coordinate.
+    /// @param y New Y coordinate.
+    /// Real-time: safe. Allocation: none.
+    native fun setPosition(x: Number, y: Number): Void;
+
+    /// Sets this sprite clockwise rotation.
+    /// @param degrees Clockwise rotation in degrees.
+    /// Real-time: safe. Allocation: none.
+    native fun setRotation(degrees: Number): Void;
+
+    /// Sets this sprite size in pixels.
+    /// @param width New width.
+    /// @param height New height.
+    /// Real-time: safe. Allocation: none.
+    native fun setSize(width: Number, height: Number): Void;
+
+    /// Shows or hides this sprite.
+    /// @param visible True to show the sprite.
+    /// Real-time: unsafe. Allocation: none.
+    native fun setVisible(visible: Bool): Void;
+
+    /// Gets this sprite X coordinate.
+    /// Real-time: safe. Allocation: none.
+    native property x: Float;
+
+    /// Gets this sprite Y coordinate.
+    /// Real-time: safe. Allocation: none.
+    native property y: Float;
+}

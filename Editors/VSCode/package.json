@@ -2,7 +2,7 @@
   "name": "froglet-language",
   "displayName": "Froglet Language",
   "description": "Language support for FrogEngine's Froglet scripting language.",
-  "version": "0.4.0",
+  "version": "0.8.0",
   "publisher": "frogengine",
   "license": "MPL-2.0",
   "repository": {
@@ -22,7 +22,9 @@
     "game development"
   ],
   "activationEvents": [
-    "onLanguage:froglet"
+    "onLanguage:froglet",
+    "onLanguage:froglet-interface",
+    "onLanguage:froglet-project"
   ],
   "main": "./src/extension.js",
   "scripts": {
@@ -30,7 +32,7 @@
     "generate:check": "node ../Language/generate.mjs --check",
     "metadata:test": "node ../Language/test-metadata.mjs",
     "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
-    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && npm test",
+    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-language-service.js && node --check src/froglet-interfaces.js && node --check src/froglet-collections.js && node --check src/froglet-type-diagnostics.js && node --check src/froglet-formatting.js && npm test",
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
@@ -42,6 +44,15 @@
           "default": "",
           "scope": "resource",
           "description": "Path to the Froglet entry .flet file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the workspace folder is used."
+        },
+        "froglet.interfacePaths": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Additional .fleti declaration files. Relative paths are resolved from the workspace folder and take precedence over discovered or packaged interfaces."
         }
       }
     },
@@ -55,7 +66,35 @@
         "extensions": [
           ".flet"
         ],
+        "icon": {
+          "light": "./icons/frog_normal.png",
+          "dark": "./icons/frog_normal.png"
+        },
         "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "froglet-interface",
+        "aliases": [
+          "Froglet Interface",
+          "froglet-interface"
+        ],
+        "extensions": [
+          ".fleti"
+        ],
+        "icon": {
+          "light": "./icons/frog_normal.png",
+          "dark": "./icons/frog_normal.png"
+        },
+        "configuration": "./language-configuration.json"
+      },
+      {
+        "id": "froglet-project",
+        "aliases": ["Froglet Project", "froglet-project"],
+        "filenames": ["froglet.fletproj"],
+        "icon": {
+          "light": "./icons/frog_normal.png",
+          "dark": "./icons/frog_normal.png"
+        }
       }
     ],
     "grammars": [
@@ -63,6 +102,16 @@
         "language": "froglet",
         "scopeName": "source.froglet",
         "path": "./syntaxes/froglet.tmLanguage.json"
+      },
+      {
+        "language": "froglet-interface",
+        "scopeName": "source.froglet.interface",
+        "path": "./syntaxes/froglet-interface.tmLanguage.json"
+      },
+      {
+        "language": "froglet-project",
+        "scopeName": "source.froglet.project",
+        "path": "./syntaxes/froglet-project.tmLanguage.json"
       }
     ],
     "snippets": [

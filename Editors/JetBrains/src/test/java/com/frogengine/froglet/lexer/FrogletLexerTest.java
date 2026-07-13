@@ -43,13 +43,15 @@ public final class FrogletLexerTest {
     }
 
     @Test
-    public void lexesModuleKeywordsAndKeepsDesignOnlyWordsAsIdentifiers() {
+    public void lexesModuleAndCollectionIterationKeywords() {
         Lexer lexer = new FrogletLexer();
-        lexer.start("for import export value ? 1");
+        lexer.start("for (value in values) { import export value; } ? 1");
         List<String> identifiers = new ArrayList<>();
         int badCharacters = 0;
         int importKeywords = 0;
         int exportKeywords = 0;
+        int forKeywords = 0;
+        int inKeywords = 0;
         while (lexer.getTokenType() != null) {
             if (lexer.getTokenType() == FrogletTokenTypes.IDENTIFIER) {
                 identifiers.add(lexer.getTokenText());
@@ -57,16 +59,22 @@ public final class FrogletLexerTest {
                 importKeywords++;
             } else if (lexer.getTokenType() == FrogletTokenTypes.EXPORT_KEYWORD) {
                 exportKeywords++;
+            } else if (lexer.getTokenType() == FrogletTokenTypes.FOR_KEYWORD) {
+                forKeywords++;
+            } else if (lexer.getTokenType() == FrogletTokenTypes.IN_KEYWORD) {
+                inKeywords++;
             } else if (lexer.getTokenType() == TokenType.BAD_CHARACTER) {
                 badCharacters++;
             }
             lexer.advance();
         }
 
-        assertTrue(identifiers.contains("for"));
         assertTrue(identifiers.contains("value"));
+        assertTrue(identifiers.contains("values"));
         assertEquals(1, importKeywords);
         assertEquals(1, exportKeywords);
+        assertEquals(1, forKeywords);
+        assertEquals(1, inKeywords);
         assertEquals(1, badCharacters);
     }
 
@@ -75,15 +83,73 @@ public final class FrogletLexerTest {
         List<IElementType> tokens = tokenTypes("""
             import game.math.{isOdd, isEven};
             import core.*;
-            class Counter { var value: Int = 0; fun read(): Int { return this.value; } }
+            class Counter {
+                var value: Int = 0;
+                init(start: Int) { this.value = start; }
+                fun read(): Int { return this.value; }
+            }
             """);
 
         assertTrue(tokens.contains(FrogletTokenTypes.IMPORT_KEYWORD));
         assertTrue(tokens.contains(FrogletTokenTypes.CLASS_KEYWORD));
         assertTrue(tokens.contains(FrogletTokenTypes.THIS_KEYWORD));
+        assertTrue(tokens.contains(FrogletTokenTypes.INIT_KEYWORD));
         assertTrue(tokens.contains(FrogletTokenTypes.LEFT_BRACE));
         assertTrue(tokens.contains(FrogletTokenTypes.COMMA));
         assertTrue(tokens.contains(FrogletTokenTypes.OPERATOR));
+        assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
+    }
+
+    @Test
+    public void lexesCollectionsAndInterfaceDeclarations() {
+        List<IElementType> tokens = tokenTypes("""
+            module std;
+            native fun print(values: Any): Void;
+            native type List { native property length: Int; }
+            List values = [1, 2];
+            Map scores = {frog: 1};
+            values[0] = scores["frog"];
+            """);
+
+        assertTrue(tokens.contains(FrogletTokenTypes.INTERFACE_KEYWORD));
+        assertTrue(tokens.contains(FrogletTokenTypes.LEFT_BRACKET));
+        assertTrue(tokens.contains(FrogletTokenTypes.RIGHT_BRACKET));
+        assertTrue(tokens.contains(FrogletTokenTypes.TYPE_NAME));
+        assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
+    }
+
+    @Test
+    public void lexesRangesWithoutReservingContextualStep() {
+        Lexer lexer = new FrogletLexer();
+        lexer.start("for (i in 5..0 step -2) { } on game.fixedUpdate(step) { print(step); }");
+        int dotDotTokens = 0;
+        int ordinaryStepIdentifiers = 0;
+        while (lexer.getTokenType() != null) {
+            if (lexer.getTokenType() == FrogletTokenTypes.DOT_DOT) dotDotTokens++;
+            if (lexer.getTokenType() == FrogletTokenTypes.IDENTIFIER && lexer.getTokenText().equals("step")) {
+                ordinaryStepIdentifiers++;
+            }
+            lexer.advance();
+        }
+
+        assertEquals(1, dotDotTokens);
+        assertEquals(3, ordinaryStepIdentifiers);
+    }
+
+    @Test
+    public void lexesImplementedLoopControlKeywords() {
+        List<IElementType> tokens = tokenTypes("while (ready) { if (skip) { continue; } break; }");
+
+        assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.BREAK_KEYWORD).count());
+        assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.CONTINUE_KEYWORD).count());
+        assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
+    }
+
+    @Test
+    public void lexesSourceExclusionsAsDedicatedKeywords() {
+        List<IElementType> tokens = tokenTypes("exclude core;");
+
+        assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.EXCLUDE_KEYWORD).count());
         assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
     }
 

@@ -10,26 +10,55 @@ Implemented editor features:
 - highlighting for implemented keywords, `null`, Boolean/number/string literals, canonical/native type names,
   comments, operators, punctuation, annotations, and invalid characters;
 - line and block comment actions;
-- brace matching for `{}` and `()`;
+- brace matching for `{}`, `()`, and `[]`;
 - four-space block indentation, continuation indentation for parentheses, and basic operator/punctuation spacing;
 - completion for implemented keywords, canonical types, known `game.*` events, standard-library/Core globals,
   top-level functions (including forward declarations), typed parameters, globals, and visible local variables;
+- PSI, formatting preservation, type completion, navigation, find usages, and rename for name-first declarations and
+  all implemented type-first layouts: `Sprite player`, `var Sprite player`, and `const Sprite player`, including
+  type-first class fields;
+- generated native descriptors drive completion signatures, return-type inference, hover summaries and parameter
+  documentation, and signature help with active-parameter highlighting; `createSprite` and legacy `Any` parameters
+  therefore stay aligned with the Core host descriptors;
+- `.fleti` native interface registration with generated-declaration read-only protection, declaration PSI,
+  `///`/`@param` hover documentation, and navigation from native imports, calls, types, and known member receivers;
+  packaged `std.fleti`/`core.fleti` declarations are used when workspace interfaces are unavailable;
 - `import`/`export` parsing and highlighting, including simple, grouped (`module.{a, b}`), and wildcard
   (`module.*`) imports, native/source module-path and grouped-selection completion, and completion for exported source
   functions, including propagation of declared imported return types into member completion;
+- completion discovers unimported Core functions and exported source functions, displays their module, and inserts an
+  exact import when selected; native types remain globally available and never receive invalid generated imports;
+- exact `froglet.fletproj` registration, highlighting, validation, registered-module completion, and navigation from
+  `include <module>` to the preferred `.fleti`; the nearest parent manifest replaces the default `std` auto-include;
+- module-scoped `exclude <module>` parsing, highlighting, completion, formatting preservation, and automatic-symbol
+  filtering; explicit imports take priority and local functions shadow automatic names;
 - cross-file navigation, find usages, and rename references for exported source functions; private functions remain
   visible only inside their declaring file;
 - conservative module diagnostics for invalid or nested imports/exports, missing/private symbols, duplicate exports,
   grouped/wildcard conflicts, empty groups, source cycles, and executable top-level code in imported modules;
+- undefined-call diagnostics with import quick fixes, known incompatible arithmetic errors, and warnings when a
+  numeric operation remains runtime-checked because an operand is `Any`;
 - class and `this` syntax with PSI declarations for classes and fields, class names in type completion, allocating
-  zero-argument constructor completion, and field/method completion for `this`, explicitly typed values, and values
-  inferred from a constructor call;
+  constructor completion, typed/untyped `init` parameter signatures, constructor signature help, and field/method
+  completion for `this`, explicitly typed values, and values inferred from a constructor call;
+- entry `export class` and typed exported-global PSI/index support for `Froglet.Sdk`, generated `*Flet`/`Get*`
+  names in completion and hover, and bidirectional navigation when Rider exposes `FrogletBindings.g.cs` through
+  its generated-source index;
 - navigation, find usages, and rename for classes, fields, methods, constructor calls, type references, and direct
   member references where the receiver class can be determined;
 - conservative class diagnostics for duplicate classes/members, unsupported class members, non-literal field
-  defaults, unknown members, constant-field assignment, and constructor arguments;
+  defaults, unknown members, constant-field assignment, duplicate constructors, explicit constructor return values,
+  and simple constructor arity/type mismatches;
 - type-aware completion for the exact implemented `String` and `Sprite` members, including signatures and
   real-time/allocation status;
+- `List`/`Map` literal and index parsing/highlighting, bracket matching, multiline and trailing-comma formatting,
+  literal type inference, generated member completion with real-time flags, and conservative index diagnostics;
+- `for (item in collection)` parsing/highlighting/formatting, body-scoped `Any` item completion and navigation,
+  statically known non-collection diagnostics, and conservative direct mutation-during-iteration diagnostics;
+- integer range-loop PSI for inclusive-start/exclusive-end `start..end` and contextual `step amount`, `Int` item
+  inference, zero-space range-operator formatting, contextual highlighting/completion, and static range diagnostics;
+- `break`/`continue` keyword and statement PSI support with conservative FLET1222/FLET1223 placement diagnostics
+  across nested `while`, collection `for`, and integer range `for` loops;
 - conservative `Add inferred type annotation` intentions for literal and `createSprite(...)` initializers.
 
 ## Build and test
@@ -58,28 +87,50 @@ The installable plugin archive is written under `Editors/JetBrains/build/distrib
 1. Open **Settings/Preferences > Plugins**.
 2. Select the gear menu and **Install Plugin from Disk...**.
 3. Choose the ZIP file from `Editors/JetBrains/build/distributions/` without extracting it.
-4. Restart the IDE when prompted, then open a `.flet` file.
+4. Restart the IDE when prompted, then open a `.flet`, `.fleti`, or `froglet.fletproj` file.
 
 ## Current limits
 
 The plugin does not call the C# compiler for live diagnostics, and the Froglet compiler remains authoritative.
-Because an IDE project does not currently declare which `.flet` file is the runtime entry file, source imports use a
+For each physical `.flet` file, project auto-includes use the nearest `froglet.fletproj` in its directory or a parent;
+without one, only `std` is automatic. Because an IDE project does not currently declare which `.flet` file is the
+runtime entry file, source imports use a
 safe discovery heuristic: prefer an ancestor containing `main.flet`, then try ancestor directories up to the project
 root. This preserves entry-directory anchoring for the conventional layout and transitive imports, but projects with
 a differently named entry file and ambiguous duplicate module trees may require opening the entry directory as the
 project root. Exact native qualified paths take precedence over source lookup.
 
 Navigation and rename cover top-level Froglet functions, source import symbols, classes, and direct class-member
-references with a known receiver. Built-in/native imports have completion but no source navigation target. The parser
-remains intentionally recovery-oriented, and editor diagnostics are conservative rather than a replacement for
-compiler analysis.
+references with a known receiver. Native declarations navigate into a preferred workspace/build-output `.fleti`
+file or the packaged interface fallback. The parser remains intentionally recovery-oriented, and editor diagnostics
+are conservative rather than a replacement for compiler analysis.
 
 Classes follow the currently implemented subset: they are entry-module declarations with `var`/`const` fields,
-literal field defaults, methods, `this`, and allocating zero-argument constructors. Instances are reference values and
-class equality uses identity semantics. There is no `new`/`init`, custom constructor, inheritance, static member,
-class import/export, or class declaration in an imported source module. Constructors are struck out by completion in
-real-time callbacks, but the plugin does not yet reproduce every compiler real-time data-flow diagnostic.
+literal field defaults, methods, `this`, and at most one `init` constructor with typed or dynamic parameters.
+Constructors return `this` implicitly, accept bare `return`, allow `const` field initialization, and are invoked as
+`ClassName(arguments)` without `new`. Instances are reference values and class equality uses identity semantics.
+There are no constructor overloads, inheritance, static members, imported/exported classes in source modules, or
+imported class declarations. Entry classes and explicitly typed entry globals may be exported for C# bindings.
+Constructors are struck out by completion in real-time callbacks, but the plugin does not yet reproduce every compiler
+real-time data-flow diagnostic.
 
-Untyped values that cannot be traced to literals, known calls, or zero-argument class constructors remain `Any`.
-Casts, type guards, generics, import aliases, re-exports, package manifests, qualified calls, String interpolation,
-and native property assignment are not supported.
+Generated binding wrappers use the `Flet` suffix and exported-global accessors use the `Get` prefix. Navigation is
+available when Rider exposes the virtual generated source or when `FrogletBindings.g.cs` is emitted physically. The
+plugin does not run a background Froglet generator and does not label host-invoked generated methods as certified
+real-time.
+
+Untyped values that cannot be traced to literals, known calls, or class constructor calls remain `Any`.
+Casts, type guards, generics, import aliases, re-exports, online package dependencies, qualified calls,
+String interpolation,
+and native property assignment are not supported. Signature help covers generated native functions and class
+constructors; inline parameter-name hints and complete editor-side reproduction of compiler `FLET1216` argument
+diagnostics remain future milestones.
+
+Collection element/key and collection-loop item types remain `Any` because generic contracts are not implemented;
+integer range-loop items are inferred as `Int`. Both forms of iteration are allocation-free and remain available in
+real-time callbacks when their expressions are safe. Range starts are inclusive, ends are exclusive, and explicit
+positive or negative steps are supported. `step` remains an ordinary identifier outside that exact range position.
+Editor diagnostics avoid speculative missing-Map-key and dynamic bounds warnings; runtime `FLET2005` and
+`FLET2501`–`FLET2505` diagnostics remain authoritative after aliases, dynamic calls, and mutations the editor cannot
+prove. Generic ranges are not implemented or suggested. Loop control targets the innermost active loop; `continue`
+resumes at the condition for `while` and at the increment step for both `for` forms.

@@ -5,12 +5,30 @@
       "class ${1:Name} {",
       "    var ${2:field}: ${3:Any} = ${4:null};",
       "",
-      "    fun ${5:method}(${6:parameters}): ${7:Void} {",
+      "    init(${5:parameters}) {",
+      "        ${6}",
+      "    }",
+      "",
+      "    fun ${7:method}(${8:parameters}): ${9:Void} {",
       "        ${0}",
       "    }",
       "}"
     ],
     "description": "Class declaration"
+  },
+  "Type-first variable declaration": {
+    "prefix": "typevar",
+    "body": [
+      "${1:Type} ${2:name} = ${0:value};"
+    ],
+    "description": "Type-first variable declaration"
+  },
+  "Type-first constant declaration": {
+    "prefix": "typeconst",
+    "body": [
+      "const ${1:Type} ${2:name} = ${0:value};"
+    ],
+    "description": "Type-first constant declaration"
   },
   "Grouped import": {
     "prefix": "importgroup",
@@ -42,6 +60,24 @@
     ],
     "description": "Exported function declaration"
   },
+  "Entry class exported for C# bindings": {
+    "prefix": "exportclass",
+    "body": [
+      "export class ${1:Name} {",
+      "    var ${2:field}: ${3:Any} = ${4:null};",
+      "",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Entry class exported for C# bindings"
+  },
+  "Typed entry global exported for C# bindings": {
+    "prefix": "exportglobal",
+    "body": [
+      "export ${1:Type} ${2:name} = ${0:value};"
+    ],
+    "description": "Typed entry global exported for C# bindings"
+  },
   "Function declaration": {
     "prefix": "fun",
     "body": [
@@ -59,6 +95,38 @@
       "}"
     ],
     "description": "If block"
+  },
+  "Collection iteration": {
+    "prefix": "for",
+    "body": [
+      "for (${1:item} in ${2:collection}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Collection iteration"
+  },
+  "Integer range iteration": {
+    "prefix": "forrange",
+    "body": [
+      "for (${1:index} in ${2:0}..${3:end}${4: step amount}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Integer range iteration"
+  },
+  "Exit the innermost loop": {
+    "prefix": "break",
+    "body": [
+      "break;"
+    ],
+    "description": "Exit the innermost loop"
+  },
+  "Continue the innermost loop": {
+    "prefix": "continue",
+    "body": [
+      "continue;"
+    ],
+    "description": "Continue the innermost loop"
   },
   "If/else block": {
     "prefix": "ifelse",

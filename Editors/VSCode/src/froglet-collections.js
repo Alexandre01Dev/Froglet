@@ -1,0 +1,392 @@
+"use strict";
+
+const language = require("./generated-language");
+const { inferReceiverType, inferTypeAt, scanSymbols, tokenize } = require("./froglet-symbols");
+
+const COLLECTION_TYPES = new Set(["List", "Map"]);
+const MUTATING_MEMBERS = new Set(["add", "removeAt", "clear", "set", "remove"]);
+
+function collectCollectionDiagnostics(source, filePath, options = {}) {
+  const tokens = tokenize(source).filter((token) => token.kind !== "comment");
+  const diagnostics = [];
+  const callables = options.callables ?? new Map();
+  const getMember = options.getMember ?? ((type, name) =>
+    language.typeMembers.find((member) => member.type === type && member.name === name));
+
+  collectLoopControlDiagnostics(filePath, tokens, diagnostics);
+
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.text === "for" && tokens[index + 1]?.text === "(") {
+      collectForDiagnostics(source, filePath, tokens, index, diagnostics, callables, getMember);
+    }
+    if ((token.text === "[" && isExpressionStart(tokens[index - 1]?.text)) ||
+        (token.text === "{" && isExpressionStart(tokens[index - 1]?.text))) {
+      const symbols = scanSymbols(source, token.end, callables);
+      if (symbols.realTimeContext) {
+        diagnostics.push(diagnostic(
+          filePath,
+          "FLET5004",
+          token.start,
+          token.end,
+          `${token.text === "[" ? "List" : "Map"} literals allocate and are not allowed in a real-time callback.`
+        ));
+      }
+      continue;
+    }
+    if (token.text === "." && tokens[index + 1]?.kind === "identifier" && tokens[index + 2]?.text === "(") {
+      collectMemberCallDiagnostics(
+        source,
+        filePath,
+        tokens,
+        index + 1,
+        diagnostics,
+        callables,
+        getMember
+      );
+      continue;
+    }
+    if (token.text === "[" && !isExpressionStart(tokens[index - 1]?.text)) {
+      collectIndexDiagnostics(source, filePath, tokens, index, diagnostics, callables);
+    }
+  }
+  return deduplicate(diagnostics);
+}
+
+function collectLoopControlDiagnostics(filePath, tokens, diagnostics) {
+  const loopBodies = [];
+  for (let index = 0; index < tokens.length; index++) {
+    if (!["while", "for"].includes(tokens[index].text) || tokens[index + 1]?.text !== "(") {
+      continue;
+    }
+    const closeParenthesis = matchingClose(tokens, index + 1, "(", ")");
+    const bodyOpen = closeParenthesis >= 0 && tokens[closeParenthesis + 1]?.text === "{"
+      ? closeParenthesis + 1
+      : -1;
+    const bodyClose = bodyOpen >= 0 ? matchingClose(tokens, bodyOpen, "{", "}") : -1;
+    if (bodyClose >= 0) {
+      loopBodies.push({ start: tokens[bodyOpen].end, end: tokens[bodyClose].start });
+    }
+  }
+  for (const token of tokens) {
+    if (token.text !== "break" && token.text !== "continue") {
+      continue;
+    }
+    const insideLoop = loopBodies.some((body) => body.start <= token.start && token.end <= body.end);
+    if (!insideLoop) {
+      const isBreak = token.text === "break";
+      diagnostics.push(diagnostic(
+        filePath,
+        isBreak ? "FLET1222" : "FLET1223",
+        token.start,
+        token.end,
+        `A ${token.text} statement can only be used inside a loop.`
+      ));
+    }
+  }
+}
+
+function collectForDiagnostics(source, filePath, tokens, forIndex, diagnostics, callables, getMember) {
+  if (tokens[forIndex + 2]?.kind !== "identifier" || tokens[forIndex + 3]?.text !== "in") {
+    return;
+  }
+  const closeParenthesis = matchingClose(tokens, forIndex + 1, "(", ")");
+  if (closeParenthesis < 0 || closeParenthesis <= forIndex + 4) {
+    return;
+  }
+  const rangeOperator = findTopLevel(tokens, forIndex + 4, closeParenthesis, "..");
+  if (rangeOperator >= 0) {
+    collectRangeDiagnostics(source, filePath, tokens, forIndex, closeParenthesis, rangeOperator, diagnostics, callables);
+    return;
+  }
+  const expressionEnd = tokens[closeParenthesis - 1];
+  const symbols = scanSymbols(source, expressionEnd.end, callables);
+  const collectionType = inferTypeAt(source, expressionEnd.end, symbols);
+  if (collectionType !== "Any" && !COLLECTION_TYPES.has(collectionType)) {
+    diagnostics.push(diagnostic(
+      filePath,
+      "FLET1219",
+      tokens[forIndex + 4].start,
+      expressionEnd.end,
+      `Cannot iterate over '${collectionType}'. A for-in collection must be a List or Map.`
+    ));
+    return;
+  }
+
+  const collectionToken = closeParenthesis === forIndex + 5 && tokens[forIndex + 4]?.kind === "identifier"
+    ? tokens[forIndex + 4]
+    : undefined;
+  const bodyOpen = tokens[closeParenthesis + 1]?.text === "{" ? closeParenthesis + 1 : -1;
+  const bodyClose = bodyOpen >= 0 ? matchingClose(tokens, bodyOpen, "{", "}") : -1;
+  if (!collectionToken || bodyClose < 0) {
+    return;
+  }
+  for (let index = bodyOpen + 1; index < bodyClose; index++) {
+    if (tokens[index].text !== collectionToken.text) {
+      continue;
+    }
+    if (tokens[index + 1]?.text === "." && MUTATING_MEMBERS.has(tokens[index + 2]?.text) &&
+        tokens[index + 3]?.text === "(") {
+      const member = getMember(collectionType, tokens[index + 2].text);
+      if (!member || member.kind === "method") {
+        diagnostics.push(diagnostic(
+          filePath,
+          "FLET2504",
+          tokens[index + 2].start,
+          tokens[index + 2].end,
+          `Mutating '${collectionToken.text}' while iterating it can fail at runtime.`,
+          "warning"
+        ));
+      }
+    }
+    if (tokens[index + 1]?.text === "[") {
+      const closeBracket = matchingClose(tokens, index + 1, "[", "]");
+      if (closeBracket >= 0 && tokens[closeBracket + 1]?.text === "=") {
+        diagnostics.push(diagnostic(
+          filePath,
+          "FLET2504",
+          tokens[index].start,
+          tokens[closeBracket].end,
+          `Mutating '${collectionToken.text}' while iterating it can fail at runtime.`,
+          "warning"
+        ));
+      }
+    }
+  }
+}
+
+function collectRangeDiagnostics(
+  source,
+  filePath,
+  tokens,
+  forIndex,
+  closeParenthesis,
+  rangeOperator,
+  diagnostics,
+  callables
+) {
+  const stepKeyword = findContextualStep(tokens, rangeOperator + 1, closeParenthesis);
+  const parts = [
+    { role: "start", start: forIndex + 4, end: rangeOperator },
+    { role: "end", start: rangeOperator + 1, end: stepKeyword >= 0 ? stepKeyword : closeParenthesis }
+  ];
+  if (stepKeyword >= 0) {
+    parts.push({ role: "step", start: stepKeyword + 1, end: closeParenthesis });
+  }
+  for (const part of parts) {
+    if (part.start >= part.end) {
+      continue;
+    }
+    const endToken = tokens[part.end - 1];
+    const symbols = scanSymbols(source, endToken.end, callables);
+    const typeName = inferTypeAt(source, endToken.end, symbols);
+    if (typeName !== "Any" && typeName !== "Int") {
+      diagnostics.push(diagnostic(
+        filePath,
+        "FLET1220",
+        tokens[part.start].start,
+        endToken.end,
+        `A range ${part.role} must be an Int, but this expression is '${typeName}'.`
+      ));
+    }
+  }
+  if (stepKeyword >= 0 && stepKeyword + 2 === closeParenthesis && tokens[stepKeyword + 1]?.text === "0") {
+    diagnostics.push(diagnostic(
+      filePath,
+      "FLET1221",
+      tokens[stepKeyword + 1].start,
+      tokens[stepKeyword + 1].end,
+      "A range step cannot be zero."
+    ));
+  }
+}
+
+function collectMemberCallDiagnostics(source, filePath, tokens, memberIndex, diagnostics, callables, getMember) {
+  const memberToken = tokens[memberIndex];
+  const symbols = scanSymbols(source, memberToken.end, callables);
+  const receiverType = inferReceiverType(source, memberToken.start, symbols);
+  if (!COLLECTION_TYPES.has(receiverType)) {
+    return;
+  }
+  const member = getMember(receiverType, memberToken.text);
+  if (!member) {
+    return;
+  }
+  if (symbols.realTimeContext && member.realTimeSafe === false) {
+    diagnostics.push(diagnostic(
+      filePath,
+      "FLET5004",
+      memberToken.start,
+      memberToken.end,
+      `Member '${receiverType}.${memberToken.text}' is not allowed in a real-time callback.`
+    ));
+  }
+
+  const openParenthesis = memberIndex + 1;
+  const closeParenthesis = matchingClose(tokens, openParenthesis, "(", ")");
+  if (closeParenthesis < 0) {
+    return;
+  }
+  const argumentsList = expressionRanges(tokens, openParenthesis + 1, closeParenthesis);
+  for (let index = 0; index < Math.min(argumentsList.length, member.parameters?.length ?? 0); index++) {
+    const range = argumentsList[index];
+    if (range.start >= range.end) {
+      continue;
+    }
+    const argumentEnd = tokens[range.end - 1];
+    const argumentType = inferTypeAt(source, argumentEnd.end, symbols);
+    const parameter = member.parameters[index];
+    const parameterType = parameter.type ?? parameter.typeName ?? "Any";
+    if (!isAssignable(argumentType, parameterType)) {
+      diagnostics.push(diagnostic(
+        filePath,
+        "FLET1216",
+        tokens[range.start].start,
+        argumentEnd.end,
+        `Member parameter '${parameter.name}' expects '${parameterType}', but this argument is '${argumentType}'.`
+      ));
+    }
+  }
+}
+
+function collectIndexDiagnostics(source, filePath, tokens, openIndex, diagnostics, callables) {
+  const open = tokens[openIndex];
+  const symbols = scanSymbols(source, open.start, callables);
+  const receiverType = inferTypeAt(source, open.start, symbols);
+  const closeIndex = matchingClose(tokens, openIndex, "[", "]");
+  if (receiverType !== "Any" && !COLLECTION_TYPES.has(receiverType)) {
+    diagnostics.push(diagnostic(
+      filePath,
+      "FLET2503",
+      open.start,
+      closeIndex >= 0 ? tokens[closeIndex].end : open.end,
+      `Type '${receiverType}' does not support indexing.`,
+      "warning"
+    ));
+    return;
+  }
+  if (receiverType === "List" && closeIndex === openIndex + 2) {
+    const indexToken = tokens[openIndex + 1];
+    if (indexToken.kind === "string" || indexToken.kind === "number" && indexToken.text.includes(".")) {
+      diagnostics.push(diagnostic(
+        filePath,
+        "FLET2501",
+        indexToken.start,
+        indexToken.end,
+        "List index must be an Int within bounds.",
+        "warning"
+      ));
+    }
+  }
+  if (receiverType === "Map" && closeIndex >= 0 && tokens[closeIndex + 1]?.text === "=" &&
+      symbols.realTimeContext) {
+    diagnostics.push(diagnostic(
+      filePath,
+      "FLET5004",
+      open.start,
+      tokens[closeIndex].end,
+      "Map indexed assignment may allocate and is not allowed in a real-time callback."
+    ));
+  }
+}
+
+function expressionRanges(tokens, start, end) {
+  if (start >= end) {
+    return [];
+  }
+  const result = [];
+  const stack = [];
+  let rangeStart = start;
+  for (let index = start; index < end; index++) {
+    if (["(", "[", "{"].includes(tokens[index].text)) {
+      stack.push(tokens[index].text);
+    } else if ([")", "]", "}"].includes(tokens[index].text)) {
+      stack.pop();
+    } else if (tokens[index].text === "," && stack.length === 0) {
+      result.push({ start: rangeStart, end: index });
+      rangeStart = index + 1;
+    }
+  }
+  result.push({ start: rangeStart, end });
+  return result;
+}
+
+function findTopLevel(tokens, start, end, text) {
+  const stack = [];
+  for (let index = start; index < end; index++) {
+    if (["(", "[", "{"].includes(tokens[index].text)) {
+      stack.push(tokens[index].text);
+    } else if ([")", "]", "}"].includes(tokens[index].text)) {
+      stack.pop();
+    } else if (tokens[index].text === text && stack.length === 0) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+function findContextualStep(tokens, start, end) {
+  let candidate = -1;
+  const stack = [];
+  for (let index = start; index < end; index++) {
+    if (["(", "[", "{"].includes(tokens[index].text)) {
+      stack.push(tokens[index].text);
+    } else if ([")", "]", "}"].includes(tokens[index].text)) {
+      stack.pop();
+    } else if (tokens[index].text === "step" && stack.length === 0 && index > start && index + 1 < end &&
+        isExpressionEndingToken(tokens[index - 1])) {
+      candidate = index;
+    }
+  }
+  return candidate;
+}
+
+function isExpressionEndingToken(token) {
+  return token && ![
+    "+", "-", "*", "/", "%", "==", "!=", "<", "<=", ">", ">=", "&&", "||",
+    "=", ".", "..", "(", "[", "{", ",", ":"
+  ].includes(token.text);
+}
+
+function matchingClose(tokens, openIndex, open, close) {
+  let depth = 0;
+  for (let index = openIndex; index < tokens.length; index++) {
+    if (tokens[index].text === open) {
+      depth++;
+    } else if (tokens[index].text === close && --depth === 0) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+function isAssignable(sourceType, targetType) {
+  if (sourceType === "Any" || targetType === "Any" || sourceType === targetType) {
+    return true;
+  }
+  return targetType === "Number" && ["Int", "Float"].includes(sourceType) ||
+    targetType === "Float" && sourceType === "Int" ||
+    targetType === "Void" && sourceType === "Null";
+}
+
+function isExpressionStart(previous) {
+  return previous === undefined || ["=", "(", "[", "{", ",", ":", ";", "return", "in"].includes(previous);
+}
+
+function diagnostic(filePath, code, start, end, message, severity = "error") {
+  return { path: filePath, code, start, end, message, severity };
+}
+
+function deduplicate(diagnostics) {
+  const seen = new Set();
+  return diagnostics.filter((entry) => {
+    const key = `${entry.code}:${entry.start}:${entry.end}`;
+    if (seen.has(key)) {
+      return false;
+    }
+    seen.add(key);
+    return true;
+  });
+}
+
+module.exports = { collectCollectionDiagnostics };

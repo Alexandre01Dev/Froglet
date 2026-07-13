@@ -23,7 +23,7 @@ test("language configuration has only implemented bracket pairs", () => {
   const configuration = JSON.parse(
     readFileSync(path.join(extensionRoot, "language-configuration.json"), "utf8")
   );
-  assert.deepEqual(configuration.brackets, [["{", "}"], ["(", ")"]]);
+  assert.deepEqual(configuration.brackets, [["{", "}"], ["(", ")"], ["[", "]"]]);
 });
 
 test("generated grammar highlights annotations, null, colon, dot, and canonical types", () => {
@@ -62,6 +62,99 @@ test("generated grammar highlights initial classes and this", () => {
   assert.match(grammarText, /keyword\.declaration\.class\.froglet/u);
   assert.match(grammarText, /entity\.name\.type\.class\.froglet/u);
   assert.match(grammarText, /variable\.language\.this\.froglet/u);
+  assert.match(grammarText, /keyword\.declaration\.constructor\.froglet/u);
+  const grammar = JSON.parse(grammarText);
+  assert.equal(grammar.repository.constructorDeclaration.begin, "\\b(init)\\b");
+  assert.equal(grammarText.includes("\\b(?:new)\\b"), false);
+});
+
+test("generated grammar scopes supported type-first layouts without matching incomplete declarations", () => {
+  const grammar = JSON.parse(
+    readFileSync(path.join(extensionRoot, "syntaxes/froglet.tmLanguage.json"), "utf8")
+  );
+  const knownPattern = new RegExp(grammar.repository.knownTypeFirstDeclaration.match, "u");
+  const unknownPattern = new RegExp(grammar.repository.typeFirstDeclaration.match, "u");
+
+  for (const declaration of [
+    "Sprite player = value", "var Sprite enemy = value", "const Sprite main = value"
+  ]) {
+    assert.match(declaration, knownPattern);
+  }
+  assert.match("Mystery contract = value", unknownPattern);
+  for (const nonDeclaration of ["Sprite player;", "var player: Sprite = value", "Sprite(value)"]) {
+    assert.equal(knownPattern.test(nonDeclaration), false);
+    assert.equal(unknownPattern.test(nonDeclaration), false);
+  }
+});
+
+test("generated grammar scopes collection/range loops while step remains contextual", () => {
+  const grammar = JSON.parse(
+    readFileSync(path.join(extensionRoot, "syntaxes/froglet.tmLanguage.json"), "utf8")
+  );
+  const contextualStep = grammar.repository.forStatement.patterns.find(
+    (pattern) => Object.values(pattern.captures ?? {}).some(
+      (capture) => capture.name === "keyword.other.contextual.step.froglet"
+    )
+  );
+  const stepPattern = new RegExp(contextualStep.match, "u");
+
+  assert.match(grammar.repository.forStatement.begin, /\(for\)/u);
+  assert.match(grammar.repository.forStatement.begin, /\(in\)/u);
+  assert.ok(grammar.repository.forStatement.patterns.some(
+    (pattern) => pattern.name === "keyword.operator.range.froglet"
+  ));
+  assert.match("10 step -2", stepPattern);
+  assert.match("10 step-2", stepPattern);
+  assert.match("10 step(+2)", stepPattern);
+  assert.match("10 /* delimiter */ step /* amount */ -2", stepPattern);
+  assert.equal(stepPattern.test("1 + step + 2"), false);
+  assert.equal(JSON.stringify(grammar).includes("(?:step)"), false);
+});
+
+test("generated interface grammar and package register read-only declaration files separately", () => {
+  const grammar = JSON.parse(
+    readFileSync(path.join(extensionRoot, "syntaxes/froglet-interface.tmLanguage.json"), "utf8")
+  );
+  const packageManifest = JSON.parse(readFileSync(path.join(extensionRoot, "package.json"), "utf8"));
+  const interfaceLanguage = packageManifest.contributes.languages.find(
+    (entry) => entry.id === "froglet-interface"
+  );
+  const sourceLanguage = packageManifest.contributes.languages.find(
+    (entry) => entry.id === "froglet"
+  );
+
+  assert.equal(grammar.scopeName, "source.froglet.interface");
+  assert.deepEqual(grammar.fileTypes, ["fleti"]);
+  assert.ok(grammar.patterns.some((pattern) => pattern.include === "#documentation"));
+  assert.ok(grammar.repository.nativeTypeDeclaration);
+  assert.ok(grammar.repository.nativeFunctionDeclaration);
+  assert.ok(grammar.repository.nativePropertyDeclaration);
+  assert.deepEqual(interfaceLanguage.extensions, [".fleti"]);
+  assert.deepEqual(sourceLanguage.icon, {
+    light: "./icons/frog_normal.png",
+    dark: "./icons/frog_normal.png"
+  });
+  assert.deepEqual(interfaceLanguage.icon, sourceLanguage.icon);
+  assert.doesNotThrow(() => readFileSync(path.join(extensionRoot, "icons/frog_normal.ico")));
+  assert.doesNotThrow(() => readFileSync(path.join(extensionRoot, "icons/frog_normal.png")));
+  assert.ok(packageManifest.activationEvents.includes("onLanguage:froglet-interface"));
+  assert.ok(packageManifest.contributes.grammars.some(
+    (entry) => entry.language === "froglet-interface" && entry.scopeName === grammar.scopeName
+  ));
+});
+
+test("generated project grammar and package register froglet.fletproj", () => {
+  const grammar = JSON.parse(readFileSync(
+    path.join(extensionRoot, "syntaxes/froglet-project.tmLanguage.json"),
+    "utf8"
+  ));
+  const packageManifest = JSON.parse(readFileSync(path.join(extensionRoot, "package.json"), "utf8"));
+  const projectLanguage = packageManifest.contributes.languages.find((entry) => entry.id === "froglet-project");
+
+  assert.equal(grammar.scopeName, "source.froglet.project");
+  assert.deepEqual(projectLanguage.filenames, ["froglet.fletproj"]);
+  assert.ok(packageManifest.activationEvents.includes("onLanguage:froglet-project"));
+  assert.match(JSON.stringify(grammar), /keyword\.declaration\.include/u);
 });
 
 test("generated completion metadata contains exact types, members, globals, and diagnostics", () => {
@@ -73,9 +166,16 @@ test("generated completion metadata contains exact types, members, globals, and 
   const spriteMembers = language.typeMembers
     .filter((member) => member.type === "Sprite")
     .map((member) => member.name);
+  const listMembers = language.typeMembers
+    .filter((member) => member.type === "List")
+    .map((member) => member.name);
+  const mapMembers = language.typeMembers
+    .filter((member) => member.type === "Map")
+    .map((member) => member.name);
   const diagnosticCodes = language.diagnostics.map((diagnostic) => diagnostic.code);
 
-  assert.deepEqual(typeNames, ["Any", "Null", "Bool", "Int", "Float", "Number", "String", "Void", "Sprite"]);
+  assert.deepEqual(typeNames,
+    ["Any", "Null", "Bool", "Int", "Float", "Number", "String", "List", "Map", "Void", "Sprite"]);
   assert.deepEqual(stringMembers, [
     "length", "isEmpty", "contains", "startsWith", "endsWith", "indexOf",
     "substring", "replace", "trim", "toUpper", "toLower"
@@ -83,14 +183,26 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.deepEqual(spriteMembers, [
     "x", "y", "setPosition", "move", "setSize", "setColor", "setRotation", "setVisible", "destroy"
   ]);
+  assert.deepEqual(listMembers, ["length", "add", "removeAt", "contains", "indexOf", "clear"]);
+  assert.deepEqual(mapMembers, ["length", "containsKey", "get", "set", "remove", "clear"]);
   assert.ok(language.nativeSymbols.some((symbol) => symbol.name === "createSprite"));
+  const createSprite = language.nativeSymbols.find((symbol) => symbol.name === "createSprite");
+  const legacySetPosition = language.nativeSymbols.find((symbol) => symbol.name === "setPosition");
+  assert.equal(createSprite.signature,
+    "createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite");
+  assert.equal(createSprite.returnType, "Sprite");
+  assert.equal(createSprite.parameters[2].description, "Texture path or null for an untextured sprite.");
+  assert.equal(legacySetPosition.parameters[0].type, "Any");
   for (const code of [
     "FLET1105", "FLET1106", "FLET1107",
-    "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218",
+    "FLET1202", "FLET1204", "FLET1205",
+    "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219", "FLET1220", "FLET1221",
+    "FLET1222", "FLET1223", "FLET1224",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305",
     "FLET1306", "FLET1307", "FLET1308", "FLET1309",
-    "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1406",
-    "FLET2005", "FLET2006", "FLET3004"
+    "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408",
+    "FLET2001", "FLET2005", "FLET2006", "FLET2403", "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505",
+    "FLET3004", "FLET4005", "FLET4006", "FLET4007", "FLET5004"
   ]) {
     assert.ok(diagnosticCodes.includes(code));
   }
@@ -99,6 +211,25 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.modules.supportsWildcards, true);
   assert.equal(language.classes.entryModuleOnly, true);
   assert.equal(language.classes.identityEquality, true);
-  assert.equal(language.classes.constructorArguments, false);
+  assert.equal(language.classes.constructorArguments, true);
+  assert.equal(language.classes.constructorKeyword, "init");
+  assert.equal(language.classes.maximumConstructors, 1);
+  assert.equal(language.classes.implicitThisReturn, true);
   assert.ok(language.nativeImportPaths.includes("core.createSprite"));
+  assert.equal(language.variables.supportsTypeFirst, true);
+  assert.equal(language.variables.preserveDeclarationLayout, true);
+  assert.equal(language.interfaces.extension, ".fleti");
+  assert.equal(language.collections.iteration, true);
+  assert.equal(language.collections.rangeIteration, true);
+  assert.equal(language.collections.rangeItemType, "Int");
+  assert.equal(language.collections.stepGloballyReserved, false);
+  assert.equal(language.collections.loopControl, true);
+  assert.equal(language.collections.breakTarget, "innermostLoopExit");
+  assert.equal(language.collections.continueTargets.while, "condition");
+  assert.ok(language.keywords.control.includes("break"));
+  assert.ok(language.keywords.control.includes("continue"));
+  assert.ok(language.snippets.some((snippet) => snippet.label === "break"));
+  assert.ok(language.snippets.some((snippet) => snippet.label === "continue"));
+  assert.equal(language.diagnostics.find((diagnostic) => diagnostic.code === "FLET1216").summary,
+    "Statically known call argument type mismatch.");
 });

@@ -169,6 +169,7 @@ public sealed class ModuleTests
             var result = doubleValue(21);
             """);
         FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(TextWriter.Null))
             .AddModule(new ToolsModule())
             .Build();
 
@@ -191,7 +192,10 @@ public sealed class ModuleTests
 
             var result = doubleValue(10) + tripleValue(10);
             """);
-        FletHost host = new FletHostBuilder().AddModule(new ToolsModule()).Build();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(TextWriter.Null))
+            .AddModule(new ToolsModule())
+            .Build();
         FletCompilationResult groupedCompilation = CompileFile(groupedEntry, host);
 
         Assert.True(groupedCompilation.IsSuccess, FormatDiagnostics(groupedCompilation));
@@ -250,6 +254,7 @@ public sealed class ModuleTests
             }
             """);
         FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(TextWriter.Null))
             .AddModule(new ToolsModule())
             .Build();
 
@@ -335,15 +340,15 @@ public sealed class ModuleTests
     }
 
     [Fact]
-    public void Compile_RejectsExportsOtherThanFunctions()
+    public void Compile_RejectsVariableExportsFromImportedModules()
     {
         using TemporaryModuleProject project = new();
-        string entryPath = project.Write("main.flet", "export const answer: Int = 42;");
+        string entryPath = project.Write("main.flet", "import game.state.answer;");
+        project.Write("game/state.flet", "export const answer: Int = 42;");
 
         FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
 
-        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
-        Assert.Equal("FLET1305", diagnostic.Code);
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1305");
     }
 
     private static FletCompilationResult CompileFile(string filePath, FletHost host) =>

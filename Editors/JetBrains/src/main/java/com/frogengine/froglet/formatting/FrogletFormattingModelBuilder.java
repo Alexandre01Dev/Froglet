@@ -2,6 +2,7 @@ package com.frogengine.froglet.formatting;
 
 import com.frogengine.froglet.FrogletLanguage;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
+import com.frogengine.froglet.psi.FrogletElementTypes;
 import com.intellij.formatting.Alignment;
 import com.intellij.formatting.FormattingContext;
 import com.intellij.formatting.FormattingModel;
@@ -19,6 +20,10 @@ public final class FrogletFormattingModelBuilder implements FormattingModelBuild
         CodeStyleSettings settings = formattingContext.getCodeStyleSettings();
         SpacingBuilder spacingBuilder = new SpacingBuilder(settings, FrogletLanguage.INSTANCE)
             .around(FrogletTokenTypes.OPERATOR).spaces(1)
+            .after(FrogletTokenTypes.FOR_KEYWORD).spaces(1)
+            .around(FrogletTokenTypes.IN_KEYWORD).spaces(1)
+            .around(FrogletTokenTypes.DOT_DOT).spaces(0)
+            .around(FrogletElementTypes.RANGE_STEP_KEYWORD).spaces(1)
             .after(FrogletTokenTypes.COMMA).spaces(1)
             .before(FrogletTokenTypes.COMMA).spaces(0)
             .before(FrogletTokenTypes.COLON).spaces(0)
@@ -28,6 +33,7 @@ public final class FrogletFormattingModelBuilder implements FormattingModelBuild
                 FrogletTokenTypes.LEFT_PARENTHESIS,
                 FrogletTokenTypes.RIGHT_PARENTHESIS
             ).spaces(0)
+            .withinPair(FrogletTokenTypes.LEFT_BRACKET, FrogletTokenTypes.RIGHT_BRACKET).spaces(0)
             .before(FrogletTokenTypes.SEMICOLON).spaces(0);
 
         FrogletBlock rootBlock = new FrogletBlock(

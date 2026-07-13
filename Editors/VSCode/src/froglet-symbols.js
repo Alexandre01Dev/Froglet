@@ -39,6 +39,11 @@ function inferReceiverType(source, caretOffset, symbols) {
   return dotIndex <= 0 ? ANY : inferExpressionType(tokens, dotIndex - 1, symbols);
 }
 
+function inferTypeAt(source, endOffset, symbols) {
+  const tokens = tokenize(source.slice(0, Math.max(0, endOffset)));
+  return inferExpressionType(tokens, tokens.length - 1, symbols);
+}
+
 function inferUnambiguousAnnotation(source, caretOffset) {
   const lineStart = source.lastIndexOf("\n", Math.max(0, caretOffset - 1)) + 1;
   const nextLine = source.indexOf("\n", caretOffset);
@@ -108,14 +113,31 @@ function collectVisibleValues(tokens, functions, caretOffset) {
       break;
     }
 
-    if (token.text === "fun" || token.text === "on") {
+    if (token.text === "fun" || token.text === "on" || token.text === "init") {
       const openParenthesis = findNext(tokens, index + 1, "(");
       if (openParenthesis >= 0) {
         pendingParameters = parseParameters(tokens, openParenthesis).values;
       }
     }
 
+    if (token.text === "for" && tokens[index + 1]?.text === "(" && isIdentifier(tokens[index + 2]) &&
+        tokens[index + 3]?.text === "in") {
+      const closeParenthesis = findMatchingClose(tokens, index + 1, "(", ")");
+      const isRange = closeParenthesis > index && tokens
+        .slice(index + 4, closeParenthesis)
+        .some((candidate) => candidate.text === "..");
+      pendingParameters = [{
+        name: tokens[index + 2].text,
+        typeName: isRange ? "Int" : ANY,
+        declaredType: isRange,
+        iterationVariable: true
+      }];
+    }
+
     if (token.text === "{") {
+      if (isMapLiteralOpen(tokens, index)) {
+        continue;
+      }
       scopes.push(new Map(pendingParameters.map((parameter) => [parameter.name, parameter])));
       const isClassBody = tokens[index - 2]?.text === "class" && isIdentifier(tokens[index - 1]);
       scopeKinds.push(isClassBody ? "class" : "block");
@@ -123,30 +145,34 @@ function collectVisibleValues(tokens, functions, caretOffset) {
       continue;
     }
     if (token.text === "}") {
+      if (isMapLiteralClose(tokens, index)) {
+        continue;
+      }
       if (scopes.length > 1) {
         scopes.pop();
         scopeKinds.pop();
       }
       continue;
     }
-    if ((token.text === "var" || token.text === "const") && isIdentifier(tokens[index + 1])) {
+    const declaration = parseVariable(tokens, index);
+    if (declaration) {
       // Class fields require an explicit `this.` receiver and must not leak into bare-name completion.
       if (scopeKinds.at(-1) === "class") {
         continue;
       }
-      const name = tokens[index + 1].text;
-      let cursor = index + 2;
-      let typeName = ANY;
-      let declaredType = false;
-      if (tokens[cursor]?.text === ":" && isIdentifier(tokens[cursor + 1])) {
-        typeName = tokens[cursor + 1].text;
-        declaredType = true;
-        cursor += 2;
+      let typeName = declaration.typeName;
+      if (!declaration.declaredType && tokens[declaration.initializerIndex]) {
+        typeName = inferInitializerType(tokens, declaration.initializerIndex, scopes, functions);
       }
-      if (!declaredType && tokens[cursor]?.text === "=" && tokens[cursor + 1]) {
-        typeName = inferInitializerType(tokens, cursor + 1, scopes, functions);
-      }
-      scopes.at(-1).set(name, { name, typeName, declaredType });
+      const name = tokens[declaration.nameIndex].text;
+      scopes.at(-1).set(name, {
+        name,
+        typeName,
+        declaredType: declaration.declaredType,
+        readOnly: declaration.readOnly,
+        declarationLayout: declaration.layout
+      });
+      index = declaration.nameIndex;
     }
   }
 
@@ -159,8 +185,56 @@ function collectVisibleValues(tokens, functions, caretOffset) {
   return visibleValues;
 }
 
+function parseVariable(tokens, index) {
+  let cursor = index;
+  const modifier = ["var", "const"].includes(tokens[cursor]?.text) ? tokens[cursor++].text : undefined;
+  if (!isIdentifier(tokens[cursor])) {
+    return undefined;
+  }
+
+  if (isIdentifier(tokens[cursor + 1]) && tokens[cursor + 2]?.text === "=") {
+    return {
+      nameIndex: cursor + 1,
+      typeName: tokens[cursor].text,
+      declaredType: true,
+      initializerIndex: cursor + 3,
+      readOnly: modifier === "const",
+      layout: modifier ? `${modifier}-type-first` : "type-first"
+    };
+  }
+  if (!modifier) {
+    return undefined;
+  }
+
+  const nameIndex = cursor++;
+  if (tokens[cursor]?.text === ":" && isIdentifier(tokens[cursor + 1])) {
+    return {
+      nameIndex,
+      typeName: tokens[cursor + 1].text,
+      declaredType: true,
+      initializerIndex: tokens[cursor + 2]?.text === "=" ? cursor + 3 : tokens.length,
+      readOnly: modifier === "const",
+      layout: "name-first-annotated"
+    };
+  }
+  return {
+    nameIndex,
+    typeName: ANY,
+    declaredType: false,
+    initializerIndex: tokens[cursor]?.text === "=" ? cursor + 1 : tokens.length,
+    readOnly: modifier === "const",
+    layout: "name-first"
+  };
+}
+
 function inferInitializerType(tokens, index, scopes, functions) {
   const token = tokens[index];
+  if (token.text === "[") {
+    return "List";
+  }
+  if (token.text === "{") {
+    return "Map";
+  }
   if (token.kind === "string") {
     return "String";
   }
@@ -174,6 +248,17 @@ function inferInitializerType(tokens, index, scopes, functions) {
     return "Bool";
   }
   if (isIdentifier(token)) {
+    if (tokens[index + 1]?.text === "." && isIdentifier(tokens[index + 2])) {
+      let receiverType = ANY;
+      for (let scopeIndex = scopes.length - 1; scopeIndex >= 0; scopeIndex--) {
+        const symbol = scopes[scopeIndex].get(token.text);
+        if (symbol) {
+          receiverType = symbol.typeName;
+          break;
+        }
+      }
+      return memberReturnType(receiverType, tokens[index + 2].text);
+    }
     if (tokens[index + 1]?.text === "(") {
       return callableReturnType(token.text, functions);
     }
@@ -200,6 +285,17 @@ function inferExpressionType(tokens, endIndex, symbols) {
   }
   if (token.text === "null") {
     return "Null";
+  }
+  if (token.text === "true" || token.text === "false") {
+    return "Bool";
+  }
+  if (token.text === "]") {
+    const openIndex = matchingOpen(tokens, endIndex, "[", "]");
+    return openIndex >= 0 && isListLiteralOpen(tokens, openIndex) ? "List" : ANY;
+  }
+  if (token.text === "}") {
+    const openIndex = matchingOpen(tokens, endIndex, "{", "}");
+    return openIndex >= 0 && isMapLiteralOpen(tokens, openIndex) ? "Map" : ANY;
   }
   if (token.text === ")") {
     const openIndex = matchingOpenParenthesis(tokens, endIndex);
@@ -284,15 +380,36 @@ function memberReturnType(receiverType, memberName) {
 }
 
 function matchingOpenParenthesis(tokens, closeIndex) {
+  return matchingOpen(tokens, closeIndex, "(", ")");
+}
+
+function matchingOpen(tokens, closeIndex, open, close) {
   let depth = 0;
   for (let index = closeIndex; index >= 0; index--) {
-    if (tokens[index].text === ")") {
+    if (tokens[index].text === close) {
       depth++;
-    } else if (tokens[index].text === "(" && --depth === 0) {
+    } else if (tokens[index].text === open && --depth === 0) {
       return index;
     }
   }
   return -1;
+}
+
+function isListLiteralOpen(tokens, index) {
+  return isExpressionStart(tokens[index - 1]?.text);
+}
+
+function isMapLiteralOpen(tokens, index) {
+  return isExpressionStart(tokens[index - 1]?.text);
+}
+
+function isMapLiteralClose(tokens, index) {
+  const openIndex = matchingOpen(tokens, index, "{", "}");
+  return openIndex >= 0 && isMapLiteralOpen(tokens, openIndex);
+}
+
+function isExpressionStart(previous) {
+  return previous === undefined || ["=", "(", "[", "{", ",", ":", "return", "in"].includes(previous);
 }
 
 function findNext(tokens, start, text) {
@@ -302,6 +419,18 @@ function findNext(tokens, start, text) {
     }
     if (tokens[index].text === "{") {
       return -1;
+    }
+  }
+  return -1;
+}
+
+function findMatchingClose(tokens, openIndex, open, close) {
+  let depth = 0;
+  for (let index = openIndex; index < tokens.length; index++) {
+    if (tokens[index].text === open) {
+      depth++;
+    } else if (tokens[index].text === close && --depth === 0) {
+      return index;
     }
   }
   return -1;
@@ -325,6 +454,12 @@ function unambiguousInitializerType(initializer) {
   }
   if (/^createSprite\s*\(.*\)\s*[;}]?$/u.test(initializer)) {
     return "Sprite";
+  }
+  if (/^\[[\s\S]*\]\s*[;}]?$/u.test(initializer)) {
+    return "List";
+  }
+  if (/^\{[\s\S]*\}\s*[;}]?$/u.test(initializer)) {
+    return "Map";
   }
   return undefined;
 }
@@ -406,7 +541,7 @@ function tokenize(source) {
       continue;
     }
     const twoCharacters = source.slice(position, position + 2);
-    position += ["==", "!=", "<=", ">=", "&&", "||"].includes(twoCharacters) ? 2 : 1;
+    position += ["==", "!=", "<=", ">=", "&&", "||", ".."].includes(twoCharacters) ? 2 : 1;
     tokens.push({ kind: "punctuation", text: source.slice(start, position), start, end: position, closed: true });
   }
   return tokens;
@@ -415,6 +550,7 @@ function tokenize(source) {
 module.exports = {
   getCompletionContext,
   inferReceiverType,
+  inferTypeAt,
   inferUnambiguousAnnotation,
   scanSymbols,
   tokenize

@@ -10,6 +10,7 @@ public sealed class BytecodeModule
         FletValue[] constants,
         Instruction[] instructions,
         string[] globalNames,
+        FletExportedGlobal[] exportedGlobals,
         FletFunction[] functions,
         FletClass[] classes,
         FletEventHandler[] eventHandlers)
@@ -21,6 +22,7 @@ public sealed class BytecodeModule
         Constants = constants;
         Instructions = instructions;
         GlobalNames = globalNames;
+        ExportedGlobals = exportedGlobals;
         Functions = functions;
         Classes = classes;
         EventHandlers = eventHandlers;
@@ -35,6 +37,8 @@ public sealed class BytecodeModule
     public IReadOnlyList<Instruction> Instructions { get; }
 
     public IReadOnlyList<string> GlobalNames { get; }
+
+    public IReadOnlyList<FletExportedGlobal> ExportedGlobals { get; }
 
     public IReadOnlyList<FletFunction> Functions { get; }
 

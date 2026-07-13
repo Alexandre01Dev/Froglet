@@ -11,6 +11,7 @@ public sealed class NativeMemberDescriptor
         int maximumArguments,
         bool realTimeSafe,
         bool mayAllocate,
+        FletNativeMemberInterface? memberInterface,
         FletNativeFunction implementation)
     {
         ModuleName = moduleName;
@@ -22,6 +23,7 @@ public sealed class NativeMemberDescriptor
         MaximumArguments = maximumArguments;
         RealTimeSafe = realTimeSafe;
         MayAllocate = mayAllocate;
+        Interface = memberInterface;
         Implementation = implementation;
     }
 
@@ -42,6 +44,17 @@ public sealed class NativeMemberDescriptor
     public bool RealTimeSafe { get; }
 
     public bool MayAllocate { get; }
+
+    public FletNativeMemberInterface? Interface { get; }
+
+    public string? Summary => Interface?.Summary;
+
+    public string? ReturnTypeName => Interface?.ReturnTypeName;
+
+    public IReadOnlyList<FletNativeParameterInfo> Parameters => Interface?.Parameters ?? [];
+
+    public string Signature => Interface?.FormatSignature(Name, Kind) ??
+        (Kind == NativeMemberKind.Property ? Name : $"{Name}(...)");
 
     internal FletNativeFunction Implementation { get; }
 }

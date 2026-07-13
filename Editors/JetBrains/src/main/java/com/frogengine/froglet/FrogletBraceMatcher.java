@@ -11,7 +11,8 @@ import org.jetbrains.annotations.Nullable;
 public final class FrogletBraceMatcher implements PairedBraceMatcher {
     private static final BracePair[] PAIRS = {
         new BracePair(FrogletTokenTypes.LEFT_BRACE, FrogletTokenTypes.RIGHT_BRACE, true),
-        new BracePair(FrogletTokenTypes.LEFT_PARENTHESIS, FrogletTokenTypes.RIGHT_PARENTHESIS, false)
+        new BracePair(FrogletTokenTypes.LEFT_PARENTHESIS, FrogletTokenTypes.RIGHT_PARENTHESIS, false),
+        new BracePair(FrogletTokenTypes.LEFT_BRACKET, FrogletTokenTypes.RIGHT_BRACKET, false)
     };
 
     @Override

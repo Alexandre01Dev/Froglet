@@ -6,4 +6,11 @@
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
+  <ItemGroup>
+    <Content Include="Interfaces/*.fleti">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      <Link>Froglet/Interfaces/%(Filename)%(Extension)</Link>
+    </Content>
+  </ItemGroup>
 </Project>

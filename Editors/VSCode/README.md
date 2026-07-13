@@ -1,26 +1,45 @@
 # Froglet Language for Visual Studio Code
 
-This extension provides incremental editor support for FrogEngine's `.flet` scripts. Its grammar, language
+This extension provides incremental editor support for FrogEngine's `.flet` scripts and read-only `.fleti` native
+declarations. Its grammar, language
 configuration, snippets, keywords, native functions, and event names are generated from the shared metadata under
 `Editors/Language`.
 
 Features include:
 
 - syntax highlighting for implemented keywords, `null`, literals, annotations, and canonical/native type names;
-- comment toggling, automatic closing pairs, brace matching, and four-space block indentation;
+- comment toggling, automatic closing pairs, brace matching, and formatting for blocks and collection literals;
 - generated snippets for functions, conditionals, and loops;
 - context-aware completion for implemented keywords, canonical types, `game.*` events, standard-library/Core globals,
   top-level functions, typed parameters, globals, and lexically visible local variables;
-- exact `String` and `Sprite` member completion with signatures and real-time/allocation status;
+- name-first declarations plus all implemented type-first layouts (`Sprite player`, `var Sprite player`, and
+  `const Sprite player`) without rewriting the source layout;
+- exact `String`, `List`, `Map`, and `Sprite` member completion with signatures and real-time/allocation status;
+- generated native descriptors drive completion details, return-type inference, hover summaries, parameter
+  documentation, and signature help with active-parameter tracking;
 - source/native import-path completion, exposing only explicitly exported source functions;
+- automatic import edits for unimported Core functions and exported source functions, with the defining module shown
+  in completion; automatic functions and native types do not receive imports;
+- exact `froglet.fletproj` registration and highlighting, nearest-parent discovery, validation, registered-module
+  completion, and Go to Definition from `include <module>` to its physical or packaged `.fleti`;
+- module-scoped `exclude <module>` highlighting, completion, formatting preservation, and filtering of automatic
+  functions, while explicit imports retain priority and local declarations shadow automatic names;
 - grouped (`module.{one, two}`) and wildcard (`module.*`) import expansion and conflict diagnostics;
 - imported function completion with signatures, cross-file definitions, references, and collision-checked rename;
 - conservative module diagnostics for invalid/private imports, cycles, conflicts, invalid exports, and executable
   declarations in imported files;
+- undefined-call diagnostics with quick fixes for importable native/source functions, known incompatible arithmetic
+  errors, and warnings when arithmetic remains dynamic because an operand is `Any`;
 - conservative quick fixes for adding unambiguous literal or `createSprite(...)` type annotations;
-- entry-module class parsing, constructor/type completion, `this`, typed fields and methods, member completion,
-  definitions, references, and rename;
-- suppression of completion inside comments and strings.
+- entry-module class parsing, typed `init` constructors, constructor/type completion, `this`, typed fields and
+  methods, member completion, definitions, references, and rename;
+- entry `export class` and typed exported-global indexing for `Froglet.Sdk`, with generated `*Flet`/`Get*` names in
+  completion and navigation to a physical `FrogletBindings.g.cs` when generated files are emitted to disk;
+- suppression of completion inside comments and strings;
+- physical `.fleti` parsing and preferred navigation for native functions, types, properties, and methods, with
+  generated descriptor fallback when declarations are unavailable;
+- List/Map literal inference, native member hover/signature help, and conservative collection diagnostics;
+- scoped allocation-free collection iteration and integer range loops with contextual `step`.
 
 ## Source module root
 
@@ -38,13 +57,71 @@ When the setting is empty, the extension uses the workspace folder as the entry 
 a workspace, it falls back to that file's directory. Native paths from shared metadata take precedence over source
 module paths with the same qualified name.
 
-## Initial classes
+## Project auto-includes
 
-Entry scripts can declare classes with literal `var`/`const` field defaults and instance methods. The extension adds
-declared class names to type and constructor completion, resolves `this`, and offers class fields and methods for
-annotated or constructed receivers. Constructor completion is marked as allocating and unsafe in real-time callbacks.
-Fields are documented as mutable or read-only; object equality and hashing are identity-based and do not derive from
-field values. Method real-time safety is shown as compiler-validated because it depends on the transitive call graph.
+For a physical entry file, the extension discovers the nearest `froglet.fletproj` in its directory or a parent. The
+manifest is line-oriented, accepts `#` comments and optional semicolons, and currently supports only registered native
+modules:
+
+```text
+include std
+include core;
+```
+
+An existing manifest replaces the default list; without one, only `std` is automatic. In a `.flet` source,
+`exclude core;` removes that automatic module for that file. An explicit import still works after exclusion.
+
+## Native interface declarations
+
+The extension ships generated copies of `std.fleti` and `core.fleti`. Go to Definition prefers a matching physical
+declaration found in the workspace, then a file listed in `froglet.interfacePaths`, and otherwise uses the packaged
+copy. Physical declarations provide native summaries, `@param` documentation, optional/variadic parameters, and
+real-time/allocation status. Generated descriptors continue to drive completion, hover, and signature help if no
+file can be read.
+
+Additional native libraries can provide declarations in the workspace or configure explicit paths:
+
+```json
+{
+  "froglet.interfacePaths": [
+    "Libraries/audio.fleti",
+    "/absolute/path/to/physics.fleti"
+  ]
+}
+```
+
+Native declarations are navigation targets, not rename targets.
+
+## Collections and loops
+
+List and Map literals support trailing commas and multiline formatting. Inferred or annotated receivers receive exact
+member completion, hover, interface documentation, and active-parameter signature help. Editor diagnostics
+conservatively mirror statically known type, argument, indexing, mutation, range, and real-time-safety failures.
+Runtime-dependent missing keys and bounds remain the compiler/VM's responsibility.
+
+`for (item in collection)` scopes the item as `Any`; Maps yield keys. `for (i in start..end)` scopes the item as
+`Int`, uses an inclusive start and exclusive end, and supports a positive, negative, or default contextual `step`.
+`step` remains a valid variable or event-parameter name elsewhere. Both loop forms are allocation-free and allowed in
+real-time callbacks when their expressions are otherwise safe. `break` and `continue` are completed, highlighted, and
+accepted inside `while`, collection `for`, and range `for`; editor diagnostics reject them outside a loop.
+
+## Classes and constructors
+
+Entry scripts can declare classes with literal `var`/`const` field defaults, one typed or dynamic `init` constructor,
+and instance methods. The extension adds declared class names to type and constructor completion, resolves `this`,
+and offers class fields and methods for annotated or constructed receivers. Constructor completion, hover, signature
+help, active parameters, and return inference use the indexed `init` parameters. Construction is marked as allocating
+and unsafe in real-time callbacks. Constructor parameters are visible inside `init`; assigning `this.field` may
+initialize a `const` field there, while other constant-field assignments are diagnosed. Fields are documented as
+mutable or read-only; object equality and hashing are identity-based and do not derive from field values. Type-first
+fields preserve their optional `var` or explicit `const` modifier. Method real-time safety is shown as
+compiler-validated because it depends on the transitive call graph.
+
+Entry modules may export classes and explicitly typed globals as their C# interop contract. For example,
+`export class Player` maps to `PlayerFlet`, while `export Player player = Player()` maps to `GetPlayer` on
+`IFletRuntimeExports`. Imported source modules still export functions only; classes and globals are neither
+importable nor re-exportable. Generated wrapper calls are allocation-aware, but the extension does not describe
+host-invoked methods as certified real-time.
 
 ## Build and test
 
@@ -65,19 +142,25 @@ do not require it. Press F5 from a VS Code workspace opened at `Editors/VSCode` 
 1. Open the Extensions view.
 2. Select the **...** menu and **Install from VSIX...**.
 3. Choose the `.vsix` file from `Editors/VSCode/`.
-4. Reload VS Code if prompted, then open a `.flet` file.
+4. Reload VS Code if prompted, then open a `.flet`, `.fleti`, or `froglet.fletproj` file.
 
-The equivalent command-line installation is `code --install-extension path/to/froglet-language-0.4.0.vsix`.
+The equivalent command-line installation is `code --install-extension path/to/froglet-language-0.8.0.vsix`.
 
 ## Current limits
 
 Completion uses lightweight document and workspace scanners rather than compiler semantic data. They understand
-annotations, lexical blocks, top-level functions, event/function parameters, simple initializer types, supported
+annotations, lexical blocks, top-level functions, event/function/loop parameters, collection literals, supported
 member chains, grouped/wildcard imports, exported functions, and initial entry-module classes. Module navigation
 indexes `.flet` files below the configured entry
 directory and hides private functions from other files. Rename supports direct function calls, imports, exports, and
 recursion; it does not rename files or module path segments. Module diagnostics are conservative editor-side checks,
-not a replacement for compiler diagnostics. Third-party native modules require shared metadata before their paths are
-recognized. Class support intentionally excludes imports/exports, custom constructor arguments, inheritance, static
-members, and file/module rename. Untyped values remain `Any`, and member completion stays conservative. Casts, type
+not a replacement for compiler diagnostics. Third-party `.fleti` files provide native import/type completion,
+navigation, and documentation even when no generated descriptor is present. Class support intentionally excludes imports/exports,
+inheritance, static members, constructor overloads,
+`new`, and file/module rename. Untyped values remain `Any`, and member completion stays conservative. Casts, type
 guards, generics, String interpolation, and native property assignment are intentionally excluded.
+Online package/download declarations are not defined and are not suggested.
+Native signature help uses generated descriptors, including the exact `createSprite` optional parameters and legacy
+global APIs whose sprite argument remains `Any`. Diagnostics intentionally avoid runtime-dependent List bounds, Map
+keys, indirect collection mutation, and dynamic range types. Ranges do not add range objects, destructuring, or
+collection generics.

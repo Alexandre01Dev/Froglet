@@ -1,4 +1,5 @@
 using Froglet.Hosting;
+using Froglet.ProjectSystem;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -26,11 +27,36 @@ public sealed class FletCompilation
         if (SyntaxTree.Diagnostics.Count > 0)
             return new FletCompilationResult(null, SyntaxTree.Diagnostics);
 
-        SourceModuleGraphResult graphResult = SourceModuleGraphBuilder.Build(SyntaxTree, host);
+        FletProjectSettings projectSettings;
+        string entryPath = SyntaxTree.Text.FilePath;
+        if (IsPhysicalSourceFile(entryPath))
+        {
+            FletProjectManifestResult manifestResult = FletProjectManifest.Discover(entryPath);
+            if (!manifestResult.IsSuccess)
+                return new FletCompilationResult(null, manifestResult.Diagnostics);
+
+            projectSettings = manifestResult.Manifest is null
+                ? FletProjectSettings.WithDefaultStandardLibrary(SyntaxTree.Text)
+                : FletProjectSettings.FromManifest(manifestResult.Manifest);
+        }
+        else
+        {
+            projectSettings = FletProjectSettings.ForEmbeddedSource();
+        }
+
+        SourceModuleGraphResult graphResult = SourceModuleGraphBuilder.Build(SyntaxTree, host, projectSettings);
         if (!graphResult.IsSuccess)
             return new FletCompilationResult(null, graphResult.Diagnostics);
 
         BytecodeCompiler compiler = new(graphResult.Graph!, host);
         return compiler.Compile();
+    }
+
+    private static bool IsPhysicalSourceFile(string filePath)
+    {
+        if (filePath.Length >= 2 && filePath[0] == '<' && filePath[^1] == '>')
+            return false;
+
+        return File.Exists(Path.GetFullPath(filePath));
     }
 }

@@ -53,6 +53,23 @@ public sealed class NativeInterfaceTests
         Assert.Contains("native parameter 'x'", diagnostic.Message, StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void InterfaceGenerator_EmitsNavigableDocumentedDeclarations()
+    {
+        FletHost host = CreateHost();
+
+        Assert.True(host.TryGetModuleInfo("documented", out FletModuleInfo? module));
+        Assert.Equal("documented.fleti", module?.InterfaceFileName);
+        string source = FletLibraryInterfaceGenerator.Generate(host, "documented");
+
+        Assert.Contains("module documented;", source, StringComparison.Ordinal);
+        Assert.Contains("/// Creates a widget with the requested X coordinate.", source, StringComparison.Ordinal);
+        Assert.Contains("/// @param x Initial X coordinate.", source, StringComparison.Ordinal);
+        Assert.Contains("native fun createWidget(x: Number): Widget;", source, StringComparison.Ordinal);
+        Assert.Contains("native type Widget {", source, StringComparison.Ordinal);
+        Assert.Contains("native property x: Int;", source, StringComparison.Ordinal);
+    }
+
     private static FletHost CreateHost() => new FletHostBuilder()
         .AddModule(new DocumentedModule())
         .Build();
@@ -62,7 +79,11 @@ public sealed class NativeInterfaceTests
 
     private sealed class DocumentedModule : IFletModule
     {
-        public FletModuleInfo Info { get; } = new("documented", new Version(1, 0, 0), FletApiVersion.V1);
+        public FletModuleInfo Info { get; } = new(
+            "documented",
+            new Version(1, 0, 0),
+            FletApiVersion.V1,
+            "documented.fleti");
 
         public void Register(FletModuleBuilder module)
         {
@@ -77,7 +98,13 @@ public sealed class NativeInterfaceTests
                     "Creates a widget with the requested X coordinate.",
                     "Widget",
                     [new FletNativeParameterInfo("x", FletTypeFacts.Number, false, "Initial X coordinate.")]));
-            module.NativeProperty("Widget", "x", GetX, true, false);
+            module.NativeProperty(
+                "Widget",
+                "x",
+                GetX,
+                true,
+                false,
+                new FletNativeMemberInterface("Returns the Widget X coordinate.", FletTypeFacts.Int));
         }
 
         private static FletCallResult CreateWidget(

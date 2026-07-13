@@ -18,6 +18,19 @@ public final class FrogletClassDeclaration extends ASTWrapperPsiElement implemen
         return identifier == null ? null : identifier.getText();
     }
 
+    public boolean isExported() {
+        PsiElement parent = getParent();
+        return parent != null && parent.getNode() != null &&
+            parent.getNode().getElementType() == FrogletElementTypes.EXPORT_DECLARATION;
+    }
+
+    public boolean isAtModuleScope() {
+        PsiElement parent = getParent();
+        return parent instanceof FrogletFile || parent != null && parent.getNode() != null &&
+            parent.getNode().getElementType() == FrogletElementTypes.EXPORT_DECLARATION &&
+            parent.getParent() instanceof FrogletFile;
+    }
+
     @Override public @Nullable PsiElement getNameIdentifier() {
         boolean afterKeyword = false;
         for (PsiElement child = getFirstChild(); child != null; child = child.getNextSibling()) {

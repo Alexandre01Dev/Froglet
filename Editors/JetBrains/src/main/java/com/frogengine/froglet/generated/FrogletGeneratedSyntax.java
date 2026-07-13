@@ -8,25 +8,42 @@ public final class FrogletGeneratedSyntax {
     public static final Set<String> DECLARATION_KEYWORDS = Set.of(
         "class",
         "const",
+        "exclude",
         "export",
         "fun",
         "import",
+        "init",
         "on",
         "var"
     );
-    public static final Set<String> CONTROL_KEYWORDS = Set.of("else", "if", "return", "while");
+    public static final Set<String> CONTROL_KEYWORDS = Set.of(
+        "break",
+        "continue",
+        "else",
+        "for",
+        "if",
+        "in",
+        "return",
+        "while"
+    );
     public static final Set<String> CONTEXT_KEYWORDS = Set.of("this");
     public static final Set<String> LITERAL_KEYWORDS = Set.of("false", "null", "true");
     public static final Set<String> KEYWORDS = Set.of(
         "class",
         "const",
+        "exclude",
         "export",
         "fun",
         "import",
+        "init",
         "on",
         "var",
+        "break",
+        "continue",
         "else",
+        "for",
         "if",
+        "in",
         "return",
         "while",
         "this",
@@ -36,6 +53,7 @@ public final class FrogletGeneratedSyntax {
     );
     public static final List<String> OPERATORS = List.of(
         "!=",
+        "..",
         "&&",
         "<=",
         "==",
@@ -59,6 +77,8 @@ public final class FrogletGeneratedSyntax {
         "Float",
         "Number",
         "String",
+        "List",
+        "Map",
         "Void",
         "Sprite"
     );
@@ -81,32 +101,130 @@ public final class FrogletGeneratedSyntax {
         "core.setRotation",
         "core.setVisible"
     );
+    public static final InterfaceSystem INTERFACES = new InterfaceSystem(
+        ".fleti",
+        true,
+        Set.of(
+        "module",
+        "native",
+        "fun",
+        "type",
+        "property"
+    ),
+        List.of(
+            new InterfaceModule("std", "std.fleti", "Froglet/Interfaces/std.fleti"),
+            new InterfaceModule("core", "core.fleti", "Core/Scripting/FrogletBindings/Interfaces/core.fleti")
+        )
+    );
     public static final ModuleSystem MODULES = new ModuleSystem(
         ".flet",
         "entryDirectory",
         true,
-        List.of("function"),
-        List.of("import", "privateFunction", "exportedFunction"),
+        List.of("function", "entryClass", "entryTypedGlobal"),
+        List.of("import", "exclude", "privateFunction", "exportedFunction"),
         false,
         true,
         true,
         false,
-        false
+        false,
+        new ProjectManifest(
+            "froglet.fletproj",
+            "include",
+            "#",
+            true,
+            "nearestParent",
+            List.of("std"),
+            true,
+            "exclude"
+        )
     );
     public static final ClassSystem CLASSES = new ClassSystem(
         true,
         false,
-        false,
+        true,
+        "Flet",
+        "Get",
+        List.of(
+        "IFletRuntimeExports",
+        "FletObjectHandle",
+        "FletFieldHandle",
+        "FletMethodHandle",
+        "FletInvocationResult"
+    ),
         false,
         true,
+        true,
         false,
+        "init",
+        1,
+        true,
+        true,
+        false,
+        true,
         List.of("var", "const"),
+        true,
         "literal",
         true,
         "this",
         false,
         false,
         true,
+        true
+    );
+    public static final VariableDeclarations VARIABLES = new VariableDeclarations(
+        true,
+        true,
+        true,
+        true,
+        true
+    );
+    public static final CollectionSystem COLLECTIONS = new CollectionSystem(
+        "List",
+        "Map",
+        false,
+        true,
+        "for (item in collection)",
+        "Any",
+        "body",
+        List.of("List", "Map"),
+        "value",
+        "key",
+        true,
+        false,
+        true,
+        false,
+        true,
+        "for (item in start..end step amount)",
+        "for",
+        "Int",
+        true,
+        true,
+        1,
+        true,
+        true,
+        false,
+        true,
+        false,
+        true,
+        "step",
+        false,
+        false,
+        false,
+        false,
+        false,
+        true,
+        "loop",
+        "innermostLoopExit",
+        "condition",
+        "increment",
+        "increment",
+        true,
+        true,
+        true,
+        true,
+        false,
+        true,
+        false,
         true
     );
     public static final List<TypeInfo> TYPES = List.of(
@@ -117,163 +235,241 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("Float", "builtin", "64-bit floating-point value; accepts Int values."),
         new TypeInfo("Number", "builtin", "Numeric value accepting Int or Float."),
         new TypeInfo("String", "builtin", "Immutable UTF-16 String value."),
+        new TypeInfo("List", "builtin", "Mutable identity-based ordered collection."),
+        new TypeInfo("Map", "builtin", "Mutable identity-based insertion-ordered map."),
         new TypeInfo("Void", "builtin", "Function returns null and has no useful result."),
-        new TypeInfo("Sprite", "native", "Opaque FrogEngine Sprite handle.")
+        new TypeInfo("Sprite", "native", "Opaque FrogEngine Sprite engine object.")
     );
 
     public static final List<NativeSymbol> NATIVE_SYMBOLS = List.of(
         new NativeSymbol(
             "print",
             "std",
-            "print(...values: Any): Void",
+            "print(values?: Any...): Void",
             "Void",
+            List.of(
+                new NativeParameter("values", "Any", true, "Values to display.")
+            ),
             true,
             true,
-            "Writes the values separated by spaces and appends a line break."
+            true,
+            "Writes values to the host output separated by spaces."
         ),
         new NativeSymbol(
             "windowWidth",
             "core",
             "windowWidth(): Int",
             "Int",
+            List.of(),
+            false,
             true,
             false,
-            "Returns the current window width."
+            "Gets the current window width in pixels."
         ),
         new NativeSymbol(
             "windowHeight",
             "core",
             "windowHeight(): Int",
             "Int",
+            List.of(),
+            false,
             true,
             false,
-            "Returns the current window height."
+            "Gets the current window height in pixels."
         ),
         new NativeSymbol(
             "setBackground",
             "core",
             "setBackground(red: Number, green: Number, blue: Number, alpha?: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("red", "Number", false, "Red channel from 0 to 1."),
+                new NativeParameter("green", "Number", false, "Green channel from 0 to 1."),
+                new NativeParameter("blue", "Number", false, "Blue channel from 0 to 1."),
+                new NativeParameter("alpha", "Number", true, "Alpha channel from 0 to 1.")
+            ),
+            false,
             true,
             false,
-            "Sets the window background color."
+            "Sets the window clear color using normalized color channels."
         ),
         new NativeSymbol(
             "keyDown",
             "core",
             "keyDown(key: String): Bool",
             "Bool",
+            List.of(
+                new NativeParameter("key", "String", false, "Engine key name such as LEFT or SPACE.")
+            ),
+            false,
             true,
             false,
-            "Returns whether the named key is currently held."
+            "Returns whether a keyboard key is currently held down."
         ),
         new NativeSymbol(
             "keyPressed",
             "core",
             "keyPressed(key: String): Bool",
             "Bool",
+            List.of(
+                new NativeParameter("key", "String", false, "Engine key name such as LEFT or SPACE.")
+            ),
+            false,
             true,
             false,
-            "Returns whether the named key was pressed this frame."
+            "Returns whether a keyboard key was pressed during the current frame."
         ),
         new NativeSymbol(
             "mouseX",
             "core",
             "mouseX(): Float",
             "Float",
+            List.of(),
+            false,
             true,
             false,
-            "Returns the mouse X coordinate."
+            "Gets the current mouse X coordinate."
         ),
         new NativeSymbol(
             "mouseY",
             "core",
             "mouseY(): Float",
             "Float",
+            List.of(),
+            false,
             true,
             false,
-            "Returns the mouse Y coordinate."
+            "Gets the current mouse Y coordinate."
         ),
         new NativeSymbol(
             "createSprite",
             "core",
-            "createSprite(x: Number, y: Number, texture?: String (or null before layer), layer?: Int): Sprite",
+            "createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite",
             "Sprite",
+            List.of(
+                new NativeParameter("x", "Number", false, "Initial X coordinate."),
+                new NativeParameter("y", "Number", false, "Initial Y coordinate."),
+                new NativeParameter("texture", "Any", true, "Texture path or null for an untextured sprite."),
+                new NativeParameter("layer", "Int", true, "Render layer index.")
+            ),
+            false,
             false,
             true,
-            "Creates a Sprite and returns its opaque handle. Pass null as texture when supplying only a layer."
+            "Creates a sprite at the requested position and returns its engine object."
         ),
         new NativeSymbol(
             "destroySprite",
             "core",
-            "destroySprite(sprite: Sprite): Void",
+            "destroySprite(sprite: Any): Void",
             "Void",
+            List.of(
+                new NativeParameter("sprite", "Any", false, "Sprite object or legacy integer handle to destroy.")
+            ),
             false,
             false,
-            "Destroys a Sprite."
+            false,
+            "Destroys a sprite and releases its engine-side state."
         ),
         new NativeSymbol(
             "setPosition",
             "core",
-            "setPosition(sprite: Sprite, x: Number, y: Number): Void",
+            "setPosition(sprite: Any, x: Number, y: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("sprite", "Any", false, "Sprite object or legacy integer handle to move."),
+                new NativeParameter("x", "Number", false, "New X coordinate."),
+                new NativeParameter("y", "Number", false, "New Y coordinate.")
+            ),
+            false,
             true,
             false,
-            "Sets a Sprite position."
+            "Sets a sprite position."
         ),
         new NativeSymbol(
             "spriteX",
             "core",
-            "spriteX(sprite: Sprite): Float",
+            "spriteX(sprite: Any): Float",
             "Float",
+            List.of(
+                new NativeParameter("sprite", "Any", false, "Sprite object or legacy integer handle to inspect.")
+            ),
+            false,
             true,
             false,
-            "Returns a Sprite X coordinate."
+            "Gets a sprite X coordinate."
         ),
         new NativeSymbol(
             "spriteY",
             "core",
-            "spriteY(sprite: Sprite): Float",
+            "spriteY(sprite: Any): Float",
             "Float",
+            List.of(
+                new NativeParameter("sprite", "Any", false, "Sprite object or legacy integer handle to inspect.")
+            ),
+            false,
             true,
             false,
-            "Returns a Sprite Y coordinate."
+            "Gets a sprite Y coordinate."
         ),
         new NativeSymbol(
             "setSize",
             "core",
-            "setSize(sprite: Sprite, width: Number, height: Number): Void",
+            "setSize(sprite: Any, width: Number, height: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("sprite", "Any", false, "Sprite object or legacy integer handle to resize."),
+                new NativeParameter("width", "Number", false, "New width."),
+                new NativeParameter("height", "Number", false, "New height.")
+            ),
+            false,
             true,
             false,
-            "Sets a Sprite size."
+            "Sets a sprite size in pixels."
         ),
         new NativeSymbol(
             "setColor",
             "core",
-            "setColor(sprite: Sprite, red: Number, green: Number, blue: Number, alpha?: Number): Void",
+            "setColor(sprite: Any, red: Number, green: Number, blue: Number, alpha?: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("sprite", "Any", false, "Sprite object or legacy integer handle to tint."),
+                new NativeParameter("red", "Number", false, "Red channel from 0 to 1."),
+                new NativeParameter("green", "Number", false, "Green channel from 0 to 1."),
+                new NativeParameter("blue", "Number", false, "Blue channel from 0 to 1."),
+                new NativeParameter("alpha", "Number", true, "Alpha channel from 0 to 1.")
+            ),
+            false,
             true,
             false,
-            "Sets a Sprite color."
+            "Sets a sprite tint using normalized color channels."
         ),
         new NativeSymbol(
             "setRotation",
             "core",
-            "setRotation(sprite: Sprite, degrees: Number): Void",
+            "setRotation(sprite: Any, degrees: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("sprite", "Any", false, "Sprite object or legacy integer handle to rotate."),
+                new NativeParameter("degrees", "Number", false, "Clockwise rotation in degrees.")
+            ),
+            false,
             true,
             false,
-            "Sets a Sprite rotation in degrees."
+            "Sets a sprite rotation in degrees."
         ),
         new NativeSymbol(
             "setVisible",
             "core",
-            "setVisible(sprite: Sprite, visible: Bool): Void",
+            "setVisible(sprite: Any, visible: Bool): Void",
             "Void",
+            List.of(
+                new NativeParameter("sprite", "Any", false, "Sprite object or legacy integer handle to update."),
+                new NativeParameter("visible", "Bool", false, "True to show the sprite.")
+            ),
             false,
             false,
-            "Changes Sprite visibility."
+            false,
+            "Shows or hides a sprite."
         )
     );
 
@@ -308,9 +504,13 @@ public final class FrogletGeneratedSyntax {
             "property",
             "length: Int",
             "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
             true,
             false,
-            "Returns the number of UTF-16 code units."
+            "Returns the number of UTF-16 characters."
         ),
         new TypeMember(
             "String",
@@ -318,9 +518,13 @@ public final class FrogletGeneratedSyntax {
             "property",
             "isEmpty: Bool",
             "Bool",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
             true,
             false,
-            "Returns whether the String is empty."
+            "Returns whether the String has no characters."
         ),
         new TypeMember(
             "String",
@@ -328,9 +532,15 @@ public final class FrogletGeneratedSyntax {
             "method",
             "contains(search: String): Bool",
             "Bool",
+            List.of(
+                new NativeParameter("search", "String", false, "Text to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
             true,
             false,
-            "Performs an ordinal, case-sensitive substring search."
+            "Returns whether this String contains search."
         ),
         new TypeMember(
             "String",
@@ -338,9 +548,15 @@ public final class FrogletGeneratedSyntax {
             "method",
             "startsWith(prefix: String): Bool",
             "Bool",
+            List.of(
+                new NativeParameter("prefix", "String", false, "Prefix to test.")
+            ),
+            false,
+            "std",
+            "std.fleti",
             true,
             false,
-            "Tests an ordinal, case-sensitive prefix."
+            "Returns whether this String starts with prefix."
         ),
         new TypeMember(
             "String",
@@ -348,9 +564,15 @@ public final class FrogletGeneratedSyntax {
             "method",
             "endsWith(suffix: String): Bool",
             "Bool",
+            List.of(
+                new NativeParameter("suffix", "String", false, "Suffix to test.")
+            ),
+            false,
+            "std",
+            "std.fleti",
             true,
             false,
-            "Tests an ordinal, case-sensitive suffix."
+            "Returns whether this String ends with suffix."
         ),
         new TypeMember(
             "String",
@@ -358,9 +580,15 @@ public final class FrogletGeneratedSyntax {
             "method",
             "indexOf(search: String): Int",
             "Int",
+            List.of(
+                new NativeParameter("search", "String", false, "Text to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
             true,
             false,
-            "Returns an ordinal index or -1 when absent."
+            "Returns the first ordinal index or -1."
         ),
         new TypeMember(
             "String",
@@ -368,9 +596,16 @@ public final class FrogletGeneratedSyntax {
             "method",
             "substring(start: Int, length?: Int): String",
             "String",
+            List.of(
+                new NativeParameter("start", "Int", false, "Zero-based start index."),
+                new NativeParameter("length", "Int", true, "Optional character count.")
+            ),
+            false,
+            "std",
+            "std.fleti",
             false,
             true,
-            "Returns a newly allocated substring."
+            "Returns a new String containing the requested range."
         ),
         new TypeMember(
             "String",
@@ -378,9 +613,16 @@ public final class FrogletGeneratedSyntax {
             "method",
             "replace(search: String, replacement: String): String",
             "String",
+            List.of(
+                new NativeParameter("search", "String", false, "Text to replace."),
+                new NativeParameter("replacement", "String", false, "Replacement text.")
+            ),
+            false,
+            "std",
+            "std.fleti",
             false,
             true,
-            "Returns a newly allocated String with ordinal replacements."
+            "Returns a new String with ordinal replacements."
         ),
         new TypeMember(
             "String",
@@ -388,9 +630,13 @@ public final class FrogletGeneratedSyntax {
             "method",
             "trim(): String",
             "String",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
             false,
             true,
-            "Returns a newly allocated trimmed String."
+            "Returns a new String without surrounding whitespace."
         ),
         new TypeMember(
             "String",
@@ -398,9 +644,13 @@ public final class FrogletGeneratedSyntax {
             "method",
             "toUpper(): String",
             "String",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
             false,
             true,
-            "Returns a newly allocated invariant uppercase String."
+            "Returns an invariant uppercase String."
         ),
         new TypeMember(
             "String",
@@ -408,9 +658,13 @@ public final class FrogletGeneratedSyntax {
             "method",
             "toLower(): String",
             "String",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
             false,
             true,
-            "Returns a newly allocated invariant lowercase String."
+            "Returns an invariant lowercase String."
         ),
         new TypeMember(
             "Sprite",
@@ -418,9 +672,13 @@ public final class FrogletGeneratedSyntax {
             "property",
             "x: Float",
             "Float",
+            List.of(),
+            false,
+            "core",
+            "core.fleti",
             true,
             false,
-            "Returns the Sprite X coordinate."
+            "Gets this sprite X coordinate."
         ),
         new TypeMember(
             "Sprite",
@@ -428,59 +686,99 @@ public final class FrogletGeneratedSyntax {
             "property",
             "y: Float",
             "Float",
+            List.of(),
+            false,
+            "core",
+            "core.fleti",
             true,
             false,
-            "Returns the Sprite Y coordinate."
+            "Gets this sprite Y coordinate."
         ),
         new TypeMember(
             "Sprite",
             "setPosition",
             "method",
-            "setPosition(x: Float, y: Float): Void",
+            "setPosition(x: Number, y: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("x", "Number", false, "New X coordinate."),
+                new NativeParameter("y", "Number", false, "New Y coordinate.")
+            ),
+            false,
+            "core",
+            "core.fleti",
             true,
             false,
-            "Sets the Sprite position."
+            "Sets this sprite position."
         ),
         new TypeMember(
             "Sprite",
             "move",
             "method",
-            "move(dx: Float, dy: Float): Void",
+            "move(deltaX: Number, deltaY: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("deltaX", "Number", false, "Horizontal movement."),
+                new NativeParameter("deltaY", "Number", false, "Vertical movement.")
+            ),
+            false,
+            "core",
+            "core.fleti",
             true,
             false,
-            "Moves the Sprite by a delta."
+            "Moves this sprite by a delta."
         ),
         new TypeMember(
             "Sprite",
             "setSize",
             "method",
-            "setSize(width: Float, height: Float): Void",
+            "setSize(width: Number, height: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("width", "Number", false, "New width."),
+                new NativeParameter("height", "Number", false, "New height.")
+            ),
+            false,
+            "core",
+            "core.fleti",
             true,
             false,
-            "Sets the Sprite size."
+            "Sets this sprite size in pixels."
         ),
         new TypeMember(
             "Sprite",
             "setColor",
             "method",
-            "setColor(red: Float, green: Float, blue: Float, alpha?: Float): Void",
+            "setColor(red: Number, green: Number, blue: Number, alpha?: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("red", "Number", false, "Red channel from 0 to 1."),
+                new NativeParameter("green", "Number", false, "Green channel from 0 to 1."),
+                new NativeParameter("blue", "Number", false, "Blue channel from 0 to 1."),
+                new NativeParameter("alpha", "Number", true, "Alpha channel from 0 to 1.")
+            ),
+            false,
+            "core",
+            "core.fleti",
             true,
             false,
-            "Sets the Sprite color."
+            "Sets this sprite tint using normalized channels."
         ),
         new TypeMember(
             "Sprite",
             "setRotation",
             "method",
-            "setRotation(degrees: Float): Void",
+            "setRotation(degrees: Number): Void",
             "Void",
+            List.of(
+                new NativeParameter("degrees", "Number", false, "Clockwise rotation in degrees.")
+            ),
+            false,
+            "core",
+            "core.fleti",
             true,
             false,
-            "Sets the Sprite rotation in degrees."
+            "Sets this sprite clockwise rotation."
         ),
         new TypeMember(
             "Sprite",
@@ -488,9 +786,15 @@ public final class FrogletGeneratedSyntax {
             "method",
             "setVisible(visible: Bool): Void",
             "Void",
+            List.of(
+                new NativeParameter("visible", "Bool", false, "True to show the sprite.")
+            ),
+            false,
+            "core",
+            "core.fleti",
             false,
             false,
-            "Changes Sprite visibility."
+            "Shows or hides this sprite."
         ),
         new TypeMember(
             "Sprite",
@@ -498,9 +802,199 @@ public final class FrogletGeneratedSyntax {
             "method",
             "destroy(): Void",
             "Void",
+            List.of(),
+            false,
+            "core",
+            "core.fleti",
             false,
             false,
-            "Destroys the Sprite."
+            "Destroys this sprite."
+        ),
+        new TypeMember(
+            "List",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            "Returns the number of values in this List."
+        ),
+        new TypeMember(
+            "List",
+            "add",
+            "method",
+            "add(value: Any): Void",
+            "Void",
+            List.of(
+                new NativeParameter("value", "Any", false, "Value to append.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            "Appends a value to this List."
+        ),
+        new TypeMember(
+            "List",
+            "removeAt",
+            "method",
+            "removeAt(index: Int): Any",
+            "Any",
+            List.of(
+                new NativeParameter("index", "Int", false, "Zero-based index to remove.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            "Removes and returns the value at index."
+        ),
+        new TypeMember(
+            "List",
+            "contains",
+            "method",
+            "contains(value: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("value", "Any", false, "Value to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            "Returns whether this List contains value."
+        ),
+        new TypeMember(
+            "List",
+            "indexOf",
+            "method",
+            "indexOf(value: Any): Int",
+            "Int",
+            List.of(
+                new NativeParameter("value", "Any", false, "Value to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            "Returns the first matching index or -1."
+        ),
+        new TypeMember(
+            "List",
+            "clear",
+            "method",
+            "clear(): Void",
+            "Void",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            "Removes every value from this List."
+        ),
+        new TypeMember(
+            "Map",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            "Returns the number of entries in this Map."
+        ),
+        new TypeMember(
+            "Map",
+            "containsKey",
+            "method",
+            "containsKey(key: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            "Returns whether this Map contains key."
+        ),
+        new TypeMember(
+            "Map",
+            "get",
+            "method",
+            "get(key: Any, fallback?: Any): Any",
+            "Any",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to read."),
+                new NativeParameter("fallback", "Any", true, "Value used when missing.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            "Returns the value for key, an optional fallback, or null."
+        ),
+        new TypeMember(
+            "Map",
+            "set",
+            "method",
+            "set(key: Any, value: Any): Any",
+            "Any",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to store."),
+                new NativeParameter("value", "Any", false, "Value to store.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            "Stores a value for key and returns the value."
+        ),
+        new TypeMember(
+            "Map",
+            "remove",
+            "method",
+            "remove(key: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to remove.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            "Removes key and returns whether it existed."
+        ),
+        new TypeMember(
+            "Map",
+            "clear",
+            "method",
+            "clear(): Void",
+            "Void",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            "Removes every entry from this Map."
         )
     );
 
@@ -508,17 +1002,26 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1105", "Grouped import cannot be empty."),
         new DiagnosticInfo("FLET1106", "Unsupported declaration in a class body."),
         new DiagnosticInfo("FLET1107", "Invalid assignment target."),
+        new DiagnosticInfo("FLET1202", "Undefined value name."),
+        new DiagnosticInfo("FLET1204", "Undefined function."),
+        new DiagnosticInfo("FLET1205", "Function, method, or constructor argument count mismatch."),
         new DiagnosticInfo("FLET1214", "Unknown annotation type."),
-        new DiagnosticInfo("FLET1215", "Annotated variable initialization or assignment type mismatch."),
-        new DiagnosticInfo("FLET1216", "Statically known function argument type mismatch."),
+        new DiagnosticInfo("FLET1215", "Annotated variable or field assignment contract mismatch."),
+        new DiagnosticInfo("FLET1216", "Statically known call argument type mismatch."),
         new DiagnosticInfo("FLET1217", "Statically known function return type mismatch."),
         new DiagnosticInfo("FLET1218", "Annotated receiver type does not expose the requested member."),
+        new DiagnosticInfo("FLET1219", "Statically known for-loop collection is not a List or Map."),
+        new DiagnosticInfo("FLET1220", "Statically known range start, end, or step is not an Int."),
+        new DiagnosticInfo("FLET1221", "Statically known range step is zero."),
+        new DiagnosticInfo("FLET1222", "break is used outside a loop."),
+        new DiagnosticInfo("FLET1223", "continue is used outside a loop."),
+        new DiagnosticInfo("FLET1224", "Statically known operator operand type mismatch."),
         new DiagnosticInfo("FLET1301", "Invalid source import or source import without an entry file path."),
         new DiagnosticInfo("FLET1302", "Imported source module cannot be read."),
         new DiagnosticInfo("FLET1303", "Source import cycle."),
         new DiagnosticInfo("FLET1304", "Duplicate exported name."),
         new DiagnosticInfo("FLET1305", "Only functions can be exported."),
-        new DiagnosticInfo("FLET1306", "Imported source symbol is missing or private."),
+        new DiagnosticInfo("FLET1306", "Imported source or native symbol is missing or private."),
         new DiagnosticInfo("FLET1307", "Imported module contains an event or executable top-level statement."),
         new DiagnosticInfo("FLET1308", "Duplicate or conflicting local import name."),
         new DiagnosticInfo("FLET1309", "Import or export is outside module scope."),
@@ -527,15 +1030,30 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1403", "Missing field or method, or unknown class receiver for field assignment."),
         new DiagnosticInfo("FLET1404", "Cannot assign to a constant field."),
         new DiagnosticInfo("FLET1405", "Class field default must be a literal."),
-        new DiagnosticInfo("FLET1406", "Constructor arguments are not supported."),
+        new DiagnosticInfo("FLET1407", "Constructor declaration is outside a class."),
+        new DiagnosticInfo("FLET1408", "Constructor returns an explicit value."),
+        new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
+        new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
+        new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),
+        new DiagnosticInfo("FLET1504", "Auto-included native module is not registered by the host."),
+        new DiagnosticInfo("FLET2001", "Runtime operator operand type mismatch."),
         new DiagnosticInfo("FLET2005", "Runtime annotated variable or parameter type mismatch."),
         new DiagnosticInfo("FLET2006", "Runtime annotated return type mismatch."),
         new DiagnosticInfo("FLET2401", "Invalid runtime object or field access."),
         new DiagnosticInfo("FLET2402", "Runtime assignment to a constant field."),
         new DiagnosticInfo("FLET2403", "Runtime typed-field mismatch."),
+        new DiagnosticInfo("FLET2501", "Invalid or out-of-bounds List index."),
+        new DiagnosticInfo("FLET2502", "Missing Map key during direct indexed access."),
+        new DiagnosticInfo("FLET2503", "Value is not indexable or iterable as a List or Map."),
+        new DiagnosticInfo("FLET2504", "Collection mutation was detected during iteration."),
+        new DiagnosticInfo("FLET2505", "Dynamic range step is zero."),
         new DiagnosticInfo("FLET3002", "Invalid native function or member arguments, including String bounds."),
+        new DiagnosticInfo("FLET3003", "Unknown legacy Sprite handle."),
         new DiagnosticInfo("FLET3004", "Receiver type does not expose the requested property or method."),
-        new DiagnosticInfo("FLET5004", "Native function or member is not allowed in a real-time callback.")
+        new DiagnosticInfo("FLET4005", "C# used an invalid or stale Froglet object handle."),
+        new DiagnosticInfo("FLET4006", "C# method invocation has the wrong argument count."),
+        new DiagnosticInfo("FLET4007", "C# attempted to invoke a Froglet VM that is already executing."),
+        new DiagnosticInfo("FLET5004", "Operation is not allowed in a real-time callback.")
     );
 
     private FrogletGeneratedSyntax() {
@@ -549,6 +1067,8 @@ public final class FrogletGeneratedSyntax {
         String module,
         String signature,
         String returnType,
+        List<NativeParameter> parameters,
+        boolean isVariadic,
         boolean realTimeSafe,
         boolean mayAllocate,
         String documentation
@@ -570,12 +1090,19 @@ public final class FrogletGeneratedSyntax {
     public record Parameter(String name, String type, boolean optional) {
     }
 
+    public record NativeParameter(String name, String type, boolean optional, String description) {
+    }
+
     public record TypeMember(
         String type,
         String name,
         String kind,
         String signature,
         String returnType,
+        List<NativeParameter> parameters,
+        boolean isVariadic,
+        String module,
+        String interfaceFileName,
         boolean realTimeSafe,
         boolean mayAllocate,
         String documentation
@@ -583,6 +1110,17 @@ public final class FrogletGeneratedSyntax {
     }
 
     public record DiagnosticInfo(String code, String summary) {
+    }
+
+    public record InterfaceSystem(
+        String extension,
+        boolean readOnlyDeclarations,
+        Set<String> keywords,
+        List<InterfaceModule> modules
+    ) {
+    }
+
+    public record InterfaceModule(String name, String fileName, String sourcePath) {
     }
 
     public record ModuleSystem(
@@ -595,7 +1133,20 @@ public final class FrogletGeneratedSyntax {
         boolean supportsGroupedImports,
         boolean supportsWildcards,
         boolean supportsReExports,
-        boolean supportsQualifiedCalls
+        boolean supportsQualifiedCalls,
+        ProjectManifest projectManifest
+    ) {
+    }
+
+    public record ProjectManifest(
+        String fileName,
+        String declarationKeyword,
+        String commentPrefix,
+        boolean optionalSemicolon,
+        String discovery,
+        List<String> defaultAutoIncludes,
+        boolean existingManifestReplacesDefault,
+        String sourceExclusionKeyword
     ) {
     }
 
@@ -603,16 +1154,87 @@ public final class FrogletGeneratedSyntax {
         boolean entryModuleOnly,
         boolean importable,
         boolean exportable,
+        String generatedClassSuffix,
+        String generatedGlobalGetterPrefix,
+        List<String> runtimeApiTypes,
+        boolean generatedMethodsRealTimeCertified,
         boolean constructorArguments,
         boolean constructorMayAllocate,
         boolean constructorRealTimeSafe,
+        String constructorKeyword,
+        int maximumConstructors,
+        boolean constructorParameters,
+        boolean implicitThisReturn,
+        boolean explicitReturnValue,
+        boolean constFieldInitialization,
         List<String> fieldDeclarations,
+        boolean supportsTypeFirstFields,
         String fieldDefaults,
         boolean methods,
         String thisKeyword,
         boolean staticMembers,
         boolean inheritance,
         boolean identityEquality,
+        boolean stableIdentityHash
+    ) {
+    }
+
+    public record VariableDeclarations(
+        boolean supportsNameFirst,
+        boolean supportsTypeFirst,
+        boolean typeFirstVarOptional,
+        boolean typeFirstConstExplicit,
+        boolean preserveDeclarationLayout
+    ) {
+    }
+
+    public record CollectionSystem(
+        String listType,
+        String mapType,
+        boolean genericTypes,
+        boolean iteration,
+        String iterationSyntax,
+        String iterationItemType,
+        String iterationVariableScope,
+        List<String> supportedIterationTypes,
+        String listIterationValue,
+        String mapIterationValue,
+        boolean evaluateCollectionOnce,
+        boolean iterationMayAllocate,
+        boolean iterationRealTimeSafe,
+        boolean mutationDuringIterationAllowed,
+        boolean rangeIteration,
+        String rangeSyntax,
+        String rangeExpressionContext,
+        String rangeItemType,
+        boolean rangeStartInclusive,
+        boolean rangeEndExclusive,
+        int rangeDefaultStep,
+        boolean rangePositiveStep,
+        boolean rangeNegativeStep,
+        boolean rangeZeroStepAllowed,
+        boolean rangeExpressionsEvaluatedOnce,
+        boolean rangeMayAllocate,
+        boolean rangeRealTimeSafe,
+        String contextualStepIdentifier,
+        boolean stepGloballyReserved,
+        boolean cStyleIteration,
+        boolean typedIterationVariable,
+        boolean destructuringIteration,
+        boolean generalMembershipOperator,
+        boolean loopControl,
+        String loopControlScope,
+        String breakTarget,
+        String whileContinueTarget,
+        String collectionForContinueTarget,
+        String rangeForContinueTarget,
+        boolean bareIdentifierMapKeys,
+        boolean trailingCommas,
+        boolean multilineLiterals,
+        boolean literalMayAllocate,
+        boolean literalRealTimeSafe,
+        boolean listIndexAssignmentRealTimeSafe,
+        boolean mapIndexAssignmentRealTimeSafe,
         boolean stableIdentityHash
     ) {
     }

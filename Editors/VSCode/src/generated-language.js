@@ -6,15 +6,21 @@ module.exports = {
     "declaration": [
       "class",
       "const",
+      "exclude",
       "export",
       "fun",
       "import",
+      "init",
       "on",
       "var"
     ],
     "control": [
+      "break",
+      "continue",
       "else",
+      "for",
       "if",
+      "in",
       "return",
       "while"
     ],
@@ -32,10 +38,13 @@ module.exports = {
     "resolutionBase": "entryDirectory",
     "privateByDefault": true,
     "exportedDeclarations": [
-      "function"
+      "function",
+      "entryClass",
+      "entryTypedGlobal"
     ],
     "importedFileTopLevels": [
       "import",
+      "exclude",
       "privateFunction",
       "exportedFunction"
     ],
@@ -43,25 +52,138 @@ module.exports = {
     "supportsGroupedImports": true,
     "supportsWildcards": true,
     "supportsReExports": false,
-    "supportsQualifiedCalls": false
+    "supportsQualifiedCalls": false,
+    "projectManifest": {
+      "fileName": "froglet.fletproj",
+      "declarationKeyword": "include",
+      "commentPrefix": "#",
+      "optionalSemicolon": true,
+      "discovery": "nearestParent",
+      "defaultAutoIncludes": [
+        "std"
+      ],
+      "existingManifestReplacesDefault": true,
+      "sourceExclusionKeyword": "exclude"
+    }
+  },
+  "interfaces": {
+    "extension": ".fleti",
+    "readOnlyDeclarations": true,
+    "keywords": [
+      "module",
+      "native",
+      "fun",
+      "type",
+      "property"
+    ],
+    "modules": [
+      {
+        "name": "std",
+        "fileName": "std.fleti",
+        "sourcePath": "Froglet/Interfaces/std.fleti"
+      },
+      {
+        "name": "core",
+        "fileName": "core.fleti",
+        "sourcePath": "Core/Scripting/FrogletBindings/Interfaces/core.fleti"
+      }
+    ]
+  },
+  "variables": {
+    "supportsNameFirst": true,
+    "supportsTypeFirst": true,
+    "typeFirstVarOptional": true,
+    "typeFirstConstExplicit": true,
+    "preserveDeclarationLayout": true
   },
   "classes": {
     "entryModuleOnly": true,
     "importable": false,
-    "exportable": false,
-    "constructorArguments": false,
+    "exportable": true,
+    "generatedClassSuffix": "Flet",
+    "generatedGlobalGetterPrefix": "Get",
+    "runtimeApiTypes": [
+      "IFletRuntimeExports",
+      "FletObjectHandle",
+      "FletFieldHandle",
+      "FletMethodHandle",
+      "FletInvocationResult"
+    ],
+    "generatedMethodsRealTimeCertified": false,
+    "constructorArguments": true,
     "constructorMayAllocate": true,
     "constructorRealTimeSafe": false,
+    "constructorKeyword": "init",
+    "maximumConstructors": 1,
+    "constructorParameters": true,
+    "implicitThisReturn": true,
+    "explicitReturnValue": false,
+    "constFieldInitialization": true,
     "fieldDeclarations": [
       "var",
       "const"
     ],
+    "supportsTypeFirstFields": true,
     "fieldDefaults": "literal",
     "methods": true,
     "thisKeyword": "this",
     "staticMembers": false,
     "inheritance": false,
     "identityEquality": true,
+    "stableIdentityHash": true
+  },
+  "collections": {
+    "listType": "List",
+    "mapType": "Map",
+    "genericTypes": false,
+    "iteration": true,
+    "iterationSyntax": "for (item in collection)",
+    "iterationItemType": "Any",
+    "iterationVariableScope": "body",
+    "supportedIterationTypes": [
+      "List",
+      "Map"
+    ],
+    "listIterationValue": "value",
+    "mapIterationValue": "key",
+    "evaluateCollectionOnce": true,
+    "iterationMayAllocate": false,
+    "iterationRealTimeSafe": true,
+    "mutationDuringIterationAllowed": false,
+    "rangeIteration": true,
+    "rangeSyntax": "for (item in start..end step amount)",
+    "rangeExpressionContext": "for",
+    "rangeItemType": "Int",
+    "rangeStartInclusive": true,
+    "rangeEndExclusive": true,
+    "rangeDefaultStep": 1,
+    "rangePositiveStep": true,
+    "rangeNegativeStep": true,
+    "rangeZeroStepAllowed": false,
+    "rangeExpressionsEvaluatedOnce": true,
+    "rangeMayAllocate": false,
+    "rangeRealTimeSafe": true,
+    "contextualStepIdentifier": "step",
+    "stepGloballyReserved": false,
+    "cStyleIteration": false,
+    "typedIterationVariable": false,
+    "destructuringIteration": false,
+    "generalMembershipOperator": false,
+    "loopControl": true,
+    "loopControlScope": "loop",
+    "breakTarget": "innermostLoopExit",
+    "continueTargets": {
+      "while": "condition",
+      "collectionFor": "increment",
+      "rangeFor": "increment"
+    },
+    "bareIdentifierMapKeys": true,
+    "trailingCommas": true,
+    "multilineLiterals": true,
+    "literalMayAllocate": true,
+    "literalRealTimeSafe": false,
+    "listIndexAssignmentRealTimeSafe": true,
+    "mapIndexAssignmentRealTimeSafe": false,
     "stableIdentityHash": true
   },
   "nativeImportPaths": [
@@ -88,11 +210,20 @@ module.exports = {
       "name": "print",
       "kind": "function",
       "module": "std",
-      "signature": "print(...values: Any): Void",
+      "signature": "print(values?: Any...): Void",
       "returnType": "Void",
+      "parameters": [
+        {
+          "name": "values",
+          "type": "Any",
+          "optional": true,
+          "description": "Values to display."
+        }
+      ],
+      "isVariadic": true,
       "realTimeSafe": true,
       "mayAllocate": true,
-      "documentation": "Writes the values separated by spaces and appends a line break."
+      "documentation": "Writes values to the host output separated by spaces."
     },
     {
       "name": "windowWidth",
@@ -100,9 +231,11 @@ module.exports = {
       "module": "core",
       "signature": "windowWidth(): Int",
       "returnType": "Int",
+      "parameters": [],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the current window width."
+      "documentation": "Gets the current window width in pixels."
     },
     {
       "name": "windowHeight",
@@ -110,9 +243,11 @@ module.exports = {
       "module": "core",
       "signature": "windowHeight(): Int",
       "returnType": "Int",
+      "parameters": [],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the current window height."
+      "documentation": "Gets the current window height in pixels."
     },
     {
       "name": "setBackground",
@@ -120,9 +255,33 @@ module.exports = {
       "module": "core",
       "signature": "setBackground(red: Number, green: Number, blue: Number, alpha?: Number): Void",
       "returnType": "Void",
+      "parameters": [
+        {
+          "name": "red",
+          "type": "Number",
+          "description": "Red channel from 0 to 1."
+        },
+        {
+          "name": "green",
+          "type": "Number",
+          "description": "Green channel from 0 to 1."
+        },
+        {
+          "name": "blue",
+          "type": "Number",
+          "description": "Blue channel from 0 to 1."
+        },
+        {
+          "name": "alpha",
+          "type": "Number",
+          "optional": true,
+          "description": "Alpha channel from 0 to 1."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets the window background color."
+      "documentation": "Sets the window clear color using normalized color channels."
     },
     {
       "name": "keyDown",
@@ -130,9 +289,17 @@ module.exports = {
       "module": "core",
       "signature": "keyDown(key: String): Bool",
       "returnType": "Bool",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "String",
+          "description": "Engine key name such as LEFT or SPACE."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns whether the named key is currently held."
+      "documentation": "Returns whether a keyboard key is currently held down."
     },
     {
       "name": "keyPressed",
@@ -140,9 +307,17 @@ module.exports = {
       "module": "core",
       "signature": "keyPressed(key: String): Bool",
       "returnType": "Bool",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "String",
+          "description": "Engine key name such as LEFT or SPACE."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns whether the named key was pressed this frame."
+      "documentation": "Returns whether a keyboard key was pressed during the current frame."
     },
     {
       "name": "mouseX",
@@ -150,9 +325,11 @@ module.exports = {
       "module": "core",
       "signature": "mouseX(): Float",
       "returnType": "Float",
+      "parameters": [],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the mouse X coordinate."
+      "documentation": "Gets the current mouse X coordinate."
     },
     {
       "name": "mouseY",
@@ -160,99 +337,241 @@ module.exports = {
       "module": "core",
       "signature": "mouseY(): Float",
       "returnType": "Float",
+      "parameters": [],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the mouse Y coordinate."
+      "documentation": "Gets the current mouse Y coordinate."
     },
     {
       "name": "createSprite",
       "kind": "function",
       "module": "core",
-      "signature": "createSprite(x: Number, y: Number, texture?: String (or null before layer), layer?: Int): Sprite",
+      "signature": "createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite",
       "returnType": "Sprite",
+      "parameters": [
+        {
+          "name": "x",
+          "type": "Number",
+          "description": "Initial X coordinate."
+        },
+        {
+          "name": "y",
+          "type": "Number",
+          "description": "Initial Y coordinate."
+        },
+        {
+          "name": "texture",
+          "type": "Any",
+          "optional": true,
+          "description": "Texture path or null for an untextured sprite."
+        },
+        {
+          "name": "layer",
+          "type": "Int",
+          "optional": true,
+          "description": "Render layer index."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": false,
       "mayAllocate": true,
-      "documentation": "Creates a Sprite and returns its opaque handle. Pass null as texture when supplying only a layer."
+      "documentation": "Creates a sprite at the requested position and returns its engine object."
     },
     {
       "name": "destroySprite",
       "kind": "function",
       "module": "core",
-      "signature": "destroySprite(sprite: Sprite): Void",
+      "signature": "destroySprite(sprite: Any): Void",
       "returnType": "Void",
+      "parameters": [
+        {
+          "name": "sprite",
+          "type": "Any",
+          "description": "Sprite object or legacy integer handle to destroy."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": false,
       "mayAllocate": false,
-      "documentation": "Destroys a Sprite."
+      "documentation": "Destroys a sprite and releases its engine-side state."
     },
     {
       "name": "setPosition",
       "kind": "function",
       "module": "core",
-      "signature": "setPosition(sprite: Sprite, x: Number, y: Number): Void",
+      "signature": "setPosition(sprite: Any, x: Number, y: Number): Void",
       "returnType": "Void",
+      "parameters": [
+        {
+          "name": "sprite",
+          "type": "Any",
+          "description": "Sprite object or legacy integer handle to move."
+        },
+        {
+          "name": "x",
+          "type": "Number",
+          "description": "New X coordinate."
+        },
+        {
+          "name": "y",
+          "type": "Number",
+          "description": "New Y coordinate."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets a Sprite position."
+      "documentation": "Sets a sprite position."
     },
     {
       "name": "spriteX",
       "kind": "function",
       "module": "core",
-      "signature": "spriteX(sprite: Sprite): Float",
+      "signature": "spriteX(sprite: Any): Float",
       "returnType": "Float",
+      "parameters": [
+        {
+          "name": "sprite",
+          "type": "Any",
+          "description": "Sprite object or legacy integer handle to inspect."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns a Sprite X coordinate."
+      "documentation": "Gets a sprite X coordinate."
     },
     {
       "name": "spriteY",
       "kind": "function",
       "module": "core",
-      "signature": "spriteY(sprite: Sprite): Float",
+      "signature": "spriteY(sprite: Any): Float",
       "returnType": "Float",
+      "parameters": [
+        {
+          "name": "sprite",
+          "type": "Any",
+          "description": "Sprite object or legacy integer handle to inspect."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns a Sprite Y coordinate."
+      "documentation": "Gets a sprite Y coordinate."
     },
     {
       "name": "setSize",
       "kind": "function",
       "module": "core",
-      "signature": "setSize(sprite: Sprite, width: Number, height: Number): Void",
+      "signature": "setSize(sprite: Any, width: Number, height: Number): Void",
       "returnType": "Void",
+      "parameters": [
+        {
+          "name": "sprite",
+          "type": "Any",
+          "description": "Sprite object or legacy integer handle to resize."
+        },
+        {
+          "name": "width",
+          "type": "Number",
+          "description": "New width."
+        },
+        {
+          "name": "height",
+          "type": "Number",
+          "description": "New height."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets a Sprite size."
+      "documentation": "Sets a sprite size in pixels."
     },
     {
       "name": "setColor",
       "kind": "function",
       "module": "core",
-      "signature": "setColor(sprite: Sprite, red: Number, green: Number, blue: Number, alpha?: Number): Void",
+      "signature": "setColor(sprite: Any, red: Number, green: Number, blue: Number, alpha?: Number): Void",
       "returnType": "Void",
+      "parameters": [
+        {
+          "name": "sprite",
+          "type": "Any",
+          "description": "Sprite object or legacy integer handle to tint."
+        },
+        {
+          "name": "red",
+          "type": "Number",
+          "description": "Red channel from 0 to 1."
+        },
+        {
+          "name": "green",
+          "type": "Number",
+          "description": "Green channel from 0 to 1."
+        },
+        {
+          "name": "blue",
+          "type": "Number",
+          "description": "Blue channel from 0 to 1."
+        },
+        {
+          "name": "alpha",
+          "type": "Number",
+          "optional": true,
+          "description": "Alpha channel from 0 to 1."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets a Sprite color."
+      "documentation": "Sets a sprite tint using normalized color channels."
     },
     {
       "name": "setRotation",
       "kind": "function",
       "module": "core",
-      "signature": "setRotation(sprite: Sprite, degrees: Number): Void",
+      "signature": "setRotation(sprite: Any, degrees: Number): Void",
       "returnType": "Void",
+      "parameters": [
+        {
+          "name": "sprite",
+          "type": "Any",
+          "description": "Sprite object or legacy integer handle to rotate."
+        },
+        {
+          "name": "degrees",
+          "type": "Number",
+          "description": "Clockwise rotation in degrees."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets a Sprite rotation in degrees."
+      "documentation": "Sets a sprite rotation in degrees."
     },
     {
       "name": "setVisible",
       "kind": "function",
       "module": "core",
-      "signature": "setVisible(sprite: Sprite, visible: Bool): Void",
+      "signature": "setVisible(sprite: Any, visible: Bool): Void",
       "returnType": "Void",
+      "parameters": [
+        {
+          "name": "sprite",
+          "type": "Any",
+          "description": "Sprite object or legacy integer handle to update."
+        },
+        {
+          "name": "visible",
+          "type": "Bool",
+          "description": "True to show the sprite."
+        }
+      ],
+      "isVariadic": false,
       "realTimeSafe": false,
       "mayAllocate": false,
-      "documentation": "Changes Sprite visibility."
+      "documentation": "Shows or hides a sprite."
     }
   ],
   "eventSymbols": [
@@ -325,6 +644,16 @@ module.exports = {
       "documentation": "Immutable UTF-16 String value."
     },
     {
+      "name": "List",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based ordered collection."
+    },
+    {
+      "name": "Map",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based insertion-ordered map."
+    },
+    {
       "name": "Void",
       "kind": "builtin",
       "documentation": "Function returns null and has no useful result."
@@ -332,7 +661,7 @@ module.exports = {
     {
       "name": "Sprite",
       "kind": "native",
-      "documentation": "Opaque FrogEngine Sprite handle."
+      "documentation": "Opaque FrogEngine Sprite engine object."
     }
   ],
   "typeMembers": [
@@ -344,7 +673,11 @@ module.exports = {
       "returnType": "Int",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the number of UTF-16 code units."
+      "documentation": "Returns the number of UTF-16 characters.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -354,7 +687,11 @@ module.exports = {
       "returnType": "Bool",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns whether the String is empty."
+      "documentation": "Returns whether the String has no characters.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -364,7 +701,19 @@ module.exports = {
       "returnType": "Bool",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Performs an ordinal, case-sensitive substring search."
+      "documentation": "Returns whether this String contains search.",
+      "parameters": [
+        {
+          "name": "search",
+          "type": "String",
+          "optional": false,
+          "variadic": false,
+          "description": "Text to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -374,7 +723,19 @@ module.exports = {
       "returnType": "Bool",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Tests an ordinal, case-sensitive prefix."
+      "documentation": "Returns whether this String starts with prefix.",
+      "parameters": [
+        {
+          "name": "prefix",
+          "type": "String",
+          "optional": false,
+          "variadic": false,
+          "description": "Prefix to test."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -384,7 +745,19 @@ module.exports = {
       "returnType": "Bool",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Tests an ordinal, case-sensitive suffix."
+      "documentation": "Returns whether this String ends with suffix.",
+      "parameters": [
+        {
+          "name": "suffix",
+          "type": "String",
+          "optional": false,
+          "variadic": false,
+          "description": "Suffix to test."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -394,7 +767,19 @@ module.exports = {
       "returnType": "Int",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns an ordinal index or -1 when absent."
+      "documentation": "Returns the first ordinal index or -1.",
+      "parameters": [
+        {
+          "name": "search",
+          "type": "String",
+          "optional": false,
+          "variadic": false,
+          "description": "Text to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -404,7 +789,26 @@ module.exports = {
       "returnType": "String",
       "realTimeSafe": false,
       "mayAllocate": true,
-      "documentation": "Returns a newly allocated substring."
+      "documentation": "Returns a new String containing the requested range.",
+      "parameters": [
+        {
+          "name": "start",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Zero-based start index."
+        },
+        {
+          "name": "length",
+          "type": "Int",
+          "optional": true,
+          "variadic": false,
+          "description": "Optional character count."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -414,7 +818,26 @@ module.exports = {
       "returnType": "String",
       "realTimeSafe": false,
       "mayAllocate": true,
-      "documentation": "Returns a newly allocated String with ordinal replacements."
+      "documentation": "Returns a new String with ordinal replacements.",
+      "parameters": [
+        {
+          "name": "search",
+          "type": "String",
+          "optional": false,
+          "variadic": false,
+          "description": "Text to replace."
+        },
+        {
+          "name": "replacement",
+          "type": "String",
+          "optional": false,
+          "variadic": false,
+          "description": "Replacement text."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -424,7 +847,11 @@ module.exports = {
       "returnType": "String",
       "realTimeSafe": false,
       "mayAllocate": true,
-      "documentation": "Returns a newly allocated trimmed String."
+      "documentation": "Returns a new String without surrounding whitespace.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -434,7 +861,11 @@ module.exports = {
       "returnType": "String",
       "realTimeSafe": false,
       "mayAllocate": true,
-      "documentation": "Returns a newly allocated invariant uppercase String."
+      "documentation": "Returns an invariant uppercase String.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "String",
@@ -444,7 +875,11 @@ module.exports = {
       "returnType": "String",
       "realTimeSafe": false,
       "mayAllocate": true,
-      "documentation": "Returns a newly allocated invariant lowercase String."
+      "documentation": "Returns an invariant lowercase String.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     },
     {
       "type": "Sprite",
@@ -454,7 +889,11 @@ module.exports = {
       "returnType": "Float",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the Sprite X coordinate."
+      "documentation": "Gets this sprite X coordinate.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
     },
     {
       "type": "Sprite",
@@ -464,57 +903,163 @@ module.exports = {
       "returnType": "Float",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the Sprite Y coordinate."
+      "documentation": "Gets this sprite Y coordinate.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
     },
     {
       "type": "Sprite",
       "name": "setPosition",
       "kind": "method",
-      "signature": "setPosition(x: Float, y: Float): Void",
+      "signature": "setPosition(x: Number, y: Number): Void",
       "returnType": "Void",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets the Sprite position."
+      "documentation": "Sets this sprite position.",
+      "parameters": [
+        {
+          "name": "x",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "New X coordinate."
+        },
+        {
+          "name": "y",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "New Y coordinate."
+        }
+      ],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
     },
     {
       "type": "Sprite",
       "name": "move",
       "kind": "method",
-      "signature": "move(dx: Float, dy: Float): Void",
+      "signature": "move(deltaX: Number, deltaY: Number): Void",
       "returnType": "Void",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Moves the Sprite by a delta."
+      "documentation": "Moves this sprite by a delta.",
+      "parameters": [
+        {
+          "name": "deltaX",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "Horizontal movement."
+        },
+        {
+          "name": "deltaY",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "Vertical movement."
+        }
+      ],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
     },
     {
       "type": "Sprite",
       "name": "setSize",
       "kind": "method",
-      "signature": "setSize(width: Float, height: Float): Void",
+      "signature": "setSize(width: Number, height: Number): Void",
       "returnType": "Void",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets the Sprite size."
+      "documentation": "Sets this sprite size in pixels.",
+      "parameters": [
+        {
+          "name": "width",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "New width."
+        },
+        {
+          "name": "height",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "New height."
+        }
+      ],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
     },
     {
       "type": "Sprite",
       "name": "setColor",
       "kind": "method",
-      "signature": "setColor(red: Float, green: Float, blue: Float, alpha?: Float): Void",
+      "signature": "setColor(red: Number, green: Number, blue: Number, alpha?: Number): Void",
       "returnType": "Void",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets the Sprite color."
+      "documentation": "Sets this sprite tint using normalized channels.",
+      "parameters": [
+        {
+          "name": "red",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "Red channel from 0 to 1."
+        },
+        {
+          "name": "green",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "Green channel from 0 to 1."
+        },
+        {
+          "name": "blue",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "Blue channel from 0 to 1."
+        },
+        {
+          "name": "alpha",
+          "type": "Number",
+          "optional": true,
+          "variadic": false,
+          "description": "Alpha channel from 0 to 1."
+        }
+      ],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
     },
     {
       "type": "Sprite",
       "name": "setRotation",
       "kind": "method",
-      "signature": "setRotation(degrees: Float): Void",
+      "signature": "setRotation(degrees: Number): Void",
       "returnType": "Void",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Sets the Sprite rotation in degrees."
+      "documentation": "Sets this sprite clockwise rotation.",
+      "parameters": [
+        {
+          "name": "degrees",
+          "type": "Number",
+          "optional": false,
+          "variadic": false,
+          "description": "Clockwise rotation in degrees."
+        }
+      ],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
     },
     {
       "type": "Sprite",
@@ -524,7 +1069,19 @@ module.exports = {
       "returnType": "Void",
       "realTimeSafe": false,
       "mayAllocate": false,
-      "documentation": "Changes Sprite visibility."
+      "documentation": "Shows or hides this sprite.",
+      "parameters": [
+        {
+          "name": "visible",
+          "type": "Bool",
+          "optional": false,
+          "variadic": false,
+          "description": "True to show the sprite."
+        }
+      ],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
     },
     {
       "type": "Sprite",
@@ -534,7 +1091,257 @@ module.exports = {
       "returnType": "Void",
       "realTimeSafe": false,
       "mayAllocate": false,
-      "documentation": "Destroys the Sprite."
+      "documentation": "Destroys this sprite.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "core",
+      "interfaceFileName": "core.fleti"
+    },
+    {
+      "type": "List",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of values in this List.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "List",
+      "name": "add",
+      "kind": "method",
+      "signature": "add(value: Any): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Appends a value to this List.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to append."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "List",
+      "name": "removeAt",
+      "kind": "method",
+      "signature": "removeAt(index: Int): Any",
+      "returnType": "Any",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes and returns the value at index.",
+      "parameters": [
+        {
+          "name": "index",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Zero-based index to remove."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "List",
+      "name": "contains",
+      "kind": "method",
+      "signature": "contains(value: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Returns whether this List contains value.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "List",
+      "name": "indexOf",
+      "kind": "method",
+      "signature": "indexOf(value: Any): Int",
+      "returnType": "Int",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Returns the first matching index or -1.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "List",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every value from this List.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "Map",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of entries in this Map.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "Map",
+      "name": "containsKey",
+      "kind": "method",
+      "signature": "containsKey(key: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether this Map contains key.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "Map",
+      "name": "get",
+      "kind": "method",
+      "signature": "get(key: Any, fallback?: Any): Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the value for key, an optional fallback, or null.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to read."
+        },
+        {
+          "name": "fallback",
+          "type": "Any",
+          "optional": true,
+          "variadic": false,
+          "description": "Value used when missing."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "Map",
+      "name": "set",
+      "kind": "method",
+      "signature": "set(key: Any, value: Any): Any",
+      "returnType": "Any",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Stores a value for key and returns the value.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to store."
+        },
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to store."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "Map",
+      "name": "remove",
+      "kind": "method",
+      "signature": "remove(key: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes key and returns whether it existed.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to remove."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
+    },
+    {
+      "type": "Map",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every entry from this Map.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti"
     }
   ],
   "diagnostics": [
@@ -551,16 +1358,28 @@ module.exports = {
       "summary": "Invalid assignment target."
     },
     {
+      "code": "FLET1202",
+      "summary": "Undefined value name."
+    },
+    {
+      "code": "FLET1204",
+      "summary": "Undefined function."
+    },
+    {
+      "code": "FLET1205",
+      "summary": "Function, method, or constructor argument count mismatch."
+    },
+    {
       "code": "FLET1214",
       "summary": "Unknown annotation type."
     },
     {
       "code": "FLET1215",
-      "summary": "Annotated variable initialization or assignment type mismatch."
+      "summary": "Annotated variable or field assignment contract mismatch."
     },
     {
       "code": "FLET1216",
-      "summary": "Statically known function argument type mismatch."
+      "summary": "Statically known call argument type mismatch."
     },
     {
       "code": "FLET1217",
@@ -569,6 +1388,30 @@ module.exports = {
     {
       "code": "FLET1218",
       "summary": "Annotated receiver type does not expose the requested member."
+    },
+    {
+      "code": "FLET1219",
+      "summary": "Statically known for-loop collection is not a List or Map."
+    },
+    {
+      "code": "FLET1220",
+      "summary": "Statically known range start, end, or step is not an Int."
+    },
+    {
+      "code": "FLET1221",
+      "summary": "Statically known range step is zero."
+    },
+    {
+      "code": "FLET1222",
+      "summary": "break is used outside a loop."
+    },
+    {
+      "code": "FLET1223",
+      "summary": "continue is used outside a loop."
+    },
+    {
+      "code": "FLET1224",
+      "summary": "Statically known operator operand type mismatch."
     },
     {
       "code": "FLET1301",
@@ -592,7 +1435,7 @@ module.exports = {
     },
     {
       "code": "FLET1306",
-      "summary": "Imported source symbol is missing or private."
+      "summary": "Imported source or native symbol is missing or private."
     },
     {
       "code": "FLET1307",
@@ -627,8 +1470,32 @@ module.exports = {
       "summary": "Class field default must be a literal."
     },
     {
-      "code": "FLET1406",
-      "summary": "Constructor arguments are not supported."
+      "code": "FLET1407",
+      "summary": "Constructor declaration is outside a class."
+    },
+    {
+      "code": "FLET1408",
+      "summary": "Constructor returns an explicit value."
+    },
+    {
+      "code": "FLET1501",
+      "summary": "Invalid froglet.fletproj declaration or native module name."
+    },
+    {
+      "code": "FLET1502",
+      "summary": "Duplicate project auto-include."
+    },
+    {
+      "code": "FLET1503",
+      "summary": "Project manifest cannot be read."
+    },
+    {
+      "code": "FLET1504",
+      "summary": "Auto-included native module is not registered by the host."
+    },
+    {
+      "code": "FLET2001",
+      "summary": "Runtime operator operand type mismatch."
     },
     {
       "code": "FLET2005",
@@ -651,23 +1518,69 @@ module.exports = {
       "summary": "Runtime typed-field mismatch."
     },
     {
+      "code": "FLET2501",
+      "summary": "Invalid or out-of-bounds List index."
+    },
+    {
+      "code": "FLET2502",
+      "summary": "Missing Map key during direct indexed access."
+    },
+    {
+      "code": "FLET2503",
+      "summary": "Value is not indexable or iterable as a List or Map."
+    },
+    {
+      "code": "FLET2504",
+      "summary": "Collection mutation was detected during iteration."
+    },
+    {
+      "code": "FLET2505",
+      "summary": "Dynamic range step is zero."
+    },
+    {
       "code": "FLET3002",
       "summary": "Invalid native function or member arguments, including String bounds."
+    },
+    {
+      "code": "FLET3003",
+      "summary": "Unknown legacy Sprite handle."
     },
     {
       "code": "FLET3004",
       "summary": "Receiver type does not expose the requested property or method."
     },
     {
+      "code": "FLET4005",
+      "summary": "C# used an invalid or stale Froglet object handle."
+    },
+    {
+      "code": "FLET4006",
+      "summary": "C# method invocation has the wrong argument count."
+    },
+    {
+      "code": "FLET4007",
+      "summary": "C# attempted to invoke a Froglet VM that is already executing."
+    },
+    {
       "code": "FLET5004",
-      "summary": "Native function or member is not allowed in a real-time callback."
+      "summary": "Operation is not allowed in a real-time callback."
     }
   ],
   "snippets": [
     {
       "label": "class",
       "detail": "Class declaration",
-      "insertText": "class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    fun ${5:method}(${6:parameters}): ${7:Void} {\n        ${0}\n    }\n}"
+      "insertText": "class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    init(${5:parameters}) {\n        ${6}\n    }\n\n    fun ${7:method}(${8:parameters}): ${9:Void} {\n        ${0}\n    }\n}"
+    },
+    {
+      "label": "typevar",
+      "detail": "Type-first variable declaration",
+      "insertText": "${1:Type} ${2:name} = ${0:value};"
+    },
+    {
+      "label": "typeconst",
+      "detail": "Type-first constant declaration",
+      "insertText": "const ${1:Type} ${2:name} = ${0:value};"
     },
     {
       "label": "importgroup",
@@ -690,6 +1603,16 @@ module.exports = {
       "insertText": "export fun ${1:name}(${2:parameters})${3:: ReturnType} {\n    ${0}\n}"
     },
     {
+      "label": "exportclass",
+      "detail": "Entry class exported for C# bindings",
+      "insertText": "export class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    ${0}\n}"
+    },
+    {
+      "label": "exportglobal",
+      "detail": "Typed entry global exported for C# bindings",
+      "insertText": "export ${1:Type} ${2:name} = ${0:value};"
+    },
+    {
       "label": "fun",
       "detail": "Function declaration",
       "insertText": "fun ${1:name}(${2:parameters}) {\n    ${0}\n}"
@@ -698,6 +1621,26 @@ module.exports = {
       "label": "if",
       "detail": "If block",
       "insertText": "if (${1:condition}) {\n    ${0}\n}"
+    },
+    {
+      "label": "for",
+      "detail": "Collection iteration",
+      "insertText": "for (${1:item} in ${2:collection}) {\n    ${0}\n}"
+    },
+    {
+      "label": "forrange",
+      "detail": "Integer range iteration",
+      "insertText": "for (${1:index} in ${2:0}..${3:end}${4: step amount}) {\n    ${0}\n}"
+    },
+    {
+      "label": "break",
+      "detail": "Exit the innermost loop",
+      "insertText": "break;"
+    },
+    {
+      "label": "continue",
+      "detail": "Continue the innermost loop",
+      "insertText": "continue;"
     },
     {
       "label": "ifelse",

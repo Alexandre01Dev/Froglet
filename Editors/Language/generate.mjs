@@ -5,13 +5,38 @@ import { fileURLToPath } from "node:url";
 
 const languageDirectory = path.dirname(fileURLToPath(import.meta.url));
 const editorsDirectory = path.dirname(languageDirectory);
+const repositoryDirectory = path.dirname(editorsDirectory);
 const metadataPath = path.join(languageDirectory, "froglet-language.json");
 const checkOnly = process.argv.includes("--check");
 const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
+const frogIconIco = await readFile(path.join(repositoryDirectory, "Core/Assets/Icons/frog_normal.ico"));
+const frogIconPng = await readFile(path.join(repositoryDirectory, "Core/Assets/Icons/frog_normal.png"));
 
 validateMetadata(metadata);
+const interfaceSources = new Map(await Promise.all(metadata.interfaces.modules.map(async (entry) => [
+  entry.fileName,
+  await readFile(path.join(repositoryDirectory, entry.sourcePath), "utf8")
+])));
+enrichNativeMemberMetadata(metadata, interfaceSources);
+validateEnrichedNativeMembers(metadata);
 
 const outputs = new Map([
+  [
+    path.join(editorsDirectory, "JetBrains/src/main/resources/icons/frog_normal.ico"),
+    frogIconIco
+  ],
+  [
+    path.join(editorsDirectory, "JetBrains/src/main/resources/icons/frog_normal.png"),
+    frogIconPng
+  ],
+  [
+    path.join(editorsDirectory, "VSCode/icons/frog_normal.ico"),
+    frogIconIco
+  ],
+  [
+    path.join(editorsDirectory, "VSCode/icons/frog_normal.png"),
+    frogIconPng
+  ],
   [
     path.join(editorsDirectory, "JetBrains/src/main/java/com/frogengine/froglet/generated/FrogletGeneratedSyntax.java"),
     generateJava(metadata)
@@ -25,6 +50,14 @@ const outputs = new Map([
     asJson(generateTextMateGrammar(metadata))
   ],
   [
+    path.join(editorsDirectory, "VSCode/syntaxes/froglet-interface.tmLanguage.json"),
+    asJson(generateInterfaceTextMateGrammar(metadata))
+  ],
+  [
+    path.join(editorsDirectory, "VSCode/syntaxes/froglet-project.tmLanguage.json"),
+    asJson(generateProjectTextMateGrammar(metadata))
+  ],
+  [
     path.join(editorsDirectory, "VSCode/src/generated-language.js"),
     generateJavaScript(metadata)
   ],
@@ -34,17 +67,23 @@ const outputs = new Map([
   ]
 ]);
 
+for (const [fileName, source] of interfaceSources) {
+  outputs.set(path.join(editorsDirectory, "VSCode/interfaces", fileName), source);
+  outputs.set(path.join(editorsDirectory, "JetBrains/src/main/resources/froglet-interfaces", fileName), source);
+}
+
 let hasDrift = false;
 for (const [outputPath, expected] of outputs) {
   if (checkOnly) {
-    let actual = "";
+    let actual = Buffer.alloc(0);
     try {
-      actual = await readFile(outputPath, "utf8");
+      actual = await readFile(outputPath);
     } catch {
       // A missing generated file is reported as drift below.
     }
 
-    if (actual !== expected) {
+    const expectedBytes = Buffer.isBuffer(expected) ? expected : Buffer.from(expected, "utf8");
+    if (!actual.equals(expectedBytes)) {
       console.error(`Generated file is stale: ${path.relative(editorsDirectory, outputPath)}`);
       hasDrift = true;
     }
@@ -60,7 +99,7 @@ if (hasDrift) {
 }
 
 function validateMetadata(value) {
-  assert.equal(value.schemaVersion, 4, "Unsupported metadata schema version.");
+  assert.equal(value.schemaVersion, 7, "Unsupported metadata schema version.");
   assert.equal(value.id, "froglet");
   assert.deepEqual(value.extensions, [".flet"]);
 
@@ -73,31 +112,73 @@ function validateMetadata(value) {
   assert.ok(value.keywords.literals.includes("null"), "null must be an implemented literal keyword.");
   assert.ok(value.keywords.declaration.includes("import"), "import must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("export"), "export must be an implemented declaration keyword.");
+  assert.ok(value.keywords.declaration.includes("exclude"), "exclude must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("class"), "class must be an implemented declaration keyword.");
+  assert.ok(value.keywords.declaration.includes("init"), "init must be an implemented declaration keyword.");
+  assert.ok(value.keywords.control.includes("for"), "for must be an implemented control keyword.");
+  assert.ok(value.keywords.control.includes("in"), "in must be an implemented control keyword.");
+  assert.ok(!implementedKeywords.includes("step") && !value.futureKeywords.includes("step"),
+    "step is contextual and must remain an ordinary identifier token.");
   assert.deepEqual(value.keywords.context, ["this"]);
   assert.ok(value.punctuation.includes(":"), "Colon punctuation is required for type annotations.");
+  assert.ok(value.punctuation.includes("[") && value.punctuation.includes("]"),
+    "Collection punctuation requires square brackets.");
 
   assert.equal(value.modules.sourceExtension, ".flet");
   assert.equal(value.modules.resolutionBase, "entryDirectory");
   assert.equal(value.modules.privateByDefault, true);
-  assert.deepEqual(value.modules.exportedDeclarations, ["function"]);
+  assert.deepEqual(value.modules.exportedDeclarations, ["function", "entryClass", "entryTypedGlobal"]);
   assert.deepEqual(
     value.modules.importedFileTopLevels,
-    ["import", "privateFunction", "exportedFunction"]
+    ["import", "exclude", "privateFunction", "exportedFunction"]
   );
   assert.equal(value.modules.supportsAliases, false);
   assert.equal(value.modules.supportsGroupedImports, true);
   assert.equal(value.modules.supportsWildcards, true);
   assert.equal(value.modules.supportsReExports, false);
   assert.equal(value.modules.supportsQualifiedCalls, false);
+  assert.equal(value.modules.projectManifest.fileName, "froglet.fletproj");
+  assert.equal(value.modules.projectManifest.declarationKeyword, "include");
+  assert.deepEqual(value.modules.projectManifest.defaultAutoIncludes, ["std"]);
+  assert.equal(value.modules.projectManifest.existingManifestReplacesDefault, true);
+  assert.equal(value.modules.projectManifest.sourceExclusionKeyword, "exclude");
+
+  assert.equal(value.interfaces.extension, ".fleti");
+  assert.equal(value.interfaces.readOnlyDeclarations, true);
+  assert.deepEqual(value.interfaces.keywords, ["module", "native", "fun", "type", "property"]);
+  assert.ok(value.interfaces.modules.some((entry) =>
+    entry.name === "std" && entry.fileName === "std.fleti" &&
+    entry.sourcePath === "Froglet/Interfaces/std.fleti"));
+  assert.ok(value.interfaces.modules.some((entry) =>
+    entry.name === "core" && entry.fileName === "core.fleti" &&
+    entry.sourcePath === "Core/Scripting/FrogletBindings/Interfaces/core.fleti"));
+
+  assert.equal(value.variables.supportsNameFirst, true);
+  assert.equal(value.variables.supportsTypeFirst, true);
+  assert.equal(value.variables.typeFirstVarOptional, true);
+  assert.equal(value.variables.typeFirstConstExplicit, true);
+  assert.equal(value.variables.preserveDeclarationLayout, true);
 
   assert.equal(value.classes.entryModuleOnly, true);
   assert.equal(value.classes.importable, false);
-  assert.equal(value.classes.exportable, false);
-  assert.equal(value.classes.constructorArguments, false);
+  assert.equal(value.classes.exportable, true);
+  assert.equal(value.classes.generatedClassSuffix, "Flet");
+  assert.equal(value.classes.generatedGlobalGetterPrefix, "Get");
+  assert.deepEqual(value.classes.runtimeApiTypes, [
+    "IFletRuntimeExports", "FletObjectHandle", "FletFieldHandle", "FletMethodHandle", "FletInvocationResult"
+  ]);
+  assert.equal(value.classes.generatedMethodsRealTimeCertified, false);
+  assert.equal(value.classes.constructorArguments, true);
   assert.equal(value.classes.constructorMayAllocate, true);
   assert.equal(value.classes.constructorRealTimeSafe, false);
+  assert.equal(value.classes.constructorKeyword, "init");
+  assert.equal(value.classes.maximumConstructors, 1);
+  assert.equal(value.classes.constructorParameters, true);
+  assert.equal(value.classes.implicitThisReturn, true);
+  assert.equal(value.classes.explicitReturnValue, false);
+  assert.equal(value.classes.constFieldInitialization, true);
   assert.deepEqual(value.classes.fieldDeclarations, ["var", "const"]);
+  assert.equal(value.classes.supportsTypeFirstFields, true);
   assert.equal(value.classes.fieldDefaults, "literal");
   assert.equal(value.classes.methods, true);
   assert.equal(value.classes.thisKeyword, "this");
@@ -106,11 +187,61 @@ function validateMetadata(value) {
   assert.equal(value.classes.identityEquality, true);
   assert.equal(value.classes.stableIdentityHash, true);
 
+  assert.equal(value.collections.listType, "List");
+  assert.equal(value.collections.mapType, "Map");
+  assert.equal(value.collections.genericTypes, false);
+  assert.equal(value.collections.iteration, true);
+  assert.equal(value.collections.iterationSyntax, "for (item in collection)");
+  assert.equal(value.collections.iterationItemType, "Any");
+  assert.equal(value.collections.iterationVariableScope, "body");
+  assert.deepEqual(value.collections.supportedIterationTypes, ["List", "Map"]);
+  assert.equal(value.collections.listIterationValue, "value");
+  assert.equal(value.collections.mapIterationValue, "key");
+  assert.equal(value.collections.evaluateCollectionOnce, true);
+  assert.equal(value.collections.iterationMayAllocate, false);
+  assert.equal(value.collections.iterationRealTimeSafe, true);
+  assert.equal(value.collections.mutationDuringIterationAllowed, false);
+  assert.equal(value.collections.rangeIteration, true);
+  assert.equal(value.collections.rangeSyntax, "for (item in start..end step amount)");
+  assert.equal(value.collections.rangeExpressionContext, "for");
+  assert.equal(value.collections.rangeItemType, "Int");
+  assert.equal(value.collections.rangeStartInclusive, true);
+  assert.equal(value.collections.rangeEndExclusive, true);
+  assert.equal(value.collections.rangeDefaultStep, 1);
+  assert.equal(value.collections.rangePositiveStep, true);
+  assert.equal(value.collections.rangeNegativeStep, true);
+  assert.equal(value.collections.rangeZeroStepAllowed, false);
+  assert.equal(value.collections.rangeExpressionsEvaluatedOnce, true);
+  assert.equal(value.collections.rangeMayAllocate, false);
+  assert.equal(value.collections.rangeRealTimeSafe, true);
+  assert.equal(value.collections.contextualStepIdentifier, "step");
+  assert.equal(value.collections.stepGloballyReserved, false);
+  assert.equal(value.collections.cStyleIteration, false);
+  assert.equal(value.collections.typedIterationVariable, false);
+  assert.equal(value.collections.destructuringIteration, false);
+  assert.equal(value.collections.generalMembershipOperator, false);
+  assert.equal(value.collections.loopControl, true);
+  assert.equal(value.collections.loopControlScope, "loop");
+  assert.equal(value.collections.breakTarget, "innermostLoopExit");
+  assert.deepEqual(value.collections.continueTargets, {
+    while: "condition",
+    collectionFor: "increment",
+    rangeFor: "increment"
+  });
+  assert.equal(value.collections.bareIdentifierMapKeys, true);
+  assert.equal(value.collections.trailingCommas, true);
+  assert.equal(value.collections.multilineLiterals, true);
+  assert.equal(value.collections.literalMayAllocate, true);
+  assert.equal(value.collections.literalRealTimeSafe, false);
+  assert.equal(value.collections.listIndexAssignmentRealTimeSafe, true);
+  assert.equal(value.collections.mapIndexAssignmentRealTimeSafe, false);
+  assert.equal(value.collections.stableIdentityHash, true);
+
   const typeNames = value.types.map((type) => type.name);
   assert.equal(new Set(typeNames).size, typeNames.length, "Type names must be unique.");
   assert.deepEqual(
     typeNames.filter((name) => name !== "Sprite").sort(),
-    ["Any", "Bool", "Float", "Int", "Null", "Number", "String", "Void"],
+    ["Any", "Bool", "Float", "Int", "List", "Map", "Null", "Number", "String", "Void"],
     "Canonical built-in types must match Froglet."
   );
   assert.ok(typeNames.includes("Sprite"), "The Core Sprite native type is required.");
@@ -124,16 +255,32 @@ function validateMetadata(value) {
   }
   for (const symbol of value.nativeSymbols) {
     assert.ok(typeNames.includes(symbol.returnType), `Unknown native return type: ${symbol.returnType}`);
+    assert.equal(typeof symbol.isVariadic, "boolean", `Missing variadic metadata for ${symbol.name}`);
+    assert.ok(Array.isArray(symbol.parameters), `Missing parameter metadata for ${symbol.name}`);
+    let foundOptional = false;
+    for (const parameter of symbol.parameters) {
+      assert.ok(typeNames.includes(parameter.type), `Unknown native parameter type: ${parameter.type}`);
+      assert.ok(parameter.description?.length > 0, `Missing native parameter documentation: ${symbol.name}.${parameter.name}`);
+      assert.ok(!foundOptional || parameter.optional,
+        `Required native parameter follows an optional parameter: ${symbol.name}.${parameter.name}`);
+      foundOptional ||= parameter.optional === true;
+    }
+    assert.ok(!symbol.isVariadic || symbol.parameters.length > 0,
+      `Variadic native symbol requires a final parameter: ${symbol.name}`);
   }
 
   const diagnosticCodes = value.diagnostics.map((diagnostic) => diagnostic.code);
   assert.equal(new Set(diagnosticCodes).size, diagnosticCodes.length, "Diagnostic codes must be unique.");
   for (const requiredCode of [
     "FLET1105", "FLET1106", "FLET1107",
-    "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218",
+    "FLET1205", "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219",
+    "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305", "FLET1306", "FLET1307", "FLET1308", "FLET1309",
-    "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1406",
-    "FLET2005", "FLET2006", "FLET2401", "FLET2402", "FLET2403", "FLET3004"
+    "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408",
+    "FLET1501", "FLET1502", "FLET1503", "FLET1504",
+    "FLET2005", "FLET2006", "FLET2401", "FLET2402", "FLET2403",
+    "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET3003", "FLET3004",
+    "FLET4005", "FLET4006", "FLET4007"
   ]) {
     assert.ok(diagnosticCodes.includes(requiredCode), `Missing diagnostic metadata for ${requiredCode}.`);
   }
@@ -142,6 +289,108 @@ function validateMetadata(value) {
   assert.ok(operators.length > 0, "At least one operator is required.");
   assert.ok(value.brackets.some(([open, close]) => open === "{" && close === "}"));
   assert.ok(value.brackets.some(([open, close]) => open === "(" && close === ")"));
+  assert.ok(value.brackets.some(([open, close]) => open === "[" && close === "]"));
+}
+
+function enrichNativeMemberMetadata(value, sources) {
+  const descriptors = new Map();
+  for (const module of value.interfaces.modules) {
+    const source = sources.get(module.fileName);
+    let currentType;
+    let documentation = [];
+    for (const rawLine of source.split(/\r?\n/u)) {
+      const line = rawLine.trim();
+      if (line.startsWith("///")) {
+        documentation.push(line.slice(3).trim());
+        continue;
+      }
+      const typeMatch = /^native type ([A-Za-z_][A-Za-z0-9_]*) \{$/u.exec(line);
+      if (typeMatch) {
+        currentType = typeMatch[1];
+        documentation = [];
+        continue;
+      }
+      if (line === "}") {
+        currentType = undefined;
+        documentation = [];
+        continue;
+      }
+      const functionMatch = /^native fun ([A-Za-z_][A-Za-z0-9_]*\([^;]*\): ([A-Za-z_][A-Za-z0-9_]*));$/u
+        .exec(line);
+      const propertyMatch = /^native property ([A-Za-z_][A-Za-z0-9_]*): ([A-Za-z_][A-Za-z0-9_]*);$/u.exec(line);
+      if (currentType && (functionMatch || propertyMatch)) {
+        const signature = functionMatch ? functionMatch[1] : `${propertyMatch[1]}: ${propertyMatch[2]}`;
+        const name = functionMatch ? signature.slice(0, signature.indexOf("(")) : propertyMatch[1];
+        const parameters = functionMatch
+          ? parseInterfaceParameters(signature, documentation)
+          : [];
+        const safety = parseInterfaceSafety(documentation);
+        descriptors.set(`${currentType}.${name}`, {
+          signature,
+          returnType: functionMatch ? functionMatch[2] : propertyMatch[2],
+          parameters,
+          isVariadic: parameters.some((parameter) => parameter.variadic),
+          module: module.name,
+          interfaceFileName: module.fileName,
+          documentation: documentation.find((entry) =>
+            entry.length > 0 && !entry.startsWith("@param ") && !entry.startsWith("Real-time:")) ?? "",
+          ...safety
+        });
+      }
+      if (line.length > 0 && !line.startsWith("//")) {
+        documentation = [];
+      }
+    }
+  }
+  value.typeMembers = value.typeMembers.map((member) => {
+    const descriptor = descriptors.get(`${member.type}.${member.name}`);
+    assert.ok(descriptor, `Missing .fleti declaration for ${member.type}.${member.name}.`);
+    return { ...member, ...descriptor };
+  });
+}
+
+function parseInterfaceParameters(signature, documentation) {
+  const open = signature.indexOf("(");
+  const close = signature.lastIndexOf(")");
+  const source = signature.slice(open + 1, close).trim();
+  if (source.length === 0) {
+    return [];
+  }
+  const descriptions = new Map(documentation
+    .map((entry) => /^@param ([A-Za-z_][A-Za-z0-9_]*) (.+)$/u.exec(entry))
+    .filter(Boolean)
+    .map((match) => [match[1], match[2]]));
+  return source.split(",").map((entry) => {
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?: ([A-Za-z_][A-Za-z0-9_]*)(\.\.\.)?$/u.exec(entry.trim());
+    assert.ok(match, `Unsupported .fleti parameter: ${entry.trim()}.`);
+    return {
+      name: match[1],
+      type: match[3],
+      optional: Boolean(match[2]),
+      variadic: Boolean(match[4]),
+      description: descriptions.get(match[1]) ?? ""
+    };
+  });
+}
+
+function parseInterfaceSafety(documentation) {
+  const line = documentation.find((entry) => entry.startsWith("Real-time:"));
+  assert.ok(line, "Native member declaration is missing real-time/allocation documentation.");
+  const match = /^Real-time: (safe|unsafe)\. Allocation: (none|possible)\.$/u.exec(line);
+  assert.ok(match, `Invalid .fleti safety documentation: ${line}.`);
+  return { realTimeSafe: match[1] === "safe", mayAllocate: match[2] === "possible" };
+}
+
+function validateEnrichedNativeMembers(value) {
+  for (const member of value.typeMembers) {
+    assert.ok(Array.isArray(member.parameters), `${member.type}.${member.name} parameters are missing.`);
+    assert.equal(typeof member.isVariadic, "boolean");
+    assert.ok(member.module.length > 0 && member.interfaceFileName.endsWith(".fleti"));
+    for (const parameter of member.parameters) {
+      assert.ok(parameter.description.length > 0,
+        `${member.type}.${member.name}.${parameter.name} parameter documentation is missing.`);
+    }
+  }
 }
 
 function generateJava(value) {
@@ -172,6 +421,16 @@ function generateJava(value) {
     `    public static final List<String> OPERATORS = ${javaList(operators)};\n` +
     `    public static final Set<String> TYPE_NAMES = ${javaSet(types.map((type) => type.name))};\n` +
     `    public static final List<String> NATIVE_IMPORT_PATHS = ${javaList(nativeImportPaths)};\n` +
+    `    public static final InterfaceSystem INTERFACES = new InterfaceSystem(\n` +
+    `        ${javaString(value.interfaces.extension)},\n` +
+    `        ${value.interfaces.readOnlyDeclarations},\n` +
+    `        ${javaSet(value.interfaces.keywords)},\n` +
+    `        List.of(\n` +
+    value.interfaces.modules.map((entry) =>
+      `            new InterfaceModule(${javaString(entry.name)}, ${javaString(entry.fileName)}, ` +
+      `${javaString(entry.sourcePath)})`)
+      .join(",\n") + `\n        )\n` +
+    `    );\n` +
     `    public static final ModuleSystem MODULES = new ModuleSystem(\n` +
     `        ${javaString(value.modules.sourceExtension)},\n` +
     `        ${javaString(value.modules.resolutionBase)},\n` +
@@ -182,16 +441,37 @@ function generateJava(value) {
     `        ${value.modules.supportsGroupedImports},\n` +
     `        ${value.modules.supportsWildcards},\n` +
     `        ${value.modules.supportsReExports},\n` +
-    `        ${value.modules.supportsQualifiedCalls}\n` +
+    `        ${value.modules.supportsQualifiedCalls},\n` +
+    `        new ProjectManifest(\n` +
+    `            ${javaString(value.modules.projectManifest.fileName)},\n` +
+    `            ${javaString(value.modules.projectManifest.declarationKeyword)},\n` +
+    `            ${javaString(value.modules.projectManifest.commentPrefix)},\n` +
+    `            ${value.modules.projectManifest.optionalSemicolon},\n` +
+    `            ${javaString(value.modules.projectManifest.discovery)},\n` +
+    `            ${javaList(value.modules.projectManifest.defaultAutoIncludes)},\n` +
+    `            ${value.modules.projectManifest.existingManifestReplacesDefault},\n` +
+    `            ${javaString(value.modules.projectManifest.sourceExclusionKeyword)}\n` +
+    `        )\n` +
     `    );\n` +
     `    public static final ClassSystem CLASSES = new ClassSystem(\n` +
     `        ${value.classes.entryModuleOnly},\n` +
     `        ${value.classes.importable},\n` +
     `        ${value.classes.exportable},\n` +
+    `        ${javaString(value.classes.generatedClassSuffix)},\n` +
+    `        ${javaString(value.classes.generatedGlobalGetterPrefix)},\n` +
+    `        ${javaList(value.classes.runtimeApiTypes)},\n` +
+    `        ${value.classes.generatedMethodsRealTimeCertified},\n` +
     `        ${value.classes.constructorArguments},\n` +
     `        ${value.classes.constructorMayAllocate},\n` +
     `        ${value.classes.constructorRealTimeSafe},\n` +
+    `        ${javaString(value.classes.constructorKeyword)},\n` +
+    `        ${value.classes.maximumConstructors},\n` +
+    `        ${value.classes.constructorParameters},\n` +
+    `        ${value.classes.implicitThisReturn},\n` +
+    `        ${value.classes.explicitReturnValue},\n` +
+    `        ${value.classes.constFieldInitialization},\n` +
     `        ${javaList(value.classes.fieldDeclarations)},\n` +
+    `        ${value.classes.supportsTypeFirstFields},\n` +
     `        ${javaString(value.classes.fieldDefaults)},\n` +
     `        ${value.classes.methods},\n` +
     `        ${javaString(value.classes.thisKeyword)},\n` +
@@ -199,6 +479,62 @@ function generateJava(value) {
     `        ${value.classes.inheritance},\n` +
     `        ${value.classes.identityEquality},\n` +
     `        ${value.classes.stableIdentityHash}\n` +
+    `    );\n` +
+    `    public static final VariableDeclarations VARIABLES = new VariableDeclarations(\n` +
+    `        ${value.variables.supportsNameFirst},\n` +
+    `        ${value.variables.supportsTypeFirst},\n` +
+    `        ${value.variables.typeFirstVarOptional},\n` +
+    `        ${value.variables.typeFirstConstExplicit},\n` +
+    `        ${value.variables.preserveDeclarationLayout}\n` +
+    `    );\n` +
+    `    public static final CollectionSystem COLLECTIONS = new CollectionSystem(\n` +
+    `        ${javaString(value.collections.listType)},\n` +
+    `        ${javaString(value.collections.mapType)},\n` +
+    `        ${value.collections.genericTypes},\n` +
+    `        ${value.collections.iteration},\n` +
+    `        ${javaString(value.collections.iterationSyntax)},\n` +
+    `        ${javaString(value.collections.iterationItemType)},\n` +
+    `        ${javaString(value.collections.iterationVariableScope)},\n` +
+    `        ${javaList(value.collections.supportedIterationTypes)},\n` +
+    `        ${javaString(value.collections.listIterationValue)},\n` +
+    `        ${javaString(value.collections.mapIterationValue)},\n` +
+    `        ${value.collections.evaluateCollectionOnce},\n` +
+    `        ${value.collections.iterationMayAllocate},\n` +
+    `        ${value.collections.iterationRealTimeSafe},\n` +
+    `        ${value.collections.mutationDuringIterationAllowed},\n` +
+    `        ${value.collections.rangeIteration},\n` +
+    `        ${javaString(value.collections.rangeSyntax)},\n` +
+    `        ${javaString(value.collections.rangeExpressionContext)},\n` +
+    `        ${javaString(value.collections.rangeItemType)},\n` +
+    `        ${value.collections.rangeStartInclusive},\n` +
+    `        ${value.collections.rangeEndExclusive},\n` +
+    `        ${value.collections.rangeDefaultStep},\n` +
+    `        ${value.collections.rangePositiveStep},\n` +
+    `        ${value.collections.rangeNegativeStep},\n` +
+    `        ${value.collections.rangeZeroStepAllowed},\n` +
+    `        ${value.collections.rangeExpressionsEvaluatedOnce},\n` +
+    `        ${value.collections.rangeMayAllocate},\n` +
+    `        ${value.collections.rangeRealTimeSafe},\n` +
+    `        ${javaString(value.collections.contextualStepIdentifier)},\n` +
+    `        ${value.collections.stepGloballyReserved},\n` +
+    `        ${value.collections.cStyleIteration},\n` +
+    `        ${value.collections.typedIterationVariable},\n` +
+    `        ${value.collections.destructuringIteration},\n` +
+    `        ${value.collections.generalMembershipOperator},\n` +
+    `        ${value.collections.loopControl},\n` +
+    `        ${javaString(value.collections.loopControlScope)},\n` +
+    `        ${javaString(value.collections.breakTarget)},\n` +
+    `        ${javaString(value.collections.continueTargets.while)},\n` +
+    `        ${javaString(value.collections.continueTargets.collectionFor)},\n` +
+    `        ${javaString(value.collections.continueTargets.rangeFor)},\n` +
+    `        ${value.collections.bareIdentifierMapKeys},\n` +
+    `        ${value.collections.trailingCommas},\n` +
+    `        ${value.collections.multilineLiterals},\n` +
+    `        ${value.collections.literalMayAllocate},\n` +
+    `        ${value.collections.literalRealTimeSafe},\n` +
+    `        ${value.collections.listIndexAssignmentRealTimeSafe},\n` +
+    `        ${value.collections.mapIndexAssignmentRealTimeSafe},\n` +
+    `        ${value.collections.stableIdentityHash}\n` +
     `    );\n` +
     `    public static final List<TypeInfo> TYPES = List.of(\n` +
     types.map((type) =>
@@ -211,6 +547,8 @@ function generateJava(value) {
       `            ${javaString(symbol.module)},\n` +
       `            ${javaString(symbol.signature)},\n` +
       `            ${javaString(symbol.returnType)},\n` +
+      `            ${javaNativeParameterList(symbol.parameters)},\n` +
+      `            ${symbol.isVariadic},\n` +
       `            ${symbol.realTimeSafe},\n` +
       `            ${symbol.mayAllocate},\n` +
       `            ${javaString(symbol.documentation)}\n` +
@@ -232,6 +570,10 @@ function generateJava(value) {
       `            ${javaString(member.kind)},\n` +
       `            ${javaString(member.signature)},\n` +
       `            ${javaString(member.returnType)},\n` +
+      `            ${javaNativeParameterList(member.parameters)},\n` +
+      `            ${member.isVariadic},\n` +
+      `            ${javaString(member.module)},\n` +
+      `            ${javaString(member.interfaceFileName)},\n` +
       `            ${member.realTimeSafe},\n` +
       `            ${member.mayAllocate},\n` +
       `            ${javaString(member.documentation)}\n` +
@@ -249,6 +591,8 @@ function generateJava(value) {
     `        String module,\n` +
     `        String signature,\n` +
     `        String returnType,\n` +
+    `        List<NativeParameter> parameters,\n` +
+    `        boolean isVariadic,\n` +
     `        boolean realTimeSafe,\n` +
     `        boolean mayAllocate,\n` +
     `        String documentation\n` +
@@ -267,18 +611,33 @@ function generateJava(value) {
     `    }\n` +
     `\n    public record Parameter(String name, String type, boolean optional) {\n` +
     `    }\n` +
+    `\n    public record NativeParameter(String name, String type, boolean optional, String description) {\n` +
+    `    }\n` +
     `\n    public record TypeMember(\n` +
     `        String type,\n` +
     `        String name,\n` +
     `        String kind,\n` +
     `        String signature,\n` +
     `        String returnType,\n` +
+    `        List<NativeParameter> parameters,\n` +
+    `        boolean isVariadic,\n` +
+    `        String module,\n` +
+    `        String interfaceFileName,\n` +
     `        boolean realTimeSafe,\n` +
     `        boolean mayAllocate,\n` +
     `        String documentation\n` +
     `    ) {\n` +
     `    }\n` +
     `\n    public record DiagnosticInfo(String code, String summary) {\n` +
+    `    }\n` +
+    `\n    public record InterfaceSystem(\n` +
+    `        String extension,\n` +
+    `        boolean readOnlyDeclarations,\n` +
+    `        Set<String> keywords,\n` +
+    `        List<InterfaceModule> modules\n` +
+    `    ) {\n` +
+    `    }\n` +
+    `\n    public record InterfaceModule(String name, String fileName, String sourcePath) {\n` +
     `    }\n` +
     `\n    public record ModuleSystem(\n` +
     `        String sourceExtension,\n` +
@@ -290,23 +649,104 @@ function generateJava(value) {
     `        boolean supportsGroupedImports,\n` +
     `        boolean supportsWildcards,\n` +
     `        boolean supportsReExports,\n` +
-    `        boolean supportsQualifiedCalls\n` +
+    `        boolean supportsQualifiedCalls,\n` +
+    `        ProjectManifest projectManifest\n` +
+    `    ) {\n` +
+    `    }\n` +
+    `\n    public record ProjectManifest(\n` +
+    `        String fileName,\n` +
+    `        String declarationKeyword,\n` +
+    `        String commentPrefix,\n` +
+    `        boolean optionalSemicolon,\n` +
+    `        String discovery,\n` +
+    `        List<String> defaultAutoIncludes,\n` +
+    `        boolean existingManifestReplacesDefault,\n` +
+    `        String sourceExclusionKeyword\n` +
     `    ) {\n` +
     `    }\n` +
     `\n    public record ClassSystem(\n` +
     `        boolean entryModuleOnly,\n` +
     `        boolean importable,\n` +
     `        boolean exportable,\n` +
+    `        String generatedClassSuffix,\n` +
+    `        String generatedGlobalGetterPrefix,\n` +
+    `        List<String> runtimeApiTypes,\n` +
+    `        boolean generatedMethodsRealTimeCertified,\n` +
     `        boolean constructorArguments,\n` +
     `        boolean constructorMayAllocate,\n` +
     `        boolean constructorRealTimeSafe,\n` +
+    `        String constructorKeyword,\n` +
+    `        int maximumConstructors,\n` +
+    `        boolean constructorParameters,\n` +
+    `        boolean implicitThisReturn,\n` +
+    `        boolean explicitReturnValue,\n` +
+    `        boolean constFieldInitialization,\n` +
     `        List<String> fieldDeclarations,\n` +
+    `        boolean supportsTypeFirstFields,\n` +
     `        String fieldDefaults,\n` +
     `        boolean methods,\n` +
     `        String thisKeyword,\n` +
     `        boolean staticMembers,\n` +
     `        boolean inheritance,\n` +
     `        boolean identityEquality,\n` +
+    `        boolean stableIdentityHash\n` +
+    `    ) {\n` +
+    `    }\n` +
+    `\n    public record VariableDeclarations(\n` +
+    `        boolean supportsNameFirst,\n` +
+    `        boolean supportsTypeFirst,\n` +
+    `        boolean typeFirstVarOptional,\n` +
+    `        boolean typeFirstConstExplicit,\n` +
+    `        boolean preserveDeclarationLayout\n` +
+    `    ) {\n` +
+    `    }\n` +
+    `\n    public record CollectionSystem(\n` +
+    `        String listType,\n` +
+    `        String mapType,\n` +
+    `        boolean genericTypes,\n` +
+    `        boolean iteration,\n` +
+    `        String iterationSyntax,\n` +
+    `        String iterationItemType,\n` +
+    `        String iterationVariableScope,\n` +
+    `        List<String> supportedIterationTypes,\n` +
+    `        String listIterationValue,\n` +
+    `        String mapIterationValue,\n` +
+    `        boolean evaluateCollectionOnce,\n` +
+    `        boolean iterationMayAllocate,\n` +
+    `        boolean iterationRealTimeSafe,\n` +
+    `        boolean mutationDuringIterationAllowed,\n` +
+    `        boolean rangeIteration,\n` +
+    `        String rangeSyntax,\n` +
+    `        String rangeExpressionContext,\n` +
+    `        String rangeItemType,\n` +
+    `        boolean rangeStartInclusive,\n` +
+    `        boolean rangeEndExclusive,\n` +
+    `        int rangeDefaultStep,\n` +
+    `        boolean rangePositiveStep,\n` +
+    `        boolean rangeNegativeStep,\n` +
+    `        boolean rangeZeroStepAllowed,\n` +
+    `        boolean rangeExpressionsEvaluatedOnce,\n` +
+    `        boolean rangeMayAllocate,\n` +
+    `        boolean rangeRealTimeSafe,\n` +
+    `        String contextualStepIdentifier,\n` +
+    `        boolean stepGloballyReserved,\n` +
+    `        boolean cStyleIteration,\n` +
+    `        boolean typedIterationVariable,\n` +
+    `        boolean destructuringIteration,\n` +
+    `        boolean generalMembershipOperator,\n` +
+    `        boolean loopControl,\n` +
+    `        String loopControlScope,\n` +
+    `        String breakTarget,\n` +
+    `        String whileContinueTarget,\n` +
+    `        String collectionForContinueTarget,\n` +
+    `        String rangeForContinueTarget,\n` +
+    `        boolean bareIdentifierMapKeys,\n` +
+    `        boolean trailingCommas,\n` +
+    `        boolean multilineLiterals,\n` +
+    `        boolean literalMayAllocate,\n` +
+    `        boolean literalRealTimeSafe,\n` +
+    `        boolean listIndexAssignmentRealTimeSafe,\n` +
+    `        boolean mapIndexAssignmentRealTimeSafe,\n` +
     `        boolean stableIdentityHash\n` +
     `    ) {\n` +
     `    }\n` +
@@ -329,8 +769,8 @@ function generateLanguageConfiguration(value) {
       { open: "\"", close: "\"" }
     ],
     indentationRules: {
-      increaseIndentPattern: "^.*\\{[^}]*$",
-      decreaseIndentPattern: "^\\s*\\}"
+      increaseIndentPattern: "^.*[\\{\\[][^}\\]]*$",
+      decreaseIndentPattern: "^\\s*[}\\]]"
     }
   };
 }
@@ -353,9 +793,14 @@ function generateTextMateGrammar(value) {
       { include: "#comments" },
       { include: "#strings" },
       { include: "#numbers" },
+      { include: "#forStatement" },
+      { include: "#mapLiteral" },
       { include: "#importDeclaration" },
       { include: "#classDeclaration" },
+      { include: "#constructorDeclaration" },
       { include: "#functionDeclaration" },
+      { include: "#knownTypeFirstDeclaration" },
+      { include: "#typeFirstDeclaration" },
       { include: "#knownTypeReference" },
       { include: "#typeReference" },
       { name: "keyword.declaration.froglet", match: `\\b(?:${declarationKeywords})\\b` },
@@ -366,7 +811,7 @@ function generateTextMateGrammar(value) {
       { name: "keyword.operator.froglet", match: operators },
       { name: "punctuation.separator.froglet", match: "[,;:]" },
       { name: "punctuation.accessor.dot.froglet", match: "\\." },
-      { name: "punctuation.section.group.froglet", match: "[(){}]" },
+      { name: "punctuation.section.group.froglet", match: "[(){}\\[\\]]" },
       { name: "support.function.builtin.froglet", match: `\\b(?:${nativeSymbolNames})(?=\\s*\\()` },
       {
         name: "entity.name.function.call.froglet",
@@ -392,6 +837,49 @@ function generateTextMateGrammar(value) {
       numbers: {
         name: "constant.numeric.froglet",
         match: "(?<![\\p{L}\\p{Nd}_])\\p{Nd}+(?:\\.\\p{Nd}+)?(?![\\p{L}\\p{Nd}_])"
+      },
+      forStatement: {
+        begin: "\\b(for)(\\s*\\(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)(\\s+)(in)\\b",
+        beginCaptures: {
+          "1": { name: "keyword.control.loop.froglet" },
+          "3": { name: "variable.other.definition.froglet" },
+          "5": { name: "keyword.control.loop.froglet" }
+        },
+        end: "(?=\\)\\s*\\{)",
+        patterns: [
+          { include: "#comments" },
+          { include: "#strings" },
+          { include: "#numbers" },
+          { name: "keyword.operator.range.froglet", match: "\\.\\." },
+          {
+            match: "(?:(?<=[\\p{L}\\p{Nd}_)\\]])\\s+|(?<=\\*/)\\s*)(step)\\b" +
+              "(?=(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\n]*(?:\\n|$))*" +
+              "(?:[+\\-(\\p{L}\\p{Nd}_]))",
+            captures: {
+              "1": { name: "keyword.other.contextual.step.froglet" }
+            }
+          }
+        ]
+      },
+      mapLiteral: {
+        name: "meta.structure.dictionary.froglet",
+        begin: "(?<=[=(:,\\[])(\\s*)(\\{)",
+        beginCaptures: {
+          "2": { name: "punctuation.section.dictionary.begin.froglet" }
+        },
+        end: "(\\})",
+        endCaptures: {
+          "1": { name: "punctuation.section.dictionary.end.froglet" }
+        },
+        patterns: [
+          { include: "#comments" },
+          { include: "#strings" },
+          {
+            name: "string.unquoted.key.froglet",
+            match: "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?=\\s*:)"
+          },
+          { include: "$self" }
+        ]
       },
       importDeclaration: {
         begin: "\\b(import)\\b",
@@ -430,6 +918,13 @@ function generateTextMateGrammar(value) {
         },
         end: "(?=\\{)"
       },
+      constructorDeclaration: {
+        begin: "\\b(init)\\b",
+        beginCaptures: {
+          "1": { name: "keyword.declaration.constructor.froglet" }
+        },
+        end: "(?=\\()"
+      },
       functionDeclaration: {
         begin: "\\b(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
         beginCaptures: {
@@ -437,6 +932,24 @@ function generateTextMateGrammar(value) {
           "2": { name: "entity.name.function.froglet" }
         },
         end: "(?=\\()"
+      },
+      knownTypeFirstDeclaration: {
+        match: `\\b(?:(var|const)\\s+)?(${typeNames})\\s+` +
+          "([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+        captures: {
+          "1": { name: "storage.modifier.froglet" },
+          "2": { name: "support.type.froglet" },
+          "3": { name: "variable.other.definition.froglet" }
+        }
+      },
+      typeFirstDeclaration: {
+        match: "\\b(?:(var|const)\\s+)?((?!(?:var|const)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+" +
+          "([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+        captures: {
+          "1": { name: "storage.modifier.froglet" },
+          "2": { name: "entity.name.type.froglet" },
+          "3": { name: "variable.other.definition.froglet" }
+        }
       },
       knownTypeReference: {
         match: `(:)(\\s*)(${typeNames})\\b`,
@@ -456,11 +969,127 @@ function generateTextMateGrammar(value) {
   };
 }
 
+function generateInterfaceTextMateGrammar(value) {
+  const typeNames = regexAlternation(value.types.map((type) => type.name));
+  return {
+    $schema: "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+    name: `${value.displayName} Interface`,
+    scopeName: "source.froglet.interface",
+    fileTypes: [value.interfaces.extension.slice(1)],
+    patterns: [
+      { include: "#documentation" },
+      { include: "#comments" },
+      { include: "#moduleDeclaration" },
+      { include: "#nativeTypeDeclaration" },
+      { include: "#nativeFunctionDeclaration" },
+      { include: "#nativePropertyDeclaration" },
+      { include: "#knownTypeReference" },
+      { include: "#typeReference" },
+      { name: "support.type.froglet.interface", match: `\\b(?:${typeNames})\\b` },
+      { name: "keyword.declaration.froglet.interface", match: "\\b(?:module|native|fun|type|property)\\b" },
+      { name: "punctuation.definition.optional.froglet.interface", match: "\\?" },
+      { name: "keyword.operator.variadic.froglet.interface", match: "\\.\\.\\." },
+      { name: "punctuation.separator.froglet.interface", match: "[,;:]" },
+      { name: "punctuation.section.group.froglet.interface", match: "[(){}]" }
+    ],
+    repository: {
+      documentation: {
+        name: "comment.line.documentation.froglet.interface",
+        begin: "///",
+        end: "$",
+        patterns: [
+          { name: "keyword.other.documentation.param.froglet.interface", match: "@param" },
+          {
+            name: "variable.parameter.documentation.froglet.interface",
+            match: "(?<=@param\\s)[\\p{L}_][\\p{L}\\p{Nd}_]*"
+          }
+        ]
+      },
+      comments: {
+        patterns: [
+          { name: "comment.line.double-slash.froglet.interface", begin: "//(?!/)", end: "$" },
+          { name: "comment.block.froglet.interface", begin: "/\\*", end: "\\*/" }
+        ]
+      },
+      moduleDeclaration: {
+        match: "\\b(module)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        captures: {
+          "1": { name: "keyword.declaration.module.froglet.interface" },
+          "2": { name: "entity.name.namespace.froglet.interface" }
+        }
+      },
+      nativeTypeDeclaration: {
+        match: "\\b(native)\\s+(type)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        captures: {
+          "1": { name: "storage.modifier.native.froglet.interface" },
+          "2": { name: "keyword.declaration.type.froglet.interface" },
+          "3": { name: "entity.name.type.native.froglet.interface" }
+        }
+      },
+      nativeFunctionDeclaration: {
+        match: "\\b(native)\\s+(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        captures: {
+          "1": { name: "storage.modifier.native.froglet.interface" },
+          "2": { name: "keyword.declaration.function.froglet.interface" },
+          "3": { name: "entity.name.function.native.froglet.interface" }
+        }
+      },
+      nativePropertyDeclaration: {
+        match: "\\b(native)\\s+(property)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        captures: {
+          "1": { name: "storage.modifier.native.froglet.interface" },
+          "2": { name: "keyword.declaration.property.froglet.interface" },
+          "3": { name: "variable.other.property.native.froglet.interface" }
+        }
+      },
+      knownTypeReference: {
+        match: `(:)(\\s*)(${typeNames})\\b`,
+        captures: {
+          "1": { name: "punctuation.separator.type.froglet.interface" },
+          "3": { name: "support.type.froglet.interface" }
+        }
+      },
+      typeReference: {
+        match: "(:)(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        captures: {
+          "1": { name: "punctuation.separator.type.froglet.interface" },
+          "3": { name: "entity.name.type.froglet.interface" }
+        }
+      }
+    }
+  };
+}
+
+function generateProjectTextMateGrammar(value) {
+  const manifest = value.modules.projectManifest;
+  return {
+    $schema: "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+    name: "Froglet Project",
+    scopeName: "source.froglet.project",
+    fileTypes: ["fletproj"],
+    patterns: [
+      { name: "comment.line.number-sign.froglet.project", begin: "#", end: "$" },
+      {
+        match: `^\\s*(${manifest.declarationKeyword})(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(;?)`,
+        captures: {
+          "1": { name: "keyword.declaration.include.froglet.project" },
+          "3": { name: "entity.name.namespace.froglet.project" },
+          "4": { name: "punctuation.terminator.statement.froglet.project" }
+        }
+      },
+      { name: "invalid.illegal.froglet.project", match: "\\S+" }
+    ]
+  };
+}
+
 function generateJavaScript(value) {
   const generated = {
     keywords: value.keywords,
     modules: value.modules,
+    interfaces: value.interfaces,
+    variables: value.variables,
     classes: value.classes,
+    collections: value.collections,
     nativeImportPaths: value.nativeSymbols.map((symbol) => `${symbol.module}.${symbol.name}`),
     nativeSymbols: value.nativeSymbols,
     eventSymbols: value.eventSymbols,
@@ -511,6 +1140,17 @@ function javaParameterList(parameters) {
     `new Parameter(${javaString(parameter.name)}, ${javaString(parameter.type)}, ${parameter.optional ?? false})`
   );
   return `List.of(${values.join(", ")})`;
+}
+
+function javaNativeParameterList(parameters) {
+  if (parameters.length === 0) {
+    return "List.of()";
+  }
+  const values = parameters.map((parameter) =>
+    `new NativeParameter(${javaString(parameter.name)}, ${javaString(parameter.type)}, ` +
+    `${parameter.optional ?? false}, ${javaString(parameter.description ?? "")})`
+  );
+  return `List.of(\n                ${values.join(",\n                ")}\n            )`;
 }
 
 function regexAlternation(values) {

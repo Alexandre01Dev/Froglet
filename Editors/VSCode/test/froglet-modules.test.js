@@ -5,6 +5,7 @@ const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const {
+  createAutoImportEdit,
   createModuleIndex,
   findReferences,
   getImportCompletions,
@@ -12,7 +13,10 @@ const {
   getClassContext,
   getClassMembers,
   getClassSymbols,
+  getExportedGlobals,
+  getAutoImportCandidates,
   renameSymbol,
+  parseProjectManifest,
   resolveSymbolAt
 } = require("../src/froglet-modules");
 
@@ -56,6 +60,132 @@ test("imported symbol completion includes source signatures and native metadata"
   assert.equal(imported.get("isOdd").returnType, "Bool");
   assert.equal(imported.get("createSprite").returnType, "Sprite");
   assert.equal(imported.has("hidden"), false);
+});
+
+test("auto-import completion discovers native and exported source functions but keeps std global", () => {
+  const index = fixtureIndex();
+  const mainPath = path.join(fixtureRoot, "main.flet");
+  const emptyPath = path.join(fixtureRoot, "empty.flet");
+  const emptyIndex = createModuleIndex([
+    ...index.modules.map((module) => ({ path: module.path, source: module.source })),
+    { path: emptyPath, source: "pri" }
+  ], fixtureRoot);
+  const candidates = getAutoImportCandidates(emptyIndex, emptyPath);
+
+  assert.ok(candidates.some((candidate) => candidate.qualifiedName === "core.createSprite"));
+  assert.ok(candidates.some((candidate) => candidate.qualifiedName === "game.math.isOdd"));
+  assert.equal(candidates.some((candidate) => candidate.qualifiedName === "std.print"), false);
+  assert.equal(getAutoImportCandidates(index, mainPath).some((candidate) =>
+    candidate.qualifiedName === "core.createSprite" || candidate.qualifiedName === "game.math.isOdd"), false);
+});
+
+test("auto-import edits insert exact imports once and preserve global std calls", () => {
+  const root = path.resolve("/virtual/froglet-auto-import");
+  const mainPath = path.join(root, "main.flet");
+  const source = "import game.math.isOdd;\n\ncreateSpr";
+  const index = createModuleIndex([{ path: mainPath, source }], root);
+
+  assert.deepEqual(createAutoImportEdit(index, mainPath, "core.createSprite"), {
+    offset: source.indexOf("\n") + 1,
+    text: "import core.createSprite;\n"
+  });
+  assert.equal(createAutoImportEdit(index, mainPath, "game.math.isOdd"), undefined);
+  assert.equal(createAutoImportEdit(index, mainPath, "std.print"), undefined);
+});
+
+test("project manifests replace default std and report duplicate or unknown includes", () => {
+  const manifest = parseProjectManifest(
+    "# project modules\ninclude core;\ninclude core\ninclude missing\n",
+    "/virtual/froglet.fletproj",
+    new Set(["std", "core"])
+  );
+
+  assert.deepEqual(manifest.autoIncludes, ["core", "missing"]);
+  assert.deepEqual(manifest.diagnostics.map((entry) => entry.code), ["FLET1502", "FLET1504"]);
+});
+
+test("auto-includes obey per-file exclude while explicit imports win", () => {
+  const root = path.resolve("/virtual/froglet-project-includes");
+  const excludedPath = path.join(root, "excluded.flet");
+  const explicitPath = path.join(root, "explicit.flet");
+  const manifest = { autoIncludes: ["std", "core"], diagnostics: [] };
+  const index = createModuleIndex([
+    { path: excludedPath, source: "exclude core;\ncreateSpr" },
+    { path: explicitPath, source: "exclude core;\nimport core.createSprite;\ncreateSprite()" }
+  ], root, undefined, manifest);
+
+  const excluded = getImportedSymbols(index, excludedPath);
+  const explicit = getImportedSymbols(index, explicitPath);
+  assert.equal(excluded.has("print"), true);
+  assert.equal(excluded.has("createSprite"), false);
+  assert.equal(explicit.has("createSprite"), true);
+  assert.ok(getAutoImportCandidates(index, excludedPath).some((candidate) =>
+    candidate.qualifiedName === "core.createSprite"));
+});
+
+test("local functions shadow automatic native names", () => {
+  const manifest = parseProjectManifest("include std\n", "/workspace/froglet.fletproj", new Set(["std"]));
+  const source = "fun print(value: Any) { return; }\nprint(1);\n";
+  const index = createModuleIndex(
+    [{ path: "/workspace/main.flet", source }],
+    "/workspace",
+    undefined,
+    manifest
+  );
+
+  assert.equal(getImportedSymbols(index, "/workspace/main.flet").has("print"), false);
+});
+
+test("known but unavailable native calls receive FLET1204 and an import candidate", () => {
+  const root = path.resolve("/virtual/froglet-missing-import");
+  const mainPath = path.join(root, "main.flet");
+  const index = createModuleIndex(
+    [{ path: mainPath, source: "createSprite(0, 0);\nprint(\"ok\");" }],
+    root,
+    undefined,
+    { autoIncludes: ["std"], diagnostics: [] }
+  );
+
+  const diagnostic = index.diagnostics.find((entry) => entry.code === "FLET1204");
+  assert.equal(diagnostic?.message, "Undefined function 'createSprite'.");
+  assert.deepEqual(diagnostic?.suggestedImports, ["core.createSprite"]);
+  assert.equal(index.diagnostics.some((entry) => entry.message.includes("'print'")), false);
+});
+
+test("class method declarations and member calls are not treated as undefined global functions", () => {
+  const source = `
+    class Counter {
+      fun add(amount: Int): Int { return amount; }
+    }
+    Counter counter = Counter();
+    counter.add(2);
+  `;
+  const index = createModuleIndex([{ path: "/workspace/main.flet", source }], "/workspace");
+
+  assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1204"), false);
+});
+
+test("ambiguous automatic function names report FLET1308 unless an explicit import wins", () => {
+  const nativeSymbols = [
+    { module: "first", name: "shared", signature: "shared(): Void" },
+    { module: "second", name: "shared", signature: "shared(): Void" }
+  ];
+  const manifest = { autoIncludes: ["first", "second"], diagnostics: [] };
+  const ambiguous = createModuleIndex(
+    [{ path: "/workspace/main.flet", source: "shared();" }],
+    "/workspace",
+    nativeSymbols,
+    manifest
+  );
+  const explicit = createModuleIndex(
+    [{ path: "/workspace/main.flet", source: "import first.shared;\nshared();" }],
+    "/workspace",
+    nativeSymbols,
+    manifest
+  );
+
+  assert.ok(ambiguous.diagnostics.some((entry) => entry.code === "FLET1308"));
+  assert.equal(explicit.diagnostics.some((entry) => entry.code === "FLET1308"), false);
 });
 
 test("definition and references resolve exported functions across files", () => {
@@ -175,8 +305,22 @@ test("grouped and wildcard imports expand exported source and native symbols", (
   assert.ok(imported.has("add"));
   assert.ok(imported.has("subtract"));
   assert.ok(imported.has("createSprite"));
+  assert.equal(imported.get("createSprite").parameters[0].description, "Initial X coordinate.");
+  assert.equal(imported.get("createSprite").signature,
+    "createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite");
   assert.equal(imported.has("hidden"), false);
   assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1306"), false);
+});
+
+test("native grouped import completion retains structured descriptors", () => {
+  const index = fixtureIndex();
+  const createSprite = getImportCompletions(index, "core.{create")
+    .find((candidate) => candidate.name === "createSprite");
+
+  assert.equal(createSprite.returnType, "Sprite");
+  assert.equal(createSprite.parameters.length, 4);
+  assert.equal(createSprite.parameters[2].optional, true);
+  assert.match(createSprite.documentation, /returns its engine object/u);
 });
 
 test("grouped and wildcard source imports support navigation, references, and rename", () => {
@@ -240,6 +384,69 @@ test("class index exposes constructors, fields, methods, and method context", ()
   assert.equal(context.method.name, "add");
 });
 
+test("class index exposes one typed constructor as the class callable", () => {
+  const classFile = fixture("../classes/player.flet");
+  const index = createModuleIndex([classFile], path.dirname(classFile.path));
+  const module = index.modules[0];
+  const classDefinition = module.classes[0];
+  const classSymbol = getClassSymbols(index, classFile.path).get("Player");
+  const constructorOffset = classFile.source.indexOf("this.name =") + 2;
+  const context = getClassContext(index, classFile.path, constructorOffset);
+
+  assert.equal(classDefinition.constructors.length, 1);
+  assert.equal(classDefinition.constructor.parameters[0].typeName, "String");
+  assert.equal(classDefinition.constructor.parameters[1].typeName, "Any");
+  assert.equal(classSymbol.signature, "Player(name: String, x: Any): Player");
+  assert.equal(classSymbol.parameters.length, 2);
+  assert.equal(context.insideConstructor, true);
+  assert.equal(context.insideCallable, true);
+});
+
+test("semicolon-free fields stop before init declarations", () => {
+  const root = path.resolve("/virtual/froglet-field-init-boundary");
+  const source = `
+class Player {
+    const name: String = "unknown"
+    init(name: String) { this.name = name; }
+}
+var player = Player("Froggy");
+`;
+  const index = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root);
+  const classDefinition = index.modules[0].classes[0];
+
+  assert.equal(classDefinition.fields.length, 1);
+  assert.equal(classDefinition.fields[0].name, "name");
+  assert.equal(classDefinition.constructor.signature, "Player(name: String): Player");
+  assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1405"), false);
+});
+
+test("class fields preserve name-first and every type-first declaration layout", () => {
+  const root = path.resolve("/virtual/froglet-type-first-fields");
+  const source = `
+class Counter {
+    var inferred = 1
+    Int value = 0
+    var Int step = 1
+    const Int minimum = 0
+    UnknownType extension = null
+}
+Counter counter = Counter();
+var result = counter.value;
+`;
+  const modulePath = path.join(root, "main.flet");
+  const index = createModuleIndex([{ path: modulePath, source }], root);
+  const fields = index.modules[0].classes[0].fields;
+  const fieldTarget = resolveSymbolAt(index, modulePath, source.lastIndexOf("counter.value") + 9);
+
+  assert.deepEqual(fields.map((field) => field.declarationLayout), [
+    "name-first", "type-first", "var-type-first", "const-type-first", "type-first"
+  ]);
+  assert.equal(fields[0].typeName, "Int");
+  assert.equal(fields[3].readOnly, true);
+  assert.equal(fields[4].typeName, "UnknownType");
+  assert.equal(fieldTarget.kind, "field");
+});
+
 test("class, field, and method definitions, references, and rename stay type-aware", () => {
   const classFile = fixture("../classes/counter.flet");
   const index = createModuleIndex([classFile], path.dirname(classFile.path));
@@ -262,7 +469,7 @@ test("class, field, and method definitions, references, and rename stay type-awa
   assert.throws(() => renameSymbol(index, fieldTarget, "add"), /already declared/u);
 });
 
-test("class diagnostics cover duplicate members, constants, defaults, constructors, and missing members", () => {
+test("class diagnostics cover duplicate members, constants, defaults, constructor calls, and missing members", () => {
   const root = path.resolve("/virtual/froglet-class-diagnostics");
   const source = `
 class Invalid {
@@ -275,9 +482,68 @@ var invalid = Invalid(1);
   const codes = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root)
     .diagnostics.map((entry) => entry.code);
 
-  for (const code of ["FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1406"]) {
+  for (const code of ["FLET1205", "FLET1402", "FLET1403", "FLET1404", "FLET1405"]) {
     assert.ok(codes.includes(code), `Expected ${code}.`);
   }
+});
+
+test("constructor diagnostics cover arity, types, placement, duplicates, returns, and const rules", () => {
+  const root = path.resolve("/virtual/froglet-constructor-diagnostics");
+  const source = `
+init() {}
+class Player {
+    const name: String = "unknown";
+    init(name: String) { this.name = name; }
+    init(other) { return 42; }
+    fun reset() { this.name = "reset"; }
+}
+var missing = Player();
+var wrong = Player(42);
+`;
+  const codes = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root)
+    .diagnostics.map((entry) => entry.code);
+
+  for (const code of ["FLET1205", "FLET1216", "FLET1402", "FLET1404", "FLET1407", "FLET1408"]) {
+    assert.ok(codes.includes(code), `Expected ${code}.`);
+  }
+});
+
+test("constructor const initialization is allowed only through this", () => {
+  const root = path.resolve("/virtual/froglet-constructor-const");
+  const source = `
+class Player {
+    const name: String = "unknown";
+    init(name: String, other: Player) {
+        this.name = name;
+        other.name = "changed";
+    }
+}
+var player = Player("Froggy", null);
+`;
+  const diagnostics = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root)
+    .diagnostics.filter((entry) => entry.code === "FLET1404");
+
+  assert.equal(diagnostics.length, 1);
+  assert.match(diagnostics[0].message, /constant field 'name'/u);
+});
+
+test("constant-field assignments are diagnosed in module, function, and event executable code", () => {
+  const root = path.resolve("/virtual/froglet-const-executable-code");
+  const source = `
+class Config { const value: Int = 0; }
+Config config = Config();
+config.value = 1;
+fun mutate(target: Config) { target.value = 2; }
+on game.start() {
+    var local: Config = config;
+    local.value = 3;
+}
+`;
+  const diagnostics = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root)
+    .diagnostics.filter((entry) => entry.code === "FLET1404");
+
+  assert.equal(diagnostics.length, 3);
+  assert.ok(diagnostics.every((entry) => entry.message.includes("constant field 'value'")));
 });
 
 test("classes in imported source modules remain entry-only", () => {
@@ -293,4 +559,50 @@ test("classes in imported source modules remain entry-only", () => {
   assert.ok(index.diagnostics.some((entry) =>
     entry.code === "FLET1307" && entry.path.endsWith("game/model.flet")
   ));
+});
+
+test("entry exported classes and typed globals expose C# binding names", () => {
+  const root = path.resolve("/virtual/froglet-csharp-exports");
+  const modulePath = path.join(root, "main.flet");
+  const source = `
+export class Player {
+    var health: Int = 100;
+    fun damage(amount: Int): Int { return this.health - amount; }
+}
+export Player player = Player();
+export const gameTitle: String = "Froglet";
+`;
+  const index = createModuleIndex([{ path: modulePath, source }], root);
+  const playerClass = getClassSymbols(index, modulePath).get("Player");
+  const globals = getExportedGlobals(index, modulePath);
+
+  assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1305"), false);
+  assert.equal(playerClass.exported, true);
+  assert.equal(playerClass.generatedName, "PlayerFlet");
+  assert.equal(playerClass.generatedMethodsRealTimeCertified, false);
+  assert.deepEqual(globals.map((global) => [global.name, global.typeName, global.generatedName]), [
+    ["player", "Player", "GetPlayer"],
+    ["gameTitle", "String", "GetGameTitle"]
+  ]);
+  assert.equal(resolveSymbolAt(index, modulePath, source.indexOf("Player {") + 1).generatedName, "PlayerFlet");
+  assert.equal(resolveSymbolAt(index, modulePath, source.indexOf("player =") + 1).generatedName, "GetPlayer");
+});
+
+test("imported modules reject exported classes and globals but retain exported functions", () => {
+  const root = path.resolve("/virtual/froglet-imported-csharp-exports");
+  const index = createModuleIndex([
+    { path: path.join(root, "main.flet"), source: "import game.player.make;" },
+    {
+      path: path.join(root, "game/player.flet"),
+      source: `
+export class Player { var health: Int = 100; }
+export Player player = Player();
+export fun make(): Int { return 1; }
+`
+    }
+  ], root);
+  const moduleDiagnostics = index.diagnostics.filter((entry) => entry.path.endsWith("game/player.flet"));
+
+  assert.equal(moduleDiagnostics.filter((entry) => entry.code === "FLET1305").length, 2);
+  assert.equal(moduleDiagnostics.some((entry) => entry.code === "FLET1307"), false);
 });

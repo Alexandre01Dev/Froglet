@@ -8,6 +8,14 @@ import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
+import com.frogengine.froglet.psi.FrogletVariableDeclaration;
+import com.frogengine.froglet.psi.FrogletConstructorDeclaration;
+import com.frogengine.froglet.psi.FrogletNativeDeclaration;
+import com.frogengine.froglet.psi.FrogletForBinding;
+import com.frogengine.froglet.psi.FrogletForStatement;
+import com.frogengine.froglet.psi.FrogletRangeExpression;
+import com.frogengine.froglet.psi.FrogletBreakStatement;
+import com.frogengine.froglet.psi.FrogletContinueStatement;
 import com.intellij.lang.ASTNode;
 import com.intellij.lang.ParserDefinition;
 import com.intellij.lang.PsiParser;
@@ -58,6 +66,32 @@ public final class FrogletParserDefinition implements ParserDefinition {
         }
         if (node.getElementType() == FrogletElementTypes.FIELD_DECLARATION) {
             return new FrogletFieldDeclaration(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.VARIABLE_DECLARATION) {
+            return new FrogletVariableDeclaration(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.CONSTRUCTOR_DECLARATION) {
+            return new FrogletConstructorDeclaration(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.FOR_STATEMENT) {
+            return new FrogletForStatement(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.FOR_BINDING) {
+            return new FrogletForBinding(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.RANGE_EXPRESSION) {
+            return new FrogletRangeExpression(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.BREAK_STATEMENT) {
+            return new FrogletBreakStatement(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.CONTINUE_STATEMENT) {
+            return new FrogletContinueStatement(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.NATIVE_FUNCTION ||
+            node.getElementType() == FrogletElementTypes.NATIVE_TYPE ||
+            node.getElementType() == FrogletElementTypes.NATIVE_PROPERTY) {
+            return new FrogletNativeDeclaration(node);
         }
         return new com.intellij.extapi.psi.ASTWrapperPsiElement(node);
     }

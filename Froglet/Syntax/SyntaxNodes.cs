@@ -66,6 +66,26 @@ public sealed class ImportDeclarationSyntax(
     }
 }
 
+public sealed class ExcludeDeclarationSyntax(
+    SyntaxToken excludeKeyword,
+    IReadOnlyList<SyntaxToken> pathSegments,
+    IReadOnlyList<SyntaxToken> dotTokens) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ExcludeDeclaration;
+
+    public SyntaxToken ExcludeKeyword { get; } = excludeKeyword;
+
+    public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments;
+
+    public IReadOnlyList<SyntaxToken> DotTokens { get; } = dotTokens;
+
+    public string ModuleQualifiedName => string.Join('.', PathSegments.Select(segment => segment.Text));
+
+    public override TextSpan Span => TextSpan.FromBounds(
+        ExcludeKeyword.Span.Start,
+        PathSegments.Count == 0 ? ExcludeKeyword.Span.End : PathSegments[^1].Span.End);
+}
+
 public sealed class ExportDeclarationSyntax(
     SyntaxToken exportKeyword,
     StatementSyntax declaration) : StatementSyntax
@@ -201,6 +221,74 @@ public sealed class WhileStatementSyntax(
     public override TextSpan Span => TextSpan.FromBounds(WhileKeyword.Span.Start, Body.Span.End);
 }
 
+public sealed class ForStatementSyntax(
+    SyntaxToken forKeyword,
+    SyntaxToken openParenthesisToken,
+    SyntaxToken identifier,
+    SyntaxToken inKeyword,
+    ExpressionSyntax collection,
+    SyntaxToken closeParenthesisToken,
+    BlockStatementSyntax body) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ForStatement;
+
+    public SyntaxToken ForKeyword { get; } = forKeyword;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public SyntaxToken Identifier { get; } = identifier;
+
+    public SyntaxToken InKeyword { get; } = inKeyword;
+
+    public ExpressionSyntax Collection { get; } = collection;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public BlockStatementSyntax Body { get; } = body;
+
+    public override TextSpan Span => TextSpan.FromBounds(ForKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class BreakStatementSyntax(SyntaxToken breakKeyword) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.BreakStatement;
+
+    public SyntaxToken BreakKeyword { get; } = breakKeyword;
+
+    public override TextSpan Span => BreakKeyword.Span;
+}
+
+public sealed class ContinueStatementSyntax(SyntaxToken continueKeyword) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ContinueStatement;
+
+    public SyntaxToken ContinueKeyword { get; } = continueKeyword;
+
+    public override TextSpan Span => ContinueKeyword.Span;
+}
+
+public sealed class RangeExpressionSyntax(
+    ExpressionSyntax start,
+    SyntaxToken dotDotToken,
+    ExpressionSyntax end,
+    SyntaxToken? stepToken,
+    ExpressionSyntax? step) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.RangeExpression;
+
+    public ExpressionSyntax Start { get; } = start;
+
+    public SyntaxToken DotDotToken { get; } = dotDotToken;
+
+    public ExpressionSyntax End { get; } = end;
+
+    public SyntaxToken? StepToken { get; } = stepToken;
+
+    public ExpressionSyntax? Step { get; } = step;
+
+    public override TextSpan Span => TextSpan.FromBounds(Start.Span.Start, Step?.Span.End ?? End.Span.End);
+}
+
 public sealed class TypeReferenceSyntax(SyntaxToken nameToken) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.TypeReference;
@@ -259,6 +347,28 @@ public sealed class FunctionDeclarationSyntax(
     public BlockStatementSyntax Body { get; } = body;
 
     public override TextSpan Span => TextSpan.FromBounds(FunKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class ConstructorDeclarationSyntax(
+    SyntaxToken initKeyword,
+    SyntaxToken openParenthesisToken,
+    IReadOnlyList<ParameterSyntax> parameters,
+    SyntaxToken closeParenthesisToken,
+    BlockStatementSyntax body) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ConstructorDeclaration;
+
+    public SyntaxToken InitKeyword { get; } = initKeyword;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public IReadOnlyList<ParameterSyntax> Parameters { get; } = parameters;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public BlockStatementSyntax Body { get; } = body;
+
+    public override TextSpan Span => TextSpan.FromBounds(InitKeyword.Span.Start, Body.Span.End);
 }
 
 public sealed class ReturnStatementSyntax(
@@ -358,6 +468,22 @@ public sealed class MemberAssignmentExpressionSyntax(
     public override TextSpan Span => TextSpan.FromBounds(Target.Span.Start, Expression.Span.End);
 }
 
+public sealed class IndexAssignmentExpressionSyntax(
+    IndexExpressionSyntax target,
+    SyntaxToken equalsToken,
+    ExpressionSyntax expression) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.IndexAssignmentExpression;
+
+    public IndexExpressionSyntax Target { get; } = target;
+
+    public SyntaxToken EqualsToken { get; } = equalsToken;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public override TextSpan Span => TextSpan.FromBounds(Target.Span.Start, Expression.Span.End);
+}
+
 public sealed class UnaryExpressionSyntax(
     SyntaxToken operatorToken,
     ExpressionSyntax operand) : ExpressionSyntax
@@ -420,6 +546,25 @@ public sealed class MemberAccessExpressionSyntax(
     public override TextSpan Span => TextSpan.FromBounds(Receiver.Span.Start, NameToken.Span.End);
 }
 
+public sealed class IndexExpressionSyntax(
+    ExpressionSyntax receiver,
+    SyntaxToken openBracketToken,
+    ExpressionSyntax index,
+    SyntaxToken closeBracketToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.IndexExpression;
+
+    public ExpressionSyntax Receiver { get; } = receiver;
+
+    public SyntaxToken OpenBracketToken { get; } = openBracketToken;
+
+    public ExpressionSyntax Index { get; } = index;
+
+    public SyntaxToken CloseBracketToken { get; } = closeBracketToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(Receiver.Span.Start, CloseBracketToken.Span.End);
+}
+
 public sealed class CallExpressionSyntax(
     ExpressionSyntax target,
     SyntaxToken openParenthesisToken,
@@ -437,4 +582,52 @@ public sealed class CallExpressionSyntax(
     public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
 
     public override TextSpan Span => TextSpan.FromBounds(Target.Span.Start, CloseParenthesisToken.Span.End);
+}
+
+public sealed class ListExpressionSyntax(
+    SyntaxToken openBracketToken,
+    IReadOnlyList<ExpressionSyntax> elements,
+    SyntaxToken closeBracketToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ListExpression;
+
+    public SyntaxToken OpenBracketToken { get; } = openBracketToken;
+
+    public IReadOnlyList<ExpressionSyntax> Elements { get; } = elements;
+
+    public SyntaxToken CloseBracketToken { get; } = closeBracketToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(OpenBracketToken.Span.Start, CloseBracketToken.Span.End);
+}
+
+public sealed class MapEntrySyntax(
+    ExpressionSyntax key,
+    SyntaxToken colonToken,
+    ExpressionSyntax value) : SyntaxNode
+{
+    public override SyntaxKind Kind => SyntaxKind.MapEntry;
+
+    public ExpressionSyntax Key { get; } = key;
+
+    public SyntaxToken ColonToken { get; } = colonToken;
+
+    public ExpressionSyntax Value { get; } = value;
+
+    public override TextSpan Span => TextSpan.FromBounds(Key.Span.Start, Value.Span.End);
+}
+
+public sealed class MapExpressionSyntax(
+    SyntaxToken openBraceToken,
+    IReadOnlyList<MapEntrySyntax> entries,
+    SyntaxToken closeBraceToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.MapExpression;
+
+    public SyntaxToken OpenBraceToken { get; } = openBraceToken;
+
+    public IReadOnlyList<MapEntrySyntax> Entries { get; } = entries;
+
+    public SyntaxToken CloseBraceToken { get; } = closeBraceToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(OpenBraceToken.Span.Start, CloseBraceToken.Span.End);
 }

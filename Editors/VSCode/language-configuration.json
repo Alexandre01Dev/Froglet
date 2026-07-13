@@ -14,6 +14,10 @@
     [
       "(",
       ")"
+    ],
+    [
+      "[",
+      "]"
     ]
   ],
   "autoClosingPairs": [
@@ -24,6 +28,10 @@
     {
       "open": "(",
       "close": ")"
+    },
+    {
+      "open": "[",
+      "close": "]"
     },
     {
       "open": "\"",
@@ -44,12 +52,16 @@
       "close": ")"
     },
     {
+      "open": "[",
+      "close": "]"
+    },
+    {
       "open": "\"",
       "close": "\""
     }
   ],
   "indentationRules": {
-    "increaseIndentPattern": "^.*\\{[^}]*$",
-    "decreaseIndentPattern": "^\\s*\\}"
+    "increaseIndentPattern": "^.*[\\{\\[][^}\\]]*$",
+    "decreaseIndentPattern": "^\\s*[}\\]]"
   }
 }

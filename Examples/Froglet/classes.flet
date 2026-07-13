@@ -1,5 +1,11 @@
 class Counter {
+    const name: String = "counter";
     var value: Int = 0;
+
+    init(name: String, start: Int) {
+        this.name = name;
+        this.value = start;
+    }
 
     fun add(amount: Int): Int {
         this.value = this.value + amount;
@@ -7,7 +13,7 @@ class Counter {
     }
 }
 
-var counter = Counter();
+Counter counter = Counter("score", 1);
 counter.add(2);
 counter.add(3);
-print("counter", counter.value);
+print(counter.name, counter.value);

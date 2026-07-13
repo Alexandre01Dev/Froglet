@@ -41,14 +41,15 @@ final class FrogletBlock extends AbstractBlock {
         ASTNode child = myNode.getFirstChildNode();
         IElementType openingType = child == null ? null : child.getElementType();
         boolean braces = openingType == FrogletTokenTypes.LEFT_BRACE;
-        boolean parentheses = openingType == FrogletTokenTypes.LEFT_PARENTHESIS;
+        boolean parentheses = openingType == FrogletTokenTypes.LEFT_PARENTHESIS ||
+            openingType == FrogletTokenTypes.LEFT_BRACKET;
 
         while (child != null) {
             IElementType childType = child.getElementType();
             if (child.getTextLength() > 0 && childType != TokenType.WHITE_SPACE &&
                 childType != FrogletTokenTypes.NEW_LINE) {
                 Indent childIndent = Indent.getNoneIndent();
-                if (myNode.getElementType() == FrogletElementTypes.BLOCK && !isBoundary(childType)) {
+                if (isContainer(myNode.getElementType()) && !isBoundary(childType)) {
                     childIndent = parentheses ? Indent.getContinuationIndent() : Indent.getNormalIndent();
                 }
                 blocks.add(new FrogletBlock(child, null, null, spacingBuilder, childIndent));
@@ -71,8 +72,9 @@ final class FrogletBlock extends AbstractBlock {
     @Override
     public @NotNull ChildAttributes getChildAttributes(int newChildIndex) {
         ASTNode first = myNode.getFirstChildNode();
-        if (myNode.getElementType() == FrogletElementTypes.BLOCK && first != null) {
-            if (first.getElementType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+        if (isContainer(myNode.getElementType()) && first != null) {
+            if (first.getElementType() == FrogletTokenTypes.LEFT_PARENTHESIS ||
+                first.getElementType() == FrogletTokenTypes.LEFT_BRACKET) {
                 return new ChildAttributes(Indent.getContinuationIndent(), null);
             }
             return new ChildAttributes(Indent.getNormalIndent(), null);
@@ -87,6 +89,12 @@ final class FrogletBlock extends AbstractBlock {
 
     private static boolean isBoundary(IElementType type) {
         return type == FrogletTokenTypes.LEFT_BRACE || type == FrogletTokenTypes.RIGHT_BRACE ||
-            type == FrogletTokenTypes.LEFT_PARENTHESIS || type == FrogletTokenTypes.RIGHT_PARENTHESIS;
+            type == FrogletTokenTypes.LEFT_PARENTHESIS || type == FrogletTokenTypes.RIGHT_PARENTHESIS ||
+            type == FrogletTokenTypes.LEFT_BRACKET || type == FrogletTokenTypes.RIGHT_BRACKET;
+    }
+
+    private static boolean isContainer(IElementType type) {
+        return type == FrogletElementTypes.BLOCK || type == FrogletElementTypes.LIST_EXPRESSION ||
+            type == FrogletElementTypes.MAP_EXPRESSION;
     }
 }

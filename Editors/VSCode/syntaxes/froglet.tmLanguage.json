@@ -16,13 +16,28 @@
       "include": "#numbers"
     },
     {
+      "include": "#forStatement"
+    },
+    {
+      "include": "#mapLiteral"
+    },
+    {
       "include": "#importDeclaration"
     },
     {
       "include": "#classDeclaration"
     },
     {
+      "include": "#constructorDeclaration"
+    },
+    {
       "include": "#functionDeclaration"
+    },
+    {
+      "include": "#knownTypeFirstDeclaration"
+    },
+    {
+      "include": "#typeFirstDeclaration"
     },
     {
       "include": "#knownTypeReference"
@@ -32,11 +47,11 @@
     },
     {
       "name": "keyword.declaration.froglet",
-      "match": "\\b(?:export|import|class|const|fun|var|on)\\b"
+      "match": "\\b(?:exclude|export|import|class|const|init|fun|var|on)\\b"
     },
     {
       "name": "keyword.control.froglet",
-      "match": "\\b(?:return|while|else|if)\\b"
+      "match": "\\b(?:continue|return|break|while|else|for|if|in)\\b"
     },
     {
       "name": "variable.language.this.froglet",
@@ -52,7 +67,7 @@
     },
     {
       "name": "keyword.operator.froglet",
-      "match": "!=|&&|<=|==|>=|\\|\\||-|!|\\*|/|%|\\+|<|=|>"
+      "match": "!=|\\.\\.|&&|<=|==|>=|\\|\\||-|!|\\*|/|%|\\+|<|=|>"
     },
     {
       "name": "punctuation.separator.froglet",
@@ -64,7 +79,7 @@
     },
     {
       "name": "punctuation.section.group.froglet",
-      "match": "[(){}]"
+      "match": "[(){}\\[\\]]"
     },
     {
       "name": "support.function.builtin.froglet",
@@ -108,6 +123,74 @@
     "numbers": {
       "name": "constant.numeric.froglet",
       "match": "(?<![\\p{L}\\p{Nd}_])\\p{Nd}+(?:\\.\\p{Nd}+)?(?![\\p{L}\\p{Nd}_])"
+    },
+    "forStatement": {
+      "begin": "\\b(for)(\\s*\\(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)(\\s+)(in)\\b",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.control.loop.froglet"
+        },
+        "3": {
+          "name": "variable.other.definition.froglet"
+        },
+        "5": {
+          "name": "keyword.control.loop.froglet"
+        }
+      },
+      "end": "(?=\\)\\s*\\{)",
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "include": "#numbers"
+        },
+        {
+          "name": "keyword.operator.range.froglet",
+          "match": "\\.\\."
+        },
+        {
+          "match": "(?:(?<=[\\p{L}\\p{Nd}_)\\]])\\s+|(?<=\\*/)\\s*)(step)\\b(?=(?:\\s|/\\*[\\s\\S]*?\\*/|//[^\\n]*(?:\\n|$))*(?:[+\\-(\\p{L}\\p{Nd}_]))",
+          "captures": {
+            "1": {
+              "name": "keyword.other.contextual.step.froglet"
+            }
+          }
+        }
+      ]
+    },
+    "mapLiteral": {
+      "name": "meta.structure.dictionary.froglet",
+      "begin": "(?<=[=(:,\\[])(\\s*)(\\{)",
+      "beginCaptures": {
+        "2": {
+          "name": "punctuation.section.dictionary.begin.froglet"
+        }
+      },
+      "end": "(\\})",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.section.dictionary.end.froglet"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "include": "#strings"
+        },
+        {
+          "name": "string.unquoted.key.froglet",
+          "match": "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?=\\s*:)"
+        },
+        {
+          "include": "$self"
+        }
+      ]
     },
     "importDeclaration": {
       "begin": "\\b(import)\\b",
@@ -170,6 +253,15 @@
       },
       "end": "(?=\\{)"
     },
+    "constructorDeclaration": {
+      "begin": "\\b(init)\\b",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.declaration.constructor.froglet"
+        }
+      },
+      "end": "(?=\\()"
+    },
     "functionDeclaration": {
       "begin": "\\b(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
       "beginCaptures": {
@@ -182,8 +274,36 @@
       },
       "end": "(?=\\()"
     },
+    "knownTypeFirstDeclaration": {
+      "match": "\\b(?:(var|const)\\s+)?(Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.froglet"
+        },
+        "2": {
+          "name": "support.type.froglet"
+        },
+        "3": {
+          "name": "variable.other.definition.froglet"
+        }
+      }
+    },
+    "typeFirstDeclaration": {
+      "match": "\\b(?:(var|const)\\s+)?((?!(?:var|const)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.froglet"
+        },
+        "2": {
+          "name": "entity.name.type.froglet"
+        },
+        "3": {
+          "name": "variable.other.definition.froglet"
+        }
+      }
+    },
     "knownTypeReference": {
-      "match": "(:)(\\s*)(Number|Sprite|String|Float|Bool|Null|Void|Any|Int)\\b",
+      "match": "(:)(\\s*)(Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\b",
       "captures": {
         "1": {
           "name": "punctuation.separator.type.froglet"

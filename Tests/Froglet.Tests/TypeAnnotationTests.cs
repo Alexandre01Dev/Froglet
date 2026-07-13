@@ -141,6 +141,61 @@ public sealed class TypeAnnotationTests
     }
 
     [Fact]
+    public void Compile_RejectsStaticallyKnownInvalidOperatorOperands()
+    {
+        const string source = """
+            fun factorial(value: Int): Int {
+                if (value <= 1) {
+                    return 1;
+                }
+                return value * factorial(value - 1);
+            }
+
+            fun isOdd(value: Int): Bool {
+                return value != 0;
+            }
+
+            print("must not run", factorial(6));
+            isOdd(2 - true);
+            "frog" + 1;
+            -false;
+            """;
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(CreateHost());
+
+        Assert.False(compilation.IsSuccess);
+        Assert.Null(compilation.Module);
+        Assert.Equal(3, compilation.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1224"));
+    }
+
+    [Fact]
+    public void Compile_AllowsValidNumericAndStringOperators()
+    {
+        const string source = """
+            var integer = 4 - 1;
+            var number = integer * 2.5;
+            var comparison = number >= 1;
+            var text = "Frog" + "let";
+            """;
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(CreateHost());
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+    }
+
+    [Fact]
+    public void Compile_PreservesRuntimeOperatorChecksForAny()
+    {
+        const string source = """
+            fun decrement(value) {
+                return value - 1;
+            }
+            decrement(2);
+            """;
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(CreateHost());
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+    }
+
+    [Fact]
     public void Execute_ChecksAnnotatedParametersAtDynamicCallBoundaries()
     {
         const string source = """

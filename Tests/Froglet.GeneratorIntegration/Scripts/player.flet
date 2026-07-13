@@ -1,0 +1,15 @@
+export class Player {
+    const name: String = "frog";
+    var health: Int = 100;
+
+    fun damage(amount: Int): Int {
+        this.health = this.health - amount;
+        return this.health;
+    }
+
+    fun move(x: Float, y: Float): Void {
+    }
+}
+
+export Player player = Player();
+export const gameTitle: String = "Froglet";

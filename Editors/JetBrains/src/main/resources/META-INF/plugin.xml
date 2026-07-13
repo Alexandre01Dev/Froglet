@@ -11,18 +11,38 @@
     <depends>com.intellij.modules.lang</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <writingAccessProvider
+            implementation="com.frogengine.froglet.interfaces.FrogletInterfaceWritingAccessProvider"/>
         <fileType
             name="Froglet"
             language="Froglet"
             implementationClass="com.frogengine.froglet.FrogletFileType"
             fieldName="INSTANCE"
             extensions="flet"/>
+        <fileType
+            name="Froglet Interface"
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.FrogletInterfaceFileType"
+            fieldName="INSTANCE"
+            extensions="fleti"/>
+        <fileType
+            name="Froglet Project"
+            language="FrogletProject"
+            implementationClass="com.frogengine.froglet.project.FrogletProjectFileType"
+            fieldName="INSTANCE"
+            fileNames="froglet.fletproj"/>
         <lang.parserDefinition
             language="Froglet"
             implementationClass="com.frogengine.froglet.parser.FrogletParserDefinition"/>
+        <lang.parserDefinition
+            language="FrogletProject"
+            implementationClass="com.frogengine.froglet.project.FrogletProjectParserDefinition"/>
         <lang.syntaxHighlighterFactory
             language="Froglet"
             implementationClass="com.frogengine.froglet.highlighting.FrogletSyntaxHighlighterFactory"/>
+        <lang.syntaxHighlighterFactory
+            language="FrogletProject"
+            implementationClass="com.frogengine.froglet.project.FrogletProjectSyntaxHighlighterFactory"/>
         <colorSettingsPage
             implementation="com.frogengine.froglet.highlighting.FrogletColorSettingsPage"/>
         <lang.commenter
@@ -39,18 +59,47 @@
         <completion.contributor
             language="Froglet"
             implementationClass="com.frogengine.froglet.completion.FrogletCompletionContributor"/>
+        <completion.contributor
+            language="FrogletProject"
+            implementationClass="com.frogengine.froglet.project.FrogletProjectCompletionContributor"/>
+        <lang.parameterInfo
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.completion.FrogletParameterInfoHandler"/>
+        <lang.documentationProvider
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.documentation.FrogletDocumentationProvider"/>
         <psi.referenceContributor
             language="Froglet"
             implementation="com.frogengine.froglet.navigation.FrogletReferenceContributor"/>
+        <psi.referenceContributor
+            language="FrogletProject"
+            implementation="com.frogengine.froglet.project.FrogletProjectReferenceContributor"/>
         <lang.findUsagesProvider
             language="Froglet"
             implementationClass="com.frogengine.froglet.navigation.FrogletFindUsagesProvider"/>
+        <gotoDeclarationHandler
+            implementation="com.frogengine.froglet.navigation.FrogletCSharpBindingGotoDeclarationHandler"/>
         <annotator
             language="Froglet"
             implementationClass="com.frogengine.froglet.modules.FrogletModuleAnnotator"/>
         <annotator
+            language="FrogletProject"
+            implementationClass="com.frogengine.froglet.project.FrogletProjectAnnotator"/>
+        <annotator
             language="Froglet"
             implementationClass="com.frogengine.froglet.classes.FrogletClassAnnotator"/>
+        <annotator
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.collections.FrogletCollectionAnnotator"/>
+        <annotator
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.collections.FrogletRangeAnnotator"/>
+        <annotator
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.completion.FrogletTypeAnnotator"/>
+        <annotator
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.control.FrogletLoopControlAnnotator"/>
         <intentionAction>
             <language>Froglet</language>
             <className>com.frogengine.froglet.intentions.AddInferredTypeAnnotationIntention</className>

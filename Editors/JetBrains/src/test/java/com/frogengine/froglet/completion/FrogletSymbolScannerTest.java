@@ -126,4 +126,169 @@ public final class FrogletSymbolScannerTest {
         assertEquals("Counter", symbols.visibleValues().get("counter").typeName());
         assertEquals("Counter", FrogletSymbolScanner.inferReceiverType(source, source.length(), symbols));
     }
+
+    @Test
+    public void preservesAllTypeFirstVariableLayouts() {
+        String source = """
+            Sprite player = createSprite(1, 2);
+            var Sprite enemy = createSprite(3, 4);
+            const Sprite mainCharacter = player;
+            UnknownType dynamicContract = null;
+            pri
+            """;
+
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, source.length());
+
+        assertEquals("Sprite", symbols.visibleValues().get("player").typeName());
+        assertEquals("Sprite", symbols.visibleValues().get("enemy").typeName());
+        assertEquals("Sprite", symbols.visibleValues().get("mainCharacter").typeName());
+        assertEquals("UnknownType", symbols.visibleValues().get("dynamicContract").typeName());
+        assertTrue(symbols.visibleValues().values().stream().allMatch(
+            FrogletSymbolScanner.ValueSymbol::declaredType
+        ));
+    }
+
+    @Test
+    public void preservesTypeFirstFieldsInsideClassScope() {
+        String source = """
+            class Counter {
+                Int value = 0;
+                var Int step = 1;
+                const Int minimum = 0;
+                fun read(): Int {
+                    val
+                }
+            }
+            """;
+        int caret = source.lastIndexOf("val") + 3;
+
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, caret);
+
+        assertEquals("Int", symbols.visibleValues().get("value").typeName());
+        assertEquals("Int", symbols.visibleValues().get("step").typeName());
+        assertEquals("Int", symbols.visibleValues().get("minimum").typeName());
+    }
+
+    @Test
+    public void exposesTypedAndDynamicConstructorParametersInsideInit() {
+        String source = """
+            class Player {
+                init(name: String, payload) {
+                    pay
+                }
+            }
+            """;
+        int caret = source.lastIndexOf("pay") + 3;
+
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, caret);
+
+        assertEquals("String", symbols.visibleValues().get("name").typeName());
+        assertEquals("Any", symbols.visibleValues().get("payload").typeName());
+    }
+
+    @Test
+    public void infersListAndMapLiteralReceiverTypes() {
+        String listSource = "var values = [1, 2];\nvalues.";
+        FrogletSymbolScanner.Symbols listSymbols = FrogletSymbolScanner.scan(listSource, listSource.length());
+        assertEquals("List", listSymbols.visibleValues().get("values").typeName());
+        assertEquals(
+            "List",
+            FrogletSymbolScanner.inferReceiverType(listSource, listSource.length(), listSymbols)
+        );
+
+        String mapSource = "var scores = {frog: 1};\nscores.";
+        FrogletSymbolScanner.Symbols mapSymbols = FrogletSymbolScanner.scan(mapSource, mapSource.length());
+        assertEquals("Map", mapSymbols.visibleValues().get("scores").typeName());
+    }
+
+    @Test
+    public void scopesCollectionIterationItemsToTheirLoopBodies() {
+        String source = """
+            List inventory = ["key"];
+            for (item in inventory) {
+                ite
+            }
+            outside
+            """;
+        int insideCaret = source.lastIndexOf("ite") + 3;
+        FrogletSymbolScanner.Symbols inside = FrogletSymbolScanner.scan(source, insideCaret);
+
+        assertEquals("Any", inside.visibleValues().get("item").typeName());
+        assertFalse(inside.visibleValues().get("item").declaredType());
+        assertEquals("List", inside.visibleValues().get("inventory").typeName());
+
+        FrogletSymbolScanner.Symbols outside = FrogletSymbolScanner.scan(source, source.length());
+        assertFalse(outside.visibleValues().containsKey("item"));
+    }
+
+    @Test
+    public void keepsOuterLoopItemsVisibleInsideNestedLoopBodies() {
+        String source = """
+            List rows = [];
+            Map columns = {};
+            for (row in rows) {
+                for (column in columns) {
+                    marker
+                }
+            }
+            """;
+        int caret = source.indexOf("marker");
+
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, caret);
+
+        assertEquals("Any", symbols.visibleValues().get("row").typeName());
+        assertEquals("Any", symbols.visibleValues().get("column").typeName());
+    }
+
+    @Test
+    public void infersRangeItemsAsIntAndPreservesStepParameters() {
+        String source = """
+            List items = [];
+            on game.fixedUpdate(step) {
+                for (index in 0..items.length step -1) {
+                    marker
+                }
+            }
+            """;
+        int caret = source.indexOf("marker");
+
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, caret);
+
+        assertEquals("Int", symbols.visibleValues().get("index").typeName());
+        assertEquals("Any", symbols.visibleValues().get("step").typeName());
+        assertTrue(symbols.realTimeContext());
+    }
+
+    @Test
+    public void doesNotExposeRangeBindingInsideItsOwnHeader() {
+        String source = "var end = 3; for (end in 0..end) { marker }";
+        int headerCaret = source.indexOf("end)") + "end".length();
+
+        FrogletSymbolScanner.Symbols header = FrogletSymbolScanner.scan(source, headerCaret);
+        FrogletSymbolScanner.Symbols body = FrogletSymbolScanner.scan(source, source.indexOf("marker"));
+
+        assertEquals("Int", header.visibleValues().get("end").typeName());
+        assertFalse(header.visibleValues().get("end").declaredType());
+        assertEquals("Int", body.visibleValues().get("end").typeName());
+    }
+
+    @Test
+    public void appliesNestedLoopShadowingOnlyAfterEnteringTheInnerBody() {
+        String source = """
+            List values = [];
+            for (item in values) {
+                for (item in 0..item) {
+                    marker
+                }
+            }
+            """;
+        int innerHeaderCaret = source.indexOf("item) {") + "item".length();
+        int innerBodyCaret = source.indexOf("marker");
+
+        FrogletSymbolScanner.Symbols header = FrogletSymbolScanner.scan(source, innerHeaderCaret);
+        FrogletSymbolScanner.Symbols body = FrogletSymbolScanner.scan(source, innerBodyCaret);
+
+        assertEquals("Any", header.visibleValues().get("item").typeName());
+        assertEquals("Int", body.visibleValues().get("item").typeName());
+    }
 }

@@ -1,0 +1,78 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const { indentationEdits } = require("../src/froglet-formatting");
+
+test("formatter indents blocks, collection literals, and collection/range loops with four spaces", () => {
+  const source = `for (item in values) {
+print(item);
+Map nested = {
+frog: [
+1,
+2,
+],
+};
+}
+for (i in 10..0 step -2) {
+print(i);
+}
+`;
+  const expected = `for (item in values) {
+    print(item);
+    Map nested = {
+        frog: [
+            1,
+            2,
+        ],
+    };
+}
+for (i in 10..0 step -2) {
+    print(i);
+}
+`;
+
+  assert.equal(applyEdits(source, indentationEdits(source)), expected);
+});
+
+test("formatter ignores structural characters inside strings and comments", () => {
+  const source = `fun show() {
+print("[{");
+// ] }
+/* [ */
+print("done");
+}
+`;
+  const expected = `fun show() {
+    print("[{");
+    // ] }
+    /* [ */
+    print("done");
+}
+`;
+
+  assert.equal(applyEdits(source, indentationEdits(source)), expected);
+});
+
+test("formatter supports tabs and .fleti native type bodies", () => {
+  const source = `native type List {
+/// Docs.
+native fun add(value: Any): Void;
+}
+`;
+  const expected = `native type List {
+\t/// Docs.
+\tnative fun add(value: Any): Void;
+}
+`;
+
+  assert.equal(applyEdits(source, indentationEdits(source, "\t")), expected);
+});
+
+function applyEdits(source, edits) {
+  let result = source;
+  for (const edit of [...edits].reverse()) {
+    result = result.slice(0, edit.start) + edit.newText + result.slice(edit.end);
+  }
+  return result;
+}

@@ -32,6 +32,6 @@ public final class FrogletFileType extends LanguageFileType {
 
     @Override
     public @Nullable Icon getIcon() {
-        return null;
+        return FrogletIcons.FILE;
     }
 }

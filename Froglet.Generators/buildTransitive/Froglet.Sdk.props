@@ -1,0 +1,13 @@
+<Project>
+  <PropertyGroup>
+    <FrogletScriptRoot Condition="'$(FrogletScriptRoot)' == ''">Scripts</FrogletScriptRoot>
+    <FrogletGeneratedNamespace Condition="'$(FrogletGeneratedNamespace)' == ''">
+      Froglet.Generated
+    </FrogletGeneratedNamespace>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(EnableFrogletGenerator)' != 'false'">
+    <AdditionalFiles Include="$(MSBuildProjectDirectory)/$(FrogletScriptRoot)/**/*.flet" />
+    <CompilerVisibleProperty Include="FrogletGeneratedNamespace" />
+  </ItemGroup>
+</Project>

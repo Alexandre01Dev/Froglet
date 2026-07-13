@@ -204,6 +204,10 @@ public sealed class Lexer
                 kind = SyntaxKind.PipePipeToken;
                 _position += 2;
                 break;
+            case '.' when Peek(1) == '.':
+                kind = SyntaxKind.DotDotToken;
+                _position += 2;
+                break;
             default:
                 kind = Current switch
                 {
@@ -220,6 +224,8 @@ public sealed class Lexer
                     ')' => SyntaxKind.CloseParenthesisToken,
                     '{' => SyntaxKind.OpenBraceToken,
                     '}' => SyntaxKind.CloseBraceToken,
+                    '[' => SyntaxKind.OpenBracketToken,
+                    ']' => SyntaxKind.CloseBracketToken,
                     '.' => SyntaxKind.DotToken,
                     ':' => SyntaxKind.ColonToken,
                     ',' => SyntaxKind.CommaToken,

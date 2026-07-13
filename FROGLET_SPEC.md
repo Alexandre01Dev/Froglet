@@ -352,7 +352,8 @@ Froglet 0.1 keywords are:
 
 ```text
 var const fun if else while for in match on when
-return break continue defer import export class this
+return break continue defer import exclude export class this
+init
 true false null
 Ok Err
 ```
@@ -360,7 +361,7 @@ Ok Err
 Reserved future words are:
 
 ```text
-extends init super
+extends super
 try catch finally async await yield task wait after every
 at budget persist state goto
 enum interface public private static
@@ -487,15 +488,25 @@ The current reference implementation provides `length`, `isEmpty`, `contains`, `
 `substring`, `replace`, `trim`, `toUpper`, and `toLower`. Search operations are ordinal. Methods that produce a new
 String are not real-time safe. Interpolation and indexing remain planned work.
 
-Lists are mutable and ordered. Negative and out-of-range indexes raise `IndexError`; Python-style negative indexes
-are not part of 0.1.
+Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`, and
+`clear`. Negative, non-integer, and out-of-range indexes produce `FLET2501`; Python-style negative indexes are not
+part of 0.1.
 
-Maps preserve insertion order. Identifier keys become strings, so `map.name` is equivalent to `map["name"]`. Direct
-access to a missing key raises `KeyError`; `map.get(key)` returns `null`.
+Maps preserve key insertion order. Identifier keys in literals become Strings. The implemented members are `length`,
+`containsKey`, `get`, `set`, `remove`, and `clear`. Direct access to a missing key produces `FLET2502`;
+`map.get(key, fallback)` returns the fallback or `null`. Froglet objects and mutable collections use identity hashing,
+so content mutation never invalidates a map key.
+
+Collection literals allocate and are forbidden in real-time callbacks. List indexed replacement is allocation-free;
+Map insertion and growing operations remain forbidden there. The reference implementation supports allocation-free
+iteration with `for (item in list)` and `for (key in map)`. Maps yield keys in insertion order. A collection is
+evaluated once before iteration, and structural or value mutation during iteration produces `FLET2504`. Generic
+element contracts are future work.
 
 ## 9. Control Flow
 
-Froglet supports `if`/`else`, `while`, and `for`/`in`. Parentheses around conditions are required in 0.1.
+Froglet supports `if`/`else`, `while`, and `for`/`in`. Parentheses around conditions are required in 0.1. The current
+reference implementation supports `for` over Lists, Maps, and integer ranges.
 
 ```haxe
 if (health <= 0) {
@@ -508,12 +519,21 @@ for (enemy in enemies) {
     enemy.update();
 }
 
-for (i in 0..10) {
+for (i in 0..enemies.length) {
+    print(i, enemies[i]);
+}
+
+for (i in 10..0 step -2) {
     print(i);
 }
+
 ```
 
-`break` exits the current loop. `continue` advances to the next iteration.
+Range starts are inclusive and ends are exclusive. Bounds and the optional step are evaluated once. The default step
+is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and variables may still use that name.
+Ranges lower directly to integer slots and bytecode branches without allocating a range object. `break` and
+`continue` are implemented for `while`, collection `for`, and range `for`. `continue` resumes at the condition check
+for `while` and at the increment step for both `for` forms.
 
 ## 10. Functions and Events
 
@@ -612,6 +632,9 @@ Stack trace:
 The parser recovers when safe so one analysis can report multiple errors. No code runs while source diagnostics exist.
 An event failure is reported once rather than every frame.
 
+`FLET1224` reports an operator whose operands are statically known to be incompatible. Operators involving `Any`
+remain valid at compile time and retain their runtime type checks (`FLET2001`).
+
 ## 13. Minimal Standard Library
 
 Global functions:
@@ -703,7 +726,8 @@ module.NativeMethod("Sprite", "move", 2, 2, MoveSprite, realTimeSafe: true, mayA
 The interface records a summary, return type, parameter names, parameter types, optional parameters, descriptions,
 and variadic behavior. Registration validates that the interface matches the executable arity. The compiler uses the
 metadata for argument diagnostics and return-type inference. Editors can enumerate the same descriptors through
-`FletHost.GetFunctionsForModule()` to provide completion, hover documentation, signatures, and parameter hints.
+`FletHost.GetFunctionsForModule()` and `GetMembersForModule()` to provide completion, hover documentation,
+signatures, and parameter hints. Properties and methods use the equivalent `FletNativeMemberInterface` contract.
 
 Creation returns `FletValue.FromNativeObject("Sprite", handle)`. A native member callback receives the native object
 as `arguments[0]`; method arity counts only the arguments written after the receiver in Froglet source.
@@ -711,7 +735,26 @@ as `arguments[0]`; method arity counts only the arguments written after the rece
 `FletCallContext` provides host services, source position, and error factories. Modules must not store runtimes in
 static state.
 
-### 14.3 Attributes and Source Generation
+### 14.3 Library Interface Files
+
+Native modules publish a `.fleti` declaration file containing signatures and documentation without implementation:
+
+```flet
+module noise;
+
+/// Returns deterministic two-dimensional Perlin noise.
+/// @param x Horizontal sample coordinate.
+/// @param y Vertical sample coordinate.
+native fun perlin2d(x: Number, y: Number): Float;
+```
+
+`FletModuleInfo.InterfaceFileName` names the file shipped beside the library assembly.
+`FletLibraryInterfaceGenerator.Generate()` and `WriteFile()` produce it from the registered function and member
+interfaces, preventing documentation from drifting away from executable arity. Plugins index `.fleti` files for
+completion, signature help, documentation, type navigation, and go-to-definition. The compiler still links calls to
+numeric descriptors; interface files add no runtime lookup or reflection.
+
+### 14.4 Attributes and Source Generation
 
 ```csharp
 [FletModule("noise")]
@@ -725,7 +768,7 @@ public static partial class NoiseApi
 A source generator produces registration and adapters at build time. It performs no runtime reflection and remains
 compatible with trimming and AOT. The fluent API always remains available without the generator.
 
-### 14.4 External Libraries and Safety
+### 14.5 External Libraries and Safety
 
 External modules are added through project references, NuGet packages, or FrogEditor-approved plugin manifests.
 A `.flet` script cannot load an arbitrary .NET assembly. Dynamic loading may be unavailable in AOT exports;
@@ -781,14 +824,89 @@ Grouped imports name several symbols between braces. Wildcard imports expose eve
 registered native function in a module. Expansion happens during compilation, and conflicting local names produce
 `FLET1308` instead of silently shadowing one another.
 
-In this milestone, imported source files may contain imports, private functions, and exported functions. Executable
-top-level statements and event handlers belong to the entry file. Import aliases, re-exports, exported variables,
-package manifests, and imported classes are future work.
+In this milestone, imported source files may contain imports, auto-include exclusions, private functions, and
+exported functions. Executable top-level statements and event handlers belong to the entry file. Import aliases,
+re-exports, exported variables, online package dependencies, and imported classes are future work.
+
+### 15.1 Project Auto-Includes
+
+A physical Froglet entry file discovers the nearest `froglet.fletproj` file in its directory or a parent directory.
+The manifest is line-oriented:
+
+```text
+# Native modules made visible in every source module.
+include std
+include core;
+```
+
+Each non-empty declaration is `include qualified.module`, with an optional trailing semicolon. `#` begins a comment.
+Duplicate includes and unknown declarations are errors. A manifest supplies the complete auto-include list. If no
+manifest exists, the effective list is exactly `std`. A module listed by the manifest must also be registered in the
+C# `FletHost`.
+
+Auto-including a native module is equivalent to a compile-time wildcard import of its public functions in every
+source module. An individual `.flet` file may opt out before using narrower explicit imports:
+
+```flet
+exclude core;
+import core.createSprite;
+```
+
+`exclude` accepts a qualified module name, is valid only at module scope, and affects only the source module that
+contains it. Explicit imports and local declarations take priority over automatic names. Ambiguous names introduced
+by two auto-includes are rejected. Auto-includes are linked to descriptor IDs and therefore have no runtime lookup
+or frame-loop cost.
+
+Compilations whose source is embedded in memory retain the C# host's `exposeGlobally` behavior because they have no
+project directory to discover. `exclude` can still hide one of those globally exposed modules. The manifest format
+is reserved for future downloadable-library declarations, but package fetching and version resolution are not yet
+implemented.
+
+### 15.2 C# Binding Exports
+
+The entry module may export classes and typed global variables in addition to source functions:
+
+```flet
+export class Player {
+    var health: Int = 100;
+    fun damage(amount: Int): Int {
+        this.health = this.health - amount;
+        return this.health;
+    }
+}
+
+export Player player = Player();
+```
+
+Function exports retain their source-module meaning. Exported entry classes and globals form the C# host contract;
+they are not yet importable as source classes or variables. `BytecodeModule.ExportedGlobals` records each exported
+name, global slot, and type, while `FletClass.IsExported` marks generated class contracts.
+
+`FletVirtualMachine` implements `IFletRuntimeExports`. C# obtains an exported object through
+`GetExportedObject()`, resolves `FletFieldHandle` and `FletMethodHandle` values once, and invokes methods with the
+ordinary instruction budget. Object handles carry a VM generation and become invalid after `Execute()` runs again
+or the VM is disposed. Field writes enforce `const` and declared runtime type contracts.
+
+The `Froglet.Sdk` incremental Roslyn generator consumes `.flet` files as `AdditionalFiles`. Its package contributes
+the analyzer and transitive MSBuild props that discover `Scripts/**/*.flet`, so Rider design-time builds regenerate
+bindings after saved source changes without a separate process. Generated wrappers use `long` for `Int`, `double`
+for `Float`/`Number`, `bool` for `Bool`, and `string` for `String`. They cache field/method handles and reuse an
+argument buffer. Non-void primitive calls return `FletInvocationResult<T>`; `Void` and dynamic calls return
+`FletExecutionResult`.
+
+The successful primitive bridge path performs no repeated reflection or argument-array allocation. This does not
+yet certify an arbitrary exported method as real-time safe: host-callable real-time validation and explicit method
+safety metadata remain required before generated methods may be advertised as certified frame-loop APIs.
 
 Entry-module classes support mutable `var` fields, read-only `const` fields, methods, `this`, member assignment, and
-zero-argument construction through `ClassName()`. Field defaults are currently literals. Instances use identity
-equality and a stable VM-assigned identity hash; mutable fields never participate in hashing. Class allocation is
-forbidden in real-time callbacks, while existing instances and bounded methods can be used there.
+one typed `init` constructor. Construction uses `ClassName(arguments)` without `new` and returns the new instance
+implicitly. Constructor parameters follow ordinary function type rules. A constructor may use bare `return` for an
+early exit but cannot return an explicit value. It may initialize `const` fields; those fields remain read-only in
+every other method. Field defaults are currently literals.
+
+Instances use identity equality and a stable VM-assigned identity hash; mutable fields never participate in hashing.
+Class allocation is forbidden in real-time callbacks, while existing instances and bounded methods can be used
+there. Constructor overloads, inheritance, class imports, and class exports remain future work.
 
 The source graph is loaded only while compiling `.flet` files. Exported games will serialize the linked graph into
 `.fbc`, so source files are not required at runtime.
@@ -800,26 +918,35 @@ FLET1301 invalid source import or missing entry path
 FLET1302 imported module cannot be read
 FLET1303 import cycle
 FLET1304 duplicate export
-FLET1305 unsupported exported declaration
+FLET1305 unsupported export from an imported source module
 FLET1306 missing or private imported symbol
 FLET1307 executable code or event in an imported module
 FLET1308 duplicate or conflicting imported name
-FLET1309 import or export outside module scope
+FLET1309 import, export, or auto-include exclusion outside module scope
+FLET1501 invalid project-manifest declaration or module name
+FLET1502 duplicate project auto-include
+FLET1503 project manifest cannot be read
+FLET1504 auto-included native module is not registered by the host
+FLET4005 invalid or stale C# object handle
+FLET4006 C# method call arity mismatch
+FLET4007 C# attempted to invoke a VM that is already executing
 ```
 
 ## 16. Indicative Grammar
 
 ```ebnf
 program         = separators, { declaration, separators } ;
-declaration     = importDecl | exportDecl | classDecl | variableDecl | functionDecl | statement ;
+declaration     = importDecl | excludeDecl | exportDecl | classDecl | variableDecl | functionDecl | statement ;
 
 importDecl      = "import", modulePath, ".", importSelection ;
+excludeDecl     = "exclude", modulePath ;
 modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
 importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;
-exportDecl      = "export", functionDecl ;
+exportDecl      = "export", (functionDecl | classDecl | variableDecl) ;
 classDecl       = "class", IDENTIFIER, "{", separators,
                   {classMember, separators}, "}" ;
-classMember     = variableDecl | functionDecl ;
+classMember     = variableDecl | constructorDecl | functionDecl ;
+constructorDecl = "init", "(", [parameters], ")", block ;
 
 variableDecl    = inferredVariableDecl | typeFirstVariableDecl ;
 inferredVariableDecl
@@ -850,7 +977,8 @@ block           = "{", separators, {declaration, separators}, "}" ;
 ifStatement     = "if", "(", expression, ")", block,
                   ["else", (ifStatement | block)] ;
 whileStatement  = "while", "(", expression, ")", block ;
-forStatement    = "for", "(", IDENTIFIER, "in", expression, ")", block ;
+forStatement    = "for", "(", IDENTIFIER, "in", forValue, ")", block ;
+forValue        = expression, ["..", expression, ["step", expression]] ;
 eventStatement  = "on", eventPath, ["(", [eventParameters], ")"],
                   ["when", expression], block ;
 eventPath       = IDENTIFIER, {".", IDENTIFIER} ;
@@ -897,14 +1025,15 @@ resultConstructor = ("Ok" | "Err"), "(", expression, ")" ;
 anonymousFunction = "fun", "(", [parameters], ")", [":", typeRef], block ;
 listLiteral     = "[", [expression, {",", expression}], "]" ;
 mapLiteral      = "{", [mapEntry, {",", mapEntry}], "}" ;
-mapEntry        = (IDENTIFIER | STRING), ":", expression ;
+mapEntry        = mapKey, ":", expression ;
+mapKey          = IDENTIFIER | expression ;
 literal         = INTEGER | FLOAT | UNIT_NUMBER | STRING | "true" | "false" | "null" ;
 separators      = {NEWLINE | ";"} ;
 ```
 
 ## 17. Out of Scope for Froglet 0.1
 
-- inheritance, interfaces, custom constructors, and exported classes;
+- inheritance, interfaces, constructor overloads, and exported classes;
 - packages, import aliases, and re-exports;
 - catchable `try/catch` exceptions;
 - complete coroutines and `async`/`await`;
@@ -942,7 +1071,7 @@ Froglet 0.1 is functional when it can:
 
 ## 19. Open Questions for Froglet 0.2
 
-- inheritance, records, and custom constructor semantics;
+- inheritance, records, and constructor overloading semantics;
 - exported variables and module initialization order;
 - structural equality and hashing for immutable records;
 - deep immutability of constants;

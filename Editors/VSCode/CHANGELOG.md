@@ -1,9 +1,65 @@
 # Changelog
 
-## Unreleased
+## 0.8.0
+
+- Accept and index entry-module exported classes and typed globals used by `Froglet.Sdk` C# bindings.
+- Show generated `PlayerFlet` / `GetPlayer` names in completion and navigate to a physical
+  `FrogletBindings.g.cs` declaration when compiler-generated files are emitted to disk.
+- Add `FLET4005`–`FLET4007` metadata and explicitly avoid real-time certification claims for generated methods.
+- Align statically known operator diagnostics with compiler `FLET1224`, including unary minus.
+
+## 0.7.3
+
+- Align known invalid operator diagnostics with compiler validation (`FLET1224`) while preserving runtime warnings
+  for gradual `Any` operands.
+
+## 0.7.2
+
+- Preserve native member property types through inferred variables such as `var x = player.x`.
+- Treat class method declarations/member calls and recursive function calls as typed callables instead of undefined
+  global functions or `Any` values.
+- Resolve typed `this.field` operands during arithmetic diagnostics.
+
+## 0.7.1
+
+- Diagnose undefined calls and offer exact import quick fixes for known native and exported source functions.
+- Report known invalid arithmetic operands and warn when an `Any` operand defers the check to runtime.
+- Keep default/project auto-includes and per-file exclusions authoritative for these diagnostics.
+
+## 0.7.0
+
+- Discover unimported Core and exported source functions in completion, show their defining module, and insert the
+  exact missing import when selected.
+- Register and validate `froglet.fletproj`, discover the nearest parent manifest, complete/navigate included native
+  modules, and apply its auto-includes to every Froglet source module.
+- Parse, highlight, format, and complete module-scoped `exclude`, while preserving explicit-import priority and local
+  shadowing and reporting automatic-name conflicts.
+- Keep automatic functions and native types globally available without generating unsupported imports such as
+  `import core.Sprite`.
+
+## 0.6.1
+
+- Keep callable completions such as `print` visible for executable entry-file statements while preserving type-first declaration completion.
+- Add Froglet file icons for `.flet` and `.fleti` files using the FrogEngine frog asset.
+
+## 0.6.0
+
+- Register `.fleti` separately and add physical native function/type/member parsing, documentation, and preferred
+  Go to Definition with packaged descriptor fallback.
+- Add List/Map literal inference, exact member completion, hover, active-parameter signature help, bracket formatting,
+  and conservative collection diagnostics.
+- Add scoped allocation-free `for`/`in` collection iteration and integer range loops with contextual `step`.
+- Add loop-aware `break`/`continue` completion and conservative FLET1222/FLET1223 diagnostics.
+- Add document formatting for `.flet` and `.fleti` blocks and multiline collection literals.
+
+## 0.4.0
 
 - Add grouped and wildcard source/native import completion, expansion, navigation, rename, and conflict diagnostics.
 - Add entry-module classes, `this`, constructor/type/member completion, navigation, rename, and structural diagnostics.
+- Add every implemented type-first variable and class-field layout while preserving declaration form.
+- Drive native completion, hover, return inference, and active-parameter signature help from generated descriptors.
+- Add typed and dynamic `init` constructor indexing, completion, hover, signature help, inference, and conservative
+  constructor/constant-field diagnostics.
 
 ## 0.3.0
 

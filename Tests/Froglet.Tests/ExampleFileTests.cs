@@ -9,11 +9,15 @@ namespace Froglet.Tests;
 public sealed class ExampleFileTests
 {
     [Theory]
-    [InlineData("hello.flet", "Hello from Froglet!\nRunning on FrogEngine\n")]
+    [InlineData("hello.flet", "Hello from Froglet!\nRunning on FrogEngine\nfalse\n")]
     [InlineData("control_flow.flet", "Score 5\nLoop complete\n")]
     [InlineData("functions.flet", "factorial(6) 720\n10 is even true\n")]
     [InlineData("modules/main.flet", "9 is odd true\n")]
-    [InlineData("classes.flet", "counter 5\n")]
+    [InlineData("classes.flet", "score 6\n")]
+    [InlineData(
+        "collections.flet",
+        "inventory 3 potion\nindexed 0 key\nindexed 1 potion\nindexed 2 coin\n" +
+        "item key\nitem potion\nitem coin\nscore froggy 12\nscore toad 7\n")]
     public void Example_CompilesAndExecutesFromARealFletFile(string fileName, string expectedOutput)
     {
         string filePath = Path.Combine(AppContext.BaseDirectory, "Examples", fileName);

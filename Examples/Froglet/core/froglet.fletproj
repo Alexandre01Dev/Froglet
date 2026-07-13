@@ -1,0 +1,3 @@
+# The engine host registers both modules when running this game.
+include std
+include core

@@ -1,0 +1,140 @@
+"use strict";
+
+const { inferReceiverType, tokenize } = require("./froglet-symbols");
+
+function getHoverInfo(source, offset, callables, visibleValues = new Map(), options = {}) {
+  const tokens = tokenize(source);
+  const tokenIndex = tokens.findIndex((token) =>
+    token.kind === "identifier" && token.start <= offset && offset <= token.end
+  );
+  if (tokenIndex < 0) {
+    return undefined;
+  }
+  const token = tokens[tokenIndex];
+  if (tokens[tokenIndex - 1]?.text === ".") {
+    const receiverType = options.symbols
+      ? inferReceiverType(source, token.start, options.symbols)
+      : "Any";
+    const member = options.getMember?.(receiverType, token.text);
+    return member ? hoverDescriptor(member, token) : undefined;
+  }
+  const callable = callables.get(token.text);
+  if (callable) {
+    return hoverDescriptor(callable, token);
+  }
+  const value = visibleValues.get(token.text);
+  if (value) {
+    return {
+    kind: "value",
+    name: token.text,
+    start: token.start,
+    end: token.end,
+    signature: `${token.text}: ${value.typeName}`,
+    documentation: value.declaredType ? "Declared Froglet type contract." : "Type inferred by the editor."
+    };
+  }
+  const type = options.getType?.(token.text);
+  return type ? {
+    kind: "type",
+    name: token.text,
+    start: token.start,
+    end: token.end,
+    signature: `native type ${token.text}`,
+    documentation: type.documentation
+  } : undefined;
+}
+
+function getSignatureContext(source, caretOffset, callables, options = {}) {
+  const tokens = tokenize(source.slice(0, Math.min(caretOffset, source.length)))
+    .filter((token) => token.kind !== "comment");
+  let nestedParentheses = 0;
+  for (let index = tokens.length - 1; index >= 0; index--) {
+    if (tokens[index].text === ")") {
+      nestedParentheses++;
+      continue;
+    }
+    if (tokens[index].text !== "(") {
+      continue;
+    }
+    if (nestedParentheses > 0) {
+      nestedParentheses--;
+      continue;
+    }
+    const nameToken = tokens[index - 1];
+    if (nameToken?.kind !== "identifier") {
+      return undefined;
+    }
+    let symbol;
+    if (tokens[index - 2]?.text === ".") {
+      const receiverType = options.symbols
+        ? inferReceiverType(source, nameToken.start, options.symbols)
+        : "Any";
+      symbol = options.getMember?.(receiverType, nameToken.text);
+    } else {
+      symbol = callables.get(nameToken.text);
+    }
+    if (!symbol?.signature) {
+      return undefined;
+    }
+    return {
+      name: nameToken.text,
+      openParenthesis: tokens[index].start,
+      activeParameter: countActiveParameter(tokens, index + 1),
+      symbol
+    };
+  }
+  return undefined;
+}
+
+function countActiveParameter(tokens, startIndex) {
+  const stack = [];
+  let activeParameter = 0;
+  for (let index = startIndex; index < tokens.length; index++) {
+    if (["(", "[", "{"].includes(tokens[index].text)) {
+      stack.push(tokens[index].text);
+    } else if ([")", "]", "}"].includes(tokens[index].text) && stack.length > 0) {
+      stack.pop();
+    } else if (tokens[index].text === "," && stack.length === 0) {
+      activeParameter++;
+    }
+  }
+  return activeParameter;
+}
+
+function hoverDescriptor(descriptor, token) {
+  return {
+    kind: descriptor.kind === "property" || descriptor.kind === "method" ? descriptor.kind : "callable",
+    name: token.text,
+    start: token.start,
+    end: token.end,
+    signature: descriptor.signature,
+    documentation: descriptor.documentation,
+    parameters: descriptor.parameters ?? [],
+    isVariadic: descriptor.isVariadic,
+    realTimeSafe: descriptor.realTimeSafe,
+    mayAllocate: descriptor.mayAllocate
+  };
+}
+
+function parameterLabel(parameter, symbol, index) {
+  const optional = parameter.optional ? "?" : "";
+  const variadic = symbol.isVariadic && index === (symbol.parameters?.length ?? 0) - 1 ? "..." : "";
+  return `${parameter.name}${optional}: ${parameter.type ?? parameter.typeName ?? "Any"}${variadic}`;
+}
+
+function isTypeCompletionPosition(prefix) {
+  return isDefiniteTypeCompletionPosition(prefix) ||
+    /(?:^|[\n;{}])\s*(?:(?:var|const)\s+)?[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix);
+}
+
+function isDefiniteTypeCompletionPosition(prefix) {
+  return /:\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix) || /:\s*$/u.test(prefix);
+}
+
+module.exports = {
+  getHoverInfo,
+  getSignatureContext,
+  isDefiniteTypeCompletionPosition,
+  isTypeCompletionPosition,
+  parameterLabel
+};

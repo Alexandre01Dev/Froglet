@@ -8,19 +8,22 @@ public readonly struct FletValue : IEquatable<FletValue>
     private readonly double _float;
     private readonly string? _string;
     private readonly FletObject? _object;
+    private readonly object? _collection;
 
     private FletValue(
         FletValueKind kind,
         long integer = 0,
         double floatValue = 0,
         string? stringValue = null,
-        FletObject? objectValue = null)
+        FletObject? objectValue = null,
+        object? collectionValue = null)
     {
         Kind = kind;
         _integer = integer;
         _float = floatValue;
         _string = stringValue;
         _object = objectValue;
+        _collection = collectionValue;
     }
 
     public static FletValue Null { get; } = new(FletValueKind.Null);
@@ -51,6 +54,12 @@ public readonly struct FletValue : IEquatable<FletValue>
 
     internal static FletValue FromObject(FletObject value) =>
         new(FletValueKind.Object, objectValue: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromList(FletList value) =>
+        new(FletValueKind.List, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromMap(FletMap value) =>
+        new(FletValueKind.Map, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
 
     public long AsInteger() => Kind == FletValueKind.Integer
         ? _integer
@@ -87,7 +96,17 @@ public readonly struct FletValue : IEquatable<FletValue>
         ? _object!
         : throw new InvalidOperationException($"Expected Object, found {Kind}.");
 
-    public string ToDisplayString() => Kind switch
+    internal FletList AsList() => Kind == FletValueKind.List
+        ? (FletList)_collection!
+        : throw new InvalidOperationException($"Expected List, found {Kind}.");
+
+    internal FletMap AsMap() => Kind == FletValueKind.Map
+        ? (FletMap)_collection!
+        : throw new InvalidOperationException($"Expected Map, found {Kind}.");
+
+    public string ToDisplayString() => ToDisplayString(new HashSet<object>(ReferenceEqualityComparer.Instance));
+
+    private string ToDisplayString(HashSet<object> visited) => Kind switch
     {
         FletValueKind.Null => "null",
         FletValueKind.Bool => _integer != 0 ? "true" : "false",
@@ -96,6 +115,8 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.String => _string!,
         FletValueKind.NativeObject => $"<{_string} #{_integer}>",
         FletValueKind.Object => $"<{_object!.ClassDefinition.Name} #{_object.Identity}>",
+        FletValueKind.List => FormatList(AsList(), visited),
+        FletValueKind.Map => FormatMap(AsMap(), visited),
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
     };
 
@@ -113,6 +134,7 @@ public readonly struct FletValue : IEquatable<FletValue>
                 FletValueKind.NativeObject =>
                     _integer == other._integer && string.Equals(_string, other._string, StringComparison.Ordinal),
                 FletValueKind.Object => ReferenceEquals(_object, other._object),
+                FletValueKind.List or FletValueKind.Map => ReferenceEquals(_collection, other._collection),
                 _ => false
             };
         }
@@ -134,6 +156,8 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.String => StringComparer.Ordinal.GetHashCode(_string!),
             FletValueKind.NativeObject => HashCode.Combine(Kind, _integer, _string),
             FletValueKind.Object => unchecked((int)(_object!.Identity ^ (_object.Identity >> 32))),
+            FletValueKind.List => StableIdentityHash(AsList().Identity),
+            FletValueKind.Map => StableIdentityHash(AsMap().Identity),
             _ => 0
         };
     }
@@ -151,8 +175,37 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.Integer => _integer != 0,
         FletValueKind.Float => _float != 0,
         FletValueKind.String => _string!.Length != 0,
+        FletValueKind.List => AsList().Count != 0,
+        FletValueKind.Map => AsMap().Count != 0,
         _ => true
     };
+
+    private static int StableIdentityHash(long identity) => unchecked((int)(identity ^ (identity >> 32)));
+
+    private static string FormatList(FletList value, HashSet<object> visited)
+    {
+        if (!visited.Add(value))
+        {
+            return "[...]";
+        }
+
+        string result = $"[{string.Join(", ", value.Values.Select(item => item.ToDisplayString(visited)))}]";
+        visited.Remove(value);
+        return result;
+    }
+
+    private static string FormatMap(FletMap value, HashSet<object> visited)
+    {
+        if (!visited.Add(value))
+        {
+            return "{...}";
+        }
+
+        string result = "{" + string.Join(", ", value.Entries.Select(entry =>
+            $"{entry.Key.ToDisplayString(visited)}: {entry.Value.ToDisplayString(visited)}")) + "}";
+        visited.Remove(value);
+        return result;
+    }
 
     private static bool IsNumber(FletValueKind kind) =>
         kind is FletValueKind.Integer or FletValueKind.Float;

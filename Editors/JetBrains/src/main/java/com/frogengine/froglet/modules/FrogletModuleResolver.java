@@ -1,6 +1,9 @@
 package com.frogengine.froglet.modules;
 
 import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
+import com.frogengine.froglet.classes.FrogletClassSupport;
+import com.frogengine.froglet.interfaces.FrogletInterfaceSupport;
+import com.frogengine.froglet.project.FrogletProjectManifestSupport;
 import com.frogengine.froglet.lexer.FrogletLexer;
 import com.frogengine.froglet.psi.FrogletElementTypes;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
@@ -33,6 +36,83 @@ public final class FrogletModuleResolver {
 
     public static @NotNull List<ImportSpec> imports(@NotNull PsiFile file) {
         return parseImports(file.getText());
+    }
+
+    public static boolean importsQualifiedSymbol(@NotNull CharSequence source, @NotNull String qualifiedName) {
+        int separator = qualifiedName.lastIndexOf('.');
+        if (separator <= 0 || separator == qualifiedName.length() - 1) return false;
+        String moduleName = qualifiedName.substring(0, separator);
+        String symbolName = qualifiedName.substring(separator + 1);
+        return parseImports(source).stream().anyMatch(spec ->
+            String.join(".", spec.moduleSegments()).equals(moduleName) &&
+                (spec.wildcard() || spec.importedNames().contains(symbolName))
+        );
+    }
+
+    public static @Nullable AutoImportEdit autoImportEdit(
+        @NotNull CharSequence source,
+        @NotNull String qualifiedName
+    ) {
+        if (qualifiedName.startsWith("std.") || importsQualifiedSymbol(source, qualifiedName)) return null;
+        List<ImportSpec> existing = parseImports(source);
+        String newline = source.toString().contains("\r\n") ? "\r\n" : "\n";
+        int offset = 0;
+        if (!existing.isEmpty()) {
+            ImportSpec last = existing.stream().max(java.util.Comparator.comparingInt(
+                spec -> spec.range().getEndOffset())).orElseThrow();
+            int lineEnd = source.toString().indexOf('\n', last.range().getEndOffset());
+            offset = lineEnd < 0 ? source.length() : lineEnd + 1;
+        }
+        String separator = offset == 0 && !source.isEmpty() ? newline : "";
+        return new AutoImportEdit(offset, "import " + qualifiedName + ";" + newline + separator);
+    }
+
+    public static @Nullable AutoImportEdit autoImportEdit(
+        @NotNull PsiFile file,
+        @NotNull CharSequence source,
+        @NotNull String qualifiedName
+    ) {
+        int separator = qualifiedName.lastIndexOf('.');
+        String module = separator > 0 ? qualifiedName.substring(0, separator) : "";
+        if (FrogletProjectManifestSupport.isAutoIncluded(file, module) ||
+            importsQualifiedSymbol(source, qualifiedName)) {
+            return null;
+        }
+        return autoImportEditWithoutDefaults(source, qualifiedName);
+    }
+
+    private static @NotNull AutoImportEdit autoImportEditWithoutDefaults(
+        CharSequence source,
+        String qualifiedName
+    ) {
+        List<ImportSpec> existing = parseImports(source);
+        String newline = source.toString().contains("\r\n") ? "\r\n" : "\n";
+        int offset = 0;
+        if (!existing.isEmpty()) {
+            ImportSpec last = existing.stream().max(java.util.Comparator.comparingInt(
+                spec -> spec.range().getEndOffset())).orElseThrow();
+            int lineEnd = source.toString().indexOf('\n', last.range().getEndOffset());
+            offset = lineEnd < 0 ? source.length() : lineEnd + 1;
+        }
+        String separator = offset == 0 && !source.isEmpty() ? newline : "";
+        return new AutoImportEdit(offset, "import " + qualifiedName + ";" + newline + separator);
+    }
+
+    public static @NotNull List<AutoImportCandidate> sourceAutoImportCandidates(@NotNull PsiFile context) {
+        List<VirtualFile> roots = candidateRoots(context);
+        if (roots.isEmpty()) return List.of();
+        VirtualFile root = roots.getFirst();
+        Set<String> visibleNames = new HashSet<>();
+        for (FrogletFunctionDeclaration function : PsiTreeUtil.findChildrenOfType(
+            context, FrogletFunctionDeclaration.class)) {
+            if (function.isAtModuleScope() && function.getName() != null) visibleNames.add(function.getName());
+        }
+        for (ImportSpec spec : imports(context)) {
+            for (ResolvedSymbol symbol : resolveSymbols(context, spec)) visibleNames.add(symbol.name());
+        }
+        List<AutoImportCandidate> result = new ArrayList<>();
+        collectSourceAutoImports(context, root, root, visibleNames, result, new HashSet<>());
+        return List.copyOf(result);
     }
 
     static @NotNull List<ImportSpec> parseImports(@NotNull CharSequence source) {
@@ -181,9 +261,12 @@ public final class FrogletModuleResolver {
         if (segmentIndex >= spec.moduleSegments().size()) {
             String name = spec.allSegments().get(segmentIndex).name();
             for (ResolvedSymbol symbol : resolveSymbols(context, spec)) {
-                if (name.equals(symbol.name()) &&
-                    symbol.resolution().kind() == ResolutionKind.SOURCE_EXPORTED) {
-                    return symbol.resolution().function();
+                if (name.equals(symbol.name())) {
+                    if (symbol.resolution().kind() == ResolutionKind.SOURCE_EXPORTED)
+                        return symbol.resolution().function();
+                    if (symbol.resolution().kind() == ResolutionKind.NATIVE)
+                        return FrogletInterfaceSupport.findFunction(
+                            context.getProject(), String.join(".", spec.moduleSegments()), name);
                 }
             }
             return null;
@@ -212,6 +295,20 @@ public final class FrogletModuleResolver {
                 if (localName.equals(symbol.name()) &&
                     symbol.resolution().kind() == ResolutionKind.SOURCE_EXPORTED) {
                     return symbol.resolution().function();
+                }
+            }
+        }
+        return null;
+    }
+
+    public static @Nullable PsiElement resolveImportedElement(@NotNull PsiFile context, @NotNull String localName) {
+        FrogletFunctionDeclaration source = resolveImportedCall(context, localName);
+        if (source != null) return source;
+        for (ImportSpec spec : imports(context)) {
+            for (ResolvedSymbol symbol : resolveSymbols(context, spec)) {
+                if (localName.equals(symbol.name()) && symbol.resolution().kind() == ResolutionKind.NATIVE) {
+                    return FrogletInterfaceSupport.findFunction(
+                        context.getProject(), String.join(".", spec.moduleSegments()), localName);
                 }
             }
         }
@@ -261,7 +358,8 @@ public final class FrogletModuleResolver {
             return results;
         }
         Map<String, FrogletFunctionDeclaration> all = new LinkedHashMap<>();
-        for (FrogletFunctionDeclaration function : PsiTreeUtil.findChildrenOfType(moduleFile, FrogletFunctionDeclaration.class)) {
+        for (FrogletFunctionDeclaration function :
+            PsiTreeUtil.findChildrenOfType(moduleFile, FrogletFunctionDeclaration.class)) {
             if (function.isAtModuleScope() && function.getName() != null) all.put(function.getName(), function);
         }
         List<String> names = spec.wildcard()
@@ -287,7 +385,10 @@ public final class FrogletModuleResolver {
             if (directory != null && directory.isDirectory()) {
                 for (VirtualFile child : directory.getChildren()) {
                     if (child.isDirectory()) {
-                        candidates.putIfAbsent(child.getName(), new CompletionCandidate(child.getName(), "source module path"));
+                        candidates.putIfAbsent(
+                            child.getName(),
+                            new CompletionCandidate(child.getName(), "source module path")
+                        );
                     } else if (child.getName().endsWith(FrogletGeneratedSyntax.MODULES.sourceExtension())) {
                         String name = child.getNameWithoutExtension();
                         candidates.putIfAbsent(name, new CompletionCandidate(name, "source module"));
@@ -318,7 +419,8 @@ public final class FrogletModuleResolver {
     public static boolean hasInvalidImportedTopLevel(@NotNull PsiFile file) {
         for (PsiElement child : file.getChildren()) {
             IElementType type = child.getNode() == null ? null : child.getNode().getElementType();
-            if (type == FrogletElementTypes.IMPORT_DECLARATION || type == FrogletElementTypes.FUNCTION_DECLARATION ||
+            if (type == FrogletElementTypes.IMPORT_DECLARATION || type == FrogletElementTypes.EXCLUDE_DECLARATION ||
+                type == FrogletElementTypes.FUNCTION_DECLARATION ||
                 type == FrogletElementTypes.EXPORT_DECLARATION || type == FrogletTokenTypes.NEW_LINE ||
                 type == FrogletTokenTypes.SEMICOLON || type == FrogletTokenTypes.LINE_COMMENT ||
                 type == FrogletTokenTypes.BLOCK_COMMENT || type == TokenType.WHITE_SPACE) {
@@ -329,6 +431,11 @@ public final class FrogletModuleResolver {
             }
         }
         return false;
+    }
+
+    public static boolean hasEntryInteropExports(@NotNull PsiFile file) {
+        return !FrogletClassSupport.exportedClasses(file).isEmpty() ||
+            !FrogletClassSupport.exportedGlobals(file).isEmpty();
     }
 
     private static boolean hasImportCycle(PsiFile file, Set<VirtualFile> visiting, Set<VirtualFile> visited) {
@@ -350,6 +457,45 @@ public final class FrogletModuleResolver {
         visiting.remove(virtualFile);
         visited.add(virtualFile);
         return false;
+    }
+
+    private static void collectSourceAutoImports(
+        PsiFile context,
+        VirtualFile root,
+        VirtualFile current,
+        Set<String> visibleNames,
+        List<AutoImportCandidate> result,
+        Set<String> qualifiedNames
+    ) {
+        for (VirtualFile child : current.getChildren()) {
+            if (child.isDirectory()) {
+                if (!child.getName().startsWith(".") && !Set.of("bin", "obj", "build", "node_modules")
+                    .contains(child.getName())) {
+                    collectSourceAutoImports(context, root, child, visibleNames, result, qualifiedNames);
+                }
+                continue;
+            }
+            if (!child.getName().endsWith(FrogletGeneratedSyntax.MODULES.sourceExtension()) ||
+                child.equals(context.getVirtualFile())) {
+                continue;
+            }
+            String relative = VfsUtilCore.getRelativePath(child, root, '.');
+            if (relative == null) continue;
+            String moduleName = relative.substring(
+                0,
+                relative.length() - FrogletGeneratedSyntax.MODULES.sourceExtension().length()
+            );
+            PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(child);
+            if (moduleFile == null) continue;
+            for (FrogletFunctionDeclaration function : exportedFunctions(moduleFile)) {
+                String name = function.getName();
+                if (name == null || visibleNames.contains(name)) continue;
+                String qualifiedName = moduleName + "." + name;
+                if (qualifiedNames.add(qualifiedName)) {
+                    result.add(new AutoImportCandidate(name, qualifiedName, moduleName, function.getSignature()));
+                }
+            }
+        }
     }
 
     private static void addNativeCandidates(
@@ -518,6 +664,12 @@ public final class FrogletModuleResolver {
     }
 
     public record CompletionCandidate(String lookup, String detail) {
+    }
+
+    public record AutoImportCandidate(String name, String qualifiedName, String module, String signature) {
+    }
+
+    public record AutoImportEdit(int offset, String text) {
     }
 
     public record ResolvedSymbol(String name, ImportResolution resolution) {

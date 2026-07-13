@@ -81,8 +81,18 @@ public sealed class FletModuleBuilder
         string name,
         FletNativeFunction getter,
         bool realTimeSafe = false,
-        bool mayAllocate = true) =>
-        AddNativeMember(typeName, name, NativeMemberKind.Property, 0, 0, getter, realTimeSafe, mayAllocate);
+        bool mayAllocate = true,
+        FletNativeMemberInterface? memberInterface = null) =>
+        AddNativeMember(
+            typeName,
+            name,
+            NativeMemberKind.Property,
+            0,
+            0,
+            getter,
+            realTimeSafe,
+            mayAllocate,
+            memberInterface);
 
     /// <summary>Registers a callable member on a Froglet built-in or native type.</summary>
     public void NativeMethod(
@@ -92,7 +102,8 @@ public sealed class FletModuleBuilder
         int maximumArguments,
         FletNativeFunction implementation,
         bool realTimeSafe = false,
-        bool mayAllocate = true) =>
+        bool mayAllocate = true,
+        FletNativeMemberInterface? memberInterface = null) =>
         AddNativeMember(
             typeName,
             name,
@@ -101,7 +112,8 @@ public sealed class FletModuleBuilder
             maximumArguments,
             implementation,
             realTimeSafe,
-            mayAllocate);
+            mayAllocate,
+            memberInterface);
 
     private void AddNativeMember(
         string typeName,
@@ -111,7 +123,8 @@ public sealed class FletModuleBuilder
         int maximumArguments,
         FletNativeFunction implementation,
         bool realTimeSafe,
-        bool mayAllocate)
+        bool mayAllocate,
+        FletNativeMemberInterface? memberInterface)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -121,6 +134,7 @@ public sealed class FletModuleBuilder
             throw new ArgumentOutOfRangeException(nameof(minimumArguments));
         if (maximumArguments < minimumArguments)
             throw new ArgumentOutOfRangeException(nameof(maximumArguments));
+        ValidateMemberInterface(kind, minimumArguments, maximumArguments, memberInterface);
         if (_members.Any(member =>
                 string.Equals(member.TypeName, typeName, StringComparison.Ordinal) &&
                 string.Equals(member.Name, name, StringComparison.Ordinal)))
@@ -137,7 +151,46 @@ public sealed class FletModuleBuilder
             maximumArguments,
             realTimeSafe,
             mayAllocate,
+            memberInterface,
             implementation));
+    }
+
+    private static void ValidateMemberInterface(
+        NativeMemberKind kind,
+        int minimumArguments,
+        int maximumArguments,
+        FletNativeMemberInterface? memberInterface)
+    {
+        if (memberInterface is null)
+        {
+            return;
+        }
+
+        if (kind == NativeMemberKind.Property && memberInterface.Parameters.Count != 0)
+        {
+            throw new ArgumentException("A native property interface cannot declare parameters.",
+                nameof(memberInterface));
+        }
+
+        int requiredParameters = memberInterface.Parameters.Count(parameter => !parameter.IsOptional);
+        if (requiredParameters != minimumArguments)
+        {
+            throw new ArgumentException(
+                "The native member interface required parameter count must match minimumArguments.",
+                nameof(memberInterface));
+        }
+        if (!memberInterface.IsVariadic && memberInterface.Parameters.Count != maximumArguments)
+        {
+            throw new ArgumentException(
+                "The native member interface parameter count must match maximumArguments.",
+                nameof(memberInterface));
+        }
+        if (memberInterface.IsVariadic && maximumArguments != int.MaxValue)
+        {
+            throw new ArgumentException(
+                "A variadic native member interface requires maximumArguments to be int.MaxValue.",
+                nameof(memberInterface));
+        }
     }
 
     internal sealed record PendingNativeFunction(
@@ -157,5 +210,6 @@ public sealed class FletModuleBuilder
         int MaximumArguments,
         bool RealTimeSafe,
         bool MayAllocate,
+        FletNativeMemberInterface? Interface,
         FletNativeFunction Implementation);
 }

@@ -7,9 +7,27 @@ public final class FrogletElementTypes {
     public static final IElementType TYPE_REFERENCE = new FrogletElementType("TYPE_REFERENCE");
     public static final IElementType FUNCTION_DECLARATION = new FrogletElementType("FUNCTION_DECLARATION");
     public static final IElementType IMPORT_DECLARATION = new FrogletElementType("IMPORT_DECLARATION");
+    public static final IElementType EXCLUDE_DECLARATION = new FrogletElementType("EXCLUDE_DECLARATION");
     public static final IElementType EXPORT_DECLARATION = new FrogletElementType("EXPORT_DECLARATION");
     public static final IElementType CLASS_DECLARATION = new FrogletElementType("CLASS_DECLARATION");
     public static final IElementType FIELD_DECLARATION = new FrogletElementType("FIELD_DECLARATION");
+    public static final IElementType VARIABLE_DECLARATION = new FrogletElementType("VARIABLE_DECLARATION");
+    public static final IElementType CONSTRUCTOR_DECLARATION = new FrogletElementType("CONSTRUCTOR_DECLARATION");
+    public static final IElementType LIST_EXPRESSION = new FrogletElementType("LIST_EXPRESSION");
+    public static final IElementType MAP_EXPRESSION = new FrogletElementType("MAP_EXPRESSION");
+    public static final IElementType MAP_ENTRY = new FrogletElementType("MAP_ENTRY");
+    public static final IElementType INDEX_EXPRESSION = new FrogletElementType("INDEX_EXPRESSION");
+    public static final IElementType INDEX_ASSIGNMENT = new FrogletElementType("INDEX_ASSIGNMENT");
+    public static final IElementType FOR_STATEMENT = new FrogletElementType("FOR_STATEMENT");
+    public static final IElementType FOR_BINDING = new FrogletElementType("FOR_BINDING");
+    public static final IElementType RANGE_EXPRESSION = new FrogletElementType("RANGE_EXPRESSION");
+    public static final IElementType RANGE_STEP_KEYWORD = new FrogletElementType("RANGE_STEP_KEYWORD");
+    public static final IElementType BREAK_STATEMENT = new FrogletElementType("BREAK_STATEMENT");
+    public static final IElementType CONTINUE_STATEMENT = new FrogletElementType("CONTINUE_STATEMENT");
+    public static final IElementType INTERFACE_MODULE = new FrogletElementType("INTERFACE_MODULE");
+    public static final IElementType NATIVE_FUNCTION = new FrogletElementType("NATIVE_FUNCTION");
+    public static final IElementType NATIVE_TYPE = new FrogletElementType("NATIVE_TYPE");
+    public static final IElementType NATIVE_PROPERTY = new FrogletElementType("NATIVE_PROPERTY");
 
     private FrogletElementTypes() {
     }

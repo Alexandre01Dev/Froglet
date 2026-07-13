@@ -1,6 +1,7 @@
 using System.Text;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
+using Froglet.ProjectSystem;
 using Froglet.Syntax;
 using Froglet.Text;
 
@@ -11,11 +12,13 @@ internal sealed class SourceModuleGraph
     public SourceModuleGraph(
         SourceModule entry,
         IReadOnlyList<SourceModule> modules,
-        IReadOnlyList<SourceText> sources)
+        IReadOnlyList<SourceText> sources,
+        bool enforceAutoIncludes)
     {
         Entry = entry;
         Modules = modules;
         Sources = sources;
+        EnforceAutoIncludes = enforceAutoIncludes;
     }
 
     public SourceModule Entry { get; }
@@ -23,6 +26,8 @@ internal sealed class SourceModuleGraph
     public IReadOnlyList<SourceModule> Modules { get; }
 
     public IReadOnlyList<SourceText> Sources { get; }
+
+    public bool EnforceAutoIncludes { get; }
 }
 
 internal sealed class SourceModule
@@ -43,14 +48,17 @@ internal sealed class SourceModule
     public Dictionary<string, FunctionDeclarationSyntax> Exports { get; } = new(StringComparer.Ordinal);
 
     public List<ResolvedModuleImport> Imports { get; } = [];
+
+    public HashSet<string> ExcludedAutoIncludes { get; } = new(StringComparer.Ordinal);
 }
 
 internal sealed record ResolvedModuleImport(
-    ImportDeclarationSyntax Syntax,
+    TextSpan Span,
     string LocalName,
     SourceModule? SourceModule,
     string? SourceSymbolName,
-    NativeFunctionDescriptor? NativeFunction);
+    NativeFunctionDescriptor? NativeFunction,
+    bool IsAutomatic);
 
 internal sealed class SourceModuleGraphResult(
     SourceModuleGraph? graph,
@@ -66,6 +74,7 @@ internal sealed class SourceModuleGraphResult(
 internal sealed class SourceModuleGraphBuilder
 {
     private readonly FletHost _host;
+    private readonly FletProjectSettings _projectSettings;
     private readonly string? _sourceRoot;
     private readonly DiagnosticBag _diagnostics = new();
     private readonly Dictionary<string, SourceModule> _modulesByPath = new(StringComparer.Ordinal);
@@ -73,9 +82,13 @@ internal sealed class SourceModuleGraphBuilder
     private readonly List<SourceModule> _dependencyOrder = [];
     private readonly List<SourceText> _sources = [];
 
-    private SourceModuleGraphBuilder(SyntaxTree entryTree, FletHost host)
+    private SourceModuleGraphBuilder(
+        SyntaxTree entryTree,
+        FletHost host,
+        FletProjectSettings projectSettings)
     {
         _host = host;
+        _projectSettings = projectSettings;
         string entryPath = entryTree.Text.FilePath;
         if (!IsMemoryPath(entryPath))
             _sourceRoot = Path.GetDirectoryName(Path.GetFullPath(entryPath));
@@ -83,14 +96,25 @@ internal sealed class SourceModuleGraphBuilder
         _sources.Add(entryTree.Text);
     }
 
-    public static SourceModuleGraphResult Build(SyntaxTree entryTree, FletHost host)
+    public static SourceModuleGraphResult Build(
+        SyntaxTree entryTree,
+        FletHost host,
+        FletProjectSettings projectSettings)
     {
-        SourceModuleGraphBuilder builder = new(entryTree, host);
+        SourceModuleGraphBuilder builder = new(entryTree, host, projectSettings);
+        builder.ValidateAutoIncludes();
+        if (builder._diagnostics.Count > 0)
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray());
+
         SourceModule entry = builder.LoadEntry(entryTree);
         if (builder._diagnostics.Count > 0)
             return new SourceModuleGraphResult(null, builder._diagnostics.ToArray());
 
-        SourceModuleGraph graph = new(entry, builder._dependencyOrder, builder._sources);
+        SourceModuleGraph graph = new(
+            entry,
+            builder._dependencyOrder,
+            builder._sources,
+            projectSettings.EnforceAutoIncludes);
         return new SourceModuleGraphResult(graph, Array.Empty<Diagnostic>());
     }
 
@@ -120,28 +144,38 @@ internal sealed class SourceModuleGraphBuilder
         {
             if (statement is ExportDeclarationSyntax export)
             {
-                if (export.Declaration is not FunctionDeclarationSyntax function)
+                if (export.Declaration is FunctionDeclarationSyntax function)
                 {
-                    Report(
-                        "FLET1305",
-                        "Only functions can be exported in this module milestone.",
-                        module,
-                        export.Span);
+                    if (!module.Exports.TryAdd(function.Identifier.Text, function))
+                    {
+                        Report(
+                            "FLET1304",
+                            $"Export '{function.Identifier.Text}' is already declared.",
+                            module,
+                            function.Identifier.Span);
+                    }
                     continue;
                 }
 
-                if (!module.Exports.TryAdd(function.Identifier.Text, function))
+                if (module.IsEntry &&
+                    export.Declaration is ClassDeclarationSyntax or VariableDeclarationSyntax)
                 {
-                    Report(
-                        "FLET1304",
-                        $"Export '{function.Identifier.Text}' is already declared.",
-                        module,
-                        function.Identifier.Span);
+                    continue;
                 }
+
+                Report(
+                    "FLET1305",
+                    "Only functions can be exported between source modules; " +
+                    "classes and variables can be exported from the entry module for C# interop.",
+                    module,
+                    export.Span);
                 continue;
             }
 
-            if (!module.IsEntry && statement is not ImportDeclarationSyntax and not FunctionDeclarationSyntax)
+            if (!module.IsEntry &&
+                statement is not ImportDeclarationSyntax and
+                not ExcludeDeclarationSyntax and
+                not FunctionDeclarationSyntax)
             {
                 string message = statement is EventDeclarationSyntax
                     ? "Event declarations are only allowed in the entry module."
@@ -156,8 +190,16 @@ internal sealed class SourceModuleGraphBuilder
         _visitStates[key] = VisitState.Visiting;
         HashSet<string> importedNames = new(StringComparer.Ordinal);
 
+        foreach (ExcludeDeclarationSyntax exclude in
+                 module.SyntaxTree.Root.Statements.OfType<ExcludeDeclarationSyntax>())
+        {
+            module.ExcludedAutoIncludes.Add(exclude.ModuleQualifiedName);
+        }
+
         foreach (ImportDeclarationSyntax import in module.SyntaxTree.Root.Statements.OfType<ImportDeclarationSyntax>())
             ResolveImport(module, import, importedNames);
+
+        ResolveAutoIncludes(module, importedNames);
 
         _visitStates[key] = VisitState.Visited;
         _dependencyOrder.Add(module);
@@ -217,12 +259,13 @@ internal sealed class SourceModuleGraphBuilder
 
             AddResolvedImport(
                 module,
-                import,
+                import.Span,
                 symbolName,
                 target,
                 symbolName,
                 null,
-                importedNames);
+                importedNames,
+                isAutomatic: false);
         }
     }
 
@@ -239,7 +282,15 @@ internal sealed class SourceModuleGraphBuilder
                 return false;
             }
 
-            AddResolvedImport(module, import, import.ImportedName, null, null, function, importedNames);
+            AddResolvedImport(
+                module,
+                import.Span,
+                import.ImportedName,
+                null,
+                null,
+                function,
+                importedNames,
+                isAutomatic: false);
             return true;
         }
 
@@ -264,32 +315,97 @@ internal sealed class SourceModuleGraphBuilder
                 continue;
             }
 
-            AddResolvedImport(module, import, symbolName, null, null, function, importedNames);
+            AddResolvedImport(
+                module,
+                import.Span,
+                symbolName,
+                null,
+                null,
+                function,
+                importedNames,
+                isAutomatic: false);
         }
         return true;
     }
 
     private void AddResolvedImport(
         SourceModule module,
-        ImportDeclarationSyntax syntax,
+        TextSpan span,
         string localName,
         SourceModule? sourceModule,
         string? sourceSymbolName,
         NativeFunctionDescriptor? nativeFunction,
-        HashSet<string> importedNames)
+        HashSet<string> importedNames,
+        bool isAutomatic)
     {
         if (localName.Length == 0 || !importedNames.Add(localName))
         {
-            Report("FLET1308", $"Import name '{localName}' is already declared.", module, syntax.Span);
+            Report("FLET1308", $"Import name '{localName}' is already declared.", module, span);
             return;
         }
 
         module.Imports.Add(new ResolvedModuleImport(
-            syntax,
+            span,
             localName,
             sourceModule,
             sourceSymbolName,
-            nativeFunction));
+            nativeFunction,
+            isAutomatic));
+    }
+
+    private void ResolveAutoIncludes(SourceModule module, HashSet<string> importedNames)
+    {
+        HashSet<string> explicitNames = new(importedNames, StringComparer.Ordinal);
+        HashSet<string> automaticNames = new(StringComparer.Ordinal);
+        foreach (FletAutoInclude include in _projectSettings.AutoIncludes)
+        {
+            if (module.ExcludedAutoIncludes.Contains(include.ModuleName))
+                continue;
+
+            IReadOnlyList<NativeFunctionDescriptor> functions = _host.GetFunctionsForModule(include.ModuleName);
+            foreach (NativeFunctionDescriptor function in functions.OrderBy(
+                         function => function.Name,
+                         StringComparer.Ordinal))
+            {
+                if (explicitNames.Contains(function.Name))
+                    continue;
+
+                if (!automaticNames.Add(function.Name))
+                {
+                    Report(
+                        "FLET1308",
+                        $"Auto-included function name '{function.Name}' is ambiguous.",
+                        module,
+                        new TextSpan(0, 0));
+                    continue;
+                }
+
+                AddResolvedImport(
+                    module,
+                    new TextSpan(0, 0),
+                    function.Name,
+                    null,
+                    null,
+                    function,
+                    importedNames,
+                    isAutomatic: true);
+            }
+        }
+    }
+
+    private void ValidateAutoIncludes()
+    {
+        foreach (FletAutoInclude include in _projectSettings.AutoIncludes)
+        {
+            if (_host.TryGetModuleInfo(include.ModuleName, out _))
+                continue;
+
+            _diagnostics.Report(
+                "FLET1504",
+                $"Auto-included native module '{include.ModuleName}' is not registered by the host.",
+                include.Source,
+                include.Span);
+        }
     }
 
     private static IEnumerable<string> GetRequestedSymbols(ImportDeclarationSyntax import) =>

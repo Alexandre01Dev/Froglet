@@ -5,6 +5,8 @@ import org.junit.Test;
 import java.util.List;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
 
 public final class FrogletModuleResolverTest {
@@ -52,5 +54,31 @@ public final class FrogletModuleResolverTest {
         assertEquals(List.of("core"), imports.get(1).moduleSegments());
         assertTrue(imports.get(2).grouped());
         assertTrue(imports.get(2).importedNames().isEmpty());
+    }
+
+    @Test
+    public void recognizesExactGroupedAndWildcardImportedSymbols() {
+        String source = """
+            import game.math.{isOdd, isEven};
+            import core.*;
+            """;
+
+        assertTrue(FrogletModuleResolver.importsQualifiedSymbol(source, "game.math.isOdd"));
+        assertTrue(FrogletModuleResolver.importsQualifiedSymbol(source, "core.createSprite"));
+        assertFalse(FrogletModuleResolver.importsQualifiedSymbol(source, "game.math.clamp"));
+    }
+
+    @Test
+    public void createsOneExactAutoImportWhileKeepingStdGlobal() {
+        String source = "import game.math.isOdd;\n\ncreateSpr";
+        FrogletModuleResolver.AutoImportEdit edit = FrogletModuleResolver.autoImportEdit(
+            source,
+            "core.createSprite"
+        );
+
+        assertEquals(source.indexOf('\n') + 1, edit.offset());
+        assertEquals("import core.createSprite;\n", edit.text());
+        assertNull(FrogletModuleResolver.autoImportEdit(source, "game.math.isOdd"));
+        assertNull(FrogletModuleResolver.autoImportEdit(source, "std.print"));
     }
 }

@@ -11,15 +11,16 @@ registering `IFletModule` implementations with `FletHostBuilder`.
 - integer, floating-point, string, Boolean, and `null` runtime values;
 - `var`, `const`, assignment, lexical blocks, shadowing, and optional variable type annotations;
 - arithmetic, comparison, equality, and short-circuit logical operators;
-- `if`, `else`, `else if`, and `while`;
+- `if`, `else`, `else if`, `while`, and allocation-free `for`/`in` collection iteration;
 - top-level functions with positional parameters, optional parameter and return types, and `return`;
 - forward calls, recursion, mutual recursion, local slots, and implicit `null` returns;
 - source modules with private-by-default functions, `export fun`, and dotted imports;
 - single, grouped, and wildcard imports for source and C# native functions;
-- entry-module classes with fields, methods, `this`, stable identity, and field type contracts;
+- entry-module classes with typed constructors, fields, methods, `this`, stable identity, and field type contracts;
 - `on game.start()`, `on game.update(dt)`, and `on game.fixedUpdate(step)` event handlers;
 - direct calls to pre-registered C# native functions;
 - immutable String values with properties and methods;
+- mutable `List` and insertion-ordered `Map` values with indexing and member operations;
 - opaque native objects with property reads and method calls;
 - transitive rejection of non-real-time native calls from update callbacks;
 - structured compile-time diagnostics and source-mapped runtime errors.
@@ -67,8 +68,8 @@ fun isEven(value: Int): Bool {
 
 Native functions use the same syntax, such as `import core.createSprite;`. Imports are resolved and linked during
 compilation, so source and native calls keep their direct numeric bytecode targets with no path lookup in the game
-loop. Imported source modules currently contain only imports and function declarations; event handlers and
-executable top-level state remain in the entry module.
+loop. Imported source modules currently contain imports, auto-include exclusions, and function declarations; event
+handlers and executable top-level state remain in the entry module.
 
 Grouped and wildcard imports work for both source and native modules:
 
@@ -80,13 +81,93 @@ import core.*;
 A wildcard imports only public/exported symbols. Any duplicate local name is a compilation error rather than an
 implicit override.
 
+### Project Auto-Includes
+
+A Froglet project may place a `froglet.fletproj` file beside an entry file or in any parent directory. The nearest
+manifest is used. Its initial line-oriented format lists native modules whose public functions are available without
+explicit imports:
+
+```text
+# froglet.fletproj
+include std
+include core
+```
+
+Semicolons are optional and `#` starts a comment. When no manifest exists, Froglet behaves as if the project
+contained `include std`. When a manifest exists, its list replaces that default, so include `std` explicitly when
+the project needs it. Every listed module must be registered by the C# host before compilation.
+
+An individual source file can remove one project auto-include:
+
+```flet
+exclude core;
+import core.createSprite;
+```
+
+`exclude` applies only to its source module. Explicit imports still work and take priority over auto-includes. Local
+functions and classes also take priority, so an auto-include does not prevent a source file from declaring a symbol
+with the same name. Auto-includes are expanded and linked during compilation and add no runtime lookup cost.
+
+The manifest is intentionally small for now. A future compatible extension will describe downloadable libraries;
+online package resolution is not implemented yet.
+
+### Generated C# Bindings
+
+Entry files may export classes and typed global variables for C# interop:
+
+```flet
+export class Player {
+    var health: Int = 100;
+
+    fun damage(amount: Int): Int {
+        this.health = this.health - amount;
+        return this.health;
+    }
+}
+
+export Player player = Player();
+```
+
+`Froglet.Sdk` is an incremental Roslyn generator. Its NuGet package contains the analyzer and transitive MSBuild
+configuration, so a consuming FrogEngine project needs only a package reference for binding generation. It
+automatically reads `Scripts/**/*.flet` during Rider design-time builds and ordinary `dotnet build` invocations. No
+game process or background Froglet daemon is required. The project must also reference the Froglet runtime, either
+directly or through FrogEngine.
+
+```xml
+<PackageReference Include="Froglet.Sdk" Version="0.1.0" />
+```
+
+The generated API uses ordinary C# types and extension methods:
+
+```csharp
+PlayerFlet player = runtime.GetPlayer();
+player.Health = 80;
+FletInvocationResult<long> damage = player.Damage(15);
+```
+
+Set `FrogletScriptRoot` to replace the default `Scripts` directory, `FrogletGeneratedNamespace` to choose the C#
+namespace, or `EnableFrogletGenerator` to `false` to disable generation. During Froglet repository development, the
+generator is referenced as an analyzer project; consumers never reference its `.csproj` path.
+
+Generated wrappers resolve field slots and method IDs once and reuse one argument buffer. Primitive field access and
+successful primitive method calls therefore avoid per-call reflection, string lookup, and argument-array allocation.
+Handles become invalid after VM re-execution or disposal. Host method calls retain an instruction budget, but are
+not yet statically certified as real-time safe; that certification remains a separate language milestone.
+
 ## Classes
 
-The first class milestone supports literal field defaults, methods, `this`, and zero-argument construction:
+Classes support literal field defaults, typed constructors, methods, and `this`:
 
 ```flet
 class Counter {
+    const name: String = "counter";
     var value: Int = 0;
+
+    init(name: String, start: Int) {
+        this.name = name;
+        this.value = start;
+    }
 
     fun add(amount: Int): Int {
         this.value = this.value + amount;
@@ -94,17 +175,22 @@ class Counter {
     }
 }
 
-var counter = Counter();
+Counter counter = Counter("score", 1);
 counter.add(2);
 ```
+
+A class may declare one `init` constructor. Constructor parameters use the same optional type contracts as function
+parameters. Construction returns `this` implicitly; a bare `return` may exit early, but returning an explicit value
+is invalid. A `const` field may be initialized inside `init` and cannot be assigned by ordinary methods.
 
 Ordinary class instances use identity equality and an immutable VM-assigned identity hash. Mutating a field never
 changes the hash, making instances safe future keys for `Map<Object, Value>`. Typed fields are checked statically
 when possible and at runtime across dynamic boundaries. Object construction allocates and is rejected inside
 `game.update` and `game.fixedUpdate`.
 
-Classes currently live only in the entry module. Custom `init` constructors, constructor arguments, inheritance,
-class exports, static members, records, and structural equality are not implemented yet.
+Classes currently live only in the entry module, where they may be exported to generated C# bindings. Constructor
+overloads, inheritance, static members, records, and structural equality are not implemented yet. The `new` keyword
+is intentionally unnecessary.
 
 ## Optional Type Contracts
 
@@ -131,10 +217,12 @@ const Sprite mainPlayer = createSprite(0, 0);
 `var` is optional only when a type is written before the name. Omitting both keeps the existing `var name = value`
 form. `const` is never implicit and always makes the binding read-only.
 
-The built-in type names are `Any`, `Null`, `Bool`, `Int`, `Float`, `Number`, `String`, and `Void`. Registered native
-types such as `Sprite` can also be used. `Int` is assignable to `Float` and `Number`; other conversions are explicit
-future work. Values whose static type is unknown are checked at runtime when they cross an annotated function or
-variable boundary.
+The built-in type names are `Any`, `Null`, `Bool`, `Int`, `Float`, `Number`, `String`, `List`, `Map`, and `Void`.
+When both operand types are known, incompatible arithmetic is rejected during compilation with `FLET1224`, before
+any code runs. An operation involving `Any` remains valid and is checked dynamically at runtime.
+Registered native types such as `Sprite` can also be used. `Int` is assignable to `Float` and `Number`; other
+conversions are explicit future work. Values whose static type is unknown are checked at runtime when they cross an
+annotated function or variable boundary.
 
 ## String API
 
@@ -151,6 +239,54 @@ Strings are immutable values, not Java-style wrapper objects. They support natur
 Allocating String methods are rejected in `game.update` and `game.fixedUpdate`. String interpolation, indexing,
 parsing conversions, and type-narrowing operators are not implemented yet.
 
+## Collections
+
+Lists are mutable and ordered. Maps preserve key insertion order and use stable Froglet hashes:
+
+```flet
+List inventory = ["key", "potion"];
+inventory.add("coin");
+inventory[1] = "large potion";
+
+Map scores = {froggy: 10, "toad": 7};
+scores["froggy"] = 12;
+var safeScore = scores.get("missing", 0);
+
+for (item in inventory) {
+    print(item);
+}
+
+for (name in scores) {
+    print(name, scores[name]);
+}
+
+for (index in 0..inventory.length) {
+    print(index, inventory[index]);
+}
+
+for (index in 10..0 step -2) {
+    print(index);
+}
+```
+
+Bare map keys such as `froggy:` are String keys. List indexes must be non-negative `Int` values within bounds.
+`map[key]` reports `FLET2502` when the key is absent; `map.get(key, fallback)` provides safe lookup. Froglet class
+instances, native objects, primitives, Lists, and Maps all have stable hash behavior, so mutating an object field
+does not invalidate it as a map key.
+
+`List` provides `length`, `add`, `removeAt`, `contains`, `indexOf`, and `clear`. `Map` provides `length`,
+`containsKey`, `get`, `set`, `remove`, and `clear`. Collection literals and growing mutations allocate, so they are
+rejected in real-time callbacks. `for (item in list)` visits List values, while `for (key in map)` visits Map keys in
+insertion order. Iteration itself is allocation-free and allowed in real-time callbacks when the collection was
+created beforehand. Mutating a collection during iteration reports `FLET2504`. Element generics are future work.
+
+Integer ranges use an inclusive start and exclusive end. `for (index in 0..list.length)` therefore visits every valid
+List index. Start, end, and the optional `step` expression are evaluated once before the loop. The default step is
+`1`; positive and negative steps are supported, while zero reports `FLET2505`. Ranges do not allocate and are safe in
+real-time callbacks when their bound expressions are safe. `step` is contextual and remains a valid name elsewhere.
+`break` and `continue` work in `while`, collection `for`, and range `for`; `continue` resumes at the correct per-loop
+step without allocating.
+
 ## Runtime Model
 
 The compiler emits a constant pool, indexed global and local slots, function metadata, and stack VM instructions.
@@ -166,8 +302,8 @@ Module initialization runs through `FletVirtualMachine.Execute()`. C# then dispa
 Globals remain alive between callbacks, while the value stack, call frames, and instruction budget are reset for
 each invocation. Missing handlers are ignored, which lets the engine broadcast optional events without branching.
 
-The next implementation milestones are bytecode serialization, collections, and richer engine object APIs. See
-[`FROGLET_SPEC.md`](../FROGLET_SPEC.md) for the complete Froglet 0.1 design target.
+The next implementation milestones are bytecode serialization, generic collection contracts, and richer engine object
+APIs. See [`FROGLET_SPEC.md`](../FROGLET_SPEC.md) for the complete Froglet 0.1 design target.
 
 ## Running Froglet Files
 
@@ -287,9 +423,25 @@ module.NativeFunction(
         ]));
 ```
 
-`FletHost.GetFunctionsForModule()` exposes the summary, formatted signature, return type, parameter names, optional
-flags, and parameter descriptions. Native interface types participate in compile-time argument checking and return
-type inference. This lets plugins display completion documentation without reflecting over arbitrary C# methods.
+`FletHost.GetFunctionsForModule()` and `GetMembersForModule()` expose summaries, formatted signatures, return types,
+parameter names, optional flags, and parameter descriptions. Native interface types participate in compile-time
+argument checking and return-type inference. This lets plugins display completion documentation without reflecting
+over arbitrary C# methods.
+
+Every native module may publish a human-readable `.fleti` interface next to its assembly:
+
+```flet
+module core;
+
+/// Creates a sprite at the requested position and returns its engine object.
+native fun createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite;
+```
+
+Set `FletModuleInfo.InterfaceFileName` and generate the declaration with
+`FletLibraryInterfaceGenerator.Generate()` or `WriteFile()`. Plugins use the `.fleti` file for completion,
+documentation, signature help, and `Ctrl+Click` navigation. Core ships
+[`core.fleti`](../Core/Scripting/FrogletBindings/Interfaces/core.fleti), while the standard library ships
+[`std.fleti`](Interfaces/std.fleti).
 
 Language-tool maintainers should read [`FROGLET_PLUGIN_HANDOFF.md`](../FROGLET_PLUGIN_HANDOFF.md) for the exact AST,
 diagnostic, type, and completion changes introduced by optional types and String members.

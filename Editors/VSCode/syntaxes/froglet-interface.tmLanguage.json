@@ -1,0 +1,164 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Froglet Interface",
+  "scopeName": "source.froglet.interface",
+  "fileTypes": [
+    "fleti"
+  ],
+  "patterns": [
+    {
+      "include": "#documentation"
+    },
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#moduleDeclaration"
+    },
+    {
+      "include": "#nativeTypeDeclaration"
+    },
+    {
+      "include": "#nativeFunctionDeclaration"
+    },
+    {
+      "include": "#nativePropertyDeclaration"
+    },
+    {
+      "include": "#knownTypeReference"
+    },
+    {
+      "include": "#typeReference"
+    },
+    {
+      "name": "support.type.froglet.interface",
+      "match": "\\b(?:Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\b"
+    },
+    {
+      "name": "keyword.declaration.froglet.interface",
+      "match": "\\b(?:module|native|fun|type|property)\\b"
+    },
+    {
+      "name": "punctuation.definition.optional.froglet.interface",
+      "match": "\\?"
+    },
+    {
+      "name": "keyword.operator.variadic.froglet.interface",
+      "match": "\\.\\.\\."
+    },
+    {
+      "name": "punctuation.separator.froglet.interface",
+      "match": "[,;:]"
+    },
+    {
+      "name": "punctuation.section.group.froglet.interface",
+      "match": "[(){}]"
+    }
+  ],
+  "repository": {
+    "documentation": {
+      "name": "comment.line.documentation.froglet.interface",
+      "begin": "///",
+      "end": "$",
+      "patterns": [
+        {
+          "name": "keyword.other.documentation.param.froglet.interface",
+          "match": "@param"
+        },
+        {
+          "name": "variable.parameter.documentation.froglet.interface",
+          "match": "(?<=@param\\s)[\\p{L}_][\\p{L}\\p{Nd}_]*"
+        }
+      ]
+    },
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.froglet.interface",
+          "begin": "//(?!/)",
+          "end": "$"
+        },
+        {
+          "name": "comment.block.froglet.interface",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "moduleDeclaration": {
+      "match": "\\b(module)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.module.froglet.interface"
+        },
+        "2": {
+          "name": "entity.name.namespace.froglet.interface"
+        }
+      }
+    },
+    "nativeTypeDeclaration": {
+      "match": "\\b(native)\\s+(type)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.native.froglet.interface"
+        },
+        "2": {
+          "name": "keyword.declaration.type.froglet.interface"
+        },
+        "3": {
+          "name": "entity.name.type.native.froglet.interface"
+        }
+      }
+    },
+    "nativeFunctionDeclaration": {
+      "match": "\\b(native)\\s+(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.native.froglet.interface"
+        },
+        "2": {
+          "name": "keyword.declaration.function.froglet.interface"
+        },
+        "3": {
+          "name": "entity.name.function.native.froglet.interface"
+        }
+      }
+    },
+    "nativePropertyDeclaration": {
+      "match": "\\b(native)\\s+(property)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.native.froglet.interface"
+        },
+        "2": {
+          "name": "keyword.declaration.property.froglet.interface"
+        },
+        "3": {
+          "name": "variable.other.property.native.froglet.interface"
+        }
+      }
+    },
+    "knownTypeReference": {
+      "match": "(:)(\\s*)(Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\b",
+      "captures": {
+        "1": {
+          "name": "punctuation.separator.type.froglet.interface"
+        },
+        "3": {
+          "name": "support.type.froglet.interface"
+        }
+      }
+    },
+    "typeReference": {
+      "match": "(:)(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.separator.type.froglet.interface"
+        },
+        "3": {
+          "name": "entity.name.type.froglet.interface"
+        }
+      }
+    }
+  }
+}

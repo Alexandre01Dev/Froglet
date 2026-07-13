@@ -14,8 +14,14 @@ public sealed record FletMethod(
     int ParameterCount,
     string? ReturnTypeName);
 
+public sealed record FletConstructor(
+    int FunctionId,
+    IReadOnlyList<FletParameterInfo> Parameters);
+
 public sealed record FletClass(
     int Id,
     string Name,
     IReadOnlyList<FletField> Fields,
-    IReadOnlyList<FletMethod> Methods);
+    FletConstructor? Constructor,
+    IReadOnlyList<FletMethod> Methods,
+    bool IsExported);

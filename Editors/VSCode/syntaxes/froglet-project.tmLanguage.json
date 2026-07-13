@@ -1,0 +1,33 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Froglet Project",
+  "scopeName": "source.froglet.project",
+  "fileTypes": [
+    "fletproj"
+  ],
+  "patterns": [
+    {
+      "name": "comment.line.number-sign.froglet.project",
+      "begin": "#",
+      "end": "$"
+    },
+    {
+      "match": "^\\s*(include)(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(;?)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.include.froglet.project"
+        },
+        "3": {
+          "name": "entity.name.namespace.froglet.project"
+        },
+        "4": {
+          "name": "punctuation.terminator.statement.froglet.project"
+        }
+      }
+    },
+    {
+      "name": "invalid.illegal.froglet.project",
+      "match": "\\S+"
+    }
+  ]
+}

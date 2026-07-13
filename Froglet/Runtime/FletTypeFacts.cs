@@ -10,11 +10,13 @@ public static class FletTypeFacts
     public const string Float = "Float";
     public const string Number = "Number";
     public const string String = "String";
+    public const string List = "List";
+    public const string Map = "Map";
     public const string Void = "Void";
 
     /// <summary>Returns whether a name identifies a built-in Froglet type.</summary>
     public static bool IsBuiltIn(string typeName) => typeName is
-        Any or Null or Bool or Int or Float or Number or String or Void;
+        Any or Null or Bool or Int or Float or Number or String or List or Map or Void;
 
     /// <summary>Gets the canonical runtime type name for a Froglet value.</summary>
     public static string GetTypeName(FletValue value) => value.Kind switch
@@ -26,6 +28,8 @@ public static class FletTypeFacts
         FletValueKind.String => String,
         FletValueKind.NativeObject => value.NativeTypeName,
         FletValueKind.Object => value.ObjectTypeName,
+        FletValueKind.List => List,
+        FletValueKind.Map => Map,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 

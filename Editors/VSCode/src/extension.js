@@ -1,16 +1,25 @@
 "use strict";
 
 const path = require("node:path");
+const fs = require("node:fs/promises");
 const vscode = require("vscode");
 const language = require("./generated-language");
+const { collectCollectionDiagnostics } = require("./froglet-collections");
+const { collectTypeDiagnostics } = require("./froglet-type-diagnostics");
+const { indentationEdits } = require("./froglet-formatting");
+const { createInterfaceIndex, resolveInterfaceSymbol } = require("./froglet-interfaces");
 const {
+  createAutoImportEdit,
   createModuleIndex,
   findReferences,
   getClassContext,
   getClassMembers,
   getClassSymbols,
+  getExportedGlobals,
+  getAutoImportCandidates,
   getImportCompletions,
   getImportedSymbols,
+  parseProjectManifest,
   renameSymbol,
   resolveSymbolAt
 } = require("./froglet-modules");
@@ -20,9 +29,17 @@ const {
   inferUnambiguousAnnotation,
   scanSymbols
 } = require("./froglet-symbols");
+const {
+  getHoverInfo,
+  getSignatureContext,
+  isDefiniteTypeCompletionPosition,
+  isTypeCompletionPosition,
+  parameterLabel
+} = require("./froglet-language-service");
 
 function activate(context) {
   const moduleDiagnostics = vscode.languages.createDiagnosticCollection("froglet-modules");
+  const projectDiagnostics = vscode.languages.createDiagnosticCollection("froglet-project");
   const provider = vscode.languages.registerCompletionItemProvider(
     { language: "froglet", scheme: "file" },
     {
@@ -37,7 +54,7 @@ function activate(context) {
         const linePrefix = document.lineAt(position.line).text.slice(0, position.character);
         const importMatch = /^\s*import\s+([\p{L}\p{Nd}_.{},*\s]*)$/u.exec(linePrefix);
         if (importMatch) {
-          const moduleIndex = await loadModuleIndex(document);
+          const moduleIndex = await loadModuleIndex(document, context);
           return getImportCompletions(moduleIndex, importMatch[1]).map((candidate) => {
             const kind = ["module", "group", "wildcard"].includes(candidate.kind)
               ? vscode.CompletionItemKind.Module
@@ -48,7 +65,9 @@ function activate(context) {
               candidate.signature ?? candidate.qualifiedName,
               candidate.kind === "source"
                 ? "Exported Froglet source function."
-                : candidate.kind === "native" ? "Registered native Froglet function." : undefined
+                : candidate.kind === "native"
+                  ? completionDocumentation(candidate.documentation, candidate)
+                  : undefined
             );
             item.insertText = candidate.kind === "group"
               ? new vscode.SnippetString("{${1:symbol}}")
@@ -56,19 +75,32 @@ function activate(context) {
             return item;
           });
         }
-        if (/:\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) || /:\s*$/u.test(beforeCaret)) {
-          const moduleIndex = await loadModuleIndex(document);
+        if (/^\s*exclude\s+[\p{L}\p{Nd}_.]*$/u.test(linePrefix)) {
+          const moduleIndex = await loadModuleIndex(document, context);
+          return [...moduleIndex.interfaceIndex.modulesByName.keys()].map((moduleName) => completion(
+            moduleName,
+            vscode.CompletionItemKind.Module,
+            `${moduleName}.fleti · auto-include exclusion`
+          ));
+        }
+        const typeCompletionPosition = isTypeCompletionPosition(beforeCaret);
+        let typeCompletions = [];
+        if (typeCompletionPosition) {
+          const moduleIndex = await loadModuleIndex(document, context);
           const classTypes = [...getClassSymbols(moduleIndex, document.uri.fsPath).values()].map((classSymbol) => ({
             name: classSymbol.name,
             kind: "class",
             documentation: classSymbol.documentation
           }));
-          return [...language.types, ...classTypes].map((type) => completion(
+          typeCompletions = [...moduleIndex.interfaceIndex.allTypes(), ...classTypes].map((type) => completion(
             type.name,
             vscode.CompletionItemKind.Class,
-            `${type.kind} type`,
+            `${type.kind} type${type.module ? ` · ${type.module}.fleti · globally available` : ""}`,
             type.documentation
           ));
+          if (isDefiniteTypeCompletionPosition(beforeCaret)) {
+            return typeCompletions;
+          }
         }
         if (/\bon\s+[A-Za-z_.]*$/u.test(beforeCaret)) {
           return language.eventSymbols.map((symbol) => completion(
@@ -80,14 +112,23 @@ function activate(context) {
         }
 
         const suggestions = new Map();
-        const declarationName = /\b(?:var|const|fun)\s+[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret);
-        const moduleIndex = await loadModuleIndex(document);
+        for (const item of typeCompletions) {
+          suggestions.set(item.label, item);
+        }
+        const declarationName = /\bfun\s+[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) ||
+          /(?:(?:var|const)\s+)?[\p{L}_][\p{L}\p{Nd}_]*\s+[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret);
+        const moduleIndex = await loadModuleIndex(document, context);
+        const autoImports = getAutoImportCandidates(moduleIndex, document.uri.fsPath);
+        const autoImportsByQualifiedName = new Map(autoImports.map((candidate) =>
+          [candidate.qualifiedName, candidate]));
         const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
         const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
+        const exportedGlobals = new Map(getExportedGlobals(moduleIndex, document.uri.fsPath)
+          .map((global) => [global.name, global]));
         const callableSymbols = new Map([...importedSymbols, ...classSymbols]);
         const symbols = scanSymbols(source, offset, callableSymbols);
         const classContext = getClassContext(moduleIndex, document.uri.fsPath, offset);
-        if (classContext?.insideMethod) {
+        if (classContext?.insideCallable) {
           symbols.visibleValues.set("this", {
             name: "this",
             typeName: classContext.classDefinition.name,
@@ -97,7 +138,7 @@ function activate(context) {
         if (/\.\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) || /\.\s*$/u.test(beforeCaret)) {
           const receiverType = inferReceiverType(source, offset, symbols);
           return [
-            ...language.typeMembers.filter((member) => member.type === receiverType),
+            ...moduleIndex.interfaceIndex.getMembers(receiverType),
             ...getClassMembers(moduleIndex, document.uri.fsPath, receiverType)
           ]
             .map((member) => memberCompletion(member, symbols.realTimeContext));
@@ -109,20 +150,31 @@ function activate(context) {
               if (keyword === "else" && !afterClosingBrace) {
                 continue;
               }
-              if (keyword === "this" && !classContext?.insideMethod) {
+              if (keyword === "this" && !classContext?.insideCallable) {
+                continue;
+              }
+              if (keyword === "init" && (!classContext || classContext.insideCallable ||
+                  classContext.classDefinition.constructor)) {
                 continue;
               }
               suggestions.set(keyword, completion(keyword, vscode.CompletionItemKind.Keyword, group));
             }
           }
 
-          for (const symbol of language.nativeSymbols) {
+          for (const symbol of moduleIndex.interfaceIndex.allFunctions()) {
+            const qualifiedName = `${symbol.module}.${symbol.name}`;
+            const autoImport = autoImportsByQualifiedName.get(qualifiedName);
+            const visible = importedSymbols.get(symbol.name);
+            const autoIncluded = visible?.autoIncluded === true && visible.module === symbol.module;
             const item = completion(
               symbol.name,
               vscode.CompletionItemKind.Function,
-              `${symbol.signature} · ${status(symbol)}`,
+              `${symbol.signature} · ${symbol.module}` +
+                `${autoImport ? " · auto-import" : autoIncluded ? " · project auto-include" : ""}` +
+                ` · ${status(symbol)}`,
               completionDocumentation(symbol.documentation, symbol)
             );
+            addAutoImportEdit(item, autoImport, moduleIndex, document);
             markUnsafeInRealTime(item, symbol, symbols.realTimeContext);
             suggestions.set(symbol.name, item);
           }
@@ -143,6 +195,16 @@ function activate(context) {
             }
             suggestions.set(name, item);
           }
+          for (const candidate of autoImports.filter((symbol) => symbol.kind === "source")) {
+            const item = completion(
+              candidate.name,
+              vscode.CompletionItemKind.Function,
+              `${candidate.signature} · ${candidate.module} · auto-import`,
+              "Exported Froglet source function."
+            );
+            addAutoImportEdit(item, candidate, moduleIndex, document);
+            suggestions.set(`auto:${candidate.qualifiedName}`, item);
+          }
           for (const [name, classSymbol] of classSymbols) {
             const item = completion(
               name,
@@ -150,13 +212,19 @@ function activate(context) {
               `${classSymbol.signature} · ${status(classSymbol)}`,
               completionDocumentation(classSymbol.documentation, classSymbol)
             );
-            item.insertText = new vscode.SnippetString(`${name}()`);
+            item.insertText = methodSnippet(classSymbol);
             markUnsafeInRealTime(item, classSymbol, symbols.realTimeContext);
             suggestions.set(name, item);
           }
           for (const [name, value] of symbols.visibleValues) {
             const typeDetail = value.declaredType ? value.typeName : `${value.typeName} (inferred)`;
-            suggestions.set(name, completion(name, vscode.CompletionItemKind.Variable, typeDetail));
+            const exported = exportedGlobals.get(name);
+            suggestions.set(name, completion(
+              name,
+              vscode.CompletionItemKind.Variable,
+              exported ? `${typeDetail} · C# ${exported.generatedName}` : typeDetail,
+              exported?.documentation
+            ));
           }
           for (const snippet of language.snippets) {
             const item = completion(snippet.label, vscode.CompletionItemKind.Snippet, snippet.detail);
@@ -172,11 +240,36 @@ function activate(context) {
   const codeActions = vscode.languages.registerCodeActionsProvider(
     { language: "froglet", scheme: "file" },
     {
-      provideCodeActions(document, range) {
+      async provideCodeActions(document, range, codeActionContext) {
         const source = document.getText();
+        const actions = [];
+        if (codeActionContext.diagnostics.some((diagnostic) => diagnostic.code === "FLET1204")) {
+          const moduleIndex = await loadModuleIndex(document, context);
+          const name = document.getText(document.getWordRangeAtPosition(range.start) ?? range);
+          for (const candidate of getAutoImportCandidates(moduleIndex, document.uri.fsPath)
+            .filter((entry) => entry.name === name)) {
+            const importEdit = createAutoImportEdit(
+              moduleIndex,
+              document.uri.fsPath,
+              candidate.qualifiedName
+            );
+            if (!importEdit) continue;
+            const action = new vscode.CodeAction(
+              `Import '${candidate.qualifiedName}'`,
+              vscode.CodeActionKind.QuickFix
+            );
+            const edit = new vscode.WorkspaceEdit();
+            edit.insert(document.uri, document.positionAt(importEdit.offset), importEdit.text);
+            action.edit = edit;
+            action.diagnostics = codeActionContext.diagnostics.filter(
+              (diagnostic) => diagnostic.code === "FLET1204"
+            );
+            actions.push(action);
+          }
+        }
         const inference = inferUnambiguousAnnotation(source, document.offsetAt(range.start));
         if (!inference) {
-          return [];
+          return actions;
         }
         const action = new vscode.CodeAction(
           `Add type annotation '${inference.typeName}'`,
@@ -185,18 +278,94 @@ function activate(context) {
         const edit = new vscode.WorkspaceEdit();
         edit.insert(document.uri, document.positionAt(inference.insertOffset), `: ${inference.typeName}`);
         action.edit = edit;
-        return [action];
+        actions.push(action);
+        return actions;
       }
     },
     { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] }
+  );
+  const hoverProvider = vscode.languages.registerHoverProvider(
+    { language: "froglet", scheme: "file" },
+    {
+      async provideHover(document, position) {
+        const source = document.getText();
+        const offset = document.offsetAt(position);
+        if (getCompletionContext(source, offset) !== "code") {
+          return undefined;
+        }
+        const analysis = await analyzeDocument(document, source, offset, context);
+        const hover = getHoverInfo(
+          source,
+          offset,
+          analysis.callables,
+          analysis.symbols.visibleValues,
+          {
+            symbols: analysis.symbols,
+            getMember: (type, name) => analysis.moduleIndex.interfaceIndex.getMember(type, name),
+            getType: (name) => analysis.moduleIndex.interfaceIndex.getType(name)
+          }
+        );
+        return hover
+          ? new vscode.Hover(hoverMarkdown(hover), rangeFor(source, hover.start, hover.end))
+          : undefined;
+      }
+    }
+  );
+  const signatureProvider = vscode.languages.registerSignatureHelpProvider(
+    { language: "froglet", scheme: "file" },
+    {
+      async provideSignatureHelp(document, position) {
+        const source = document.getText();
+        const offset = document.offsetAt(position);
+        if (getCompletionContext(source, offset) !== "code") {
+          return undefined;
+        }
+        const analysis = await analyzeDocument(document, source, offset, context);
+        const signatureContext = getSignatureContext(source, offset, analysis.callables, {
+          symbols: analysis.symbols,
+          getMember: (type, name) => analysis.moduleIndex.interfaceIndex.getMember(type, name)
+        });
+        if (!signatureContext) {
+          return undefined;
+        }
+        const signature = new vscode.SignatureInformation(
+          signatureContext.symbol.signature,
+          signatureContext.symbol.documentation
+        );
+        signature.parameters = (signatureContext.symbol.parameters ?? []).map((parameter, index) =>
+          new vscode.ParameterInformation(
+            parameterLabel(parameter, signatureContext.symbol, index),
+            parameter.description
+          )
+        );
+        const help = new vscode.SignatureHelp();
+        help.signatures = [signature];
+        help.activeSignature = 0;
+        help.activeParameter = signatureContext.activeParameter;
+        return help;
+      }
+    },
+    "(",
+    ","
   );
   const definitionProvider = vscode.languages.registerDefinitionProvider(
     { language: "froglet", scheme: "file" },
     {
       async provideDefinition(document, position) {
-        const moduleIndex = await loadModuleIndex(document);
-        const target = resolveSymbolAt(moduleIndex, document.uri.fsPath, document.offsetAt(position));
-        return target ? locationFor(moduleIndex, target) : undefined;
+        const moduleIndex = await loadModuleIndex(document, context);
+        const offset = document.offsetAt(position);
+        const target = resolveSymbolAt(moduleIndex, document.uri.fsPath, offset) ??
+          resolveNativeTarget(moduleIndex, document, offset);
+        if (!target) {
+          return undefined;
+        }
+        if (target.exported && target.generatedName && target.start <= offset && offset <= target.end) {
+          const generated = await generatedBindingLocations(document, target.generatedName);
+          if (generated.length) {
+            return generated;
+          }
+        }
+        return locationFor(moduleIndex, target);
       }
     }
   );
@@ -204,7 +373,7 @@ function activate(context) {
     { language: "froglet", scheme: "file" },
     {
       async provideReferences(document, position, referenceContext) {
-        const moduleIndex = await loadModuleIndex(document);
+        const moduleIndex = await loadModuleIndex(document, context);
         const target = resolveSymbolAt(moduleIndex, document.uri.fsPath, document.offsetAt(position));
         if (!target) {
           return [];
@@ -218,7 +387,7 @@ function activate(context) {
     { language: "froglet", scheme: "file" },
     {
       async prepareRename(document, position) {
-        const moduleIndex = await loadModuleIndex(document);
+        const moduleIndex = await loadModuleIndex(document, context);
         const target = resolveSymbolAt(moduleIndex, document.uri.fsPath, document.offsetAt(position));
         if (!target) {
           return undefined;
@@ -229,7 +398,7 @@ function activate(context) {
         };
       },
       async provideRenameEdits(document, position, newName) {
-        const moduleIndex = await loadModuleIndex(document);
+        const moduleIndex = await loadModuleIndex(document, context);
         const target = resolveSymbolAt(moduleIndex, document.uri.fsPath, document.offsetAt(position));
         if (!target) {
           return undefined;
@@ -247,28 +416,73 @@ function activate(context) {
       }
     }
   );
+  const formattingProvider = vscode.languages.registerDocumentFormattingEditProvider(
+    [{ language: "froglet", scheme: "file" }, { language: "froglet-interface", scheme: "file" }],
+    {
+      provideDocumentFormattingEdits(document, options) {
+        const indentUnit = options.insertSpaces ? " ".repeat(options.tabSize) : "\t";
+        return indentationEdits(document.getText(), indentUnit).map((edit) =>
+          vscode.TextEdit.replace(rangeFor(document.getText(), edit.start, edit.end), edit.newText)
+        );
+      }
+    }
+  );
+  const projectCompletionProvider = vscode.languages.registerCompletionItemProvider(
+    { language: "froglet-project", scheme: "file" },
+    {
+      async provideCompletionItems(document, position) {
+        const prefix = document.lineAt(position.line).text.slice(0, position.character);
+        if (!/^\s*include\s+[\p{L}\p{Nd}_.]*$/u.test(prefix)) return [];
+        const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
+        return [...interfaces.modulesByName.keys()].map((moduleName) => completion(
+          moduleName,
+          vscode.CompletionItemKind.Module,
+          `${moduleName}.fleti · native module`
+        ));
+      }
+    }
+  );
+  const projectDefinitionProvider = vscode.languages.registerDefinitionProvider(
+    { language: "froglet-project", scheme: "file" },
+    {
+      async provideDefinition(document, position) {
+        const range = document.getWordRangeAtPosition(position, /[\p{L}_][\p{L}\p{Nd}_.]*/u);
+        if (!range) return undefined;
+        const moduleName = document.getText(range);
+        const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
+        const target = interfaces.modulesByName.get(moduleName);
+        return target ? new vscode.Location(vscode.Uri.file(target.path), new vscode.Position(0, 0)) : undefined;
+      }
+    }
+  );
   const refreshDiagnostics = (document) => {
     if (document?.languageId !== "froglet" || document.uri.scheme !== "file") {
       return;
     }
-    publishModuleDiagnostics(document, moduleDiagnostics).catch((error) => {
+    publishModuleDiagnostics(document, moduleDiagnostics, context).catch((error) => {
       console.error("Unable to refresh Froglet module diagnostics.", error);
     });
   };
-  const fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.flet");
+  const fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.{flet,fleti,fletproj}");
   context.subscriptions.push(
     provider,
     codeActions,
+    hoverProvider,
+    signatureProvider,
     definitionProvider,
     referenceProvider,
     renameProvider,
+    formattingProvider,
+    projectCompletionProvider,
+    projectDefinitionProvider,
     moduleDiagnostics,
+    projectDiagnostics,
     fileWatcher,
     vscode.workspace.onDidOpenTextDocument(refreshDiagnostics),
     vscode.workspace.onDidChangeTextDocument((event) => refreshDiagnostics(event.document)),
     vscode.workspace.onDidSaveTextDocument(refreshDiagnostics),
     vscode.workspace.onDidChangeConfiguration((event) => {
-      if (event.affectsConfiguration("froglet.entryFile")) {
+      if (event.affectsConfiguration("froglet.entryFile") || event.affectsConfiguration("froglet.interfacePaths")) {
         refreshDiagnostics(vscode.window.activeTextEditor?.document);
       }
     }),
@@ -276,12 +490,44 @@ function activate(context) {
     fileWatcher.onDidChange(() => refreshDiagnostics(vscode.window.activeTextEditor?.document)),
     fileWatcher.onDidDelete(() => refreshDiagnostics(vscode.window.activeTextEditor?.document))
   );
+
+  const refreshProject = (document) => {
+    if (document?.languageId !== "froglet-project" || document.uri.scheme !== "file") return;
+    publishProjectDiagnostics(document, projectDiagnostics, context).catch((error) =>
+      console.error("Unable to refresh Froglet project diagnostics.", error));
+  };
+  context.subscriptions.push(
+    vscode.workspace.onDidOpenTextDocument(refreshProject),
+    vscode.workspace.onDidChangeTextDocument((event) => refreshProject(event.document)),
+    vscode.workspace.onDidSaveTextDocument(refreshProject)
+  );
   for (const document of vscode.workspace.textDocuments) {
     refreshDiagnostics(document);
+    refreshProject(document);
   }
 }
 
-async function loadModuleIndex(document) {
+async function analyzeDocument(document, source, offset, context) {
+  const moduleIndex = await loadModuleIndex(document, context);
+  const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
+  const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
+  const symbols = scanSymbols(source, offset, new Map([...importedSymbols, ...classSymbols]));
+  const classContext = getClassContext(moduleIndex, document.uri.fsPath, offset);
+  if (classContext?.insideCallable) {
+    symbols.visibleValues.set("this", {
+      name: "this",
+      typeName: classContext.classDefinition.name,
+      declaredType: true
+    });
+  }
+  const callables = new Map(moduleIndex.interfaceIndex.allFunctions().map((symbol) => [symbol.name, symbol]));
+  for (const [name, symbol] of symbols.functions) {
+    callables.set(name, symbol);
+  }
+  return { moduleIndex, symbols, callables };
+}
+
+async function loadModuleIndex(document, context) {
   const rootPath = moduleRootPath(document);
   const uris = await vscode.workspace.findFiles(
     new vscode.RelativePattern(rootPath, "**/*.flet"),
@@ -298,7 +544,133 @@ async function loadModuleIndex(document) {
   if (!files.some((file) => path.resolve(file.path) === path.resolve(document.uri.fsPath))) {
     files.push({ path: document.uri.fsPath, source: document.getText() });
   }
-  return createModuleIndex(files, rootPath);
+  const interfaceIndex = await loadInterfaceIndex(document, rootPath, context);
+  const projectManifest = await discoverProjectManifest(projectEntryDirectory(document), interfaceIndex);
+  const moduleIndex = createModuleIndex(files, rootPath, interfaceIndex.allFunctions(), projectManifest);
+  moduleIndex.interfaceIndex = interfaceIndex;
+  return moduleIndex;
+}
+
+async function generatedBindingLocations(document, symbolName) {
+  const rootPath = moduleRootPath(document);
+  const uris = await vscode.workspace.findFiles(
+    new vscode.RelativePattern(rootPath, "**/FrogletBindings.g.cs"),
+    undefined,
+    20
+  );
+  const locations = [];
+  const pattern = new RegExp(`\\b${escapeRegExp(symbolName)}\\b`, "gu");
+  for (const uri of uris) {
+    const source = Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
+    const match = pattern.exec(source);
+    if (match) {
+      locations.push(new vscode.Location(uri, rangeFor(source, match.index, match.index + symbolName.length)));
+    }
+  }
+  return locations;
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
+async function discoverProjectManifest(entryDirectory, interfaceIndex) {
+  const registered = new Set(interfaceIndex.modulesByName.keys());
+  for (const symbol of interfaceIndex.allFunctions()) registered.add(symbol.module);
+  let directory = path.resolve(entryDirectory);
+  while (true) {
+    const manifestPath = path.join(directory, language.modules.projectManifest.fileName);
+    try {
+      const source = await fs.readFile(manifestPath, "utf8");
+      return parseProjectManifest(source, manifestPath, registered);
+    } catch (error) {
+      if (error?.code !== "ENOENT") {
+        return {
+          path: manifestPath,
+          source: "",
+          autoIncludes: [],
+          diagnostics: [{
+            path: manifestPath,
+            source: " ",
+            code: "FLET1503",
+            start: 0,
+            end: 1,
+            message: "Project manifest cannot be read."
+          }]
+        };
+      }
+    }
+    const parent = path.dirname(directory);
+    if (parent === directory) break;
+    directory = parent;
+  }
+  return { autoIncludes: language.modules.projectManifest.defaultAutoIncludes, diagnostics: [] };
+}
+
+async function publishProjectDiagnostics(document, collection, context) {
+  const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
+  const registered = new Set(interfaces.modulesByName.keys());
+  for (const symbol of interfaces.allFunctions()) registered.add(symbol.module);
+  const manifest = parseProjectManifest(document.getText(), document.uri.fsPath, registered);
+  collection.set(document.uri, manifest.diagnostics.map((entry) => {
+    const item = new vscode.Diagnostic(
+      rangeFor(document.getText(), entry.start, entry.end),
+      entry.message,
+      vscode.DiagnosticSeverity.Error
+    );
+    item.code = entry.code;
+    item.source = "Froglet";
+    return item;
+  }));
+}
+
+async function loadInterfaceIndex(document, rootPath, context) {
+  const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+  const interfaceRoot = workspaceFolder?.uri.fsPath ?? rootPath;
+  const discovered = await vscode.workspace.findFiles(
+    new vscode.RelativePattern(interfaceRoot, "**/*.fleti"),
+    "**/{.git,bin,obj,node_modules}/**"
+  );
+  const configuredPaths = vscode.workspace
+    .getConfiguration("froglet", document.uri)
+    .get("interfacePaths", []);
+  const configuredUris = configuredPaths.map((configuredPath) => vscode.Uri.file(
+    path.isAbsolute(configuredPath)
+      ? configuredPath
+      : path.resolve(workspaceFolder?.uri.fsPath ?? rootPath, configuredPath)
+  ));
+  const packagedUris = (language.interfaces?.modules ?? []).map((entry) =>
+    vscode.Uri.file(path.join(context.extensionPath, "interfaces", entry.fileName))
+  );
+  const canonicalUris = workspaceFolder
+    ? (language.interfaces?.modules ?? []).filter((entry) => entry.sourcePath).map((entry) =>
+      vscode.Uri.file(path.resolve(workspaceFolder.uri.fsPath, entry.sourcePath))
+    )
+    : [];
+  const openDocuments = new Map(vscode.workspace.textDocuments
+    .filter((candidate) => candidate.uri.scheme === "file" && candidate.languageId === "froglet-interface")
+    .map((candidate) => [path.resolve(candidate.uri.fsPath), candidate.getText()]));
+  const candidates = [
+    ...packagedUris.map((uri) => ({ uri, priority: 1 })),
+    ...canonicalUris.map((uri) => ({ uri, priority: 2 })),
+    ...discovered.map((uri) => ({ uri, priority: 3 })),
+    ...configuredUris.map((uri) => ({ uri, priority: 4 }))
+  ];
+  const unique = new Map(candidates.map((candidate) => [path.resolve(candidate.uri.fsPath), candidate]));
+  const files = [];
+  for (const candidate of unique.values()) {
+    try {
+      files.push({
+        path: candidate.uri.fsPath,
+        source: openDocuments.get(path.resolve(candidate.uri.fsPath)) ??
+          Buffer.from(await vscode.workspace.fs.readFile(candidate.uri)).toString("utf8"),
+        priority: candidate.priority
+      });
+    } catch {
+      // Missing configured or packaged declarations fall back to generated descriptors.
+    }
+  }
+  return createInterfaceIndex(files);
 }
 
 function moduleRootPath(document) {
@@ -317,19 +689,46 @@ function moduleRootPath(document) {
   return path.dirname(entryPath);
 }
 
-async function publishModuleDiagnostics(document, collection) {
-  const moduleIndex = await loadModuleIndex(document);
+function projectEntryDirectory(document) {
+  const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+  const configuredEntry = vscode.workspace
+    .getConfiguration("froglet", document.uri)
+    .get("entryFile", "")
+    .trim();
+  if (!configuredEntry) return path.dirname(document.uri.fsPath);
+  const entryPath = path.isAbsolute(configuredEntry)
+    ? configuredEntry
+    : path.resolve(workspaceFolder?.uri.fsPath ?? path.dirname(document.uri.fsPath), configuredEntry);
+  return path.dirname(entryPath);
+}
+
+async function publishModuleDiagnostics(document, collection, context) {
+  const moduleIndex = await loadModuleIndex(document, context);
   collection.clear();
   const byPath = new Map();
-  for (const entry of moduleIndex.diagnostics) {
+  const collectionDiagnostics = [];
+  const typeDiagnostics = [];
+  for (const module of moduleIndex.modules) {
+    const importedSymbols = getImportedSymbols(moduleIndex, module.path);
+    const classSymbols = getClassSymbols(moduleIndex, module.path);
+    collectionDiagnostics.push(...collectCollectionDiagnostics(module.source, module.path, {
+      callables: new Map([...importedSymbols, ...classSymbols]),
+      getMember: (type, name) => moduleIndex.interfaceIndex.getMember(type, name)
+    }));
+    typeDiagnostics.push(...collectTypeDiagnostics(
+      module.source,
+      module.path,
+      new Map([...importedSymbols, ...classSymbols])
+    ));
+  }
+  for (const entry of [...moduleIndex.diagnostics, ...collectionDiagnostics, ...typeDiagnostics]) {
     const module = moduleIndex.modulesByPath.get(entry.path);
-    if (!module) {
-      continue;
-    }
+    const diagnosticSource = module?.source ?? entry.source;
+    if (diagnosticSource === undefined) continue;
     const item = new vscode.Diagnostic(
-      rangeFor(module.source, entry.start, entry.end),
+      rangeFor(diagnosticSource, entry.start, entry.end),
       entry.message,
-      vscode.DiagnosticSeverity.Error
+      entry.severity === "warning" ? vscode.DiagnosticSeverity.Warning : vscode.DiagnosticSeverity.Error
     );
     item.code = entry.code;
     item.source = "Froglet";
@@ -343,9 +742,25 @@ async function publishModuleDiagnostics(document, collection) {
   }
 }
 
+function resolveNativeTarget(moduleIndex, document, offset) {
+  const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
+  const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
+  const symbols = scanSymbols(document.getText(), offset, new Map([...importedSymbols, ...classSymbols]));
+  return resolveInterfaceSymbol(
+    document.getText(),
+    offset,
+    moduleIndex.interfaceIndex,
+    symbols,
+    importedSymbols
+  );
+}
+
 function locationFor(moduleIndex, entry) {
   const module = moduleIndex.modulesByPath.get(entry.path);
-  return new vscode.Location(vscode.Uri.file(entry.path), rangeFor(module.source, entry.start, entry.end));
+  const source = module?.source ?? entry.source ?? moduleIndex.interfaceIndex.filesByPath.get(entry.path)?.source;
+  return source === undefined
+    ? undefined
+    : new vscode.Location(vscode.Uri.file(entry.path), rangeFor(source, entry.start, entry.end));
 }
 
 function rangeFor(source, start, end) {
@@ -397,7 +812,47 @@ function status(symbol) {
 }
 
 function completionDocumentation(documentation, symbol) {
-  return `${documentation}\n\n${status(symbol)}.`;
+  const parameterDocumentation = (symbol.parameters ?? [])
+    .filter((parameter) => parameter.description)
+    .map((parameter, index) =>
+      `- \`${parameterLabel(parameter, symbol, index)}\` — ${parameter.description}`
+    );
+  return [
+    documentation ?? "Registered native Froglet function.",
+    parameterDocumentation.length ? `**Parameters**\n\n${parameterDocumentation.join("\n")}` : undefined,
+    `${status(symbol)}.`
+  ].filter(Boolean).join("\n\n");
+}
+
+function addAutoImportEdit(item, candidate, moduleIndex, document) {
+  if (!candidate) {
+    return;
+  }
+  const edit = createAutoImportEdit(moduleIndex, document.uri.fsPath, candidate.qualifiedName);
+  if (edit) {
+    item.additionalTextEdits = [vscode.TextEdit.insert(document.positionAt(edit.offset), edit.text)];
+  }
+}
+
+function hoverMarkdown(hover) {
+  const markdown = new vscode.MarkdownString();
+  markdown.appendCodeblock(hover.signature, "froglet");
+  if (hover.documentation) {
+    markdown.appendMarkdown(`\n${hover.documentation}\n`);
+  }
+  const parameters = (hover.parameters ?? [])
+    .map((parameter, index) => ({ parameter, index }))
+    .filter(({ parameter }) => parameter.description);
+  if (parameters.length) {
+    markdown.appendMarkdown("\n**Parameters**\n\n");
+    for (const { parameter, index } of parameters) {
+      markdown.appendMarkdown(`- \`${parameterLabel(parameter, hover, index)}\` — ${parameter.description}\n`);
+    }
+  }
+  if (hover.realTimeSafe !== undefined) {
+    markdown.appendMarkdown(`\n${status(hover)}.`);
+  }
+  return markdown;
 }
 
 function markUnsafeInRealTime(item, symbol, realTimeContext) {

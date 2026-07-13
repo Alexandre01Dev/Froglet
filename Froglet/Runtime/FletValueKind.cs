@@ -8,5 +8,7 @@ public enum FletValueKind : byte
     Float,
     String,
     NativeObject,
-    Object
+    Object,
+    List,
+    Map
 }

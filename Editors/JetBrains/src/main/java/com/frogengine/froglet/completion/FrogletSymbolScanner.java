@@ -14,17 +14,17 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-final class FrogletSymbolScanner {
+public final class FrogletSymbolScanner {
     private static final String ANY = "Any";
 
     private FrogletSymbolScanner() {
     }
 
-    static Symbols scan(CharSequence source, int caretOffset) {
+    public static Symbols scan(CharSequence source, int caretOffset) {
         return scan(source, caretOffset, Map.of());
     }
 
-    static Symbols scan(
+    public static Symbols scan(
         CharSequence source,
         int caretOffset,
         Map<String, FunctionSymbol> importedFunctions
@@ -89,6 +89,7 @@ final class FrogletSymbolScanner {
         Deque<Map<String, ValueSymbol>> scopes = new ArrayDeque<>();
         scopes.push(new LinkedHashMap<>());
         List<ValueSymbol> pendingParameters = List.of();
+        Map<Integer, ValueSymbol> loopBindings = collectLoopBindings(tokens);
 
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
@@ -96,7 +97,8 @@ final class FrogletSymbolScanner {
                 break;
             }
 
-            if ((token.text().equals("fun") || token.text().equals("on")) && index + 2 < tokens.size()) {
+            if ((token.text().equals("fun") || token.text().equals("on") || token.text().equals("init")) &&
+                index + 1 < tokens.size()) {
                 int openParenthesis = findNext(tokens, index + 1, FrogletTokenTypes.LEFT_PARENTHESIS);
                 if (openParenthesis >= 0) {
                     pendingParameters = parseParameters(tokens, openParenthesis).values();
@@ -107,6 +109,10 @@ final class FrogletSymbolScanner {
                 Map<String, ValueSymbol> scope = new LinkedHashMap<>();
                 for (ValueSymbol parameter : pendingParameters) {
                     scope.put(parameter.name(), parameter);
+                }
+                ValueSymbol loopBinding = loopBindings.get(index);
+                if (loopBinding != null) {
+                    scope.put(loopBinding.name(), loopBinding);
                 }
                 pendingParameters = List.of();
                 scopes.push(scope);
@@ -120,23 +126,18 @@ final class FrogletSymbolScanner {
                 continue;
             }
 
-            if ((token.text().equals("var") || token.text().equals("const")) && index + 1 < tokens.size() &&
-                isIdentifier(tokens.get(index + 1))) {
-                Token identifier = tokens.get(index + 1);
-                int cursor = index + 2;
-                String typeName = ANY;
-                boolean declaredType = false;
-                if (cursor + 1 < tokens.size() && tokens.get(cursor).type() == FrogletTokenTypes.COLON &&
-                    isIdentifier(tokens.get(cursor + 1))) {
-                    typeName = tokens.get(cursor + 1).text();
-                    declaredType = true;
-                    cursor += 2;
+            VariableParse declaration = parseVariable(tokens, index, functions);
+            if (declaration != null) {
+                String typeName = declaration.typeName();
+                if (!declaration.declaredType() && declaration.initializerIndex() < tokens.size()) {
+                    typeName = inferInitializerType(tokens, declaration.initializerIndex(), scopes, functions);
                 }
-                if (!declaredType && cursor < tokens.size() && tokens.get(cursor).text().equals("=") &&
-                    cursor + 1 < tokens.size()) {
-                    typeName = inferInitializerType(tokens, cursor + 1, scopes, functions);
-                }
-                scopes.peek().put(identifier.text(), new ValueSymbol(identifier.text(), typeName, declaredType));
+                Token identifier = tokens.get(declaration.nameIndex());
+                scopes.peek().put(
+                    identifier.text(),
+                    new ValueSymbol(identifier.text(), typeName, declaration.declaredType())
+                );
+                index = declaration.nameIndex();
             }
         }
 
@@ -146,6 +147,95 @@ final class FrogletSymbolScanner {
             visible.putAll(iterator.next());
         }
         return visible;
+    }
+
+    private static Map<Integer, ValueSymbol> collectLoopBindings(List<Token> tokens) {
+        Map<Integer, ValueSymbol> bindings = new LinkedHashMap<>();
+        for (int index = 0; index + 4 < tokens.size(); index++) {
+            if (tokens.get(index).type() != FrogletTokenTypes.FOR_KEYWORD ||
+                tokens.get(index + 1).type() != FrogletTokenTypes.LEFT_PARENTHESIS ||
+                !isIdentifier(tokens.get(index + 2)) ||
+                tokens.get(index + 3).type() != FrogletTokenTypes.IN_KEYWORD) {
+                continue;
+            }
+            int closeParenthesis = matchingClose(tokens, index + 1,
+                FrogletTokenTypes.LEFT_PARENTHESIS, FrogletTokenTypes.RIGHT_PARENTHESIS);
+            if (closeParenthesis < 0 || closeParenthesis + 1 >= tokens.size() ||
+                tokens.get(closeParenthesis + 1).type() != FrogletTokenTypes.LEFT_BRACE) {
+                continue;
+            }
+            Token identifier = tokens.get(index + 2);
+            String itemType = containsTopLevel(
+                tokens, index + 4, closeParenthesis, FrogletTokenTypes.DOT_DOT) ? "Int" : ANY;
+            bindings.put(closeParenthesis + 1, new ValueSymbol(identifier.text(), itemType, false));
+        }
+        return bindings;
+    }
+
+    private static boolean containsTopLevel(
+        List<Token> tokens,
+        int start,
+        int end,
+        IElementType expected
+    ) {
+        int parentheses = 0;
+        int brackets = 0;
+        int braces = 0;
+        for (int index = start; index < end; index++) {
+            IElementType type = tokens.get(index).type();
+            if (parentheses == 0 && brackets == 0 && braces == 0 && type == expected) return true;
+            if (type == FrogletTokenTypes.LEFT_PARENTHESIS) parentheses++;
+            else if (type == FrogletTokenTypes.RIGHT_PARENTHESIS) parentheses--;
+            else if (type == FrogletTokenTypes.LEFT_BRACKET) brackets++;
+            else if (type == FrogletTokenTypes.RIGHT_BRACKET) brackets--;
+            else if (type == FrogletTokenTypes.LEFT_BRACE) braces++;
+            else if (type == FrogletTokenTypes.RIGHT_BRACE) braces--;
+        }
+        return false;
+    }
+
+    private static VariableParse parseVariable(
+        List<Token> tokens,
+        int index,
+        Map<String, FunctionSymbol> functions
+    ) {
+        int cursor = index;
+        boolean modifier = tokens.get(cursor).text().equals("var") || tokens.get(cursor).text().equals("const");
+        if (modifier && ++cursor >= tokens.size()) {
+            return null;
+        }
+        if (!isIdentifier(tokens.get(cursor))) {
+            return null;
+        }
+
+        Token first = tokens.get(cursor);
+        if (cursor + 2 < tokens.size() && isIdentifier(tokens.get(cursor + 1)) &&
+            tokens.get(cursor + 2).text().equals("=")) {
+            return new VariableParse(cursor + 1, first.text(), true, cursor + 3);
+        }
+        if (!modifier) {
+            return null;
+        }
+
+        int nameIndex = cursor;
+        cursor++;
+        if (cursor + 1 < tokens.size() && tokens.get(cursor).type() == FrogletTokenTypes.COLON &&
+            isIdentifier(tokens.get(cursor + 1))) {
+            String typeName = tokens.get(cursor + 1).text();
+            cursor += 2;
+            return new VariableParse(
+                nameIndex,
+                typeName,
+                true,
+                cursor < tokens.size() && tokens.get(cursor).text().equals("=") ? cursor + 1 : tokens.size()
+            );
+        }
+        return new VariableParse(
+            nameIndex,
+            ANY,
+            false,
+            cursor < tokens.size() && tokens.get(cursor).text().equals("=") ? cursor + 1 : tokens.size()
+        );
     }
 
     private static String inferInitializerType(
@@ -167,7 +257,25 @@ final class FrogletSymbolScanner {
         if (token.type() == FrogletTokenTypes.LITERAL_KEYWORD) {
             return "Bool";
         }
+        if (token.type() == FrogletTokenTypes.LEFT_BRACKET) {
+            return "List";
+        }
+        if (token.type() == FrogletTokenTypes.LEFT_BRACE) {
+            return "Map";
+        }
         if (isIdentifier(token)) {
+            if (index + 2 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.DOT &&
+                isIdentifier(tokens.get(index + 2))) {
+                String receiverType = ANY;
+                for (Map<String, ValueSymbol> scope : scopes) {
+                    ValueSymbol receiver = scope.get(token.text());
+                    if (receiver != null) {
+                        receiverType = receiver.typeName();
+                        break;
+                    }
+                }
+                return memberReturnType(receiverType, tokens.get(index + 2).text());
+            }
             if (index + 1 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_PARENTHESIS) {
                 return callableReturnType(token.text(), functions);
             }
@@ -306,6 +414,23 @@ final class FrogletSymbolScanner {
         return -1;
     }
 
+    private static int matchingClose(
+        List<Token> tokens,
+        int openIndex,
+        IElementType openType,
+        IElementType closeType
+    ) {
+        int depth = 0;
+        for (int index = openIndex; index < tokens.size(); index++) {
+            if (tokens.get(index).type() == openType) {
+                depth++;
+            } else if (tokens.get(index).type() == closeType && --depth == 0) {
+                return index;
+            }
+        }
+        return -1;
+    }
+
     private static int findNext(List<Token> tokens, int start, IElementType type) {
         for (int index = start; index < tokens.size(); index++) {
             if (tokens.get(index).type() == type) {
@@ -348,22 +473,25 @@ final class FrogletSymbolScanner {
         return tokens;
     }
 
-    record Symbols(
+    public record Symbols(
         Map<String, FunctionSymbol> functions,
         Map<String, ValueSymbol> visibleValues,
         boolean realTimeContext
     ) {
     }
 
-    record FunctionSymbol(String name, List<ValueSymbol> parameters, String returnType, String signature) {
+    public record FunctionSymbol(String name, List<ValueSymbol> parameters, String returnType, String signature) {
     }
 
-    record ValueSymbol(String name, String typeName, boolean declaredType) {
+    public record ValueSymbol(String name, String typeName, boolean declaredType) {
     }
 
     private record ParameterParse(List<ValueSymbol> values, int closeParenthesisIndex) {
     }
 
     private record Token(IElementType type, String text, int start, int end) {
+    }
+
+    private record VariableParse(int nameIndex, String typeName, boolean declaredType, int initializerIndex) {
     }
 }

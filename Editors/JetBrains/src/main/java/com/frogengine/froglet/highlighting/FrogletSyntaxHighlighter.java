@@ -88,10 +88,15 @@ public final class FrogletSyntaxHighlighter extends SyntaxHighlighterBase {
     @Override
     public TextAttributesKey @NotNull [] getTokenHighlights(IElementType tokenType) {
         if (tokenType == FrogletTokenTypes.DECLARATION_KEYWORD || tokenType == FrogletTokenTypes.IMPORT_KEYWORD ||
-            tokenType == FrogletTokenTypes.EXPORT_KEYWORD || tokenType == FrogletTokenTypes.CONTROL_KEYWORD) {
+            tokenType == FrogletTokenTypes.EXCLUDE_KEYWORD ||
+            tokenType == FrogletTokenTypes.EXPORT_KEYWORD || tokenType == FrogletTokenTypes.CONTROL_KEYWORD ||
+            tokenType == FrogletTokenTypes.INTERFACE_KEYWORD || tokenType == FrogletTokenTypes.FOR_KEYWORD ||
+            tokenType == FrogletTokenTypes.IN_KEYWORD || tokenType == FrogletTokenTypes.BREAK_KEYWORD ||
+            tokenType == FrogletTokenTypes.CONTINUE_KEYWORD) {
             return KEYWORD_KEYS;
         }
-        if (tokenType == FrogletTokenTypes.CLASS_KEYWORD || tokenType == FrogletTokenTypes.THIS_KEYWORD) {
+        if (tokenType == FrogletTokenTypes.CLASS_KEYWORD || tokenType == FrogletTokenTypes.THIS_KEYWORD ||
+            tokenType == FrogletTokenTypes.INIT_KEYWORD) {
             return KEYWORD_KEYS;
         }
         if (tokenType == FrogletTokenTypes.LITERAL_KEYWORD) {
@@ -115,13 +120,14 @@ public final class FrogletSyntaxHighlighter extends SyntaxHighlighterBase {
         if (tokenType == FrogletTokenTypes.BLOCK_COMMENT) {
             return BLOCK_COMMENT_KEYS;
         }
-        if (tokenType == FrogletTokenTypes.OPERATOR) {
+        if (tokenType == FrogletTokenTypes.OPERATOR || tokenType == FrogletTokenTypes.DOT_DOT) {
             return OPERATOR_KEYS;
         }
         if (tokenType == FrogletTokenTypes.LEFT_BRACE || tokenType == FrogletTokenTypes.RIGHT_BRACE) {
             return BRACE_KEYS;
         }
-        if (tokenType == FrogletTokenTypes.LEFT_PARENTHESIS || tokenType == FrogletTokenTypes.RIGHT_PARENTHESIS) {
+        if (tokenType == FrogletTokenTypes.LEFT_PARENTHESIS || tokenType == FrogletTokenTypes.RIGHT_PARENTHESIS ||
+            tokenType == FrogletTokenTypes.LEFT_BRACKET || tokenType == FrogletTokenTypes.RIGHT_BRACKET) {
             return PARENTHESIS_KEYS;
         }
         if (tokenType == FrogletTokenTypes.COMMA || tokenType == FrogletTokenTypes.DOT ||

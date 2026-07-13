@@ -3,6 +3,8 @@ package com.frogengine.froglet.classes;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletFile;
+import com.frogengine.froglet.psi.FrogletConstructorDeclaration;
+import com.frogengine.froglet.psi.FrogletVariableDeclaration;
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.Annotator;
 import com.intellij.lang.annotation.HighlightSeverity;
@@ -23,7 +25,11 @@ public final class FrogletClassAnnotator implements Annotator {
             String className = declaration.getName();
             if (className == null) continue;
             if (!classNames.add(className) && declaration.getNameIdentifier() != null) {
-                error(holder, declaration.getNameIdentifier(), "FLET1402 Class '" + className + "' is already declared.");
+                error(
+                    holder,
+                    declaration.getNameIdentifier(),
+                    "FLET1402 Class '" + className + "' is already declared."
+                );
             }
             Set<String> members = new HashSet<>();
             for (PsiElement member : FrogletClassSupport.members(declaration)) {
@@ -35,16 +41,27 @@ public final class FrogletClassAnnotator implements Annotator {
                     validateField(holder, field);
                 }
             }
-            validateMemberAccesses(holder, declaration, file);
-            Matcher constructor = Pattern.compile("\\b" + Pattern.quote(className) + "\\s*\\(([^)]*)\\)")
-                .matcher(file.getText());
-            while (constructor.find()) {
-                String beforeCall = file.getText().substring(0, constructor.start());
-                boolean methodDeclaration = Pattern.compile("\\bfun\\s*$").matcher(beforeCall).find();
-                if (!methodDeclaration && !constructor.group(1).isBlank()) {
-                    holder.newAnnotation(HighlightSeverity.ERROR, "FLET1406 Constructor arguments are not supported.")
-                        .range(new TextRange(constructor.start(), constructor.end())).create();
+            java.util.List<FrogletConstructorDeclaration> constructors =
+                com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(
+                    declaration,
+                    FrogletConstructorDeclaration.class
+                );
+            for (int index = 0; index < constructors.size(); index++) {
+                FrogletConstructorDeclaration constructor = constructors.get(index);
+                if (index > 0) {
+                    error(holder, constructor, "FLET1402 A class may declare only one constructor.");
                 }
+                validateConstructorReturns(holder, constructor);
+            }
+            validateMemberAccesses(holder, declaration, file);
+            for (FrogletConstructorCallScanner.Call call :
+                FrogletConstructorCallScanner.findCalls(file.getText(), className)) {
+                validateConstructorCall(
+                    holder,
+                    className,
+                    constructors.isEmpty() ? java.util.List.of() : constructors.getFirst().getParameters(),
+                    call
+                );
             }
         }
     }
@@ -58,6 +75,64 @@ public final class FrogletClassAnnotator implements Annotator {
                 error(holder, field, "FLET1405 Field defaults must be literals.");
             }
         }
+    }
+
+    private static void validateConstructorReturns(
+        AnnotationHolder holder,
+        FrogletConstructorDeclaration constructor
+    ) {
+        for (TextRange valueRange : constructor.getExplicitReturnValueRanges()) {
+            int start = constructor.getTextOffset() + valueRange.getStartOffset();
+            holder.newAnnotation(HighlightSeverity.ERROR, "FLET1408 A constructor cannot return an explicit value.")
+                .range(new TextRange(start, constructor.getTextOffset() + valueRange.getEndOffset()))
+                .create();
+        }
+    }
+
+    private static void validateConstructorCall(
+        AnnotationHolder holder,
+        String className,
+        java.util.List<FrogletConstructorDeclaration.Parameter> parameters,
+        FrogletConstructorCallScanner.Call call
+    ) {
+        java.util.List<FrogletConstructorCallScanner.Argument> arguments = call.arguments();
+        if (arguments.size() != parameters.size()) {
+            holder.newAnnotation(
+                    HighlightSeverity.ERROR,
+                    "FLET1205 Constructor '" + className + "' expects " + parameters.size() + " argument(s)."
+                )
+                .range(call.range())
+                .create();
+            return;
+        }
+        for (int index = 0; index < arguments.size(); index++) {
+            String actual = literalType(arguments.get(index).text().trim());
+            String expected = parameters.get(index).typeName();
+            if (actual != null && !compatible(expected, actual)) {
+                holder.newAnnotation(
+                        HighlightSeverity.ERROR,
+                        "FLET1216 Constructor parameter '" + parameters.get(index).name() +
+                            "' expects '" + expected + "', but received '" + actual + "'."
+                    )
+                    .range(arguments.get(index).range())
+                    .create();
+            }
+        }
+    }
+
+    private static String literalType(String argument) {
+        if (argument.matches("\"(?:\\\\.|[^\"])*\"")) return "String";
+        if (argument.matches("[0-9]+")) return "Int";
+        if (argument.matches("[0-9]+\\.[0-9]+")) return "Float";
+        if (argument.equals("true") || argument.equals("false")) return "Bool";
+        if (argument.equals("null")) return "Null";
+        return null;
+    }
+
+    private static boolean compatible(String expected, String actual) {
+        return expected.equals("Any") || expected.equals(actual) ||
+            expected.equals("Number") && (actual.equals("Int") || actual.equals("Float")) ||
+            expected.equals("Float") && actual.equals("Int");
     }
 
     private static void validateMemberAccesses(
@@ -81,23 +156,54 @@ public final class FrogletClassAnnotator implements Annotator {
         if (className == null) {
             return;
         }
-        Pattern bindings = Pattern.compile(
-            "\\b(?:var|const)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*(?:" +
-                ":\\s*" + Pattern.quote(className) + "\\b|" +
-                "=\\s*" + Pattern.quote(className) + "\\s*\\(\\s*\\))"
-        );
-        Matcher binding = bindings.matcher(file.getText());
-        while (binding.find()) {
+        for (FrogletConstructorDeclaration constructor :
+            com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(
+                declaration,
+                FrogletConstructorDeclaration.class
+            )) {
+            for (FrogletConstructorDeclaration.Parameter parameter : constructor.getParameters()) {
+                if (parameter.typeName().equals(className)) {
+                    validateReceiverMembers(
+                        holder,
+                        declaration,
+                        constructor.getText(),
+                        constructor.getTextOffset(),
+                        parameter.name(),
+                        reportedOffsets,
+                        reportedAssignments
+                    );
+                }
+            }
+        }
+        for (FrogletVariableDeclaration variable :
+            com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(file, FrogletVariableDeclaration.class)) {
+            String variableName = variable.getName();
+            if (variableName == null || !isClassReceiver(variable, className)) {
+                continue;
+            }
             validateReceiverMembers(
                 holder,
                 declaration,
                 file.getText(),
                 0,
-                binding.group(1),
+                variableName,
                 reportedOffsets,
                 reportedAssignments
             );
         }
+    }
+
+    private static boolean isClassReceiver(FrogletVariableDeclaration variable, String className) {
+        if (variable.getTypeName().equals(className)) {
+            return true;
+        }
+        int equals = variable.getText().indexOf('=');
+        if (equals < 0) {
+            return false;
+        }
+        String initializer = variable.getText().substring(equals + 1).stripLeading();
+        return initializer.startsWith(className) &&
+            initializer.substring(className.length()).stripLeading().startsWith("(");
     }
 
     private static void validateReceiverMembers(
@@ -131,7 +237,13 @@ public final class FrogletClassAnnotator implements Annotator {
                 }
                 boolean assignment = cursor < source.length() && source.charAt(cursor) == '=' &&
                     (cursor + 1 >= source.length() || source.charAt(cursor + 1) != '=');
-                if (assignment && reportedAssignments.add(memberOffset)) {
+                PsiElement assignmentElement = declaration.getContainingFile().findElementAt(memberOffset);
+                boolean constructorInitialization = receiver.equals("this") && assignmentElement != null &&
+                    com.intellij.psi.util.PsiTreeUtil.getParentOfType(
+                        assignmentElement,
+                        FrogletConstructorDeclaration.class
+                    ) != null;
+                if (assignment && !constructorInitialization && reportedAssignments.add(memberOffset)) {
                     holder.newAnnotation(
                             HighlightSeverity.ERROR,
                             "FLET1404 Constant field '" + name + "' cannot be assigned."

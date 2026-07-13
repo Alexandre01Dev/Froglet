@@ -6,7 +6,7 @@ plugins {
 }
 
 group = "dev.frogengine"
-version = "0.4.0"
+version = "0.8.0"
 
 repositories {
     mavenCentral()

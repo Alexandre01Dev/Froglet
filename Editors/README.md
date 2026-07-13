@@ -1,9 +1,12 @@
 # Froglet Editor Tooling
 
-Editor integrations share a reviewed language description in `Language/froglet-language.json`. Schema version 4
-tracks implemented syntax, canonical and native types, native globals and members, real-time/allocation properties,
-events, grouped and wildcard source-module imports, entry-module classes, snippets, and diagnostic codes. Design-only
-syntax from `FROGLET_SPEC.md` is recorded separately and is not offered as working syntax.
+Editor integrations share a reviewed language description in `Language/froglet-language.json`. Schema version 6
+tracks implemented syntax, canonical/native types and interfaces, real-time/allocation properties, both variable
+layouts, modules, classes, typed constructors, List/Map expressions, collection and integer-range loops,
+`break`/`continue`, `froglet.fletproj` auto-includes, per-file `exclude`, snippets, and diagnostics. Native functions
+and members carry structured signatures, ordered
+parameter documentation, variadic flags, safety metadata, and `.fleti` discovery information. Design-only syntax
+from `FROGLET_SPEC.md` is recorded separately and is not offered as working syntax.
 
 Regenerate committed editor artifacts from the repository root:
 
@@ -13,7 +16,10 @@ node Editors/Language/generate.mjs --check
 node Editors/Language/test-metadata.mjs
 ```
 
-The drift test reads the Froglet syntax and type facts, standard-library registrations, event names, compiler and VM
-diagnostics, and Core native registrations. Update the implementation first, then update the metadata and regenerate
-both editors when the language grows. Native import paths are generated from each symbol's module and name, so they
-cannot drift from global native completion.
+The drift test validates the metadata against its JSON Schema, then reads Froglet syntax/type facts, standard-library
+and Core registrations, compiler/project/VM diagnostics, and the canonical `std.fleti`/`core.fleti` files.
+Generation copies
+those interfaces into both plugin packages and derives member signatures and parameter documentation from them.
+Update the implementation first, then update the metadata and regenerate both editors when the language grows.
+The shared class metadata also records the `Froglet.Sdk` `*Flet`/`Get*` naming contract and its current lack of
+host-invoked real-time certification.

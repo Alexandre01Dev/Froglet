@@ -20,10 +20,18 @@ public final class FrogletFieldDeclaration extends ASTWrapperPsiElement implemen
 
     @Override public @Nullable PsiElement getNameIdentifier() {
         boolean afterKeyword = false;
+        PsiElement typeReference = findChildByType(FrogletElementTypes.TYPE_REFERENCE);
+        boolean afterType = false;
         for (PsiElement child = getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (!afterKeyword) { afterKeyword = child.textMatches("var") || child.textMatches("const"); continue; }
-            if (child.getNode() != null && (child.getNode().getElementType() == FrogletTokenTypes.IDENTIFIER ||
-                child.getNode().getElementType() == FrogletTokenTypes.TYPE_NAME)) return child;
+            if (child.textMatches("var") || child.textMatches("const")) {
+                afterKeyword = true;
+            } else if (child == typeReference) {
+                afterType = true;
+            } else if ((afterKeyword || afterType) && child.getNode() != null &&
+                (child.getNode().getElementType() == FrogletTokenTypes.IDENTIFIER ||
+                    child.getNode().getElementType() == FrogletTokenTypes.TYPE_NAME)) {
+                return child;
+            }
         }
         return null;
     }
@@ -31,6 +39,17 @@ public final class FrogletFieldDeclaration extends ASTWrapperPsiElement implemen
     public boolean isConstant() { return getText().stripLeading().startsWith("const "); }
 
     public String getTypeName() {
+        PsiElement typeReference = findChildByType(FrogletElementTypes.TYPE_REFERENCE);
+        if (typeReference != null) {
+            java.util.regex.Matcher name = java.util.regex.Pattern
+                .compile("[\\p{L}_][\\p{L}\\p{Nd}_]*")
+                .matcher(typeReference.getText());
+            String result = "Any";
+            while (name.find()) {
+                result = name.group();
+            }
+            return result;
+        }
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(":\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*)")
             .matcher(getText());
         return matcher.find() ? matcher.group(1) : "Any";

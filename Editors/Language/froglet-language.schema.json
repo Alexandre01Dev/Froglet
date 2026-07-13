@@ -19,7 +19,10 @@
     "strings",
     "brackets",
     "modules",
+    "variables",
     "classes",
+    "collections",
+    "interfaces",
     "nativeSymbols",
     "eventSymbols",
     "types",
@@ -32,7 +35,7 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 4
+      "const": 7
     },
     "languageVersion": {
       "type": "string"
@@ -100,8 +103,17 @@
     "modules": {
       "$ref": "#/$defs/moduleSystem"
     },
+    "variables": {
+      "$ref": "#/$defs/variableDeclarations"
+    },
     "classes": {
       "$ref": "#/$defs/classSystem"
+    },
+    "collections": {
+      "$ref": "#/$defs/collectionSystem"
+    },
+    "interfaces": {
+      "$ref": "#/$defs/interfaceSystem"
     },
     "nativeSymbols": {
       "type": "array",
@@ -192,7 +204,46 @@
         },
         "optional": {
           "type": "boolean"
+        },
+        "description": {
+          "type": "string"
         }
+      }
+    },
+    "nativeParameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type",
+        "description"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "type": {
+          "$ref": "#/$defs/identifier"
+        },
+        "optional": {
+          "type": "boolean"
+        },
+        "description": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "nativeMemberParameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "type", "optional", "variadic", "description"],
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "type": { "$ref": "#/$defs/identifier" },
+        "optional": { "type": "boolean" },
+        "variadic": { "type": "boolean" },
+        "description": { "type": "string", "minLength": 1 }
       }
     },
     "moduleSystem": {
@@ -208,7 +259,8 @@
         "supportsGroupedImports",
         "supportsWildcards",
         "supportsReExports",
-        "supportsQualifiedCalls"
+        "supportsQualifiedCalls",
+        "projectManifest"
       ],
       "properties": {
         "sourceExtension": {
@@ -222,12 +274,15 @@
         },
         "exportedDeclarations": {
           "const": [
-            "function"
+            "function",
+            "entryClass",
+            "entryTypedGlobal"
           ]
         },
         "importedFileTopLevels": {
           "const": [
             "import",
+            "exclude",
             "privateFunction",
             "exportedFunction"
           ]
@@ -246,7 +301,43 @@
         },
         "supportsQualifiedCalls": {
           "const": false
+        },
+        "projectManifest": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "fileName", "declarationKeyword", "commentPrefix", "optionalSemicolon", "discovery",
+            "defaultAutoIncludes", "existingManifestReplacesDefault", "sourceExclusionKeyword"
+          ],
+          "properties": {
+            "fileName": { "const": "froglet.fletproj" },
+            "declarationKeyword": { "const": "include" },
+            "commentPrefix": { "const": "#" },
+            "optionalSemicolon": { "const": true },
+            "discovery": { "const": "nearestParent" },
+            "defaultAutoIncludes": { "const": ["std"] },
+            "existingManifestReplacesDefault": { "const": true },
+            "sourceExclusionKeyword": { "const": "exclude" }
+          }
         }
+      }
+    },
+    "variableDeclarations": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supportsNameFirst",
+        "supportsTypeFirst",
+        "typeFirstVarOptional",
+        "typeFirstConstExplicit",
+        "preserveDeclarationLayout"
+      ],
+      "properties": {
+        "supportsNameFirst": { "const": true },
+        "supportsTypeFirst": { "const": true },
+        "typeFirstVarOptional": { "const": true },
+        "typeFirstConstExplicit": { "const": true },
+        "preserveDeclarationLayout": { "const": true }
       }
     },
     "classSystem": {
@@ -256,10 +347,21 @@
         "entryModuleOnly",
         "importable",
         "exportable",
+        "generatedClassSuffix",
+        "generatedGlobalGetterPrefix",
+        "runtimeApiTypes",
+        "generatedMethodsRealTimeCertified",
         "constructorArguments",
         "constructorMayAllocate",
         "constructorRealTimeSafe",
+        "constructorKeyword",
+        "maximumConstructors",
+        "constructorParameters",
+        "implicitThisReturn",
+        "explicitReturnValue",
+        "constFieldInitialization",
         "fieldDeclarations",
+        "supportsTypeFirstFields",
         "fieldDefaults",
         "methods",
         "thisKeyword",
@@ -276,10 +378,28 @@
           "const": false
         },
         "exportable": {
+          "const": true
+        },
+        "generatedClassSuffix": {
+          "const": "Flet"
+        },
+        "generatedGlobalGetterPrefix": {
+          "const": "Get"
+        },
+        "runtimeApiTypes": {
+          "const": [
+            "IFletRuntimeExports",
+            "FletObjectHandle",
+            "FletFieldHandle",
+            "FletMethodHandle",
+            "FletInvocationResult"
+          ]
+        },
+        "generatedMethodsRealTimeCertified": {
           "const": false
         },
         "constructorArguments": {
-          "const": false
+          "const": true
         },
         "constructorMayAllocate": {
           "const": true
@@ -287,11 +407,32 @@
         "constructorRealTimeSafe": {
           "const": false
         },
+        "constructorKeyword": {
+          "const": "init"
+        },
+        "maximumConstructors": {
+          "const": 1
+        },
+        "constructorParameters": {
+          "const": true
+        },
+        "implicitThisReturn": {
+          "const": true
+        },
+        "explicitReturnValue": {
+          "const": false
+        },
+        "constFieldInitialization": {
+          "const": true
+        },
         "fieldDeclarations": {
           "const": [
             "var",
             "const"
           ]
+        },
+        "supportsTypeFirstFields": {
+          "const": true
         },
         "fieldDefaults": {
           "const": "literal"
@@ -316,6 +457,147 @@
         }
       }
     },
+    "collectionSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "listType",
+        "mapType",
+        "genericTypes",
+        "iteration",
+        "iterationSyntax",
+        "iterationItemType",
+        "iterationVariableScope",
+        "supportedIterationTypes",
+        "listIterationValue",
+        "mapIterationValue",
+        "evaluateCollectionOnce",
+        "iterationMayAllocate",
+        "iterationRealTimeSafe",
+        "mutationDuringIterationAllowed",
+        "rangeIteration",
+        "rangeSyntax",
+        "rangeExpressionContext",
+        "rangeItemType",
+        "rangeStartInclusive",
+        "rangeEndExclusive",
+        "rangeDefaultStep",
+        "rangePositiveStep",
+        "rangeNegativeStep",
+        "rangeZeroStepAllowed",
+        "rangeExpressionsEvaluatedOnce",
+        "rangeMayAllocate",
+        "rangeRealTimeSafe",
+        "contextualStepIdentifier",
+        "stepGloballyReserved",
+        "cStyleIteration",
+        "typedIterationVariable",
+        "destructuringIteration",
+        "generalMembershipOperator",
+        "loopControl",
+        "loopControlScope",
+        "breakTarget",
+        "continueTargets",
+        "bareIdentifierMapKeys",
+        "trailingCommas",
+        "multilineLiterals",
+        "literalMayAllocate",
+        "literalRealTimeSafe",
+        "listIndexAssignmentRealTimeSafe",
+        "mapIndexAssignmentRealTimeSafe",
+        "stableIdentityHash"
+      ],
+      "properties": {
+        "listType": { "const": "List" },
+        "mapType": { "const": "Map" },
+        "genericTypes": { "const": false },
+        "iteration": { "const": true },
+        "iterationSyntax": { "const": "for (item in collection)" },
+        "iterationItemType": { "const": "Any" },
+        "iterationVariableScope": { "const": "body" },
+        "supportedIterationTypes": { "const": ["List", "Map"] },
+        "listIterationValue": { "const": "value" },
+        "mapIterationValue": { "const": "key" },
+        "evaluateCollectionOnce": { "const": true },
+        "iterationMayAllocate": { "const": false },
+        "iterationRealTimeSafe": { "const": true },
+        "mutationDuringIterationAllowed": { "const": false },
+        "rangeIteration": { "const": true },
+        "rangeSyntax": { "const": "for (item in start..end step amount)" },
+        "rangeExpressionContext": { "const": "for" },
+        "rangeItemType": { "const": "Int" },
+        "rangeStartInclusive": { "const": true },
+        "rangeEndExclusive": { "const": true },
+        "rangeDefaultStep": { "const": 1 },
+        "rangePositiveStep": { "const": true },
+        "rangeNegativeStep": { "const": true },
+        "rangeZeroStepAllowed": { "const": false },
+        "rangeExpressionsEvaluatedOnce": { "const": true },
+        "rangeMayAllocate": { "const": false },
+        "rangeRealTimeSafe": { "const": true },
+        "contextualStepIdentifier": { "const": "step" },
+        "stepGloballyReserved": { "const": false },
+        "cStyleIteration": { "const": false },
+        "typedIterationVariable": { "const": false },
+        "destructuringIteration": { "const": false },
+        "generalMembershipOperator": { "const": false },
+        "loopControl": { "const": true },
+        "loopControlScope": { "const": "loop" },
+        "breakTarget": { "const": "innermostLoopExit" },
+        "continueTargets": {
+          "const": {
+            "while": "condition",
+            "collectionFor": "increment",
+            "rangeFor": "increment"
+          }
+        },
+        "bareIdentifierMapKeys": { "const": true },
+        "trailingCommas": { "const": true },
+        "multilineLiterals": { "const": true },
+        "literalMayAllocate": { "const": true },
+        "literalRealTimeSafe": { "const": false },
+        "listIndexAssignmentRealTimeSafe": { "const": true },
+        "mapIndexAssignmentRealTimeSafe": { "const": false },
+        "stableIdentityHash": { "const": true }
+      }
+    },
+    "interfaceSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "extension",
+        "readOnlyDeclarations",
+        "keywords",
+        "modules"
+      ],
+      "properties": {
+        "extension": { "const": ".fleti" },
+        "readOnlyDeclarations": { "const": true },
+        "keywords": {
+          "const": ["module", "native", "fun", "type", "property"]
+        },
+        "modules": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "fileName", "sourcePath"],
+            "properties": {
+              "name": { "$ref": "#/$defs/identifier" },
+              "fileName": {
+                "type": "string",
+                "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.fleti$"
+              },
+              "sourcePath": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_./-]+\\.fleti$"
+              }
+            }
+          },
+          "minItems": 1
+        }
+      }
+    },
     "nativeSymbol": {
       "type": "object",
       "additionalProperties": false,
@@ -325,6 +607,8 @@
         "module",
         "signature",
         "returnType",
+        "parameters",
+        "isVariadic",
         "realTimeSafe",
         "mayAllocate",
         "documentation"
@@ -347,6 +631,15 @@
         },
         "returnType": {
           "$ref": "#/$defs/identifier"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/nativeParameter"
+          }
+        },
+        "isVariadic": {
+          "type": "boolean"
         },
         "realTimeSafe": {
           "type": "boolean"
@@ -454,6 +747,20 @@
         },
         "documentation": {
           "type": "string"
+        },
+        "parameters": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/nativeMemberParameter" }
+        },
+        "isVariadic": {
+          "type": "boolean"
+        },
+        "module": {
+          "enum": ["core", "std"]
+        },
+        "interfaceFileName": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*\\.fleti$"
         }
       }
     },

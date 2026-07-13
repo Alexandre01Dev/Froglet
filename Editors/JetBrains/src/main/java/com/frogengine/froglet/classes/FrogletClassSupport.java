@@ -3,6 +3,8 @@ package com.frogengine.froglet.classes;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.psi.FrogletConstructorDeclaration;
+import com.frogengine.froglet.psi.FrogletVariableDeclaration;
 import com.intellij.psi.PsiElement;
 import com.intellij.psi.PsiFile;
 import com.intellij.psi.util.PsiTreeUtil;
@@ -17,7 +19,17 @@ public final class FrogletClassSupport {
 
     public static @NotNull List<FrogletClassDeclaration> classes(PsiFile file) {
         return PsiTreeUtil.findChildrenOfType(file, FrogletClassDeclaration.class).stream()
-            .filter(type -> type.getParent() instanceof PsiFile)
+            .filter(FrogletClassDeclaration::isAtModuleScope)
+            .toList();
+    }
+
+    public static @NotNull List<FrogletClassDeclaration> exportedClasses(PsiFile file) {
+        return classes(file).stream().filter(FrogletClassDeclaration::isExported).toList();
+    }
+
+    public static @NotNull List<FrogletVariableDeclaration> exportedGlobals(PsiFile file) {
+        return PsiTreeUtil.findChildrenOfType(file, FrogletVariableDeclaration.class).stream()
+            .filter(variable -> variable.isAtModuleScope() && variable.isExported())
             .toList();
     }
 
@@ -40,5 +52,9 @@ public final class FrogletClassSupport {
             if (member instanceof com.intellij.psi.PsiNamedElement named && name.equals(named.getName())) return member;
         }
         return null;
+    }
+
+    public static @Nullable FrogletConstructorDeclaration constructor(FrogletClassDeclaration declaration) {
+        return PsiTreeUtil.getChildOfType(declaration, FrogletConstructorDeclaration.class);
     }
 }

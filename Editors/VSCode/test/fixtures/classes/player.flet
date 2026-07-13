@@ -1,0 +1,16 @@
+class Player {
+    const name: String = "unknown";
+    var x: Float = 0.0;
+
+    init(name: String, x) {
+        this.name = name;
+        this.x = x;
+    }
+
+    fun describe(): String {
+        return this.name;
+    }
+}
+
+Player player = Player("Froggy", 24);
+var label = player.describe();

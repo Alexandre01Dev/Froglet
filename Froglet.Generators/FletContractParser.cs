@@ -1,0 +1,296 @@
+using System;
+using System.Collections.Generic;
+
+namespace Froglet.Generators;
+
+internal static class FletContractParser
+{
+    public static FletFileContract Parse(string path, string source)
+    {
+        Parser parser = new(FletTokenizer.Tokenize(source));
+        return parser.Parse(path);
+    }
+
+    private sealed class Parser
+    {
+        private readonly IReadOnlyList<FletToken> _tokens;
+        private int _position;
+
+        public Parser(IReadOnlyList<FletToken> tokens)
+        {
+            _tokens = tokens;
+        }
+
+        private FletToken Current => Peek(0);
+
+        public FletFileContract Parse(string path)
+        {
+            List<FletClassContract> classes = new();
+            List<FletGlobalContract> globals = new();
+            int braceDepth = 0;
+            while (Current.Kind != FletTokenKind.End)
+            {
+                if (Current.Text == "{")
+                {
+                    braceDepth++;
+                    Next();
+                    continue;
+                }
+                if (Current.Text == "}")
+                {
+                    braceDepth = Math.Max(0, braceDepth - 1);
+                    Next();
+                    continue;
+                }
+                if (braceDepth != 0 || !Match("export"))
+                {
+                    Next();
+                    continue;
+                }
+
+                SkipNewLines();
+                if (Current.Text == "class")
+                {
+                    FletClassContract? declaration = ParseClass();
+                    if (declaration is not null)
+                        classes.Add(declaration);
+                }
+                else
+                {
+                    FletGlobalContract? global = ParseGlobal();
+                    if (global is not null)
+                        globals.Add(global);
+                }
+            }
+
+            return new FletFileContract(path, classes, globals);
+        }
+
+        private FletClassContract? ParseClass()
+        {
+            Next();
+            if (Current.Kind != FletTokenKind.Identifier)
+                return null;
+
+            string name = Next().Text;
+            while (Current.Kind != FletTokenKind.End && Current.Text != "{")
+                Next();
+            if (!Match("{"))
+                return null;
+
+            List<FletFieldContract> fields = new();
+            List<FletMethodContract> methods = new();
+            int depth = 1;
+            while (Current.Kind != FletTokenKind.End && depth > 0)
+            {
+                if (Current.Text == "{")
+                {
+                    depth++;
+                    Next();
+                    continue;
+                }
+                if (Current.Text == "}")
+                {
+                    depth--;
+                    Next();
+                    continue;
+                }
+                if (depth != 1 || Current.Kind == FletTokenKind.NewLine || Current.Text == ";")
+                {
+                    Next();
+                    continue;
+                }
+                if (Current.Text == "fun")
+                {
+                    FletMethodContract? method = ParseMethod();
+                    if (method is not null)
+                        methods.Add(method);
+                    continue;
+                }
+                if (Current.Text == "init")
+                {
+                    SkipMember();
+                    continue;
+                }
+
+                FletFieldContract? field = ParseField();
+                if (field is not null)
+                    fields.Add(field);
+                else
+                    Next();
+            }
+
+            return new FletClassContract(name, fields, methods);
+        }
+
+        private FletFieldContract? ParseField()
+        {
+            int start = _position;
+            bool isReadOnly = Match("const");
+            if (!isReadOnly)
+                Match("var");
+            if (Current.Kind != FletTokenKind.Identifier)
+            {
+                _position = start;
+                return null;
+            }
+
+            string first = Next().Text;
+            string name;
+            string typeName;
+            if (Match(":"))
+            {
+                name = first;
+                typeName = ReadTypeName();
+            }
+            else if (Current.Kind == FletTokenKind.Identifier)
+            {
+                typeName = first;
+                name = Next().Text;
+            }
+            else
+            {
+                name = first;
+                typeName = "Any";
+            }
+
+            if (Current.Text != "=")
+            {
+                _position = start;
+                return null;
+            }
+
+            SkipToMemberBoundary();
+            return new FletFieldContract(name, typeName, isReadOnly);
+        }
+
+        private FletMethodContract? ParseMethod()
+        {
+            Next();
+            if (Current.Kind != FletTokenKind.Identifier)
+                return null;
+
+            string name = Next().Text;
+            if (!Match("("))
+                return null;
+
+            List<FletParameterContract> parameters = new();
+            while (Current.Kind != FletTokenKind.End && Current.Text != ")")
+            {
+                SkipNewLines();
+                if (Current.Kind != FletTokenKind.Identifier)
+                {
+                    Next();
+                    continue;
+                }
+
+                string parameterName = Next().Text;
+                string typeName = Match(":") ? ReadTypeName() : "Any";
+                parameters.Add(new FletParameterContract(parameterName, typeName));
+                if (!Match(","))
+                    SkipNewLines();
+            }
+            Match(")");
+            SkipNewLines();
+            string returnType = Match(":") ? ReadTypeName() : "Any";
+            SkipMember();
+            return new FletMethodContract(name, parameters, returnType);
+        }
+
+        private FletGlobalContract? ParseGlobal()
+        {
+            Match("var");
+            Match("const");
+            if (Current.Kind != FletTokenKind.Identifier)
+                return null;
+
+            string first = Next().Text;
+            string name;
+            string typeName;
+            if (Match(":"))
+            {
+                name = first;
+                typeName = ReadTypeName();
+            }
+            else if (Current.Kind == FletTokenKind.Identifier)
+            {
+                typeName = first;
+                name = Next().Text;
+            }
+            else
+            {
+                return null;
+            }
+
+            SkipToMemberBoundary();
+            return new FletGlobalContract(name, typeName);
+        }
+
+        private string ReadTypeName()
+        {
+            SkipNewLines();
+            return Current.Kind == FletTokenKind.Identifier ? Next().Text : "Any";
+        }
+
+        private void SkipMember()
+        {
+            while (Current.Kind != FletTokenKind.End && Current.Text != "{" &&
+                   Current.Kind != FletTokenKind.NewLine)
+            {
+                Next();
+            }
+            if (!Match("{"))
+                return;
+
+            int depth = 1;
+            while (Current.Kind != FletTokenKind.End && depth > 0)
+            {
+                if (Current.Text == "{")
+                    depth++;
+                else if (Current.Text == "}")
+                    depth--;
+                Next();
+            }
+        }
+
+        private void SkipToMemberBoundary()
+        {
+            while (Current.Kind != FletTokenKind.End &&
+                   Current.Kind != FletTokenKind.NewLine &&
+                   Current.Text != ";")
+            {
+                Next();
+            }
+            if (Current.Text == ";" || Current.Kind == FletTokenKind.NewLine)
+                Next();
+        }
+
+        private void SkipNewLines()
+        {
+            while (Current.Kind == FletTokenKind.NewLine)
+                Next();
+        }
+
+        private bool Match(string text)
+        {
+            if (!string.Equals(Current.Text, text, StringComparison.Ordinal))
+                return false;
+            Next();
+            return true;
+        }
+
+        private FletToken Next()
+        {
+            FletToken token = Current;
+            if (_position < _tokens.Count - 1)
+                _position++;
+            return token;
+        }
+
+        private FletToken Peek(int offset)
+        {
+            int index = _position + offset;
+            return index < _tokens.Count ? _tokens[index] : _tokens[_tokens.Count - 1];
+        }
+    }
+}

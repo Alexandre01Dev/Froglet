@@ -21,9 +21,11 @@ internal sealed class BytecodeCompiler
     private readonly List<ClassBuilder> _classBuilders = [];
     private readonly Dictionary<string, FunctionBuilder> _events = new(StringComparer.Ordinal);
     private readonly List<FunctionBuilder> _eventBuilders = [];
+    private readonly List<LoopContext> _loopContexts = [];
     private ModuleState _currentModule;
     private FunctionBuilder? _currentFunction;
     private FunctionBuilder? _currentValidationFunction;
+    private int _temporaryCounter;
 
     public BytecodeCompiler(SourceModuleGraph sourceGraph, FletHost host)
     {
@@ -40,7 +42,7 @@ internal sealed class BytecodeCompiler
         foreach (StatementSyntax statement in _sourceGraph.Entry.SyntaxTree.Root.Statements)
         {
             if (UnwrapExport(statement) is ClassDeclarationSyntax classDeclaration)
-                PredeclareClass(classDeclaration);
+                PredeclareClass(classDeclaration, statement is ExportDeclarationSyntax);
         }
 
         foreach (SourceModule sourceModule in _sourceGraph.Modules)
@@ -85,6 +87,7 @@ internal sealed class BytecodeCompiler
             _constants.ToArray(),
             _instructions.ToArray(),
             _globalNames.ToArray(),
+            BuildExportedGlobals(),
             _functionBuilders.Select(function => function.ToFunction()).ToArray(),
             _classBuilders.Select(classBuilder => classBuilder.ToClass()).ToArray(),
             _eventBuilders.Select(function => function.ToEventHandler()).ToArray());
@@ -103,10 +106,13 @@ internal sealed class BytecodeCompiler
                     module.NativeFunctions.ContainsKey(import.LocalName) ||
                     module.Classes.ContainsKey(import.LocalName))
                 {
+                    if (import.IsAutomatic)
+                        continue;
+
                     Report(
                         "FLET1308",
                         $"Import name '{import.LocalName}' conflicts with another symbol.",
-                        import.Syntax.Span);
+                        import.Span);
                     continue;
                 }
 
@@ -131,6 +137,10 @@ internal sealed class BytecodeCompiler
                 if (_currentFunction is not null || _scopes.Count != 1)
                     Report("FLET1309", "Imports are only allowed at module scope.", statement.Span);
                 break;
+            case ExcludeDeclarationSyntax:
+                if (_currentFunction is not null || _scopes.Count != 1)
+                    Report("FLET1309", "Auto-include exclusions are only allowed at module scope.", statement.Span);
+                break;
             case ExportDeclarationSyntax export:
                 if (_currentFunction is not null || _scopes.Count != 1)
                 {
@@ -141,6 +151,9 @@ internal sealed class BytecodeCompiler
                 break;
             case ClassDeclarationSyntax classDeclaration:
                 CompileClassDeclaration(classDeclaration);
+                break;
+            case ConstructorDeclarationSyntax constructor:
+                Report("FLET1407", "Constructors are only allowed directly inside a class.", constructor.Span);
                 break;
             case VariableDeclarationSyntax variable:
                 CompileVariableDeclaration(variable);
@@ -153,6 +166,15 @@ internal sealed class BytecodeCompiler
                 break;
             case WhileStatementSyntax whileStatement:
                 CompileWhileStatement(whileStatement);
+                break;
+            case ForStatementSyntax forStatement:
+                CompileForStatement(forStatement);
+                break;
+            case BreakStatementSyntax breakStatement:
+                CompileBreakStatement(breakStatement);
+                break;
+            case ContinueStatementSyntax continueStatement:
+                CompileContinueStatement(continueStatement);
                 break;
             case FunctionDeclarationSyntax function:
                 CompileFunctionDeclaration(function);
@@ -195,7 +217,8 @@ internal sealed class BytecodeCompiler
         string? typeName = variable.Type?.Name;
         string inferredExpressionType = InferExpressionType(variable.Initializer);
         bool isKnownReferenceType = _currentModule.Classes.ContainsKey(inferredExpressionType) ||
-            _host.IsKnownType(inferredExpressionType) && !FletTypeFacts.IsBuiltIn(inferredExpressionType);
+            _host.IsKnownType(inferredExpressionType) && !FletTypeFacts.IsBuiltIn(inferredExpressionType) ||
+            inferredExpressionType is FletTypeFacts.String or FletTypeFacts.List or FletTypeFacts.Map;
         string? inferredTypeName = isKnownReferenceType
             ? inferredExpressionType
             : null;
@@ -248,7 +271,7 @@ internal sealed class BytecodeCompiler
         _functionBuilders.Add(builder);
     }
 
-    private void PredeclareClass(ClassDeclarationSyntax declaration)
+    private void PredeclareClass(ClassDeclarationSyntax declaration, bool isExported)
     {
         string name = declaration.Identifier.Text;
         if (_currentModule.Classes.ContainsKey(name))
@@ -257,7 +280,7 @@ internal sealed class BytecodeCompiler
             return;
         }
 
-        ClassBuilder builder = new(_classBuilders.Count, name, _currentModule, declaration);
+        ClassBuilder builder = new(_classBuilders.Count, name, _currentModule, declaration, isExported);
         _currentModule.Classes.Add(name, builder);
         _classBuilders.Add(builder);
     }
@@ -277,8 +300,11 @@ internal sealed class BytecodeCompiler
                 case FunctionDeclarationSyntax method:
                     DeclareMethod(classBuilder, method);
                     break;
+                case ConstructorDeclarationSyntax constructor:
+                    DeclareConstructor(classBuilder, constructor);
+                    break;
                 default:
-                    Report("FLET1401", "A class can contain only fields and methods.", member.Span);
+                    Report("FLET1401", "A class can contain only fields, a constructor, and methods.", member.Span);
                     break;
             }
         }
@@ -333,6 +359,27 @@ internal sealed class BytecodeCompiler
         ValidateParameters(method.Parameters);
         ValidateTypeReference(method.ReturnType);
         classBuilder.Methods.Add(name, builder);
+        _functionBuilders.Add(builder);
+    }
+
+    private void DeclareConstructor(ClassBuilder classBuilder, ConstructorDeclarationSyntax constructor)
+    {
+        if (classBuilder.Constructor is not null)
+        {
+            Report("FLET1402", $"Class '{classBuilder.Name}' already has a constructor.", constructor.Span);
+            return;
+        }
+
+        FunctionBuilder builder = new(
+            _functionBuilders.Count,
+            $"{classBuilder.Name}.init",
+            constructor.Parameters,
+            constructor.Body,
+            classBuilder.Module,
+            declaringClass: classBuilder,
+            isConstructor: true);
+        ValidateParameters(constructor.Parameters);
+        classBuilder.Constructor = builder;
         _functionBuilders.Add(builder);
     }
 
@@ -425,7 +472,14 @@ internal sealed class BytecodeCompiler
         }
 
         CompileBlockStatement(function.Body);
-        Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), function.Body.CloseBraceToken.Span);
+        if (function.IsConstructor)
+        {
+            Emit(OpCode.LoadLocal, 0, function.Body.CloseBraceToken.Span);
+        }
+        else
+        {
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), function.Body.CloseBraceToken.Span);
+        }
         Emit(OpCode.Return, function.Body.CloseBraceToken.Span);
 
         function.LocalCount = function.NextLocalSlot;
@@ -443,6 +497,19 @@ internal sealed class BytecodeCompiler
                 CompileExpression(returnStatement.Expression);
                 Emit(OpCode.Pop, returnStatement.Expression.Span);
             }
+            return;
+        }
+
+        if (_currentFunction.IsConstructor)
+        {
+            if (returnStatement.Expression is not null)
+            {
+                Report("FLET1408", "A constructor cannot return an explicit value.", returnStatement.Expression.Span);
+                CompileExpression(returnStatement.Expression);
+                Emit(OpCode.Pop, returnStatement.Expression.Span);
+            }
+            Emit(OpCode.LoadLocal, 0, returnStatement.Span);
+            Emit(OpCode.Return, returnStatement.Span);
             return;
         }
 
@@ -492,9 +559,185 @@ internal sealed class BytecodeCompiler
         int loopStart = _instructions.Count;
         CompileExpression(whileStatement.Condition);
         int jumpToEnd = EmitJump(OpCode.JumpIfFalse, whileStatement.Condition.Span);
+        LoopContext loopContext = PushLoop(loopStart);
         CompileBlockStatement(whileStatement.Body);
         Emit(OpCode.Jump, loopStart, whileStatement.Span);
+        PopLoop(loopContext, _instructions.Count);
         PatchJump(jumpToEnd, _instructions.Count);
+    }
+
+    private void CompileForStatement(ForStatementSyntax forStatement)
+    {
+        if (forStatement.Collection is RangeExpressionSyntax range)
+        {
+            CompileRangeForStatement(forStatement, range);
+            return;
+        }
+
+        string collectionType = InferExpressionType(forStatement.Collection);
+        if (collectionType is not FletTypeFacts.Any and not FletTypeFacts.List and not FletTypeFacts.Map)
+        {
+            Report(
+                "FLET1219",
+                $"Cannot iterate over '{collectionType}'. A for-in collection must be a List or Map.",
+                forStatement.Collection.Span);
+        }
+
+        VariableSymbol collection = AllocateTemporary("collection", collectionType);
+        VariableSymbol version = AllocateTemporary("version", FletTypeFacts.Int);
+        VariableSymbol index = AllocateTemporary("index", FletTypeFacts.Int);
+
+        CompileExpression(forStatement.Collection);
+        EmitStore(collection, forStatement.Collection.Span);
+        EmitLoad(collection, forStatement.Collection.Span);
+        Emit(OpCode.GetIterationVersion, forStatement.Collection.Span);
+        EmitStore(version, forStatement.Collection.Span);
+        Emit(OpCode.LoadConstant, AddConstant(FletValue.FromInteger(0)), forStatement.ForKeyword.Span);
+        EmitStore(index, forStatement.ForKeyword.Span);
+
+        int loopStart = _instructions.Count;
+        EmitLoad(index, forStatement.Identifier.Span);
+        EmitLoad(collection, forStatement.Collection.Span);
+        EmitLoad(version, forStatement.Collection.Span);
+        Emit(OpCode.GetIterationCount, forStatement.Collection.Span);
+        Emit(OpCode.Less, forStatement.Span);
+        int jumpToEnd = EmitJump(OpCode.JumpIfFalse, forStatement.Span);
+        LoopContext loopContext = PushLoop();
+
+        Dictionary<string, VariableSymbol> loopScope = new(StringComparer.Ordinal);
+        _scopes.Add(loopScope);
+        VariableSymbol item = AllocateTemporary("item", FletTypeFacts.Any);
+        loopScope.Add(forStatement.Identifier.Text, item);
+
+        EmitLoad(collection, forStatement.Collection.Span);
+        EmitLoad(index, forStatement.Identifier.Span);
+        EmitLoad(version, forStatement.Collection.Span);
+        Emit(OpCode.GetIterationItem, forStatement.Identifier.Span);
+        EmitStore(item, forStatement.Identifier.Span);
+        CompileBlockStatement(forStatement.Body);
+        _scopes.RemoveAt(_scopes.Count - 1);
+
+        PatchLoopContinues(loopContext, _instructions.Count);
+        EmitLoad(index, forStatement.Identifier.Span);
+        Emit(OpCode.LoadConstant, AddConstant(FletValue.FromInteger(1)), forStatement.Identifier.Span);
+        Emit(OpCode.Add, forStatement.Identifier.Span);
+        EmitStore(index, forStatement.Identifier.Span);
+        Emit(OpCode.Jump, loopStart, forStatement.Span);
+        PopLoop(loopContext, _instructions.Count);
+        PatchJump(jumpToEnd, _instructions.Count);
+    }
+
+    private void CompileRangeForStatement(ForStatementSyntax forStatement, RangeExpressionSyntax range)
+    {
+        ValidateRangeExpression(range);
+        VariableSymbol index = AllocateTemporary("range-index", FletTypeFacts.Int);
+        VariableSymbol end = AllocateTemporary("range-end", FletTypeFacts.Int);
+        VariableSymbol step = AllocateTemporary("range-step", FletTypeFacts.Int);
+
+        CompileExpression(range.Start);
+        EmitTypeCheck(FletTypeFacts.Int, range.Start.Span);
+        EmitStore(index, range.Start.Span);
+        CompileExpression(range.End);
+        EmitTypeCheck(FletTypeFacts.Int, range.End.Span);
+        EmitStore(end, range.End.Span);
+        if (range.Step is null)
+        {
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.FromInteger(1)), range.DotDotToken.Span);
+        }
+        else
+        {
+            CompileExpression(range.Step);
+            EmitTypeCheck(FletTypeFacts.Int, range.Step.Span);
+        }
+        Emit(OpCode.CheckRangeStep, range.Step?.Span ?? range.DotDotToken.Span);
+        EmitStore(step, range.Step?.Span ?? range.DotDotToken.Span);
+
+        int loopStart = _instructions.Count;
+        EmitLoad(step, range.Span);
+        Emit(OpCode.LoadConstant, AddConstant(FletValue.FromInteger(0)), range.Span);
+        Emit(OpCode.Greater, range.Span);
+        int jumpToDescendingCondition = EmitJump(OpCode.JumpIfFalse, range.Span);
+        EmitLoad(index, range.Start.Span);
+        EmitLoad(end, range.End.Span);
+        Emit(OpCode.Less, range.Span);
+        int jumpPastCondition = EmitJump(OpCode.Jump, range.Span);
+        PatchJump(jumpToDescendingCondition, _instructions.Count);
+        EmitLoad(index, range.Start.Span);
+        EmitLoad(end, range.End.Span);
+        Emit(OpCode.Greater, range.Span);
+        PatchJump(jumpPastCondition, _instructions.Count);
+        int jumpToEnd = EmitJump(OpCode.JumpIfFalse, forStatement.Span);
+        LoopContext loopContext = PushLoop();
+
+        Dictionary<string, VariableSymbol> loopScope = new(StringComparer.Ordinal);
+        _scopes.Add(loopScope);
+        VariableSymbol item = AllocateTemporary("range-item", FletTypeFacts.Int);
+        loopScope.Add(forStatement.Identifier.Text, item);
+        EmitLoad(index, forStatement.Identifier.Span);
+        EmitStore(item, forStatement.Identifier.Span);
+        CompileBlockStatement(forStatement.Body);
+        _scopes.RemoveAt(_scopes.Count - 1);
+
+        PatchLoopContinues(loopContext, _instructions.Count);
+        EmitLoad(index, forStatement.Identifier.Span);
+        EmitLoad(step, range.Span);
+        Emit(OpCode.Add, forStatement.Identifier.Span);
+        EmitStore(index, forStatement.Identifier.Span);
+        Emit(OpCode.Jump, loopStart, forStatement.Span);
+        PopLoop(loopContext, _instructions.Count);
+        PatchJump(jumpToEnd, _instructions.Count);
+    }
+
+    private void CompileBreakStatement(BreakStatementSyntax breakStatement)
+    {
+        if (_loopContexts.Count == 0)
+        {
+            Report("FLET1222", "A break statement can only be used inside a loop.", breakStatement.Span);
+            return;
+        }
+
+        int jump = EmitJump(OpCode.Jump, breakStatement.Span);
+        _loopContexts[^1].BreakPatches.Add(jump);
+    }
+
+    private void CompileContinueStatement(ContinueStatementSyntax continueStatement)
+    {
+        if (_loopContexts.Count == 0)
+        {
+            Report("FLET1223", "A continue statement can only be used inside a loop.", continueStatement.Span);
+            return;
+        }
+
+        LoopContext loopContext = _loopContexts[^1];
+        int jump = EmitJump(OpCode.Jump, continueStatement.Span);
+        if (loopContext.ContinueTarget.HasValue)
+        {
+            PatchJump(jump, loopContext.ContinueTarget.Value);
+            return;
+        }
+
+        loopContext.ContinuePatches.Add(jump);
+    }
+
+    private void ValidateRangeExpression(RangeExpressionSyntax range)
+    {
+        ValidateRangeInteger(range.Start, "start");
+        ValidateRangeInteger(range.End, "end");
+        if (range.Step is not null)
+            ValidateRangeInteger(range.Step, "step");
+        if (range.Step is LiteralExpressionSyntax { Value: long step } && step == 0)
+        {
+            Report("FLET1221", "A range step cannot be zero.", range.Step.Span);
+        }
+    }
+
+    private void ValidateRangeInteger(ExpressionSyntax expression, string role)
+    {
+        string typeName = InferExpressionType(expression);
+        if (typeName is FletTypeFacts.Any or FletTypeFacts.Int)
+            return;
+
+        Report("FLET1220", $"A range {role} must be an Int, but this expression is '{typeName}'.", expression.Span);
     }
 
     private void CompileExpression(ExpressionSyntax expression)
@@ -513,11 +756,17 @@ internal sealed class BytecodeCompiler
             case MemberAssignmentExpressionSyntax memberAssignment:
                 CompileMemberAssignmentExpression(memberAssignment);
                 break;
+            case IndexAssignmentExpressionSyntax indexAssignment:
+                CompileIndexAssignmentExpression(indexAssignment);
+                break;
             case ParenthesizedExpressionSyntax parenthesized:
                 CompileExpression(parenthesized.Expression);
                 break;
             case MemberAccessExpressionSyntax memberAccess:
                 CompileMemberAccessExpression(memberAccess);
+                break;
+            case IndexExpressionSyntax index:
+                CompileIndexExpression(index);
                 break;
             case UnaryExpressionSyntax unary:
                 CompileUnaryExpression(unary);
@@ -527,6 +776,12 @@ internal sealed class BytecodeCompiler
                 break;
             case CallExpressionSyntax call:
                 CompileCallExpression(call);
+                break;
+            case ListExpressionSyntax list:
+                CompileListExpression(list);
+                break;
+            case MapExpressionSyntax map:
+                CompileMapExpression(map);
                 break;
             default:
                 Report("FLET9002", $"Unsupported expression node '{expression.Kind}'.", expression.Span);
@@ -597,8 +852,14 @@ internal sealed class BytecodeCompiler
             return;
         }
 
-        if (field.IsReadOnly)
+        bool isConstructorInitialization = field.IsReadOnly &&
+            _currentFunction?.IsConstructor == true &&
+            ReferenceEquals(_currentFunction.DeclaringClass, classBuilder) &&
+            target.Receiver is NameExpressionSyntax { IdentifierToken.Text: "this" };
+        if (field.IsReadOnly && !isConstructorInitialization)
+        {
             Report("FLET1404", $"Cannot assign to constant field '{field.Name}'.", target.NameToken.Span);
+        }
         ValidateTypeCompatibility(
             InferExpressionType(assignment.Expression),
             field.TypeName,
@@ -609,15 +870,50 @@ internal sealed class BytecodeCompiler
         CompileExpression(target.Receiver);
         CompileExpression(assignment.Expression);
         _instructions.Add(new Instruction(
-            OpCode.SetObjectField,
+            isConstructorInitialization ? OpCode.InitializeObjectField : OpCode.SetObjectField,
             field.Slot,
             classBuilder.Id,
             assignment.Span,
             _currentModule.Source.SourceIndex));
     }
 
+    private void CompileIndexAssignmentExpression(IndexAssignmentExpressionSyntax assignment)
+    {
+        CompileExpression(assignment.Target.Receiver);
+        CompileExpression(assignment.Target.Index);
+        CompileExpression(assignment.Expression);
+        Emit(OpCode.SetIndex, assignment.Span);
+    }
+
+    private void CompileIndexExpression(IndexExpressionSyntax index)
+    {
+        CompileExpression(index.Receiver);
+        CompileExpression(index.Index);
+        Emit(OpCode.GetIndex, index.Span);
+    }
+
+    private void CompileListExpression(ListExpressionSyntax list)
+    {
+        foreach (ExpressionSyntax element in list.Elements)
+        {
+            CompileExpression(element);
+        }
+        Emit(OpCode.CreateList, list.Elements.Count, list.Span);
+    }
+
+    private void CompileMapExpression(MapExpressionSyntax map)
+    {
+        foreach (MapEntrySyntax entry in map.Entries)
+        {
+            CompileExpression(entry.Key);
+            CompileExpression(entry.Value);
+        }
+        Emit(OpCode.CreateMap, map.Entries.Count, map.Span);
+    }
+
     private void CompileUnaryExpression(UnaryExpressionSyntax unary)
     {
+        ValidateUnaryOperator(unary);
         CompileExpression(unary.Operand);
         if (unary.OperatorToken.Kind == SyntaxKind.MinusToken)
             Emit(OpCode.Negate, unary.Span);
@@ -633,6 +929,7 @@ internal sealed class BytecodeCompiler
             return;
         }
 
+        ValidateBinaryOperator(binary);
         CompileExpression(binary.Left);
         CompileExpression(binary.Right);
 
@@ -661,6 +958,59 @@ internal sealed class BytecodeCompiler
 
         Emit(opCode.Value, binary.Span);
     }
+
+    private void ValidateUnaryOperator(UnaryExpressionSyntax unary)
+    {
+        if (unary.OperatorToken.Kind != SyntaxKind.MinusToken)
+        {
+            return;
+        }
+
+        string operandType = InferExpressionType(unary.Operand);
+        if (operandType == FletTypeFacts.Any || IsNumericType(operandType))
+        {
+            return;
+        }
+
+        Report(
+            "FLET1224",
+            $"Unary '-' requires a numeric operand, but found '{operandType}'.",
+            unary.Operand.Span);
+    }
+
+    private void ValidateBinaryOperator(BinaryExpressionSyntax binary)
+    {
+        SyntaxKind operatorKind = binary.OperatorToken.Kind;
+        if (operatorKind is SyntaxKind.EqualsEqualsToken or SyntaxKind.BangEqualsToken)
+        {
+            return;
+        }
+
+        string leftType = InferExpressionType(binary.Left);
+        string rightType = InferExpressionType(binary.Right);
+        if (leftType == FletTypeFacts.Any || rightType == FletTypeFacts.Any)
+        {
+            return;
+        }
+
+        bool isValid = operatorKind == SyntaxKind.PlusToken
+            ? IsNumericType(leftType) && IsNumericType(rightType) ||
+              leftType == FletTypeFacts.String && rightType == FletTypeFacts.String
+            : IsNumericType(leftType) && IsNumericType(rightType);
+        if (isValid)
+        {
+            return;
+        }
+
+        string message = operatorKind == SyntaxKind.PlusToken
+            ? $"Operator '+' requires two numbers or two Strings, but found '{leftType}' and '{rightType}'."
+            : $"Operator '{binary.OperatorToken.Text}' requires numeric operands, but found " +
+              $"'{leftType}' and '{rightType}'.";
+        Report("FLET1224", message, binary.Span);
+    }
+
+    private static bool IsNumericType(string typeName) => typeName is
+        FletTypeFacts.Int or FletTypeFacts.Float or FletTypeFacts.Number;
 
     private void CompileLogicalExpression(BinaryExpressionSyntax binary)
     {
@@ -705,19 +1055,39 @@ internal sealed class BytecodeCompiler
         string functionName = name.IdentifierToken.Text;
         if (TryResolveClass(functionName, out ClassBuilder? classBuilder) && classBuilder is not null)
         {
-            if (call.Arguments.Count != 0)
+            FunctionBuilder? constructor = classBuilder.Constructor;
+            int parameterCount = constructor?.Parameters.Count ?? 0;
+            if (call.Arguments.Count != parameterCount)
             {
                 Report(
-                    "FLET1406",
-                    $"Class '{functionName}' currently expects no constructor arguments.",
+                    "FLET1205",
+                    $"Constructor '{functionName}' expects {parameterCount} argument(s), " +
+                    $"but received {call.Arguments.Count}.",
                     call.Span);
             }
+
+            Emit(OpCode.CreateObject, classBuilder.Id, call.Span);
+            if (constructor is null)
+            {
+                foreach (ExpressionSyntax argument in call.Arguments)
+                {
+                    CompileExpression(argument);
+                    Emit(OpCode.Pop, argument.Span);
+                }
+                return;
+            }
+
             foreach (ExpressionSyntax argument in call.Arguments)
             {
                 CompileExpression(argument);
-                Emit(OpCode.Pop, argument.Span);
             }
-            Emit(OpCode.CreateObject, classBuilder.Id, call.Span);
+            ValidateFunctionArguments(call, constructor);
+            _instructions.Add(new Instruction(
+                OpCode.CallFlet,
+                constructor.Id,
+                call.Arguments.Count + 1,
+                call.Span,
+                _currentModule.Source.SourceIndex));
             return;
         }
 
@@ -891,6 +1261,8 @@ internal sealed class BytecodeCompiler
                 call.Span);
         }
 
+        ValidateNativeMemberArguments(call, candidates);
+
         _instructions.Add(new Instruction(
             OpCode.CallNativeMethod,
             AddConstant(FletValue.FromString(memberName)),
@@ -938,6 +1310,13 @@ internal sealed class BytecodeCompiler
                 ValidateRealTimeExpression(whileStatement.Condition, visitedFunctions);
                 ValidateRealTimeStatement(whileStatement.Body, visitedFunctions);
                 break;
+            case ForStatementSyntax forStatement:
+                ValidateRealTimeExpression(forStatement.Collection, visitedFunctions);
+                ValidateRealTimeStatement(forStatement.Body, visitedFunctions);
+                break;
+            case BreakStatementSyntax:
+            case ContinueStatementSyntax:
+                break;
             case ReturnStatementSyntax { Expression: not null } returnStatement:
                 ValidateRealTimeExpression(returnStatement.Expression, visitedFunctions);
                 break;
@@ -955,6 +1334,18 @@ internal sealed class BytecodeCompiler
                 ValidateRealTimeExpression(assignment.Target.Receiver, visitedFunctions);
                 ValidateRealTimeExpression(assignment.Expression, visitedFunctions);
                 break;
+            case IndexAssignmentExpressionSyntax assignment:
+                ValidateRealTimeExpression(assignment.Target.Receiver, visitedFunctions);
+                ValidateRealTimeExpression(assignment.Target.Index, visitedFunctions);
+                ValidateRealTimeExpression(assignment.Expression, visitedFunctions);
+                if (InferExpressionType(assignment.Target.Receiver) == FletTypeFacts.Map)
+                {
+                    Report(
+                        "FLET5004",
+                        "Map insertion may allocate and is not allowed in a real-time callback.",
+                        assignment.Span);
+                }
+                break;
             case ParenthesizedExpressionSyntax parenthesized:
                 ValidateRealTimeExpression(parenthesized.Expression, visitedFunctions);
                 break;
@@ -967,6 +1358,16 @@ internal sealed class BytecodeCompiler
                     memberAccess.Receiver,
                     memberAccess.Span);
                 break;
+            case IndexExpressionSyntax index:
+                ValidateRealTimeExpression(index.Receiver, visitedFunctions);
+                ValidateRealTimeExpression(index.Index, visitedFunctions);
+                break;
+            case RangeExpressionSyntax range:
+                ValidateRealTimeExpression(range.Start, visitedFunctions);
+                ValidateRealTimeExpression(range.End, visitedFunctions);
+                if (range.Step is not null)
+                    ValidateRealTimeExpression(range.Step, visitedFunctions);
+                break;
             case UnaryExpressionSyntax unary:
                 ValidateRealTimeExpression(unary.Operand, visitedFunctions);
                 break;
@@ -976,6 +1377,21 @@ internal sealed class BytecodeCompiler
                 break;
             case CallExpressionSyntax call:
                 ValidateRealTimeCall(call, visitedFunctions);
+                break;
+            case ListExpressionSyntax list:
+                foreach (ExpressionSyntax element in list.Elements)
+                {
+                    ValidateRealTimeExpression(element, visitedFunctions);
+                }
+                Report("FLET5004", "List literals allocate and are not allowed in a real-time callback.", list.Span);
+                break;
+            case MapExpressionSyntax map:
+                foreach (MapEntrySyntax entry in map.Entries)
+                {
+                    ValidateRealTimeExpression(entry.Key, visitedFunctions);
+                    ValidateRealTimeExpression(entry.Value, visitedFunctions);
+                }
+                Report("FLET5004", "Map literals allocate and are not allowed in a real-time callback.", map.Span);
                 break;
         }
     }
@@ -1218,6 +1634,44 @@ internal sealed class BytecodeCompiler
         }
     }
 
+    private void ValidateNativeMemberArguments(
+        CallExpressionSyntax call,
+        IReadOnlyList<NativeMemberDescriptor> candidates)
+    {
+        NativeMemberDescriptor? member = candidates.FirstOrDefault(candidate =>
+            call.Arguments.Count >= candidate.MinimumArguments &&
+            call.Arguments.Count <= candidate.MaximumArguments &&
+            candidate.Interface is not null);
+        if (member?.Interface is not FletNativeMemberInterface memberInterface)
+        {
+            return;
+        }
+
+        for (int index = 0; index < call.Arguments.Count; index++)
+        {
+            int parameterIndex = memberInterface.IsVariadic
+                ? Math.Min(index, memberInterface.Parameters.Count - 1)
+                : index;
+            if ((uint)parameterIndex >= (uint)memberInterface.Parameters.Count)
+            {
+                break;
+            }
+
+            FletNativeParameterInfo parameter = memberInterface.Parameters[parameterIndex];
+            string argumentType = InferExpressionType(call.Arguments[index]);
+            if (FletTypeFacts.IsTypeAssignableTo(argumentType, parameter.TypeName))
+            {
+                continue;
+            }
+
+            Report(
+                "FLET1216",
+                $"Argument for member parameter '{parameter.Name}' expects '{parameter.TypeName}', " +
+                $"but received '{argumentType}'.",
+                call.Arguments[index].Span);
+        }
+    }
+
     private void ValidateReturnType(string sourceType, TextSpan span)
     {
         string? returnType = _currentFunction?.ReturnType?.Name;
@@ -1239,6 +1693,7 @@ internal sealed class BytecodeCompiler
             when TryLookupVariable(assignment.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? InferExpressionType(assignment.Expression),
         MemberAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
+        IndexAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
         ParenthesizedExpressionSyntax parenthesized => InferExpressionType(parenthesized.Expression),
         UnaryExpressionSyntax { OperatorToken.Kind: SyntaxKind.BangToken } => FletTypeFacts.Bool,
         UnaryExpressionSyntax unary => InferExpressionType(unary.Operand),
@@ -1256,6 +1711,9 @@ internal sealed class BytecodeCompiler
                  function is not null =>
             function.ReturnTypeName ?? FletTypeFacts.Any,
         MemberAccessExpressionSyntax memberAccess => InferMemberAccessType(memberAccess),
+        IndexExpressionSyntax => FletTypeFacts.Any,
+        ListExpressionSyntax => FletTypeFacts.List,
+        MapExpressionSyntax => FletTypeFacts.Map,
         CallExpressionSyntax { Target: MemberAccessExpressionSyntax memberAccess } =>
             InferMethodCallType(memberAccess),
         _ => FletTypeFacts.Any
@@ -1270,6 +1728,13 @@ internal sealed class BytecodeCompiler
             return field.StaticTypeName;
         }
 
+        string receiverType = InferExpressionType(memberAccess.Receiver);
+        if (_host.TryResolveMember(receiverType, memberAccess.NameToken.Text, out NativeMemberDescriptor? member) &&
+            member?.Kind == NativeMemberKind.Property)
+        {
+            return member.ReturnTypeName ?? FletTypeFacts.Any;
+        }
+
         return FletTypeFacts.Any;
     }
 
@@ -1280,6 +1745,13 @@ internal sealed class BytecodeCompiler
             classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out FunctionBuilder? method))
         {
             return method.ReturnType?.Name ?? FletTypeFacts.Any;
+        }
+
+        string receiverType = InferExpressionType(memberAccess.Receiver);
+        if (_host.TryResolveMember(receiverType, memberAccess.NameToken.Text, out NativeMemberDescriptor? member) &&
+            member?.Kind == NativeMemberKind.Method)
+        {
+            return member.ReturnTypeName ?? FletTypeFacts.Any;
         }
 
         return FletTypeFacts.Any;
@@ -1384,6 +1856,32 @@ internal sealed class BytecodeCompiler
         _instructions[instructionIndex] = instruction with { Operand = target };
     }
 
+    private LoopContext PushLoop(int? continueTarget = null)
+    {
+        LoopContext loopContext = new(continueTarget);
+        _loopContexts.Add(loopContext);
+        return loopContext;
+    }
+
+    private void PatchLoopContinues(LoopContext loopContext, int continueTarget)
+    {
+        loopContext.ContinueTarget = continueTarget;
+        foreach (int patch in loopContext.ContinuePatches)
+            PatchJump(patch, continueTarget);
+        loopContext.ContinuePatches.Clear();
+    }
+
+    private void PopLoop(LoopContext loopContext, int breakTarget)
+    {
+        if (loopContext.ContinuePatches.Count > 0 && loopContext.ContinueTarget.HasValue)
+            PatchLoopContinues(loopContext, loopContext.ContinueTarget.Value);
+
+        foreach (int patch in loopContext.BreakPatches)
+            PatchJump(patch, breakTarget);
+
+        _loopContexts.RemoveAt(_loopContexts.Count - 1);
+    }
+
     private bool TryLookupVariable(string name, out VariableSymbol? symbol)
     {
         for (int index = _scopes.Count - 1; index >= 0; index--)
@@ -1394,6 +1892,36 @@ internal sealed class BytecodeCompiler
 
         symbol = null;
         return false;
+    }
+
+    private VariableSymbol AllocateTemporary(string purpose, string? inferredTypeName)
+    {
+        int id = _temporaryCounter++;
+        if (_currentFunction is not null)
+        {
+            return new VariableSymbol(
+                _currentFunction.NextLocalSlot++,
+                false,
+                VariableStorage.Local,
+                null,
+                inferredTypeName);
+        }
+
+        int slot = _globalNames.Count;
+        _globalNames.Add($"$for:{id}:{purpose}");
+        return new VariableSymbol(slot, false, VariableStorage.Global, null, inferredTypeName);
+    }
+
+    private void EmitLoad(VariableSymbol symbol, TextSpan span)
+    {
+        OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.LoadLocal : OpCode.LoadGlobal;
+        Emit(opCode, symbol.Slot, span);
+    }
+
+    private void EmitStore(VariableSymbol symbol, TextSpan span)
+    {
+        OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.StoreLocal : OpCode.StoreGlobal;
+        Emit(opCode, symbol.Slot, span);
     }
 
     private bool TryResolveFunction(string name, out FunctionBuilder? function) =>
@@ -1420,7 +1948,22 @@ internal sealed class BytecodeCompiler
         if (_currentModule.NativeFunctions.TryGetValue(name, out function))
             return true;
 
-        return _host.TryResolveFunction(name, out function);
+        if (!_host.TryResolveFunction(name, out function) || function is null)
+            return false;
+
+        if (_currentModule.Source.ExcludedAutoIncludes.Contains(function.ModuleName))
+        {
+            function = null;
+            return false;
+        }
+
+        if (_sourceGraph.EnforceAutoIncludes)
+        {
+            function = null;
+            return false;
+        }
+
+        return true;
     }
 
     private void SetCurrentModule(ModuleState module)
@@ -1430,6 +1973,28 @@ internal sealed class BytecodeCompiler
 
     private static StatementSyntax UnwrapExport(StatementSyntax statement) =>
         statement is ExportDeclarationSyntax export ? export.Declaration : statement;
+
+    private FletExportedGlobal[] BuildExportedGlobals()
+    {
+        ModuleState entryModule = _modules[_sourceGraph.Entry];
+        List<FletExportedGlobal> exports = [];
+        foreach (ExportDeclarationSyntax export in
+                 _sourceGraph.Entry.SyntaxTree.Root.Statements.OfType<ExportDeclarationSyntax>())
+        {
+            if (export.Declaration is not VariableDeclarationSyntax variable ||
+                !entryModule.GlobalScope.TryGetValue(variable.Identifier.Text, out VariableSymbol? symbol))
+            {
+                continue;
+            }
+
+            exports.Add(new FletExportedGlobal(
+                variable.Identifier.Text,
+                symbol.Slot,
+                symbol.TypeName ?? symbol.InferredTypeName));
+        }
+
+        return exports.ToArray();
+    }
 
     private void Report(string code, string message, TextSpan span) =>
         _diagnostics.Report(code, message, _currentModule.Source.SyntaxTree.Text, span);
@@ -1472,7 +2037,8 @@ internal sealed class BytecodeCompiler
         string? eventName = null,
         TextSpan eventSpan = default,
         bool isRealTime = false,
-        ClassBuilder? declaringClass = null)
+        ClassBuilder? declaringClass = null,
+        bool isConstructor = false)
     {
         public int Id { get; } = id;
 
@@ -1493,6 +2059,8 @@ internal sealed class BytecodeCompiler
         public bool IsRealTime { get; } = isRealTime;
 
         public ClassBuilder? DeclaringClass { get; } = declaringClass;
+
+        public bool IsConstructor { get; } = isConstructor;
 
         public int EntryPoint { get; set; }
 
@@ -1528,7 +2096,8 @@ internal sealed class BytecodeCompiler
         int id,
         string name,
         ModuleState module,
-        ClassDeclarationSyntax declaration)
+        ClassDeclarationSyntax declaration,
+        bool isExported)
     {
         public int Id { get; } = id;
 
@@ -1538,9 +2107,13 @@ internal sealed class BytecodeCompiler
 
         public ClassDeclarationSyntax Declaration { get; } = declaration;
 
+        public bool IsExported { get; } = isExported;
+
         public Dictionary<string, FieldBuilder> Fields { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, FunctionBuilder> Methods { get; } = new(StringComparer.Ordinal);
+
+        public FunctionBuilder? Constructor { get; set; }
 
         public FletClass ToClass() => new(
             Id,
@@ -1553,11 +2126,19 @@ internal sealed class BytecodeCompiler
                     field.IsReadOnly,
                     field.DefaultValue))
                 .ToArray(),
+            Constructor is null
+                ? null
+                : new FletConstructor(
+                    Constructor.Id,
+                    Constructor.Parameters.Select(parameter => new FletParameterInfo(
+                        parameter.Identifier.Text,
+                        parameter.Type?.Name)).ToArray()),
             Methods.Select(method => new FletMethod(
                 method.Key,
                 method.Value.Id,
                 method.Value.Parameters.Count,
-                method.Value.ReturnType?.Name)).ToArray());
+                method.Value.ReturnType?.Name)).ToArray(),
+            IsExported);
     }
 
     private sealed record FieldBuilder(
@@ -1570,5 +2151,14 @@ internal sealed class BytecodeCompiler
         public string StaticTypeName => TypeName ?? InferLiteralType(DefaultValue);
 
         private static string InferLiteralType(FletValue value) => FletTypeFacts.GetTypeName(value);
+    }
+
+    private sealed class LoopContext(int? continueTarget = null)
+    {
+        public int? ContinueTarget { get; set; } = continueTarget;
+
+        public List<int> BreakPatches { get; } = [];
+
+        public List<int> ContinuePatches { get; } = [];
     }
 }

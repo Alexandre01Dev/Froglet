@@ -1,0 +1,22 @@
+List inventory = ["key", "potion"];
+inventory.add("coin");
+
+Map scores = {
+    froggy: 10,
+    toad: 7,
+};
+scores["froggy"] = 12;
+
+print("inventory", inventory.length, inventory[1]);
+
+for (index in 0..inventory.length) {
+    print("indexed", index, inventory[index]);
+}
+
+for (item in inventory) {
+    print("item", item);
+}
+
+for (name in scores) {
+    print("score", name, scores[name]);
+}

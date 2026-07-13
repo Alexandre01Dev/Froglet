@@ -19,12 +19,14 @@ public sealed class FletHostBuilder
         Dictionary<string, List<NativeMemberDescriptor>> membersByName = new(StringComparer.Ordinal);
         HashSet<string> nativeTypeNames = new(StringComparer.Ordinal);
         HashSet<string> moduleNames = new(StringComparer.Ordinal);
+        List<FletModuleInfo> moduleInfos = [];
 
         foreach (ModuleRegistration registration in _modules)
         {
             IFletModule module = registration.Module;
             if (!moduleNames.Add(module.Info.Name))
                 throw new InvalidOperationException($"Module '{module.Info.Name}' is already registered.");
+            moduleInfos.Add(module.Info);
 
             FletModuleBuilder builder = new(module.Info);
             module.Register(builder);
@@ -62,6 +64,7 @@ public sealed class FletHostBuilder
                     member.MaximumArguments,
                     member.RealTimeSafe,
                     member.MayAllocate,
+                    member.Interface,
                     member.Implementation);
                 (string TypeName, string Name) key = (member.TypeName, member.Name);
                 if (!membersByType.TryAdd(key, descriptor))
@@ -88,7 +91,8 @@ public sealed class FletHostBuilder
             functionsById.ToArray(),
             membersByType,
             memberArrays,
-            nativeTypeNames);
+            nativeTypeNames,
+            moduleInfos);
     }
 
     private static void AddFunctionName(

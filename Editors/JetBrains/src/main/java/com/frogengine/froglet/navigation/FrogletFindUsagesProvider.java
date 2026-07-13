@@ -5,6 +5,9 @@ import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
+import com.frogengine.froglet.psi.FrogletVariableDeclaration;
+import com.frogengine.froglet.psi.FrogletNativeDeclaration;
+import com.frogengine.froglet.psi.FrogletForBinding;
 import com.intellij.lang.cacheBuilder.DefaultWordsScanner;
 import com.intellij.lang.cacheBuilder.WordsScanner;
 import com.intellij.lang.findUsages.FindUsagesProvider;
@@ -27,7 +30,8 @@ public final class FrogletFindUsagesProvider implements FindUsagesProvider {
     @Override
     public boolean canFindUsagesFor(@NotNull PsiElement psiElement) {
         return psiElement instanceof FrogletFunctionDeclaration || psiElement instanceof FrogletClassDeclaration ||
-            psiElement instanceof FrogletFieldDeclaration;
+            psiElement instanceof FrogletFieldDeclaration || psiElement instanceof FrogletVariableDeclaration ||
+            psiElement instanceof FrogletNativeDeclaration || psiElement instanceof FrogletForBinding;
     }
 
     @Override
@@ -37,12 +41,14 @@ public final class FrogletFindUsagesProvider implements FindUsagesProvider {
 
     @Override
     public @NotNull String getType(@NotNull PsiElement element) {
-        return "Froglet function";
+        return element instanceof FrogletForBinding ? "Froglet for-loop item" : "Froglet symbol";
     }
 
     @Override
     public @NotNull String getDescriptiveName(@NotNull PsiElement element) {
-        if (element instanceof com.intellij.psi.PsiNamedElement named && named.getName() != null) return named.getName();
+        if (element instanceof com.intellij.psi.PsiNamedElement named && named.getName() != null) {
+            return named.getName();
+        }
         return element.getText();
     }
 

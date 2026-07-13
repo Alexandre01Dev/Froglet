@@ -14,10 +14,14 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\Froglet\Froglet.csproj" />
+    <ProjectReference Include="..\Froglet.GeneratorIntegration\Froglet.GeneratorIntegration.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Content Include="..\..\Examples\Froglet\**\*.flet"
+             Link="Examples\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\Examples\Froglet\**\*.fletproj"
              Link="Examples\%(RecursiveDir)%(Filename)%(Extension)"
              CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>

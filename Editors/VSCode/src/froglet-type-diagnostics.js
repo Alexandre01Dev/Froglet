@@ -1,0 +1,136 @@
+"use strict";
+
+const language = require("./generated-language");
+const { scanSymbols, tokenize } = require("./froglet-symbols");
+
+const NUMERIC_TYPES = new Set(["Int", "Float", "Number"]);
+const NUMERIC_OPERATORS = new Set(["-", "*", "/", "%", "<", "<=", ">", ">="]);
+
+function collectTypeDiagnostics(source, filePath, callables = new Map()) {
+  const tokens = tokenize(source).filter((token) => token.kind !== "comment");
+  const diagnostics = [];
+  for (let index = 1; index + 1 < tokens.length; index++) {
+    const operator = tokens[index];
+    if (!NUMERIC_OPERATORS.has(operator.text) && operator.text !== "+") continue;
+    const left = tokens[index - 1];
+    const right = tokens[index + 1];
+    if (isUnary(tokens, index)) continue;
+
+    const symbols = scanSymbols(source, operator.start, callables);
+    const leftType = operandType(tokens, index - 1, symbols, source);
+    const rightType = operandType(tokens, index + 1, symbols, source);
+    if (!leftType || !rightType) continue;
+    if (leftType === "Any" || rightType === "Any") {
+      const dynamic = leftType === "Any" ? left : right;
+      diagnostics.push(issue(
+        filePath,
+        "FLET-ANY001",
+        dynamic.start,
+        dynamic.end,
+        `Operand '${dynamic.text}' has type Any; operator '${operator.text}' is checked only at runtime.`,
+        "warning"
+      ));
+      continue;
+    }
+
+    const valid = operator.text === "+"
+      ? bothNumeric(leftType, rightType) || leftType === "String" && rightType === "String"
+      : bothNumeric(leftType, rightType);
+    if (!valid) {
+      diagnostics.push(issue(
+        filePath,
+        "FLET1224",
+        left.start,
+        right.end,
+        operator.text === "+"
+          ? `Operator '+' requires two numbers or two Strings, but found '${leftType}' and '${rightType}'.`
+          : `Operator '${operator.text}' requires numeric operands, but found '${leftType}' and '${rightType}'.`,
+        "error"
+      ));
+    }
+  }
+  for (let index = 0; index + 1 < tokens.length; index++) {
+    const operator = tokens[index];
+    if (operator.text !== "-" || !isUnary(tokens, index)) continue;
+
+    const operand = tokens[index + 1];
+    const symbols = scanSymbols(source, operator.start, callables);
+    const operandTypeName = operandType(tokens, index + 1, symbols, source);
+    if (!operandTypeName) continue;
+    if (operandTypeName === "Any") {
+      diagnostics.push(issue(
+        filePath,
+        "FLET-ANY001",
+        operand.start,
+        operand.end,
+        `Operand '${operand.text}' has type Any; operator '-' is checked only at runtime.`,
+        "warning"
+      ));
+    } else if (!NUMERIC_TYPES.has(operandTypeName)) {
+      diagnostics.push(issue(
+        filePath,
+        "FLET1224",
+        operand.start,
+        operand.end,
+        `Unary '-' requires a numeric operand, but found '${operandTypeName}'.`,
+        "error"
+      ));
+    }
+  }
+  return diagnostics;
+}
+
+function operandType(tokens, index, symbols, source) {
+  const token = tokens[index];
+  if (token.kind === "number") return token.text.includes(".") ? "Float" : "Int";
+  if (token.kind === "string") return "String";
+  if (token.text === "true" || token.text === "false") return "Bool";
+  if (token.text === "null") return "Null";
+  if (token.kind === "identifier") {
+    if (tokens[index + 1]?.text === "(") {
+      return symbols.functions.get(token.text)?.returnType ??
+        language.nativeSymbols.find((symbol) => symbol.name === token.text)?.returnType ?? "Any";
+    }
+    if (tokens[index - 1]?.text === ".") {
+      if (tokens[index - 2]?.text === "this") {
+        return declaredFieldType(source, token.text) ?? "Any";
+      }
+      const receiverType = operandType(tokens, index - 2, symbols, source);
+      return language.typeMembers.find(
+        (member) => member.type === receiverType && member.name === token.text
+      )?.returnType ?? "Any";
+    }
+    return symbols.visibleValues.get(token.text)?.typeName ?? "Any";
+  }
+  return undefined;
+}
+
+function declaredFieldType(source, name) {
+  const escaped = name.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const nameFirst = new RegExp(
+    `\\b(?:var|const)\\s+${escaped}\\s*:\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*)`,
+    "u"
+  ).exec(source);
+  if (nameFirst) return nameFirst[1];
+  const typeFirst = new RegExp(
+    `\\b(?:var|const\\s+)?([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+${escaped}\\s*=`,
+    "u"
+  ).exec(source);
+  return typeFirst?.[1];
+}
+
+function isUnary(tokens, index) {
+  if (!['-', '+'].includes(tokens[index].text)) return false;
+  const previous = tokens[index - 1]?.text;
+  return previous === undefined || ["(", "[", "{", "=", ",", ":", "return", "in"].includes(previous);
+}
+
+function bothNumeric(left, right) {
+  return NUMERIC_TYPES.has(left) && NUMERIC_TYPES.has(right);
+}
+
+function issue(path, code, start, end, message, severity) {
+  return { path, code, start, end, message, severity };
+}
+
+module.exports = { collectTypeDiagnostics };

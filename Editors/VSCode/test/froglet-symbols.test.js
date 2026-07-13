@@ -67,6 +67,22 @@ test("event parameters are visible in event bodies", () => {
   assert.equal(symbols.realTimeContext, true);
 });
 
+test("typed and dynamic constructor parameters are visible only in init bodies", () => {
+  const source = `
+class Player {
+    init(name: String, payload) {
+        var copy = name;
+        pri
+    }
+}
+`;
+  const symbols = scanSymbols(source, source.indexOf("pri") + 3);
+
+  assert.equal(symbols.visibleValues.get("name").typeName, "String");
+  assert.equal(symbols.visibleValues.get("payload").typeName, "Any");
+  assert.equal(symbols.visibleValues.get("copy").typeName, "String");
+});
+
 test("scanner preserves typed parameters, returns, variables, and dynamic Any", () => {
   const source = `
 fun isOdd(value: Int): Bool { return false; }
@@ -84,6 +100,26 @@ pri
   assert.equal(symbols.visibleValues.get("title").typeName, "String");
 });
 
+test("scanner preserves every type-first layout and unknown type contracts", () => {
+  const source = `
+Sprite player = createSprite(1, 2);
+var Sprite enemy = createSprite(3, 4);
+const Sprite mainCharacter = player;
+UnknownType dynamicContract = null;
+var inferred = createSprite(5, 6);
+pri
+`;
+  const symbols = scanSymbols(source, source.lastIndexOf("pri") + 3);
+
+  assert.equal(symbols.visibleValues.get("player").declarationLayout, "type-first");
+  assert.equal(symbols.visibleValues.get("enemy").declarationLayout, "var-type-first");
+  assert.equal(symbols.visibleValues.get("mainCharacter").declarationLayout, "const-type-first");
+  assert.equal(symbols.visibleValues.get("mainCharacter").readOnly, true);
+  assert.equal(symbols.visibleValues.get("dynamicContract").typeName, "UnknownType");
+  assert.equal(symbols.visibleValues.get("dynamicContract").declaredType, true);
+  assert.equal(symbols.visibleValues.get("inferred").typeName, "Sprite");
+});
+
 test("receiver inference supports annotations, literals, native returns, and member chains", () => {
   const typed = "var player: Sprite = createSprite(0, 0);\nplayer.";
   const typedSymbols = scanSymbols(typed, typed.length);
@@ -94,6 +130,12 @@ test("receiver inference supports annotations, literals, native returns, and mem
 
   const chain = "\" frog \".trim().";
   assert.equal(inferReceiverType(chain, chain.length, scanSymbols(chain, chain.length)), "String");
+
+  const list = "[1, 2,].";
+  assert.equal(inferReceiverType(list, list.length, scanSymbols(list, list.length)), "List");
+
+  const map = "{frog: 1,}.";
+  assert.equal(inferReceiverType(map, map.length, scanSymbols(map, map.length)), "Map");
 });
 
 test("scanner preserves imported source return types for member completion", () => {
@@ -120,6 +162,12 @@ test("annotation quick fix is offered only for unambiguous initializers", () => 
   const dynamic = "var score = other + 1;";
   assert.deepEqual(inferUnambiguousAnnotation(literal, 4), { insertOffset: 9, typeName: "Int" });
   assert.equal(inferUnambiguousAnnotation(dynamic, 4), undefined);
+  assert.equal(inferUnambiguousAnnotation("Sprite player = createSprite(0, 0);", 10), undefined);
+  assert.equal(inferUnambiguousAnnotation("var Sprite player = createSprite(0, 0);", 14), undefined);
+  assert.deepEqual(inferUnambiguousAnnotation("var values = [1, 2];", 4),
+    { insertOffset: 10, typeName: "List" });
+  assert.deepEqual(inferUnambiguousAnnotation("var scores = {frog: 1};", 4),
+    { insertOffset: 10, typeName: "Map" });
 });
 
 test("completion context excludes comments and strings", () => {
@@ -132,9 +180,10 @@ test("completion context excludes comments and strings", () => {
 });
 
 test("tokenizer follows implemented decimal and event punctuation", () => {
-  const tokens = tokenize("on game.update(dt) { var value = 1.25; }");
+  const tokens = tokenize("on game.update(dt) { var value = 1.25; for (i in 0..2) {} }");
   assert.equal(tokens.some((token) => token.text === "1.25" && token.kind === "number"), true);
   assert.equal(tokens.filter((token) => token.text === ".").length, 1);
+  assert.equal(tokens.filter((token) => token.text === "..").length, 1);
 });
 
 test("tokenizer follows Froglet Unicode identifier categories", () => {

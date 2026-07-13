@@ -1,7 +1,14 @@
 package com.frogengine.froglet.modules;
 
+import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
+import com.frogengine.froglet.classes.FrogletClassSupport;
+import com.frogengine.froglet.intentions.AddFrogletImportIntention;
+import com.frogengine.froglet.project.FrogletProjectManifestSupport;
+import com.frogengine.froglet.psi.FrogletElementTypes;
 import com.frogengine.froglet.psi.FrogletFile;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.psi.FrogletClassDeclaration;
+import com.frogengine.froglet.psi.FrogletVariableDeclaration;
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.Annotator;
 import com.intellij.lang.annotation.HighlightSeverity;
@@ -10,6 +17,8 @@ import com.intellij.psi.util.PsiTreeUtil;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Set;
 
 public final class FrogletModuleAnnotator implements Annotator {
@@ -36,8 +45,44 @@ public final class FrogletModuleAnnotator implements Annotator {
                 }
             }
         }
+        for (FrogletClassDeclaration declaration : FrogletClassSupport.classes(file)) {
+            if (declaration.getName() == null) continue;
+            localNames.add(declaration.getName());
+            if (declaration.isExported() && !exportedNames.add(declaration.getName()) &&
+                declaration.getNameIdentifier() != null) {
+                holder.newAnnotation(
+                        HighlightSeverity.ERROR,
+                        "FLET1304 Export '" + declaration.getName() + "' is already declared."
+                    )
+                    .range(declaration.getNameIdentifier())
+                    .create();
+            }
+        }
+        for (FrogletVariableDeclaration variable :
+            PsiTreeUtil.findChildrenOfType(file, FrogletVariableDeclaration.class)) {
+            if (!variable.isAtModuleScope() || variable.getName() == null) continue;
+            localNames.add(variable.getName());
+            if (variable.isExported() && !variable.hasExplicitType() && variable.getNameIdentifier() != null) {
+                holder.newAnnotation(
+                        HighlightSeverity.ERROR,
+                        "FLET1305 Exported globals must have an explicit type."
+                    )
+                    .range(variable.getNameIdentifier())
+                    .create();
+            }
+            if (variable.isExported() && !exportedNames.add(variable.getName()) &&
+                variable.getNameIdentifier() != null) {
+                holder.newAnnotation(
+                        HighlightSeverity.ERROR,
+                        "FLET1304 Export '" + variable.getName() + "' is already declared."
+                    )
+                    .range(variable.getNameIdentifier())
+                    .create();
+            }
+        }
 
         FrogletModuleResolver.ImportSpec firstSourceImport = null;
+        Set<String> explicitImportedNames = new HashSet<>();
         for (FrogletModuleResolver.ImportSpec spec : FrogletModuleResolver.imports(file)) {
             if (spec.braceDepth() > 0) {
                 error(holder, spec, "FLET1309 Import declarations are only allowed at module scope.");
@@ -52,6 +97,7 @@ public final class FrogletModuleAnnotator implements Annotator {
                 continue;
             }
             for (FrogletModuleResolver.ResolvedSymbol symbol : FrogletModuleResolver.resolveSymbols(file, spec)) {
+                explicitImportedNames.add(symbol.name());
                 if (!localNames.add(symbol.name())) {
                     error(holder, spec, "FLET1308 Imported name conflicts with another module-scope name.");
                     continue;
@@ -68,6 +114,15 @@ public final class FrogletModuleAnnotator implements Annotator {
                     if (resolution.moduleFile() != null &&
                         FrogletModuleResolver.hasInvalidImportedTopLevel(resolution.moduleFile())) {
                         error(holder, spec, "FLET1307 Imported modules may contain only imports and functions.");
+                    }
+                    if (resolution.moduleFile() != null &&
+                        FrogletModuleResolver.hasEntryInteropExports(resolution.moduleFile())) {
+                        error(
+                            holder,
+                            spec,
+                            "FLET1305 Imported source modules can export only functions; " +
+                                "classes and globals are entry-only C# contracts."
+                        );
                     }
                 }
                 case SOURCE_PRIVATE -> error(
@@ -86,9 +141,99 @@ public final class FrogletModuleAnnotator implements Annotator {
             }
         }
 
+        Set<String> automaticNames = new LinkedHashSet<>();
+        for (String includedModule : FrogletProjectManifestSupport.effectiveManifest(file).autoIncludes()) {
+            if (FrogletProjectManifestSupport.isExcluded(file.getText(), includedModule)) continue;
+            for (FrogletGeneratedSyntax.NativeSymbol symbol : FrogletGeneratedSyntax.NATIVE_SYMBOLS) {
+                if (!symbol.module().equals(includedModule) || explicitImportedNames.contains(symbol.name())) continue;
+                if (!automaticNames.add(symbol.name())) {
+                    int end = Math.min(1, file.getTextLength());
+                    holder.newAnnotation(
+                            HighlightSeverity.ERROR,
+                            "FLET1308 Auto-included function name '" + symbol.name() + "' is ambiguous."
+                        )
+                        .range(new com.intellij.openapi.util.TextRange(0, end))
+                        .create();
+                }
+            }
+        }
+
+        for (PsiElement exclude : PsiTreeUtil.collectElements(file, candidate ->
+            candidate.getNode() != null && candidate.getNode().getElementType() ==
+                FrogletElementTypes.EXCLUDE_DECLARATION)) {
+            if (!(exclude.getParent() instanceof FrogletFile)) {
+                holder.newAnnotation(
+                        HighlightSeverity.ERROR,
+                        "FLET1309 Exclude declarations are only allowed at module scope."
+                    )
+                    .range(exclude)
+                    .create();
+            }
+        }
+
         if (firstSourceImport != null && FrogletModuleResolver.hasImportCycle(file)) {
             error(holder, firstSourceImport, "FLET1303 Source import cycle detected.");
         }
+        validateCalls(file, holder);
+    }
+
+    private static void validateCalls(FrogletFile file, AnnotationHolder holder) {
+        List<FrogletModuleResolver.AutoImportCandidate> sourceCandidates =
+            FrogletModuleResolver.sourceAutoImportCandidates(file);
+        for (PsiElement element : PsiTreeUtil.collectElements(file, candidate ->
+            candidate.getFirstChild() == null && candidate.getNode() != null &&
+                (candidate.getNode().getElementType() == com.frogengine.froglet.psi.FrogletTokenTypes.IDENTIFIER ||
+                    candidate.getNode().getElementType() == com.frogengine.froglet.psi.FrogletTokenTypes.TYPE_NAME))) {
+            if (!isDirectCallTarget(element) || isDeclarationName(element) || isVisibleCall(file, element.getText())) {
+                continue;
+            }
+            var annotation = holder.newAnnotation(
+                HighlightSeverity.ERROR,
+                "FLET1204 Undefined function '" + element.getText() + "'."
+            ).range(element);
+            for (FrogletGeneratedSyntax.NativeSymbol symbol : FrogletGeneratedSyntax.NATIVE_SYMBOLS) {
+                if (symbol.name().equals(element.getText())) {
+                    annotation = annotation.withFix(new AddFrogletImportIntention(
+                        symbol.module() + "." + symbol.name()
+                    ));
+                }
+            }
+            for (FrogletModuleResolver.AutoImportCandidate candidate : sourceCandidates) {
+                if (candidate.name().equals(element.getText())) {
+                    annotation = annotation.withFix(new AddFrogletImportIntention(candidate.qualifiedName()));
+                }
+            }
+            annotation.create();
+        }
+    }
+
+    private static boolean isVisibleCall(FrogletFile file, String name) {
+        if (FrogletModuleResolver.findLocalFunction(file, name) != null ||
+            FrogletModuleResolver.resolveImportedElement(file, name) != null ||
+            FrogletClassSupport.findClass(file, name) != null) {
+            return true;
+        }
+        return FrogletGeneratedSyntax.NATIVE_SYMBOLS.stream().anyMatch(symbol ->
+            symbol.name().equals(name) && FrogletProjectManifestSupport.isAutoIncluded(file, symbol.module()));
+    }
+
+    private static boolean isDeclarationName(PsiElement element) {
+        FrogletFunctionDeclaration function = PsiTreeUtil.getParentOfType(
+            element,
+            FrogletFunctionDeclaration.class,
+            false
+        );
+        return function != null && function.getNameIdentifier() == element;
+    }
+
+    private static boolean isDirectCallTarget(PsiElement element) {
+        String source = element.getContainingFile().getText();
+        int after = element.getTextRange().getEndOffset();
+        while (after < source.length() && Character.isWhitespace(source.charAt(after))) after++;
+        if (after >= source.length() || source.charAt(after) != '(') return false;
+        int lineStart = source.lastIndexOf('\n', Math.max(0, element.getTextOffset() - 1)) + 1;
+        String prefix = source.substring(lineStart, element.getTextOffset());
+        return !prefix.matches("(?s).*\\.\\s*$") && !prefix.matches("(?s).*\\bfun\\s*$");
     }
 
     private static void error(

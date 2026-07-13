@@ -1,0 +1,135 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const { readFileSync } = require("node:fs");
+const path = require("node:path");
+const test = require("node:test");
+const language = require("../src/generated-language");
+const { createInterfaceIndex } = require("../src/froglet-interfaces");
+const { createModuleIndex, getClassSymbols } = require("../src/froglet-modules");
+const { inferReceiverType, scanSymbols } = require("../src/froglet-symbols");
+const {
+  getHoverInfo,
+  getSignatureContext,
+  isDefiniteTypeCompletionPosition,
+  isTypeCompletionPosition,
+  parameterLabel
+} = require("../src/froglet-language-service");
+
+const nativeCallables = new Map(language.nativeSymbols.map((symbol) => [symbol.name, symbol]));
+const extensionRoot = path.resolve(__dirname, "..");
+const interfaces = createInterfaceIndex(["std", "core"].map((name) => ({
+  path: path.join(extensionRoot, `interfaces/${name}.fleti`),
+  source: readFileSync(path.join(extensionRoot, `interfaces/${name}.fleti`), "utf8")
+})));
+
+test("native hover exposes descriptor signatures, summaries, and parameter descriptions", () => {
+  const source = "var sprite = createSprite(10, 20);";
+  const hover = getHoverInfo(source, source.indexOf("createSprite") + 3, nativeCallables);
+
+  assert.equal(hover.signature,
+    "createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite");
+  assert.match(hover.documentation, /Creates a sprite/u);
+  assert.equal(hover.parameters[0].description, "Initial X coordinate.");
+  assert.equal(hover.parameters[2].optional, true);
+});
+
+test("value hover distinguishes declared and inferred types", () => {
+  const source = "player.move(1, 2);";
+  const values = new Map([["player", { name: "player", typeName: "Sprite", declaredType: true }]]);
+  const hover = getHoverInfo(source, 2, new Map(), values);
+
+  assert.equal(hover.signature, "player: Sprite");
+  assert.equal(hover.documentation, "Declared Froglet type contract.");
+});
+
+test("signature context tracks nested calls and the active parameter", () => {
+  const source = "createSprite(windowWidth(), 20, null, ";
+  const context = getSignatureContext(source, source.length, nativeCallables);
+
+  assert.equal(context.name, "createSprite");
+  assert.equal(context.activeParameter, 3);
+  assert.equal(context.symbol.returnType, "Sprite");
+  assert.equal(parameterLabel(context.symbol.parameters[2], context.symbol, 2), "texture?: Any");
+});
+
+test("signature context supports imported descriptor aliases by their local final name", () => {
+  const createSprite = language.nativeSymbols.find((symbol) => symbol.name === "createSprite");
+  const imported = new Map([["spawn", { ...createSprite, name: "spawn" }]]);
+  const context = getSignatureContext("spawn(1, ", 9, imported);
+
+  assert.equal(context.name, "spawn");
+  assert.equal(context.activeParameter, 1);
+  assert.equal(context.symbol.parameters[1].description, "Initial Y coordinate.");
+});
+
+test("class descriptors provide constructor hover and active-parameter signature help", () => {
+  const path = "/virtual/player.flet";
+  const source = `
+class Player { init(name: String, payload) {} }
+var player = Player("Froggy", 42);
+`;
+  const index = createModuleIndex([{ path, source }], "/virtual");
+  const classes = getClassSymbols(index, path);
+  const callOffset = source.lastIndexOf("Player(") + 3;
+  const hover = getHoverInfo(source, callOffset, classes);
+  const signature = getSignatureContext(source, source.lastIndexOf("42"), classes);
+  const expression = "Player(\"Froggy\", 42).";
+  const symbols = scanSymbols(expression, expression.length, classes);
+
+  assert.equal(hover.signature, "Player(name: String, payload: Any): Player");
+  assert.equal(signature.activeParameter, 1);
+  assert.equal(signature.symbol.returnType, "Player");
+  assert.equal(inferReceiverType(expression, expression.length, symbols), "Player");
+});
+
+test("member calls and unknown calls do not borrow global native signatures", () => {
+  assert.equal(getSignatureContext("sprite.setPosition(1, ", 22, nativeCallables), undefined);
+  assert.equal(getSignatureContext("unknown(1, ", 11, nativeCallables), undefined);
+});
+
+test("native member hover and signature help prefer physical interface documentation", () => {
+  const source = "Map scores = {}; scores.get(\"frog\", {fallback: [1, 2]}, ";
+  const symbols = scanSymbols(source, source.length);
+  const options = {
+    symbols,
+    getMember: (type, name) => interfaces.getMember(type, name)
+  };
+  const hover = getHoverInfo(
+    source,
+    source.indexOf("get") + 1,
+    nativeCallables,
+    symbols.visibleValues,
+    options
+  );
+  const signature = getSignatureContext(source, source.length, nativeCallables, options);
+
+  assert.equal(hover.signature, "get(key: Any, fallback?: Any): Any");
+  assert.equal(hover.parameters[1].description, "Value used when missing.");
+  assert.equal(hover.realTimeSafe, true);
+  assert.equal(signature.symbol.signature, hover.signature);
+  assert.equal(signature.activeParameter, 2);
+});
+
+test("native type hover exposes interface summaries without treating step as a type or keyword", () => {
+  const source = "List values = []; var step = 2;";
+  const hover = getHoverInfo(source, 1, new Map(), new Map(), {
+    getType: (name) => interfaces.getType(name)
+  });
+
+  assert.equal(hover.signature, "native type List");
+  assert.match(hover.documentation, /ordered collection/u);
+  assert.equal(language.keywords.control.includes("step"), false);
+});
+
+test("type completion recognizes name-first annotations and every type-first prefix", () => {
+  for (const prefix of ["var player: Spr", "\nSpr", "\nvar Spr", "\nconst Spr", "{ Spr"]) {
+    assert.equal(isTypeCompletionPosition(prefix), true, prefix);
+  }
+  for (const prefix of ["player.move", "var player = Spr", "fun run(Spr"]) {
+    assert.equal(isTypeCompletionPosition(prefix), false, prefix);
+  }
+  assert.equal(isDefiniteTypeCompletionPosition("var player: Spr"), true);
+  assert.equal(isDefiniteTypeCompletionPosition("\npri"), false,
+    "A root statement identifier remains ambiguous so function calls stay in completion.");
+});

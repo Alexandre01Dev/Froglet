@@ -7,19 +7,22 @@ public sealed class FletHost
     private readonly IReadOnlyDictionary<(string TypeName, string Name), NativeMemberDescriptor> _membersByType;
     private readonly IReadOnlyDictionary<string, NativeMemberDescriptor[]> _membersByName;
     private readonly IReadOnlySet<string> _nativeTypeNames;
+    private readonly IReadOnlyDictionary<string, FletModuleInfo> _modules;
 
     internal FletHost(
         IReadOnlyDictionary<string, NativeFunctionDescriptor> functionsByName,
         NativeFunctionDescriptor[] functionsById,
         IReadOnlyDictionary<(string TypeName, string Name), NativeMemberDescriptor> membersByType,
         IReadOnlyDictionary<string, NativeMemberDescriptor[]> membersByName,
-        IReadOnlySet<string> nativeTypeNames)
+        IReadOnlySet<string> nativeTypeNames,
+        IReadOnlyList<FletModuleInfo> modules)
     {
         _functionsByName = functionsByName;
         _functionsById = functionsById;
         _membersByType = membersByType;
         _membersByName = membersByName;
         _nativeTypeNames = nativeTypeNames;
+        _modules = modules.ToDictionary(module => module.Name, StringComparer.Ordinal);
     }
 
     public bool TryResolveFunction(string name, out NativeFunctionDescriptor? descriptor) =>
@@ -50,6 +53,21 @@ public sealed class FletHost
             ? members
             : Array.Empty<NativeMemberDescriptor>();
 
+    /// <summary>Gets the documented native properties and methods registered by a module.</summary>
+    public IReadOnlyList<NativeMemberDescriptor> GetMembersForModule(string moduleName) =>
+        _membersByType.Values
+            .Where(member => string.Equals(member.ModuleName, moduleName, StringComparison.Ordinal))
+            .OrderBy(member => member.TypeName, StringComparer.Ordinal)
+            .ThenBy(member => member.Name, StringComparer.Ordinal)
+            .ToArray();
+
     public bool IsKnownType(string typeName) =>
         Froglet.Runtime.FletTypeFacts.IsBuiltIn(typeName) || _nativeTypeNames.Contains(typeName);
+
+    public bool TryGetModuleInfo(string moduleName, out FletModuleInfo? moduleInfo) =>
+        _modules.TryGetValue(moduleName, out moduleInfo);
+
+    public IReadOnlyList<FletModuleInfo> Modules => _modules.Values
+        .OrderBy(module => module.Name, StringComparer.Ordinal)
+        .ToArray();
 }

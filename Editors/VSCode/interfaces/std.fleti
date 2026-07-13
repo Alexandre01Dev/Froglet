@@ -1,0 +1,122 @@
+module std;
+
+/// Writes values to the host output separated by spaces.
+/// @param values Values to display.
+/// Real-time: safe. Allocation: possible.
+native fun print(values?: Any...): Void;
+
+native type List {
+    /// Appends a value to this List.
+    /// @param value Value to append.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun add(value: Any): Void;
+
+    /// Removes every value from this List.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this List contains value.
+    /// @param value Value to find.
+    /// Real-time: unsafe. Allocation: none.
+    native fun contains(value: Any): Bool;
+
+    /// Returns the first matching index or -1.
+    /// @param value Value to find.
+    /// Real-time: unsafe. Allocation: none.
+    native fun indexOf(value: Any): Int;
+
+    /// Returns the number of values in this List.
+    /// Real-time: safe. Allocation: none.
+    native property length: Int;
+
+    /// Removes and returns the value at index.
+    /// @param index Zero-based index to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun removeAt(index: Int): Any;
+}
+
+native type Map {
+    /// Removes every entry from this Map.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this Map contains key.
+    /// @param key Key to find.
+    /// Real-time: safe. Allocation: none.
+    native fun containsKey(key: Any): Bool;
+
+    /// Returns the value for key, an optional fallback, or null.
+    /// @param key Key to read.
+    /// @param fallback Value used when missing.
+    /// Real-time: safe. Allocation: none.
+    native fun get(key: Any, fallback?: Any): Any;
+
+    /// Returns the number of entries in this Map.
+    /// Real-time: safe. Allocation: none.
+    native property length: Int;
+
+    /// Removes key and returns whether it existed.
+    /// @param key Key to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun remove(key: Any): Bool;
+
+    /// Stores a value for key and returns the value.
+    /// @param key Key to store.
+    /// @param value Value to store.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(key: Any, value: Any): Any;
+}
+
+native type String {
+    /// Returns whether this String contains search.
+    /// @param search Text to find.
+    /// Real-time: safe. Allocation: none.
+    native fun contains(search: String): Bool;
+
+    /// Returns whether this String ends with suffix.
+    /// @param suffix Suffix to test.
+    /// Real-time: safe. Allocation: none.
+    native fun endsWith(suffix: String): Bool;
+
+    /// Returns the first ordinal index or -1.
+    /// @param search Text to find.
+    /// Real-time: safe. Allocation: none.
+    native fun indexOf(search: String): Int;
+
+    /// Returns whether the String has no characters.
+    /// Real-time: safe. Allocation: none.
+    native property isEmpty: Bool;
+
+    /// Returns the number of UTF-16 characters.
+    /// Real-time: safe. Allocation: none.
+    native property length: Int;
+
+    /// Returns a new String with ordinal replacements.
+    /// @param search Text to replace.
+    /// @param replacement Replacement text.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun replace(search: String, replacement: String): String;
+
+    /// Returns whether this String starts with prefix.
+    /// @param prefix Prefix to test.
+    /// Real-time: safe. Allocation: none.
+    native fun startsWith(prefix: String): Bool;
+
+    /// Returns a new String containing the requested range.
+    /// @param start Zero-based start index.
+    /// @param length Optional character count.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun substring(start: Int, length?: Int): String;
+
+    /// Returns an invariant lowercase String.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun toLower(): String;
+
+    /// Returns an invariant uppercase String.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun toUpper(): String;
+
+    /// Returns a new String without surrounding whitespace.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun trim(): String;
+}
