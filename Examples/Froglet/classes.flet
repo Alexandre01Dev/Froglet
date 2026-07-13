@@ -1,0 +1,13 @@
+class Counter {
+    var value: Int = 0;
+
+    fun add(amount: Int): Int {
+        this.value = this.value + amount;
+        return this.value;
+    }
+}
+
+var counter = Counter();
+counter.add(2);
+counter.add(3);
+print("counter", counter.value);

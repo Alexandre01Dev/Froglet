@@ -1,0 +1,413 @@
+"use strict";
+
+const language = require("./generated-language");
+
+const ANY = "Any";
+
+function scanSymbols(source, caretOffset, importedFunctions = new Map()) {
+  const tokens = tokenize(source);
+  const functions = collectFunctions(tokens);
+  for (const [name, importedFunction] of importedFunctions) {
+    if (!functions.has(name)) {
+      functions.set(name, importedFunction);
+    }
+  }
+  const visibleValues = collectVisibleValues(tokens, functions, caretOffset);
+  const realTimeContext = isRealTimeContext(tokens, caretOffset);
+  return { functions, visibleValues, realTimeContext };
+}
+
+function getCompletionContext(source, caretOffset) {
+  const tokens = tokenize(source);
+  for (const token of tokens) {
+    if (token.start >= caretOffset || token.end < caretOffset) {
+      continue;
+    }
+    if (token.kind === "comment") {
+      return "comment";
+    }
+    if (token.kind === "string" && (caretOffset < token.end || !token.closed)) {
+      return "string";
+    }
+  }
+  return "code";
+}
+
+function inferReceiverType(source, caretOffset, symbols) {
+  const tokens = tokenize(source.slice(0, caretOffset));
+  const dotIndex = tokens.findLastIndex((token) => token.text === ".");
+  return dotIndex <= 0 ? ANY : inferExpressionType(tokens, dotIndex - 1, symbols);
+}
+
+function inferUnambiguousAnnotation(source, caretOffset) {
+  const lineStart = source.lastIndexOf("\n", Math.max(0, caretOffset - 1)) + 1;
+  const nextLine = source.indexOf("\n", caretOffset);
+  const lineEnd = nextLine < 0 ? source.length : nextLine;
+  const line = source.slice(lineStart, lineEnd);
+  const match = /\b(?:var|const)\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*=\s*(.*)$/u.exec(line);
+  if (!match) {
+    return undefined;
+  }
+  const typeName = unambiguousInitializerType(match[2].trimStart());
+  if (!typeName) {
+    return undefined;
+  }
+  return {
+    insertOffset: lineStart + match.index + match[0].indexOf(match[1]) + match[1].length,
+    typeName
+  };
+}
+
+function collectFunctions(tokens) {
+  const functions = new Map();
+  let braceDepth = 0;
+  for (let index = 0; index + 2 < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.text === "{") {
+      braceDepth++;
+      continue;
+    }
+    if (token.text === "}") {
+      braceDepth = Math.max(0, braceDepth - 1);
+      continue;
+    }
+    if (braceDepth !== 0 || token.text !== "fun" || !isIdentifier(tokens[index + 1]) ||
+        tokens[index + 2].text !== "(") {
+      continue;
+    }
+    const parameters = parseParameters(tokens, index + 2);
+    let returnType = ANY;
+    let cursor = parameters.closeParenthesisIndex + 1;
+    if (tokens[cursor]?.text === ":" && isIdentifier(tokens[cursor + 1])) {
+      returnType = tokens[cursor + 1].text;
+    }
+    const name = tokens[index + 1].text;
+    const formattedParameters = parameters.values
+      .map((parameter) => `${parameter.name}: ${parameter.typeName}`)
+      .join(", ");
+    if (!functions.has(name)) {
+      functions.set(name, {
+        name,
+        parameters: parameters.values,
+        returnType,
+        signature: `${name}(${formattedParameters}): ${returnType}`
+      });
+    }
+  }
+  return functions;
+}
+
+function collectVisibleValues(tokens, functions, caretOffset) {
+  const scopes = [new Map()];
+  let pendingParameters = [];
+
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token.start >= caretOffset) {
+      break;
+    }
+
+    if (token.text === "fun" || token.text === "on") {
+      const openParenthesis = findNext(tokens, index + 1, "(");
+      if (openParenthesis >= 0) {
+        pendingParameters = parseParameters(tokens, openParenthesis).values;
+      }
+    }
+
+    if (token.text === "{") {
+      scopes.push(new Map(pendingParameters.map((parameter) => [parameter.name, parameter])));
+      pendingParameters = [];
+      continue;
+    }
+    if (token.text === "}") {
+      if (scopes.length > 1) {
+        scopes.pop();
+      }
+      continue;
+    }
+    if ((token.text === "var" || token.text === "const") && isIdentifier(tokens[index + 1])) {
+      const name = tokens[index + 1].text;
+      let cursor = index + 2;
+      let typeName = ANY;
+      let declaredType = false;
+      if (tokens[cursor]?.text === ":" && isIdentifier(tokens[cursor + 1])) {
+        typeName = tokens[cursor + 1].text;
+        declaredType = true;
+        cursor += 2;
+      }
+      if (!declaredType && tokens[cursor]?.text === "=" && tokens[cursor + 1]) {
+        typeName = inferInitializerType(tokens, cursor + 1, scopes, functions);
+      }
+      scopes.at(-1).set(name, { name, typeName, declaredType });
+    }
+  }
+
+  const visibleValues = new Map();
+  for (const scope of scopes) {
+    for (const [name, symbol] of scope) {
+      visibleValues.set(name, symbol);
+    }
+  }
+  return visibleValues;
+}
+
+function inferInitializerType(tokens, index, scopes, functions) {
+  const token = tokens[index];
+  if (token.kind === "string") {
+    return "String";
+  }
+  if (token.kind === "number") {
+    return token.text.includes(".") ? "Float" : "Int";
+  }
+  if (token.text === "null") {
+    return "Null";
+  }
+  if (token.text === "true" || token.text === "false") {
+    return "Bool";
+  }
+  if (isIdentifier(token)) {
+    if (tokens[index + 1]?.text === "(") {
+      return callableReturnType(token.text, functions);
+    }
+    for (let scopeIndex = scopes.length - 1; scopeIndex >= 0; scopeIndex--) {
+      const symbol = scopes[scopeIndex].get(token.text);
+      if (symbol) {
+        return symbol.typeName;
+      }
+    }
+  }
+  return ANY;
+}
+
+function inferExpressionType(tokens, endIndex, symbols) {
+  if (endIndex < 0 || endIndex >= tokens.length) {
+    return ANY;
+  }
+  const token = tokens[endIndex];
+  if (token.kind === "string") {
+    return "String";
+  }
+  if (token.kind === "number") {
+    return token.text.includes(".") ? "Float" : "Int";
+  }
+  if (token.text === "null") {
+    return "Null";
+  }
+  if (token.text === ")") {
+    const openIndex = matchingOpenParenthesis(tokens, endIndex);
+    if (openIndex > 0 && isIdentifier(tokens[openIndex - 1])) {
+      const targetName = tokens[openIndex - 1].text;
+      if (tokens[openIndex - 2]?.text === ".") {
+        const receiverType = inferExpressionType(tokens, openIndex - 3, symbols);
+        return memberReturnType(receiverType, targetName);
+      }
+      return callableReturnType(targetName, symbols.functions);
+    }
+  }
+  if (isIdentifier(token)) {
+    if (tokens[endIndex - 1]?.text === ".") {
+      const receiverType = inferExpressionType(tokens, endIndex - 2, symbols);
+      return memberReturnType(receiverType, token.text);
+    }
+    return symbols.visibleValues.get(token.text)?.typeName ?? ANY;
+  }
+  return ANY;
+}
+
+function isRealTimeContext(tokens, caretOffset) {
+  const scopes = [false];
+  let pendingEventContext;
+  for (let index = 0; index < tokens.length && tokens[index].start < caretOffset; index++) {
+    const token = tokens[index];
+    if (token.text === "on" && tokens[index + 1]?.text === "game" && tokens[index + 2]?.text === ".") {
+      pendingEventContext = ["update", "fixedUpdate"].includes(tokens[index + 3]?.text);
+    } else if (token.text === "fun") {
+      pendingEventContext = false;
+    }
+    if (token.text === "{") {
+      scopes.push(pendingEventContext ?? scopes.at(-1));
+      pendingEventContext = undefined;
+    } else if (token.text === "}" && scopes.length > 1) {
+      scopes.pop();
+    }
+  }
+  return scopes.at(-1);
+}
+
+function parseParameters(tokens, openParenthesisIndex) {
+  const values = [];
+  let cursor = openParenthesisIndex + 1;
+  while (cursor < tokens.length && tokens[cursor].text !== ")") {
+    const token = tokens[cursor];
+    if (!isIdentifier(token)) {
+      cursor++;
+      continue;
+    }
+    let typeName = ANY;
+    let declaredType = false;
+    if (tokens[cursor + 1]?.text === ":" && isIdentifier(tokens[cursor + 2])) {
+      typeName = tokens[cursor + 2].text;
+      declaredType = true;
+      cursor += 2;
+    }
+    values.push({ name: token.text, typeName, declaredType });
+    cursor++;
+    while (cursor < tokens.length && tokens[cursor].text !== "," && tokens[cursor].text !== ")") {
+      cursor++;
+    }
+    if (tokens[cursor]?.text === ",") {
+      cursor++;
+    }
+  }
+  return { values, closeParenthesisIndex: cursor };
+}
+
+function callableReturnType(name, functions) {
+  if (functions.get(name)) {
+    return functions.get(name).returnType;
+  }
+  return language.nativeSymbols.find((symbol) => symbol.name === name)?.returnType ?? ANY;
+}
+
+function memberReturnType(receiverType, memberName) {
+  return language.typeMembers.find(
+    (member) => member.type === receiverType && member.name === memberName
+  )?.returnType ?? ANY;
+}
+
+function matchingOpenParenthesis(tokens, closeIndex) {
+  let depth = 0;
+  for (let index = closeIndex; index >= 0; index--) {
+    if (tokens[index].text === ")") {
+      depth++;
+    } else if (tokens[index].text === "(" && --depth === 0) {
+      return index;
+    }
+  }
+  return -1;
+}
+
+function findNext(tokens, start, text) {
+  for (let index = start; index < tokens.length; index++) {
+    if (tokens[index].text === text) {
+      return index;
+    }
+    if (tokens[index].text === "{") {
+      return -1;
+    }
+  }
+  return -1;
+}
+
+function unambiguousInitializerType(initializer) {
+  if (/^"(?:\\.|[^"\\])*"\s*[;}]?$/u.test(initializer)) {
+    return "String";
+  }
+  if (/^(?:true|false)\s*[;}]?$/u.test(initializer)) {
+    return "Bool";
+  }
+  if (/^null\s*[;}]?$/u.test(initializer)) {
+    return "Null";
+  }
+  if (/^\p{Nd}+\.\p{Nd}+\s*[;}]?$/u.test(initializer)) {
+    return "Float";
+  }
+  if (/^\p{Nd}+\s*[;}]?$/u.test(initializer)) {
+    return "Int";
+  }
+  if (/^createSprite\s*\(.*\)\s*[;}]?$/u.test(initializer)) {
+    return "Sprite";
+  }
+  return undefined;
+}
+
+function isIdentifier(token) {
+  return token?.kind === "identifier";
+}
+
+function tokenize(source) {
+  const tokens = [];
+  let position = 0;
+  while (position < source.length) {
+    const start = position;
+    const current = source[position];
+    if (/\s/u.test(current)) {
+      position++;
+      continue;
+    }
+    if (current === "/" && source[position + 1] === "/") {
+      position += 2;
+      while (position < source.length && source[position] !== "\r" && source[position] !== "\n") {
+        position++;
+      }
+      tokens.push({ kind: "comment", text: source.slice(start, position), start, end: position, closed: true });
+      continue;
+    }
+    if (current === "/" && source[position + 1] === "*") {
+      position += 2;
+      let closed = false;
+      while (position < source.length) {
+        if (source[position] === "*" && source[position + 1] === "/") {
+          position += 2;
+          closed = true;
+          break;
+        }
+        position++;
+      }
+      tokens.push({ kind: "comment", text: source.slice(start, position), start, end: position, closed });
+      continue;
+    }
+    if (current === "\"") {
+      position++;
+      let closed = false;
+      while (position < source.length && source[position] !== "\r" && source[position] !== "\n") {
+        if (source[position] === "\\") {
+          position += Math.min(2, source.length - position);
+          continue;
+        }
+        if (source[position] === "\"") {
+          position++;
+          closed = true;
+          break;
+        }
+        position++;
+      }
+      tokens.push({ kind: "string", text: source.slice(start, position), start, end: position, closed });
+      continue;
+    }
+    if (/[\p{L}_]/u.test(current)) {
+      position++;
+      while (position < source.length && /[\p{L}\p{Nd}_]/u.test(source[position])) {
+        position++;
+      }
+      tokens.push({ kind: "identifier", text: source.slice(start, position), start, end: position, closed: true });
+      continue;
+    }
+    if (/\p{Nd}/u.test(current)) {
+      position++;
+      while (position < source.length && /\p{Nd}/u.test(source[position])) {
+        position++;
+      }
+      if (source[position] === "." && /\p{Nd}/u.test(source[position + 1] ?? "")) {
+        position++;
+        while (position < source.length && /\p{Nd}/u.test(source[position])) {
+          position++;
+        }
+      }
+      tokens.push({ kind: "number", text: source.slice(start, position), start, end: position, closed: true });
+      continue;
+    }
+    const twoCharacters = source.slice(position, position + 2);
+    position += ["==", "!=", "<=", ">=", "&&", "||"].includes(twoCharacters) ? 2 : 1;
+    tokens.push({ kind: "punctuation", text: source.slice(start, position), start, end: position, closed: true });
+  }
+  return tokens;
+}
+
+module.exports = {
+  getCompletionContext,
+  inferReceiverType,
+  inferUnambiguousAnnotation,
+  scanSymbols,
+  tokenize
+};

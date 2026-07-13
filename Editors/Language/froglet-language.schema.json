@@ -1,0 +1,478 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frogengine.dev/schemas/froglet-language.schema.json",
+  "title": "Froglet editor language metadata",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "$schema",
+    "schemaVersion",
+    "languageVersion",
+    "id",
+    "displayName",
+    "extensions",
+    "keywords",
+    "futureKeywords",
+    "operators",
+    "punctuation",
+    "comments",
+    "strings",
+    "brackets",
+    "modules",
+    "classes",
+    "nativeSymbols",
+    "eventSymbols",
+    "types",
+    "typeMembers",
+    "diagnostics",
+    "snippets"
+  ],
+  "properties": {
+    "$schema": {
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 4
+    },
+    "languageVersion": {
+      "type": "string"
+    },
+    "id": {
+      "const": "froglet"
+    },
+    "displayName": {
+      "type": "string"
+    },
+    "extensions": {
+      "type": "array",
+      "items": {
+        "pattern": "^\\.[A-Za-z0-9]+$",
+        "type": "string"
+      },
+      "minItems": 1,
+      "uniqueItems": true
+    },
+    "keywords": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "declaration",
+        "control",
+        "context",
+        "literals"
+      ],
+      "properties": {
+        "declaration": {
+          "$ref": "#/$defs/identifierArray"
+        },
+        "control": {
+          "$ref": "#/$defs/identifierArray"
+        },
+        "context": {
+          "$ref": "#/$defs/identifierArray"
+        },
+        "literals": {
+          "$ref": "#/$defs/identifierArray"
+        }
+      }
+    },
+    "futureKeywords": {
+      "$ref": "#/$defs/identifierArray"
+    },
+    "operators": {
+      "type": "object",
+      "additionalProperties": {
+        "$ref": "#/$defs/stringArray"
+      }
+    },
+    "punctuation": {
+      "$ref": "#/$defs/stringArray"
+    },
+    "comments": {
+      "type": "object"
+    },
+    "strings": {
+      "type": "object"
+    },
+    "brackets": {
+      "type": "array"
+    },
+    "modules": {
+      "$ref": "#/$defs/moduleSystem"
+    },
+    "classes": {
+      "$ref": "#/$defs/classSystem"
+    },
+    "nativeSymbols": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/nativeSymbol"
+      }
+    },
+    "eventSymbols": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/eventSymbol"
+      }
+    },
+    "types": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/typeInfo"
+      }
+    },
+    "typeMembers": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/typeMember"
+      }
+    },
+    "diagnostics": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/diagnostic"
+      }
+    },
+    "snippets": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "label",
+          "detail",
+          "insertText"
+        ],
+        "properties": {
+          "label": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string"
+          },
+          "insertText": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
+    },
+    "identifierArray": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/identifier"
+      },
+      "uniqueItems": true
+    },
+    "stringArray": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "uniqueItems": true
+    },
+    "parameter": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "type"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "type": {
+          "$ref": "#/$defs/identifier"
+        },
+        "optional": {
+          "type": "boolean"
+        }
+      }
+    },
+    "moduleSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "sourceExtension",
+        "resolutionBase",
+        "privateByDefault",
+        "exportedDeclarations",
+        "importedFileTopLevels",
+        "supportsAliases",
+        "supportsGroupedImports",
+        "supportsWildcards",
+        "supportsReExports",
+        "supportsQualifiedCalls"
+      ],
+      "properties": {
+        "sourceExtension": {
+          "const": ".flet"
+        },
+        "resolutionBase": {
+          "const": "entryDirectory"
+        },
+        "privateByDefault": {
+          "const": true
+        },
+        "exportedDeclarations": {
+          "const": [
+            "function"
+          ]
+        },
+        "importedFileTopLevels": {
+          "const": [
+            "import",
+            "privateFunction",
+            "exportedFunction"
+          ]
+        },
+        "supportsAliases": {
+          "const": false
+        },
+        "supportsGroupedImports": {
+          "const": true
+        },
+        "supportsWildcards": {
+          "const": true
+        },
+        "supportsReExports": {
+          "const": false
+        },
+        "supportsQualifiedCalls": {
+          "const": false
+        }
+      }
+    },
+    "classSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entryModuleOnly",
+        "importable",
+        "exportable",
+        "constructorArguments",
+        "constructorMayAllocate",
+        "constructorRealTimeSafe",
+        "fieldDeclarations",
+        "fieldDefaults",
+        "methods",
+        "thisKeyword",
+        "staticMembers",
+        "inheritance",
+        "identityEquality",
+        "stableIdentityHash"
+      ],
+      "properties": {
+        "entryModuleOnly": {
+          "const": true
+        },
+        "importable": {
+          "const": false
+        },
+        "exportable": {
+          "const": false
+        },
+        "constructorArguments": {
+          "const": false
+        },
+        "constructorMayAllocate": {
+          "const": true
+        },
+        "constructorRealTimeSafe": {
+          "const": false
+        },
+        "fieldDeclarations": {
+          "const": [
+            "var",
+            "const"
+          ]
+        },
+        "fieldDefaults": {
+          "const": "literal"
+        },
+        "methods": {
+          "const": true
+        },
+        "thisKeyword": {
+          "const": "this"
+        },
+        "staticMembers": {
+          "const": false
+        },
+        "inheritance": {
+          "const": false
+        },
+        "identityEquality": {
+          "const": true
+        },
+        "stableIdentityHash": {
+          "const": true
+        }
+      }
+    },
+    "nativeSymbol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "module",
+        "signature",
+        "returnType",
+        "realTimeSafe",
+        "mayAllocate",
+        "documentation"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "const": "function"
+        },
+        "module": {
+          "enum": [
+            "core",
+            "std"
+          ]
+        },
+        "signature": {
+          "type": "string"
+        },
+        "returnType": {
+          "$ref": "#/$defs/identifier"
+        },
+        "realTimeSafe": {
+          "type": "boolean"
+        },
+        "mayAllocate": {
+          "type": "boolean"
+        },
+        "documentation": {
+          "type": "string"
+        }
+      }
+    },
+    "eventSymbol": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "signature",
+        "parameters",
+        "realTime",
+        "documentation"
+      ],
+      "properties": {
+        "name": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_.]*$"
+        },
+        "signature": {
+          "type": "string"
+        },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/parameter"
+          }
+        },
+        "realTime": {
+          "type": "boolean"
+        },
+        "documentation": {
+          "type": "string"
+        }
+      }
+    },
+    "typeInfo": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "name",
+        "kind",
+        "documentation"
+      ],
+      "properties": {
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "builtin",
+            "native"
+          ]
+        },
+        "documentation": {
+          "type": "string"
+        }
+      }
+    },
+    "typeMember": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "type",
+        "name",
+        "kind",
+        "signature",
+        "returnType",
+        "realTimeSafe",
+        "mayAllocate",
+        "documentation"
+      ],
+      "properties": {
+        "type": {
+          "$ref": "#/$defs/identifier"
+        },
+        "name": {
+          "$ref": "#/$defs/identifier"
+        },
+        "kind": {
+          "enum": [
+            "property",
+            "method"
+          ]
+        },
+        "signature": {
+          "type": "string"
+        },
+        "returnType": {
+          "$ref": "#/$defs/identifier"
+        },
+        "realTimeSafe": {
+          "type": "boolean"
+        },
+        "mayAllocate": {
+          "type": "boolean"
+        },
+        "documentation": {
+          "type": "string"
+        }
+      }
+    },
+    "diagnostic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "code",
+        "summary"
+      ],
+      "properties": {
+        "code": {
+          "type": "string",
+          "pattern": "^FLET[0-9]{4}$"
+        },
+        "summary": {
+          "type": "string"
+        }
+      }
+    }
+  }
+}

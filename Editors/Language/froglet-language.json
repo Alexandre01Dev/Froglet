@@ -1,0 +1,792 @@
+{
+  "$schema": "./froglet-language.schema.json",
+  "schemaVersion": 4,
+  "languageVersion": "0.4-implemented",
+  "id": "froglet",
+  "displayName": "Froglet",
+  "extensions": [
+    ".flet"
+  ],
+  "keywords": {
+    "declaration": [
+      "class",
+      "const",
+      "export",
+      "fun",
+      "import",
+      "on",
+      "var"
+    ],
+    "control": [
+      "else",
+      "if",
+      "return",
+      "while"
+    ],
+    "context": [
+      "this"
+    ],
+    "literals": [
+      "false",
+      "null",
+      "true"
+    ]
+  },
+  "futureKeywords": [
+    "after",
+    "async",
+    "at",
+    "await",
+    "break",
+    "budget",
+    "catch",
+    "continue",
+    "defer",
+    "enum",
+    "every",
+    "extends",
+    "finally",
+    "for",
+    "in",
+    "init",
+    "interface",
+    "match",
+    "private",
+    "public",
+    "static",
+    "super",
+    "task",
+    "throw",
+    "try",
+    "wait",
+    "when",
+    "yield"
+  ],
+  "operators": {
+    "assignment": [
+      "="
+    ],
+    "unary": [
+      "!",
+      "+",
+      "-"
+    ],
+    "binary": [
+      "!=",
+      "%",
+      "&&",
+      "*",
+      "+",
+      "-",
+      "/",
+      "<",
+      "<=",
+      "==",
+      ">",
+      ">=",
+      "||"
+    ]
+  },
+  "punctuation": [
+    "(",
+    ")",
+    ":",
+    ",",
+    ".",
+    ";",
+    "{",
+    "}"
+  ],
+  "comments": {
+    "line": "//",
+    "block": [
+      "/*",
+      "*/"
+    ]
+  },
+  "strings": {
+    "quote": "\"",
+    "escapes": [
+      "\\\"",
+      "\\\\",
+      "\\n",
+      "\\r",
+      "\\t"
+    ],
+    "multiline": false
+  },
+  "brackets": [
+    [
+      "{",
+      "}"
+    ],
+    [
+      "(",
+      ")"
+    ]
+  ],
+  "modules": {
+    "sourceExtension": ".flet",
+    "resolutionBase": "entryDirectory",
+    "privateByDefault": true,
+    "exportedDeclarations": [
+      "function"
+    ],
+    "importedFileTopLevels": [
+      "import",
+      "privateFunction",
+      "exportedFunction"
+    ],
+    "supportsAliases": false,
+    "supportsGroupedImports": true,
+    "supportsWildcards": true,
+    "supportsReExports": false,
+    "supportsQualifiedCalls": false
+  },
+  "classes": {
+    "entryModuleOnly": true,
+    "importable": false,
+    "exportable": false,
+    "constructorArguments": false,
+    "constructorMayAllocate": true,
+    "constructorRealTimeSafe": false,
+    "fieldDeclarations": [
+      "var",
+      "const"
+    ],
+    "fieldDefaults": "literal",
+    "methods": true,
+    "thisKeyword": "this",
+    "staticMembers": false,
+    "inheritance": false,
+    "identityEquality": true,
+    "stableIdentityHash": true
+  },
+  "nativeSymbols": [
+    {
+      "name": "print",
+      "kind": "function",
+      "module": "std",
+      "signature": "print(...values: Any): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": true,
+      "documentation": "Writes the values separated by spaces and appends a line break."
+    },
+    {
+      "name": "windowWidth",
+      "kind": "function",
+      "module": "core",
+      "signature": "windowWidth(): Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the current window width."
+    },
+    {
+      "name": "windowHeight",
+      "kind": "function",
+      "module": "core",
+      "signature": "windowHeight(): Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the current window height."
+    },
+    {
+      "name": "setBackground",
+      "kind": "function",
+      "module": "core",
+      "signature": "setBackground(red: Number, green: Number, blue: Number, alpha?: Number): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets the window background color."
+    },
+    {
+      "name": "keyDown",
+      "kind": "function",
+      "module": "core",
+      "signature": "keyDown(key: String): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether the named key is currently held."
+    },
+    {
+      "name": "keyPressed",
+      "kind": "function",
+      "module": "core",
+      "signature": "keyPressed(key: String): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether the named key was pressed this frame."
+    },
+    {
+      "name": "mouseX",
+      "kind": "function",
+      "module": "core",
+      "signature": "mouseX(): Float",
+      "returnType": "Float",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the mouse X coordinate."
+    },
+    {
+      "name": "mouseY",
+      "kind": "function",
+      "module": "core",
+      "signature": "mouseY(): Float",
+      "returnType": "Float",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the mouse Y coordinate."
+    },
+    {
+      "name": "createSprite",
+      "kind": "function",
+      "module": "core",
+      "signature": "createSprite(x: Number, y: Number, texture?: String (or null before layer), layer?: Int): Sprite",
+      "returnType": "Sprite",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Creates a Sprite and returns its opaque handle. Pass null as texture when supplying only a layer."
+    },
+    {
+      "name": "destroySprite",
+      "kind": "function",
+      "module": "core",
+      "signature": "destroySprite(sprite: Sprite): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Destroys a Sprite."
+    },
+    {
+      "name": "setPosition",
+      "kind": "function",
+      "module": "core",
+      "signature": "setPosition(sprite: Sprite, x: Number, y: Number): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets a Sprite position."
+    },
+    {
+      "name": "spriteX",
+      "kind": "function",
+      "module": "core",
+      "signature": "spriteX(sprite: Sprite): Float",
+      "returnType": "Float",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns a Sprite X coordinate."
+    },
+    {
+      "name": "spriteY",
+      "kind": "function",
+      "module": "core",
+      "signature": "spriteY(sprite: Sprite): Float",
+      "returnType": "Float",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns a Sprite Y coordinate."
+    },
+    {
+      "name": "setSize",
+      "kind": "function",
+      "module": "core",
+      "signature": "setSize(sprite: Sprite, width: Number, height: Number): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets a Sprite size."
+    },
+    {
+      "name": "setColor",
+      "kind": "function",
+      "module": "core",
+      "signature": "setColor(sprite: Sprite, red: Number, green: Number, blue: Number, alpha?: Number): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets a Sprite color."
+    },
+    {
+      "name": "setRotation",
+      "kind": "function",
+      "module": "core",
+      "signature": "setRotation(sprite: Sprite, degrees: Number): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets a Sprite rotation in degrees."
+    },
+    {
+      "name": "setVisible",
+      "kind": "function",
+      "module": "core",
+      "signature": "setVisible(sprite: Sprite, visible: Bool): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Changes Sprite visibility."
+    }
+  ],
+  "eventSymbols": [
+    {
+      "name": "game.start",
+      "signature": "game.start()",
+      "parameters": [],
+      "realTime": false,
+      "documentation": "Runs once when the host dispatches game initialization."
+    },
+    {
+      "name": "game.update",
+      "signature": "game.update(dt: Float)",
+      "parameters": [
+        {
+          "name": "dt",
+          "type": "Float"
+        }
+      ],
+      "realTime": true,
+      "documentation": "Runs for each variable-step game update."
+    },
+    {
+      "name": "game.fixedUpdate",
+      "signature": "game.fixedUpdate(step: Float)",
+      "parameters": [
+        {
+          "name": "step",
+          "type": "Float"
+        }
+      ],
+      "realTime": true,
+      "documentation": "Runs for each fixed-step game update."
+    }
+  ],
+  "types": [
+    {
+      "name": "Any",
+      "kind": "builtin",
+      "documentation": "Dynamic value; compatibility is deferred to runtime operations."
+    },
+    {
+      "name": "Null",
+      "kind": "builtin",
+      "documentation": "The null value."
+    },
+    {
+      "name": "Bool",
+      "kind": "builtin",
+      "documentation": "Boolean value."
+    },
+    {
+      "name": "Int",
+      "kind": "builtin",
+      "documentation": "Signed 64-bit integer."
+    },
+    {
+      "name": "Float",
+      "kind": "builtin",
+      "documentation": "64-bit floating-point value; accepts Int values."
+    },
+    {
+      "name": "Number",
+      "kind": "builtin",
+      "documentation": "Numeric value accepting Int or Float."
+    },
+    {
+      "name": "String",
+      "kind": "builtin",
+      "documentation": "Immutable UTF-16 String value."
+    },
+    {
+      "name": "Void",
+      "kind": "builtin",
+      "documentation": "Function returns null and has no useful result."
+    },
+    {
+      "name": "Sprite",
+      "kind": "native",
+      "documentation": "Opaque FrogEngine Sprite handle."
+    }
+  ],
+  "typeMembers": [
+    {
+      "type": "String",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of UTF-16 code units."
+    },
+    {
+      "type": "String",
+      "name": "isEmpty",
+      "kind": "property",
+      "signature": "isEmpty: Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether the String is empty."
+    },
+    {
+      "type": "String",
+      "name": "contains",
+      "kind": "method",
+      "signature": "contains(search: String): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Performs an ordinal, case-sensitive substring search."
+    },
+    {
+      "type": "String",
+      "name": "startsWith",
+      "kind": "method",
+      "signature": "startsWith(prefix: String): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Tests an ordinal, case-sensitive prefix."
+    },
+    {
+      "type": "String",
+      "name": "endsWith",
+      "kind": "method",
+      "signature": "endsWith(suffix: String): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Tests an ordinal, case-sensitive suffix."
+    },
+    {
+      "type": "String",
+      "name": "indexOf",
+      "kind": "method",
+      "signature": "indexOf(search: String): Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns an ordinal index or -1 when absent."
+    },
+    {
+      "type": "String",
+      "name": "substring",
+      "kind": "method",
+      "signature": "substring(start: Int, length?: Int): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a newly allocated substring."
+    },
+    {
+      "type": "String",
+      "name": "replace",
+      "kind": "method",
+      "signature": "replace(search: String, replacement: String): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a newly allocated String with ordinal replacements."
+    },
+    {
+      "type": "String",
+      "name": "trim",
+      "kind": "method",
+      "signature": "trim(): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a newly allocated trimmed String."
+    },
+    {
+      "type": "String",
+      "name": "toUpper",
+      "kind": "method",
+      "signature": "toUpper(): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a newly allocated invariant uppercase String."
+    },
+    {
+      "type": "String",
+      "name": "toLower",
+      "kind": "method",
+      "signature": "toLower(): String",
+      "returnType": "String",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a newly allocated invariant lowercase String."
+    },
+    {
+      "type": "Sprite",
+      "name": "x",
+      "kind": "property",
+      "signature": "x: Float",
+      "returnType": "Float",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the Sprite X coordinate."
+    },
+    {
+      "type": "Sprite",
+      "name": "y",
+      "kind": "property",
+      "signature": "y: Float",
+      "returnType": "Float",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the Sprite Y coordinate."
+    },
+    {
+      "type": "Sprite",
+      "name": "setPosition",
+      "kind": "method",
+      "signature": "setPosition(x: Float, y: Float): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets the Sprite position."
+    },
+    {
+      "type": "Sprite",
+      "name": "move",
+      "kind": "method",
+      "signature": "move(dx: Float, dy: Float): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Moves the Sprite by a delta."
+    },
+    {
+      "type": "Sprite",
+      "name": "setSize",
+      "kind": "method",
+      "signature": "setSize(width: Float, height: Float): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets the Sprite size."
+    },
+    {
+      "type": "Sprite",
+      "name": "setColor",
+      "kind": "method",
+      "signature": "setColor(red: Float, green: Float, blue: Float, alpha?: Float): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets the Sprite color."
+    },
+    {
+      "type": "Sprite",
+      "name": "setRotation",
+      "kind": "method",
+      "signature": "setRotation(degrees: Float): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets the Sprite rotation in degrees."
+    },
+    {
+      "type": "Sprite",
+      "name": "setVisible",
+      "kind": "method",
+      "signature": "setVisible(visible: Bool): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Changes Sprite visibility."
+    },
+    {
+      "type": "Sprite",
+      "name": "destroy",
+      "kind": "method",
+      "signature": "destroy(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Destroys the Sprite."
+    }
+  ],
+  "diagnostics": [
+    {
+      "code": "FLET1105",
+      "summary": "Grouped import cannot be empty."
+    },
+    {
+      "code": "FLET1106",
+      "summary": "Unsupported declaration in a class body."
+    },
+    {
+      "code": "FLET1107",
+      "summary": "Invalid assignment target."
+    },
+    {
+      "code": "FLET1214",
+      "summary": "Unknown annotation type."
+    },
+    {
+      "code": "FLET1215",
+      "summary": "Annotated variable initialization or assignment type mismatch."
+    },
+    {
+      "code": "FLET1216",
+      "summary": "Statically known function argument type mismatch."
+    },
+    {
+      "code": "FLET1217",
+      "summary": "Statically known function return type mismatch."
+    },
+    {
+      "code": "FLET1218",
+      "summary": "Annotated receiver type does not expose the requested member."
+    },
+    {
+      "code": "FLET1301",
+      "summary": "Invalid source import or source import without an entry file path."
+    },
+    {
+      "code": "FLET1302",
+      "summary": "Imported source module cannot be read."
+    },
+    {
+      "code": "FLET1303",
+      "summary": "Source import cycle."
+    },
+    {
+      "code": "FLET1304",
+      "summary": "Duplicate exported name."
+    },
+    {
+      "code": "FLET1305",
+      "summary": "Only functions can be exported."
+    },
+    {
+      "code": "FLET1306",
+      "summary": "Imported source symbol is missing or private."
+    },
+    {
+      "code": "FLET1307",
+      "summary": "Imported module contains an event or executable top-level statement."
+    },
+    {
+      "code": "FLET1308",
+      "summary": "Duplicate or conflicting local import name."
+    },
+    {
+      "code": "FLET1309",
+      "summary": "Import or export is outside module scope."
+    },
+    {
+      "code": "FLET1401",
+      "summary": "Invalid class placement or class member."
+    },
+    {
+      "code": "FLET1402",
+      "summary": "Duplicate class or class member."
+    },
+    {
+      "code": "FLET1403",
+      "summary": "Missing field or method, or unknown class receiver for field assignment."
+    },
+    {
+      "code": "FLET1404",
+      "summary": "Cannot assign to a constant field."
+    },
+    {
+      "code": "FLET1405",
+      "summary": "Class field default must be a literal."
+    },
+    {
+      "code": "FLET1406",
+      "summary": "Constructor arguments are not supported."
+    },
+    {
+      "code": "FLET2005",
+      "summary": "Runtime annotated variable or parameter type mismatch."
+    },
+    {
+      "code": "FLET2006",
+      "summary": "Runtime annotated return type mismatch."
+    },
+    {
+      "code": "FLET2401",
+      "summary": "Invalid runtime object or field access."
+    },
+    {
+      "code": "FLET2402",
+      "summary": "Runtime assignment to a constant field."
+    },
+    {
+      "code": "FLET2403",
+      "summary": "Runtime typed-field mismatch."
+    },
+    {
+      "code": "FLET3002",
+      "summary": "Invalid native function or member arguments, including String bounds."
+    },
+    {
+      "code": "FLET3004",
+      "summary": "Receiver type does not expose the requested property or method."
+    },
+    {
+      "code": "FLET5004",
+      "summary": "Native function or member is not allowed in a real-time callback."
+    }
+  ],
+  "snippets": [
+    {
+      "label": "class",
+      "detail": "Class declaration",
+      "insertText": "class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    fun ${5:method}(${6:parameters}): ${7:Void} {\n        ${0}\n    }\n}"
+    },
+    {
+      "label": "importgroup",
+      "detail": "Grouped import",
+      "insertText": "import ${1:module}.{${2:symbols}};"
+    },
+    {
+      "label": "importall",
+      "detail": "Wildcard import",
+      "insertText": "import ${1:module}.*;"
+    },
+    {
+      "label": "import",
+      "detail": "Import exported function",
+      "insertText": "import ${1:module}.${0:symbol};"
+    },
+    {
+      "label": "exportfun",
+      "detail": "Exported function declaration",
+      "insertText": "export fun ${1:name}(${2:parameters})${3:: ReturnType} {\n    ${0}\n}"
+    },
+    {
+      "label": "fun",
+      "detail": "Function declaration",
+      "insertText": "fun ${1:name}(${2:parameters}) {\n    ${0}\n}"
+    },
+    {
+      "label": "if",
+      "detail": "If block",
+      "insertText": "if (${1:condition}) {\n    ${0}\n}"
+    },
+    {
+      "label": "ifelse",
+      "detail": "If/else block",
+      "insertText": "if (${1:condition}) {\n    ${2}\n} else {\n    ${0}\n}"
+    },
+    {
+      "label": "while",
+      "detail": "While loop",
+      "insertText": "while (${1:condition}) {\n    ${0}\n}"
+    }
+  ]
+}

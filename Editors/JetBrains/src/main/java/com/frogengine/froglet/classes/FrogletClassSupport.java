@@ -1,0 +1,44 @@
+package com.frogengine.froglet.classes;
+
+import com.frogengine.froglet.psi.FrogletClassDeclaration;
+import com.frogengine.froglet.psi.FrogletFieldDeclaration;
+import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.util.PsiTreeUtil;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+import java.util.ArrayList;
+import java.util.List;
+
+public final class FrogletClassSupport {
+    private FrogletClassSupport() { }
+
+    public static @NotNull List<FrogletClassDeclaration> classes(PsiFile file) {
+        return PsiTreeUtil.findChildrenOfType(file, FrogletClassDeclaration.class).stream()
+            .filter(type -> type.getParent() instanceof PsiFile)
+            .toList();
+    }
+
+    public static @Nullable FrogletClassDeclaration findClass(PsiFile file, String name) {
+        return classes(file).stream().filter(type -> name.equals(type.getName())).findFirst().orElse(null);
+    }
+
+    public static @NotNull List<PsiElement> members(FrogletClassDeclaration declaration) {
+        List<PsiElement> members = new ArrayList<>();
+        for (PsiElement child = declaration.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child instanceof FrogletFieldDeclaration || child instanceof FrogletFunctionDeclaration) {
+                members.add(child);
+            }
+        }
+        return members;
+    }
+
+    public static @Nullable PsiElement findMember(FrogletClassDeclaration declaration, String name) {
+        for (PsiElement member : members(declaration)) {
+            if (member instanceof com.intellij.psi.PsiNamedElement named && name.equals(named.getName())) return member;
+        }
+        return null;
+    }
+}

@@ -1,0 +1,16 @@
+var elapsed = 0.0;
+var fixedSteps = 0;
+
+on game.start() {
+    print("Game started");
+}
+
+on game.update(dt) {
+    elapsed = elapsed + dt;
+    print("Update", elapsed);
+}
+
+on game.fixedUpdate(step) {
+    fixedSteps = fixedSteps + 1;
+    print("Fixed update", fixedSteps, "step", step);
+}

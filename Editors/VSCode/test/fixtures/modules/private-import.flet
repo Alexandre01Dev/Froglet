@@ -1,0 +1,3 @@
+import game.private.hidden;
+
+var value = hidden();

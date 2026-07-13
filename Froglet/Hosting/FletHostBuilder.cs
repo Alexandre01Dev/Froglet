@@ -1,0 +1,104 @@
+namespace Froglet.Hosting;
+
+public sealed class FletHostBuilder
+{
+    private readonly List<ModuleRegistration> _modules = [];
+
+    public FletHostBuilder AddModule(IFletModule module, bool exposeGlobally = false)
+    {
+        ArgumentNullException.ThrowIfNull(module);
+        _modules.Add(new ModuleRegistration(module, exposeGlobally));
+        return this;
+    }
+
+    public FletHost Build()
+    {
+        Dictionary<string, NativeFunctionDescriptor> functionsByName = new(StringComparer.Ordinal);
+        List<NativeFunctionDescriptor> functionsById = [];
+        Dictionary<(string TypeName, string Name), NativeMemberDescriptor> membersByType = [];
+        Dictionary<string, List<NativeMemberDescriptor>> membersByName = new(StringComparer.Ordinal);
+        HashSet<string> nativeTypeNames = new(StringComparer.Ordinal);
+        HashSet<string> moduleNames = new(StringComparer.Ordinal);
+
+        foreach (ModuleRegistration registration in _modules)
+        {
+            IFletModule module = registration.Module;
+            if (!moduleNames.Add(module.Info.Name))
+                throw new InvalidOperationException($"Module '{module.Info.Name}' is already registered.");
+
+            FletModuleBuilder builder = new(module.Info);
+            module.Register(builder);
+
+            foreach (FletModuleBuilder.PendingNativeFunction function in builder.Functions)
+            {
+                string qualifiedName = $"{module.Info.Name}.{function.Name}";
+                NativeFunctionDescriptor descriptor = new(
+                    functionsById.Count,
+                    module.Info.Name,
+                    function.Name,
+                    qualifiedName,
+                    function.MinimumArguments,
+                    function.MaximumArguments,
+                    function.RealTimeSafe,
+                    function.MayAllocate,
+                    function.Interface,
+                    function.Implementation);
+
+                AddFunctionName(functionsByName, qualifiedName, descriptor);
+                if (registration.ExposeGlobally)
+                    AddFunctionName(functionsByName, function.Name, descriptor);
+                functionsById.Add(descriptor);
+            }
+
+            foreach (FletModuleBuilder.PendingNativeMember member in builder.Members)
+            {
+                nativeTypeNames.Add(member.TypeName);
+                NativeMemberDescriptor descriptor = new(
+                    module.Info.Name,
+                    member.TypeName,
+                    member.Name,
+                    member.Kind,
+                    member.MinimumArguments,
+                    member.MaximumArguments,
+                    member.RealTimeSafe,
+                    member.MayAllocate,
+                    member.Implementation);
+                (string TypeName, string Name) key = (member.TypeName, member.Name);
+                if (!membersByType.TryAdd(key, descriptor))
+                {
+                    throw new InvalidOperationException(
+                        $"Native member '{member.TypeName}.{member.Name}' is already registered.");
+                }
+
+                if (!membersByName.TryGetValue(member.Name, out List<NativeMemberDescriptor>? candidates))
+                {
+                    candidates = [];
+                    membersByName.Add(member.Name, candidates);
+                }
+                candidates.Add(descriptor);
+            }
+        }
+
+        Dictionary<string, NativeMemberDescriptor[]> memberArrays = membersByName.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value.ToArray(),
+            StringComparer.Ordinal);
+        return new FletHost(
+            functionsByName,
+            functionsById.ToArray(),
+            membersByType,
+            memberArrays,
+            nativeTypeNames);
+    }
+
+    private static void AddFunctionName(
+        Dictionary<string, NativeFunctionDescriptor> functions,
+        string name,
+        NativeFunctionDescriptor descriptor)
+    {
+        if (!functions.TryAdd(name, descriptor))
+            throw new InvalidOperationException($"Native function name '{name}' is already registered.");
+    }
+
+    private sealed record ModuleRegistration(IFletModule Module, bool ExposeGlobally);
+}

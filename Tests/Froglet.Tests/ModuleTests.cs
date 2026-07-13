@@ -1,0 +1,409 @@
+using Froglet.Compilation;
+using Froglet.Diagnostics;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Froglet.Syntax;
+using Xunit;
+
+namespace Froglet.Tests;
+
+public sealed class ModuleTests
+{
+    [Fact]
+    public void Parse_ExposesImportPathsAndExportedDeclarations()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("""
+            import game.math.isOdd;
+            export fun isOdd(value: Int): Bool { return true; }
+            """);
+
+        Assert.Empty(tree.Diagnostics);
+        ImportDeclarationSyntax import = Assert.IsType<ImportDeclarationSyntax>(tree.Root.Statements[0]);
+        ExportDeclarationSyntax export = Assert.IsType<ExportDeclarationSyntax>(tree.Root.Statements[1]);
+        Assert.Equal("game.math.isOdd", import.QualifiedName);
+        Assert.Equal(["game", "math", "isOdd"], import.PathSegments.Select(segment => segment.Text));
+        Assert.Equal(2, import.DotTokens.Count);
+        Assert.IsType<FunctionDeclarationSyntax>(export.Declaration);
+    }
+
+    [Fact]
+    public void Parse_ExposesGroupedAndWildcardImportSelections()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("""
+            import game.math.{isOdd, isEven};
+            import core.*;
+            """);
+
+        Assert.Empty(tree.Diagnostics);
+        ImportDeclarationSyntax grouped = Assert.IsType<ImportDeclarationSyntax>(tree.Root.Statements[0]);
+        ImportDeclarationSyntax wildcard = Assert.IsType<ImportDeclarationSyntax>(tree.Root.Statements[1]);
+        Assert.True(grouped.IsGrouped);
+        Assert.False(grouped.IsWildcard);
+        Assert.Equal("game.math", grouped.ModuleQualifiedName);
+        Assert.Equal(["isOdd", "isEven"], grouped.ImportedNames.Select(name => name.Text));
+        Assert.Single(grouped.CommaTokens);
+        Assert.True(wildcard.IsWildcard);
+        Assert.Equal("core", wildcard.ModuleQualifiedName);
+        Assert.NotNull(wildcard.StarToken);
+    }
+
+    [Fact]
+    public void CompileAndExecute_ImportsAnExportedSourceFunction()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.math.isOdd;
+
+            var result: Bool = isOdd(9);
+            """);
+        project.Write("game/math.flet", """
+            export fun isOdd(value: Int): Bool {
+                if (value == 0) {
+                    return false;
+                }
+                return isEven(value - 1);
+            }
+
+            fun isEven(value: Int): Bool {
+                if (value == 0) {
+                    return true;
+                }
+                return isOdd(value - 1);
+            }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        Assert.Equal(2, compilation.Module!.Sources.Count);
+        FletVirtualMachine vm = new(compilation.Module, host);
+        FletExecutionResult execution = vm.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.True, result);
+    }
+
+    [Fact]
+    public void CompileAndExecute_SupportsGroupedSourceImports()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.math.{add, subtract};
+
+            var result = add(20, 5) + subtract(20, 5);
+            """);
+        project.Write("game/math.flet", """
+            export fun add(left: Int, right: Int): Int { return left + right; }
+            export fun subtract(left: Int, right: Int): Int { return left - right; }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(40), result);
+    }
+
+    [Fact]
+    public void CompileAndExecute_SupportsWildcardSourceImports()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.math.*;
+
+            var result = multiply(6, 7);
+            """);
+        project.Write("game/math.flet", """
+            export fun multiply(left: Int, right: Int): Int { return left * right; }
+            fun privateHelper(): Int { return 0; }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(42), result);
+    }
+
+    [Fact]
+    public void Execute_MapsImportedFunctionErrorsToTheirSourceFile()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.failure.fail;
+
+            var result = fail();
+            """);
+        string importedPath = project.Write("game/failure.flet", """
+            export fun fail(): Int {
+                return 10 / 0;
+            }
+            """);
+        FletHost host = CreateStandardHost();
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET2002", execution.Error?.Code);
+        Assert.Equal(importedPath, execution.Error?.FilePath);
+        Assert.Equal(2, execution.Error?.Position.Line);
+    }
+
+    [Fact]
+    public void CompileAndExecute_ImportsANonGlobalNativeFunction()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import tools.doubleValue;
+
+            var result = doubleValue(21);
+            """);
+        FletHost host = new FletHostBuilder()
+            .AddModule(new ToolsModule())
+            .Build();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(42), result);
+    }
+
+    [Fact]
+    public void CompileAndExecute_SupportsGroupedAndWildcardNativeImports()
+    {
+        using TemporaryModuleProject groupedProject = new();
+        string groupedEntry = groupedProject.Write("main.flet", """
+            import tools.{doubleValue, tripleValue};
+
+            var result = doubleValue(10) + tripleValue(10);
+            """);
+        FletHost host = new FletHostBuilder().AddModule(new ToolsModule()).Build();
+        FletCompilationResult groupedCompilation = CompileFile(groupedEntry, host);
+
+        Assert.True(groupedCompilation.IsSuccess, FormatDiagnostics(groupedCompilation));
+        FletVirtualMachine groupedVm = new(groupedCompilation.Module!, host);
+        Assert.True(groupedVm.Execute().IsSuccess);
+        Assert.True(groupedVm.TryGetGlobal("result", out FletValue groupedResult));
+        Assert.Equal(FletValue.FromInteger(50), groupedResult);
+
+        using TemporaryModuleProject wildcardProject = new();
+        string wildcardEntry = wildcardProject.Write("main.flet", """
+            import tools.*;
+
+            var result = tripleValue(14);
+            """);
+        FletCompilationResult wildcardCompilation = CompileFile(wildcardEntry, host);
+
+        Assert.True(wildcardCompilation.IsSuccess, FormatDiagnostics(wildcardCompilation));
+        FletVirtualMachine wildcardVm = new(wildcardCompilation.Module!, host);
+        Assert.True(wildcardVm.Execute().IsSuccess);
+        Assert.True(wildcardVm.TryGetGlobal("result", out FletValue wildcardResult));
+        Assert.Equal(FletValue.FromInteger(42), wildcardResult);
+    }
+
+    [Fact]
+    public void Compile_ReportsConflictsIntroducedByWildcardImports()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.first.*;
+            import game.second.*;
+            """);
+        project.Write("game/first.flet", "export fun run(): Int { return 1; }");
+        project.Write("game/second.flet", "export fun run(): Int { return 2; }");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1308");
+    }
+
+    [Fact]
+    public void Compile_ValidatesRealTimeSafetyAcrossImportedFunctions()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import game.actions.runUnsafe;
+
+            on game.update(dt: Float) {
+                runUnsafe();
+            }
+            """);
+        project.Write("game/actions.flet", """
+            import tools.slowOperation;
+
+            export fun runUnsafe(): Void {
+                slowOperation();
+            }
+            """);
+        FletHost host = new FletHostBuilder()
+            .AddModule(new ToolsModule())
+            .Build();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET5004", diagnostic.Code);
+        Assert.Contains("slowOperation", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compile_MapsImportedDiagnosticsToTheirSourceFile()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", "import game.failure.fail;");
+        string importedPath = project.Write("game/failure.flet", """
+            export fun fail(): Int {
+                return missing;
+            }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1202", diagnostic.Code);
+        Assert.Equal(importedPath, diagnostic.FilePath);
+        Assert.Equal(2, diagnostic.Position.Line);
+    }
+
+    [Fact]
+    public void Compile_RejectsImportingAPrivateFunction()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", "import game.math.hidden;");
+        project.Write("game/math.flet", "fun hidden(): Int { return 42; }");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1306", diagnostic.Code);
+        Assert.Contains("does not export 'hidden'", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Equal(entryPath, diagnostic.FilePath);
+    }
+
+    [Fact]
+    public void Compile_ReportsMissingModulesAndImportCycles()
+    {
+        using TemporaryModuleProject missingProject = new();
+        string missingEntry = missingProject.Write("main.flet", "import game.missing.run;");
+        FletCompilationResult missing = CompileFile(missingEntry, CreateStandardHost());
+
+        using TemporaryModuleProject cycleProject = new();
+        string cycleEntry = cycleProject.Write("main.flet", "import game.a.callA;");
+        cycleProject.Write("game/a.flet", """
+            import game.b.callB;
+            export fun callA(): Int { return callB(); }
+            """);
+        cycleProject.Write("game/b.flet", """
+            import game.a.callA;
+            export fun callB(): Int { return callA(); }
+            """);
+        FletCompilationResult cycle = CompileFile(cycleEntry, CreateStandardHost());
+
+        Assert.Contains(missing.Diagnostics, diagnostic => diagnostic.Code == "FLET1302");
+        Assert.Contains(cycle.Diagnostics, diagnostic => diagnostic.Code == "FLET1303");
+    }
+
+    [Fact]
+    public void Compile_RejectsExecutableTopLevelCodeInImportedModules()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", "import game.state.read;");
+        project.Write("game/state.flet", """
+            var score = 10;
+            export fun read(): Int { return score; }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1307", diagnostic.Code);
+        Assert.Contains("top-level statements", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compile_RejectsExportsOtherThanFunctions()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", "export const answer: Int = 42;");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1305", diagnostic.Code);
+    }
+
+    private static FletCompilationResult CompileFile(string filePath, FletHost host) =>
+        FletCompilation.Create(File.ReadAllText(filePath), filePath).Compile(host);
+
+    private static FletHost CreateStandardHost() => new FletHostBuilder()
+        .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .Build();
+
+    private static string FormatDiagnostics(FletCompilationResult result) =>
+        string.Join(Environment.NewLine, result.Diagnostics.Select(diagnostic => diagnostic.ToString()));
+
+    private sealed class ToolsModule : IFletModule
+    {
+        public FletModuleInfo Info { get; } = new("tools", new Version(1, 0, 0), FletApiVersion.V1);
+
+        public void Register(FletModuleBuilder module)
+        {
+            module.NativeFunction("doubleValue", 1, 1, DoubleValue, true, false);
+            module.NativeFunction("tripleValue", 1, 1, TripleValue, true, false);
+            module.NativeFunction("slowOperation", 0, 0, SlowOperation, false, false);
+        }
+
+        private static FletCallResult DoubleValue(
+            ref FletCallContext context,
+            ReadOnlySpan<FletValue> arguments) =>
+            FletCallResult.Success(FletValue.FromInteger(arguments[0].AsInteger() * 2));
+
+        private static FletCallResult TripleValue(
+            ref FletCallContext context,
+            ReadOnlySpan<FletValue> arguments) =>
+            FletCallResult.Success(FletValue.FromInteger(arguments[0].AsInteger() * 3));
+
+        private static FletCallResult SlowOperation(
+            ref FletCallContext context,
+            ReadOnlySpan<FletValue> arguments) =>
+            FletCallResult.Success(FletValue.Null);
+    }
+
+    private sealed class TemporaryModuleProject : IDisposable
+    {
+        public TemporaryModuleProject()
+        {
+            RootPath = Path.Combine(Path.GetTempPath(), $"froglet-modules-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(RootPath);
+        }
+
+        public string RootPath { get; }
+
+        public string Write(string relativePath, string source)
+        {
+            string filePath = Path.Combine(RootPath, relativePath);
+            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+            File.WriteAllText(filePath, source);
+            return filePath;
+        }
+
+        public void Dispose()
+        {
+            Directory.Delete(RootPath, recursive: true);
+        }
+    }
+}

@@ -1,0 +1,38 @@
+namespace Froglet.Bytecode;
+
+public enum OpCode : byte
+{
+    LoadConstant,
+    LoadGlobal,
+    StoreGlobal,
+    LoadLocal,
+    StoreLocal,
+    CheckType,
+    Duplicate,
+    Add,
+    Subtract,
+    Multiply,
+    Divide,
+    Remainder,
+    Negate,
+    Not,
+    Equal,
+    NotEqual,
+    Less,
+    LessOrEqual,
+    Greater,
+    GreaterOrEqual,
+    ToBoolean,
+    Jump,
+    JumpIfFalse,
+    CallFlet,
+    CallNative,
+    CreateObject,
+    GetObjectField,
+    SetObjectField,
+    GetNativeProperty,
+    CallNativeMethod,
+    Return,
+    Pop,
+    Halt
+}

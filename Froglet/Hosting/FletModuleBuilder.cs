@@ -1,0 +1,161 @@
+namespace Froglet.Hosting;
+
+public sealed class FletModuleBuilder
+{
+    private readonly List<PendingNativeFunction> _functions = [];
+    private readonly List<PendingNativeMember> _members = [];
+
+    internal FletModuleBuilder(FletModuleInfo info)
+    {
+        Info = info;
+    }
+
+    public FletModuleInfo Info { get; }
+
+    internal IReadOnlyList<PendingNativeFunction> Functions => _functions;
+
+    internal IReadOnlyList<PendingNativeMember> Members => _members;
+
+    public void NativeFunction(
+        string name,
+        int minimumArguments,
+        int maximumArguments,
+        FletNativeFunction implementation,
+        bool realTimeSafe = false,
+        bool mayAllocate = true,
+        FletNativeFunctionInterface? functionInterface = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(implementation);
+
+        if (minimumArguments < 0)
+            throw new ArgumentOutOfRangeException(nameof(minimumArguments));
+        if (maximumArguments < minimumArguments)
+            throw new ArgumentOutOfRangeException(nameof(maximumArguments));
+        ValidateFunctionInterface(minimumArguments, maximumArguments, functionInterface);
+        if (_functions.Any(function => string.Equals(function.Name, name, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"Function '{name}' is already registered in module '{Info.Name}'.");
+
+        _functions.Add(new PendingNativeFunction(
+            name,
+            minimumArguments,
+            maximumArguments,
+            realTimeSafe,
+            mayAllocate,
+            functionInterface,
+            implementation));
+    }
+
+    private static void ValidateFunctionInterface(
+        int minimumArguments,
+        int maximumArguments,
+        FletNativeFunctionInterface? functionInterface)
+    {
+        if (functionInterface is null)
+            return;
+
+        int requiredParameters = functionInterface.Parameters.Count(parameter => !parameter.IsOptional);
+        if (requiredParameters != minimumArguments)
+        {
+            throw new ArgumentException(
+                "The native interface required parameter count must match minimumArguments.",
+                nameof(functionInterface));
+        }
+        if (!functionInterface.IsVariadic && functionInterface.Parameters.Count != maximumArguments)
+        {
+            throw new ArgumentException(
+                "The native interface parameter count must match maximumArguments.",
+                nameof(functionInterface));
+        }
+        if (functionInterface.IsVariadic && maximumArguments != int.MaxValue)
+        {
+            throw new ArgumentException(
+                "A variadic native interface requires maximumArguments to be int.MaxValue.",
+                nameof(functionInterface));
+        }
+    }
+
+    /// <summary>Registers a readable member on a Froglet built-in or native type.</summary>
+    public void NativeProperty(
+        string typeName,
+        string name,
+        FletNativeFunction getter,
+        bool realTimeSafe = false,
+        bool mayAllocate = true) =>
+        AddNativeMember(typeName, name, NativeMemberKind.Property, 0, 0, getter, realTimeSafe, mayAllocate);
+
+    /// <summary>Registers a callable member on a Froglet built-in or native type.</summary>
+    public void NativeMethod(
+        string typeName,
+        string name,
+        int minimumArguments,
+        int maximumArguments,
+        FletNativeFunction implementation,
+        bool realTimeSafe = false,
+        bool mayAllocate = true) =>
+        AddNativeMember(
+            typeName,
+            name,
+            NativeMemberKind.Method,
+            minimumArguments,
+            maximumArguments,
+            implementation,
+            realTimeSafe,
+            mayAllocate);
+
+    private void AddNativeMember(
+        string typeName,
+        string name,
+        NativeMemberKind kind,
+        int minimumArguments,
+        int maximumArguments,
+        FletNativeFunction implementation,
+        bool realTimeSafe,
+        bool mayAllocate)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(implementation);
+
+        if (minimumArguments < 0)
+            throw new ArgumentOutOfRangeException(nameof(minimumArguments));
+        if (maximumArguments < minimumArguments)
+            throw new ArgumentOutOfRangeException(nameof(maximumArguments));
+        if (_members.Any(member =>
+                string.Equals(member.TypeName, typeName, StringComparison.Ordinal) &&
+                string.Equals(member.Name, name, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                $"Member '{typeName}.{name}' is already registered in module '{Info.Name}'.");
+        }
+
+        _members.Add(new PendingNativeMember(
+            typeName,
+            name,
+            kind,
+            minimumArguments,
+            maximumArguments,
+            realTimeSafe,
+            mayAllocate,
+            implementation));
+    }
+
+    internal sealed record PendingNativeFunction(
+        string Name,
+        int MinimumArguments,
+        int MaximumArguments,
+        bool RealTimeSafe,
+        bool MayAllocate,
+        FletNativeFunctionInterface? Interface,
+        FletNativeFunction Implementation);
+
+    internal sealed record PendingNativeMember(
+        string TypeName,
+        string Name,
+        NativeMemberKind Kind,
+        int MinimumArguments,
+        int MaximumArguments,
+        bool RealTimeSafe,
+        bool MayAllocate,
+        FletNativeFunction Implementation);
+}

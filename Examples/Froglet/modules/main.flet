@@ -1,0 +1,5 @@
+import game.math.{isOdd};
+import std.*;
+
+var value = 9;
+print(value, "is odd", isOdd(value));

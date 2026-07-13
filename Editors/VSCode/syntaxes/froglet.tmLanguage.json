@@ -1,0 +1,208 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Froglet",
+  "scopeName": "source.froglet",
+  "fileTypes": [
+    "flet"
+  ],
+  "patterns": [
+    {
+      "include": "#comments"
+    },
+    {
+      "include": "#strings"
+    },
+    {
+      "include": "#numbers"
+    },
+    {
+      "include": "#importDeclaration"
+    },
+    {
+      "include": "#classDeclaration"
+    },
+    {
+      "include": "#functionDeclaration"
+    },
+    {
+      "include": "#knownTypeReference"
+    },
+    {
+      "include": "#typeReference"
+    },
+    {
+      "name": "keyword.declaration.froglet",
+      "match": "\\b(?:export|import|class|const|fun|var|on)\\b"
+    },
+    {
+      "name": "keyword.control.froglet",
+      "match": "\\b(?:return|while|else|if)\\b"
+    },
+    {
+      "name": "variable.language.this.froglet",
+      "match": "\\b(?:this)\\b"
+    },
+    {
+      "name": "constant.language.boolean.froglet",
+      "match": "\\b(?:false|true)\\b"
+    },
+    {
+      "name": "constant.language.null.froglet",
+      "match": "\\bnull\\b"
+    },
+    {
+      "name": "keyword.operator.froglet",
+      "match": "!=|&&|<=|==|>=|\\|\\||-|!|\\*|/|%|\\+|<|=|>"
+    },
+    {
+      "name": "punctuation.separator.froglet",
+      "match": "[,;:]"
+    },
+    {
+      "name": "punctuation.accessor.dot.froglet",
+      "match": "\\."
+    },
+    {
+      "name": "punctuation.section.group.froglet",
+      "match": "[(){}]"
+    },
+    {
+      "name": "support.function.builtin.froglet",
+      "match": "\\b(?:destroySprite|setBackground|createSprite|windowHeight|setPosition|setRotation|windowWidth|keyPressed|setVisible|setColor|keyDown|setSize|spriteX|spriteY|mouseX|mouseY|print)(?=\\s*\\()"
+    },
+    {
+      "name": "entity.name.function.call.froglet",
+      "match": "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?=\\s*\\()"
+    }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.froglet",
+          "begin": "//",
+          "end": "$"
+        },
+        {
+          "name": "comment.block.froglet",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.froglet",
+      "begin": "\"",
+      "end": "\"|$",
+      "patterns": [
+        {
+          "name": "constant.character.escape.froglet",
+          "match": "\\\\(?:[nrt\"\\\\])"
+        },
+        {
+          "name": "invalid.illegal.escape.froglet",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "numbers": {
+      "name": "constant.numeric.froglet",
+      "match": "(?<![\\p{L}\\p{Nd}_])\\p{Nd}+(?:\\.\\p{Nd}+)?(?![\\p{L}\\p{Nd}_])"
+    },
+    "importDeclaration": {
+      "begin": "\\b(import)\\b",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.declaration.import.froglet"
+        }
+      },
+      "end": "(?=;|$)",
+      "patterns": [
+        {
+          "include": "#comments"
+        },
+        {
+          "name": "entity.name.namespace.froglet",
+          "match": "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?=\\s*\\.)"
+        },
+        {
+          "name": "support.function.imported.froglet",
+          "match": "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?=\\s*(?://|/\\*|;|$))"
+        },
+        {
+          "match": "([,{])(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:,|}))",
+          "captures": {
+            "1": {
+              "name": "punctuation.section.import.froglet"
+            },
+            "3": {
+              "name": "support.function.imported.froglet"
+            }
+          }
+        },
+        {
+          "name": "constant.language.wildcard.froglet",
+          "match": "\\*"
+        },
+        {
+          "name": "punctuation.section.import.froglet",
+          "match": "[{}]"
+        },
+        {
+          "name": "punctuation.separator.import.froglet",
+          "match": ","
+        },
+        {
+          "name": "punctuation.accessor.dot.froglet",
+          "match": "\\."
+        }
+      ]
+    },
+    "classDeclaration": {
+      "begin": "\\b(class)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.declaration.class.froglet"
+        },
+        "2": {
+          "name": "entity.name.type.class.froglet"
+        }
+      },
+      "end": "(?=\\{)"
+    },
+    "functionDeclaration": {
+      "begin": "\\b(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.declaration.function.froglet"
+        },
+        "2": {
+          "name": "entity.name.function.froglet"
+        }
+      },
+      "end": "(?=\\()"
+    },
+    "knownTypeReference": {
+      "match": "(:)(\\s*)(Number|Sprite|String|Float|Bool|Null|Void|Any|Int)\\b",
+      "captures": {
+        "1": {
+          "name": "punctuation.separator.type.froglet"
+        },
+        "3": {
+          "name": "support.type.froglet"
+        }
+      }
+    },
+    "typeReference": {
+      "match": "(:)(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "captures": {
+        "1": {
+          "name": "punctuation.separator.type.froglet"
+        },
+        "3": {
+          "name": "entity.name.type.froglet"
+        }
+      }
+    }
+  }
+}

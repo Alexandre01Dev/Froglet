@@ -1,0 +1,950 @@
+# Froglet Language Specification
+
+> Status: design draft for Froglet 0.1  
+> Source extension: `.flet`  
+> Bytecode extension: `.fbc`  
+> Encoding: UTF-8  
+> Reference implementation: .NET bytecode compiler and C# virtual machine
+
+## 1. Vision
+
+Froglet is the native scripting language of FrogEngine. It combines:
+
+- the structured syntax of Java and Haxe;
+- the simplicity and dynamic typing of Python;
+- modern error handling with `Result`, `match`, and `?`;
+- first-class real-time game concepts;
+- direct C# integration without Python, `pythonnet`, or another external runtime.
+
+The language principle is:
+
+> Dynamic without magic, concise without ambiguity.
+
+Froglet 0.1 must remain small enough to implement, test, benchmark, and document thoroughly. It does not attempt to
+reproduce every feature from Python, Java, or Haxe.
+
+All Froglet code, public APIs, diagnostics, comments, and documentation are written in English.
+
+## 2. Architecture
+
+The compiler and virtual machine live in a project that is independent from FrogEngine:
+
+```text
+FrogEngine.sln
+|-- Froglet/
+|   |-- Froglet.csproj
+|   |-- Text/
+|   |-- Diagnostics/
+|   |-- Lexing/
+|   |-- Parsing/
+|   |-- Syntax/
+|   |-- Compilation/
+|   |-- Bytecode/
+|   |-- Runtime/
+|   |-- Hosting/
+|   `-- StandardLibrary/
+|-- Core/
+|   `-- Scripting/FrogletBindings/
+|-- Tools/FrogletCli/
+`-- Tools/FrogEditor/
+```
+
+The dependency direction is mandatory:
+
+```text
+Core ----------> Froglet
+Froglet --X----> Core
+```
+
+Froglet does not know any FrogEngine type. `Core` explicitly registers engine objects, functions, constants, and
+events with the Froglet host. Arbitrary access to C# through reflection is not allowed.
+
+The execution pipeline is:
+
+```text
+.flet source -> lexer -> parser -> AST -> validation -> compiler -> bytecode -> C# VM -> C# bindings
+```
+
+The AST is never walked directly in the game loop. It exists for validation and bytecode generation.
+
+### 2.1 Execution Modes
+
+FrogEditor compiles source in memory:
+
+```text
+main.flet -> AST -> in-memory bytecode -> VM
+```
+
+Game exports precompile source files:
+
+```text
+main.flet -> main.fbc
+```
+
+An exported game loads `.fbc` files directly. It does not need to distribute `.flet` files or parse source at
+startup. A bytecode module contains:
+
+- a format version;
+- a constant pool;
+- function bodies and instructions;
+- local slot counts;
+- closure capture information;
+- instruction-to-source mappings;
+- required native modules and symbols;
+- minimum compatible Froglet and FrogEngine API versions.
+
+An incompatible bytecode module must be rejected before any instruction is executed.
+
+### 2.2 Virtual Machine Model
+
+Froglet 0.1 uses a stack-based VM. Instructions operate on a value stack and indexed slots:
+
+```text
+LOAD_LOCAL      0
+GET_PROPERTY    x
+LOAD_LOCAL      1
+LOAD_LOCAL      2
+MULTIPLY
+ADD
+SET_PROPERTY    x
+RETURN
+```
+
+The VM follows these constraints:
+
+- local variables use indexed slots, not dictionaries on the hot path;
+- constants live in a per-module pool;
+- value stacks and call frames are reused;
+- ordinary numeric operations and local access do not allocate after warm-up;
+- native bindings are pre-registered delegates;
+- no reflection runs in the frame loop;
+- repeated property access may use inline caches;
+- validation may emit specialized opcodes such as `ADD_INT` and `ADD_FLOAT`;
+- instructions retain source mappings for diagnostics.
+
+`FletValue` uses a compact tagged representation to avoid systematic boxing of numbers. Benchmarks select its exact
+memory layout without changing language semantics.
+
+### 2.3 Future Performance Tiers
+
+Bytecode is the required portable backend. A future runtime may compile hot functions to .NET delegates or IL when
+the platform permits dynamic code generation. This optimization remains optional: AOT exports and restricted
+platforms continue to use the bytecode VM.
+
+### 2.4 Real-Time Target
+
+Froglet targets the soft real-time requirements of games. It aims to respect a frame budget, but it does not claim
+hard real-time guarantees. .NET, the garbage collector, the operating system, and graphics drivers may introduce
+non-deterministic latency.
+
+| Domain | Purpose | Constraints |
+|---|---|---|
+| `start` | initialization and loading | allocations and asynchronous operations are allowed |
+| `update` | per-frame gameplay | non-blocking, budgeted, allocation-aware |
+| `fixedUpdate` | fixed-step simulation | non-blocking, stable order, allocation-aware |
+| `task` | loading and deferred work | may suspend; worker code cannot mutate the world directly |
+
+Real-time events use `on`:
+
+```haxe
+on game.update(dt) {
+    player.position += velocity * dt;
+}
+
+on game.fixedUpdate(step) {
+    physics.move(player, velocity, step);
+}
+```
+
+A callback may declare optional profiling metadata:
+
+```haxe
+on game.update(dt) budget 1ms {
+    enemies.updateAll(dt);
+}
+
+on game.fixedUpdate(step) at 60hz {
+    physics.update(step);
+}
+```
+
+Time budgets produce profiler warnings. Infinite-loop protection uses a VM instruction budget because wall-clock
+timing alone is not deterministic enough. The scheduler caps fixed-step catch-up iterations per frame and preserves
+stable callback order within a phase.
+
+The reference VM applies a default budget of 1,000,000 instructions to each execution. Hosts may provide a lower
+budget per callback. Exceeding it stops execution with `FLET5001` and preserves the current source location.
+
+`on`, `update`, and `fixedUpdate` belong to Froglet 0.1. `task`, `await`, `wait`, `after`, `every`, `budget`, and `at`
+are reserved syntax whose complete scheduler support may ship in Froglet 0.2.
+
+### 2.5 Real-Time Validation
+
+Inside `update` and `fixedUpdate`, the compiler diagnoses:
+
+- synchronous file I/O;
+- blocking waits or locks;
+- blocking network calls;
+- native functions not declared real-time safe;
+- large or repeated allocations;
+- repeated string or collection construction;
+- loops whose work cannot be reasonably bounded.
+
+```haxe
+on game.update(dt) {
+    var level = File.read("level.json");
+}
+```
+
+```text
+FLET5004 RealtimeViolation: File.read is not allowed in a real-time callback.
+Move this operation to game.start or to a task.
+```
+
+Native functions describe their behavior:
+
+```csharp
+[FletFunction("move", RealtimeSafe = true, MayAllocate = false)]
+public static void Move(Entity entity, Vector3 velocity, float deltaTime)
+{
+    // Bounded and non-blocking work.
+}
+```
+
+Missing metadata means a native function is not real-time safe. The compiler checks known metadata and the bytecode
+loader verifies it again before execution.
+
+### 2.6 Time and Scheduling
+
+The runtime distinguishes frame time, fixed simulation time, scaled game time, and unscaled time.
+
+Scheduled syntax never blocks a thread:
+
+```haxe
+task loadLevel() {
+    var data = await File.read("level.json")?;
+    applyLevel(data);
+}
+
+after 3s {
+    openDoor();
+}
+
+every 500ms {
+    spawnParticle();
+}
+```
+
+The compiler transforms tasks into bytecode state machines.
+
+| Domain | Literals |
+|---|---|
+| Duration | `250ms`, `2s`, `1min` |
+| Frequency | `60hz` |
+| Angle | `90deg`, `1.57rad` |
+| 2D distance | `32px` |
+| 3D distance | `2m`, `25cm` |
+| Speed | `300px/s`, `8m/s` |
+
+Constant units are normalized by the compiler without allocating VM objects. A unit mismatch known at compile time
+produces a diagnostic.
+
+### 2.7 Memory and Garbage Collection
+
+Froglet uses the .NET garbage collector. It does not implement a second GC. The host controls latency modes:
+collection and preparation happen during loading, followed by a low-latency gameplay mode when supported.
+
+The runtime targets these guarantees:
+
+- numeric operations, local access, and jumps do not allocate after warm-up;
+- stacks, call frames, and argument storage are reused;
+- scheduler collections and event queues are pooled;
+- scripts cannot trigger collection from `update` or `fixedUpdate`;
+- FrogEditor displays allocation counters per frame;
+- pools can be prepared before gameplay starts.
+
+The advanced `Memory` API provides diagnostics, not mandatory manual memory management:
+
+```haxe
+var stats = Memory.stats();
+print("Allocated this frame: ${stats.allocatedThisFrame}");
+
+Memory.snapshot("before-level");
+var result = Memory.collect();
+```
+
+`Memory.collect()` returns `Err(RealtimeViolation(...))` inside a real-time callback. `Memory.stats()` exposes at
+least `managedBytes`, `allocatedThisFrame`, collection counts, and `lastPause`. An unavailable platform measurement
+is returned as `null`.
+
+Reusable buffers and pools are the primary tools for avoiding garbage:
+
+```haxe
+var nearby = Buffer(capacity: 128);
+
+on game.update(dt) {
+    nearby.clear();
+    physics.overlapSphere(player.position, 5m, into: nearby);
+
+    for (entity in nearby) {
+        entity.applyDamage(1);
+    }
+}
+```
+
+APIs that can return many values should accept `into:` and fill caller-owned storage.
+
+```haxe
+var bullets = Pool(
+    capacity: 256,
+    create: fun() { return createBullet(); }
+);
+
+bullets.warmup();
+
+on fire.pressed {
+    match bullets.acquire() {
+        Ok(bullet) => bullet.launch(player.position, player.direction)
+        Err(error) => print(error.message)
+    }
+}
+```
+
+An exhausted pool returns `Err(PoolExhausted(...))` during a real-time callback instead of growing silently.
+Beginners do not need these APIs; FrogEngine should pool common particles, short sounds, timers, and tweens
+automatically.
+
+## 3. Minimal Example
+
+```haxe
+var win = Window(800, 600, "Froglet");
+win.setBackground(0.08, 0.08, 0.12);
+
+var player = win.createSprite(400, 300);
+player.setSize(60, 60);
+player.setColor(0.3, 0.6, 1.0);
+
+const speed = 300;
+
+on win.update(dt) {
+    if (keyDown(Key.LEFT)) {
+        player.x -= speed * dt;
+    }
+
+    if (keyDown(Key.RIGHT)) {
+        player.x += speed * dt;
+    }
+
+    player.x = clamp(player.x, 30, 770);
+}
+
+win.run();
+```
+
+## 4. Lexical Rules
+
+Froglet is case-sensitive. Identifiers start with a Unicode letter or `_`, followed by letters, digits, or `_`.
+
+Recommended naming is `camelCase` for values and functions, `PascalCase` for types, and `UPPER_SNAKE_CASE` for
+global constants when appropriate.
+
+Froglet 0.1 keywords are:
+
+```text
+var const fun if else while for in match on when
+return break continue defer import export class this
+true false null
+Ok Err
+```
+
+Reserved future words are:
+
+```text
+extends init super
+try catch finally async await yield task wait after every
+at budget persist state goto
+enum interface public private static
+```
+
+Comments use `//` for one line. Multi-line comments use the conventional slash-star delimiters and are not nested.
+
+A semicolon is optional when a complete statement ends at a newline, before `}`, or at end of file. Expressions may
+continue across lines inside `()`, `[]`, or after an operator.
+
+## 5. Values and Types
+
+Froglet uses gradual typing. Optional annotations are checked statically when enough information is known and are
+always enforced at runtime when a dynamic value crosses an annotated boundary.
+
+| Type | Representation | Example |
+|---|---|---|
+| `Null` | absence of value | `null` |
+| `Bool` | Boolean | `true` |
+| `Int` | signed 64-bit integer | `42` |
+| `Float` | 64-bit floating point | `3.14` |
+| `String` | Unicode string | `"frog"` |
+| `Object` | identity-based Froglet class instance | `Enemy()` |
+| `List` | mutable ordered list | `[1, 2, 3]` |
+| `Map` | mutable ordered map | `{name: "Kat"}` |
+| `Function` | Froglet or native function | `update` |
+| `NativeObject` | explicitly exposed C# object | `Window(...)` |
+| `Result` | recoverable success or failure | `Ok(value)` |
+| `Error` | structured error data | `FileError("missing")` |
+
+`Int` converts implicitly to `Float`. `Float` to `Int` is explicit.
+
+These values are false in conditions:
+
+```text
+false, null, 0, 0.0, "", [], {}
+```
+
+Every other value is true.
+
+The current reference implementation stores a native type name and a positive 64-bit host handle in each
+`NativeObject`. It never stores or reflects over an arbitrary C# object. Native properties are read with
+`object.property`; native methods are called with `object.method(arguments)`.
+
+### 5.1 Math Value Types
+
+Performance-critical math types are VM-native value types implemented in C#, not ordinary Froglet classes and not
+opaque engine-object handles. The planned core set is `Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Color`, `Rect`, and
+`Matrix4`. Their Froglet syntax remains natural:
+
+```flet
+var velocity: Vec2 = Vec2(120, 0);
+var next = position + velocity * dt;
+```
+
+The C# implementation may use `System.Numerics`, SIMD, inline storage, and specialized bytecode while preserving
+portable Froglet semantics. Stateless functions such as `sin`, `cos`, `clamp`, and `lerp` belong to a native `math`
+module. Froglet classes remain the right choice for mutable gameplay concepts such as `Enemy`, `Inventory`, and
+`Quest`. Math value types are planned and are not part of the current executable subset yet.
+
+```haxe
+var score = 0;
+var speed: Float = 300;
+
+score = "reset"; // Allowed: no annotation.
+speed = "fast";  // TypeError: expected Float.
+```
+
+## 6. Variables and Scope
+
+`var` declares a mutable variable. `const` declares a value that must be initialized immediately and cannot be
+reassigned.
+
+Froglet supports both name-first and type-first declarations. `var` is optional when a type appears first, while
+`const` remains explicit:
+
+```flet
+var player: Sprite = createSprite(320, 180);
+var Sprite enemy = createSprite(500, 180);
+Sprite cameraTarget = createSprite(0, 0);
+const Sprite mainCharacter = player;
+```
+
+These forms have the same type-checking behavior. Type-first declarations provide a familiar Java-like style without
+removing the concise inferred form used for local values.
+
+Scope is lexical. Blocks and functions create scopes. Assignment targets the nearest declaration, and assigning an
+undeclared name raises `NameError`. Closures capture outer variables by reference.
+
+```haxe
+var count = 0;
+
+fun increment() {
+    count += 1;
+}
+```
+
+## 7. Operators
+
+From highest to lowest precedence:
+
+| Category | Operators |
+|---|---|
+| Access and call | `.`, `[]`, `()` |
+| Error propagation | postfix `?` |
+| Unary | `!`, `-`, `+` |
+| Multiplicative | `*`, `/`, `%` |
+| Additive | `+`, `-` |
+| Range | `..` |
+| Comparison | `<`, `<=`, `>`, `>=` |
+| Equality | `==`, `!=` |
+| Logical AND | `&&` |
+| Logical OR | `||` |
+| Fallback | `??` |
+| Assignment | `=`, `+=`, `-=`, `*=`, `/=`, `%=` |
+
+`&&`, `||`, and `??` short-circuit. `start..end` includes `start` and excludes `end`.
+
+## 8. Strings and Collections
+
+Strings use double quotes and support common escapes. Interpolation uses `${expression}`. Strings are immutable.
+
+The current reference implementation provides `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`,
+`substring`, `replace`, `trim`, `toUpper`, and `toLower`. Search operations are ordinal. Methods that produce a new
+String are not real-time safe. Interpolation and indexing remain planned work.
+
+Lists are mutable and ordered. Negative and out-of-range indexes raise `IndexError`; Python-style negative indexes
+are not part of 0.1.
+
+Maps preserve insertion order. Identifier keys become strings, so `map.name` is equivalent to `map["name"]`. Direct
+access to a missing key raises `KeyError`; `map.get(key)` returns `null`.
+
+## 9. Control Flow
+
+Froglet supports `if`/`else`, `while`, and `for`/`in`. Parentheses around conditions are required in 0.1.
+
+```haxe
+if (health <= 0) {
+    destroy();
+} else {
+    continueGame();
+}
+
+for (enemy in enemies) {
+    enemy.update();
+}
+
+for (i in 0..10) {
+    print(i);
+}
+```
+
+`break` exits the current loop. `continue` advances to the next iteration.
+
+## 10. Functions and Events
+
+Functions support dynamic or annotated parameters, defaults, named arguments, closures, and `return`.
+
+```haxe
+fun move(entity, dx: Float, dy: Float = 0) {
+    entity.x += dx;
+    entity.y += dy;
+}
+
+move(player, 10, dy: -5);
+```
+
+Invalid arity raises `ArityError`. A function without explicit `return` returns `null`.
+
+Native events use `on`:
+
+```haxe
+on player.collision(other) when other.tag == "Enemy" {
+    player.applyDamage(10);
+}
+```
+
+Event descriptors define parameter count, types, delivery phase, and real-time metadata.
+
+## 11. Modern Error Handling
+
+Expected failures use values:
+
+```text
+Result = Ok(value) | Err(error)
+```
+
+The postfix `?` unwraps `Ok` or immediately returns the same `Err` from the current function.
+
+```haxe
+fun loadLevel(path): Result {
+    var content = File.read(path)?;
+    var data = Json.parse(content)?;
+    return Ok(Level(data));
+}
+```
+
+`match` handles results:
+
+```haxe
+match loadLevel("levels/world.json") {
+    Ok(level) => game.level = level
+    Err(error) => print("Unable to load level: ${error.message}")
+}
+```
+
+Helpers are `or(value)`, `orNull()`, `must()`, and `context(message)`.
+
+Recoverable errors are immutable data with `kind`, `message`, `context`, `cause`, source location, and stack.
+Initial error kinds include `FileError`, `FormatError`, `AssetError`, `ImportError`, `EngineError`,
+`RealtimeViolation`, and `PoolExhausted`.
+
+Programming errors are fatal and include `SyntaxError`, `NameError`, `TypeError`, `ArityError`, `KeyError`,
+`IndexError`, `MatchError`, `NativeError`, and `PanicError`.
+
+`defer` runs at scope exit, including return, `Err` propagation, and fatal failure. Deferred actions run in reverse
+order.
+
+Froglet 0.1 has no catchable exceptions. Expected failures use `Result`; programming errors stop execution.
+
+## 12. Diagnostics
+
+Every diagnostic contains a stable code, English message, file path, line, column, source span, and Froglet stack.
+The C# cause is visible only in development mode.
+
+```text
+FLET2003 TypeError: Sprite has no property named "speeed".
+
+  main.flet:18:12
+  |
+18|     player.speeed += 10;
+  |            ^^^^^^
+
+Stack trace:
+  at update(dt)          main.flet:18:12
+  at <event win.update>  main.flet:24:16
+  at <engine>
+```
+
+| Range | Category |
+|---|---|
+| `FLET1xxx` | lexing, syntax, and validation |
+| `FLET2xxx` | Froglet runtime errors |
+| `FLET3xxx` | bindings and engine errors |
+| `FLET4xxx` | modules and files |
+| `FLET5xxx` | real-time constraints and budgets |
+| `FLET9xxx` | compiler or VM internal failures |
+
+The parser recovers when safe so one analysis can report multiple errors. No code runs while source diagnostics exist.
+An event failure is reported once rather than every frame.
+
+## 13. Minimal Standard Library
+
+Global functions:
+
+```text
+print(value...)
+typeOf(value)
+len(value)
+Int(value)
+Float(value)
+String(value)
+range(start, end, step = 1)
+min(a, b)
+max(a, b)
+clamp(value, minimum, maximum)
+panic(message)
+assert(condition, message = "Assertion failed")
+```
+
+Initial namespaces are `Math`, `File`, `Json`, and `Memory`. Initial native utility types are `Buffer` and `Pool`.
+Fallible file and JSON operations always return `Result`.
+
+## 14. C# Bindings and Extension API
+
+Froglet lets `Core`, games, and external libraries register modules, functions, constants, controlled C# types,
+constructors, properties, methods, and events.
+
+An external extension references Froglet. It references `Core` only when it uses FrogEngine-specific types.
+
+### 14.1 Native Modules
+
+```csharp
+public sealed class NoiseFletModule : IFletModule
+{
+    public FletModuleInfo Info { get; } = new(
+        name: "noise",
+        version: new Version(1, 0, 0),
+        apiVersion: FletApiVersion.V1);
+
+    public void Register(FletModuleBuilder module)
+    {
+        module.Constant("DEFAULT_SCALE", 0.01);
+        module.Function("perlin2d", (double x, double y) => Noise.Perlin2D(x, y));
+    }
+}
+```
+
+```csharp
+FletHost host = new FletHostBuilder()
+    .AddModule(new FrogEngineFletModule(engine), exposeGlobally: true)
+    .AddModule(new NoiseFletModule())
+    .Build();
+```
+
+Third-party modules are namespaced by default:
+
+```flet
+import noise.perlin2d;
+
+var value = perlin2d(10.0, 20.0);
+```
+
+### 14.2 Low-Level API
+
+```csharp
+FletNativeFunctionInterface createSpriteInterface = new FletNativeFunctionInterface(
+    "Creates a sprite at the requested position and returns its engine object.",
+    "Sprite",
+    new[]
+    {
+        new FletNativeParameterInfo("x", "Number", description: "Initial horizontal position."),
+        new FletNativeParameterInfo("y", "Number", description: "Initial vertical position."),
+        new FletNativeParameterInfo("texture", "Any", isOptional: true, description: "Optional texture."),
+        new FletNativeParameterInfo("layer", "Int", isOptional: true, description: "Rendering layer.")
+    });
+
+module.NativeFunction(
+    "createSprite",
+    2,
+    4,
+    CreateSprite,
+    realTimeSafe: false,
+    mayAllocate: true,
+    functionInterface: createSpriteInterface);
+module.NativeProperty("Sprite", "x", GetSpriteX, realTimeSafe: true, mayAllocate: false);
+module.NativeMethod("Sprite", "move", 2, 2, MoveSprite, realTimeSafe: true, mayAllocate: false);
+```
+
+The interface records a summary, return type, parameter names, parameter types, optional parameters, descriptions,
+and variadic behavior. Registration validates that the interface matches the executable arity. The compiler uses the
+metadata for argument diagnostics and return-type inference. Editors can enumerate the same descriptors through
+`FletHost.GetFunctionsForModule()` to provide completion, hover documentation, signatures, and parameter hints.
+
+Creation returns `FletValue.FromNativeObject("Sprite", handle)`. A native member callback receives the native object
+as `arguments[0]`; method arity counts only the arguments written after the receiver in Froglet source.
+
+`FletCallContext` provides host services, source position, and error factories. Modules must not store runtimes in
+static state.
+
+### 14.3 Attributes and Source Generation
+
+```csharp
+[FletModule("noise")]
+public static partial class NoiseApi
+{
+    [FletFunction("perlin2d")]
+    public static double Perlin2D(double x, double y) => Noise.Perlin2D(x, y);
+}
+```
+
+A source generator produces registration and adapters at build time. It performs no runtime reflection and remains
+compatible with trimming and AOT. The fluent API always remains available without the generator.
+
+### 14.4 External Libraries and Safety
+
+External modules are added through project references, NuGet packages, or FrogEditor-approved plugin manifests.
+A `.flet` script cannot load an arbitrary .NET assembly. Dynamic loading may be unavailable in AOT exports;
+statically referenced modules remain compatible.
+
+Native functions are resolved to numeric descriptor IDs before execution. Native member dispatch performs one
+registered `(type, member)` dictionary lookup per call site and type, then stores the descriptor in a monomorphic
+inline cache. Warm member calls perform no text lookup, reflection, or `object[]` allocation.
+
+Interop rules:
+
+- only registered members are visible;
+- conversions are validated before entering C#;
+- every function declares real-time safety, allocation behavior, and allowed domains;
+- every event declares parameters and delivery phase;
+- 0.1 has no native overload resolution;
+- expected engine failure becomes `Err(EngineError(...))`;
+- unexpected C# failure becomes fatal `NativeError`;
+- no C# exception crosses the Froglet boundary directly.
+
+## 15. Source Modules and Classes
+
+Froglet source files form a compile-time module graph rooted at the entry file. An import names one symbol:
+
+```flet
+import game.math.isOdd;
+import game.math.{isOdd, isEven};
+import game.math.*;
+import core.createSprite;
+```
+
+The final path segment is the local symbol name. For a source import, the preceding segments map to a `.flet` file
+relative to the entry directory. `game.math.isOdd` therefore loads `game/math.flet`. For a native import, the whole
+path resolves against a C# module registration such as `core.createSprite`.
+
+Source functions are private by default. Only an explicitly exported function can cross a file boundary:
+
+```flet
+export fun isOdd(value: Int): Bool {
+    return value % 2 != 0;
+}
+
+fun privateHelper(): Int {
+    return 42;
+}
+```
+
+Imports and exports are allowed only at module scope. The compiler resolves the complete graph, rejects cycles and
+missing or private symbols, and emits one linked bytecode module. Calls use function or native descriptor IDs, so
+imports add no dynamic lookup to the frame loop. Every instruction retains its source-file index for diagnostics.
+
+Grouped imports name several symbols between braces. Wildcard imports expose every exported source function or every
+registered native function in a module. Expansion happens during compilation, and conflicting local names produce
+`FLET1308` instead of silently shadowing one another.
+
+In this milestone, imported source files may contain imports, private functions, and exported functions. Executable
+top-level statements and event handlers belong to the entry file. Import aliases, re-exports, exported variables,
+package manifests, and imported classes are future work.
+
+Entry-module classes support mutable `var` fields, read-only `const` fields, methods, `this`, member assignment, and
+zero-argument construction through `ClassName()`. Field defaults are currently literals. Instances use identity
+equality and a stable VM-assigned identity hash; mutable fields never participate in hashing. Class allocation is
+forbidden in real-time callbacks, while existing instances and bounded methods can be used there.
+
+The source graph is loaded only while compiling `.flet` files. Exported games will serialize the linked graph into
+`.fbc`, so source files are not required at runtime.
+
+Module diagnostics are:
+
+```text
+FLET1301 invalid source import or missing entry path
+FLET1302 imported module cannot be read
+FLET1303 import cycle
+FLET1304 duplicate export
+FLET1305 unsupported exported declaration
+FLET1306 missing or private imported symbol
+FLET1307 executable code or event in an imported module
+FLET1308 duplicate or conflicting imported name
+FLET1309 import or export outside module scope
+```
+
+## 16. Indicative Grammar
+
+```ebnf
+program         = separators, { declaration, separators } ;
+declaration     = importDecl | exportDecl | classDecl | variableDecl | functionDecl | statement ;
+
+importDecl      = "import", modulePath, ".", importSelection ;
+modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
+importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;
+exportDecl      = "export", functionDecl ;
+classDecl       = "class", IDENTIFIER, "{", separators,
+                  {classMember, separators}, "}" ;
+classMember     = variableDecl | functionDecl ;
+
+variableDecl    = inferredVariableDecl | typeFirstVariableDecl ;
+inferredVariableDecl
+                = ("var" | "const"), IDENTIFIER,
+                  [":", typeRef], "=", expression ;
+typeFirstVariableDecl
+                = [("var" | "const")], typeRef, IDENTIFIER,
+                  "=", expression ;
+functionDecl    = "fun", IDENTIFIER, "(", [parameters], ")",
+                  [":", typeRef], block ;
+parameters      = parameter, {",", parameter} ;
+parameter       = IDENTIFIER, [":", typeRef], ["=", expression] ;
+typeRef         = IDENTIFIER, ["<", typeRef, {",", typeRef}, ">"] ;
+
+statement       = block
+                | ifStatement
+                | whileStatement
+                | forStatement
+                | eventStatement
+                | matchStatement
+                | returnStatement
+                | breakStatement
+                | continueStatement
+                | deferStatement
+                | expression ;
+
+block           = "{", separators, {declaration, separators}, "}" ;
+ifStatement     = "if", "(", expression, ")", block,
+                  ["else", (ifStatement | block)] ;
+whileStatement  = "while", "(", expression, ")", block ;
+forStatement    = "for", "(", IDENTIFIER, "in", expression, ")", block ;
+eventStatement  = "on", eventPath, ["(", [eventParameters], ")"],
+                  ["when", expression], block ;
+eventPath       = IDENTIFIER, {".", IDENTIFIER} ;
+eventParameters = IDENTIFIER, {",", IDENTIFIER} ;
+matchStatement  = "match", expression, "{", separators,
+                  {matchArm, separators}, "}" ;
+matchArm        = pattern, "=>", (block | expression) ;
+pattern         = "Ok", "(", IDENTIFIER, ")"
+                | "Err", "(", IDENTIFIER, ")"
+                | literal
+                | "_" ;
+returnStatement = "return", [expression] ;
+breakStatement  = "break" ;
+continueStatement = "continue" ;
+deferStatement  = "defer", (block | expression) ;
+
+expression      = assignment ;
+assignment      = nullCoalesce,
+                  [("=" | "+=" | "-=" | "*=" | "/=" | "%="), assignment] ;
+nullCoalesce    = logicalOr, {"??", logicalOr} ;
+logicalOr       = logicalAnd, {"||", logicalAnd} ;
+logicalAnd      = equality, {"&&", equality} ;
+equality        = comparison, {("==" | "!="), comparison} ;
+comparison      = range, {("<" | "<=" | ">" | ">="), range} ;
+range           = additive, ["..", additive] ;
+additive        = multiplicative, {("+" | "-"), multiplicative} ;
+multiplicative  = unary, {("*" | "/" | "%"), unary} ;
+unary           = [("!" | "+" | "-")], unary | postfix ;
+postfix         = primary, {call | memberAccess | indexAccess | "?"} ;
+call            = "(", [arguments], ")" ;
+arguments       = argument, {",", argument} ;
+argument        = [IDENTIFIER, ":"], expression ;
+memberAccess    = ".", IDENTIFIER ;
+indexAccess     = "[", expression, "]" ;
+
+primary         = literal
+                | IDENTIFIER
+                | resultConstructor
+                | listLiteral
+                | mapLiteral
+                | anonymousFunction
+                | "(", expression, ")" ;
+resultConstructor = ("Ok" | "Err"), "(", expression, ")" ;
+anonymousFunction = "fun", "(", [parameters], ")", [":", typeRef], block ;
+listLiteral     = "[", [expression, {",", expression}], "]" ;
+mapLiteral      = "{", [mapEntry, {",", mapEntry}], "}" ;
+mapEntry        = (IDENTIFIER | STRING), ":", expression ;
+literal         = INTEGER | FLOAT | UNIT_NUMBER | STRING | "true" | "false" | "null" ;
+separators      = {NEWLINE | ";"} ;
+```
+
+## 17. Out of Scope for Froglet 0.1
+
+- inheritance, interfaces, custom constructors, and exported classes;
+- packages, import aliases, and re-exports;
+- catchable `try/catch` exceptions;
+- complete coroutines and `async`/`await`;
+- generators and `yield`;
+- operator overloading;
+- macros and metaprogramming;
+- arbitrary C# reflection access;
+- native or JIT compilation;
+- script-controlled parallelism;
+- Python syntax compatibility.
+
+## 18. MVP Acceptance Criteria
+
+Froglet 0.1 is functional when it can:
+
+1. analyze `.flet` and produce localized diagnostics;
+2. compile and execute variables, expressions, blocks, conditions, and loops;
+3. declare and call functions with closures;
+4. manipulate strings, lists, and maps;
+5. propagate and handle `Result`;
+6. guarantee cleanup with `defer`;
+7. create a window, sprite, and text through FrogEngine bindings;
+8. register `on window.update(dt)` and invoke it from `ScriptWindow.OnUpdate`;
+9. stop a failing callback without repeating its error;
+10. load precompiled `.fbc` without parsing its original source;
+11. run the moving-square example without Python;
+12. measure compilation time, VM time, and native binding time separately;
+13. register an `IFletModule` from an external project;
+14. resolve native calls before execution and diagnose missing modules;
+15. reject non-real-time bindings from real-time callbacks;
+16. stop an instruction-budget overrun without blocking the host;
+17. execute warmed-up numeric and local VM operations without allocation;
+18. fill reusable buffers without allocating a list per frame;
+19. link private-by-default source modules and preserve diagnostics for every imported file.
+
+## 19. Open Questions for Froglet 0.2
+
+- inheritance, records, and custom constructor semantics;
+- exported variables and module initialization order;
+- structural equality and hashing for immutable records;
+- deep immutability of constants;
+- hot reload behavior for existing functions and objects;
+- thresholds and platforms for optional hot-function IL compilation.

@@ -1,0 +1,83 @@
+{
+  "Class declaration": {
+    "prefix": "class",
+    "body": [
+      "class ${1:Name} {",
+      "    var ${2:field}: ${3:Any} = ${4:null};",
+      "",
+      "    fun ${5:method}(${6:parameters}): ${7:Void} {",
+      "        ${0}",
+      "    }",
+      "}"
+    ],
+    "description": "Class declaration"
+  },
+  "Grouped import": {
+    "prefix": "importgroup",
+    "body": [
+      "import ${1:module}.{${2:symbols}};"
+    ],
+    "description": "Grouped import"
+  },
+  "Wildcard import": {
+    "prefix": "importall",
+    "body": [
+      "import ${1:module}.*;"
+    ],
+    "description": "Wildcard import"
+  },
+  "Import exported function": {
+    "prefix": "import",
+    "body": [
+      "import ${1:module}.${0:symbol};"
+    ],
+    "description": "Import exported function"
+  },
+  "Exported function declaration": {
+    "prefix": "exportfun",
+    "body": [
+      "export fun ${1:name}(${2:parameters})${3:: ReturnType} {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Exported function declaration"
+  },
+  "Function declaration": {
+    "prefix": "fun",
+    "body": [
+      "fun ${1:name}(${2:parameters}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Function declaration"
+  },
+  "If block": {
+    "prefix": "if",
+    "body": [
+      "if (${1:condition}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "If block"
+  },
+  "If/else block": {
+    "prefix": "ifelse",
+    "body": [
+      "if (${1:condition}) {",
+      "    ${2}",
+      "} else {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "If/else block"
+  },
+  "While loop": {
+    "prefix": "while",
+    "body": [
+      "while (${1:condition}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "While loop"
+  }
+}

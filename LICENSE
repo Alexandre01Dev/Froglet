@@ -1,0 +1,96 @@
+Froglet is licensed in two parts, decided by the author on 2026-12-19:
+
+- what builds, checks, edits or analyses programs (the compilers, the `frog` tool, the language server, the debug
+  adapter, the MCP server, the editor extensions, the evals and benchmarks, the installers' tooling, the scripts) is
+  under the Mozilla Public License, Version 2.0: LICENSE-MPL, or https://mozilla.org/MPL/2.0/;
+  SPDX-License-Identifier: MPL-2.0
+- what ends up inside a user's program or is needed to run it (the runtimes and virtual machines, the standard
+  library, Froglet’s own packages), and the examples, starters, documentation and site, is dual-licensed under either of the
+  Apache License, Version 2.0 (LICENSE-APACHE, or https://www.apache.org/licenses/LICENSE-2.0) or the MIT license
+  (LICENSE-MIT, or https://opensource.org/licenses/MIT), at your option;
+  SPDX-License-Identifier: MIT OR Apache-2.0
+
+Copyright (c) 2026 Alexandre Taillet
+
+Which path is under which licence: the most specific path listed below wins. A LICENSE file inside a folder says
+the same for that folder.
+
+MPL-2.0
+  Froglet/                    the C# compiler, project system and tooling, except its sub-folders listed under
+                              MIT OR Apache-2.0
+  Froglet.CodeRun/            the runner of documentation and package examples
+  Froglet.DebugAdapter/       the debug adapter
+  Froglet.Generators/         Froglet.Sdk, the C# source generator
+  Froglet.InterfaceModel/     the model and renderer of .fleti contracts
+  Froglet.Js/                 the JavaScript compilers, except the runtime files listed under MIT OR Apache-2.0
+  Froglet.Moss/               the MOSS compiler
+  Froglet.Packages/           frog's package manager, except the starter text listed under MIT OR Apache-2.0
+  Froglet.Packages.Native/    frog bind, native builds and the mod runners
+  Froglet.Registry/           frogpkg, the package registry
+  Froglet.Workbench/          the language workbench
+  Editors/                    the editor extensions, the language registry and the pond embed protocol
+  Tests/                      the tests of the toolchain
+  Web/                        the playground and the WebAssembly tooling
+  installer/                  the installers and the release scripts, except installer/ai/
+  deploy/                     the example deployments of frogpkg
+  scripts/                    the repository's scripts
+  Site/tools/                 the scripts that build the site
+  Packages/tools/             the scripts that test and document the packages
+  Tools/                      every tool, except the paths listed under MIT OR Apache-2.0
+
+MIT OR Apache-2.0
+  Bundled/                    the standard library and the language's bundled packages
+  Packages/                   the packages, except Packages/tools/ and the LilyFrame packages listed below
+  Froglet.Packages/FrogTemplates.cs, Froglet.Packages/Projects/FrogProjectCreator.cs
+                              the starter text `frog new` and `frog init` write into a new project
+  Froglet.Fory/               the Apache Fory XLang module a program links
+  Froglet.Gpu/                the @gpu module and its runtime
+  Froglet/Runtime/            the virtual machine
+  Froglet/StandardLibrary/    the standard library's native functions
+  Froglet/Native/             the C runtime a native build links
+  Froglet/Hosting/            the embedding API a host program links
+  Froglet/Tiering/            the IL and native tiers that run a module
+  Froglet/Bytecode/           the bytecode format the virtual machine loads
+  Froglet/Mods/               the bytecode verifier run when a mod is loaded
+  Froglet/Interop/            the Java and Python interop glue
+  Froglet.Js/froglet-rt.js, Froglet.Js/Web/froglet-lib.js, Froglet.Js/Web/froglet-page.js,
+  Froglet.Js/Web/froglet-dev.js
+                              the JavaScript runtimes a built page or module loads
+  EngineContracts/            the snapshot of FrogEngine's host contracts
+  Examples/                   the examples
+  Docs/, docs/                the documentation
+  Site/                       the site's content, except Site/tools/
+  installer/ai/               what the installer puts in ~/.frog/ai for agents
+  Tools/FletVm/               the virtual machine written in Froglet, which runs mods and pages
+  Tools/FletLlvm/runtime/     the C runtime of the LLVM backend
+  Tools/FletJvm/runtime/      the Java runtime of the JVM backend
+  Tools/FrogJava/             the Java runtime and its sample, except Tools/FrogJava/scripts/
+  Tools/FrogPython/           the Python runtime and its sample, except Tools/FrogPython/scripts/
+  Tools/FrogCliSelfHost/web/  the JavaScript virtual machine a built page loads
+  Tools/FrogCliSelfHost/src/Cli/PageRuntime.flet, Tools/FrogCliSelfHost/src/Cli/WebRuntime.flet
+                              the same runtime as Froglet strings the page writer copies
+  Tools/FrogCliSelfHost/examples/, Tools/FrogCliSelfHost/Docs/
+                              examples and documentation
+  Tools/FrogletEvals/starters/, Tools/FrogletEvals/text/, Tools/FrogletEvals/pack/
+                              the starters, the language's text and the lookup pack, which the installer ships to
+                              agents
+  any other file              for example the documents at the root of the repository
+
+LilyFrame
+  Packages/lilyframe/LICENSE, Packages/lilyframe/CLA.md and Packages/lilyframe/LICENSES/
+                              copies of LilyFrame's terms for the following packages only
+  Packages/lilyframe/{all,compiler,cronet,host,jsbridge,ui,webview}/
+                              LilyFrame's first-party files are available under AGPL-3.0-only. Community and
+                              Enterprise are separate alternatives. See each package's LICENSE and LICENSES/.
+  Packages/lilyframe/legacy/  the two historical packages retain their original MIT terms and third-party notices
+
+Third-party code and files that carry their own licence keep it, in the LICENSE or notice file of their folder:
+ThirdParty/ (for example ThirdParty/mimalloc),
+Examples/FrogForeignLibraries/fnv/ and stats/, Tests/Froglet.Tests/Fixtures/FrogBind/stb/, Site/shell/fonts/ (SIL
+Open Font License) and Froglet.Registry/Web/Grammars/ (THIRD-PARTY-NOTICES.txt).
+
+Contributions
+  For the seven current LilyFrame packages listed above, see Packages/lilyframe/CLA.md and the instructions
+  in Packages/lilyframe/README.md. The LilyFrame contributor agreement does not apply to Froglet itself.
+  For other paths, unless you state otherwise, a contribution intentionally submitted for inclusion is licensed
+  under the licence of the path it changes, as above, without any additional terms or conditions.

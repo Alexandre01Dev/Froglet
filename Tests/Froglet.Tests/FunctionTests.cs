@@ -1,0 +1,218 @@
+using Froglet.Bytecode;
+using Froglet.Compilation;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Xunit;
+
+namespace Froglet.Tests;
+
+public sealed class FunctionTests
+{
+    [Fact]
+    public void Execute_FunctionUsesParametersLocalsAndReturnValue()
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        const string source = """
+            fun add(left, right) {
+                var result = left + right;
+                return result;
+            }
+
+            print(add(20, 22));
+            """;
+
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        BytecodeModule module = Assert.IsType<BytecodeModule>(compilation.Module);
+
+        FletExecutionResult execution = new FletVirtualMachine(module, host).Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.Equal($"42{Environment.NewLine}", output.ToString());
+        Assert.Single(module.Functions);
+        Assert.Equal(3, module.Functions[0].LocalCount);
+        Assert.Contains(module.Instructions, instruction => instruction.OpCode == OpCode.CallFlet);
+        Assert.Contains(module.Instructions, instruction => instruction.OpCode == OpCode.LoadLocal);
+        Assert.Contains(module.Instructions, instruction => instruction.OpCode == OpCode.StoreLocal);
+        Assert.Contains(module.Instructions, instruction => instruction.OpCode == OpCode.Return);
+    }
+
+    [Fact]
+    public void Execute_SupportsForwardCallsAndRecursiveFunctions()
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        const string source = """
+            print(factorial(6));
+
+            fun factorial(value) {
+                if (value <= 1) {
+                    return 1;
+                }
+                return value * factorial(value - 1);
+            }
+            """;
+
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.Equal($"720{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void Execute_SupportsMutuallyRecursiveFunctions()
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        const string source = """
+            fun isEven(value) {
+                if (value == 0) {
+                    return true;
+                }
+                return isOdd(value - 1);
+            }
+
+            fun isOdd(value) {
+                if (value == 0) {
+                    return false;
+                }
+                return isEven(value - 1);
+            }
+
+            print(isEven(10), isOdd(10));
+            """;
+
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.Equal($"true false{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void Execute_GrowsAndReusesCallFrameStorageForDeepRecursion()
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        const string source = """
+            fun descend(value) {
+                if (value == 0) {
+                    return value;
+                }
+                return descend(value - 1);
+            }
+
+            print(descend(80), descend(80));
+            """;
+
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host, initialCallFrameCapacity: 4);
+
+        FletExecutionResult execution = vm.Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.Equal($"0 0{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void Execute_FunctionCanReadAndUpdateAGlobalVariable()
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        const string source = """
+            var count = 0;
+            fun increment() {
+                count = count + 1;
+                return count;
+            }
+
+            print(increment(), increment());
+            """;
+
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+
+        FletExecutionResult execution = vm.Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.Equal($"1 2{Environment.NewLine}", output.ToString());
+        Assert.True(vm.TryGetGlobal("count", out FletValue count));
+        Assert.Equal(FletValue.FromInteger(2), count);
+    }
+
+    [Fact]
+    public void Execute_FunctionWithoutExplicitReturnProducesNull()
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        FletCompilationResult compilation = FletCompilation
+            .Create("fun noValue() { var temporary = 1; }\nprint(noValue());")
+            .Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.Equal($"null{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void Compile_ReportsFrogletFunctionArityBeforeExecution()
+    {
+        FletCompilationResult compilation = FletCompilation
+            .Create("fun add(a, b) { return a + b; }\nadd(1);")
+            .Compile(CreateHost(TextWriter.Null));
+
+        var diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1205", diagnostic.Code);
+        Assert.Contains("expects 2 argument(s), but received 1", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compile_ReportsReturnOutsideAFunction()
+    {
+        FletCompilationResult compilation = FletCompilation
+            .Create("return 42;")
+            .Compile(CreateHost(TextWriter.Null));
+
+        var diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1210", diagnostic.Code);
+        Assert.Equal("A return statement can only be used inside a function.", diagnostic.Message);
+    }
+
+    [Fact]
+    public void Compile_ReportsDuplicateParametersAndNestedFunctions()
+    {
+        const string source = """
+            fun outer(value, value) {
+                fun inner() {
+                    return 1;
+                }
+                return value;
+            }
+            """;
+
+        FletCompilationResult compilation = FletCompilation
+            .Create(source)
+            .Compile(CreateHost(TextWriter.Null));
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1208");
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1209");
+    }
+
+    private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
+        .AddModule(new StandardFletModule(output), exposeGlobally: true)
+        .Build();
+
+    private static string FormatDiagnostics(FletCompilationResult result) =>
+        string.Join(Environment.NewLine, result.Diagnostics.Select(diagnostic => diagnostic.ToString()));
+}

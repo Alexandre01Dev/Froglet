@@ -1,0 +1,4 @@
+print("Hello from Froglet!");
+
+var engine = "FrogEngine";
+print("Running on", engine);

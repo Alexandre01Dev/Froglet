@@ -1,0 +1,313 @@
+# Froglet Reference Implementation
+
+Froglet is FrogEngine's lightweight game scripting language. Source files use the `.flet` extension and compile to
+portable Froglet bytecode executed by a virtual machine written entirely in C#.
+
+The `Froglet` project has no dependency on `Core`. FrogEngine and external libraries extend the language by
+registering `IFletModule` implementations with `FletHostBuilder`.
+
+## Implemented Language Subset
+
+- integer, floating-point, string, Boolean, and `null` runtime values;
+- `var`, `const`, assignment, lexical blocks, shadowing, and optional variable type annotations;
+- arithmetic, comparison, equality, and short-circuit logical operators;
+- `if`, `else`, `else if`, and `while`;
+- top-level functions with positional parameters, optional parameter and return types, and `return`;
+- forward calls, recursion, mutual recursion, local slots, and implicit `null` returns;
+- source modules with private-by-default functions, `export fun`, and dotted imports;
+- single, grouped, and wildcard imports for source and C# native functions;
+- entry-module classes with fields, methods, `this`, stable identity, and field type contracts;
+- `on game.start()`, `on game.update(dt)`, and `on game.fixedUpdate(step)` event handlers;
+- direct calls to pre-registered C# native functions;
+- immutable String values with properties and methods;
+- opaque native objects with property reads and method calls;
+- transitive rejection of non-real-time native calls from update callbacks;
+- structured compile-time diagnostics and source-mapped runtime errors.
+
+Functions currently have fixed arity. Default parameters, named arguments, generics, nested functions, and closures
+are planned but are not implemented yet.
+
+## Example
+
+```flet
+fun factorial(value: Int): Int {
+    if (value <= 1) {
+        return 1;
+    }
+
+    return value * factorial(value - 1);
+}
+
+var result = factorial(6);
+print("factorial", result);
+```
+
+## Source Modules
+
+An import names one symbol. The module path is relative to the entry file directory and maps to a `.flet` file:
+
+```flet
+import game.math.isOdd;
+
+var result = isOdd(9);
+```
+
+`game.math.isOdd` loads `game/math.flet` and imports its exported `isOdd` function. Functions are private unless
+they use `export fun`:
+
+```flet
+export fun isOdd(value: Int): Bool {
+    return !isEven(value);
+}
+
+fun isEven(value: Int): Bool {
+    return value % 2 == 0;
+}
+```
+
+Native functions use the same syntax, such as `import core.createSprite;`. Imports are resolved and linked during
+compilation, so source and native calls keep their direct numeric bytecode targets with no path lookup in the game
+loop. Imported source modules currently contain only imports and function declarations; event handlers and
+executable top-level state remain in the entry module.
+
+Grouped and wildcard imports work for both source and native modules:
+
+```flet
+import game.math.{clamp, lerp};
+import core.*;
+```
+
+A wildcard imports only public/exported symbols. Any duplicate local name is a compilation error rather than an
+implicit override.
+
+## Classes
+
+The first class milestone supports literal field defaults, methods, `this`, and zero-argument construction:
+
+```flet
+class Counter {
+    var value: Int = 0;
+
+    fun add(amount: Int): Int {
+        this.value = this.value + amount;
+        return this.value;
+    }
+}
+
+var counter = Counter();
+counter.add(2);
+```
+
+Ordinary class instances use identity equality and an immutable VM-assigned identity hash. Mutating a field never
+changes the hash, making instances safe future keys for `Map<Object, Value>`. Typed fields are checked statically
+when possible and at runtime across dynamic boundaries. Object construction allocates and is rejected inside
+`game.update` and `game.fixedUpdate`.
+
+Classes currently live only in the entry module. Custom `init` constructors, constructor arguments, inheritance,
+class exports, static members, records, and structural equality are not implemented yet.
+
+## Optional Type Contracts
+
+Froglet uses gradual typing. An omitted annotation keeps a variable or parameter dynamic; an annotation adds a
+runtime contract and enables earlier compiler diagnostics and precise editor completion:
+
+```flet
+fun move(player: Sprite, distance: Float): Void {
+    player.move(distance, 0);
+}
+
+var speed: Float = 240;
+```
+
+Variable declarations support both Froglet/Python-style and Java/Haxe-style ordering:
+
+```flet
+var player: Sprite = createSprite(0, 0);
+var Sprite secondPlayer = createSprite(0, 0);
+Sprite thirdPlayer = createSprite(0, 0);
+const Sprite mainPlayer = createSprite(0, 0);
+```
+
+`var` is optional only when a type is written before the name. Omitting both keeps the existing `var name = value`
+form. `const` is never implicit and always makes the binding read-only.
+
+The built-in type names are `Any`, `Null`, `Bool`, `Int`, `Float`, `Number`, `String`, and `Void`. Registered native
+types such as `Sprite` can also be used. `Int` is assignable to `Float` and `Number`; other conversions are explicit
+future work. Values whose static type is unknown are checked at runtime when they cross an annotated function or
+variable boundary.
+
+## String API
+
+Strings are immutable values, not Java-style wrapper objects. They support natural member syntax:
+
+| Member | Result | Real-time safe |
+|---|---|---|
+| `length`, `isEmpty` | size and empty state | yes |
+| `contains`, `startsWith`, `endsWith` | ordinal Boolean search | yes |
+| `indexOf` | ordinal index or `-1` | yes |
+| `substring`, `replace`, `trim` | new String | no |
+| `toUpper`, `toLower` | new invariant-case String | no |
+
+Allocating String methods are rejected in `game.update` and `game.fixedUpdate`. String interpolation, indexing,
+parsing conversions, and type-narrowing operators are not implemented yet.
+
+## Runtime Model
+
+The compiler emits a constant pool, indexed global and local slots, function metadata, and stack VM instructions.
+Function calls use reusable call-frame storage. The VM grows its value and frame arrays only when their warmed-up
+capacity is exceeded; ordinary local access and numeric bytecode instructions do not allocate. Native member call
+sites use monomorphic inline caches, so repeated access avoids dictionary lookup after the receiver type is known.
+
+Every execution has a deterministic instruction budget. The default is 1,000,000 bytecode instructions and hosts
+can provide a lower per-callback limit through `FletExecutionOptions`. `FletExecutionResult` reports the exact
+instruction count for profiling, including failed executions.
+
+Module initialization runs through `FletVirtualMachine.Execute()`. C# then dispatches events with `InvokeEvent()`.
+Globals remain alive between callbacks, while the value stack, call frames, and instruction budget are reset for
+each invocation. Missing handlers are ignored, which lets the engine broadcast optional events without branching.
+
+The next implementation milestones are bytecode serialization, collections, and richer engine object APIs. See
+[`FROGLET_SPEC.md`](../FROGLET_SPEC.md) for the complete Froglet 0.1 design target.
+
+## Running Froglet Files
+
+The standalone CLI compiles and executes a `.flet` file without loading `Core` or Python:
+
+```bash
+dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/hello.flet
+dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/control_flow.flet
+dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/functions.flet
+dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/modules/main.flet
+dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/classes.flet
+```
+
+Events can be invoked in order after module initialization. Every `--arg` belongs to the preceding `--invoke`:
+
+```bash
+dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- \
+  --invoke game.start \
+  --invoke game.update --arg 0.25 \
+  --invoke game.fixedUpdate --arg 0.016 \
+  Examples/Froglet/events.flet
+```
+
+CLI arguments are converted to `null`, Boolean, integer, floating-point, or string Froglet values.
+
+## FrogEngine Integration
+
+`Core` references `Froglet`, while `Froglet` remains independent from `Core`. A compiled script can be attached to
+`ScriptWindow` without Python or the GIL:
+
+```csharp
+using Core.Scripting.FrogletBindings;
+using Froglet.Runtime;
+
+FrogletScriptLoadResult load = FrogletScriptRuntime.LoadFileForWindow("game.flet", window);
+if (!load.IsSuccess)
+{
+    foreach (var diagnostic in load.Diagnostics)
+        Console.Error.WriteLine(diagnostic);
+    return;
+}
+
+using FrogletScriptRuntime script = load.Runtime!;
+FletExecutionResult initialization = script.Attach(window);
+if (!initialization.IsSuccess)
+    Console.Error.WriteLine(initialization.Error);
+
+window.Run();
+```
+
+`FrogletRuntimeOptions` configures initialization, start, update, and fixed-update instruction budgets. It also
+defines the fixed timestep and maximum catch-up steps per rendered frame. Callback failures are reported once and
+that callback is disabled, preventing the same error from flooding every frame.
+
+The first `CoreFletModule` registers these functions under `core`. They can be imported explicitly; global names
+remain available temporarily for backward compatibility:
+
+| Area | Functions |
+|---|---|
+| Window | `windowWidth`, `windowHeight`, `setBackground` |
+| Input | `keyDown`, `keyPressed`, `mouseX`, `mouseY` |
+| Sprite lifecycle | `createSprite`, `destroySprite`, `setVisible` |
+| Transform | `setPosition`, `spriteX`, `spriteY`, `setSize`, `setColor`, `setRotation` |
+
+`createSprite` returns an opaque `Sprite` value. The object exposes `x` and `y` properties plus `setPosition`,
+`move`, `setSize`, `setColor`, `setRotation`, `setVisible`, and `destroy` methods:
+
+```flet
+import core.createSprite;
+import core.windowHeight;
+import core.windowWidth;
+
+var player = createSprite(windowWidth() / 2, windowHeight() / 2);
+player.setSize(64, 64);
+player.setColor(0.2, 0.8, 0.3);
+
+on game.update(dt) {
+    player.move(120 * dt, 0);
+    var currentX = player.x;
+    var currentY = player.y;
+}
+```
+
+Object values contain a registered native type name and a validated integer handle; they never expose arbitrary C#
+objects or reflection. The original global sprite functions remain available for compatibility. Creation,
+destruction, and visibility changes are initialization operations; transforms and input calls are real-time safe.
+The complete example is
+[`sprite_movement.flet`](../Examples/Froglet/core/sprite_movement.flet).
+
+External C# modules can expose the same object-style API explicitly:
+
+```csharp
+module.NativeProperty("Particle", "x", GetX, realTimeSafe: true, mayAllocate: false);
+module.NativeMethod("Particle", "move", 2, 2, Move, realTimeSafe: true, mayAllocate: false);
+```
+
+Native property and method callbacks receive the native object as `arguments[0]`. Method arity describes only the
+arguments visible after the receiver in Froglet. Members are registered ahead of execution and Froglet cannot access
+unregistered .NET members.
+
+Native functions can publish one structured interface used by the compiler and language tools:
+
+```csharp
+module.NativeFunction(
+    "createParticle",
+    minimumArguments: 2,
+    maximumArguments: 2,
+    CreateParticle,
+    realTimeSafe: false,
+    mayAllocate: true,
+    functionInterface: new FletNativeFunctionInterface(
+        "Creates a particle at the requested position.",
+        "Particle",
+        [
+            new FletNativeParameterInfo("x", "Number", Description: "Initial X coordinate."),
+            new FletNativeParameterInfo("y", "Number", Description: "Initial Y coordinate.")
+        ]));
+```
+
+`FletHost.GetFunctionsForModule()` exposes the summary, formatted signature, return type, parameter names, optional
+flags, and parameter descriptions. Native interface types participate in compile-time argument checking and return
+type inference. This lets plugins display completion documentation without reflecting over arbitrary C# methods.
+
+Language-tool maintainers should read [`FROGLET_PLUGIN_HANDOFF.md`](../FROGLET_PLUGIN_HANDOFF.md) for the exact AST,
+diagnostic, type, and completion changes introduced by optional types and String members.
+
+Use a custom instruction budget when testing potentially unbounded code:
+
+```bash
+dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- \
+  --max-instructions 100 Examples/Froglet/errors/instruction_budget.flet
+```
+
+Compilation diagnostics and runtime errors are written to standard error with their original file, line, and
+column. An instruction-budget overrun produces `FLET5001`. The process exits with a non-zero code when loading,
+compilation, or execution fails.
+
+## Verification
+
+```bash
+dotnet build Froglet/Froglet.csproj -c Debug
+dotnet test Tests/Froglet.Tests/Froglet.Tests.csproj -c Debug
+```

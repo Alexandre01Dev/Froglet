@@ -1,0 +1,60 @@
+<idea-plugin>
+    <id>dev.frogengine.froglet</id>
+    <name>Froglet Language</name>
+    <vendor>FrogEngine</vendor>
+
+    <description><![CDATA[
+        Editor support for FrogEngine's Froglet scripting language.
+    ]]></description>
+
+    <depends>com.intellij.modules.platform</depends>
+    <depends>com.intellij.modules.lang</depends>
+
+    <extensions defaultExtensionNs="com.intellij">
+        <fileType
+            name="Froglet"
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.FrogletFileType"
+            fieldName="INSTANCE"
+            extensions="flet"/>
+        <lang.parserDefinition
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.parser.FrogletParserDefinition"/>
+        <lang.syntaxHighlighterFactory
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.highlighting.FrogletSyntaxHighlighterFactory"/>
+        <colorSettingsPage
+            implementation="com.frogengine.froglet.highlighting.FrogletColorSettingsPage"/>
+        <lang.commenter
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.FrogletCommenter"/>
+        <lang.braceMatcher
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.FrogletBraceMatcher"/>
+        <lang.formatter
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.formatting.FrogletFormattingModelBuilder"/>
+        <langCodeStyleSettingsProvider
+            implementation="com.frogengine.froglet.formatting.FrogletLanguageCodeStyleSettingsProvider"/>
+        <completion.contributor
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.completion.FrogletCompletionContributor"/>
+        <psi.referenceContributor
+            language="Froglet"
+            implementation="com.frogengine.froglet.navigation.FrogletReferenceContributor"/>
+        <lang.findUsagesProvider
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.navigation.FrogletFindUsagesProvider"/>
+        <annotator
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.modules.FrogletModuleAnnotator"/>
+        <annotator
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.classes.FrogletClassAnnotator"/>
+        <intentionAction>
+            <language>Froglet</language>
+            <className>com.frogengine.froglet.intentions.AddInferredTypeAnnotationIntention</className>
+            <category>Froglet</category>
+        </intentionAction>
+    </extensions>
+</idea-plugin>

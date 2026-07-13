@@ -1,0 +1,282 @@
+using Froglet.Bytecode;
+using Froglet.Compilation;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Froglet.Syntax;
+using Xunit;
+
+namespace Froglet.Tests;
+
+public sealed class TypeAnnotationTests
+{
+    [Fact]
+    public void Parse_PreservesTypeFirstVariableDeclarationForms()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("""
+            Sprite player = null;
+            const Int maximum = 10;
+            var Float speed = 2.5;
+            var score: Int = 0;
+            """);
+
+        Assert.Empty(tree.Diagnostics);
+        VariableDeclarationSyntax player = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[0]);
+        VariableDeclarationSyntax maximum = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[1]);
+        VariableDeclarationSyntax speed = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[2]);
+        VariableDeclarationSyntax score = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[3]);
+        Assert.Null(player.Keyword);
+        Assert.True(player.IsTypeFirst);
+        Assert.Equal("Sprite", player.Type?.Name);
+        Assert.Equal("player", player.Identifier.Text);
+        Assert.Equal(SyntaxKind.ConstKeyword, maximum.Keyword?.Kind);
+        Assert.True(maximum.IsTypeFirst);
+        Assert.Equal(SyntaxKind.VarKeyword, speed.Keyword?.Kind);
+        Assert.True(speed.IsTypeFirst);
+        Assert.False(score.IsTypeFirst);
+        Assert.NotNull(score.ColonToken);
+    }
+
+    [Fact]
+    public void CompileAndExecute_SupportsTypeFirstVariablesAndConstants()
+    {
+        const string source = """
+            Int score = 1;
+            score = score + 2;
+            var Float speed = 2;
+            const String title = "Froglet";
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("score", out FletValue score));
+        Assert.True(vm.TryGetGlobal("speed", out FletValue speed));
+        Assert.True(vm.TryGetGlobal("title", out FletValue title));
+        Assert.Equal(FletValue.FromInteger(3), score);
+        Assert.Equal(FletValue.FromInteger(2), speed);
+        Assert.Equal(FletValue.FromString("Froglet"), title);
+    }
+
+    [Fact]
+    public void Compile_EnforcesTypeFirstContractsAndConstants()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Int score = "wrong";
+            const Int maximum = 10;
+            maximum = 11;
+            """).Compile(CreateHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1215");
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1206");
+    }
+
+    [Fact]
+    public void Parse_PreservesTypeAnnotationTokensForLanguageTools()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("fun move(sprite: Sprite, distance: Float): Void { return; }");
+
+        Assert.Empty(tree.Diagnostics);
+        FunctionDeclarationSyntax function = Assert.IsType<FunctionDeclarationSyntax>(tree.Root.Statements[0]);
+        Assert.Equal("Sprite", function.Parameters[0].Type?.Name);
+        Assert.Equal("Float", function.Parameters[1].Type?.Name);
+        Assert.Equal("Void", function.ReturnType?.Name);
+        Assert.Equal(SyntaxKind.ColonToken, function.Parameters[0].ColonToken?.Kind);
+        Assert.Equal(SyntaxKind.ColonToken, function.ReturnTypeColonToken?.Kind);
+    }
+
+    [Fact]
+    public void CompileAndExecute_SupportsAnnotatedParametersAndReturns()
+    {
+        const string source = """
+            fun isEven(value: Int): Bool {
+                if (value == 0) {
+                    return true;
+                }
+                return isOdd(value - 1);
+            }
+
+            fun isOdd(value: Int): Bool {
+                if (value == 0) {
+                    return false;
+                }
+                return isEven(value - 1);
+            }
+
+            var result: Bool = isOdd(9);
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        BytecodeModule bytecode = Assert.IsType<BytecodeModule>(compilation.Module);
+        FletVirtualMachine vm = new(bytecode, host);
+        FletExecutionResult execution = vm.Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.True, result);
+        FletFunction function = bytecode.Functions[0];
+        Assert.Equal("Int", Assert.Single(function.Parameters).TypeName);
+        Assert.Equal("Bool", function.ReturnTypeName);
+    }
+
+    [Fact]
+    public void Compile_ReportsKnownArgumentVariableAndReturnMismatches()
+    {
+        const string source = """
+            fun decrement(value: Int): Int {
+                return "wrong";
+            }
+            var score: Int = "high";
+            decrement("one");
+            """;
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(CreateHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1215");
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1216");
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1217");
+    }
+
+    [Fact]
+    public void Execute_ChecksAnnotatedParametersAtDynamicCallBoundaries()
+    {
+        const string source = """
+            fun identity(value) {
+                return value;
+            }
+            fun decrement(value: Int): Int {
+                return value - 1;
+            }
+            decrement(identity("wrong"));
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "typed-call.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET2005", execution.Error?.Code);
+        Assert.Equal("Parameter 'value' expects 'Int', but received 'String'.", execution.Error?.Message);
+    }
+
+    [Fact]
+    public void Execute_ChecksAnnotatedReturnsWhenStaticTypeIsUnknown()
+    {
+        const string source = """
+            fun identity(value) {
+                return value;
+            }
+            fun answer(): Int {
+                return identity("wrong");
+            }
+            answer();
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "typed-return.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET2006", execution.Error?.Code);
+        Assert.Equal(
+            "Function 'answer' expects return type 'Int', but returned 'String'.",
+            execution.Error?.Message);
+    }
+
+    [Fact]
+    public void Compile_ReportsUnknownTypes()
+    {
+        FletCompilationResult compilation = FletCompilation
+            .Create("fun use(value: Missing): Missing { return value; }")
+            .Compile(CreateHost());
+
+        Assert.Equal(2, compilation.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1214"));
+    }
+
+    [Fact]
+    public void Execute_SupportsNullAndVoidContracts()
+    {
+        const string source = """
+            fun noValue(): Void {
+                return null;
+            }
+            noValue();
+            var missing: Null = null;
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("missing", out FletValue missing));
+        Assert.Equal(FletValue.Null, missing);
+    }
+
+    [Fact]
+    public void Compile_UsesAnnotationsToRejectMembersFromAnotherType()
+    {
+        FletCompilationResult compilation = FletCompilation
+            .Create("var value: Int = 1; value.toUpper();")
+            .Compile(CreateHost());
+
+        var diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1218", diagnostic.Code);
+        Assert.Equal("Type 'Int' has no method 'toUpper'.", diagnostic.Message);
+    }
+
+    [Fact]
+    public void Execute_ChecksAnnotatedVariablesWhenStaticTypeIsUnknown()
+    {
+        const string source = """
+            fun identity(value) {
+                return value;
+            }
+            var score: Int = identity("wrong");
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET2005", execution.Error?.Code);
+        Assert.Equal("Expected a value of type 'Int', found 'String'.", execution.Error?.Message);
+    }
+
+    [Fact]
+    public void InvokeEvent_ChecksAnnotatedEventParameters()
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation
+            .Create("on game.update(dt: Float) { var elapsed: Float = dt; }")
+            .Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+
+        Assert.True(vm.Execute().IsSuccess);
+        FletExecutionResult execution = vm.InvokeEvent(
+            FletEventNames.GameUpdate,
+            [FletValue.FromString("wrong")]);
+
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET2005", execution.Error?.Code);
+        Assert.Equal("Parameter 'dt' expects 'Float', but received 'String'.", execution.Error?.Message);
+    }
+
+    private static FletHost CreateHost() => new FletHostBuilder()
+        .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .Build();
+
+    private static string FormatDiagnostics(FletCompilationResult result) =>
+        string.Join(Environment.NewLine, result.Diagnostics.Select(diagnostic => diagnostic.ToString()));
+}

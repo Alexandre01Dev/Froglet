@@ -1,0 +1,5 @@
+import game.math.isOdd;
+import core.createSprite;
+
+var value = isOdd(9);
+var player: Sprite = createSprite(0, 0);

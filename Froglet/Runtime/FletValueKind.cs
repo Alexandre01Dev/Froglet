@@ -1,0 +1,12 @@
+namespace Froglet.Runtime;
+
+public enum FletValueKind : byte
+{
+    Null,
+    Bool,
+    Integer,
+    Float,
+    String,
+    NativeObject,
+    Object
+}

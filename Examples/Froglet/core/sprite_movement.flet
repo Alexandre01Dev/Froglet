@@ -1,0 +1,35 @@
+import core.createSprite;
+import core.keyDown;
+import core.setBackground;
+import core.windowHeight;
+import core.windowWidth;
+
+const Float speed = 240.0;
+Sprite player = createSprite(windowWidth() / 2, windowHeight() / 2);
+
+player.setSize(64, 64);
+player.setColor(0.2, 0.8, 0.3);
+
+on game.start() {
+    setBackground(0.05, 0.08, 0.12);
+}
+
+on game.update(dt) {
+    var x = player.x;
+    var y = player.y;
+
+    if (keyDown("LEFT")) {
+        x = x - speed * dt;
+    }
+    if (keyDown("RIGHT")) {
+        x = x + speed * dt;
+    }
+    if (keyDown("UP")) {
+        y = y - speed * dt;
+    }
+    if (keyDown("DOWN")) {
+        y = y + speed * dt;
+    }
+
+    player.setPosition(x, y);
+}

@@ -1,0 +1,316 @@
+package com.frogengine.froglet.completion;
+
+import com.frogengine.froglet.FrogletLanguage;
+import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
+import com.frogengine.froglet.classes.FrogletClassSupport;
+import com.frogengine.froglet.psi.FrogletClassDeclaration;
+import com.frogengine.froglet.psi.FrogletFieldDeclaration;
+import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.modules.FrogletModuleResolver;
+import com.frogengine.froglet.psi.FrogletTokenTypes;
+import com.intellij.codeInsight.completion.CompletionContributor;
+import com.intellij.codeInsight.completion.CompletionParameters;
+import com.intellij.codeInsight.completion.CompletionProvider;
+import com.intellij.codeInsight.completion.CompletionResultSet;
+import com.intellij.codeInsight.completion.CompletionType;
+import com.intellij.codeInsight.lookup.LookupElementBuilder;
+import com.intellij.patterns.PlatformPatterns;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.tree.IElementType;
+import com.intellij.util.ProcessingContext;
+import org.jetbrains.annotations.NotNull;
+
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Comparator;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+public final class FrogletCompletionContributor extends CompletionContributor {
+    public FrogletCompletionContributor() {
+        extend(
+            CompletionType.BASIC,
+            PlatformPatterns.psiElement().withLanguage(FrogletLanguage.INSTANCE),
+            new FrogletCompletionProvider()
+        );
+    }
+
+    private static final class FrogletCompletionProvider extends CompletionProvider<CompletionParameters> {
+        private static final Pattern IMPORT_POSITION = Pattern.compile(
+            "(?s).*\\bimport\\s+([\\p{L}\\p{Nd}_.]*)$"
+        );
+        private static final Pattern GROUPED_IMPORT_POSITION = Pattern.compile(
+            "(?s).*\\bimport\\s+([\\p{L}_][\\p{L}\\p{Nd}_.]*)\\.\\{[^}\\n;]*$"
+        );
+
+        @Override
+        protected void addCompletions(
+            @NotNull CompletionParameters parameters,
+            @NotNull ProcessingContext context,
+            @NotNull CompletionResultSet result
+        ) {
+            if (isInsideCommentOrString(parameters)) {
+                return;
+            }
+
+            CharSequence source = parameters.getEditor().getDocument().getImmutableCharSequence();
+            int caretOffset = parameters.getOffset();
+            String prefix = source.subSequence(0, Math.min(caretOffset, source.length())).toString();
+            boolean declarationName = prefix.matches(
+                "(?s).*\\b(?:var|const|fun)\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*$"
+            );
+            Map<String, FrogletSymbolScanner.FunctionSymbol> importedFunctions =
+                importedFunctions(parameters.getOriginalFile());
+            addClassConstructors(importedFunctions, parameters.getOriginalFile());
+            FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(
+                source,
+                caretOffset,
+                importedFunctions
+            );
+
+            Matcher importMatcher = IMPORT_POSITION.matcher(prefix);
+            Matcher groupedImportMatcher = GROUPED_IMPORT_POSITION.matcher(prefix);
+            boolean eventPath = prefix.matches("(?s).*\\bon\\s+[A-Za-z_.]*$");
+            boolean typePosition = prefix.matches("(?s).*:\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*$") ||
+                prefix.matches("(?s).*:\\s*$");
+            boolean memberPosition = prefix.matches("(?s).*\\.\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*$") ||
+                prefix.matches("(?s).*\\.\\s*$");
+            if (groupedImportMatcher.matches()) {
+                addImportSelections(result, parameters.getOriginalFile(), groupedImportMatcher.group(1));
+            } else if (importMatcher.matches()) {
+                addImportPaths(result, parameters.getOriginalFile(), importMatcher.group(1));
+            } else if (typePosition) {
+                addTypes(result, parameters.getOriginalFile());
+            } else if (eventPath) {
+                addEventSymbols(result);
+            } else if (memberPosition) {
+                String receiverType = FrogletSymbolScanner.inferReceiverType(source, caretOffset, symbols);
+                PsiElement atCaret = parameters.getOriginalFile().findElementAt(Math.max(0, caretOffset - 1));
+                FrogletClassDeclaration enclosing = atCaret == null ? null :
+                    com.intellij.psi.util.PsiTreeUtil.getParentOfType(atCaret, FrogletClassDeclaration.class);
+                if (receiverType.equals("Any") && prefix.matches("(?s).*\\bthis\\s*\\.[\\p{L}\\p{Nd}_]*$")) {
+                    receiverType = enclosing == null || enclosing.getName() == null ? "Any" : enclosing.getName();
+                }
+                addMembers(result, receiverType, symbols.realTimeContext(), parameters.getOriginalFile());
+            } else if (!declarationName) {
+                addKeywords(result, prefix);
+                addNativeSymbols(result, symbols.realTimeContext());
+                addFunctions(result, symbols, parameters.getOriginalFile());
+                addClasses(result, parameters.getOriginalFile(), symbols.realTimeContext());
+                addValues(result, symbols.visibleValues());
+            }
+        }
+
+        private static boolean isInsideCommentOrString(CompletionParameters parameters) {
+            int offset = Math.max(0, parameters.getOffset() - 1);
+            PsiElement element = parameters.getOriginalFile().findElementAt(offset);
+            if (element == null || element.getNode() == null) {
+                return false;
+            }
+            IElementType type = element.getNode().getElementType();
+            return type == FrogletTokenTypes.STRING || type == FrogletTokenTypes.LINE_COMMENT ||
+                type == FrogletTokenTypes.BLOCK_COMMENT;
+        }
+
+        private static void addKeywords(CompletionResultSet result, String prefix) {
+            List<String> keywords = new ArrayList<>(FrogletGeneratedSyntax.KEYWORDS);
+            keywords.sort(Comparator.naturalOrder());
+            boolean afterClosingBrace = prefix.stripTrailing().endsWith("}");
+            for (String keyword : keywords) {
+                if (keyword.equals("else") && !afterClosingBrace) {
+                    continue;
+                }
+                result.addElement(LookupElementBuilder.create(keyword)
+                    .bold()
+                    .withTypeText("keyword", true));
+            }
+            for (String keyword : List.of("class", "this")) {
+                if (!FrogletGeneratedSyntax.KEYWORDS.contains(keyword)) {
+                    result.addElement(LookupElementBuilder.create(keyword).bold().withTypeText("keyword", true));
+                }
+            }
+        }
+
+        private static void addTypes(CompletionResultSet result, PsiFile file) {
+            for (FrogletGeneratedSyntax.TypeInfo type : FrogletGeneratedSyntax.TYPES) {
+                result.addElement(LookupElementBuilder.create(type.name())
+                    .withTypeText(type.kind() + " type", true)
+                    .withTailText(" — " + type.documentation(), true));
+            }
+            for (FrogletClassDeclaration type : FrogletClassSupport.classes(file)) {
+                if (type.getName() != null) {
+                    result.addElement(LookupElementBuilder.create(type.getName()).withTypeText("class", true));
+                }
+            }
+        }
+
+        private static void addNativeSymbols(CompletionResultSet result, boolean realTimeContext) {
+            for (FrogletGeneratedSyntax.NativeSymbol symbol : FrogletGeneratedSyntax.NATIVE_SYMBOLS) {
+                LookupElementBuilder element = LookupElementBuilder.create(symbol.name())
+                    .withPresentableText(symbol.name())
+                    .withTailText(symbol.signature().substring(symbol.name().length()), true)
+                    .withTypeText(callableStatus(symbol.module(), symbol.realTimeSafe(), symbol.mayAllocate()), true);
+                if (realTimeContext && !symbol.realTimeSafe()) {
+                    element = element.withStrikeoutness(true);
+                }
+                result.addElement(element);
+            }
+        }
+
+        private static void addImportPaths(CompletionResultSet result, PsiFile file, String pathPrefix) {
+            String[] parts = pathPrefix.split("\\.", -1);
+            List<String> completed = parts.length <= 1
+                ? List.of()
+                : Arrays.asList(parts).subList(0, parts.length - 1);
+            for (FrogletModuleResolver.CompletionCandidate candidate :
+                FrogletModuleResolver.completionCandidates(file, completed)) {
+                result.addElement(LookupElementBuilder.create(candidate.lookup())
+                    .withTypeText(candidate.detail(), true));
+            }
+        }
+
+        private static void addImportSelections(CompletionResultSet result, PsiFile file, String modulePath) {
+            List<String> completed = Arrays.asList(modulePath.split("\\."));
+            for (FrogletModuleResolver.CompletionCandidate candidate :
+                FrogletModuleResolver.completionCandidates(file, completed)) {
+                result.addElement(LookupElementBuilder.create(candidate.lookup())
+                    .withTypeText(candidate.detail(), true));
+            }
+        }
+
+        private static Map<String, FrogletSymbolScanner.FunctionSymbol> importedFunctions(PsiFile file) {
+            Map<String, FrogletSymbolScanner.FunctionSymbol> functions = new LinkedHashMap<>();
+            for (FrogletModuleResolver.ImportSpec spec : FrogletModuleResolver.imports(file)) {
+                for (FrogletModuleResolver.ResolvedSymbol imported : FrogletModuleResolver.resolveSymbols(file, spec)) {
+                FrogletModuleResolver.ImportResolution resolution = imported.resolution();
+                if (resolution.kind() != FrogletModuleResolver.ResolutionKind.SOURCE_EXPORTED || resolution.function() == null) continue;
+                String name = resolution.function().getName();
+                if (name != null) {
+                    String signature = resolution.function().getSignature().replaceFirst("^fun\\s+", "");
+                    Matcher returnType = Pattern.compile("\\)\\s*:\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*)")
+                        .matcher(signature);
+                    functions.putIfAbsent(name, new FrogletSymbolScanner.FunctionSymbol(
+                        name,
+                        List.of(),
+                        returnType.find() ? returnType.group(1) : "Any",
+                        signature
+                    ));
+                }
+                }
+            }
+            return functions;
+        }
+
+        private static void addClassConstructors(
+            Map<String, FrogletSymbolScanner.FunctionSymbol> functions,
+            PsiFile file
+        ) {
+            for (FrogletClassDeclaration declaration : FrogletClassSupport.classes(file)) {
+                String name = declaration.getName();
+                if (name != null) {
+                    functions.putIfAbsent(name, new FrogletSymbolScanner.FunctionSymbol(
+                        name,
+                        List.of(),
+                        name,
+                        name + "(): " + name
+                    ));
+                }
+            }
+        }
+
+        private static void addMembers(
+            CompletionResultSet result,
+            String receiverType,
+            boolean realTimeContext,
+            PsiFile file
+        ) {
+            if (receiverType.equals("Any")) {
+                return;
+            }
+            for (FrogletGeneratedSyntax.TypeMember member : FrogletGeneratedSyntax.TYPE_MEMBERS) {
+                if (!member.type().equals(receiverType)) {
+                    continue;
+                }
+                LookupElementBuilder element = LookupElementBuilder.create(member.name())
+                    .withTailText(member.signature().substring(member.name().length()), true)
+                    .withTypeText(
+                        callableStatus(member.kind(), member.realTimeSafe(), member.mayAllocate()),
+                        true
+                    );
+                if (realTimeContext && !member.realTimeSafe()) {
+                    element = element.withStrikeoutness(true);
+                }
+                result.addElement(element);
+            }
+            FrogletClassDeclaration declaration = FrogletClassSupport.findClass(file, receiverType);
+            if (declaration != null) {
+                for (PsiElement member : FrogletClassSupport.members(declaration)) {
+                    if (member instanceof FrogletFieldDeclaration field && field.getName() != null) {
+                        result.addElement(LookupElementBuilder.create(field.getName())
+                            .withTypeText((field.isConstant() ? "const field · " : "field · ") + field.getTypeName(), true));
+                    } else if (member instanceof FrogletFunctionDeclaration method && method.getName() != null) {
+                        result.addElement(LookupElementBuilder.create(method.getName())
+                            .withTailText(method.getSignature().substring(("fun " + method.getName()).length()), true)
+                            .withTypeText("method", true));
+                    }
+                }
+            }
+        }
+
+        private static void addClasses(CompletionResultSet result, PsiFile file, boolean realTimeContext) {
+            for (FrogletClassDeclaration type : FrogletClassSupport.classes(file)) {
+                if (type.getName() == null) continue;
+                LookupElementBuilder element = LookupElementBuilder.create(type.getName())
+                    .withTailText("(): " + type.getName(), true)
+                    .withTypeText("class constructor · allocates" +
+                        (realTimeContext ? " · not real-time safe (FLET5004)" : ""), true);
+                result.addElement(realTimeContext ? element.withStrikeoutness(true) : element);
+            }
+        }
+
+        private static void addEventSymbols(CompletionResultSet result) {
+            for (FrogletGeneratedSyntax.EventSymbol symbol : FrogletGeneratedSyntax.EVENT_SYMBOLS) {
+                result.addElement(LookupElementBuilder.create(symbol.name())
+                    .withPresentableText(symbol.name())
+                    .withTailText(symbol.signature().substring(symbol.name().length()), true)
+                    .withTypeText("Froglet event", true));
+            }
+        }
+
+        private static void addFunctions(
+            CompletionResultSet result,
+            FrogletSymbolScanner.Symbols symbols,
+            PsiFile file
+        ) {
+            symbols.functions().forEach((name, function) -> {
+                if (FrogletClassSupport.findClass(file, name) == null) {
+                    result.addElement(LookupElementBuilder.create(name)
+                        .withTailText(function.signature().substring(name.length()), true)
+                        .withTypeText("function", true));
+                }
+            });
+        }
+
+        private static void addValues(
+            CompletionResultSet result,
+            Map<String, FrogletSymbolScanner.ValueSymbol> values
+        ) {
+            for (FrogletSymbolScanner.ValueSymbol value : values.values()) {
+                String typeText = value.declaredType() ? value.typeName() : value.typeName() + " (inferred)";
+                result.addElement(LookupElementBuilder.create(value.name()).withTypeText(typeText, true));
+            }
+        }
+
+        private static String callableStatus(String source, boolean realTimeSafe, boolean mayAllocate) {
+            List<String> notes = new ArrayList<>();
+            notes.add(source);
+            notes.add(realTimeSafe ? "real-time safe" : "not real-time safe (FLET5004)");
+            notes.add(mayAllocate ? "allocates" : "no allocation");
+            return String.join(" · ", notes);
+        }
+    }
+}

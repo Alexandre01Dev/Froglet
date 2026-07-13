@@ -1,0 +1,440 @@
+using Froglet.Text;
+
+namespace Froglet.Syntax;
+
+public abstract class SyntaxNode
+{
+    public abstract SyntaxKind Kind { get; }
+
+    public abstract TextSpan Span { get; }
+}
+
+public abstract class StatementSyntax : SyntaxNode;
+
+public abstract class ExpressionSyntax : SyntaxNode;
+
+public sealed class ImportDeclarationSyntax(
+    SyntaxToken importKeyword,
+    IReadOnlyList<SyntaxToken> pathSegments,
+    IReadOnlyList<SyntaxToken> dotTokens,
+    SyntaxToken? openBraceToken = null,
+    IReadOnlyList<SyntaxToken>? importedNames = null,
+    IReadOnlyList<SyntaxToken>? commaTokens = null,
+    SyntaxToken? closeBraceToken = null,
+    SyntaxToken? starToken = null) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ImportDeclaration;
+
+    public SyntaxToken ImportKeyword { get; } = importKeyword;
+
+    public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments;
+
+    public IReadOnlyList<SyntaxToken> DotTokens { get; } = dotTokens;
+
+    public SyntaxToken? OpenBraceToken { get; } = openBraceToken;
+
+    public IReadOnlyList<SyntaxToken> ImportedNames { get; } = importedNames ?? [];
+
+    public IReadOnlyList<SyntaxToken> CommaTokens { get; } = commaTokens ?? [];
+
+    public SyntaxToken? CloseBraceToken { get; } = closeBraceToken;
+
+    public SyntaxToken? StarToken { get; } = starToken;
+
+    public bool IsGrouped => OpenBraceToken is not null;
+
+    public bool IsWildcard => StarToken is not null;
+
+    public string QualifiedName => string.Join('.', PathSegments.Select(segment => segment.Text));
+
+    public string ModuleQualifiedName => IsGrouped || IsWildcard
+        ? QualifiedName
+        : string.Join('.', PathSegments.Take(Math.Max(0, PathSegments.Count - 1)).Select(segment => segment.Text));
+
+    public string ImportedName => IsGrouped || IsWildcard || PathSegments.Count == 0
+        ? string.Empty
+        : PathSegments[^1].Text;
+
+    public override TextSpan Span
+    {
+        get
+        {
+            int end = CloseBraceToken?.Span.End ?? StarToken?.Span.End ??
+                (PathSegments.Count == 0 ? ImportKeyword.Span.End : PathSegments[^1].Span.End);
+            return TextSpan.FromBounds(ImportKeyword.Span.Start, end);
+        }
+    }
+}
+
+public sealed class ExportDeclarationSyntax(
+    SyntaxToken exportKeyword,
+    StatementSyntax declaration) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ExportDeclaration;
+
+    public SyntaxToken ExportKeyword { get; } = exportKeyword;
+
+    public StatementSyntax Declaration { get; } = declaration;
+
+    public override TextSpan Span => TextSpan.FromBounds(ExportKeyword.Span.Start, Declaration.Span.End);
+}
+
+public sealed class ClassDeclarationSyntax(
+    SyntaxToken classKeyword,
+    SyntaxToken identifier,
+    SyntaxToken openBraceToken,
+    IReadOnlyList<StatementSyntax> members,
+    SyntaxToken closeBraceToken) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ClassDeclaration;
+
+    public SyntaxToken ClassKeyword { get; } = classKeyword;
+
+    public SyntaxToken Identifier { get; } = identifier;
+
+    public SyntaxToken OpenBraceToken { get; } = openBraceToken;
+
+    public IReadOnlyList<StatementSyntax> Members { get; } = members;
+
+    public SyntaxToken CloseBraceToken { get; } = closeBraceToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(ClassKeyword.Span.Start, CloseBraceToken.Span.End);
+}
+
+public sealed class CompilationUnitSyntax(
+    IReadOnlyList<StatementSyntax> statements,
+    SyntaxToken endOfFileToken) : SyntaxNode
+{
+    public override SyntaxKind Kind => SyntaxKind.CompilationUnit;
+
+    public IReadOnlyList<StatementSyntax> Statements { get; } = statements;
+
+    public SyntaxToken EndOfFileToken { get; } = endOfFileToken;
+
+    public override TextSpan Span => Statements.Count == 0
+        ? EndOfFileToken.Span
+        : TextSpan.FromBounds(Statements[0].Span.Start, EndOfFileToken.Span.End);
+}
+
+public sealed class VariableDeclarationSyntax(
+    SyntaxToken? keyword,
+    SyntaxToken identifier,
+    SyntaxToken? colonToken,
+    TypeReferenceSyntax? type,
+    SyntaxToken equalsToken,
+    ExpressionSyntax initializer) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.VariableDeclaration;
+
+    public SyntaxToken? Keyword { get; } = keyword;
+
+    public SyntaxToken Identifier { get; } = identifier;
+
+    public SyntaxToken? ColonToken { get; } = colonToken;
+
+    public TypeReferenceSyntax? Type { get; } = type;
+
+    public bool IsTypeFirst => Type is not null && ColonToken is null;
+
+    public SyntaxToken EqualsToken { get; } = equalsToken;
+
+    public ExpressionSyntax Initializer { get; } = initializer;
+
+    public override TextSpan Span => TextSpan.FromBounds(
+        Keyword?.Span.Start ?? Type?.Span.Start ?? Identifier.Span.Start,
+        Initializer.Span.End);
+}
+
+public sealed class BlockStatementSyntax(
+    SyntaxToken openBraceToken,
+    IReadOnlyList<StatementSyntax> statements,
+    SyntaxToken closeBraceToken) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.BlockStatement;
+
+    public SyntaxToken OpenBraceToken { get; } = openBraceToken;
+
+    public IReadOnlyList<StatementSyntax> Statements { get; } = statements;
+
+    public SyntaxToken CloseBraceToken { get; } = closeBraceToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(OpenBraceToken.Span.Start, CloseBraceToken.Span.End);
+}
+
+public sealed class IfStatementSyntax(
+    SyntaxToken ifKeyword,
+    ExpressionSyntax condition,
+    BlockStatementSyntax thenStatement,
+    SyntaxToken? elseKeyword,
+    StatementSyntax? elseStatement) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.IfStatement;
+
+    public SyntaxToken IfKeyword { get; } = ifKeyword;
+
+    public ExpressionSyntax Condition { get; } = condition;
+
+    public BlockStatementSyntax ThenStatement { get; } = thenStatement;
+
+    public SyntaxToken? ElseKeyword { get; } = elseKeyword;
+
+    public StatementSyntax? ElseStatement { get; } = elseStatement;
+
+    public override TextSpan Span => TextSpan.FromBounds(
+        IfKeyword.Span.Start,
+        ElseStatement?.Span.End ?? ThenStatement.Span.End);
+}
+
+public sealed class WhileStatementSyntax(
+    SyntaxToken whileKeyword,
+    ExpressionSyntax condition,
+    BlockStatementSyntax body) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.WhileStatement;
+
+    public SyntaxToken WhileKeyword { get; } = whileKeyword;
+
+    public ExpressionSyntax Condition { get; } = condition;
+
+    public BlockStatementSyntax Body { get; } = body;
+
+    public override TextSpan Span => TextSpan.FromBounds(WhileKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class TypeReferenceSyntax(SyntaxToken nameToken) : SyntaxNode
+{
+    public override SyntaxKind Kind => SyntaxKind.TypeReference;
+
+    public SyntaxToken NameToken { get; } = nameToken;
+
+    public string Name => NameToken.Text;
+
+    public override TextSpan Span => NameToken.Span;
+}
+
+public sealed class ParameterSyntax(
+    SyntaxToken identifier,
+    SyntaxToken? colonToken = null,
+    TypeReferenceSyntax? type = null) : SyntaxNode
+{
+    public override SyntaxKind Kind => SyntaxKind.Parameter;
+
+    public SyntaxToken Identifier { get; } = identifier;
+
+    public SyntaxToken? ColonToken { get; } = colonToken;
+
+    public TypeReferenceSyntax? Type { get; } = type;
+
+    public override TextSpan Span => Type is null
+        ? Identifier.Span
+        : TextSpan.FromBounds(Identifier.Span.Start, Type.Span.End);
+}
+
+public sealed class FunctionDeclarationSyntax(
+    SyntaxToken funKeyword,
+    SyntaxToken identifier,
+    SyntaxToken openParenthesisToken,
+    IReadOnlyList<ParameterSyntax> parameters,
+    SyntaxToken closeParenthesisToken,
+    SyntaxToken? returnTypeColonToken,
+    TypeReferenceSyntax? returnType,
+    BlockStatementSyntax body) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.FunctionDeclaration;
+
+    public SyntaxToken FunKeyword { get; } = funKeyword;
+
+    public SyntaxToken Identifier { get; } = identifier;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public IReadOnlyList<ParameterSyntax> Parameters { get; } = parameters;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public SyntaxToken? ReturnTypeColonToken { get; } = returnTypeColonToken;
+
+    public TypeReferenceSyntax? ReturnType { get; } = returnType;
+
+    public BlockStatementSyntax Body { get; } = body;
+
+    public override TextSpan Span => TextSpan.FromBounds(FunKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class ReturnStatementSyntax(
+    SyntaxToken returnKeyword,
+    ExpressionSyntax? expression) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ReturnStatement;
+
+    public SyntaxToken ReturnKeyword { get; } = returnKeyword;
+
+    public ExpressionSyntax? Expression { get; } = expression;
+
+    public override TextSpan Span => Expression is null
+        ? ReturnKeyword.Span
+        : TextSpan.FromBounds(ReturnKeyword.Span.Start, Expression.Span.End);
+}
+
+public sealed class EventDeclarationSyntax(
+    SyntaxToken onKeyword,
+    IReadOnlyList<SyntaxToken> pathSegments,
+    IReadOnlyList<ParameterSyntax> parameters,
+    BlockStatementSyntax body) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.EventDeclaration;
+
+    public SyntaxToken OnKeyword { get; } = onKeyword;
+
+    public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments;
+
+    public IReadOnlyList<ParameterSyntax> Parameters { get; } = parameters;
+
+    public BlockStatementSyntax Body { get; } = body;
+
+    public string EventName => string.Join('.', PathSegments.Select(segment => segment.Text));
+
+    public override TextSpan Span => TextSpan.FromBounds(OnKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class ExpressionStatementSyntax(ExpressionSyntax expression) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ExpressionStatement;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public override TextSpan Span => Expression.Span;
+}
+
+public sealed class LiteralExpressionSyntax(SyntaxToken literalToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.LiteralExpression;
+
+    public SyntaxToken LiteralToken { get; } = literalToken;
+
+    public object? Value => LiteralToken.Value;
+
+    public override TextSpan Span => LiteralToken.Span;
+}
+
+public sealed class NameExpressionSyntax(SyntaxToken identifierToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.NameExpression;
+
+    public SyntaxToken IdentifierToken { get; } = identifierToken;
+
+    public override TextSpan Span => IdentifierToken.Span;
+}
+
+public sealed class AssignmentExpressionSyntax(
+    SyntaxToken identifierToken,
+    SyntaxToken equalsToken,
+    ExpressionSyntax expression) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.AssignmentExpression;
+
+    public SyntaxToken IdentifierToken { get; } = identifierToken;
+
+    public SyntaxToken EqualsToken { get; } = equalsToken;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public override TextSpan Span => TextSpan.FromBounds(IdentifierToken.Span.Start, Expression.Span.End);
+}
+
+public sealed class MemberAssignmentExpressionSyntax(
+    MemberAccessExpressionSyntax target,
+    SyntaxToken equalsToken,
+    ExpressionSyntax expression) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.MemberAssignmentExpression;
+
+    public MemberAccessExpressionSyntax Target { get; } = target;
+
+    public SyntaxToken EqualsToken { get; } = equalsToken;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public override TextSpan Span => TextSpan.FromBounds(Target.Span.Start, Expression.Span.End);
+}
+
+public sealed class UnaryExpressionSyntax(
+    SyntaxToken operatorToken,
+    ExpressionSyntax operand) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.UnaryExpression;
+
+    public SyntaxToken OperatorToken { get; } = operatorToken;
+
+    public ExpressionSyntax Operand { get; } = operand;
+
+    public override TextSpan Span => TextSpan.FromBounds(OperatorToken.Span.Start, Operand.Span.End);
+}
+
+public sealed class BinaryExpressionSyntax(
+    ExpressionSyntax left,
+    SyntaxToken operatorToken,
+    ExpressionSyntax right) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.BinaryExpression;
+
+    public ExpressionSyntax Left { get; } = left;
+
+    public SyntaxToken OperatorToken { get; } = operatorToken;
+
+    public ExpressionSyntax Right { get; } = right;
+
+    public override TextSpan Span => TextSpan.FromBounds(Left.Span.Start, Right.Span.End);
+}
+
+public sealed class ParenthesizedExpressionSyntax(
+    SyntaxToken openParenthesisToken,
+    ExpressionSyntax expression,
+    SyntaxToken closeParenthesisToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ParenthesizedExpression;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public override TextSpan Span =>
+        TextSpan.FromBounds(OpenParenthesisToken.Span.Start, CloseParenthesisToken.Span.End);
+}
+
+public sealed class MemberAccessExpressionSyntax(
+    ExpressionSyntax receiver,
+    SyntaxToken dotToken,
+    SyntaxToken nameToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.MemberAccessExpression;
+
+    public ExpressionSyntax Receiver { get; } = receiver;
+
+    public SyntaxToken DotToken { get; } = dotToken;
+
+    public SyntaxToken NameToken { get; } = nameToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(Receiver.Span.Start, NameToken.Span.End);
+}
+
+public sealed class CallExpressionSyntax(
+    ExpressionSyntax target,
+    SyntaxToken openParenthesisToken,
+    IReadOnlyList<ExpressionSyntax> arguments,
+    SyntaxToken closeParenthesisToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.CallExpression;
+
+    public ExpressionSyntax Target { get; } = target;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public IReadOnlyList<ExpressionSyntax> Arguments { get; } = arguments;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(Target.Span.Start, CloseParenthesisToken.Span.End);
+}

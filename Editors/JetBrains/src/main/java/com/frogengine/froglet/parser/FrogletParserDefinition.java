@@ -1,0 +1,69 @@
+package com.frogengine.froglet.parser;
+
+import com.frogengine.froglet.FrogletLanguage;
+import com.frogengine.froglet.lexer.FrogletLexer;
+import com.frogengine.froglet.psi.FrogletFile;
+import com.frogengine.froglet.psi.FrogletElementTypes;
+import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.psi.FrogletClassDeclaration;
+import com.frogengine.froglet.psi.FrogletFieldDeclaration;
+import com.frogengine.froglet.psi.FrogletTokenTypes;
+import com.intellij.lang.ASTNode;
+import com.intellij.lang.ParserDefinition;
+import com.intellij.lang.PsiParser;
+import com.intellij.lexer.Lexer;
+import com.intellij.openapi.project.Project;
+import com.intellij.psi.FileViewProvider;
+import com.intellij.psi.PsiElement;
+import com.intellij.psi.PsiFile;
+import com.intellij.psi.tree.IFileElementType;
+import com.intellij.psi.tree.TokenSet;
+import org.jetbrains.annotations.NotNull;
+
+public final class FrogletParserDefinition implements ParserDefinition {
+    public static final IFileElementType FILE = new IFileElementType(FrogletLanguage.INSTANCE);
+
+    @Override
+    public @NotNull Lexer createLexer(Project project) {
+        return new FrogletLexer();
+    }
+
+    @Override
+    public @NotNull PsiParser createParser(Project project) {
+        return new FrogletParser();
+    }
+
+    @Override
+    public @NotNull IFileElementType getFileNodeType() {
+        return FILE;
+    }
+
+    @Override
+    public @NotNull TokenSet getCommentTokens() {
+        return FrogletTokenTypes.COMMENTS;
+    }
+
+    @Override
+    public @NotNull TokenSet getStringLiteralElements() {
+        return FrogletTokenTypes.STRINGS;
+    }
+
+    @Override
+    public @NotNull PsiElement createElement(ASTNode node) {
+        if (node.getElementType() == FrogletElementTypes.FUNCTION_DECLARATION) {
+            return new FrogletFunctionDeclaration(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.CLASS_DECLARATION) {
+            return new FrogletClassDeclaration(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.FIELD_DECLARATION) {
+            return new FrogletFieldDeclaration(node);
+        }
+        return new com.intellij.extapi.psi.ASTWrapperPsiElement(node);
+    }
+
+    @Override
+    public @NotNull PsiFile createFile(@NotNull FileViewProvider viewProvider) {
+        return new FrogletFile(viewProvider);
+    }
+}

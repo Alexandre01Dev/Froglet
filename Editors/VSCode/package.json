@@ -1,0 +1,75 @@
+{
+  "name": "froglet-language",
+  "displayName": "Froglet Language",
+  "description": "Language support for FrogEngine's Froglet scripting language.",
+  "version": "0.4.0",
+  "publisher": "frogengine",
+  "license": "MPL-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://gitlab.dreamnetwork.cloud/Alexandre01/FrogEngine-Csharp.git",
+    "directory": "Editors/VSCode"
+  },
+  "engines": {
+    "vscode": "^1.90.0"
+  },
+  "categories": [
+    "Programming Languages"
+  ],
+  "keywords": [
+    "FrogEngine",
+    "Froglet",
+    "game development"
+  ],
+  "activationEvents": [
+    "onLanguage:froglet"
+  ],
+  "main": "./src/extension.js",
+  "scripts": {
+    "generate": "node ../Language/generate.mjs",
+    "generate:check": "node ../Language/generate.mjs --check",
+    "metadata:test": "node ../Language/test-metadata.mjs",
+    "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
+    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && npm test",
+    "package": "npx @vscode/vsce package"
+  },
+  "contributes": {
+    "configuration": {
+      "title": "Froglet",
+      "properties": {
+        "froglet.entryFile": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Path to the Froglet entry .flet file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the workspace folder is used."
+        }
+      }
+    },
+    "languages": [
+      {
+        "id": "froglet",
+        "aliases": [
+          "Froglet",
+          "froglet"
+        ],
+        "extensions": [
+          ".flet"
+        ],
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "froglet",
+        "scopeName": "source.froglet",
+        "path": "./syntaxes/froglet.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "froglet",
+        "path": "./snippets/froglet.json"
+      }
+    ]
+  }
+}
