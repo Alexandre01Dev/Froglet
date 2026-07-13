@@ -67,7 +67,7 @@ do not require it. Press F5 from a VS Code workspace opened at `Editors/VSCode` 
 3. Choose the `.vsix` file from `Editors/VSCode/`.
 4. Reload VS Code if prompted, then open a `.flet` file.
 
-The equivalent command-line installation is `code --install-extension path/to/froglet-language-0.3.0.vsix`.
+The equivalent command-line installation is `code --install-extension path/to/froglet-language-0.4.0.vsix`.
 
 ## Current limits
 

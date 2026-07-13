@@ -26,11 +26,17 @@ public sealed class FletNativeFunctionInterface
             ArgumentException.ThrowIfNullOrWhiteSpace(parameter.Name);
             ArgumentException.ThrowIfNullOrWhiteSpace(parameter.TypeName);
             if (!parameter.IsOptional && foundOptional)
-                throw new ArgumentException("Required parameters cannot follow optional parameters.", nameof(parameters));
+            {
+                throw new ArgumentException(
+                    "Required parameters cannot follow optional parameters.",
+                    nameof(parameters));
+            }
             foundOptional |= parameter.IsOptional;
         }
         if (isVariadic && parameters.Count == 0)
+        {
             throw new ArgumentException("A variadic interface requires a final parameter.", nameof(parameters));
+        }
 
         Summary = summary;
         ReturnTypeName = returnTypeName;

@@ -50,7 +50,7 @@ test("generated grammar highlights source module declarations and paths", () => 
   assert.match(grammarText, /export\|import/u);
   assert.match(grammarText, /support\.function\.imported\.froglet/u);
   assert.match(grammarText, /constant\.language\.wildcard\.froglet/u);
-  assert.match(grammarText, /punctuation\.section\.group\.begin\.froglet/u);
+  assert.match(grammarText, /punctuation\.section\.import\.froglet/u);
 });
 
 test("generated grammar highlights initial classes and this", () => {

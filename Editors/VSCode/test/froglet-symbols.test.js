@@ -43,6 +43,21 @@ test("scanner excludes unsupported nested functions", () => {
   assert.equal(symbols.functions.has("nested"), false);
 });
 
+test("scanner does not expose class fields as bare local values", () => {
+  const source = `
+class Counter {
+    var value: Int = 0;
+    fun add(value: Int): Int {
+        var next: Int = value + 1;
+        pri
+    }
+}
+`;
+  const symbols = scanSymbols(source, source.indexOf("pri") + 3);
+
+  assert.deepEqual([...symbols.visibleValues.keys()], ["value", "next"]);
+});
+
 test("event parameters are visible in event bodies", () => {
   const source = "on game.update(dt: Float) {\n    var elapsed: Float = dt;\n    pri\n}";
   const symbols = scanSymbols(source, source.lastIndexOf("pri") + 3);

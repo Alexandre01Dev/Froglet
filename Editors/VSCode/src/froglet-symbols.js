@@ -99,6 +99,7 @@ function collectFunctions(tokens) {
 
 function collectVisibleValues(tokens, functions, caretOffset) {
   const scopes = [new Map()];
+  const scopeKinds = ["module"];
   let pendingParameters = [];
 
   for (let index = 0; index < tokens.length; index++) {
@@ -116,16 +117,23 @@ function collectVisibleValues(tokens, functions, caretOffset) {
 
     if (token.text === "{") {
       scopes.push(new Map(pendingParameters.map((parameter) => [parameter.name, parameter])));
+      const isClassBody = tokens[index - 2]?.text === "class" && isIdentifier(tokens[index - 1]);
+      scopeKinds.push(isClassBody ? "class" : "block");
       pendingParameters = [];
       continue;
     }
     if (token.text === "}") {
       if (scopes.length > 1) {
         scopes.pop();
+        scopeKinds.pop();
       }
       continue;
     }
     if ((token.text === "var" || token.text === "const") && isIdentifier(tokens[index + 1])) {
+      // Class fields require an explicit `this.` receiver and must not leak into bare-name completion.
+      if (scopeKinds.at(-1) === "class") {
+        continue;
+      }
       const name = tokens[index + 1].text;
       let cursor = index + 2;
       let typeName = ANY;

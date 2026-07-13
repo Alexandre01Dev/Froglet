@@ -179,6 +179,29 @@ test("grouped and wildcard imports expand exported source and native symbols", (
   assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1306"), false);
 });
 
+test("grouped and wildcard source imports support navigation, references, and rename", () => {
+  const root = path.resolve("/virtual/froglet-group-navigation");
+  const groupPath = path.join(root, "group.flet");
+  const wildcardPath = path.join(root, "wildcard.flet");
+  const sourcePath = path.join(root, "game/math.flet");
+  const index = createModuleIndex([
+    { path: groupPath, source: "import game.math.{add}; var grouped = add();" },
+    { path: wildcardPath, source: "import game.math.*; var wildcard = add();" },
+    { path: sourcePath, source: "export fun add(): Int { return 1; }" }
+  ], root);
+  const grouped = index.modulesByPath.get(groupPath);
+  const target = resolveSymbolAt(index, groupPath, grouped.source.lastIndexOf("add()") + 1);
+  const references = findReferences(index, target, true);
+  const edits = renameSymbol(index, target, "sum");
+
+  assert.equal(target.path, sourcePath);
+  assert.ok(references.some((entry) => entry.path === groupPath));
+  assert.ok(references.some((entry) => entry.path === wildcardPath));
+  assert.ok(edits.some((entry) => entry.path === groupPath &&
+    grouped.source.slice(entry.start, entry.end) === "add"));
+  assert.ok(edits.some((entry) => entry.path === wildcardPath));
+});
+
 test("group completion excludes selected symbols and wildcard conflicts emit FLET1308", () => {
   const root = path.resolve("/virtual/froglet-group-completion");
   const index = createModuleIndex([
@@ -255,4 +278,19 @@ var invalid = Invalid(1);
   for (const code of ["FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1406"]) {
     assert.ok(codes.includes(code), `Expected ${code}.`);
   }
+});
+
+test("classes in imported source modules remain entry-only", () => {
+  const root = path.resolve("/virtual/froglet-imported-class");
+  const index = createModuleIndex([
+    { path: path.join(root, "main.flet"), source: "import game.model.make;" },
+    {
+      path: path.join(root, "game/model.flet"),
+      source: "class Model { var id: Int = 0; } export fun make(): Int { return 1; }"
+    }
+  ], root);
+
+  assert.ok(index.diagnostics.some((entry) =>
+    entry.code === "FLET1307" && entry.path.endsWith("game/model.flet")
+  ));
 });
