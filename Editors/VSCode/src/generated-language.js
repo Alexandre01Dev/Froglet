@@ -12,6 +12,7 @@ module.exports = {
       "import",
       "init",
       "on",
+      "ref",
       "var"
     ],
     "control": [
@@ -95,6 +96,30 @@ module.exports = {
     "typeFirstVarOptional": true,
     "typeFirstConstExplicit": true,
     "preserveDeclarationLayout": true
+  },
+  "references": {
+    "keyword": "ref",
+    "parameterModifier": true,
+    "callSiteModifier": true,
+    "aliasCanonicalSyntax": "ref name = target",
+    "aliasAlternateSyntax": "ref var name = target",
+    "aliasScope": "callableLocal",
+    "eventParameters": false,
+    "typeCompatibility": "invariant",
+    "targetKinds": [
+      "mutableVariable",
+      "mutableField",
+      "writableNativeProperty"
+    ],
+    "compoundAssignmentOperators": [
+      "+=",
+      "-=",
+      "*=",
+      "/=",
+      "%="
+    ],
+    "compoundMemberAndIndexAssignment": false,
+    "generatedCSharpModifier": "ref"
   },
   "classes": {
     "entryModuleOnly": true,
@@ -699,7 +724,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -713,7 +739,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -735,7 +762,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -757,7 +785,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -779,7 +808,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -801,7 +831,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -830,7 +861,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -859,7 +891,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -873,7 +906,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -887,7 +921,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -901,7 +936,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Sprite",
@@ -909,6 +945,7 @@ module.exports = {
       "kind": "property",
       "signature": "x: Float",
       "returnType": "Float",
+      "isWritable": true,
       "realTimeSafe": true,
       "mayAllocate": false,
       "documentation": "Gets this sprite X coordinate.",
@@ -923,6 +960,7 @@ module.exports = {
       "kind": "property",
       "signature": "y: Float",
       "returnType": "Float",
+      "isWritable": true,
       "realTimeSafe": true,
       "mayAllocate": false,
       "documentation": "Gets this sprite Y coordinate.",
@@ -958,7 +996,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "core",
-      "interfaceFileName": "core.fleti"
+      "interfaceFileName": "core.fleti",
+      "isWritable": false
     },
     {
       "type": "Sprite",
@@ -987,7 +1026,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "core",
-      "interfaceFileName": "core.fleti"
+      "interfaceFileName": "core.fleti",
+      "isWritable": false
     },
     {
       "type": "Sprite",
@@ -1016,7 +1056,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "core",
-      "interfaceFileName": "core.fleti"
+      "interfaceFileName": "core.fleti",
+      "isWritable": false
     },
     {
       "type": "Sprite",
@@ -1059,7 +1100,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "core",
-      "interfaceFileName": "core.fleti"
+      "interfaceFileName": "core.fleti",
+      "isWritable": false
     },
     {
       "type": "Sprite",
@@ -1081,7 +1123,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "core",
-      "interfaceFileName": "core.fleti"
+      "interfaceFileName": "core.fleti",
+      "isWritable": false
     },
     {
       "type": "Sprite",
@@ -1103,7 +1146,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "core",
-      "interfaceFileName": "core.fleti"
+      "interfaceFileName": "core.fleti",
+      "isWritable": false
     },
     {
       "type": "Sprite",
@@ -1117,7 +1161,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "core",
-      "interfaceFileName": "core.fleti"
+      "interfaceFileName": "core.fleti",
+      "isWritable": false
     },
     {
       "type": "List",
@@ -1131,7 +1176,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "List",
@@ -1153,7 +1199,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "List",
@@ -1175,7 +1222,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "List",
@@ -1197,7 +1245,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "List",
@@ -1219,7 +1268,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "List",
@@ -1233,7 +1283,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Map",
@@ -1247,7 +1298,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Map",
@@ -1269,7 +1321,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Map",
@@ -1298,7 +1351,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Map",
@@ -1327,7 +1381,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Map",
@@ -1349,7 +1404,8 @@ module.exports = {
       ],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Map",
@@ -1363,7 +1419,8 @@ module.exports = {
       "parameters": [],
       "isVariadic": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     }
   ],
   "diagnostics": [
@@ -1456,6 +1513,30 @@ module.exports = {
       "summary": "Statically non-Int List index or slice bound."
     },
     {
+      "code": "FLET1228",
+      "summary": "Invalid ref alias scope or const ref alias."
+    },
+    {
+      "code": "FLET1229",
+      "summary": "Event parameters cannot be ref."
+    },
+    {
+      "code": "FLET1230",
+      "summary": "Ref argument types are invariant."
+    },
+    {
+      "code": "FLET1231",
+      "summary": "Invalid, constant, or read-only ref target."
+    },
+    {
+      "code": "FLET1232",
+      "summary": "Compound member or index assignment is not implemented."
+    },
+    {
+      "code": "FLET1233",
+      "summary": "Missing or unexpected ref argument modifier."
+    },
+    {
       "code": "FLET1301",
       "summary": "Invalid source import or source import without an entry file path."
     },
@@ -1546,6 +1627,14 @@ module.exports = {
     {
       "code": "FLET2006",
       "summary": "Runtime annotated return type mismatch."
+    },
+    {
+      "code": "FLET2007",
+      "summary": "Runtime call expected or rejected a ref argument."
+    },
+    {
+      "code": "FLET2008",
+      "summary": "Runtime reference target is stale."
     },
     {
       "code": "FLET2401",

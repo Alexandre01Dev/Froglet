@@ -135,9 +135,11 @@ native type Sprite {
 
     /// Gets this sprite X coordinate.
     /// Real-time: safe. Allocation: none.
+    /// Writable: yes.
     native property x: Float;
 
     /// Gets this sprite Y coordinate.
     /// Real-time: safe. Allocation: none.
+    /// Writable: yes.
     native property y: Float;
 }

@@ -19,6 +19,10 @@ const interfaceSources = new Map(await Promise.all(metadata.interfaces.modules.m
 ])));
 enrichNativeMemberMetadata(metadata, interfaceSources);
 validateEnrichedNativeMembers(metadata);
+const packagedInterfaceSources = new Map([...interfaceSources].map(([fileName, source]) => [
+  fileName,
+  addWritableInterfaceDocumentation(source, fileName, metadata)
+]));
 
 const outputs = new Map([
   [
@@ -67,7 +71,7 @@ const outputs = new Map([
   ]
 ]);
 
-for (const [fileName, source] of interfaceSources) {
+for (const [fileName, source] of packagedInterfaceSources) {
   outputs.set(path.join(editorsDirectory, "VSCode/interfaces", fileName), source);
   outputs.set(path.join(editorsDirectory, "JetBrains/src/main/resources/froglet-interfaces", fileName), source);
 }
@@ -99,7 +103,7 @@ if (hasDrift) {
 }
 
 function validateMetadata(value) {
-  assert.equal(value.schemaVersion, 7, "Unsupported metadata schema version.");
+  assert.equal(value.schemaVersion, 8, "Unsupported metadata schema version.");
   assert.equal(value.id, "froglet");
   assert.deepEqual(value.extensions, [".flet"]);
 
@@ -115,6 +119,7 @@ function validateMetadata(value) {
   assert.ok(value.keywords.declaration.includes("exclude"), "exclude must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("class"), "class must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("init"), "init must be an implemented declaration keyword.");
+  assert.ok(value.keywords.declaration.includes("ref"), "ref must be an implemented declaration keyword.");
   assert.ok(value.keywords.control.includes("for"), "for must be an implemented control keyword.");
   assert.ok(value.keywords.control.includes("in"), "in must be an implemented control keyword.");
   assert.ok(!implementedKeywords.includes("step") && !value.futureKeywords.includes("step"),
@@ -158,6 +163,19 @@ function validateMetadata(value) {
   assert.equal(value.variables.typeFirstVarOptional, true);
   assert.equal(value.variables.typeFirstConstExplicit, true);
   assert.equal(value.variables.preserveDeclarationLayout, true);
+  assert.equal(value.references.keyword, "ref");
+  assert.equal(value.references.parameterModifier, true);
+  assert.equal(value.references.callSiteModifier, true);
+  assert.equal(value.references.aliasCanonicalSyntax, "ref name = target");
+  assert.equal(value.references.aliasAlternateSyntax, "ref var name = target");
+  assert.equal(value.references.aliasScope, "callableLocal");
+  assert.equal(value.references.eventParameters, false);
+  assert.equal(value.references.typeCompatibility, "invariant");
+  assert.deepEqual(value.references.targetKinds,
+    ["mutableVariable", "mutableField", "writableNativeProperty"]);
+  assert.deepEqual(value.references.compoundAssignmentOperators, ["+=", "-=", "*=", "/=", "%="]);
+  assert.equal(value.references.compoundMemberAndIndexAssignment, false);
+  assert.equal(value.references.generatedCSharpModifier, "ref");
 
   assert.equal(value.classes.entryModuleOnly, true);
   assert.equal(value.classes.importable, false);
@@ -267,6 +285,7 @@ function validateMetadata(value) {
     assert.ok(typeNames.includes(member.returnType) ||
       member.type === "List" && member.returnType === "T", `Unknown member return type: ${member.returnType}`);
     assert.ok(!memberKeys.has(`${member.type}.${member.name}`), `Duplicate member: ${member.type}.${member.name}`);
+    assert.equal(typeof (member.isWritable ?? false), "boolean");
     memberKeys.add(`${member.type}.${member.name}`);
   }
   for (const symbol of value.nativeSymbols) {
@@ -291,10 +310,11 @@ function validateMetadata(value) {
     "FLET1102", "FLET1105", "FLET1106", "FLET1107",
     "FLET1205", "FLET1206", "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219",
     "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226", "FLET1227",
+    "FLET1228", "FLET1229", "FLET1230", "FLET1231", "FLET1232", "FLET1233",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305", "FLET1306", "FLET1307", "FLET1308", "FLET1309",
     "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408",
     "FLET1501", "FLET1502", "FLET1503", "FLET1504",
-    "FLET2005", "FLET2006", "FLET2401", "FLET2402", "FLET2403",
+    "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2401", "FLET2402", "FLET2403",
     "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003", "FLET3004",
     "FLET4005", "FLET4006", "FLET4007"
   ]) {
@@ -303,6 +323,9 @@ function validateMetadata(value) {
 
   const operators = Object.values(value.operators).flat();
   assert.ok(operators.length > 0, "At least one operator is required.");
+  for (const operator of value.references.compoundAssignmentOperators) {
+    assert.ok(value.operators.assignment.includes(operator), `Missing compound assignment operator ${operator}.`);
+  }
   assert.ok(value.brackets.some(([open, close]) => open === "{" && close === "}"));
   assert.ok(value.brackets.some(([open, close]) => open === "(" && close === ")"));
   assert.ok(value.brackets.some(([open, close]) => open === "[" && close === "]"));
@@ -349,7 +372,9 @@ function enrichNativeMemberMetadata(value, sources) {
           module: module.name,
           interfaceFileName: module.fileName,
           documentation: documentation.find((entry) =>
-            entry.length > 0 && !entry.startsWith("@param ") && !entry.startsWith("Real-time:")) ?? "",
+            entry.length > 0 && !entry.startsWith("@param ") && !entry.startsWith("Real-time:") &&
+              !entry.startsWith("Writable:")) ?? "",
+          isWritable: parseInterfaceWritable(documentation),
           ...safety
         });
       }
@@ -361,7 +386,11 @@ function enrichNativeMemberMetadata(value, sources) {
   value.typeMembers = value.typeMembers.map((member) => {
     const descriptor = descriptors.get(`${member.type}.${member.name}`);
     assert.ok(descriptor, `Missing .fleti declaration for ${member.type}.${member.name}.`);
-    const merged = { ...member, ...descriptor };
+    const merged = {
+      ...member,
+      ...descriptor,
+      isWritable: descriptor.isWritable ?? member.isWritable ?? false
+    };
     if (member.type === "List" && member.signature.includes("T")) {
       const semanticParameters = parseInterfaceParameters(member.signature, []);
       merged.signature = member.signature;
@@ -407,10 +436,41 @@ function parseInterfaceSafety(documentation) {
   return { realTimeSafe: match[1] === "safe", mayAllocate: match[2] === "possible" };
 }
 
+function parseInterfaceWritable(documentation) {
+  const line = documentation.find((entry) => entry.startsWith("Writable:"));
+  if (!line) return undefined;
+  const match = /^Writable: (yes|no)\.$/u.exec(line);
+  assert.ok(match, `Invalid .fleti writable documentation: ${line}.`);
+  return match[1] === "yes";
+}
+
+function addWritableInterfaceDocumentation(source, fileName, value) {
+  const moduleName = value.interfaces.modules.find((entry) => entry.fileName === fileName)?.name;
+  const output = [];
+  let currentType;
+  for (const rawLine of source.split(/(?<=\n)/u)) {
+    const line = rawLine.replace(/\r?\n$/u, "").trim();
+    const type = /^native type ([A-Za-z_][A-Za-z0-9_]*) \{$/u.exec(line);
+    if (type) currentType = type[1];
+    const property = /^native property ([A-Za-z_][A-Za-z0-9_]*):/u.exec(line);
+    if (currentType && property && !output.at(-1)?.includes("/// Writable:")) {
+      const member = value.typeMembers.find((candidate) =>
+        candidate.module === moduleName && candidate.type === currentType && candidate.name === property[1]);
+      const indentation = rawLine.match(/^\s*/u)?.[0] ?? "";
+      const newline = rawLine.endsWith("\r\n") ? "\r\n" : "\n";
+      output.push(`${indentation}/// Writable: ${member?.isWritable ? "yes" : "no"}.${newline}`);
+    }
+    output.push(rawLine);
+    if (line === "}") currentType = undefined;
+  }
+  return output.join("");
+}
+
 function validateEnrichedNativeMembers(value) {
   for (const member of value.typeMembers) {
     assert.ok(Array.isArray(member.parameters), `${member.type}.${member.name} parameters are missing.`);
     assert.equal(typeof member.isVariadic, "boolean");
+    assert.equal(typeof member.isWritable, "boolean");
     assert.ok(member.module.length > 0 && member.interfaceFileName.endsWith(".fleti"));
     for (const parameter of member.parameters) {
       assert.ok(parameter.description.length > 0,
@@ -512,6 +572,20 @@ function generateJava(value) {
     `        ${value.variables.typeFirstVarOptional},\n` +
     `        ${value.variables.typeFirstConstExplicit},\n` +
     `        ${value.variables.preserveDeclarationLayout}\n` +
+    `    );\n` +
+    `    public static final ReferenceSystem REFERENCES = new ReferenceSystem(\n` +
+    `        ${javaString(value.references.keyword)},\n` +
+    `        ${value.references.parameterModifier},\n` +
+    `        ${value.references.callSiteModifier},\n` +
+    `        ${javaString(value.references.aliasCanonicalSyntax)},\n` +
+    `        ${javaString(value.references.aliasAlternateSyntax)},\n` +
+    `        ${javaString(value.references.aliasScope)},\n` +
+    `        ${value.references.eventParameters},\n` +
+    `        ${javaString(value.references.typeCompatibility)},\n` +
+    `        ${javaList(value.references.targetKinds)},\n` +
+    `        ${javaList(value.references.compoundAssignmentOperators)},\n` +
+    `        ${value.references.compoundMemberAndIndexAssignment},\n` +
+    `        ${javaString(value.references.generatedCSharpModifier)}\n` +
     `    );\n` +
     `    public static final CollectionSystem COLLECTIONS = new CollectionSystem(\n` +
     `        ${javaString(value.collections.listType)},\n` +
@@ -617,6 +691,7 @@ function generateJava(value) {
       `            ${javaString(member.interfaceFileName)},\n` +
       `            ${member.realTimeSafe},\n` +
       `            ${member.mayAllocate},\n` +
+      `            ${member.isWritable},\n` +
       `            ${javaString(member.documentation)}\n` +
       `        )`).join(",\n") + `\n    );\n\n` +
     `    public static final List<DiagnosticInfo> DIAGNOSTICS = List.of(\n` +
@@ -666,6 +741,7 @@ function generateJava(value) {
     `        String interfaceFileName,\n` +
     `        boolean realTimeSafe,\n` +
     `        boolean mayAllocate,\n` +
+    `        boolean isWritable,\n` +
     `        String documentation\n` +
     `    ) {\n` +
     `    }\n` +
@@ -739,6 +815,21 @@ function generateJava(value) {
     `        boolean typeFirstVarOptional,\n` +
     `        boolean typeFirstConstExplicit,\n` +
     `        boolean preserveDeclarationLayout\n` +
+    `    ) {\n` +
+    `    }\n` +
+    `\n    public record ReferenceSystem(\n` +
+    `        String keyword,\n` +
+    `        boolean parameterModifier,\n` +
+    `        boolean callSiteModifier,\n` +
+    `        String aliasCanonicalSyntax,\n` +
+    `        String aliasAlternateSyntax,\n` +
+    `        String aliasScope,\n` +
+    `        boolean eventParameters,\n` +
+    `        String typeCompatibility,\n` +
+    `        List<String> targetKinds,\n` +
+    `        List<String> compoundAssignmentOperators,\n` +
+    `        boolean compoundMemberAndIndexAssignment,\n` +
+    `        String generatedCSharpModifier\n` +
     `    ) {\n` +
     `    }\n` +
     `\n    public record CollectionSystem(\n` +
@@ -1180,6 +1271,7 @@ function generateJavaScript(value) {
     modules: value.modules,
     interfaces: value.interfaces,
     variables: value.variables,
+    references: value.references,
     classes: value.classes,
     collections: value.collections,
     nativeImportPaths: value.nativeSymbols.map((symbol) => `${symbol.module}.${symbol.name}`),

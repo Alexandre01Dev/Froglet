@@ -98,6 +98,16 @@ assert.ok(implementedKeywords.includes("for"), "for must be an implemented colle
 assert.ok(implementedKeywords.includes("in"), "in must be an implemented collection-iteration keyword.");
 assert.ok(implementedKeywords.includes("break"), "break must be an implemented loop-control keyword.");
 assert.ok(implementedKeywords.includes("continue"), "continue must be an implemented loop-control keyword.");
+assert.ok(implementedKeywords.includes("ref"), "ref must be an implemented reference keyword.");
+assert.match(syntaxKind, /\bRefKeyword\b/u);
+assert.match(syntaxKind, /\bReferenceExpression\b/u);
+for (const token of ["PlusEqualsToken", "MinusEqualsToken", "StarEqualsToken", "SlashEqualsToken", "PercentEqualsToken"]) {
+  assert.match(syntaxKind, new RegExp(`\\b${token}\\b`, "u"));
+}
+assert.match(syntaxNodes, /class ReferenceExpressionSyntax/u);
+assert.match(syntaxNodes, /public bool IsReference/u);
+assert.equal(metadata.references.typeCompatibility, "invariant");
+assert.deepEqual(metadata.references.compoundAssignmentOperators, ["+=", "-=", "*=", "/=", "%="]);
 assert.equal(metadata.modules.sourceExtension, ".flet");
 assert.equal(metadata.modules.resolutionBase, "entryDirectory");
 assert.equal(metadata.modules.privateByDefault, true);
@@ -281,6 +291,7 @@ assert.match(generatedJava, /new NativeParameter\("x", "Number", false, "Initial
 assert.match(generatedJava, /CONTEXT_KEYWORDS/u);
 assert.match(generatedJava, /ClassSystem CLASSES/u);
 assert.match(generatedJava, /VariableDeclarations VARIABLES/u);
+assert.match(generatedJava, /ReferenceSystem REFERENCES/u);
 assert.match(generatedJava, /InterfaceSystem INTERFACES/u);
 assert.match(generatedJava, /CollectionSystem COLLECTIONS/u);
 assert.match(generatedJava, /InterfaceModule\("std", "std\.fleti", "Froglet\/Interfaces\/std\.fleti"\)/u);
@@ -364,8 +375,10 @@ for (const entry of metadata.interfaces.modules) {
     path.join(repositoryRoot, "Editors/JetBrains/src/main/resources/froglet-interfaces", entry.fileName),
     "utf8"
   );
-  assert.equal(vscodeCopy, canonical, `${entry.fileName} VS Code fallback drifted from its canonical interface.`);
-  assert.equal(jetBrainsCopy, canonical, `${entry.fileName} JetBrains fallback drifted from its canonical interface.`);
+  assert.equal(stripWritableDocumentation(vscodeCopy), canonical,
+    `${entry.fileName} VS Code fallback drifted from its canonical interface.`);
+  assert.equal(stripWritableDocumentation(jetBrainsCopy), canonical,
+    `${entry.fileName} JetBrains fallback drifted from its canonical interface.`);
 }
 const interfaceDeclarations = new Map([
   ["std", parseInterfaceDeclarations(standardInterface)],
@@ -403,6 +416,14 @@ assert.equal(generatedLanguage.typeMembers.find(
 assert.equal(generatedLanguage.typeMembers.find(
   (member) => member.type === "Sprite" && member.name === "move"
 ).documentation, "Moves this sprite by a delta.");
+assert.equal(generatedLanguage.typeMembers.find(
+  (member) => member.type === "Sprite" && member.name === "x"
+).isWritable, true);
+assert.equal(generatedLanguage.typeMembers.find(
+  (member) => member.type === "Sprite" && member.name === "y"
+).isWritable, true);
+assert.ok(generatedLanguage.typeMembers.filter((member) => member.kind === "property" &&
+  !(member.type === "Sprite" && ["x", "y"].includes(member.name))).every((member) => !member.isWritable));
 
 const editorStringMembers = metadata.typeMembers
   .filter((member) => member.type === "String")
@@ -667,4 +688,8 @@ function parseInterfaceDeclarations(source) {
     }
   }
   return { functions, members };
+}
+
+function stripWritableDocumentation(source) {
+  return source.replace(/^\s*\/\/\/ Writable: (?:yes|no)\.\r?\n/gmu, "");
 }

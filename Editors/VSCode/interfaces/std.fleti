@@ -27,6 +27,7 @@ native type List {
 
     /// Returns the number of values in this List.
     /// Real-time: safe. Allocation: none.
+    /// Writable: no.
     native property length: Int;
 
     /// Removes and returns the value at index.
@@ -53,6 +54,7 @@ native type Map {
 
     /// Returns the number of entries in this Map.
     /// Real-time: safe. Allocation: none.
+    /// Writable: no.
     native property length: Int;
 
     /// Removes key and returns whether it existed.
@@ -85,10 +87,12 @@ native type String {
 
     /// Returns whether the String has no characters.
     /// Real-time: safe. Allocation: none.
+    /// Writable: no.
     native property isEmpty: Bool;
 
     /// Returns the number of UTF-16 characters.
     /// Real-time: safe. Allocation: none.
+    /// Writable: no.
     native property length: Int;
 
     /// Returns a new String with ordinal replacements.

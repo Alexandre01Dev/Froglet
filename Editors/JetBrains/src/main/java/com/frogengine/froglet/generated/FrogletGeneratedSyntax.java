@@ -14,6 +14,7 @@ public final class FrogletGeneratedSyntax {
         "import",
         "init",
         "on",
+        "ref",
         "var"
     );
     public static final Set<String> CONTROL_KEYWORDS = Set.of(
@@ -37,6 +38,7 @@ public final class FrogletGeneratedSyntax {
         "import",
         "init",
         "on",
+        "ref",
         "var",
         "break",
         "continue",
@@ -52,9 +54,14 @@ public final class FrogletGeneratedSyntax {
         "true"
     );
     public static final List<String> OPERATORS = List.of(
+        "-=",
         "!=",
         "..",
+        "*=",
+        "/=",
         "&&",
+        "%=",
+        "+=",
         "<=",
         "==",
         ">=",
@@ -177,6 +184,26 @@ public final class FrogletGeneratedSyntax {
         true,
         true,
         true
+    );
+    public static final ReferenceSystem REFERENCES = new ReferenceSystem(
+        "ref",
+        true,
+        true,
+        "ref name = target",
+        "ref var name = target",
+        "callableLocal",
+        false,
+        "invariant",
+        List.of("mutableVariable", "mutableField", "writableNativeProperty"),
+        List.of(
+        "+=",
+        "-=",
+        "*=",
+        "/=",
+        "%="
+    ),
+        false,
+        "ref"
     );
     public static final CollectionSystem COLLECTIONS = new CollectionSystem(
         "List",
@@ -525,6 +552,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             true,
             false,
+            false,
             "Returns the number of UTF-16 characters."
         ),
         new TypeMember(
@@ -538,6 +566,7 @@ public final class FrogletGeneratedSyntax {
             "std",
             "std.fleti",
             true,
+            false,
             false,
             "Returns whether the String has no characters."
         ),
@@ -555,6 +584,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             true,
             false,
+            false,
             "Returns whether this String contains search."
         ),
         new TypeMember(
@@ -570,6 +600,7 @@ public final class FrogletGeneratedSyntax {
             "std",
             "std.fleti",
             true,
+            false,
             false,
             "Returns whether this String starts with prefix."
         ),
@@ -587,6 +618,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             true,
             false,
+            false,
             "Returns whether this String ends with suffix."
         ),
         new TypeMember(
@@ -602,6 +634,7 @@ public final class FrogletGeneratedSyntax {
             "std",
             "std.fleti",
             true,
+            false,
             false,
             "Returns the first ordinal index or -1."
         ),
@@ -620,6 +653,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             true,
+            false,
             "Returns a new String containing the requested range."
         ),
         new TypeMember(
@@ -637,6 +671,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             true,
+            false,
             "Returns a new String with ordinal replacements."
         ),
         new TypeMember(
@@ -651,6 +686,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             true,
+            false,
             "Returns a new String without surrounding whitespace."
         ),
         new TypeMember(
@@ -665,6 +701,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             true,
+            false,
             "Returns an invariant uppercase String."
         ),
         new TypeMember(
@@ -679,6 +716,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             true,
+            false,
             "Returns an invariant lowercase String."
         ),
         new TypeMember(
@@ -693,6 +731,7 @@ public final class FrogletGeneratedSyntax {
             "core.fleti",
             true,
             false,
+            true,
             "Gets this sprite X coordinate."
         ),
         new TypeMember(
@@ -707,6 +746,7 @@ public final class FrogletGeneratedSyntax {
             "core.fleti",
             true,
             false,
+            true,
             "Gets this sprite Y coordinate."
         ),
         new TypeMember(
@@ -723,6 +763,7 @@ public final class FrogletGeneratedSyntax {
             "core",
             "core.fleti",
             true,
+            false,
             false,
             "Sets this sprite position."
         ),
@@ -741,6 +782,7 @@ public final class FrogletGeneratedSyntax {
             "core.fleti",
             true,
             false,
+            false,
             "Moves this sprite by a delta."
         ),
         new TypeMember(
@@ -757,6 +799,7 @@ public final class FrogletGeneratedSyntax {
             "core",
             "core.fleti",
             true,
+            false,
             false,
             "Sets this sprite size in pixels."
         ),
@@ -777,6 +820,7 @@ public final class FrogletGeneratedSyntax {
             "core.fleti",
             true,
             false,
+            false,
             "Sets this sprite tint using normalized channels."
         ),
         new TypeMember(
@@ -792,6 +836,7 @@ public final class FrogletGeneratedSyntax {
             "core",
             "core.fleti",
             true,
+            false,
             false,
             "Sets this sprite clockwise rotation."
         ),
@@ -809,6 +854,7 @@ public final class FrogletGeneratedSyntax {
             "core.fleti",
             false,
             false,
+            false,
             "Shows or hides this sprite."
         ),
         new TypeMember(
@@ -821,6 +867,7 @@ public final class FrogletGeneratedSyntax {
             false,
             "core",
             "core.fleti",
+            false,
             false,
             false,
             "Destroys this sprite."
@@ -836,6 +883,7 @@ public final class FrogletGeneratedSyntax {
             "std",
             "std.fleti",
             true,
+            false,
             false,
             "Returns the number of values in this List."
         ),
@@ -853,6 +901,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             true,
+            false,
             "Appends a value to this List."
         ),
         new TypeMember(
@@ -867,6 +916,7 @@ public final class FrogletGeneratedSyntax {
             false,
             "std",
             "std.fleti",
+            false,
             false,
             false,
             "Removes and returns the value at index."
@@ -885,6 +935,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             false,
+            false,
             "Returns whether this List contains value."
         ),
         new TypeMember(
@@ -901,6 +952,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             false,
+            false,
             "Returns the first matching index or -1."
         ),
         new TypeMember(
@@ -913,6 +965,7 @@ public final class FrogletGeneratedSyntax {
             false,
             "std",
             "std.fleti",
+            false,
             false,
             false,
             "Removes every value from this List."
@@ -929,6 +982,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             true,
             false,
+            false,
             "Returns the number of entries in this Map."
         ),
         new TypeMember(
@@ -944,6 +998,7 @@ public final class FrogletGeneratedSyntax {
             "std",
             "std.fleti",
             true,
+            false,
             false,
             "Returns whether this Map contains key."
         ),
@@ -962,6 +1017,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             true,
             false,
+            false,
             "Returns the value for key, an optional fallback, or null."
         ),
         new TypeMember(
@@ -979,6 +1035,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             true,
+            false,
             "Stores a value for key and returns the value."
         ),
         new TypeMember(
@@ -995,6 +1052,7 @@ public final class FrogletGeneratedSyntax {
             "std.fleti",
             false,
             false,
+            false,
             "Removes key and returns whether it existed."
         ),
         new TypeMember(
@@ -1007,6 +1065,7 @@ public final class FrogletGeneratedSyntax {
             false,
             "std",
             "std.fleti",
+            false,
             false,
             false,
             "Removes every entry from this Map."
@@ -1036,6 +1095,12 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1225", "Unsupported generic type shape."),
         new DiagnosticInfo("FLET1226", "Statically incompatible typed List mutation."),
         new DiagnosticInfo("FLET1227", "Statically non-Int List index or slice bound."),
+        new DiagnosticInfo("FLET1228", "Invalid ref alias scope or const ref alias."),
+        new DiagnosticInfo("FLET1229", "Event parameters cannot be ref."),
+        new DiagnosticInfo("FLET1230", "Ref argument types are invariant."),
+        new DiagnosticInfo("FLET1231", "Invalid, constant, or read-only ref target."),
+        new DiagnosticInfo("FLET1232", "Compound member or index assignment is not implemented."),
+        new DiagnosticInfo("FLET1233", "Missing or unexpected ref argument modifier."),
         new DiagnosticInfo("FLET1301", "Invalid source import or source import without an entry file path."),
         new DiagnosticInfo("FLET1302", "Imported source module cannot be read."),
         new DiagnosticInfo("FLET1303", "Source import cycle."),
@@ -1059,6 +1124,8 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET2001", "Runtime operator operand type mismatch."),
         new DiagnosticInfo("FLET2005", "Runtime annotated variable or parameter type mismatch."),
         new DiagnosticInfo("FLET2006", "Runtime annotated return type mismatch."),
+        new DiagnosticInfo("FLET2007", "Runtime call expected or rejected a ref argument."),
+        new DiagnosticInfo("FLET2008", "Runtime reference target is stale."),
         new DiagnosticInfo("FLET2401", "Invalid runtime object or field access."),
         new DiagnosticInfo("FLET2402", "Runtime assignment to a constant field."),
         new DiagnosticInfo("FLET2403", "Runtime typed-field mismatch."),
@@ -1126,6 +1193,7 @@ public final class FrogletGeneratedSyntax {
         String interfaceFileName,
         boolean realTimeSafe,
         boolean mayAllocate,
+        boolean isWritable,
         String documentation
     ) {
     }
@@ -1206,6 +1274,22 @@ public final class FrogletGeneratedSyntax {
         boolean typeFirstVarOptional,
         boolean typeFirstConstExplicit,
         boolean preserveDeclarationLayout
+    ) {
+    }
+
+    public record ReferenceSystem(
+        String keyword,
+        boolean parameterModifier,
+        boolean callSiteModifier,
+        String aliasCanonicalSyntax,
+        String aliasAlternateSyntax,
+        String aliasScope,
+        boolean eventParameters,
+        String typeCompatibility,
+        List<String> targetKinds,
+        List<String> compoundAssignmentOperators,
+        boolean compoundMemberAndIndexAssignment,
+        String generatedCSharpModifier
     ) {
     }
 

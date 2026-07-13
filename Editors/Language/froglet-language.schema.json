@@ -20,6 +20,7 @@
     "brackets",
     "modules",
     "variables",
+    "references",
     "classes",
     "collections",
     "interfaces",
@@ -35,7 +36,7 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 7
+      "const": 8
     },
     "languageVersion": {
       "type": "string"
@@ -105,6 +106,9 @@
     },
     "variables": {
       "$ref": "#/$defs/variableDeclarations"
+    },
+    "references": {
+      "$ref": "#/$defs/referenceSystem"
     },
     "classes": {
       "$ref": "#/$defs/classSystem"
@@ -591,6 +595,40 @@
         "stableIdentityHash": { "const": true }
       }
     },
+    "referenceSystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "keyword",
+        "parameterModifier",
+        "callSiteModifier",
+        "aliasCanonicalSyntax",
+        "aliasAlternateSyntax",
+        "aliasScope",
+        "eventParameters",
+        "typeCompatibility",
+        "targetKinds",
+        "compoundAssignmentOperators",
+        "compoundMemberAndIndexAssignment",
+        "generatedCSharpModifier"
+      ],
+      "properties": {
+        "keyword": { "const": "ref" },
+        "parameterModifier": { "const": true },
+        "callSiteModifier": { "const": true },
+        "aliasCanonicalSyntax": { "const": "ref name = target" },
+        "aliasAlternateSyntax": { "const": "ref var name = target" },
+        "aliasScope": { "const": "callableLocal" },
+        "eventParameters": { "const": false },
+        "typeCompatibility": { "const": "invariant" },
+        "targetKinds": {
+          "const": ["mutableVariable", "mutableField", "writableNativeProperty"]
+        },
+        "compoundAssignmentOperators": { "const": ["+=", "-=", "*=", "/=", "%="] },
+        "compoundMemberAndIndexAssignment": { "const": false },
+        "generatedCSharpModifier": { "const": "ref" }
+      }
+    },
     "interfaceSystem": {
       "type": "object",
       "additionalProperties": false,
@@ -777,6 +815,9 @@
         },
         "documentation": {
           "type": "string"
+        },
+        "isWritable": {
+          "type": "boolean"
         },
         "parameters": {
           "type": "array",

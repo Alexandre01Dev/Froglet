@@ -50,7 +50,7 @@
     },
     {
       "name": "keyword.declaration.froglet",
-      "match": "\\b(?:exclude|export|import|class|const|init|fun|var|on)\\b"
+      "match": "\\b(?:exclude|export|import|class|const|init|fun|ref|var|on)\\b"
     },
     {
       "name": "keyword.control.froglet",
@@ -70,7 +70,7 @@
     },
     {
       "name": "keyword.operator.froglet",
-      "match": "!=|\\.\\.|&&|<=|==|>=|\\|\\||-|!|\\*|/|%|\\+|<|=|>"
+      "match": "-=|!=|\\.\\.|\\*=|/=|&&|%=|\\+=|<=|==|>=|\\|\\||-|!|\\*|/|%|\\+|<|=|>"
     },
     {
       "name": "punctuation.separator.froglet",

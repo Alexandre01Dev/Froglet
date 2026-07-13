@@ -1,7 +1,7 @@
 {
   "$schema": "./froglet-language.schema.json",
-  "schemaVersion": 7,
-  "languageVersion": "0.8-implemented",
+  "schemaVersion": 8,
+  "languageVersion": "0.9-implemented",
   "id": "froglet",
   "displayName": "Froglet",
   "extensions": [
@@ -17,6 +17,7 @@
       "import",
       "init",
       "on",
+      "ref",
       "var"
     ],
     "control": [
@@ -65,7 +66,12 @@
   ],
   "operators": {
     "assignment": [
-      "="
+      "=",
+      "+=",
+      "-=",
+      "*=",
+      "/=",
+      "%="
     ],
     "unary": [
       "!",
@@ -195,6 +201,20 @@
     "typeFirstVarOptional": true,
     "typeFirstConstExplicit": true,
     "preserveDeclarationLayout": true
+  },
+  "references": {
+    "keyword": "ref",
+    "parameterModifier": true,
+    "callSiteModifier": true,
+    "aliasCanonicalSyntax": "ref name = target",
+    "aliasAlternateSyntax": "ref var name = target",
+    "aliasScope": "callableLocal",
+    "eventParameters": false,
+    "typeCompatibility": "invariant",
+    "targetKinds": ["mutableVariable", "mutableField", "writableNativeProperty"],
+    "compoundAssignmentOperators": ["+=", "-=", "*=", "/=", "%="],
+    "compoundMemberAndIndexAssignment": false,
+    "generatedCSharpModifier": "ref"
   },
   "classes": {
     "entryModuleOnly": true,
@@ -768,6 +788,7 @@
       "kind": "property",
       "signature": "x: Float",
       "returnType": "Float",
+      "isWritable": true,
       "realTimeSafe": true,
       "mayAllocate": false,
       "documentation": "Returns the Sprite X coordinate."
@@ -778,6 +799,7 @@
       "kind": "property",
       "signature": "y: Float",
       "returnType": "Float",
+      "isWritable": true,
       "realTimeSafe": true,
       "mayAllocate": false,
       "documentation": "Returns the Sprite Y coordinate."
@@ -1063,6 +1085,30 @@
       "summary": "Statically non-Int List index or slice bound."
     },
     {
+      "code": "FLET1228",
+      "summary": "Invalid ref alias scope or const ref alias."
+    },
+    {
+      "code": "FLET1229",
+      "summary": "Event parameters cannot be ref."
+    },
+    {
+      "code": "FLET1230",
+      "summary": "Ref argument types are invariant."
+    },
+    {
+      "code": "FLET1231",
+      "summary": "Invalid, constant, or read-only ref target."
+    },
+    {
+      "code": "FLET1232",
+      "summary": "Compound member or index assignment is not implemented."
+    },
+    {
+      "code": "FLET1233",
+      "summary": "Missing or unexpected ref argument modifier."
+    },
+    {
       "code": "FLET1301",
       "summary": "Invalid source import or source import without an entry file path."
     },
@@ -1153,6 +1199,14 @@
     {
       "code": "FLET2006",
       "summary": "Runtime annotated return type mismatch."
+    },
+    {
+      "code": "FLET2007",
+      "summary": "Runtime call expected or rejected a ref argument."
+    },
+    {
+      "code": "FLET2008",
+      "summary": "Runtime reference target is stale."
     },
     {
       "code": "FLET2401",
@@ -1271,6 +1325,11 @@
       "insertText": "fun ${1:name}(${2:parameters}) {\n    ${0}\n}"
     },
     {
+      "label": "init",
+      "detail": "Class constructor",
+      "insertText": "init(${1:parameters}) {\n    ${0}\n}"
+    },
+    {
       "label": "if",
       "detail": "If block",
       "insertText": "if (${1:condition}) {\n    ${0}\n}"
@@ -1301,9 +1360,44 @@
       "insertText": "if (${1:condition}) {\n    ${2}\n} else {\n    ${0}\n}"
     },
     {
+      "label": "else",
+      "detail": "Else block",
+      "insertText": "else {\n    ${0}\n}"
+    },
+    {
       "label": "while",
       "detail": "While loop",
       "insertText": "while (${1:condition}) {\n    ${0}\n}"
+    },
+    {
+      "label": "ongamestart",
+      "detail": "game.start event",
+      "insertText": "on game.start() {\n    ${0}\n}"
+    },
+    {
+      "label": "ongameupdate",
+      "detail": "game.update event",
+      "insertText": "on game.update(dt: Float) {\n    ${0}\n}"
+    },
+    {
+      "label": "ongamefixedupdate",
+      "detail": "game.fixedUpdate event",
+      "insertText": "on game.fixedUpdate(step: Float) {\n    ${0}\n}"
+    },
+    {
+      "label": "tostring",
+      "detail": "Class toString hook",
+      "insertText": "fun toString(): String {\n    return ${1:\"ClassName\"};\n}"
+    },
+    {
+      "label": "equals",
+      "detail": "Class equals hook",
+      "insertText": "fun equals(other: ${1:ClassName}): Bool {\n    return this == other;\n}"
+    },
+    {
+      "label": "hashcode",
+      "detail": "Class hashCode hook",
+      "insertText": "fun hashCode(): Int {\n    return 0;\n}"
     }
   ]
 }
