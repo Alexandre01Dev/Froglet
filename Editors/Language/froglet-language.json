@@ -1,6 +1,6 @@
 {
   "$schema": "./froglet-language.schema.json",
-  "schemaVersion": 8,
+  "schemaVersion": 9,
   "languageVersion": "0.9-implemented",
   "id": "froglet",
   "displayName": "Froglet",
@@ -211,9 +211,10 @@
     "aliasScope": "callableLocal",
     "eventParameters": false,
     "typeCompatibility": "invariant",
-    "targetKinds": ["mutableVariable", "mutableField", "writableNativeProperty"],
+    "targetKinds": ["mutableVariable", "mutableField", "writableNativeProperty", "listIndex", "mapIndex"],
     "compoundAssignmentOperators": ["+=", "-=", "*=", "/=", "%="],
-    "compoundMemberAndIndexAssignment": false,
+    "compoundMemberAndIndexAssignment": true,
+    "directWritableNativePropertyAssignment": true,
     "generatedCSharpModifier": "ref"
   },
   "classes": {
@@ -250,7 +251,17 @@
     "staticMembers": false,
     "inheritance": false,
     "identityEquality": true,
-    "stableIdentityHash": true
+    "stableIdentityHash": true,
+    "valueMethods": true,
+    "valueMethodSignatures": [
+      "toString(): String",
+      "equals(other: ExactClassName): Bool",
+      "hashCode(): Int"
+    ],
+    "equalsHashCodePairRequired": true,
+    "toStringConsumers": ["print", "display"],
+    "equalsConsumers": ["equality", "listSearch", "mapKeyEquality"],
+    "hashCodeConsumer": "mapBuckets"
   },
   "collections": {
     "listType": "List",
@@ -1101,10 +1112,6 @@
       "summary": "Invalid, constant, or read-only ref target."
     },
     {
-      "code": "FLET1232",
-      "summary": "Compound member or index assignment is not implemented."
-    },
-    {
       "code": "FLET1233",
       "summary": "Missing or unexpected ref argument modifier."
     },
@@ -1171,6 +1178,14 @@
     {
       "code": "FLET1408",
       "summary": "Constructor returns an explicit value."
+    },
+    {
+      "code": "FLET1409",
+      "summary": "Invalid toString, equals, or hashCode signature."
+    },
+    {
+      "code": "FLET1410",
+      "summary": "equals and hashCode must be declared together."
     },
     {
       "code": "FLET1501",
@@ -1390,14 +1405,19 @@
       "insertText": "fun toString(): String {\n    return ${1:\"ClassName\"};\n}"
     },
     {
-      "label": "equals",
-      "detail": "Class equals hook",
-      "insertText": "fun equals(other: ${1:ClassName}): Bool {\n    return this == other;\n}"
+      "label": "equalshashcode",
+      "detail": "Paired class equality and hash hooks",
+      "insertText": "fun equals(other: ${1:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}"
     },
     {
-      "label": "hashcode",
-      "detail": "Class hashCode hook",
-      "insertText": "fun hashCode(): Int {\n    return 0;\n}"
+      "label": "hashcodeequals",
+      "detail": "Paired class hash and equality hooks",
+      "insertText": "fun equals(other: ${1:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}"
+    },
+    {
+      "label": "valuehooks",
+      "detail": "All class value-method hooks",
+      "insertText": "fun toString(): String {\n    return ${1:\"ClassName\"};\n}\n\nfun equals(other: ${2:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}"
     }
   ]
 }

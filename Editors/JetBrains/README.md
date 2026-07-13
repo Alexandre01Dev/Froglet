@@ -61,6 +61,12 @@ Implemented editor features:
   inference, zero-space range-operator formatting, contextual highlighting/completion, and static range diagnostics;
 - `break`/`continue` keyword and statement PSI support with conservative FLET1222/FLET1223 placement diagnostics
   across nested `while`, collection `for`, and integer range `for` loops;
+- `ref` parameters, explicit call-site modifiers, local aliases, writable `Sprite.x`/`Sprite.y` and List/Map index
+  targets, invariant type checks, and all compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) on mutable bindings,
+  Froglet fields, writable native properties, and collection indexes;
+- context-sensitive live completion templates for functions, conditionals, both `for` forms, classes, constructors,
+  events, and class value-method hooks; **Alt+Insert** inside a class offers a field-aware `init`, `toString`, the
+  required `equals`/`hashCode` pair (or a missing companion), or all missing value hooks together;
 - conservative `Add inferred type annotation` intentions for literal and `createSprite(...)` initializers.
 
 ## Build and test
@@ -110,7 +116,9 @@ are conservative rather than a replacement for compiler analysis.
 Classes follow the currently implemented subset: they are entry-module declarations with `var`/`const` fields,
 literal field defaults, methods, `this`, and at most one `init` constructor with typed or dynamic parameters.
 Constructors return `this` implicitly, accept bare `return`, allow `const` field initialization, and are invoked as
-`ClassName(arguments)` without `new`. Instances are reference values and class equality uses identity semantics.
+`ClassName(arguments)` without `new`. Instances use identity behavior by default. Exact `toString(): String`,
+`equals(other: ClassName): Bool`, and `hashCode(): Int` hooks opt into display and value behavior; `equals` and
+`hashCode` must be declared together. The hooks drive printing, equality, List searches, and Map key hashing.
 There are no constructor overloads, inheritance, static members, imported/exported classes in source modules, or
 imported class declarations. Entry classes and explicitly typed entry globals may be exported for C# bindings.
 Constructors are struck out by completion in real-time callbacks, but the plugin does not yet reproduce every compiler
@@ -125,8 +133,10 @@ Untyped values that cannot be traced to literals, known calls, or class construc
 Casts, type guards, typed Maps, user-defined generics, import aliases, re-exports, online package dependencies,
 qualified calls,
 String interpolation,
-and native property assignment are not supported. Signature help covers generated native functions and class
-constructors; inline parameter-name hints and complete editor-side reproduction of compiler `FLET1216` argument
+and assignment to read-only native properties are not supported. Writable native properties support direct,
+compound, and `ref` assignment. Signature help covers generated native functions and class constructors plus local
+source functions, including `ref` modifiers. Inline parameter-name hints and complete
+editor-side reproduction of compiler `FLET1216` argument
 diagnostics remain future milestones.
 
 `List<T>` propagates `T` through indexing, `removeAt`, `add`, slices, and List loop items; raw List literals infer a

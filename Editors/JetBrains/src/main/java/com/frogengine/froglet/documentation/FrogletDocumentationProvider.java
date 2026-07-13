@@ -3,6 +3,7 @@ package com.frogengine.froglet.documentation;
 import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
+import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletNativeDeclaration;
 import com.frogengine.froglet.interfaces.FrogletInterfaceSupport;
 import com.frogengine.froglet.navigation.FrogletCSharpBindingSupport;
@@ -26,6 +27,8 @@ public final class FrogletDocumentationProvider implements DocumentationProvider
         if (nativeSymbol != null) {
             return nativeSymbol.signature();
         }
+        FrogletFunctionDeclaration valueMethod = findValueMethod(element, originalElement);
+        if (valueMethod != null) return valueMethod.getSignature();
         FrogletVariableDeclaration variable = findVariable(element, originalElement);
         if (variable == null) return null;
         return variable.isExported()
@@ -50,6 +53,10 @@ public final class FrogletDocumentationProvider implements DocumentationProvider
         }
         FrogletGeneratedSyntax.NativeSymbol symbol = findNativeSymbol(element, originalElement);
         if (symbol == null) {
+            FrogletFunctionDeclaration valueMethod = findValueMethod(element, originalElement);
+            if (valueMethod != null) {
+                return valueMethodDocumentation(valueMethod);
+            }
             FrogletVariableDeclaration variable = findVariable(element, originalElement);
             if (variable == null) return null;
             String export = variable.isExported()
@@ -79,6 +86,32 @@ public final class FrogletDocumentationProvider implements DocumentationProvider
             documentation.append("</ul>");
         }
         return documentation.toString();
+    }
+
+    private static @Nullable FrogletFunctionDeclaration findValueMethod(
+        PsiElement element,
+        PsiElement originalElement
+    ) {
+        PsiElement candidate = originalElement == null ? element : originalElement;
+        FrogletFunctionDeclaration method = candidate == null ? null : PsiTreeUtil.getParentOfType(
+            candidate, FrogletFunctionDeclaration.class, false
+        );
+        if (method == null && candidate != null && candidate.getReference() != null) {
+            PsiElement resolved = candidate.getReference().resolve();
+            if (resolved instanceof FrogletFunctionDeclaration declaration) method = declaration;
+        }
+        return method != null && PsiTreeUtil.getParentOfType(method, FrogletClassDeclaration.class) != null &&
+            java.util.Set.of("toString", "equals", "hashCode").contains(method.getName()) ? method : null;
+    }
+
+    private static String valueMethodDocumentation(FrogletFunctionDeclaration method) {
+        String description = switch (method.getName()) {
+            case "toString" -> "Controls print and display, including objects nested in Lists and Maps.";
+            case "equals" -> "Controls ==, !=, List searches, and Map key equality. It must be declared with hashCode.";
+            case "hashCode" -> "Selects Map buckets. It must be declared with equals.";
+            default -> "Froglet class value method.";
+        };
+        return "<pre>" + escape(method.getSignature()) + "</pre><p>" + escape(description) + "</p>";
     }
 
     private static @Nullable FrogletNativeDeclaration findNativeDeclaration(

@@ -17,6 +17,8 @@ import com.frogengine.froglet.psi.FrogletRangeExpression;
 import com.frogengine.froglet.psi.FrogletSliceExpression;
 import com.frogengine.froglet.psi.FrogletBreakStatement;
 import com.frogengine.froglet.psi.FrogletContinueStatement;
+import com.frogengine.froglet.psi.FrogletParameter;
+import com.frogengine.froglet.psi.FrogletReferenceExpression;
 import com.intellij.lang.ASTNode;
 import com.intellij.lang.ParserDefinition;
 import com.intellij.lang.PsiParser;
@@ -91,6 +93,12 @@ public final class FrogletParserDefinition implements ParserDefinition {
         }
         if (node.getElementType() == FrogletElementTypes.CONTINUE_STATEMENT) {
             return new FrogletContinueStatement(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.PARAMETER) {
+            return new FrogletParameter(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.REFERENCE_EXPRESSION) {
+            return new FrogletReferenceExpression(node);
         }
         if (node.getElementType() == FrogletElementTypes.NATIVE_FUNCTION ||
             node.getElementType() == FrogletElementTypes.NATIVE_TYPE ||

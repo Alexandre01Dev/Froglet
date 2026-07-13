@@ -95,7 +95,7 @@ function collectFunctions(tokens) {
     }
     const name = tokens[index + 1].text;
     const formattedParameters = parameters.values
-      .map((parameter) => `${parameter.name}: ${parameter.typeName}`)
+      .map((parameter) => `${parameter.reference ? "ref " : ""}${parameter.name}: ${parameter.typeName}`)
       .join(", ");
     if (!functions.has(name)) {
       functions.set(name, {
@@ -182,6 +182,7 @@ function collectVisibleValues(tokens, functions, caretOffset) {
         typeName,
         declaredType: declaration.declaredType,
         readOnly: declaration.readOnly,
+        reference: declaration.reference,
         declarationLayout: declaration.layout
       });
       index = declaration.nameIndex;
@@ -199,6 +200,8 @@ function collectVisibleValues(tokens, functions, caretOffset) {
 
 function parseVariable(tokens, index) {
   let cursor = index;
+  const reference = tokens[cursor]?.text === "ref";
+  if (reference) cursor++;
   const modifier = ["var", "const"].includes(tokens[cursor]?.text) ? tokens[cursor++].text : undefined;
   if (!isIdentifier(tokens[cursor])) {
     return undefined;
@@ -212,10 +215,11 @@ function parseVariable(tokens, index) {
       declaredType: true,
       initializerIndex: firstType.nextIndex + 2,
       readOnly: modifier === "const",
+      reference,
       layout: modifier ? `${modifier}-type-first` : "type-first"
     };
   }
-  if (!modifier) {
+  if (!modifier && !reference) {
     return undefined;
   }
 
@@ -229,6 +233,7 @@ function parseVariable(tokens, index) {
       declaredType: true,
       initializerIndex: tokens[type.nextIndex]?.text === "=" ? type.nextIndex + 1 : tokens.length,
       readOnly: modifier === "const",
+      reference,
       layout: "name-first-annotated"
     };
   }
@@ -238,6 +243,7 @@ function parseVariable(tokens, index) {
     declaredType: false,
     initializerIndex: tokens[cursor]?.text === "=" ? cursor + 1 : tokens.length,
     readOnly: modifier === "const",
+    reference,
     layout: "name-first"
   };
 }
@@ -425,6 +431,8 @@ function parseParameters(tokens, openParenthesisIndex) {
   const values = [];
   let cursor = openParenthesisIndex + 1;
   while (cursor < tokens.length && tokens[cursor].text !== ")") {
+    const reference = tokens[cursor]?.text === "ref";
+    if (reference) cursor++;
     const token = tokens[cursor];
     if (!isIdentifier(token)) {
       cursor++;
@@ -440,7 +448,7 @@ function parseParameters(tokens, openParenthesisIndex) {
         cursor = type.nextIndex - 1;
       }
     }
-    values.push({ name: token.text, typeName, declaredType });
+    values.push({ name: token.text, typeName, declaredType, reference });
     cursor++;
     while (cursor < tokens.length && tokens[cursor].text !== "," && tokens[cursor].text !== ")") {
       cursor++;
@@ -633,7 +641,9 @@ function tokenize(source) {
       continue;
     }
     const twoCharacters = source.slice(position, position + 2);
-    position += ["==", "!=", "<=", ">=", "&&", "||", ".."].includes(twoCharacters) ? 2 : 1;
+    position += ["==", "!=", "<=", ">=", "&&", "||", "..", "+=", "-=", "*=", "/=", "%="].includes(
+      twoCharacters
+    ) ? 2 : 1;
     tokens.push({ kind: "punctuation", text: source.slice(start, position), start, end: position, closed: true });
   }
   return tokens;

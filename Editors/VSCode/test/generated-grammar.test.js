@@ -202,10 +202,11 @@ test("generated completion metadata contains exact types, members, globals, and 
     "FLET1202", "FLET1204", "FLET1205", "FLET1206",
     "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219", "FLET1220", "FLET1221",
     "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226", "FLET1227",
+    "FLET1228", "FLET1229", "FLET1230", "FLET1231", "FLET1233",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305",
     "FLET1306", "FLET1307", "FLET1308", "FLET1309",
-    "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408",
-    "FLET2001", "FLET2005", "FLET2006", "FLET2403", "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505",
+    "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",
+    "FLET2001", "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2403", "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505",
     "FLET2506",
     "FLET3004", "FLET4005", "FLET4006", "FLET4007", "FLET5004"
   ]) {
@@ -236,8 +237,26 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.collections.continueTargets.while, "condition");
   assert.ok(language.keywords.control.includes("break"));
   assert.ok(language.keywords.control.includes("continue"));
+  assert.ok(language.keywords.declaration.includes("ref"));
+  assert.deepEqual(language.references.compoundAssignmentOperators, ["+=", "-=", "*=", "/=", "%="]);
+  assert.equal(language.references.compoundMemberAndIndexAssignment, true);
+  assert.equal(language.references.directWritableNativePropertyAssignment, true);
+  assert.ok(language.references.targetKinds.includes("listIndex"));
+  assert.ok(language.references.targetKinds.includes("mapIndex"));
+  assert.equal(language.classes.equalsHashCodePairRequired, true);
+  assert.deepEqual(language.classes.toStringConsumers, ["print", "display"]);
+  assert.equal(language.typeMembers.find((member) => member.type === "Sprite" && member.name === "x").isWritable,
+    true);
   assert.ok(language.snippets.some((snippet) => snippet.label === "break"));
   assert.ok(language.snippets.some((snippet) => snippet.label === "continue"));
+  for (const label of [
+    "fun", "if", "else", "while", "for", "forrange", "class", "init",
+    "ongamestart", "ongameupdate", "ongamefixedupdate", "tostring", "equalshashcode",
+    "hashcodeequals", "valuehooks"
+  ]) {
+    assert.ok(language.snippets.some((snippet) => snippet.label === label), label);
+  }
   assert.equal(language.diagnostics.find((diagnostic) => diagnostic.code === "FLET1216").summary,
     "Statically known call argument type mismatch.");
+  assert.equal(language.diagnostics.some((diagnostic) => diagnostic.code === "FLET1232"), false);
 });

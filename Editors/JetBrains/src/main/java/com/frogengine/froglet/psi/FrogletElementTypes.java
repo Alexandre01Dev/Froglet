@@ -25,6 +25,9 @@ public final class FrogletElementTypes {
     public static final IElementType RANGE_STEP_KEYWORD = new FrogletElementType("RANGE_STEP_KEYWORD");
     public static final IElementType BREAK_STATEMENT = new FrogletElementType("BREAK_STATEMENT");
     public static final IElementType CONTINUE_STATEMENT = new FrogletElementType("CONTINUE_STATEMENT");
+    public static final IElementType PARAMETER = new FrogletElementType("PARAMETER");
+    public static final IElementType REFERENCE_EXPRESSION = new FrogletElementType("REFERENCE_EXPRESSION");
+    public static final IElementType EVENT_DECLARATION = new FrogletElementType("EVENT_DECLARATION");
     public static final IElementType INTERFACE_MODULE = new FrogletElementType("INTERFACE_MODULE");
     public static final IElementType NATIVE_FUNCTION = new FrogletElementType("NATIVE_FUNCTION");
     public static final IElementType NATIVE_TYPE = new FrogletElementType("NATIVE_TYPE");

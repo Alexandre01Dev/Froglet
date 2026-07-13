@@ -61,6 +61,21 @@ public final class FrogletEntryFileParsingTest {
             var reversed = scores[::-1];
             var everyOther = scores[::-2];
             for (score in scores) { print(score); }
+
+            fun addTen(ref value: Int): Void { value += 10; }
+            Int mutableScore = 5;
+            addTen(ref mutableScore);
+            fun moveAlias() {
+                ref x = player.health;
+                ref first = scores[0];
+                ref var alternate = mutableScore;
+                alternate %= 2;
+                player.health += 1;
+                scores[0] *= 2;
+                Sprite sprite = createSprite(0, 0);
+                sprite.x = 4;
+                sprite.y -= 1;
+            }
             """.stripTrailing();
         RecordingBuilder recording = new RecordingBuilder(source);
 

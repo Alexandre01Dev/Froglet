@@ -285,7 +285,7 @@ function parseFunction(tokens, funIndex, exported, declarationStart) {
   const openBraceIndex = findNextToken(tokens, cursor, "{");
   const closeBraceIndex = openBraceIndex >= 0 ? matchingCloseBrace(tokens, openBraceIndex) : -1;
   const formattedParameters = parameters
-    .map((parameter) => `${parameter.name}: ${parameter.typeName}`)
+    .map((parameter) => `${parameter.isReference ? "ref " : ""}${parameter.name}: ${parameter.typeName}`)
     .join(", ");
   return {
     value: {
@@ -448,7 +448,7 @@ function parseConstructor(tokens, initIndex, className) {
   const openBraceIndex = findNextToken(tokens, parameterList.nextIndex, "{");
   const closeBraceIndex = openBraceIndex >= 0 ? matchingCloseBrace(tokens, openBraceIndex) : -1;
   const formattedParameters = parameterList.parameters
-    .map((parameter) => `${parameter.name}: ${parameter.typeName}`)
+    .map((parameter) => `${parameter.isReference ? "ref " : ""}${parameter.name}: ${parameter.typeName}`)
     .join(", ");
   return {
     value: {
@@ -469,11 +469,13 @@ function parseParameterList(tokens, openIndex) {
   const parameters = [];
   let cursor = openIndex + 1;
   while (cursor < tokens.length && tokens[cursor].text !== ")") {
+    const isReference = tokens[cursor]?.text === "ref";
+    if (isReference) cursor++;
     if (tokens[cursor].kind !== "identifier") {
       cursor++;
       continue;
     }
-    const parameter = { name: tokens[cursor].text, typeName: "Any" };
+    const parameter = { name: tokens[cursor].text, typeName: "Any", isReference };
     if (tokens[cursor + 1]?.text === ":" && tokens[cursor + 2]?.kind === "identifier") {
       parameter.typeName = tokens[cursor + 2].text;
       cursor += 2;
@@ -635,6 +637,7 @@ function collectClassDiagnostics(module, diagnostics) {
           `Class '${classDefinition.name}' already has a constructor.`));
       }
     }
+    collectClassValueMethodDiagnostics(module, classDefinition, diagnostics);
     const callables = [
       ...classDefinition.methods.map((callable) => ({ callable, isConstructor: false })),
       ...classDefinition.constructors.map((callable) => ({ callable, isConstructor: true }))
@@ -711,12 +714,40 @@ function collectClassDiagnostics(module, diagnostics) {
   }
 }
 
+function collectClassValueMethodDiagnostics(module, classDefinition, diagnostics) {
+  const valueMethods = new Map(classDefinition.methods
+    .filter((method) => ["toString", "equals", "hashCode"].includes(method.name))
+    .map((method) => [method.name, method]));
+  const toString = valueMethods.get("toString");
+  const equals = valueMethods.get("equals");
+  const hashCode = valueMethods.get("hashCode");
+  if (toString && (toString.parameters.length !== 0 || toString.returnType !== "String")) {
+    diagnostics.push(diagnostic(module.path, "FLET1409", toString.nameStart, toString.nameEnd,
+      `Value method '${classDefinition.name}.toString' must have signature toString(): String.`));
+  }
+  if (equals && (equals.parameters.length !== 1 || equals.parameters[0].isReference ||
+      equals.parameters[0].typeName !== classDefinition.name || equals.returnType !== "Bool")) {
+    diagnostics.push(diagnostic(module.path, "FLET1409", equals.nameStart, equals.nameEnd,
+      `Value method '${classDefinition.name}.equals' must have signature ` +
+      `equals(other: ${classDefinition.name}): Bool.`));
+  }
+  if (hashCode && (hashCode.parameters.length !== 0 || hashCode.returnType !== "Int")) {
+    diagnostics.push(diagnostic(module.path, "FLET1409", hashCode.nameStart, hashCode.nameEnd,
+      `Value method '${classDefinition.name}.hashCode' must have signature hashCode(): Int.`));
+  }
+  if (Boolean(equals) !== Boolean(hashCode)) {
+    const method = equals ?? hashCode;
+    diagnostics.push(diagnostic(module.path, "FLET1410", method.nameStart, method.nameEnd,
+      `Class '${classDefinition.name}' must declare equals and hashCode together.`));
+  }
+}
+
 function collectConstFieldAssignmentDiagnostics(module, diagnostics) {
   for (let index = 0; index + 3 < module.tokens.length; index++) {
     const receiverToken = module.tokens[index];
     const nameToken = module.tokens[index + 2];
     if (module.tokens[index + 1].text !== "." || nameToken.kind !== "identifier" ||
-        module.tokens[index + 3].text !== "=") {
+        !["=", "+=", "-=", "*=", "/=", "%="].includes(module.tokens[index + 3].text)) {
       continue;
     }
     const receiverClass = receiverToken.text === "this"
@@ -1489,7 +1520,7 @@ function getClassMembers(index, modulePath, className) {
       realTimeSafe: true,
       mayAllocate: false,
       documentation: `${field.readOnly ? "Read-only" : "Mutable"} ${className} field. ` +
-        "Object equality uses identity, not field values."
+        "It participates in value behavior only when the class hooks reference it."
     })),
     ...classDefinition.methods.map((method) => ({
       type: className,
@@ -1499,9 +1530,24 @@ function getClassMembers(index, modulePath, className) {
       returnType: method.returnType,
       realTimeSafe: null,
       mayAllocate: false,
-      documentation: `${className} instance method. Real-time safety is validated transitively by the compiler.`
+      documentation: classMethodDocumentation(className, method.name)
     }))
   ];
+}
+
+function classMethodDocumentation(className, methodName) {
+  const realTime = "Real-time safety is validated transitively by the compiler.";
+  if (methodName === "toString") {
+    return `Exact ${className} display hook used by print and nested List/Map display. ${realTime}`;
+  }
+  if (methodName === "equals") {
+    return `Exact ${className} equality hook used by ==, !=, List searches, and Map key equality. ` +
+      `It must be declared with hashCode. ${realTime}`;
+  }
+  if (methodName === "hashCode") {
+    return `Exact ${className} Map-bucket hook. It must be declared with equals. ${realTime}`;
+  }
+  return `${className} instance method. ${realTime}`;
 }
 
 function getClassContext(index, modulePath, offset) {

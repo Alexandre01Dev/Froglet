@@ -10,6 +10,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
     private readonly FletHost _host;
     private readonly FletValue[] _globals;
     private readonly NativeMemberCacheEntry[] _nativeMemberCaches;
+    private readonly HashSet<(long Identity, string Method)> _activeObjectHooks = [];
     private FletValue[] _stack;
     private CallFrame[] _callFrames;
     private int _stackPointer;
@@ -17,8 +18,11 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
     private int _currentSourceIndex;
     private long _nextObjectIdentity = 1;
     private long _objectHandleGeneration = 1;
+    private long _activeInstructionBudget;
+    private long _executedInstructionCount;
     private bool _isInitialized;
     private int _executionState;
+    private int _executionThreadId;
     private bool _isDisposed;
 
     public FletVirtualMachine(
@@ -46,7 +50,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         FletExecutionOptions executionOptions = ValidateOptions(options);
-        BeginExecution();
+        BeginExecution(executionOptions);
         try
         {
             ResetExecutionState(clearGlobals: true);
@@ -59,7 +63,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         }
         finally
         {
-            Volatile.Write(ref _executionState, 0);
+            EndExecution();
         }
     }
 
@@ -103,7 +107,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                 eventHandler.SourceIndex));
         }
 
-        BeginExecution();
+        BeginExecution(executionOptions);
         try
         {
             ResetExecutionState(clearGlobals: false);
@@ -124,7 +128,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         }
         finally
         {
-            Volatile.Write(ref _executionState, 0);
+            EndExecution();
         }
     }
 
@@ -136,9 +140,10 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
     private FletExecutionResult ExecuteInstructions(
         int startInstructionPointer,
         FletExecutionOptions options,
-        bool stopOnRootReturn)
+        bool stopOnRootReturn,
+        int rootCallFrameDepth = 0)
     {
-        long executedInstructionCount = 0;
+        long executedInstructionCount = _executedInstructionCount;
 
         try
         {
@@ -148,17 +153,18 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
             {
                 Instruction instruction = _module.Instructions[instructionPointer];
                 _currentSourceIndex = instruction.SourceIndex;
-                if (executedInstructionCount >= options.InstructionBudget)
+                executedInstructionCount = _executedInstructionCount;
+                if (executedInstructionCount >= _activeInstructionBudget)
                 {
                     return FletExecutionResult.Failure(
                         Error(
                             "FLET5001",
-                            $"Instruction budget of {options.InstructionBudget} was exceeded.",
+                            $"Instruction budget of {_activeInstructionBudget} was exceeded.",
                             instruction.Span),
                         executedInstructionCount);
                 }
 
-                executedInstructionCount++;
+                executedInstructionCount = ++_executedInstructionCount;
                 FletRuntimeError? error;
 
                 switch (instruction.OpCode)
@@ -198,13 +204,23 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                         if (error is not null)
                             return FletExecutionResult.Failure(error, executedInstructionCount);
                         break;
+                    case OpCode.CreateIndexReference:
+                        error = ExecuteCreateIndexReference(instruction);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        break;
                     case OpCode.LoadReference:
                         error = ExecuteLoadReference(instruction);
                         if (error is not null)
                             return FletExecutionResult.Failure(error, executedInstructionCount);
                         break;
                     case OpCode.StoreReference:
-                        error = ExecuteStoreReference(instruction);
+                        error = ExecuteStoreReference(instruction, preserveValue: true);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        break;
+                    case OpCode.StoreReferenceDiscard:
+                        error = ExecuteStoreReference(instruction, preserveValue: false);
                         if (error is not null)
                             return FletExecutionResult.Failure(error, executedInstructionCount);
                         break;
@@ -375,7 +391,9 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                         error = ReturnFromFunction(instruction, out int returnInstructionPointer);
                         if (error is not null)
                             return FletExecutionResult.Failure(error, executedInstructionCount);
-                        if (stopOnRootReturn && returnInstructionPointer == -1 && _callFramePointer == 0)
+                        if (stopOnRootReturn &&
+                            returnInstructionPointer == -1 &&
+                            _callFramePointer == rootCallFrameDepth)
                         {
                             return FletExecutionResult.Success(Pop(), executedInstructionCount);
                         }
@@ -394,12 +412,16 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                 }
             }
         }
+        catch (FletObjectHookException exception)
+        {
+            return FletExecutionResult.Failure(exception.Error, _executedInstructionCount);
+        }
         catch (Exception exception) when (exception is IndexOutOfRangeException or InvalidOperationException)
         {
             return FletExecutionResult.Failure(Error(
                 "FLET9005",
                 $"Invalid bytecode state: {exception.Message}",
-                new TextSpan(0, 0)), executedInstructionCount);
+                new TextSpan(0, 0)), _executedInstructionCount);
         }
 
         return FletExecutionResult.Failure(Error(
@@ -526,7 +548,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
             return FletExecutionResult.Failure(Error("FLET4007", "The Froglet VM is already executing."));
 
         FletExecutionOptions executionOptions = ValidateOptions(options);
-        BeginExecution();
+        BeginExecution(executionOptions);
         try
         {
             ResetExecutionState(clearGlobals: false);
@@ -548,14 +570,132 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         }
         finally
         {
-            Volatile.Write(ref _executionState, 0);
+            EndExecution();
         }
     }
 
-    private void BeginExecution()
+    internal bool AreObjectsEqual(FletObject left, FletObject right)
+    {
+        if (ReferenceEquals(left, right))
+            return true;
+        if (!ReferenceEquals(left.Owner, right.Owner) ||
+            left.ClassDefinition.Id != right.ClassDefinition.Id)
+        {
+            return false;
+        }
+
+        FletMethod? method = left.ClassDefinition.FindMethod("equals");
+        if (method is null)
+            return false;
+
+        FletValue result = InvokeObjectHook(left, method, [FletValue.FromObject(right)]);
+        return result.AsBoolean();
+    }
+
+    internal int GetObjectHashCode(FletObject value)
+    {
+        FletMethod? method = value.ClassDefinition.FindMethod("hashCode");
+        if (method is null)
+            return StableIdentityHash(value.Identity);
+
+        long hash = InvokeObjectHook(value, method, []).AsInteger();
+        return unchecked((int)(hash ^ (hash >> 32)));
+    }
+
+    internal string GetObjectDisplayString(FletObject value)
+    {
+        FletMethod? method = value.ClassDefinition.FindMethod("toString");
+        return method is null
+            ? $"<{value.ClassDefinition.Name} #{value.Identity}>"
+            : InvokeObjectHook(value, method, []).AsString();
+    }
+
+    private FletValue InvokeObjectHook(
+        FletObject receiver,
+        FletMethod method,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        bool ownsExecution = Volatile.Read(ref _executionState) == 0;
+        if (!ownsExecution && Volatile.Read(ref _executionThreadId) != Environment.CurrentManagedThreadId)
+            throw new InvalidOperationException("Froglet value methods cannot run concurrently with the VM.");
+        int stackBase = _stackPointer;
+        int callFrameBase = _callFramePointer;
+        int sourceIndex = _currentSourceIndex;
+        (long Identity, string Method) hookKey = (receiver.Identity, method.Name);
+        if (!_activeObjectHooks.Add(hookKey))
+        {
+            throw new FletObjectHookException(Error(
+                "FLET2601",
+                $"Value method '{receiver.ClassDefinition.Name}.{method.Name}' called itself recursively."));
+        }
+
+        if (ownsExecution)
+        {
+            ObjectDisposedException.ThrowIf(_isDisposed, this);
+            if (!_isInitialized)
+            {
+                _activeObjectHooks.Remove(hookKey);
+                throw new InvalidOperationException("Froglet value methods require an initialized VM.");
+            }
+            BeginExecution(FletExecutionOptions.Default);
+            ResetExecutionState(clearGlobals: false);
+            stackBase = 0;
+            callFrameBase = 0;
+        }
+
+        try
+        {
+            Push(FletValue.FromObject(receiver));
+            for (int index = 0; index < arguments.Length; index++)
+                Push(arguments[index]);
+
+            Instruction callInstruction = new(
+                OpCode.CallFlet,
+                method.FunctionId,
+                arguments.Length + 1,
+                new TextSpan(0, 0),
+                0);
+            FletRuntimeError? error = EnterFunction(callInstruction, -1, out int entryPoint);
+            if (error is not null)
+                throw new FletObjectHookException(error);
+
+            FletExecutionResult result = ExecuteInstructions(
+                entryPoint,
+                FletExecutionOptions.Default,
+                stopOnRootReturn: true,
+                callFrameBase);
+            if (!result.IsSuccess)
+                throw new FletObjectHookException(result.Error!);
+            return result.Value;
+        }
+        finally
+        {
+            if (_stackPointer > stackBase)
+                Array.Clear(_stack, stackBase, _stackPointer - stackBase);
+            _stackPointer = stackBase;
+            _callFramePointer = callFrameBase;
+            _currentSourceIndex = sourceIndex;
+            _activeObjectHooks.Remove(hookKey);
+            if (ownsExecution)
+                EndExecution();
+        }
+    }
+
+    private static int StableIdentityHash(long identity) => unchecked((int)(identity ^ (identity >> 32)));
+
+    private void BeginExecution(FletExecutionOptions options)
     {
         if (Interlocked.CompareExchange(ref _executionState, 1, 0) != 0)
             throw new InvalidOperationException("The Froglet VM is already executing.");
+        Volatile.Write(ref _executionThreadId, Environment.CurrentManagedThreadId);
+        _activeInstructionBudget = options.InstructionBudget;
+        _executedInstructionCount = 0;
+    }
+
+    private void EndExecution()
+    {
+        Volatile.Write(ref _executionThreadId, 0);
+        Volatile.Write(ref _executionState, 0);
     }
 
     private FletRuntimeError Error(string code, string message) =>
@@ -732,7 +872,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
             return Error("FLET2401", $"Unknown class id '{instruction.Operand}'.", instruction.Span);
 
         FletClass classDefinition = _module.Classes[instruction.Operand];
-        Push(FletValue.FromObject(new FletObject(classDefinition, _nextObjectIdentity++)));
+        Push(FletValue.FromObject(new FletObject(this, classDefinition, _nextObjectIdentity++)));
         return null;
     }
 
@@ -822,33 +962,48 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
     {
         FletValue index = Pop();
         FletValue receiver = Pop();
+        FletRuntimeError? error = TryReadIndex(receiver, index, instruction.Span, out FletValue value);
+        if (error is not null)
+            return error;
+
+        Push(value);
+        return null;
+    }
+
+    private FletRuntimeError? TryReadIndex(
+        FletValue receiver,
+        FletValue index,
+        TextSpan span,
+        out FletValue value)
+    {
         if (receiver.Kind == FletValueKind.List)
         {
             FletList list = receiver.AsList();
             if (!TryGetListIndex(index, list.Count, out int listIndex))
             {
-                return Error("FLET2501", "List index must be an Int within bounds.", instruction.Span);
+                value = FletValue.Null;
+                return Error("FLET2501", "List index must be an Int within bounds.", span);
             }
-            Push(list[listIndex]);
+            value = list[listIndex];
             return null;
         }
         if (receiver.Kind == FletValueKind.Map)
         {
-            if (!receiver.AsMap().TryGetValue(index, out FletValue value))
+            if (!receiver.AsMap().TryGetValue(index, out value))
             {
                 return Error(
                     "FLET2502",
                     $"Map does not contain key '{index.ToDisplayString()}'.",
-                    instruction.Span);
+                    span);
             }
-            Push(value);
             return null;
         }
 
+        value = FletValue.Null;
         return Error(
             "FLET2503",
             $"Type '{FletTypeFacts.GetTypeName(receiver)}' does not support indexing.",
-            instruction.Span);
+            span);
     }
 
     private FletRuntimeError? ExecuteSetIndex(Instruction instruction)
@@ -856,28 +1011,40 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         FletValue value = Pop();
         FletValue index = Pop();
         FletValue receiver = Pop();
+        FletRuntimeError? error = TryWriteIndex(receiver, index, value, instruction.Span);
+        if (error is not null)
+            return error;
+
+        Push(value);
+        return null;
+    }
+
+    private FletRuntimeError? TryWriteIndex(
+        FletValue receiver,
+        FletValue index,
+        FletValue value,
+        TextSpan span)
+    {
         if (receiver.Kind == FletValueKind.List)
         {
             FletList list = receiver.AsList();
             if (!TryGetListIndex(index, list.Count, out int listIndex))
             {
-                return Error("FLET2501", "List index must be an Int within bounds.", instruction.Span);
+                return Error("FLET2501", "List index must be an Int within bounds.", span);
             }
             list[listIndex] = value;
-            Push(value);
             return null;
         }
         if (receiver.Kind == FletValueKind.Map)
         {
             receiver.AsMap().Set(index, value);
-            Push(value);
             return null;
         }
 
         return Error(
             "FLET2503",
             $"Type '{FletTypeFacts.GetTypeName(receiver)}' does not support indexed assignment.",
-            instruction.Span);
+            span);
     }
 
     private FletRuntimeError? ExecuteSliceList(Instruction instruction)
@@ -1217,6 +1384,22 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         return null;
     }
 
+    private FletRuntimeError? ExecuteCreateIndexReference(Instruction instruction)
+    {
+        FletValue index = Pop();
+        FletValue receiver = Pop();
+        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map)
+        {
+            return Error(
+                "FLET2503",
+                $"Type '{FletTypeFacts.GetTypeName(receiver)}' does not support indexed assignment.",
+                instruction.Span);
+        }
+
+        Push(FletValue.FromIndexReference(receiver, index));
+        return null;
+    }
+
     private FletRuntimeError? ExecuteLoadReference(Instruction instruction)
     {
         FletValue reference = Pop();
@@ -1246,6 +1429,17 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                 return null;
             case FletReferenceKind.NativeProperty:
                 return ExecuteNativeReferenceAccessor(reference, null, instruction);
+            case FletReferenceKind.Index:
+                FletIndexReference index = reference.ReferenceIndex;
+                FletRuntimeError? indexError = TryReadIndex(
+                    index.Receiver,
+                    index.Index,
+                    instruction.Span,
+                    out FletValue indexedValue);
+                if (indexError is not null)
+                    return indexError;
+                Push(indexedValue);
+                return null;
             case FletReferenceKind.External:
                 Push(reference.ReferenceCell.Value);
                 return null;
@@ -1254,10 +1448,10 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         }
     }
 
-    private FletRuntimeError? ExecuteStoreReference(Instruction instruction)
+    private FletRuntimeError? ExecuteStoreReference(Instruction instruction, bool preserveValue)
     {
-        FletValue reference = Pop();
         FletValue value = Pop();
+        FletValue reference = Pop();
         if (reference.Kind != FletValueKind.Reference)
             return Error("FLET2007", "Expected a ref value.", instruction.Span);
 
@@ -1268,12 +1462,16 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                 if ((uint)stackIndex >= (uint)_stackPointer)
                     return Error("FLET2008", "A local ref is no longer valid.", instruction.Span);
                 _stack[stackIndex] = value;
+                if (preserveValue)
+                    Push(value);
                 return null;
             case FletReferenceKind.Global:
                 int globalSlot = reference.ReferenceSlot;
                 if ((uint)globalSlot >= (uint)_globals.Length)
                     return Error("FLET2008", "A global ref is no longer valid.", instruction.Span);
                 _globals[globalSlot] = value;
+                if (preserveValue)
+                    Push(value);
                 return null;
             case FletReferenceKind.ObjectField:
                 FletObject target = reference.ReferenceObject;
@@ -1292,11 +1490,32 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                         instruction.Span);
                 }
                 target.SetField(fieldSlot, value);
+                if (preserveValue)
+                    Push(value);
                 return null;
             case FletReferenceKind.NativeProperty:
-                return ExecuteNativeReferenceAccessor(reference, value, instruction);
+                FletRuntimeError? nativeError = ExecuteNativeReferenceAccessor(reference, value, instruction);
+                if (nativeError is not null)
+                    return nativeError;
+                if (preserveValue)
+                    Push(value);
+                return null;
+            case FletReferenceKind.Index:
+                FletIndexReference index = reference.ReferenceIndex;
+                FletRuntimeError? indexError = TryWriteIndex(
+                    index.Receiver,
+                    index.Index,
+                    value,
+                    instruction.Span);
+                if (indexError is not null)
+                    return indexError;
+                if (preserveValue)
+                    Push(value);
+                return null;
             case FletReferenceKind.External:
                 reference.ReferenceCell.Value = value;
+                if (preserveValue)
+                    Push(value);
                 return null;
             default:
                 return Error("FLET9024", "Reference bytecode contains an invalid target kind.", instruction.Span);

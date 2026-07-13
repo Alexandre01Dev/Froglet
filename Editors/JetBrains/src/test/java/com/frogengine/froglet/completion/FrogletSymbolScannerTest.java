@@ -187,6 +187,25 @@ public final class FrogletSymbolScannerTest {
     }
 
     @Test
+    public void preservesRefParametersAndInfersAliasTargetTypes() {
+        String source = """
+            fun addTen(ref value: Int): Void {
+                Sprite player = createSprite(0, 0);
+                ref x = player.x;
+                ref var alias = value;
+                ali
+            }
+            """;
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, source.lastIndexOf("ali") + 3);
+
+        assertTrue(symbols.functions().get("addTen").parameters().getFirst().reference());
+        assertEquals("addTen(ref value: Int): Void", symbols.functions().get("addTen").signature());
+        assertEquals("Float", symbols.visibleValues().get("x").typeName());
+        assertTrue(symbols.visibleValues().get("x").reference());
+        assertEquals("Int", symbols.visibleValues().get("alias").typeName());
+    }
+
+    @Test
     public void infersListAndMapLiteralReceiverTypes() {
         String listSource = "var values = [1, 2];\nvalues.";
         FrogletSymbolScanner.Symbols listSymbols = FrogletSymbolScanner.scan(listSource, listSource.length());

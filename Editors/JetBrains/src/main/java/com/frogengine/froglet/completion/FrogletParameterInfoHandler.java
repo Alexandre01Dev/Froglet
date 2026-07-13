@@ -98,6 +98,15 @@ public final class FrogletParameterInfoHandler
                     constructor.getParameters().stream().map(FrogletConstructorDeclaration.Parameter::name).toList()
                 );
         }
+        FrogletSymbolScanner.FunctionSymbol sourceFunction = FrogletSymbolScanner.scan(
+            file.getText(), file.getTextLength()
+        ).functions().get(name);
+        if (sourceFunction != null) {
+            return new SignatureInfo(
+                sourceFunction.signature(),
+                sourceFunction.parameters().stream().map(FrogletSymbolScanner.ValueSymbol::name).toList()
+            );
+        }
         FrogletGeneratedSyntax.NativeSymbol nativeSymbol = FrogletGeneratedSyntax.NATIVE_SYMBOLS.stream()
             .filter(symbol -> symbol.name().equals(name))
             .findFirst()

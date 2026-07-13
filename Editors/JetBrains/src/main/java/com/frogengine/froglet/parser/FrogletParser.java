@@ -40,6 +40,8 @@ public final class FrogletParser implements PsiParser {
                 parseExport(builder);
             } else if (isText(builder, "fun")) {
                 parseFunction(builder);
+            } else if (isText(builder, "on")) {
+                parseEvent(builder);
             } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD) {
                 parseClass(builder, moduleScope);
             } else if (builder.getTokenType() == FrogletTokenTypes.INIT_KEYWORD) {
@@ -50,6 +52,9 @@ public final class FrogletParser implements PsiParser {
                 parseLoopControlStatement(builder, FrogletElementTypes.BREAK_STATEMENT);
             } else if (builder.getTokenType() == FrogletTokenTypes.CONTINUE_KEYWORD) {
                 parseLoopControlStatement(builder, FrogletElementTypes.CONTINUE_STATEMENT);
+            } else if (builder.getTokenType() == FrogletTokenTypes.REF_KEYWORD &&
+                !isVariableDeclarationStart(builder)) {
+                parseReferenceExpression(builder);
             } else if (closingToken != FrogletTokenTypes.RIGHT_PARENTHESIS &&
                 isVariableDeclarationStart(builder)) {
                 parseVariable(builder, FrogletElementTypes.VARIABLE_DECLARATION);
@@ -329,7 +334,7 @@ public final class FrogletParser implements PsiParser {
         }
         builder.advanceLexer();
         if (builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
-            parseBlock(builder, FrogletTokenTypes.RIGHT_PARENTHESIS);
+            parseCallableParameters(builder, false);
         } else {
             builder.error("Expected '(' after 'init'.");
         }
@@ -346,6 +351,9 @@ public final class FrogletParser implements PsiParser {
 
     private void parseVariable(PsiBuilder builder, IElementType declarationType) {
         PsiBuilder.Marker marker = builder.mark();
+        if (builder.getTokenType() == FrogletTokenTypes.REF_KEYWORD) {
+            builder.advanceLexer();
+        }
         if (isText(builder, "var") || isText(builder, "const")) {
             builder.advanceLexer();
         }
@@ -395,7 +403,8 @@ public final class FrogletParser implements PsiParser {
             }
         }
         if (builder.getTokenType() == FrogletTokenTypes.RIGHT_BRACKET) builder.advanceLexer();
-        if (indexExpression && !sliceExpression && "=".equals(builder.getTokenText())) {
+        if (indexExpression && !sliceExpression && builder.getTokenType() == FrogletTokenTypes.OPERATOR &&
+            builder.getTokenText() != null && builder.getTokenText().endsWith("=")) {
             builder.advanceLexer();
             marker.done(FrogletElementTypes.INDEX_ASSIGNMENT);
         } else if (sliceExpression) {
@@ -500,7 +509,7 @@ public final class FrogletParser implements PsiParser {
             builder.error("Expected a function name.");
         }
         if (builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
-            parseBlock(builder, FrogletTokenTypes.RIGHT_PARENTHESIS);
+            parseCallableParameters(builder, false);
         } else {
             builder.error("Expected '(' after the function name.");
         }
@@ -516,6 +525,58 @@ public final class FrogletParser implements PsiParser {
             builder.error("Expected a function body.");
         }
         marker.done(FrogletElementTypes.FUNCTION_DECLARATION);
+    }
+
+    private void parseEvent(PsiBuilder builder) {
+        PsiBuilder.Marker marker = builder.mark();
+        builder.advanceLexer();
+        while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.LEFT_PARENTHESIS &&
+            builder.getTokenType() != FrogletTokenTypes.NEW_LINE) {
+            builder.advanceLexer();
+        }
+        if (builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+            parseCallableParameters(builder, true);
+        } else {
+            builder.error("Expected event parameters.");
+        }
+        while (builder.getTokenType() == FrogletTokenTypes.NEW_LINE) builder.advanceLexer();
+        if (builder.getTokenType() == FrogletTokenTypes.LEFT_BRACE) {
+            parseBlock(builder, FrogletTokenTypes.RIGHT_BRACE);
+        } else {
+            builder.error("Expected an event body.");
+        }
+        marker.done(FrogletElementTypes.EVENT_DECLARATION);
+    }
+
+    private void parseCallableParameters(PsiBuilder builder, boolean event) {
+        builder.advanceLexer();
+        while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.RIGHT_PARENTHESIS) {
+            PsiBuilder.Marker parameter = builder.mark();
+            if (builder.getTokenType() == FrogletTokenTypes.REF_KEYWORD) {
+                if (event) builder.error("FLET1229 Event parameters cannot be ref.");
+                builder.advanceLexer();
+            }
+            if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+            else builder.error("Expected a parameter name.");
+            if (builder.getTokenType() == FrogletTokenTypes.COLON) parseTypeReference(builder);
+            parameter.done(FrogletElementTypes.PARAMETER);
+            if (builder.getTokenType() == FrogletTokenTypes.COMMA) builder.advanceLexer();
+            else break;
+        }
+        if (builder.getTokenType() == FrogletTokenTypes.RIGHT_PARENTHESIS) builder.advanceLexer();
+        else builder.error("Expected ')' after parameters.");
+    }
+
+    private static void parseReferenceExpression(PsiBuilder builder) {
+        PsiBuilder.Marker marker = builder.mark();
+        builder.advanceLexer();
+        while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.COMMA &&
+            builder.getTokenType() != FrogletTokenTypes.RIGHT_PARENTHESIS &&
+            builder.getTokenType() != FrogletTokenTypes.NEW_LINE &&
+            builder.getTokenType() != FrogletTokenTypes.SEMICOLON) {
+            builder.advanceLexer();
+        }
+        marker.done(FrogletElementTypes.REFERENCE_EXPRESSION);
     }
 
     private void parseTypeReference(PsiBuilder builder) {
@@ -609,6 +670,8 @@ public final class FrogletParser implements PsiParser {
 
     private static boolean isVariableDeclarationStart(PsiBuilder builder) {
         PsiBuilder.Marker probe = builder.mark();
+        boolean reference = builder.getTokenType() == FrogletTokenTypes.REF_KEYWORD;
+        if (reference) builder.advanceLexer();
         boolean modifier = isText(builder, "var") || isText(builder, "const");
         if (modifier) {
             builder.advanceLexer();
@@ -623,7 +686,7 @@ public final class FrogletParser implements PsiParser {
         if (typeFirst) builder.advanceLexer();
         boolean declaration = typeFirst && "=".equals(builder.getTokenText());
         typeProbe.rollbackTo();
-        if (!declaration && modifier) {
+        if (!declaration && (modifier || reference)) {
             builder.advanceLexer();
             declaration = builder.getTokenType() == FrogletTokenTypes.COLON ||
                 "=".equals(builder.getTokenText());

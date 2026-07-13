@@ -102,3 +102,15 @@ test("generated descriptors remain useful when a physical interface is unavailab
   assert.equal(imported.get("createSprite").signature,
     "createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite");
 });
+
+test("native property interfaces preserve writable ref-target metadata", () => {
+  const source = readFileSync(path.join(extensionRoot, "interfaces/core.fleti"), "utf8");
+  const interfaces = createInterfaceIndex([{
+    path: path.join(extensionRoot, "interfaces/core.fleti"), source, priority: 1
+  }]);
+
+  assert.equal(interfaces.getMember("Sprite", "x").isWritable, true);
+  assert.equal(interfaces.getMember("Sprite", "y").isWritable, true);
+  assert.equal(interfaces.getMember("Sprite", "setPosition").isWritable, false);
+  assert.match(source, /Writable: yes/u);
+});

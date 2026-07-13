@@ -176,7 +176,13 @@ public final class FrogletGeneratedSyntax {
         false,
         false,
         true,
-        true
+        true,
+        true,
+        List.of("toString(): String", "equals(other: ExactClassName): Bool", "hashCode(): Int"),
+        true,
+        List.of("print", "display"),
+        List.of("equality", "listSearch", "mapKeyEquality"),
+        "mapBuckets"
     );
     public static final VariableDeclarations VARIABLES = new VariableDeclarations(
         true,
@@ -194,7 +200,13 @@ public final class FrogletGeneratedSyntax {
         "callableLocal",
         false,
         "invariant",
-        List.of("mutableVariable", "mutableField", "writableNativeProperty"),
+        List.of(
+        "mutableVariable",
+        "mutableField",
+        "writableNativeProperty",
+        "listIndex",
+        "mapIndex"
+    ),
         List.of(
         "+=",
         "-=",
@@ -202,7 +214,8 @@ public final class FrogletGeneratedSyntax {
         "/=",
         "%="
     ),
-        false,
+        true,
+        true,
         "ref"
     );
     public static final CollectionSystem COLLECTIONS = new CollectionSystem(
@@ -1099,7 +1112,6 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1229", "Event parameters cannot be ref."),
         new DiagnosticInfo("FLET1230", "Ref argument types are invariant."),
         new DiagnosticInfo("FLET1231", "Invalid, constant, or read-only ref target."),
-        new DiagnosticInfo("FLET1232", "Compound member or index assignment is not implemented."),
         new DiagnosticInfo("FLET1233", "Missing or unexpected ref argument modifier."),
         new DiagnosticInfo("FLET1301", "Invalid source import or source import without an entry file path."),
         new DiagnosticInfo("FLET1302", "Imported source module cannot be read."),
@@ -1117,6 +1129,8 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1405", "Class field default must be a literal."),
         new DiagnosticInfo("FLET1407", "Constructor declaration is outside a class."),
         new DiagnosticInfo("FLET1408", "Constructor returns an explicit value."),
+        new DiagnosticInfo("FLET1409", "Invalid toString, equals, or hashCode signature."),
+        new DiagnosticInfo("FLET1410", "equals and hashCode must be declared together."),
         new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),
@@ -1142,6 +1156,35 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET4006", "C# method invocation has the wrong argument count."),
         new DiagnosticInfo("FLET4007", "C# attempted to invoke a Froglet VM that is already executing."),
         new DiagnosticInfo("FLET5004", "Operation is not allowed in a real-time callback.")
+    );
+
+    public static final List<Snippet> SNIPPETS = List.of(
+        new Snippet("class", "Class declaration", "class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    init(${5:parameters}) {\n        ${6}\n    }\n\n    fun ${7:method}(${8:parameters}): ${9:Void} {\n        ${0}\n    }\n}"),
+        new Snippet("typevar", "Type-first variable declaration", "${1:Type} ${2:name} = ${0:value};"),
+        new Snippet("typeconst", "Type-first constant declaration", "const ${1:Type} ${2:name} = ${0:value};"),
+        new Snippet("importgroup", "Grouped import", "import ${1:module}.{${2:symbols}};"),
+        new Snippet("importall", "Wildcard import", "import ${1:module}.*;"),
+        new Snippet("import", "Import exported function", "import ${1:module}.${0:symbol};"),
+        new Snippet("exportfun", "Exported function declaration", "export fun ${1:name}(${2:parameters})${3:: ReturnType} {\n    ${0}\n}"),
+        new Snippet("exportclass", "Entry class exported for C# bindings", "export class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    ${0}\n}"),
+        new Snippet("exportglobal", "Typed entry global exported for C# bindings", "export ${1:Type} ${2:name} = ${0:value};"),
+        new Snippet("fun", "Function declaration", "fun ${1:name}(${2:parameters}) {\n    ${0}\n}"),
+        new Snippet("init", "Class constructor", "init(${1:parameters}) {\n    ${0}\n}"),
+        new Snippet("if", "If block", "if (${1:condition}) {\n    ${0}\n}"),
+        new Snippet("for", "Collection iteration", "for (${1:item} in ${2:collection}) {\n    ${0}\n}"),
+        new Snippet("forrange", "Integer range iteration", "for (${1:index} in ${2:0}..${3:end}${4: step amount}) {\n    ${0}\n}"),
+        new Snippet("break", "Exit the innermost loop", "break;"),
+        new Snippet("continue", "Continue the innermost loop", "continue;"),
+        new Snippet("ifelse", "If/else block", "if (${1:condition}) {\n    ${2}\n} else {\n    ${0}\n}"),
+        new Snippet("else", "Else block", "else {\n    ${0}\n}"),
+        new Snippet("while", "While loop", "while (${1:condition}) {\n    ${0}\n}"),
+        new Snippet("ongamestart", "game.start event", "on game.start() {\n    ${0}\n}"),
+        new Snippet("ongameupdate", "game.update event", "on game.update(dt: Float) {\n    ${0}\n}"),
+        new Snippet("ongamefixedupdate", "game.fixedUpdate event", "on game.fixedUpdate(step: Float) {\n    ${0}\n}"),
+        new Snippet("tostring", "Class toString hook", "fun toString(): String {\n    return ${1:\"ClassName\"};\n}"),
+        new Snippet("equalshashcode", "Paired class equality and hash hooks", "fun equals(other: ${1:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}"),
+        new Snippet("hashcodeequals", "Paired class hash and equality hooks", "fun equals(other: ${1:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}"),
+        new Snippet("valuehooks", "All class value-method hooks", "fun toString(): String {\n    return ${1:\"ClassName\"};\n}\n\nfun equals(other: ${2:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}")
     );
 
     private FrogletGeneratedSyntax() {
@@ -1199,6 +1242,9 @@ public final class FrogletGeneratedSyntax {
     }
 
     public record DiagnosticInfo(String code, String summary) {
+    }
+
+    public record Snippet(String label, String detail, String insertText) {
     }
 
     public record InterfaceSystem(
@@ -1264,7 +1310,13 @@ public final class FrogletGeneratedSyntax {
         boolean staticMembers,
         boolean inheritance,
         boolean identityEquality,
-        boolean stableIdentityHash
+        boolean stableIdentityHash,
+        boolean valueMethods,
+        List<String> valueMethodSignatures,
+        boolean equalsHashCodePairRequired,
+        List<String> toStringConsumers,
+        List<String> equalsConsumers,
+        String hashCodeConsumer
     ) {
     }
 
@@ -1289,6 +1341,7 @@ public final class FrogletGeneratedSyntax {
         List<String> targetKinds,
         List<String> compoundAssignmentOperators,
         boolean compoundMemberAndIndexAssignment,
+        boolean directWritableNativePropertyAssignment,
         String generatedCSharpModifier
     ) {
     }

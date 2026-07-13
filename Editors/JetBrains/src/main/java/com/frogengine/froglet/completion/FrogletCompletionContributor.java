@@ -2,6 +2,7 @@ package com.frogengine.froglet.completion;
 
 import com.frogengine.froglet.FrogletLanguage;
 import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
+import com.frogengine.froglet.generation.FrogletClassGenerationSupport;
 import com.frogengine.froglet.interfaces.FrogletInterfaceSupport;
 import com.frogengine.froglet.project.FrogletProjectManifestSupport;
 import com.frogengine.froglet.classes.FrogletClassSupport;
@@ -140,7 +141,9 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 if (possibleTypeFirstPosition) {
                     addTypes(result, parameters.getOriginalFile());
                 }
+                addSnippets(result, parameters.getOriginalFile(), caretOffset, afterClosingBrace(prefix));
                 addKeywords(result, prefix);
+                addAssignmentOperators(result, prefix);
                 if (rangeStepPosition) {
                     result.addElement(LookupElementBuilder.create("step")
                         .bold()
@@ -154,11 +157,112 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             }
         }
 
+        private static void addAssignmentOperators(CompletionResultSet result, String prefix) {
+            String line = prefix.substring(Math.max(prefix.lastIndexOf('\n'), prefix.lastIndexOf('\r')) + 1);
+            if (!line.matches(
+                ".*(?:[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\s*\\.\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*)?" +
+                    "|[\\p{L}_][\\p{L}\\p{Nd}_]*\\s*\\[[^\\r\\n]+\\])\\s*$"
+            )) return;
+            for (String operator : FrogletGeneratedSyntax.REFERENCES.compoundAssignmentOperators()) {
+                result.addElement(LookupElementBuilder.create(operator)
+                    .bold()
+                    .withTypeText("compound assignment", true));
+            }
+        }
+
         private static void addNativeModules(CompletionResultSet result) {
             for (FrogletGeneratedSyntax.InterfaceModule module : FrogletGeneratedSyntax.INTERFACES.modules()) {
                 result.addElement(LookupElementBuilder.create(module.name())
                     .withTypeText(module.fileName() + " · auto-include exclusion", true));
             }
+        }
+
+        private static boolean afterClosingBrace(String prefix) {
+            return prefix.stripTrailing().endsWith("}");
+        }
+
+        private static void addSnippets(
+            CompletionResultSet result,
+            PsiFile file,
+            int caretOffset,
+            boolean afterClosingBrace
+        ) {
+            PsiElement element = file.findElementAt(Math.max(0, caretOffset - 1));
+            FrogletClassDeclaration declaration = element == null ? null :
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletClassDeclaration.class);
+            boolean insideClass = declaration != null;
+            for (FrogletGeneratedSyntax.Snippet snippet : FrogletGeneratedSyntax.SNIPPETS) {
+                boolean classOnly = List.of(
+                    "init", "tostring", "equalshashcode", "hashcodeequals", "valuehooks"
+                ).contains(snippet.label());
+                boolean moduleOnly = snippet.label().equals("class") || snippet.label().startsWith("ongame");
+                if (classOnly && !insideClass || moduleOnly && insideClass ||
+                    snippet.label().equals("else") && !afterClosingBrace) continue;
+                String insertText = declaration == null
+                    ? snippet.insertText()
+                    : classSnippetText(declaration, snippet);
+                if (insertText == null) continue;
+                result.addElement(LookupElementBuilder.create(snippet.label())
+                    .bold()
+                    .withTypeText(snippet.detail(), true)
+                    .withInsertHandler((context, item) -> {
+                        ExpandedSnippet expanded = expandSnippet(insertText);
+                        context.getDocument().replaceString(
+                            context.getStartOffset(), context.getTailOffset(), expanded.text());
+                        context.getEditor().getCaretModel().moveToOffset(context.getStartOffset() + expanded.caret());
+                    }));
+            }
+        }
+
+        private static String classSnippetText(
+            FrogletClassDeclaration declaration,
+            FrogletGeneratedSyntax.Snippet snippet
+        ) {
+            List<FrogletClassGenerationSupport.Candidate> candidates =
+                FrogletClassGenerationSupport.candidates(declaration);
+            return switch (snippet.label()) {
+                case "init" -> candidates.stream()
+                    .filter(candidate -> candidate.label().startsWith("Constructor"))
+                    .map(FrogletClassGenerationSupport.Candidate::text).findFirst().orElse(null);
+                case "tostring" -> candidates.stream()
+                    .filter(candidate -> candidate.label().startsWith("toString"))
+                    .map(FrogletClassGenerationSupport.Candidate::text).findFirst().orElse(null);
+                case "equalshashcode", "hashcodeequals" -> candidates.stream()
+                    .filter(candidate -> candidate.label().contains("equals") ||
+                        candidate.label().contains("hashCode"))
+                    .map(FrogletClassGenerationSupport.Candidate::text).findFirst().orElse(null);
+                case "valuehooks" -> candidates.stream()
+                    .filter(candidate -> candidate.label().startsWith("All missing"))
+                    .map(FrogletClassGenerationSupport.Candidate::text)
+                    .findFirst()
+                    .orElseGet(() -> {
+                        List<String> hooks = candidates.stream()
+                            .filter(candidate -> !candidate.label().startsWith("Constructor"))
+                            .map(FrogletClassGenerationSupport.Candidate::text).toList();
+                        return hooks.isEmpty() ? null : String.join("\n\n", hooks);
+                    });
+                default -> snippet.insertText();
+            };
+        }
+
+        private static ExpandedSnippet expandSnippet(String source) {
+            Matcher matcher = Pattern.compile("\\$\\{(\\d+)(?::([^}]*))?}").matcher(source);
+            StringBuilder result = new StringBuilder();
+            int cursor = 0;
+            int caret = -1;
+            while (matcher.find()) {
+                result.append(source, cursor, matcher.start());
+                String replacement = matcher.group(2) == null ? "" : matcher.group(2);
+                if (matcher.group(1).equals("0")) caret = result.length();
+                result.append(replacement);
+                if (caret < 0 && matcher.group(1).equals("1")) caret = result.length() - replacement.length();
+                cursor = matcher.end();
+            }
+            result.append(source, cursor, source.length());
+            return new ExpandedSnippet(result.toString(), caret < 0 ? result.length() : caret);
+        }
+
+        private record ExpandedSnippet(String text, int caret) {
         }
 
         private static boolean isInsideCommentOrString(CompletionParameters parameters) {
@@ -394,7 +498,8 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 LookupElementBuilder element = LookupElementBuilder.create(member.name())
                     .withTailText(signature.substring(member.name().length()), true)
                     .withTypeText(
-                        callableStatus(member.kind(), member.realTimeSafe(), member.mayAllocate()),
+                        callableStatus(member.kind(), member.realTimeSafe(), member.mayAllocate()) +
+                            (member.isWritable() ? " · writable" : ""),
                         true
                     );
                 if (realTimeContext && !member.realTimeSafe()) {

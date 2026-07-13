@@ -153,6 +153,22 @@ public final class FrogletLexerTest {
         assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
     }
 
+    @Test
+    public void lexesRefAndCompoundAssignmentTokens() {
+        Lexer lexer = new FrogletLexer();
+        lexer.start("fun add(ref value: Int) { value += 1; value -= 1; value *= 2; value /= 2; value %= 2; }");
+        int refs = 0;
+        List<String> operators = new ArrayList<>();
+        while (lexer.getTokenType() != null) {
+            if (lexer.getTokenType() == FrogletTokenTypes.REF_KEYWORD) refs++;
+            if (lexer.getTokenType() == FrogletTokenTypes.OPERATOR) operators.add(lexer.getTokenText());
+            lexer.advance();
+        }
+
+        assertEquals(1, refs);
+        assertTrue(operators.containsAll(List.of("+=", "-=", "*=", "/=", "%=")));
+    }
+
     private static List<IElementType> tokenTypes(String source) {
         Lexer lexer = new FrogletLexer();
         lexer.start(source);

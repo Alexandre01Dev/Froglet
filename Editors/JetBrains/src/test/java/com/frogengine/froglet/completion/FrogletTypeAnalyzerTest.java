@@ -103,11 +103,65 @@ public final class FrogletTypeAnalyzerTest {
     }
 
     @Test
-    public void rejectsUnsupportedMutableCompoundAssignment() {
+    public void acceptsMutableCompoundAssignment() {
         var issues = FrogletTypeAnalyzer.analyze("var speed = 1; speed += 5;");
 
-        assertEquals(1, issues.size());
-        assertEquals("FLET1102", issues.getFirst().code());
+        assertTrue(issues.isEmpty());
+    }
+
+    @Test
+    public void acceptsCompoundMembersIndexesAndIndexedReferenceAliases() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            class Counter { var value: Int = 0; }
+            Counter counter = Counter();
+            Sprite player = createSprite(0, 0);
+            List<Int> items = [1, 2];
+            Map values = {score: 3};
+            fun mutate() {
+                ref item = items[0];
+                counter.value += 1;
+                player.x -= 1;
+                items[0] *= 2;
+                values["score"] %= 2;
+            }
+            """);
+
+        assertTrue(issues.isEmpty());
+    }
+
+    @Test
+    public void reportsReferenceCallAndScopeDiagnostics() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            fun addTen(ref value: Int): Void { value += 10; }
+            Int score = 5;
+            addTen(score);
+            on game.update(ref dt: Float) { }
+            ref invalid = score;
+            """);
+
+        var codes = issues.stream().map(FrogletTypeAnalyzer.Issue::code).toList();
+        assertTrue(codes.contains("FLET1233"));
+        assertTrue(codes.contains("FLET1229"));
+        assertTrue(codes.contains("FLET1228"));
+    }
+
+    @Test
+    public void enforcesInvariantReferencesAndWritableTargets() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            fun addTen(ref value: Int): Void { value += 10; }
+            fun update() {
+                Float wider = 1.0;
+                addTen(ref wider);
+                const Int fixed = 1;
+                ref invalid = fixed;
+                Sprite player = createSprite(0, 0);
+                ref x = player.x;
+            }
+            """);
+
+        var codes = issues.stream().map(FrogletTypeAnalyzer.Issue::code).toList();
+        assertTrue(codes.contains("FLET1230"));
+        assertEquals(1, codes.stream().filter(code -> code.equals("FLET1231")).count());
     }
 
     @Test

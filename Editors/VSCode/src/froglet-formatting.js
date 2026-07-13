@@ -25,6 +25,15 @@ function indentationEdits(source, indentUnit = "    ") {
     if (existingIndent !== desiredIndent) {
       edits.push({ start: line.start, end: line.start + existingIndent.length, newText: desiredIndent });
     }
+    const alternateRef = /^(\s*)ref\s+var\s+(?=[\p{L}_][\p{L}\p{Nd}_]*(?:\s*:\s*[^=]+)?\s*=)/u.exec(text);
+    if (alternateRef) {
+      const modifierStart = line.start + alternateRef[1].length;
+      edits.push({
+        start: modifierStart,
+        end: modifierStart + alternateRef[0].length - alternateRef[1].length,
+        newText: "ref "
+      });
+    }
     const openings = structural.filter((token) => token.text === "{" || token.text === "[").length;
     const closings = structural.filter((token) => token.text === "}" || token.text === "]").length;
     depth = Math.max(0, depth + openings - closings);

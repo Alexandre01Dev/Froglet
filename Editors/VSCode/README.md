@@ -9,7 +9,8 @@ Features include:
 
 - syntax highlighting for implemented keywords, `null`, literals, annotations, and canonical/native type names;
 - comment toggling, automatic closing pairs, brace matching, and formatting for blocks and collection literals;
-- generated snippets for functions, conditionals, and loops;
+- generated snippets for functions, conditionals, both `for` forms, classes, constructors, game events, and class
+  `toString`/`equals`/`hashCode` hooks;
 - context-aware completion for implemented keywords, canonical types, `game.*` events, standard-library/Core globals,
   top-level functions, typed parameters, globals, and lexically visible local variables;
 - name-first declarations plus all implemented type-first layouts (`Sprite player`, `var Sprite player`, and
@@ -41,6 +42,9 @@ Features include:
   generated descriptor fallback when declarations are unavailable;
 - List/Map literal inference, native member hover/signature help, and conservative collection diagnostics;
 - scoped allocation-free collection iteration and integer range loops with contextual `step`.
+- `ref` parameters, explicit call-site modifiers, local aliases, writable native-property and List/Map index targets,
+  invariant type checks, and all compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) on mutable bindings, fields,
+  native properties, and indexes.
 
 ## Source module root
 
@@ -121,7 +125,9 @@ and offers class fields and methods for annotated or constructed receivers. Cons
 help, active parameters, and return inference use the indexed `init` parameters. Construction is marked as allocating
 and unsafe in real-time callbacks. Constructor parameters are visible inside `init`; assigning `this.field` may
 initialize a `const` field there, while other constant-field assignments are diagnosed. Fields are documented as
-mutable or read-only; object equality and hashing are identity-based and do not derive from field values. Type-first
+mutable or read-only; object equality and hashing are identity-based by default. Exact `toString(): String`,
+`equals(other: ClassName): Bool`, and `hashCode(): Int` hooks opt into display/value behavior; `equals` and
+`hashCode` must be declared together and drive equality, List searches, and Map key hashing. Type-first
 fields preserve their optional `var` or explicit `const` modifier. Method real-time safety is shown as
 compiler-validated because it depends on the transitive call graph.
 
@@ -152,7 +158,7 @@ do not require it. Press F5 from a VS Code workspace opened at `Editors/VSCode` 
 3. Choose the `.vsix` file from `Editors/VSCode/`.
 4. Reload VS Code if prompted, then open a `.flet`, `.fleti`, or `froglet.fletproj` file.
 
-The equivalent command-line installation is `code --install-extension path/to/froglet-language-0.8.0.vsix`.
+The equivalent command-line installation is `code --install-extension path/to/froglet-language-0.9.0.vsix`.
 
 ## Current limits
 
@@ -166,8 +172,8 @@ not a replacement for compiler diagnostics. Third-party `.fleti` files provide n
 navigation, and documentation even when no generated descriptor is present. Class support intentionally excludes imports/exports,
 inheritance, static members, constructor overloads,
 `new`, and file/module rename. Untyped values remain `Any`, and member completion stays conservative. Casts, type
-guards, typed Maps, user-defined generics, String interpolation, and native property assignment are intentionally
-excluded.
+guards, typed Maps, user-defined generics, and String interpolation are intentionally excluded. Read-only native
+properties reject assignment; writable native properties support direct, compound, and `ref` assignment.
 Online package/download declarations are not defined and are not suggested.
 Native signature help uses generated descriptors, including the exact `createSprite` optional parameters and legacy
 global APIs whose sprite argument remains `Any`. Diagnostics intentionally avoid runtime-dependent List bounds, Map

@@ -204,6 +204,8 @@ public final class FrogletLexer extends LexerBase {
             tokenType = FrogletTokenTypes.BREAK_KEYWORD;
         } else if (text.equals("continue")) {
             tokenType = FrogletTokenTypes.CONTINUE_KEYWORD;
+        } else if (text.equals("ref")) {
+            tokenType = FrogletTokenTypes.REF_KEYWORD;
         } else if (FrogletGeneratedSyntax.DECLARATION_KEYWORDS.contains(text)) {
             tokenType = FrogletTokenTypes.DECLARATION_KEYWORD;
         } else if (FrogletGeneratedSyntax.CONTROL_KEYWORDS.contains(text)) {

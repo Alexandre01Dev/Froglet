@@ -4,6 +4,7 @@ import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletFile;
 import com.frogengine.froglet.psi.FrogletConstructorDeclaration;
+import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.Annotator;
@@ -13,6 +14,9 @@ import com.intellij.psi.PsiElement;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -53,6 +57,7 @@ public final class FrogletClassAnnotator implements Annotator {
                 }
                 validateConstructorReturns(holder, constructor);
             }
+            validateValueMethods(holder, declaration, className);
             validateMemberAccesses(holder, declaration, file);
             for (FrogletConstructorCallScanner.Call call :
                 FrogletConstructorCallScanner.findCalls(file.getText(), className)) {
@@ -64,6 +69,59 @@ public final class FrogletClassAnnotator implements Annotator {
                 );
             }
         }
+    }
+
+    private static void validateValueMethods(
+        AnnotationHolder holder,
+        FrogletClassDeclaration declaration,
+        String className
+    ) {
+        Map<String, FrogletFunctionDeclaration> methods = new LinkedHashMap<>();
+        for (PsiElement member : FrogletClassSupport.members(declaration)) {
+            if (member instanceof FrogletFunctionDeclaration method && method.getName() != null) {
+                methods.putIfAbsent(method.getName(), method);
+            }
+        }
+        Map<String, String> signatures = new LinkedHashMap<>();
+        methods.forEach((name, method) -> signatures.put(name, method.getSignature()));
+        for (ValueMethodIssue issue : valueMethodIssues(className, signatures)) {
+            FrogletFunctionDeclaration method = methods.get(issue.methodName());
+            if (method != null) error(holder, method, issue.code() + " " + issue.message());
+        }
+    }
+
+    static List<ValueMethodIssue> valueMethodIssues(String className, Map<String, String> signatures) {
+        java.util.ArrayList<ValueMethodIssue> issues = new java.util.ArrayList<>();
+        String identifier = "[\\p{L}_][\\p{L}\\p{Nd}_]*";
+        Map<String, String> expected = Map.of(
+            "toString", "(?s)fun\\s+toString\\s*\\(\\s*\\)\\s*:\\s*String\\s*",
+            "equals", "(?s)fun\\s+equals\\s*\\(\\s*" + identifier + "\\s*:\\s*" +
+                Pattern.quote(className) + "\\s*\\)\\s*:\\s*Bool\\s*",
+            "hashCode", "(?s)fun\\s+hashCode\\s*\\(\\s*\\)\\s*:\\s*Int\\s*"
+        );
+        for (Map.Entry<String, String> entry : expected.entrySet()) {
+            String signature = signatures.get(entry.getKey());
+            if (signature != null && !signature.matches(entry.getValue())) {
+                issues.add(new ValueMethodIssue(
+                    "FLET1409",
+                    entry.getKey(),
+                    "Value method '" + className + "." + entry.getKey() + "' has an invalid signature."
+                ));
+            }
+        }
+        boolean hasEquals = signatures.containsKey("equals");
+        boolean hasHashCode = signatures.containsKey("hashCode");
+        if (hasEquals != hasHashCode) {
+            issues.add(new ValueMethodIssue(
+                "FLET1410",
+                hasEquals ? "equals" : "hashCode",
+                "Class '" + className + "' must declare equals and hashCode together."
+            ));
+        }
+        return List.copyOf(issues);
+    }
+
+    record ValueMethodIssue(String code, String methodName, String message) {
     }
 
     private static void validateField(AnnotationHolder holder, FrogletFieldDeclaration field) {
@@ -235,8 +293,12 @@ public final class FrogletClassAnnotator implements Annotator {
                 while (cursor < source.length() && Character.isWhitespace(source.charAt(cursor))) {
                     cursor++;
                 }
-                boolean assignment = cursor < source.length() && source.charAt(cursor) == '=' &&
-                    (cursor + 1 >= source.length() || source.charAt(cursor + 1) != '=');
+                boolean assignment = cursor < source.length() && (
+                    source.charAt(cursor) == '=' &&
+                        (cursor + 1 >= source.length() || source.charAt(cursor + 1) != '=') ||
+                    cursor + 1 < source.length() && "+-*/%".indexOf(source.charAt(cursor)) >= 0 &&
+                        source.charAt(cursor + 1) == '='
+                );
                 PsiElement assignmentElement = declaration.getContainingFile().findElementAt(memberOffset);
                 boolean constructorInitialization = receiver.equals("this") && assignmentElement != null &&
                     com.intellij.psi.util.PsiTreeUtil.getParentOfType(

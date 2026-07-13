@@ -177,6 +177,15 @@ function activate(context) {
               suggestions.set(keyword, completion(keyword, vscode.CompletionItemKind.Keyword, group));
             }
           }
+          if (isAssignmentOperatorPosition(linePrefix)) {
+            for (const operator of language.references.compoundAssignmentOperators) {
+              suggestions.set(operator, completion(
+                operator,
+                vscode.CompletionItemKind.Operator,
+                "compound assignment"
+              ));
+            }
+          }
 
           for (const symbol of moduleIndex.interfaceIndex.allFunctions()) {
             const qualifiedName = `${symbol.module}.${symbol.name}`;
@@ -244,8 +253,10 @@ function activate(context) {
             ));
           }
           for (const snippet of language.snippets) {
+            const insertText = contextualSnippetText(snippet, classContext, afterClosingBrace);
+            if (insertText === undefined) continue;
             const item = completion(snippet.label, vscode.CompletionItemKind.Snippet, snippet.detail);
-            item.insertText = new vscode.SnippetString(snippet.insertText);
+            item.insertText = new vscode.SnippetString(insertText);
             suggestions.set(`snippet:${snippet.label}`, item);
           }
         }
@@ -522,6 +533,50 @@ function activate(context) {
     refreshDiagnostics(document);
     refreshProject(document);
   }
+}
+
+function isAssignmentOperatorPosition(linePrefix) {
+  return /(?:[\p{L}_][\p{L}\p{Nd}_]*(?:\s*\.\s*[\p{L}_][\p{L}\p{Nd}_]*)?|[\p{L}_][\p{L}\p{Nd}_]*\s*\[[^\r\n]+\])\s*$/u
+    .test(linePrefix);
+}
+
+function contextualSnippetText(snippet, classContext, afterClosingBrace) {
+  const classOnly = ["init", "tostring", "equalshashcode", "hashcodeequals", "valuehooks"]
+    .includes(snippet.label);
+  const directClassBody = Boolean(classContext && !classContext.insideCallable);
+  const moduleOnly = snippet.label === "class" || snippet.label.startsWith("ongame");
+  if (classOnly && !directClassBody || moduleOnly && classContext ||
+      snippet.label === "else" && !afterClosingBrace) {
+    return undefined;
+  }
+  if (!classOnly) return snippet.insertText;
+  return generatedClassSnippet(snippet.label, classContext.classDefinition);
+}
+
+function generatedClassSnippet(label, classDefinition) {
+  const className = classDefinition.name;
+  const methods = new Set(classDefinition.methods.map((method) => method.name));
+  if (label === "init") {
+    if (classDefinition.constructor) return undefined;
+    const parameters = classDefinition.fields.map((field) => `${field.name}: ${field.typeName}`).join(", ");
+    const assignments = classDefinition.fields.map((field) => `    this.${field.name} = ${field.name};`);
+    return `init(${parameters}) {${assignments.length ? `\n${assignments.join("\n")}\n` : ""}}`;
+  }
+  const toString = methods.has("toString") ? undefined :
+    `fun toString(): String {\n    return "${className}";\n}`;
+  const comparisons = classDefinition.fields.length
+    ? classDefinition.fields.map((field) => `this.${field.name} == other.${field.name}`).join(" && ")
+    : "true";
+  const equals = methods.has("equals") ? undefined :
+    `fun equals(other: ${className}): Bool {\n    return ${comparisons};\n}`;
+  const hashCode = methods.has("hashCode") ? undefined : "fun hashCode(): Int {\n    return 0;\n}";
+  if (label === "tostring") return toString;
+  if (["equalshashcode", "hashcodeequals"].includes(label)) {
+    const equalityHooks = [equals, hashCode].filter(Boolean);
+    return equalityHooks.length ? equalityHooks.join("\n\n") : undefined;
+  }
+  const hooks = [toString, equals, hashCode].filter(Boolean);
+  return hooks.length ? hooks.join("\n\n") : undefined;
 }
 
 async function analyzeDocument(document, source, offset, context) {
@@ -808,7 +863,7 @@ function memberCompletion(member, realTimeContext) {
   const item = completion(
     member.name,
     kind,
-    `${member.signature} · ${status(member)}`,
+    `${member.signature} · ${member.isWritable ? "writable · " : ""}${status(member)}`,
     completionDocumentation(member.documentation, member)
   );
   if (member.kind === "method") {
@@ -856,6 +911,7 @@ function completionDocumentation(documentation, symbol) {
     );
   return [
     documentation ?? "Registered native Froglet function.",
+    symbol.kind === "property" ? `**Writable:** ${symbol.isWritable ? "yes" : "no"}.` : undefined,
     parameterDocumentation.length ? `**Parameters**\n\n${parameterDocumentation.join("\n")}` : undefined,
     `${status(symbol)}.`
   ].filter(Boolean).join("\n\n");

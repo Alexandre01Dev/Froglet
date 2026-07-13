@@ -1,3 +1,4 @@
+using Froglet.Bytecode;
 using Froglet.Compilation;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -43,6 +44,9 @@ public sealed class ReferenceTests
         FletHost host = new FletHostBuilder().Build();
         FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
         Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        Assert.Contains(
+            compilation.Module!.Instructions,
+            instruction => instruction.OpCode == OpCode.StoreReferenceDiscard);
         FletVirtualMachine vm = new(compilation.Module!, host);
 
         Assert.True(vm.Execute().IsSuccess);
@@ -150,6 +154,71 @@ public sealed class ReferenceTests
         Assert.Contains(extraModifier.Diagnostics, diagnostic => diagnostic.Code == "FLET1233");
         Assert.Contains(constantTarget.Diagnostics, diagnostic => diagnostic.Code == "FLET1231");
         Assert.Contains(typeMismatch.Diagnostics, diagnostic => diagnostic.Code == "FLET1230");
+    }
+
+    [Fact]
+    public void Execute_CompoundAssignmentsSupportFieldsIndexesAndNativeProperties()
+    {
+        MutableBoxModule module = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(module, exposeGlobally: true)
+            .Build();
+        const string source = """
+            class Counter {
+                var value: Int = 20;
+            }
+
+            Counter counter = Counter();
+            List<Int> numbers = [20];
+            Map values = {score: 20};
+            Box box = createBox();
+            box.value = 20;
+
+            counter.value += 5;
+            counter.value -= 3;
+            counter.value *= 2;
+            counter.value /= 4;
+            counter.value %= 6;
+
+            numbers[0] += 5;
+            numbers[0] -= 3;
+            numbers[0] *= 2;
+            numbers[0] /= 4;
+            numbers[0] %= 6;
+
+            values["score"] += 5;
+            values["score"] -= 3;
+            values["score"] *= 2;
+            values["score"] /= 4;
+            values["score"] %= 6;
+
+            box.value += 5;
+            box.value -= 3;
+            box.value *= 2;
+            box.value /= 4;
+            box.value %= 6;
+
+            var fieldResult = counter.value;
+            var listResult = numbers[0];
+            var mapResult = values["score"];
+            """;
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+
+        FletExecutionResult execution = vm.Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        AssertGlobal(vm, "fieldResult", 5);
+        AssertGlobal(vm, "listResult", 5);
+        AssertGlobal(vm, "mapResult", 5);
+        Assert.Equal(5, module.Value);
+    }
+
+    private static void AssertGlobal(FletVirtualMachine vm, string name, long expected)
+    {
+        Assert.True(vm.TryGetGlobal(name, out FletValue value));
+        Assert.Equal(FletValue.FromInteger(expected), value);
     }
 
     private static string FormatDiagnostics(FletCompilationResult result) =>

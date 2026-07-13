@@ -87,6 +87,15 @@
     ],
     "description": "Function declaration"
   },
+  "Class constructor": {
+    "prefix": "init",
+    "body": [
+      "init(${1:parameters}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Class constructor"
+  },
   "If block": {
     "prefix": "if",
     "body": [
@@ -139,6 +148,15 @@
     ],
     "description": "If/else block"
   },
+  "Else block": {
+    "prefix": "else",
+    "body": [
+      "else {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Else block"
+  },
   "While loop": {
     "prefix": "while",
     "body": [
@@ -147,5 +165,84 @@
       "}"
     ],
     "description": "While loop"
+  },
+  "game.start event": {
+    "prefix": "ongamestart",
+    "body": [
+      "on game.start() {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "game.start event"
+  },
+  "game.update event": {
+    "prefix": "ongameupdate",
+    "body": [
+      "on game.update(dt: Float) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "game.update event"
+  },
+  "game.fixedUpdate event": {
+    "prefix": "ongamefixedupdate",
+    "body": [
+      "on game.fixedUpdate(step: Float) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "game.fixedUpdate event"
+  },
+  "Class toString hook": {
+    "prefix": "tostring",
+    "body": [
+      "fun toString(): String {",
+      "    return ${1:\"ClassName\"};",
+      "}"
+    ],
+    "description": "Class toString hook"
+  },
+  "Paired class equality and hash hooks": {
+    "prefix": "equalshashcode",
+    "body": [
+      "fun equals(other: ${1:ClassName}): Bool {",
+      "    return true;",
+      "}",
+      "",
+      "fun hashCode(): Int {",
+      "    return 0;",
+      "}"
+    ],
+    "description": "Paired class equality and hash hooks"
+  },
+  "Paired class hash and equality hooks": {
+    "prefix": "hashcodeequals",
+    "body": [
+      "fun equals(other: ${1:ClassName}): Bool {",
+      "    return true;",
+      "}",
+      "",
+      "fun hashCode(): Int {",
+      "    return 0;",
+      "}"
+    ],
+    "description": "Paired class hash and equality hooks"
+  },
+  "All class value-method hooks": {
+    "prefix": "valuehooks",
+    "body": [
+      "fun toString(): String {",
+      "    return ${1:\"ClassName\"};",
+      "}",
+      "",
+      "fun equals(other: ${2:ClassName}): Bool {",
+      "    return true;",
+      "}",
+      "",
+      "fun hashCode(): Int {",
+      "    return 0;",
+      "}"
+    ],
+    "description": "All class value-method hooks"
   }
 }

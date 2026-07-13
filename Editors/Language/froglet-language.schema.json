@@ -36,7 +36,7 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 8
+      "const": 9
     },
     "languageVersion": {
       "type": "string"
@@ -372,7 +372,13 @@
         "staticMembers",
         "inheritance",
         "identityEquality",
-        "stableIdentityHash"
+        "stableIdentityHash",
+        "valueMethods",
+        "valueMethodSignatures",
+        "equalsHashCodePairRequired",
+        "toStringConsumers",
+        "equalsConsumers",
+        "hashCodeConsumer"
       ],
       "properties": {
         "entryModuleOnly": {
@@ -458,6 +464,28 @@
         },
         "stableIdentityHash": {
           "const": true
+        },
+        "valueMethods": {
+          "const": true
+        },
+        "valueMethodSignatures": {
+          "const": [
+            "toString(): String",
+            "equals(other: ExactClassName): Bool",
+            "hashCode(): Int"
+          ]
+        },
+        "equalsHashCodePairRequired": {
+          "const": true
+        },
+        "toStringConsumers": {
+          "const": ["print", "display"]
+        },
+        "equalsConsumers": {
+          "const": ["equality", "listSearch", "mapKeyEquality"]
+        },
+        "hashCodeConsumer": {
+          "const": "mapBuckets"
         }
       }
     },
@@ -610,6 +638,7 @@
         "targetKinds",
         "compoundAssignmentOperators",
         "compoundMemberAndIndexAssignment",
+        "directWritableNativePropertyAssignment",
         "generatedCSharpModifier"
       ],
       "properties": {
@@ -622,10 +651,11 @@
         "eventParameters": { "const": false },
         "typeCompatibility": { "const": "invariant" },
         "targetKinds": {
-          "const": ["mutableVariable", "mutableField", "writableNativeProperty"]
+          "const": ["mutableVariable", "mutableField", "writableNativeProperty", "listIndex", "mapIndex"]
         },
         "compoundAssignmentOperators": { "const": ["+=", "-=", "*=", "/=", "%="] },
-        "compoundMemberAndIndexAssignment": { "const": false },
+        "compoundMemberAndIndexAssignment": { "const": true },
+        "directWritableNativePropertyAssignment": { "const": true },
         "generatedCSharpModifier": { "const": "ref" }
       }
     },

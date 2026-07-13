@@ -555,6 +555,51 @@ var player = Player("Froggy", null);
   assert.match(diagnostics[0].message, /constant field 'name'/u);
 });
 
+test("class value hooks require exact signatures and a paired equals/hashCode contract", () => {
+  const root = path.resolve("/virtual/froglet-value-hooks");
+  const invalid = `
+class Broken {
+    fun toString(): Int { return 1; }
+    fun equals(ref other: Broken): Bool { return true; }
+}
+`;
+  const valid = `
+class PlayerKey {
+    fun toString(): String { return "key"; }
+    fun equals(other: PlayerKey): Bool { return true; }
+    fun hashCode(): Int { return 0; }
+}
+`;
+  const invalidCodes = createModuleIndex([
+    { path: path.join(root, "main.flet"), source: invalid }
+  ], root).diagnostics.map((entry) => entry.code);
+  const validIndex = createModuleIndex([
+    { path: path.join(root, "valid/main.flet"), source: valid }
+  ], path.join(root, "valid"));
+  const validCodes = validIndex.diagnostics.map((entry) => entry.code);
+  const equalsMember = getClassMembers(validIndex, path.join(root, "valid/main.flet"), "PlayerKey")
+    .find((member) => member.name === "equals");
+
+  assert.ok(invalidCodes.includes("FLET1409"));
+  assert.ok(invalidCodes.includes("FLET1410"));
+  assert.equal(validCodes.includes("FLET1409"), false);
+  assert.equal(validCodes.includes("FLET1410"), false);
+  assert.match(equalsMember.documentation, /List searches.*Map key equality/u);
+});
+
+test("compound assignment to a const class field remains invalid", () => {
+  const root = path.resolve("/virtual/froglet-const-compound-field");
+  const source = `
+class Config { const value: Int = 0; }
+Config config = Config();
+config.value += 1;
+`;
+  const diagnostics = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root)
+    .diagnostics.filter((entry) => entry.code === "FLET1404");
+
+  assert.equal(diagnostics.length, 1);
+});
+
 test("constant-field assignments are diagnosed in module, function, and event executable code", () => {
   const root = path.resolve("/virtual/froglet-const-executable-code");
   const source = `

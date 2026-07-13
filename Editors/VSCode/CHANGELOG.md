@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.9.0
+
+- Add `ref` parameters and call modifiers, local reference aliases, invariant type diagnostics, and writable native
+  property metadata for `Sprite.x` and `Sprite.y`.
+- Highlight and parse compound assignment tokens for mutable variables/ref aliases, Froglet fields, writable native
+  properties, and List/Map indexes; support indexes as `ref` targets and writable native property assignment.
+- Validate exact class value-method signatures and the required `equals`/`hashCode` pair used by display, equality,
+  List search, and Map hashing.
+- Add matching Froglet construct and class-hook snippets, including collection/range `for` forms and game events.
+- Add JetBrains Generate-action parity through the shared language contract and preserve `.fleti` writable-property
+  documentation in editor fallback metadata.
+
 ## 0.8.0
 
 - Accept and index entry-module exported classes and typed globals used by `Froglet.Sdk` C# bindings.

@@ -186,13 +186,34 @@ internal sealed class BytecodeCompiler
                 CompileEventDeclaration(eventDeclaration);
                 break;
             case ExpressionStatementSyntax expressionStatement:
-                CompileExpression(expressionStatement.Expression);
-                Emit(OpCode.Pop, expressionStatement.Span);
+                CompileExpressionStatement(expressionStatement);
                 break;
             default:
                 Report("FLET9001", $"Unsupported statement node '{statement.Kind}'.", statement.Span);
                 break;
         }
+    }
+
+    private void CompileExpressionStatement(ExpressionStatementSyntax statement)
+    {
+        if (statement.Expression is AssignmentExpressionSyntax assignment)
+        {
+            CompileAssignmentExpression(assignment, valueRequired: false);
+            return;
+        }
+        if (statement.Expression is MemberAssignmentExpressionSyntax memberAssignment)
+        {
+            CompileMemberAssignmentExpression(memberAssignment, valueRequired: false);
+            return;
+        }
+        if (statement.Expression is IndexAssignmentExpressionSyntax indexAssignment)
+        {
+            CompileIndexAssignmentExpression(indexAssignment, valueRequired: false);
+            return;
+        }
+
+        CompileExpression(statement.Expression);
+        Emit(OpCode.Pop, statement.Span);
     }
 
     private void CompileVariableDeclaration(VariableDeclarationSyntax variable)
@@ -390,7 +411,19 @@ internal sealed class BytecodeCompiler
             return;
         }
 
-        Report("FLET1231", "A ref target must be a variable, field, or writable native property.", target.Span);
+        if (target is IndexExpressionSyntax index)
+        {
+            ValidateIndexType(index.Receiver, index.Index);
+            CompileExpression(index.Receiver);
+            CompileExpression(index.Index);
+            Emit(OpCode.CreateIndexReference, index.Span);
+            return;
+        }
+
+        Report(
+            "FLET1231",
+            "A ref target must be a variable, field, index, or writable native property.",
+            target.Span);
         Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), target.Span);
     }
 
@@ -453,6 +486,66 @@ internal sealed class BytecodeCompiler
                     Report("FLET1401", "A class can contain only fields, a constructor, and methods.", member.Span);
                     break;
             }
+        }
+
+        ValidateValueMethods(classBuilder, declaration);
+    }
+
+    private void ValidateValueMethods(ClassBuilder classBuilder, ClassDeclarationSyntax declaration)
+    {
+        FunctionDeclarationSyntax? toString = null;
+        FunctionDeclarationSyntax? equals = null;
+        FunctionDeclarationSyntax? hashCode = null;
+        foreach (FunctionDeclarationSyntax method in declaration.Members.OfType<FunctionDeclarationSyntax>())
+        {
+            switch (method.Identifier.Text)
+            {
+                case "toString":
+                    toString = method;
+                    break;
+                case "equals":
+                    equals = method;
+                    break;
+                case "hashCode":
+                    hashCode = method;
+                    break;
+            }
+        }
+
+        if (toString is not null &&
+            (toString.Parameters.Count != 0 || toString.ReturnType?.Name != FletTypeFacts.String))
+        {
+            Report(
+                "FLET1409",
+                $"Value method '{classBuilder.Name}.toString' must have signature toString(): String.",
+                toString.Span);
+        }
+        if (equals is not null &&
+            (equals.Parameters.Count != 1 ||
+             equals.Parameters[0].IsReference ||
+             equals.Parameters[0].Type?.Name != classBuilder.Name ||
+             equals.ReturnType?.Name != FletTypeFacts.Bool))
+        {
+            Report(
+                "FLET1409",
+                $"Value method '{classBuilder.Name}.equals' must have signature " +
+                $"equals(other: {classBuilder.Name}): Bool.",
+                equals.Span);
+        }
+        if (hashCode is not null &&
+            (hashCode.Parameters.Count != 0 || hashCode.ReturnType?.Name != FletTypeFacts.Int))
+        {
+            Report(
+                "FLET1409",
+                $"Value method '{classBuilder.Name}.hashCode' must have signature hashCode(): Int.",
+                hashCode.Span);
+        }
+        if ((equals is null) != (hashCode is null))
+        {
+            Report(
+                "FLET1410",
+                $"Class '{classBuilder.Name}' must declare equals and hashCode together.",
+                (equals ?? hashCode)!.Span);
         }
     }
 
@@ -973,18 +1066,23 @@ internal sealed class BytecodeCompiler
         Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), name.Span);
     }
 
-    private void CompileAssignmentExpression(AssignmentExpressionSyntax assignment)
+    private void CompileAssignmentExpression(AssignmentExpressionSyntax assignment, bool valueRequired = true)
     {
         string name = assignment.IdentifierToken.Text;
         if (!TryLookupVariable(name, out VariableSymbol? symbol) || symbol is null)
         {
             Report("FLET1202", $"Undefined name '{name}'.", assignment.IdentifierToken.Span);
             CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
             return;
         }
 
         if (symbol.IsReadOnly)
             Report("FLET1206", $"Cannot assign to constant '{name}'.", assignment.IdentifierToken.Span);
+
+        if (symbol.IsReference)
+            EmitRawLoad(symbol, assignment.Span);
 
         string assignedType;
         if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
@@ -994,7 +1092,10 @@ internal sealed class BytecodeCompiler
         }
         else
         {
-            BinaryExpressionSyntax binary = CreateCompoundAssignmentExpression(assignment);
+            BinaryExpressionSyntax binary = CreateCompoundAssignmentExpression(
+                new NameExpressionSyntax(assignment.IdentifierToken),
+                assignment.OperatorToken,
+                assignment.Expression);
             CompileBinaryExpression(binary);
             assignedType = InferBinaryType(binary);
         }
@@ -1005,25 +1106,28 @@ internal sealed class BytecodeCompiler
             "variable",
             name,
             assignment.Expression.Span);
-        if (symbol.TypeName is not null)
+        if (symbol.TypeName is not null && assignedType == FletTypeFacts.Any)
             EmitTypeCheck(symbol.TypeName, assignment.IdentifierToken.Span);
 
-        Emit(OpCode.Duplicate, assignment.Span);
         if (symbol.IsReference)
         {
-            EmitRawLoad(symbol, assignment.Span);
-            Emit(OpCode.StoreReference, assignment.Span);
+            Emit(valueRequired ? OpCode.StoreReference : OpCode.StoreReferenceDiscard, assignment.Span);
         }
         else
         {
+            if (valueRequired)
+                Emit(OpCode.Duplicate, assignment.Span);
             OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.StoreLocal : OpCode.StoreGlobal;
             Emit(opCode, symbol.Slot, assignment.Span);
         }
     }
 
-    private BinaryExpressionSyntax CreateCompoundAssignmentExpression(AssignmentExpressionSyntax assignment)
+    private static BinaryExpressionSyntax CreateCompoundAssignmentExpression(
+        ExpressionSyntax target,
+        SyntaxToken operatorToken,
+        ExpressionSyntax expression)
     {
-        SyntaxKind binaryKind = assignment.OperatorToken.Kind switch
+        SyntaxKind binaryKind = operatorToken.Kind switch
         {
             SyntaxKind.PlusEqualsToken => SyntaxKind.PlusToken,
             SyntaxKind.MinusEqualsToken => SyntaxKind.MinusToken,
@@ -1031,38 +1135,30 @@ internal sealed class BytecodeCompiler
             SyntaxKind.SlashEqualsToken => SyntaxKind.SlashToken,
             SyntaxKind.PercentEqualsToken => SyntaxKind.PercentToken,
             _ => throw new InvalidOperationException(
-                $"Unsupported compound assignment operator '{assignment.OperatorToken.Kind}'.")
+                $"Unsupported compound assignment operator '{operatorToken.Kind}'.")
         };
         SyntaxToken binaryToken = new(
             binaryKind,
-            assignment.OperatorToken.Position,
-            assignment.OperatorToken.Text[..1]);
-        return new BinaryExpressionSyntax(
-            new NameExpressionSyntax(assignment.IdentifierToken),
-            binaryToken,
-            assignment.Expression);
+            operatorToken.Position,
+            operatorToken.Text[..1]);
+        return new BinaryExpressionSyntax(target, binaryToken, expression);
     }
 
-    private void CompileMemberAssignmentExpression(MemberAssignmentExpressionSyntax assignment)
+    private void CompileMemberAssignmentExpression(
+        MemberAssignmentExpressionSyntax assignment,
+        bool valueRequired = true)
     {
-        if (assignment.OperatorToken.Kind != SyntaxKind.EqualsToken)
-        {
-            Report(
-                "FLET1232",
-                "Compound assignment currently requires a variable or ref alias target.",
-                assignment.OperatorToken.Span);
-            CompileExpression(assignment.Expression);
-            return;
-        }
-
         MemberAccessExpressionSyntax target = assignment.Target;
         if (!TryResolveReceiverClass(target.Receiver, out ClassBuilder? classBuilder) || classBuilder is null)
         {
-            Report(
-                "FLET1403",
-                "Field assignment requires a statically known Froglet class receiver.",
-                target.Span);
-            CompileExpression(assignment.Expression);
+            CompileReferenceAssignment(
+                target,
+                assignment.OperatorToken,
+                assignment.Expression,
+                InferExpressionType(target),
+                "property",
+                target.NameToken.Text,
+                valueRequired);
             return;
         }
         if (!classBuilder.Fields.TryGetValue(target.NameToken.Text, out FieldBuilder? field))
@@ -1072,6 +1168,8 @@ internal sealed class BytecodeCompiler
                 $"Class '{classBuilder.Name}' has no field '{target.NameToken.Text}'.",
                 target.NameToken.Span);
             CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
             return;
         }
 
@@ -1079,10 +1177,33 @@ internal sealed class BytecodeCompiler
             _currentFunction?.IsConstructor == true &&
             ReferenceEquals(_currentFunction.DeclaringClass, classBuilder) &&
             target.Receiver is NameExpressionSyntax { IdentifierToken.Text: "this" };
+        if (isConstructorInitialization && assignment.OperatorToken.Kind != SyntaxKind.EqualsToken)
+        {
+            Report("FLET1404", $"Cannot use compound assignment on constant field '{field.Name}'.",
+                target.NameToken.Span);
+            CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
+            return;
+        }
         if (field.IsReadOnly && !isConstructorInitialization)
         {
             Report("FLET1404", $"Cannot assign to constant field '{field.Name}'.", target.NameToken.Span);
         }
+
+        if (!isConstructorInitialization)
+        {
+            CompileReferenceAssignment(
+                target,
+                assignment.OperatorToken,
+                assignment.Expression,
+                field.TypeName,
+                "field",
+                field.Name,
+                valueRequired);
+            return;
+        }
+
         ValidateTypeCompatibility(
             InferExpressionType(assignment.Expression),
             field.TypeName,
@@ -1098,26 +1219,63 @@ internal sealed class BytecodeCompiler
             classBuilder.Id,
             assignment.Span,
             _currentModule.Source.SourceIndex));
+        if (!valueRequired)
+            Emit(OpCode.Pop, assignment.Span);
     }
 
-    private void CompileIndexAssignmentExpression(IndexAssignmentExpressionSyntax assignment)
+    private void CompileIndexAssignmentExpression(
+        IndexAssignmentExpressionSyntax assignment,
+        bool valueRequired = true)
     {
-        if (assignment.OperatorToken.Kind != SyntaxKind.EqualsToken)
+        ValidateIndexType(assignment.Target.Receiver, assignment.Target.Index);
+        if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
+            ValidateListElementAssignment(assignment.Target.Receiver, assignment.Expression);
+        CompileReferenceAssignment(
+            assignment.Target,
+            assignment.OperatorToken,
+            assignment.Expression,
+            InferExpressionType(assignment.Target),
+            "indexed value",
+            "index",
+            valueRequired);
+    }
+
+    private void CompileReferenceAssignment(
+        ExpressionSyntax target,
+        SyntaxToken operatorToken,
+        ExpressionSyntax expression,
+        string? targetType,
+        string targetKind,
+        string targetName,
+        bool valueRequired)
+    {
+        CompileReferenceTarget(target);
+        string assignedType;
+        if (operatorToken.Kind == SyntaxKind.EqualsToken)
         {
-            Report(
-                "FLET1232",
-                "Compound assignment currently requires a variable or ref alias target.",
-                assignment.OperatorToken.Span);
-            CompileExpression(assignment.Expression);
-            return;
+            CompileExpression(expression);
+            assignedType = InferExpressionType(expression);
+        }
+        else
+        {
+            Emit(OpCode.Duplicate, target.Span);
+            Emit(OpCode.LoadReference, target.Span);
+            CompileExpression(expression);
+            BinaryExpressionSyntax binary = CreateCompoundAssignmentExpression(target, operatorToken, expression);
+            ValidateBinaryOperator(binary);
+            EmitBinaryOperator(binary);
+            assignedType = InferBinaryType(binary);
         }
 
-        ValidateIndexType(assignment.Target.Receiver, assignment.Target.Index);
-        ValidateListElementAssignment(assignment.Target.Receiver, assignment.Expression);
-        CompileExpression(assignment.Target.Receiver);
-        CompileExpression(assignment.Target.Index);
-        CompileExpression(assignment.Expression);
-        Emit(OpCode.SetIndex, assignment.Span);
+        ValidateTypeCompatibility(
+            assignedType,
+            targetType,
+            targetKind,
+            targetName,
+            expression.Span);
+        Emit(
+            valueRequired ? OpCode.StoreReference : OpCode.StoreReferenceDiscard,
+            TextSpan.FromBounds(target.Span.Start, expression.Span.End));
     }
 
     private void CompileIndexExpression(IndexExpressionSyntax index)
@@ -1192,6 +1350,11 @@ internal sealed class BytecodeCompiler
         CompileExpression(binary.Left);
         CompileExpression(binary.Right);
 
+        EmitBinaryOperator(binary);
+    }
+
+    private void EmitBinaryOperator(BinaryExpressionSyntax binary)
+    {
         OpCode? opCode = binary.OperatorToken.Kind switch
         {
             SyntaxKind.PlusToken => OpCode.Add,
@@ -1642,6 +1805,13 @@ internal sealed class BytecodeCompiler
             case BinaryExpressionSyntax binary:
                 ValidateRealTimeExpression(binary.Left, visitedFunctions);
                 ValidateRealTimeExpression(binary.Right, visitedFunctions);
+                if (binary.OperatorToken.Kind is SyntaxKind.EqualsEqualsToken or SyntaxKind.BangEqualsToken &&
+                    TryResolveReceiverClass(binary.Left, out ClassBuilder? equalityClass) &&
+                    equalityClass is not null &&
+                    equalityClass.Methods.TryGetValue("equals", out FunctionBuilder? equalsMethod))
+                {
+                    ValidateRealTimeFunction(equalsMethod, visitedFunctions);
+                }
                 break;
             case CallExpressionSyntax call:
                 ValidateRealTimeCall(call, visitedFunctions);
@@ -1675,15 +1845,9 @@ internal sealed class BytecodeCompiler
                 classBuilder is not null)
             {
                 if (classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out FunctionBuilder? method) &&
-                    visitedFunctions.Add(method.Id))
+                    method is not null)
                 {
-                    ModuleState previousModule = _currentModule;
-                    FunctionBuilder? previousFunction = _currentValidationFunction;
-                    SetCurrentModule(method.Module);
-                    _currentValidationFunction = method;
-                    ValidateRealTimeStatement(method.Body, visitedFunctions);
-                    SetCurrentModule(previousModule);
-                    _currentValidationFunction = previousFunction;
+                    ValidateRealTimeFunction(method, visitedFunctions);
                 }
                 return;
             }
@@ -1713,16 +1877,7 @@ internal sealed class BytecodeCompiler
         }
         if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
         {
-            if (visitedFunctions.Add(fletFunction.Id))
-            {
-                ModuleState previousModule = _currentModule;
-                FunctionBuilder? previousFunction = _currentValidationFunction;
-                SetCurrentModule(fletFunction.Module);
-                _currentValidationFunction = fletFunction;
-                ValidateRealTimeStatement(fletFunction.Body, visitedFunctions);
-                SetCurrentModule(previousModule);
-                _currentValidationFunction = previousFunction;
-            }
+            ValidateRealTimeFunction(fletFunction, visitedFunctions);
             return;
         }
 
@@ -1734,6 +1889,20 @@ internal sealed class BytecodeCompiler
                 $"Native function '{function.QualifiedName}' is not allowed in a real-time callback.",
                 call.Span);
         }
+    }
+
+    private void ValidateRealTimeFunction(FunctionBuilder function, HashSet<int> visitedFunctions)
+    {
+        if (!visitedFunctions.Add(function.Id))
+            return;
+
+        ModuleState previousModule = _currentModule;
+        FunctionBuilder? previousFunction = _currentValidationFunction;
+        SetCurrentModule(function.Module);
+        _currentValidationFunction = function;
+        ValidateRealTimeStatement(function.Body, visitedFunctions);
+        SetCurrentModule(previousModule);
+        _currentValidationFunction = previousFunction;
     }
 
     private void ValidateRealTimeMember(

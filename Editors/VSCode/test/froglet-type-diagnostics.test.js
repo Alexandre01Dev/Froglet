@@ -91,10 +91,48 @@ test("constant assignments are rejected for direct and compound spelling", () =>
   assert.ok(diagnostics.every((entry) => entry.message === "Cannot assign to constant 'speed'."));
 });
 
-test("mutable compound assignment is marked unsupported until the compiler implements it", () => {
+test("mutable and ref-alias compound assignments are implemented", () => {
   const diagnostics = collectTypeDiagnostics("var speed = 1; speed += 5;", "main.flet");
 
-  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1102"]);
+  assert.deepEqual(diagnostics, []);
+});
+
+test("ref diagnostics cover aliases, explicit calls, and invariance", () => {
+  const diagnostics = collectTypeDiagnostics(`
+    fun addTen(ref value: Int): Void { value += 10; }
+    Int score = 5;
+    Float wider = 2.0;
+    addTen(score);
+    addTen(ref wider);
+    on game.update(ref dt: Float) { }
+    ref invalid = score;
+  `, "main.flet");
+
+  const codes = diagnostics.map((entry) => entry.code);
+  assert.ok(codes.includes("FLET1233"));
+  assert.ok(codes.includes("FLET1230"));
+  assert.ok(codes.includes("FLET1229"));
+  assert.ok(codes.includes("FLET1228"));
+  assert.equal(codes.includes("FLET1232"), false);
+});
+
+test("compound member/index assignments and index ref targets are implemented", () => {
+  const diagnostics = collectTypeDiagnostics(`
+    class Counter { var value: Int = 0; }
+    Counter counter = Counter();
+    Sprite player = createSprite(0, 0);
+    List<Int> items = [1, 2];
+    Map values = {score: 3};
+    fun mutate() {
+      ref item = items[0];
+      counter.value += 1;
+      player.x -= 1;
+      items[0] *= 2;
+      values["score"] %= 2;
+    }
+  `, "main.flet");
+
+  assert.deepEqual(diagnostics, []);
 });
 
 test("a mutable shadow does not inherit const diagnostics from an outer scope", () => {

@@ -106,4 +106,13 @@
             <category>Froglet</category>
         </intentionAction>
     </extensions>
+    <actions>
+        <action
+            id="Froglet.GenerateClassMember"
+            class="com.frogengine.froglet.generation.FrogletGenerateClassMemberAction"
+            text="Froglet Class Member"
+            description="Generate a Froglet constructor or value-method hook">
+            <add-to-group group-id="GenerateGroup" anchor="last"/>
+        </action>
+    </actions>
 </idea-plugin>

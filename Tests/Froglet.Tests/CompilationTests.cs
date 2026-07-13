@@ -59,6 +59,32 @@ public sealed class CompilationTests
     }
 
     [Fact]
+    public void Compile_AssignmentStatementDoesNotPreserveAnUnusedValue()
+    {
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation
+            .Create("Int value = 1; value += 2;")
+            .Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        OpCode[] opCodes = compilation.Module!.Instructions
+            .Select(instruction => instruction.OpCode)
+            .ToArray();
+
+        Assert.Equal(
+        [
+            OpCode.LoadConstant,
+            OpCode.CheckType,
+            OpCode.StoreGlobal,
+            OpCode.LoadGlobal,
+            OpCode.LoadConstant,
+            OpCode.Add,
+            OpCode.StoreGlobal,
+            OpCode.Halt
+        ], opCodes);
+    }
+
+    [Fact]
     public void Compile_ReportsUndefinedNamesBeforeExecution()
     {
         FletHost host = CreateHost(TextWriter.Null);

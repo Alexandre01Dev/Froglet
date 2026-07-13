@@ -109,7 +109,9 @@ module.exports = {
     "targetKinds": [
       "mutableVariable",
       "mutableField",
-      "writableNativeProperty"
+      "writableNativeProperty",
+      "listIndex",
+      "mapIndex"
     ],
     "compoundAssignmentOperators": [
       "+=",
@@ -118,7 +120,8 @@ module.exports = {
       "/=",
       "%="
     ],
-    "compoundMemberAndIndexAssignment": false,
+    "compoundMemberAndIndexAssignment": true,
+    "directWritableNativePropertyAssignment": true,
     "generatedCSharpModifier": "ref"
   },
   "classes": {
@@ -155,7 +158,24 @@ module.exports = {
     "staticMembers": false,
     "inheritance": false,
     "identityEquality": true,
-    "stableIdentityHash": true
+    "stableIdentityHash": true,
+    "valueMethods": true,
+    "valueMethodSignatures": [
+      "toString(): String",
+      "equals(other: ExactClassName): Bool",
+      "hashCode(): Int"
+    ],
+    "equalsHashCodePairRequired": true,
+    "toStringConsumers": [
+      "print",
+      "display"
+    ],
+    "equalsConsumers": [
+      "equality",
+      "listSearch",
+      "mapKeyEquality"
+    ],
+    "hashCodeConsumer": "mapBuckets"
   },
   "collections": {
     "listType": "List",
@@ -1529,10 +1549,6 @@ module.exports = {
       "summary": "Invalid, constant, or read-only ref target."
     },
     {
-      "code": "FLET1232",
-      "summary": "Compound member or index assignment is not implemented."
-    },
-    {
       "code": "FLET1233",
       "summary": "Missing or unexpected ref argument modifier."
     },
@@ -1599,6 +1615,14 @@ module.exports = {
     {
       "code": "FLET1408",
       "summary": "Constructor returns an explicit value."
+    },
+    {
+      "code": "FLET1409",
+      "summary": "Invalid toString, equals, or hashCode signature."
+    },
+    {
+      "code": "FLET1410",
+      "summary": "equals and hashCode must be declared together."
     },
     {
       "code": "FLET1501",
@@ -1753,6 +1777,11 @@ module.exports = {
       "insertText": "fun ${1:name}(${2:parameters}) {\n    ${0}\n}"
     },
     {
+      "label": "init",
+      "detail": "Class constructor",
+      "insertText": "init(${1:parameters}) {\n    ${0}\n}"
+    },
+    {
       "label": "if",
       "detail": "If block",
       "insertText": "if (${1:condition}) {\n    ${0}\n}"
@@ -1783,9 +1812,49 @@ module.exports = {
       "insertText": "if (${1:condition}) {\n    ${2}\n} else {\n    ${0}\n}"
     },
     {
+      "label": "else",
+      "detail": "Else block",
+      "insertText": "else {\n    ${0}\n}"
+    },
+    {
       "label": "while",
       "detail": "While loop",
       "insertText": "while (${1:condition}) {\n    ${0}\n}"
+    },
+    {
+      "label": "ongamestart",
+      "detail": "game.start event",
+      "insertText": "on game.start() {\n    ${0}\n}"
+    },
+    {
+      "label": "ongameupdate",
+      "detail": "game.update event",
+      "insertText": "on game.update(dt: Float) {\n    ${0}\n}"
+    },
+    {
+      "label": "ongamefixedupdate",
+      "detail": "game.fixedUpdate event",
+      "insertText": "on game.fixedUpdate(step: Float) {\n    ${0}\n}"
+    },
+    {
+      "label": "tostring",
+      "detail": "Class toString hook",
+      "insertText": "fun toString(): String {\n    return ${1:\"ClassName\"};\n}"
+    },
+    {
+      "label": "equalshashcode",
+      "detail": "Paired class equality and hash hooks",
+      "insertText": "fun equals(other: ${1:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}"
+    },
+    {
+      "label": "hashcodeequals",
+      "detail": "Paired class hash and equality hooks",
+      "insertText": "fun equals(other: ${1:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}"
+    },
+    {
+      "label": "valuehooks",
+      "detail": "All class value-method hooks",
+      "insertText": "fun toString(): String {\n    return ${1:\"ClassName\"};\n}\n\nfun equals(other: ${2:ClassName}): Bool {\n    return true;\n}\n\nfun hashCode(): Int {\n    return 0;\n}"
     }
   ]
 };

@@ -103,6 +103,12 @@ public readonly struct FletValue : IEquatable<FletValue>
             collectionValue: cell ?? throw new ArgumentNullException(nameof(cell)),
             referenceKind: FletReferenceKind.External);
 
+    internal static FletValue FromIndexReference(FletValue receiver, FletValue index) =>
+        new(
+            FletValueKind.Reference,
+            collectionValue: new FletIndexReference(receiver, index),
+            referenceKind: FletReferenceKind.Index);
+
     public long AsInteger() => Kind == FletValueKind.Integer
         ? _integer
         : throw new InvalidOperationException($"Expected Integer, found {Kind}.");
@@ -174,6 +180,11 @@ public readonly struct FletValue : IEquatable<FletValue>
             ? (FletReferenceCell)_collection!
             : throw new InvalidOperationException("Expected an external reference.");
 
+    internal FletIndexReference ReferenceIndex =>
+        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.Index
+            ? (FletIndexReference)_collection!
+            : throw new InvalidOperationException("Expected an index reference.");
+
     public string ToDisplayString() => ToDisplayString(new HashSet<object>(ReferenceEqualityComparer.Instance));
 
     private string ToDisplayString(HashSet<object> visited) => Kind switch
@@ -184,7 +195,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.Float => _float.ToString("G", CultureInfo.InvariantCulture),
         FletValueKind.String => _string!,
         FletValueKind.NativeObject => $"<{_string} #{_integer}>",
-        FletValueKind.Object => $"<{_object!.ClassDefinition.Name} #{_object.Identity}>",
+        FletValueKind.Object => _object!.Owner.GetObjectDisplayString(_object),
         FletValueKind.List => FormatList(AsList(), visited),
         FletValueKind.Map => FormatMap(AsMap(), visited),
         FletValueKind.Reference => "<ref>",
@@ -204,7 +215,7 @@ public readonly struct FletValue : IEquatable<FletValue>
                 FletValueKind.String => string.Equals(_string, other._string, StringComparison.Ordinal),
                 FletValueKind.NativeObject =>
                     _integer == other._integer && string.Equals(_string, other._string, StringComparison.Ordinal),
-                FletValueKind.Object => ReferenceEquals(_object, other._object),
+                FletValueKind.Object => _object!.Owner.AreObjectsEqual(_object, other._object!),
                 FletValueKind.List or FletValueKind.Map => ReferenceEquals(_collection, other._collection),
                 FletValueKind.Reference => ReferenceEquals(_object, other._object) &&
                     ReferenceEquals(_collection, other._collection) &&
@@ -232,7 +243,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Bool => HashCode.Combine(Kind, _integer),
             FletValueKind.String => StringComparer.Ordinal.GetHashCode(_string!),
             FletValueKind.NativeObject => HashCode.Combine(Kind, _integer, _string),
-            FletValueKind.Object => unchecked((int)(_object!.Identity ^ (_object.Identity >> 32))),
+            FletValueKind.Object => _object!.Owner.GetObjectHashCode(_object),
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
             FletValueKind.Reference => HashCode.Combine(

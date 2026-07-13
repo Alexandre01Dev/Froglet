@@ -6,5 +6,6 @@ internal enum FletReferenceKind : byte
     Global,
     ObjectField,
     NativeProperty,
+    Index,
     External
 }

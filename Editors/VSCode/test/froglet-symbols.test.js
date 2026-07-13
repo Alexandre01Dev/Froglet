@@ -120,6 +120,24 @@ pri
   assert.equal(symbols.visibleValues.get("inferred").typeName, "Sprite");
 });
 
+test("scanner preserves ref parameters and infers ref aliases from their targets", () => {
+  const source = `
+fun addTen(ref value: Int): Void {
+  Sprite player = createSprite(0, 0);
+  ref x = player.x;
+  ref var alias = value;
+  ali
+}
+`;
+  const symbols = scanSymbols(source, source.indexOf("ali\n") + 3);
+
+  assert.equal(symbols.functions.get("addTen").parameters[0].reference, true);
+  assert.equal(symbols.functions.get("addTen").signature, "addTen(ref value: Int): Void");
+  assert.equal(symbols.visibleValues.get("x").typeName, "Float");
+  assert.equal(symbols.visibleValues.get("x").reference, true);
+  assert.equal(symbols.visibleValues.get("alias").typeName, "Int");
+});
+
 test("receiver inference supports annotations, literals, native returns, and member chains", () => {
   const typed = "var player: Sprite = createSprite(0, 0);\nplayer.";
   const typedSymbols = scanSymbols(typed, typed.length);

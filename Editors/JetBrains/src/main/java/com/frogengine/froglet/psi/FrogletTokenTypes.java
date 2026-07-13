@@ -18,6 +18,7 @@ public final class FrogletTokenTypes {
     public static final IElementType IN_KEYWORD = new FrogletTokenType("IN_KEYWORD");
     public static final IElementType BREAK_KEYWORD = new FrogletTokenType("BREAK_KEYWORD");
     public static final IElementType CONTINUE_KEYWORD = new FrogletTokenType("CONTINUE_KEYWORD");
+    public static final IElementType REF_KEYWORD = new FrogletTokenType("REF_KEYWORD");
     public static final IElementType CONTROL_KEYWORD = new FrogletTokenType("CONTROL_KEYWORD");
     public static final IElementType LITERAL_KEYWORD = new FrogletTokenType("LITERAL_KEYWORD");
     public static final IElementType NULL_LITERAL = new FrogletTokenType("NULL_LITERAL");
@@ -57,6 +58,7 @@ public final class FrogletTokenTypes {
         IN_KEYWORD,
         BREAK_KEYWORD,
         CONTINUE_KEYWORD,
+        REF_KEYWORD,
         CONTROL_KEYWORD,
         LITERAL_KEYWORD,
         NULL_LITERAL

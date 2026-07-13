@@ -120,6 +120,7 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
     descriptor.signature = `${name.text}: ${returnType}`;
     descriptor.parameters = [];
     descriptor.isVariadic = false;
+    descriptor.isWritable = parseDocumentation(documentationTokens).isWritable;
     return descriptor;
   }
 
@@ -198,6 +199,7 @@ function parseDocumentation(tokens) {
   const parameters = new Map();
   let realTimeSafe;
   let mayAllocate;
+  let isWritable;
   for (const token of tokens) {
     const text = token.text.replace(/^\/\/\/\s?/u, "").trim();
     const parameter = /^@param\s+([\p{L}_][\p{L}\p{Nd}_]*)\s*(.*)$/u.exec(text);
@@ -211,11 +213,16 @@ function parseDocumentation(tokens) {
       mayAllocate = status[2] === "possible";
       continue;
     }
+    const writable = /^Writable:\s*(yes|no)\.?$/u.exec(text);
+    if (writable) {
+      isWritable = writable[1] === "yes";
+      continue;
+    }
     if (text) {
       summary.push(text);
     }
   }
-  return { summary: summary.join(" "), parameters, realTimeSafe, mayAllocate };
+  return { summary: summary.join(" "), parameters, realTimeSafe, mayAllocate, isWritable };
 }
 
 function createInterfaceIndex(files, fallbackLanguage = language) {
@@ -281,7 +288,14 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
       } : fallback;
     },
     getMember(typeName, name) {
-      return physicalMembers.get(`${typeName}.${name}`) ?? fallbackMembers.get(`${typeName}.${name}`);
+      const physical = physicalMembers.get(`${typeName}.${name}`);
+      const fallback = fallbackMembers.get(`${typeName}.${name}`);
+      return physical ? {
+        ...fallback,
+        ...physical,
+        documentation: physical.documentation || fallback?.documentation,
+        isWritable: physical.isWritable ?? fallback?.isWritable ?? false
+      } : fallback;
     },
     getMembers(typeName) {
       const names = new Set();
@@ -289,7 +303,13 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
       for (const member of physicalMembers.values()) {
         if (member.type === typeName && !names.has(member.name)) {
           names.add(member.name);
-          result.push(member);
+          const fallback = fallbackMembers.get(`${typeName}.${member.name}`);
+          result.push({
+            ...fallback,
+            ...member,
+            documentation: member.documentation || fallback?.documentation,
+            isWritable: member.isWritable ?? fallback?.isWritable ?? false
+          });
         }
       }
       for (const member of fallbackMembers.values()) {

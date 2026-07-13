@@ -161,7 +161,8 @@ public final class FrogletSymbolScanner {
                 Token identifier = tokens.get(declaration.nameIndex());
                 scopes.peek().put(
                     identifier.text(),
-                    new ValueSymbol(identifier.text(), typeName, declaration.declaredType(), declaration.readOnly())
+                    new ValueSymbol(identifier.text(), typeName, declaration.declaredType(), declaration.readOnly(),
+                        declaration.reference())
                 );
                 index = declaration.nameIndex();
             }
@@ -203,6 +204,8 @@ public final class FrogletSymbolScanner {
         Map<String, FunctionSymbol> functions
     ) {
         int cursor = index;
+        boolean reference = tokens.get(cursor).text().equals("ref");
+        if (reference && ++cursor >= tokens.size()) return null;
         boolean readOnly = tokens.get(cursor).text().equals("const");
         boolean modifier = tokens.get(cursor).text().equals("var") || readOnly;
         if (modifier && ++cursor >= tokens.size()) {
@@ -217,9 +220,9 @@ public final class FrogletSymbolScanner {
             isIdentifier(tokens.get(firstType.nextIndex())) &&
             tokens.get(firstType.nextIndex() + 1).text().equals("=")) {
             return new VariableParse(
-                firstType.nextIndex(), firstType.name(), true, readOnly, firstType.nextIndex() + 2);
+                firstType.nextIndex(), firstType.name(), true, readOnly, firstType.nextIndex() + 2, reference);
         }
-        if (!modifier) {
+        if (!modifier && !reference) {
             return null;
         }
 
@@ -235,7 +238,8 @@ public final class FrogletSymbolScanner {
                 typeName,
                 true,
                 readOnly,
-                cursor < tokens.size() && tokens.get(cursor).text().equals("=") ? cursor + 1 : tokens.size()
+                cursor < tokens.size() && tokens.get(cursor).text().equals("=") ? cursor + 1 : tokens.size(),
+                reference
             );
         }
         return new VariableParse(
@@ -243,7 +247,8 @@ public final class FrogletSymbolScanner {
             ANY,
             false,
             readOnly,
-            cursor < tokens.size() && tokens.get(cursor).text().equals("=") ? cursor + 1 : tokens.size()
+            cursor < tokens.size() && tokens.get(cursor).text().equals("=") ? cursor + 1 : tokens.size(),
+            reference
         );
     }
 
@@ -382,6 +387,9 @@ public final class FrogletSymbolScanner {
         List<ValueSymbol> parameters = new ArrayList<>();
         int cursor = openParenthesisIndex + 1;
         while (cursor < tokens.size() && tokens.get(cursor).type() != FrogletTokenTypes.RIGHT_PARENTHESIS) {
+            boolean reference = tokens.get(cursor).type() == FrogletTokenTypes.REF_KEYWORD;
+            if (reference) cursor++;
+            if (cursor >= tokens.size()) break;
             Token token = tokens.get(cursor);
             if (!isIdentifier(token)) {
                 cursor++;
@@ -397,7 +405,7 @@ public final class FrogletSymbolScanner {
                 }
                 declaredType = true;
             }
-            parameters.add(new ValueSymbol(token.text(), typeName, declaredType, false));
+            parameters.add(new ValueSymbol(token.text(), typeName, declaredType, false, reference));
             cursor++;
             while (cursor < tokens.size() && tokens.get(cursor).type() != FrogletTokenTypes.COMMA &&
                 tokens.get(cursor).type() != FrogletTokenTypes.RIGHT_PARENTHESIS) {
@@ -609,7 +617,8 @@ public final class FrogletSymbolScanner {
 
     private static String formatParameters(List<ValueSymbol> parameters) {
         return String.join(", ", parameters.stream()
-            .map(parameter -> parameter.name() + ": " + parameter.typeName())
+            .map(parameter -> (parameter.reference() ? "ref " : "") + parameter.name() + ": " +
+                parameter.typeName())
             .toList());
     }
 
@@ -647,7 +656,16 @@ public final class FrogletSymbolScanner {
     public record FunctionSymbol(String name, List<ValueSymbol> parameters, String returnType, String signature) {
     }
 
-    public record ValueSymbol(String name, String typeName, boolean declaredType, boolean readOnly) {
+    public record ValueSymbol(
+        String name,
+        String typeName,
+        boolean declaredType,
+        boolean readOnly,
+        boolean reference
+    ) {
+        public ValueSymbol(String name, String typeName, boolean declaredType, boolean readOnly) {
+            this(name, typeName, declaredType, readOnly, false);
+        }
     }
 
     private record ParameterParse(List<ValueSymbol> values, int closeParenthesisIndex) {
@@ -664,7 +682,8 @@ public final class FrogletSymbolScanner {
         String typeName,
         boolean declaredType,
         boolean readOnly,
-        int initializerIndex
+        int initializerIndex,
+        boolean reference
     ) {
     }
 }

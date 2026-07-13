@@ -942,9 +942,17 @@ implicitly. Constructor parameters follow ordinary function type rules. A constr
 early exit but cannot return an explicit value. It may initialize `const` fields; those fields remain read-only in
 every other method. Field defaults are currently literals.
 
-Instances use identity equality and a stable VM-assigned identity hash; mutable fields never participate in hashing.
-Class allocation is forbidden in real-time callbacks, while existing instances and bounded methods can be used
-there. Constructor overloads, inheritance, class imports, and class exports remain future work.
+By default, instances use identity equality and a stable VM-assigned identity hash; mutable fields do not
+participate in that default hash. Class allocation is forbidden in real-time callbacks, while existing instances
+and bounded methods can be used there. Constructor overloads, inheritance, class imports, and class exports remain
+future work.
+
+Classes may override their default value behavior with `toString(): String`,
+`equals(other: ClassName): Bool`, and `hashCode(): Int`. The signatures are exact, and `equals` plus `hashCode` must
+be declared as a pair. `toString` is used by display and `print`; `equals` is used by equality, List searches, and
+Map key matching; `hashCode` selects Map buckets. A class without these methods keeps identity behavior. Mutating a
+field used by equality or hashing while an object is a Map key has the same unsupported semantics as mutating a Java
+hash-map key. Value methods should be deterministic and side-effect free.
 
 The source graph is loaded only while compiling `.flet` files. Exported games will serialize the linked graph into
 `.fbc`, so source files are not required at runtime.
@@ -969,8 +977,9 @@ FLET1228 invalid ref alias scope or const ref alias
 FLET1229 ref event parameter
 FLET1230 invariant ref type mismatch
 FLET1231 invalid or read-only ref target
-FLET1232 unsupported compound member/index assignment
 FLET1233 missing or unexpected ref argument modifier
+FLET1409 invalid class value-method signature
+FLET1410 equals and hashCode are not declared together
 FLET2007 runtime expected or unexpected ref value
 FLET2008 stale runtime ref target
 FLET4005 invalid or stale C# object handle

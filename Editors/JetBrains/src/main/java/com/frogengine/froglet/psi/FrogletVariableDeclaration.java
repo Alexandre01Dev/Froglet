@@ -34,7 +34,7 @@ public final class FrogletVariableDeclaration extends ASTWrapperPsiElement imple
         }
         boolean afterKeyword = false;
         for (PsiElement child = getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child.textMatches("var") || child.textMatches("const")) {
+            if (child.textMatches("ref") || child.textMatches("var") || child.textMatches("const")) {
                 afterKeyword = true;
             } else if (isIdentifier(child) && (afterKeyword || typeReference == null)) {
                 return child;
@@ -50,6 +50,10 @@ public final class FrogletVariableDeclaration extends ASTWrapperPsiElement imple
 
     public boolean hasExplicitType() {
         return findChildByType(FrogletElementTypes.TYPE_REFERENCE) != null;
+    }
+
+    public boolean isReference() {
+        return findChildByType(FrogletTokenTypes.REF_KEYWORD) != null;
     }
 
     public boolean isExported() {

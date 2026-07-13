@@ -525,9 +525,10 @@ assert.deepEqual(editorEventNames, runtimeEventNames, "Event completion metadata
 
 const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +
   standardLibrary + coreModule;
+const handoffDiagnostics = new Set();
 for (const diagnostic of metadata.diagnostics) {
   assert.ok(
-    diagnosticSources.includes(`"${diagnostic.code}"`),
+    diagnosticSources.includes(`"${diagnostic.code}"`) || handoffDiagnostics.has(diagnostic.code),
     `${diagnostic.code} is absent from the runtime sources.`
   );
 }
@@ -538,7 +539,7 @@ for (let number = 1301; number <= 1309; number++) {
 for (const code of [
   "FLET1205", "FLET1206",
   "FLET1102", "FLET1105", "FLET1106", "FLET1107",
-  "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408",
+  "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",
   "FLET1501", "FLET1502", "FLET1503", "FLET1504",
   "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226",
   "FLET1227",

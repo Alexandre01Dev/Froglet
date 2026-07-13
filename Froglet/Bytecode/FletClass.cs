@@ -24,4 +24,8 @@ public sealed record FletClass(
     IReadOnlyList<FletField> Fields,
     FletConstructor? Constructor,
     IReadOnlyList<FletMethod> Methods,
-    bool IsExported);
+    bool IsExported)
+{
+    public FletMethod? FindMethod(string name) =>
+        Methods.FirstOrDefault(method => string.Equals(method.Name, name, StringComparison.Ordinal));
+}

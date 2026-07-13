@@ -9,7 +9,7 @@ registering `IFletModule` implementations with `FletHostBuilder`.
 ## Implemented Language Subset
 
 - integer, floating-point, string, Boolean, and `null` runtime values;
-- `var`, `const`, assignment, compound assignment, lexical blocks, shadowing, and optional type annotations;
+- `var`, `const`, assignment and compound assignment on variables, fields, properties, and indexed values;
 - arithmetic, comparison, equality, and short-circuit logical operators;
 - `if`, `else`, `else if`, `while`, and allocation-free `for`/`in` collection iteration;
 - top-level functions with positional and `ref` parameters, optional parameter and return types, and `return`;
@@ -191,14 +191,49 @@ A class may declare one `init` constructor. Constructor parameters use the same 
 parameters. Construction returns `this` implicitly; a bare `return` may exit early, but returning an explicit value
 is invalid. A `const` field may be initialized inside `init` and cannot be assigned by ordinary methods.
 
-Ordinary class instances use identity equality and an immutable VM-assigned identity hash. Mutating a field never
-changes the hash, making instances safe future keys for `Map<Object, Value>`. Typed fields are checked statically
-when possible and at runtime across dynamic boundaries. Object construction allocates and is rejected inside
-`game.update` and `game.fixedUpdate`.
+By default, class instances use identity equality and an immutable VM-assigned identity hash, so field mutation does
+not affect Map keys. Typed fields are checked statically when possible and at runtime across dynamic boundaries.
+Object construction allocates and is rejected inside `game.update` and `game.fixedUpdate`.
 
 Classes currently live only in the entry module, where they may be exported to generated C# bindings. Constructor
-overloads, inheritance, static members, records, and structural equality are not implemented yet. The `new` keyword
-is intentionally unnecessary.
+overloads, inheritance, static members, records, and automatic structural equality are not implemented yet. The
+`new` keyword is intentionally unnecessary.
+
+Classes use identity equality, identity hashing, and `<Class #id>` display by default. A class may opt into value
+semantics with three Java/Haxe-style methods:
+
+```flet
+class PlayerKey {
+    const id: Int = 0;
+
+    fun toString(): String {
+        return "player-key";
+    }
+
+    fun equals(other: PlayerKey): Bool {
+        return this.id == other.id;
+    }
+
+    fun hashCode(): Int {
+        return this.id;
+    }
+}
+```
+
+`toString` controls `print`, including objects nested in Lists and Maps. `equals` controls `==`, `!=`, List searches,
+and Map key equality. `hashCode` controls Map buckets. `equals` and `hashCode` must be declared together and their
+signatures are exact. Fields used by `equals` or `hashCode` should not change while the object is stored as a Map
+key, matching the rule used by Java hash maps. All three value methods should be deterministic and free of side
+effects.
+
+Compound assignment supports `+=`, `-=`, `*=`, `/=`, and `%=`. The target is evaluated once:
+
+```flet
+counter.value += 1;
+player.x -= speed * dt;
+scores["frog"] *= 2;
+numbers[index] %= 10;
+```
 
 ## Optional Type Contracts
 

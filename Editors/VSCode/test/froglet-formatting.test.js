@@ -69,6 +69,14 @@ native fun add(value: Any): Void;
   assert.equal(applyEdits(source, indentationEdits(source, "\t")), expected);
 });
 
+test("formatter canonicalizes the accepted ref var alias spelling", () => {
+  const source = "fun move() {\nref var x = player.x;\n}";
+  const edits = indentationEdits(source);
+  const formatted = applyEdits(source, edits);
+
+  assert.equal(formatted, "fun move() {\n    ref x = player.x;\n}");
+});
+
 function applyEdits(source, edits) {
   let result = source;
   for (const edit of [...edits].reverse()) {
