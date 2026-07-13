@@ -189,7 +189,22 @@ function validateMetadata(value) {
 
   assert.equal(value.collections.listType, "List");
   assert.equal(value.collections.mapType, "Map");
-  assert.equal(value.collections.genericTypes, false);
+  assert.deepEqual(value.collections.genericTypes, ["List"]);
+  assert.equal(value.collections.recursiveTypeReferences, true);
+  assert.equal(value.collections.listElementInference, true);
+  assert.equal(value.collections.mixedIntFloatElementType, "Float");
+  assert.equal(value.collections.widerNumericElementType, "Number");
+  assert.equal(value.collections.incompatibleElementType, "Any");
+  assert.equal(value.collections.explicitAnyListIsDynamic, true);
+  assert.deepEqual(value.collections.elementTypePropagation, ["index", "removeAt", "for", "add"]);
+  assert.equal(value.collections.negativeIndexes, true);
+  assert.equal(value.collections.slices, true);
+  assert.equal(value.collections.sliceSyntax, "list[start:end:step]");
+  assert.equal(value.collections.sliceBoundsOptional, true);
+  assert.equal(value.collections.slicePreservesElementType, true);
+  assert.equal(value.collections.sliceMayAllocate, true);
+  assert.equal(value.collections.sliceRealTimeSafe, false);
+  assert.equal(value.collections.sliceZeroStepAllowed, false);
   assert.equal(value.collections.iteration, true);
   assert.equal(value.collections.iterationSyntax, "for (item in collection)");
   assert.equal(value.collections.iterationItemType, "Any");
@@ -249,7 +264,8 @@ function validateMetadata(value) {
   const memberKeys = new Set();
   for (const member of value.typeMembers) {
     assert.ok(typeNames.includes(member.type), `Unknown member receiver type: ${member.type}`);
-    assert.ok(typeNames.includes(member.returnType), `Unknown member return type: ${member.returnType}`);
+    assert.ok(typeNames.includes(member.returnType) ||
+      member.type === "List" && member.returnType === "T", `Unknown member return type: ${member.returnType}`);
     assert.ok(!memberKeys.has(`${member.type}.${member.name}`), `Duplicate member: ${member.type}.${member.name}`);
     memberKeys.add(`${member.type}.${member.name}`);
   }
@@ -272,14 +288,14 @@ function validateMetadata(value) {
   const diagnosticCodes = value.diagnostics.map((diagnostic) => diagnostic.code);
   assert.equal(new Set(diagnosticCodes).size, diagnosticCodes.length, "Diagnostic codes must be unique.");
   for (const requiredCode of [
-    "FLET1105", "FLET1106", "FLET1107",
-    "FLET1205", "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219",
-    "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224",
+    "FLET1102", "FLET1105", "FLET1106", "FLET1107",
+    "FLET1205", "FLET1206", "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219",
+    "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226", "FLET1227",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305", "FLET1306", "FLET1307", "FLET1308", "FLET1309",
     "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408",
     "FLET1501", "FLET1502", "FLET1503", "FLET1504",
     "FLET2005", "FLET2006", "FLET2401", "FLET2402", "FLET2403",
-    "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET3003", "FLET3004",
+    "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003", "FLET3004",
     "FLET4005", "FLET4006", "FLET4007"
   ]) {
     assert.ok(diagnosticCodes.includes(requiredCode), `Missing diagnostic metadata for ${requiredCode}.`);
@@ -490,7 +506,22 @@ function generateJava(value) {
     `    public static final CollectionSystem COLLECTIONS = new CollectionSystem(\n` +
     `        ${javaString(value.collections.listType)},\n` +
     `        ${javaString(value.collections.mapType)},\n` +
-    `        ${value.collections.genericTypes},\n` +
+    `        ${javaList(value.collections.genericTypes)},\n` +
+    `        ${value.collections.recursiveTypeReferences},\n` +
+    `        ${value.collections.listElementInference},\n` +
+    `        ${javaString(value.collections.mixedIntFloatElementType)},\n` +
+    `        ${javaString(value.collections.widerNumericElementType)},\n` +
+    `        ${javaString(value.collections.incompatibleElementType)},\n` +
+    `        ${value.collections.explicitAnyListIsDynamic},\n` +
+    `        ${javaList(value.collections.elementTypePropagation)},\n` +
+    `        ${value.collections.negativeIndexes},\n` +
+    `        ${value.collections.slices},\n` +
+    `        ${javaString(value.collections.sliceSyntax)},\n` +
+    `        ${value.collections.sliceBoundsOptional},\n` +
+    `        ${value.collections.slicePreservesElementType},\n` +
+    `        ${value.collections.sliceMayAllocate},\n` +
+    `        ${value.collections.sliceRealTimeSafe},\n` +
+    `        ${value.collections.sliceZeroStepAllowed},\n` +
     `        ${value.collections.iteration},\n` +
     `        ${javaString(value.collections.iterationSyntax)},\n` +
     `        ${javaString(value.collections.iterationItemType)},\n` +
@@ -703,7 +734,22 @@ function generateJava(value) {
     `\n    public record CollectionSystem(\n` +
     `        String listType,\n` +
     `        String mapType,\n` +
-    `        boolean genericTypes,\n` +
+    `        List<String> genericTypes,\n` +
+    `        boolean recursiveTypeReferences,\n` +
+    `        boolean listElementInference,\n` +
+    `        String mixedIntFloatElementType,\n` +
+    `        String widerNumericElementType,\n` +
+    `        String incompatibleElementType,\n` +
+    `        boolean explicitAnyListIsDynamic,\n` +
+    `        List<String> elementTypePropagation,\n` +
+    `        boolean negativeIndexes,\n` +
+    `        boolean slices,\n` +
+    `        String sliceSyntax,\n` +
+    `        boolean sliceBoundsOptional,\n` +
+    `        boolean slicePreservesElementType,\n` +
+    `        boolean sliceMayAllocate,\n` +
+    `        boolean sliceRealTimeSafe,\n` +
+    `        boolean sliceZeroStepAllowed,\n` +
     `        boolean iteration,\n` +
     `        String iterationSyntax,\n` +
     `        String iterationItemType,\n` +

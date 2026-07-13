@@ -82,6 +82,9 @@ public final class FrogletParserDefinition implements ParserDefinition {
         if (node.getElementType() == FrogletElementTypes.RANGE_EXPRESSION) {
             return new FrogletRangeExpression(node);
         }
+        if (node.getElementType() == FrogletElementTypes.SLICE_EXPRESSION) {
+            return new FrogletSliceExpression(node);
+        }
         if (node.getElementType() == FrogletElementTypes.BREAK_STATEMENT) {
             return new FrogletBreakStatement(node);
         }

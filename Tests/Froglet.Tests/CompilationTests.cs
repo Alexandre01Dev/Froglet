@@ -168,6 +168,24 @@ public sealed class CompilationTests
     }
 
     [Fact]
+    public void CompileAndExecute_SupportsIntegerAndFloatingPointModulo()
+    {
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create("""
+            var integer = 10 % 4;
+            var decimal = 10.5 % 4;
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("integer", out FletValue integer));
+        Assert.True(vm.TryGetGlobal("decimal", out FletValue decimalValue));
+        Assert.Equal(FletValue.FromInteger(2), integer);
+        Assert.Equal(FletValue.FromFloat(2.5), decimalValue);
+    }
+
+    [Fact]
     public void CompileAndExecute_SupportsWhileAndConditionalControlFlow()
     {
         StringWriter output = new();

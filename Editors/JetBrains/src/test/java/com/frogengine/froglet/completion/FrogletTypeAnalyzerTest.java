@@ -87,4 +87,38 @@ public final class FrogletTypeAnalyzerTest {
         assertEquals(1, issues.size());
         assertEquals("FLET-ANY001", issues.getFirst().code());
     }
+
+    @Test
+    public void rejectsDirectAndCompoundAssignmentsToConstants() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            const Float speed = 240.0;
+            speed += 5;
+            speed = 10;
+            """);
+
+        assertEquals(
+            java.util.List.of("FLET1206", "FLET1206"),
+            issues.stream().map(FrogletTypeAnalyzer.Issue::code).toList()
+        );
+    }
+
+    @Test
+    public void rejectsUnsupportedMutableCompoundAssignment() {
+        var issues = FrogletTypeAnalyzer.analyze("var speed = 1; speed += 5;");
+
+        assertEquals(1, issues.size());
+        assertEquals("FLET1102", issues.getFirst().code());
+    }
+
+    @Test
+    public void permitsMutableParameterShadowingOfAnOuterConstant() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            const Float speed = 240.0;
+            fun accelerate(speed: Float) {
+                speed = speed + 5;
+            }
+            """);
+
+        assertEquals(java.util.List.of(), issues);
+    }
 }

@@ -7,6 +7,8 @@
   `FrogletBindings.g.cs` declaration when compiler-generated files are emitted to disk.
 - Add `FLET4005`–`FLET4007` metadata and explicitly avoid real-time certification claims for generated methods.
 - Align statically known operator diagnostics with compiler `FLET1224`, including unary minus.
+- Report `FLET1206` when a `const` binding is assigned and flag unsupported compound assignments such as `+=`.
+- Resolve imports from the nearest parent containing `main.flet` when `froglet.entryFile` is not configured.
 
 ## 0.7.3
 

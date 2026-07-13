@@ -194,8 +194,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(createSprite.parameters[2].description, "Texture path or null for an untextured sprite.");
   assert.equal(legacySetPosition.parameters[0].type, "Any");
   for (const code of [
-    "FLET1105", "FLET1106", "FLET1107",
-    "FLET1202", "FLET1204", "FLET1205",
+    "FLET1102", "FLET1105", "FLET1106", "FLET1107",
+    "FLET1202", "FLET1204", "FLET1205", "FLET1206",
     "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219", "FLET1220", "FLET1221",
     "FLET1222", "FLET1223", "FLET1224",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305",

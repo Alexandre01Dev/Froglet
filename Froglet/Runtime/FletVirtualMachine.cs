@@ -288,6 +288,13 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                             return FletExecutionResult.Failure(error, executedInstructionCount);
                         }
                         break;
+                    case OpCode.SliceList:
+                        error = ExecuteSliceList(instruction);
+                        if (error is not null)
+                        {
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        }
+                        break;
                     case OpCode.GetIterationVersion:
                         error = ExecuteGetIterationVersion(instruction);
                         if (error is not null)
@@ -843,6 +850,59 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
             instruction.Span);
     }
 
+    private FletRuntimeError? ExecuteSliceList(Instruction instruction)
+    {
+        FletValue stepValue = Pop();
+        FletValue endValue = Pop();
+        FletValue startValue = Pop();
+        FletValue receiver = Pop();
+        if (receiver.Kind != FletValueKind.List)
+        {
+            return Error(
+                "FLET2503",
+                $"Type '{FletTypeFacts.GetTypeName(receiver)}' does not support slicing.",
+                instruction.Span);
+        }
+        if (!TryGetSlicePart(startValue, out long? rawStart) ||
+            !TryGetSlicePart(endValue, out long? rawEnd) ||
+            !TryGetSlicePart(stepValue, out long? rawStep))
+        {
+            return Error("FLET2501", "List slice bounds must be Int values.", instruction.Span);
+        }
+
+        long step = rawStep ?? 1;
+        if (step == 0)
+            return Error("FLET2506", "A List slice step cannot be zero.", instruction.Span);
+
+        FletList source = receiver.AsList();
+        List<FletValue> values = [];
+        if (step > 0)
+        {
+            long start = NormalizeForwardSliceIndex(rawStart, source.Count, 0);
+            long end = NormalizeForwardSliceIndex(rawEnd, source.Count, source.Count);
+            for (long index = start; index < end;)
+            {
+                values.Add(source[(int)index]);
+                if (!TryAddSliceStep(index, step, out index))
+                    break;
+            }
+        }
+        else
+        {
+            long start = NormalizeReverseSliceIndex(rawStart, source.Count, source.Count - 1L);
+            long end = NormalizeReverseSliceIndex(rawEnd, source.Count, -1);
+            for (long index = start; index > end;)
+            {
+                values.Add(source[(int)index]);
+                if (!TryAddSliceStep(index, step, out index))
+                    break;
+            }
+        }
+
+        Push(FletValue.FromList(new FletList(_nextObjectIdentity++, values)));
+        return null;
+    }
+
     private FletRuntimeError? ExecuteGetIterationVersion(Instruction instruction)
     {
         FletValue collection = Pop();
@@ -966,16 +1026,73 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
 
     private static bool TryGetListIndex(FletValue value, int count, out int index)
     {
-        if (value.Kind == FletValueKind.Integer &&
-            value.AsInteger() >= 0 &&
-            value.AsInteger() < count)
+        if (value.Kind == FletValueKind.Integer)
         {
-            index = (int)value.AsInteger();
-            return true;
+            long candidate = value.AsInteger();
+            if (candidate < 0)
+                candidate += count;
+            if (candidate >= 0 && candidate < count)
+            {
+                index = (int)candidate;
+                return true;
+            }
         }
 
         index = 0;
         return false;
+    }
+
+    private static bool TryGetSlicePart(FletValue value, out long? result)
+    {
+        if (value.Kind == FletValueKind.Null)
+        {
+            result = null;
+            return true;
+        }
+        if (value.Kind == FletValueKind.Integer)
+        {
+            result = value.AsInteger();
+            return true;
+        }
+
+        result = null;
+        return false;
+    }
+
+    private static long NormalizeForwardSliceIndex(long? value, int count, long fallback)
+    {
+        if (value is null)
+            return fallback;
+
+        long index = value.Value;
+        if (index < 0)
+            index += count;
+        return Math.Clamp(index, 0, count);
+    }
+
+    private static long NormalizeReverseSliceIndex(long? value, int count, long fallback)
+    {
+        if (value is null)
+            return fallback;
+
+        long index = value.Value;
+        if (index < 0)
+            index += count;
+        return Math.Clamp(index, -1, count - 1L);
+    }
+
+    private static bool TryAddSliceStep(long index, long step, out long result)
+    {
+        try
+        {
+            result = checked(index + step);
+            return true;
+        }
+        catch (OverflowException)
+        {
+            result = 0;
+            return false;
+        }
     }
 
     private FletRuntimeError? TryGetObjectAndField(

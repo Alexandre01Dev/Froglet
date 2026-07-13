@@ -13,3 +13,7 @@ export class Player {
 
 export Player player = Player();
 export const gameTitle: String = "Froglet";
+
+export class Inventory {
+    var values: List<Int> = [];
+}

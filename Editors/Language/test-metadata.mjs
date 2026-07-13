@@ -160,7 +160,8 @@ assert.match(syntaxNodes, /class VariableDeclarationSyntax/u);
 assert.match(syntaxNodes, /public SyntaxToken\? Keyword/u);
 assert.match(syntaxNodes, /public bool IsTypeFirst/u);
 for (const kind of [
-  "ListExpression", "MapEntry", "MapExpression", "IndexExpression", "IndexAssignmentExpression"
+  "ListExpression", "MapEntry", "MapExpression", "IndexExpression", "SliceExpression",
+  "IndexAssignmentExpression"
 ]) {
   assert.match(syntaxKind, new RegExp(`\\b${kind}\\b`, "u"));
   assert.match(syntaxNodes, new RegExp(`class ${kind}Syntax`, "u"));
@@ -435,7 +436,22 @@ for (const typeName of ["List", "Map"]) {
   ))].map((match) => match[1]).sort();
   assert.deepEqual(editorMembers, registeredMembers, `${typeName} member metadata drifted from the standard library.`);
 }
-assert.equal(metadata.collections.genericTypes, false);
+assert.deepEqual(metadata.collections.genericTypes, ["List"]);
+assert.equal(metadata.collections.recursiveTypeReferences, true);
+assert.equal(metadata.collections.listElementInference, true);
+assert.equal(metadata.collections.mixedIntFloatElementType, "Float");
+assert.equal(metadata.collections.widerNumericElementType, "Number");
+assert.equal(metadata.collections.incompatibleElementType, "Any");
+assert.equal(metadata.collections.explicitAnyListIsDynamic, true);
+assert.deepEqual(metadata.collections.elementTypePropagation, ["index", "removeAt", "for", "add"]);
+assert.equal(metadata.collections.negativeIndexes, true);
+assert.equal(metadata.collections.slices, true);
+assert.equal(metadata.collections.sliceSyntax, "list[start:end:step]");
+assert.equal(metadata.collections.sliceBoundsOptional, true);
+assert.equal(metadata.collections.slicePreservesElementType, true);
+assert.equal(metadata.collections.sliceMayAllocate, true);
+assert.equal(metadata.collections.sliceRealTimeSafe, false);
+assert.equal(metadata.collections.sliceZeroStepAllowed, false);
 assert.equal(metadata.collections.iteration, true);
 assert.equal(metadata.collections.iterationSyntax, "for (item in collection)");
 assert.equal(metadata.collections.iterationItemType, "Any");
@@ -498,13 +514,14 @@ for (let number = 1301; number <= 1309; number++) {
   assert.ok(metadata.diagnostics.some((diagnostic) => diagnostic.code === `FLET${number}`));
 }
 for (const code of [
-  "FLET1205",
-  "FLET1105", "FLET1106", "FLET1107",
+  "FLET1205", "FLET1206",
+  "FLET1102", "FLET1105", "FLET1106", "FLET1107",
   "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408",
   "FLET1501", "FLET1502", "FLET1503", "FLET1504",
-  "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224",
+  "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226",
+  "FLET1227",
   "FLET2401", "FLET2402", "FLET2403",
-  "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET3003",
+  "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003",
   "FLET4005", "FLET4006", "FLET4007"
 ]) {
   assert.ok(metadata.diagnostics.some((diagnostic) => diagnostic.code === code));

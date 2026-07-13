@@ -7,6 +7,7 @@ const test = require("node:test");
 const {
   createAutoImportEdit,
   createModuleIndex,
+  findConventionalEntryRoot,
   findReferences,
   getImportCompletions,
   getImportedSymbols,
@@ -50,6 +51,22 @@ test("index exposes exported source functions and exact native import paths", ()
   assert.equal(math[0].signature, "isOdd(value: Int): Bool");
   assert.ok(core.includes("createSprite"));
   assert.equal(core.includes("hidden"), false);
+});
+
+test("nearest parent main.flet defines the conventional entry root", () => {
+  const workspace = path.resolve("/workspace");
+  const entryRoot = path.join(workspace, "Examples/Froglet/modules");
+  const importedFile = path.join(entryRoot, "game/math.flet");
+  const knownFiles = new Set([path.join(entryRoot, "main.flet"), importedFile]);
+
+  assert.equal(
+    findConventionalEntryRoot(importedFile, workspace, (candidate) => knownFiles.has(candidate)),
+    entryRoot
+  );
+  assert.equal(
+    findConventionalEntryRoot(path.join(workspace, "loose/script.flet"), workspace, () => false),
+    workspace
+  );
 });
 
 test("imported symbol completion includes source signatures and native metadata", () => {

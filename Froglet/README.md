@@ -25,8 +25,8 @@ registering `IFletModule` implementations with `FletHostBuilder`.
 - transitive rejection of non-real-time native calls from update callbacks;
 - structured compile-time diagnostics and source-mapped runtime errors.
 
-Functions currently have fixed arity. Default parameters, named arguments, generics, nested functions, and closures
-are planned but are not implemented yet.
+Functions currently have fixed arity. Default parameters, named arguments, user-defined generics, nested functions,
+and closures are planned but are not implemented yet.
 
 ## Example
 
@@ -244,9 +244,11 @@ parsing conversions, and type-narrowing operators are not implemented yet.
 Lists are mutable and ordered. Maps preserve key insertion order and use stable Froglet hashes:
 
 ```flet
-List inventory = ["key", "potion"];
+List<String> inventory = ["key", "potion"];
 inventory.add("coin");
 inventory[1] = "large potion";
+var lastItem = inventory[-1];
+var reversed = inventory[::-1];
 
 Map scores = {froggy: 10, "toad": 7};
 scores["froggy"] = 12;
@@ -269,16 +271,25 @@ for (index in 10..0 step -2) {
 }
 ```
 
-Bare map keys such as `froggy:` are String keys. List indexes must be non-negative `Int` values within bounds.
-`map[key]` reports `FLET2502` when the key is absent; `map.get(key, fallback)` provides safe lookup. Froglet class
-instances, native objects, primitives, Lists, and Maps all have stable hash behavior, so mutating an object field
-does not invalidate it as a map key.
+Bare map keys such as `froggy:` are String keys. List indexes must be `Int` values within bounds; negative indexes
+count backward from the end, so `values[-1]` reads the last value. `map[key]` reports `FLET2502` when the key is
+absent; `map.get(key, fallback)` provides safe lookup. Froglet class instances, native objects, primitives, Lists,
+and Maps all have stable hash behavior, so mutating an object field does not invalidate it as a map key.
+
+List literals infer their element type. `[10, 20]` is `List<Int>`, `[10, 2.5]` is `List<Float>`, and incompatible
+elements such as `[10, "twenty"]` produce `List<Any>`. Writing `List<Any>` explicitly disables homogeneous element
+checking. The inferred type propagates through indexed reads, `removeAt`, and `for` loop variables. A raw `List`
+annotation retains the inferred literal element type.
 
 `List` provides `length`, `add`, `removeAt`, `contains`, `indexOf`, and `clear`. `Map` provides `length`,
 `containsKey`, `get`, `set`, `remove`, and `clear`. Collection literals and growing mutations allocate, so they are
 rejected in real-time callbacks. `for (item in list)` visits List values, while `for (key in map)` visits Map keys in
 insertion order. Iteration itself is allocation-free and allowed in real-time callbacks when the collection was
-created beforehand. Mutating a collection during iteration reports `FLET2504`. Element generics are future work.
+created beforehand. Mutating a collection during iteration reports `FLET2504`.
+
+Python-style slices support omitted or negative start, end, and step values: `values[:-1]`, `values[-3:]`,
+`values[-4:-1]`, `values[::-1]`, and `values[::-2]`. A slice creates a new `List<T>`, so slicing is rejected in
+real-time callbacks. A zero slice step reports `FLET2506`.
 
 Integer ranges use an inclusive start and exclusive end. `for (index in 0..list.length)` therefore visits every valid
 List index. Start, end, and the optional `step` expression are evaluated once before the loop. The default step is

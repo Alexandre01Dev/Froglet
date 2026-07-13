@@ -50,7 +50,8 @@ public final class FrogletGeneratedSyntaxTest {
             .map(FrogletGeneratedSyntax.DiagnosticInfo::code)
             .collect(java.util.stream.Collectors.toSet());
         assertTrue(codes.containsAll(java.util.Set.of(
-            "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET2005",
+            "FLET1102", "FLET1206", "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223",
+            "FLET1224", "FLET2005",
             "FLET2504", "FLET2505", "FLET4005", "FLET4006", "FLET4007"
         )));
     }

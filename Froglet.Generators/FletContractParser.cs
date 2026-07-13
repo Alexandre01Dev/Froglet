@@ -143,15 +143,19 @@ internal static class FletContractParser
                 name = first;
                 typeName = ReadTypeName();
             }
-            else if (Current.Kind == FletTokenKind.Identifier)
-            {
-                typeName = first;
-                name = Next().Text;
-            }
             else
             {
-                name = first;
-                typeName = "Any";
+                string possibleTypeName = ReadTypeNameSuffix(first);
+                if (Current.Kind == FletTokenKind.Identifier)
+                {
+                    typeName = possibleTypeName;
+                    name = Next().Text;
+                }
+                else
+                {
+                    name = first;
+                    typeName = "Any";
+                }
             }
 
             if (Current.Text != "=")
@@ -212,14 +216,12 @@ internal static class FletContractParser
                 name = first;
                 typeName = ReadTypeName();
             }
-            else if (Current.Kind == FletTokenKind.Identifier)
-            {
-                typeName = first;
-                name = Next().Text;
-            }
             else
             {
-                return null;
+                typeName = ReadTypeNameSuffix(first);
+                if (Current.Kind != FletTokenKind.Identifier)
+                    return null;
+                name = Next().Text;
             }
 
             SkipToMemberBoundary();
@@ -229,7 +231,25 @@ internal static class FletContractParser
         private string ReadTypeName()
         {
             SkipNewLines();
-            return Current.Kind == FletTokenKind.Identifier ? Next().Text : "Any";
+            return Current.Kind == FletTokenKind.Identifier
+                ? ReadTypeNameSuffix(Next().Text)
+                : "Any";
+        }
+
+        private string ReadTypeNameSuffix(string baseName)
+        {
+            if (!Match("<"))
+                return baseName;
+
+            List<string> arguments = new();
+            while (Current.Kind != FletTokenKind.End && Current.Text != ">")
+            {
+                arguments.Add(ReadTypeName());
+                if (!Match(","))
+                    break;
+            }
+            Match(">");
+            return baseName + "<" + string.Join(", ", arguments) + ">";
         }
 
         private void SkipMember()

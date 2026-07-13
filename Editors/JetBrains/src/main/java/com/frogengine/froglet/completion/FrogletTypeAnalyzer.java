@@ -20,7 +20,7 @@ public final class FrogletTypeAnalyzer {
 
     public static @NotNull List<Issue> analyze(@NotNull CharSequence source) {
         List<Token> tokens = lex(source);
-        List<Issue> issues = new ArrayList<>();
+        List<Issue> issues = new ArrayList<>(assignmentIssues(tokens, source));
         for (int index = 1; index + 1 < tokens.size(); index++) {
             Token operator = tokens.get(index);
             if (!NUMERIC_OPERATORS.contains(operator.text()) && !operator.text().equals("+")) continue;
@@ -86,6 +86,49 @@ public final class FrogletTypeAnalyzer {
             }
         }
         return List.copyOf(issues);
+    }
+
+    private static List<Issue> assignmentIssues(List<Token> tokens, CharSequence source) {
+        List<Issue> issues = new ArrayList<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            Token name = tokens.get(index);
+            if (!isIdentifier(name)) continue;
+            Token operator = tokenAt(tokens, index + 1);
+            Token equals = tokenAt(tokens, index + 2);
+            boolean compound = operator != null && Set.of("+", "-", "*", "/", "%").contains(operator.text()) &&
+                equals != null && equals.text().equals("=") && operator.end() == equals.start();
+            boolean direct = operator != null && operator.text().equals("=");
+            if (!compound && !direct) continue;
+
+            FrogletSymbolScanner.ValueSymbol symbol = FrogletSymbolScanner.scan(source, name.start())
+                .visibleValues().get(name.text());
+            if (symbol != null && symbol.readOnly()) {
+                issues.add(new Issue(
+                    "FLET1206",
+                    new TextRange(name.start(), compound ? equals.end() : operator.end()),
+                    "Cannot assign to constant '" + name.text() + "'.",
+                    false
+                ));
+            } else if (compound) {
+                issues.add(new Issue(
+                    "FLET1102",
+                    new TextRange(operator.start(), equals.end()),
+                    "Compound assignment '" + operator.text() +
+                        "=' is not implemented; use an explicit '=' assignment.",
+                    false
+                ));
+            }
+        }
+        return issues;
+    }
+
+    private static Token tokenAt(List<Token> tokens, int index) {
+        return index >= 0 && index < tokens.size() ? tokens.get(index) : null;
+    }
+
+    private static boolean isIdentifier(Token token) {
+        return token != null && (token.type() == FrogletTokenTypes.IDENTIFIER ||
+            token.type() == FrogletTokenTypes.TYPE_NAME);
     }
 
     private static String operandType(

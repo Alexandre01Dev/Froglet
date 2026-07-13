@@ -35,6 +35,7 @@ public enum OpCode : byte
     CreateMap,
     GetIndex,
     SetIndex,
+    SliceList,
     GetIterationVersion,
     GetIterationCount,
     GetIterationItem,

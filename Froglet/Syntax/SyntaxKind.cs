@@ -85,6 +85,7 @@ public enum SyntaxKind
     ParenthesizedExpression,
     MemberAccessExpression,
     IndexExpression,
+    SliceExpression,
     CallExpression,
     RangeExpression,
     ListExpression,

@@ -346,7 +346,8 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                             .map(parameter -> new FrogletSymbolScanner.ValueSymbol(
                                 parameter.name(),
                                 parameter.typeName(),
-                                !parameter.typeName().equals("Any")
+                                !parameter.typeName().equals("Any"),
+                                false
                             ))
                             .toList();
                     String signature = constructor == null

@@ -489,8 +489,18 @@ The current reference implementation provides `length`, `isEmpty`, `contains`, `
 String are not real-time safe. Interpolation and indexing remain planned work.
 
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`, and
-`clear`. Negative, non-integer, and out-of-range indexes produce `FLET2501`; Python-style negative indexes are not
-part of 0.1.
+`clear`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`; `-1` selects the
+last value. Non-integer and out-of-range indexes produce `FLET2501`.
+
+`List<T>` is the implemented generic collection contract. Homogeneous literals infer their exact element type. An
+`Int` and `Float` combination promotes to `Float`, wider numeric combinations promote to `Number`, and incompatible
+types infer `Any`. An explicit `List<Any>` disables homogeneous checking. Raw `List` declarations preserve the
+initializer's inferred element type. Indexed reads, `removeAt`, and List iteration propagate `T`; `add` and indexed
+writes reject statically known incompatible values with `FLET1226`.
+
+List slices use `list[start:end:step]` with optional and negative bounds. They follow Python's exclusive-end
+semantics, including reverse forms such as `list[::-1]` and `list[::-2]`. A slice returns a new `List<T>` and is not
+real-time safe. A dynamic zero step produces `FLET2506`.
 
 Maps preserve key insertion order. Identifier keys in literals become Strings. The implemented members are `length`,
 `containsKey`, `get`, `set`, `remove`, and `clear`. Direct access to a missing key produces `FLET2502`;
@@ -500,8 +510,7 @@ so content mutation never invalidates a map key.
 Collection literals allocate and are forbidden in real-time callbacks. List indexed replacement is allocation-free;
 Map insertion and growing operations remain forbidden there. The reference implementation supports allocation-free
 iteration with `for (item in list)` and `for (key in map)`. Maps yield keys in insertion order. A collection is
-evaluated once before iteration, and structural or value mutation during iteration produces `FLET2504`. Generic
-element contracts are future work.
+evaluated once before iteration, and structural or value mutation during iteration produces `FLET2504`.
 
 ## 9. Control Flow
 
@@ -634,6 +643,9 @@ An event failure is reported once rather than every frame.
 
 `FLET1224` reports an operator whose operands are statically known to be incompatible. Operators involving `Any`
 remain valid at compile time and retain their runtime type checks (`FLET2001`).
+
+`FLET1225` reports an unsupported generic type shape. `FLET1226` reports a statically incompatible `List<T>`
+mutation, and `FLET1227` reports a statically non-`Int` List index or slice bound.
 
 ## 13. Minimal Standard Library
 
@@ -1007,12 +1019,13 @@ range           = additive, ["..", additive] ;
 additive        = multiplicative, {("+" | "-"), multiplicative} ;
 multiplicative  = unary, {("*" | "/" | "%"), unary} ;
 unary           = [("!" | "+" | "-")], unary | postfix ;
-postfix         = primary, {call | memberAccess | indexAccess | "?"} ;
+postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | "?"} ;
 call            = "(", [arguments], ")" ;
 arguments       = argument, {",", argument} ;
 argument        = [IDENTIFIER, ":"], expression ;
 memberAccess    = ".", IDENTIFIER ;
 indexAccess     = "[", expression, "]" ;
+sliceAccess     = "[", [expression], ":", [expression], [":", [expression]], "]" ;
 
 primary         = literal
                 | IDENTIFIER
@@ -1033,7 +1046,7 @@ separators      = {NEWLINE | ";"} ;
 
 ## 17. Out of Scope for Froglet 0.1
 
-- inheritance, interfaces, constructor overloads, and exported classes;
+- inheritance, interfaces, and constructor overloads;
 - packages, import aliases, and re-exports;
 - catchable `try/catch` exceptions;
 - complete coroutines and `async`/`await`;

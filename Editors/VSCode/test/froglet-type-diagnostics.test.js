@@ -79,3 +79,31 @@ test("sprite member inference avoids false errors while untyped dt remains a war
   assert.equal(diagnostics.some((entry) => entry.severity === "error"), false);
   assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET-ANY001"]);
 });
+
+test("constant assignments are rejected for direct and compound spelling", () => {
+  const diagnostics = collectTypeDiagnostics(`
+    const Float speed = 240.0;
+    speed += 5;
+    speed = 10;
+  `, "main.flet");
+
+  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1206", "FLET1206"]);
+  assert.ok(diagnostics.every((entry) => entry.message === "Cannot assign to constant 'speed'."));
+});
+
+test("mutable compound assignment is marked unsupported until the compiler implements it", () => {
+  const diagnostics = collectTypeDiagnostics("var speed = 1; speed += 5;", "main.flet");
+
+  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1102"]);
+});
+
+test("a mutable shadow does not inherit const diagnostics from an outer scope", () => {
+  const diagnostics = collectTypeDiagnostics(`
+    const Float speed = 240.0;
+    fun accelerate(speed: Float) {
+      speed = speed + 5;
+    }
+  `, "main.flet");
+
+  assert.deepEqual(diagnostics, []);
+});

@@ -5,6 +5,8 @@ namespace Froglet.GeneratorIntegration;
 
 public static class GeneratedBindingsCompileTest
 {
+    public static FletValue ReadInventoryValues(InventoryFlet inventory) => inventory.Values;
+
     public static void VerifyGeneratedApi(IFletRuntimeExports runtime)
     {
         PlayerFlet player = runtime.GetPlayer();

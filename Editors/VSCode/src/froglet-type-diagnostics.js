@@ -8,7 +8,7 @@ const NUMERIC_OPERATORS = new Set(["-", "*", "/", "%", "<", "<=", ">", ">="]);
 
 function collectTypeDiagnostics(source, filePath, callables = new Map()) {
   const tokens = tokenize(source).filter((token) => token.kind !== "comment");
-  const diagnostics = [];
+  const diagnostics = collectAssignmentDiagnostics(tokens, filePath, source);
   for (let index = 1; index + 1 < tokens.length; index++) {
     const operator = tokens[index];
     if (!NUMERIC_OPERATORS.has(operator.text) && operator.text !== "+") continue;
@@ -73,6 +73,42 @@ function collectTypeDiagnostics(source, filePath, callables = new Map()) {
         operand.start,
         operand.end,
         `Unary '-' requires a numeric operand, but found '${operandTypeName}'.`,
+        "error"
+      ));
+    }
+  }
+  return diagnostics;
+}
+
+function collectAssignmentDiagnostics(tokens, filePath, source) {
+  const diagnostics = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const name = tokens[index];
+    if (name.kind !== "identifier") continue;
+    const next = tokens[index + 1];
+    const equals = tokens[index + 2];
+    const compound = ["+", "-", "*", "/", "%"].includes(next?.text) &&
+      equals?.text === "=" && next.end === equals.start;
+    const direct = next?.text === "=";
+    if (!compound && !direct) continue;
+
+    const symbol = scanSymbols(source, name.start).visibleValues.get(name.text);
+    if (symbol?.readOnly) {
+      diagnostics.push(issue(
+        filePath,
+        "FLET1206",
+        name.start,
+        compound ? equals.end : next.end,
+        `Cannot assign to constant '${name.text}'.`,
+        "error"
+      ));
+    } else if (compound) {
+      diagnostics.push(issue(
+        filePath,
+        "FLET1102",
+        next.start,
+        equals.end,
+        `Compound assignment '${next.text}=' is not implemented; use an explicit '=' assignment.`,
         "error"
       ));
     }

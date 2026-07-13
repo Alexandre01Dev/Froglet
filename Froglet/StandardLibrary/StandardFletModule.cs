@@ -153,7 +153,7 @@ public sealed class StandardFletModule : IFletModule
         ReadOnlySpan<FletValue> arguments)
     {
         FletList list = arguments[0].AsList();
-        if (!TryIndex(arguments[1], out int index) || index >= list.Count)
+        if (!TryListIndex(arguments[1], list.Count, out int index))
         {
             return FletCallResult.Failure("FLET3002", "removeAt index must be within the List bounds.");
         }
@@ -342,6 +342,24 @@ public sealed class StandardFletModule : IFletModule
         {
             index = (int)value.AsInteger();
             return true;
+        }
+
+        index = 0;
+        return false;
+    }
+
+    private static bool TryListIndex(FletValue value, int count, out int index)
+    {
+        if (value.Kind == FletValueKind.Integer)
+        {
+            long candidate = value.AsInteger();
+            if (candidate < 0)
+                candidate += count;
+            if (candidate >= 0 && candidate < count)
+            {
+                index = (int)candidate;
+                return true;
+            }
         }
 
         index = 0;

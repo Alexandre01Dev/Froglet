@@ -213,12 +213,16 @@ internal sealed class BytecodeCompiler
         if (variable.Type is not null)
             EmitTypeCheck(variable.Type, variable.Identifier.Span);
 
+        string inferredExpressionType = InferExpressionType(variable.Initializer);
         bool isReadOnly = variable.Keyword?.Kind == SyntaxKind.ConstKeyword;
         string? typeName = variable.Type?.Name;
-        string inferredExpressionType = InferExpressionType(variable.Initializer);
+        if (typeName == FletTypeFacts.List && FletTypeFacts.IsListType(inferredExpressionType))
+            typeName = inferredExpressionType;
         bool isKnownReferenceType = _currentModule.Classes.ContainsKey(inferredExpressionType) ||
             _host.IsKnownType(inferredExpressionType) && !FletTypeFacts.IsBuiltIn(inferredExpressionType) ||
-            inferredExpressionType is FletTypeFacts.String or FletTypeFacts.List or FletTypeFacts.Map;
+            inferredExpressionType == FletTypeFacts.String ||
+            FletTypeFacts.IsListType(inferredExpressionType) ||
+            inferredExpressionType == FletTypeFacts.Map;
         string? inferredTypeName = isKnownReferenceType
             ? inferredExpressionType
             : null;
@@ -575,7 +579,8 @@ internal sealed class BytecodeCompiler
         }
 
         string collectionType = InferExpressionType(forStatement.Collection);
-        if (collectionType is not FletTypeFacts.Any and not FletTypeFacts.List and not FletTypeFacts.Map)
+        string runtimeCollectionType = FletTypeFacts.GetRuntimeTypeName(collectionType);
+        if (runtimeCollectionType is not FletTypeFacts.Any and not FletTypeFacts.List and not FletTypeFacts.Map)
         {
             Report(
                 "FLET1219",
@@ -606,7 +611,10 @@ internal sealed class BytecodeCompiler
 
         Dictionary<string, VariableSymbol> loopScope = new(StringComparer.Ordinal);
         _scopes.Add(loopScope);
-        VariableSymbol item = AllocateTemporary("item", FletTypeFacts.Any);
+        string itemType = FletTypeFacts.TryGetListElementType(collectionType, out string listElementType)
+            ? listElementType
+            : FletTypeFacts.Any;
+        VariableSymbol item = AllocateTemporary("item", itemType);
         loopScope.Add(forStatement.Identifier.Text, item);
 
         EmitLoad(collection, forStatement.Collection.Span);
@@ -768,6 +776,9 @@ internal sealed class BytecodeCompiler
             case IndexExpressionSyntax index:
                 CompileIndexExpression(index);
                 break;
+            case SliceExpressionSyntax slice:
+                CompileSliceExpression(slice);
+                break;
             case UnaryExpressionSyntax unary:
                 CompileUnaryExpression(unary);
                 break;
@@ -879,6 +890,8 @@ internal sealed class BytecodeCompiler
 
     private void CompileIndexAssignmentExpression(IndexAssignmentExpressionSyntax assignment)
     {
+        ValidateIndexType(assignment.Target.Receiver, assignment.Target.Index);
+        ValidateListElementAssignment(assignment.Target.Receiver, assignment.Expression);
         CompileExpression(assignment.Target.Receiver);
         CompileExpression(assignment.Target.Index);
         CompileExpression(assignment.Expression);
@@ -887,9 +900,33 @@ internal sealed class BytecodeCompiler
 
     private void CompileIndexExpression(IndexExpressionSyntax index)
     {
+        ValidateIndexType(index.Receiver, index.Index);
         CompileExpression(index.Receiver);
         CompileExpression(index.Index);
         Emit(OpCode.GetIndex, index.Span);
+    }
+
+    private void CompileSliceExpression(SliceExpressionSyntax slice)
+    {
+        ValidateSlicePart(slice.Start);
+        ValidateSlicePart(slice.End);
+        ValidateSlicePart(slice.Step);
+        CompileExpression(slice.Receiver);
+        CompileOptionalSlicePart(slice.Start, slice.FirstColonToken.Span);
+        CompileOptionalSlicePart(slice.End, slice.FirstColonToken.Span);
+        CompileOptionalSlicePart(slice.Step, slice.SecondColonToken?.Span ?? slice.FirstColonToken.Span);
+        Emit(OpCode.SliceList, slice.Span);
+    }
+
+    private void CompileOptionalSlicePart(ExpressionSyntax? expression, TextSpan span)
+    {
+        if (expression is null)
+        {
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), span);
+            return;
+        }
+
+        CompileExpression(expression);
     }
 
     private void CompileListExpression(ListExpressionSyntax list)
@@ -1262,6 +1299,7 @@ internal sealed class BytecodeCompiler
         }
 
         ValidateNativeMemberArguments(call, candidates);
+        ValidateTypedListMemberArguments(call, memberAccess);
 
         _instructions.Add(new Instruction(
             OpCode.CallNativeMethod,
@@ -1361,6 +1399,16 @@ internal sealed class BytecodeCompiler
             case IndexExpressionSyntax index:
                 ValidateRealTimeExpression(index.Receiver, visitedFunctions);
                 ValidateRealTimeExpression(index.Index, visitedFunctions);
+                break;
+            case SliceExpressionSyntax slice:
+                ValidateRealTimeExpression(slice.Receiver, visitedFunctions);
+                if (slice.Start is not null)
+                    ValidateRealTimeExpression(slice.Start, visitedFunctions);
+                if (slice.End is not null)
+                    ValidateRealTimeExpression(slice.End, visitedFunctions);
+                if (slice.Step is not null)
+                    ValidateRealTimeExpression(slice.Step, visitedFunctions);
+                Report("FLET5004", "List slicing allocates and is not allowed in a real-time callback.", slice.Span);
                 break;
             case RangeExpressionSyntax range:
                 ValidateRealTimeExpression(range.Start, visitedFunctions);
@@ -1499,9 +1547,10 @@ internal sealed class BytecodeCompiler
     {
         IReadOnlyList<NativeMemberDescriptor> candidates = GetMemberCandidates(name, kind);
         string receiverType = InferExpressionType(receiver);
+        string runtimeReceiverType = FletTypeFacts.GetRuntimeTypeName(receiverType);
         return receiverType == FletTypeFacts.Any
             ? candidates
-            : candidates.Where(member => member.TypeName == receiverType).ToArray();
+            : candidates.Where(member => member.TypeName == runtimeReceiverType).ToArray();
     }
 
     private void ReportMissingMember(
@@ -1542,12 +1591,26 @@ internal sealed class BytecodeCompiler
 
     private void ValidateTypeReference(TypeReferenceSyntax? type)
     {
-        if (type is not null &&
-            type.Name.Length > 0 &&
-            !_host.IsKnownType(type.Name) &&
-            !_currentModule.Classes.ContainsKey(type.Name))
+        if (type is null)
+            return;
+
+        if (type.BaseName.Length > 0 &&
+            !_host.IsKnownType(type.BaseName) &&
+            !_currentModule.Classes.ContainsKey(type.BaseName))
         {
-            Report("FLET1214", $"Unknown type '{type.Name}'.", type.Span);
+            Report("FLET1214", $"Unknown type '{type.BaseName}'.", type.NameToken.Span);
+        }
+
+        foreach (TypeReferenceSyntax argument in type.TypeArguments)
+            ValidateTypeReference(argument);
+
+        if (type.LessToken is not null &&
+            (type.BaseName != FletTypeFacts.List || type.TypeArguments.Count != 1))
+        {
+            Report(
+                "FLET1225",
+                $"Type '{type.BaseName}' does not accept {type.TypeArguments.Count} type argument(s).",
+                type.Span);
         }
     }
 
@@ -1559,6 +1622,21 @@ internal sealed class BytecodeCompiler
     {
         if (targetType is null)
             return;
+
+        if (expression is ListExpressionSyntax list &&
+            FletTypeFacts.TryGetListElementType(targetType.Name, out string targetElementType))
+        {
+            foreach (ExpressionSyntax element in list.Elements)
+            {
+                ValidateTypeCompatibility(
+                    InferExpressionType(element),
+                    targetElementType,
+                    "List element",
+                    targetName,
+                    element.Span);
+            }
+            return;
+        }
 
         ValidateTypeCompatibility(
             InferExpressionType(expression),
@@ -1672,6 +1750,16 @@ internal sealed class BytecodeCompiler
         }
     }
 
+    private void ValidateTypedListMemberArguments(
+        CallExpressionSyntax call,
+        MemberAccessExpressionSyntax memberAccess)
+    {
+        if (memberAccess.NameToken.Text != "add" || call.Arguments.Count == 0)
+            return;
+
+        ValidateListElementAssignment(memberAccess.Receiver, call.Arguments[0]);
+    }
+
     private void ValidateReturnType(string sourceType, TextSpan span)
     {
         string? returnType = _currentFunction?.ReturnType?.Name;
@@ -1711,8 +1799,9 @@ internal sealed class BytecodeCompiler
                  function is not null =>
             function.ReturnTypeName ?? FletTypeFacts.Any,
         MemberAccessExpressionSyntax memberAccess => InferMemberAccessType(memberAccess),
-        IndexExpressionSyntax => FletTypeFacts.Any,
-        ListExpressionSyntax => FletTypeFacts.List,
+        IndexExpressionSyntax index => InferIndexExpressionType(index),
+        SliceExpressionSyntax slice => InferSliceExpressionType(slice),
+        ListExpressionSyntax list => InferListExpressionType(list),
         MapExpressionSyntax => FletTypeFacts.Map,
         CallExpressionSyntax { Target: MemberAccessExpressionSyntax memberAccess } =>
             InferMethodCallType(memberAccess),
@@ -1729,7 +1818,11 @@ internal sealed class BytecodeCompiler
         }
 
         string receiverType = InferExpressionType(memberAccess.Receiver);
-        if (_host.TryResolveMember(receiverType, memberAccess.NameToken.Text, out NativeMemberDescriptor? member) &&
+        string runtimeReceiverType = FletTypeFacts.GetRuntimeTypeName(receiverType);
+        if (_host.TryResolveMember(
+                runtimeReceiverType,
+                memberAccess.NameToken.Text,
+                out NativeMemberDescriptor? member) &&
             member?.Kind == NativeMemberKind.Property)
         {
             return member.ReturnTypeName ?? FletTypeFacts.Any;
@@ -1748,7 +1841,17 @@ internal sealed class BytecodeCompiler
         }
 
         string receiverType = InferExpressionType(memberAccess.Receiver);
-        if (_host.TryResolveMember(receiverType, memberAccess.NameToken.Text, out NativeMemberDescriptor? member) &&
+        if (memberAccess.NameToken.Text == "removeAt" &&
+            FletTypeFacts.TryGetListElementType(receiverType, out string listElementType))
+        {
+            return listElementType;
+        }
+
+        string runtimeReceiverType = FletTypeFacts.GetRuntimeTypeName(receiverType);
+        if (_host.TryResolveMember(
+                runtimeReceiverType,
+                memberAccess.NameToken.Text,
+                out NativeMemberDescriptor? member) &&
             member?.Kind == NativeMemberKind.Method)
         {
             return member.ReturnTypeName ?? FletTypeFacts.Any;
@@ -1787,6 +1890,90 @@ internal sealed class BytecodeCompiler
         }
 
         return FletTypeFacts.Any;
+    }
+
+    private string InferListExpressionType(ListExpressionSyntax list)
+    {
+        if (list.Elements.Count == 0)
+            return FletTypeFacts.MakeListType(FletTypeFacts.Any);
+
+        string elementType = InferExpressionType(list.Elements[0]);
+        for (int index = 1; index < list.Elements.Count; index++)
+            elementType = FindCommonListElementType(elementType, InferExpressionType(list.Elements[index]));
+        return FletTypeFacts.MakeListType(elementType);
+    }
+
+    private static string FindCommonListElementType(string left, string right)
+    {
+        if (left == right)
+            return left;
+        if (left == FletTypeFacts.Any || right == FletTypeFacts.Any)
+            return FletTypeFacts.Any;
+        if (left is FletTypeFacts.Int or FletTypeFacts.Float &&
+            right is FletTypeFacts.Int or FletTypeFacts.Float)
+        {
+            return FletTypeFacts.Float;
+        }
+        if (IsNumericType(left) && IsNumericType(right))
+            return FletTypeFacts.Number;
+        return FletTypeFacts.Any;
+    }
+
+    private string InferIndexExpressionType(IndexExpressionSyntax index)
+    {
+        string receiverType = InferExpressionType(index.Receiver);
+        return FletTypeFacts.TryGetListElementType(receiverType, out string elementType)
+            ? elementType
+            : FletTypeFacts.Any;
+    }
+
+    private string InferSliceExpressionType(SliceExpressionSyntax slice)
+    {
+        string receiverType = InferExpressionType(slice.Receiver);
+        return FletTypeFacts.IsListType(receiverType) ? receiverType : FletTypeFacts.Any;
+    }
+
+    private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index)
+    {
+        if (!FletTypeFacts.IsListType(InferExpressionType(receiver)))
+            return;
+
+        string indexType = InferExpressionType(index);
+        if (indexType is FletTypeFacts.Any or FletTypeFacts.Int)
+            return;
+
+        Report("FLET1227", $"List index expects 'Int', but received '{indexType}'.", index.Span);
+    }
+
+    private void ValidateListElementAssignment(ExpressionSyntax receiver, ExpressionSyntax value)
+    {
+        string receiverType = InferExpressionType(receiver);
+        if (!FletTypeFacts.TryGetListElementType(receiverType, out string elementType) ||
+            elementType == FletTypeFacts.Any)
+        {
+            return;
+        }
+
+        string valueType = InferExpressionType(value);
+        if (FletTypeFacts.IsTypeAssignableTo(valueType, elementType))
+            return;
+
+        Report(
+            "FLET1226",
+            $"List element expects '{elementType}', but received '{valueType}'.",
+            value.Span);
+    }
+
+    private void ValidateSlicePart(ExpressionSyntax? expression)
+    {
+        if (expression is null)
+            return;
+
+        string type = InferExpressionType(expression);
+        if (type is FletTypeFacts.Any or FletTypeFacts.Int)
+            return;
+
+        Report("FLET1227", $"List slice bounds expect 'Int', but received '{type}'.", expression.Span);
     }
 
     private static string InferLiteralType(object? value) => value switch

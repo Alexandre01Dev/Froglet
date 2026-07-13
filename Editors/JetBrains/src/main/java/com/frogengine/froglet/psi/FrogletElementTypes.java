@@ -17,6 +17,7 @@ public final class FrogletElementTypes {
     public static final IElementType MAP_EXPRESSION = new FrogletElementType("MAP_EXPRESSION");
     public static final IElementType MAP_ENTRY = new FrogletElementType("MAP_ENTRY");
     public static final IElementType INDEX_EXPRESSION = new FrogletElementType("INDEX_EXPRESSION");
+    public static final IElementType SLICE_EXPRESSION = new FrogletElementType("SLICE_EXPRESSION");
     public static final IElementType INDEX_ASSIGNMENT = new FrogletElementType("INDEX_ASSIGNMENT");
     public static final IElementType FOR_STATEMENT = new FrogletElementType("FOR_STATEMENT");
     public static final IElementType FOR_BINDING = new FrogletElementType("FOR_BINDING");

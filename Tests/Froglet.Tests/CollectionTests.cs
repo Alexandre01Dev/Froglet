@@ -10,6 +10,163 @@ namespace Froglet.Tests;
 public sealed class CollectionTests
 {
     [Fact]
+    public void Compile_InfersHomogeneousAndPromotedListElementTypes()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            List integers = [10, 20, 30];
+            List decimals = [10, 2.5];
+            List mixed = [10, "twenty"];
+            var integer = integers[0] - 1;
+            var decimal = decimals[0] / 2;
+            """).Compile(CreateHost());
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+    }
+
+    [Fact]
+    public void Compile_RetainsInferredTypesForLaterListMutations()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            List integers = [10, 20, 30];
+            List decimals = [10, 2.5];
+            List mixed = [10, "twenty"];
+            integers.add(2.5);
+            decimals.add("wrong");
+            mixed.add(false);
+            """).Compile(CreateHost());
+
+        var diagnostics = compilation.Diagnostics
+            .Where(diagnostic => diagnostic.Code == "FLET1226")
+            .ToArray();
+        Assert.Equal(2, diagnostics.Length);
+        Assert.Contains(diagnostics, diagnostic => diagnostic.Message.Contains("'Int'", StringComparison.Ordinal));
+        Assert.Contains(diagnostics, diagnostic =>
+            diagnostic.Message.Contains("'Float'", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Parse_PreservesExplicitListElementTypes()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("""
+            List<Int> scores = [1, 2];
+            var values: List<Any> = [1, 2];
+            """);
+
+        Assert.Empty(tree.Diagnostics);
+        VariableDeclarationSyntax scores = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[0]);
+        VariableDeclarationSyntax values = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[1]);
+        Assert.Equal("List<Int>", scores.Type?.Name);
+        Assert.Equal("List<Any>", values.Type?.Name);
+        Assert.Equal("Int", Assert.Single(scores.Type!.TypeArguments).Name);
+    }
+
+    [Fact]
+    public void Compile_EnforcesTypedListMutationButAllowsExplicitAny()
+    {
+        FletCompilationResult typed = FletCompilation.Create("""
+            List<Int> scores = [10, 20];
+            scores.add("wrong");
+            scores[0] = false;
+            """).Compile(CreateHost());
+        FletCompilationResult dynamic = FletCompilation.Create("""
+            List<Any> values = [10, 20];
+            values.add("allowed");
+            values[0] = false;
+            """).Compile(CreateHost());
+
+        Assert.Equal(2, typed.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1226"));
+        Assert.True(dynamic.IsSuccess, FormatDiagnostics(dynamic));
+    }
+
+    [Fact]
+    public void Compile_PropagatesListElementTypesThroughForAndRemoveAt()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            List<Int> scores = [10, 20, 30];
+            var removed = scores.removeAt(-1) - 1;
+            for (score in scores) {
+                var previous = score - 1;
+            }
+            """).Compile(CreateHost());
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+    }
+
+    [Fact]
+    public void Execute_SupportsNegativeListIndexesForReadsWritesAndRemoval()
+    {
+        const string source = """
+            List<Int> values = [10, 20, 30];
+            var last = values[-1];
+            values[-2] = 25;
+            var removed = values.removeAt(-1);
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+
+        Assert.True(vm.Execute().IsSuccess);
+        AssertGlobal(vm, "last", FletValue.FromInteger(30));
+        AssertGlobal(vm, "removed", FletValue.FromInteger(30));
+        Assert.True(vm.TryGetGlobal("values", out FletValue values));
+        Assert.Equal("[10, 25]", values.ToDisplayString());
+    }
+
+    [Fact]
+    public void Execute_SupportsPythonStyleListSlices()
+    {
+        const string source = """
+            List<Int> values = [10, 20, 30, 40, 50, 60];
+            var withoutLast = values[:-1];
+            var withoutTwo = values[:-2];
+            var lastThree = values[-3:];
+            var middle = values[-4:-1];
+            var reversed = values[::-1];
+            var everySecondReversed = values[::-2];
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+
+        Assert.True(vm.Execute().IsSuccess);
+        AssertList(vm, "withoutLast", "[10, 20, 30, 40, 50]");
+        AssertList(vm, "withoutTwo", "[10, 20, 30, 40]");
+        AssertList(vm, "lastThree", "[40, 50, 60]");
+        AssertList(vm, "middle", "[30, 40, 50]");
+        AssertList(vm, "reversed", "[60, 50, 40, 30, 20, 10]");
+        AssertList(vm, "everySecondReversed", "[60, 40, 20]");
+    }
+
+    [Fact]
+    public void Execute_RejectsZeroSliceStep()
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create("var values = [1, 2, 3][::0];").Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET2506", execution.Error?.Code);
+    }
+
+    [Fact]
+    public void Compile_RejectsListSlicesInRealTimeCallbacks()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            List<Int> values = [1, 2, 3];
+            on game.update(dt) {
+                var copy = values[::-1];
+            }
+            """).Compile(CreateHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic =>
+            diagnostic.Code == "FLET5004" && diagnostic.Message.Contains("slicing", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Parse_PreservesListMapAndIndexExpressions()
     {
         SyntaxTree tree = SyntaxTree.Parse("""
@@ -209,6 +366,7 @@ public sealed class CollectionTests
 
     [Theory]
     [InlineData("var values = [1]; var result = values[2];", "FLET2501")]
+    [InlineData("var values = [1]; var result = values[-2];", "FLET2501")]
     [InlineData("var values = {}; var result = values[\"missing\"];", "FLET2502")]
     [InlineData("var value = 42; var result = value[0];", "FLET2503")]
     public void Execute_ReportsCollectionAccessErrors(string source, string expectedCode)
@@ -278,6 +436,12 @@ public sealed class CollectionTests
     {
         Assert.True(vm.TryGetGlobal(name, out FletValue actual));
         Assert.Equal(expected, actual);
+    }
+
+    private static void AssertList(FletVirtualMachine vm, string name, string expected)
+    {
+        Assert.True(vm.TryGetGlobal(name, out FletValue actual));
+        Assert.Equal(expected, actual.ToDisplayString());
     }
 
     private static string FormatDiagnostics(FletCompilationResult result) =>

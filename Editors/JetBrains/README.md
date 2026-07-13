@@ -36,8 +36,9 @@ Implemented editor features:
   visible only inside their declaring file;
 - conservative module diagnostics for invalid or nested imports/exports, missing/private symbols, duplicate exports,
   grouped/wildcard conflicts, empty groups, source cycles, and executable top-level code in imported modules;
-- undefined-call diagnostics with import quick fixes, known incompatible arithmetic errors, and warnings when a
-  numeric operation remains runtime-checked because an operand is `Any`;
+- undefined-call diagnostics with import quick fixes, known incompatible arithmetic errors, constant-assignment and
+  unsupported compound-assignment errors, and warnings when a numeric operation remains runtime-checked because an
+  operand is `Any`;
 - class and `this` syntax with PSI declarations for classes and fields, class names in type completion, allocating
   constructor completion, typed/untyped `init` parameter signatures, constructor signature help, and field/method
   completion for `this`, explicitly typed values, and values inferred from a constructor call;

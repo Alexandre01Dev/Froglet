@@ -476,9 +476,7 @@ internal sealed class Parser
         SyntaxToken identifier;
         SyntaxToken? colonToken = null;
         TypeReferenceSyntax? type = null;
-        if (Current.Kind == SyntaxKind.IdentifierToken &&
-            Peek(1).Kind == SyntaxKind.IdentifierToken &&
-            Peek(2).Kind == SyntaxKind.EqualsToken)
+        if (IsTypeFirstVariableDeclarationStart())
         {
             type = ParseTypeReference();
             identifier = MatchToken(SyntaxKind.IdentifierToken);
@@ -497,10 +495,42 @@ internal sealed class Parser
         return new VariableDeclarationSyntax(keyword, identifier, colonToken, type, equalsToken, initializer);
     }
 
-    private bool IsTypeFirstVariableDeclarationStart() =>
-        Current.Kind == SyntaxKind.IdentifierToken &&
-        Peek(1).Kind == SyntaxKind.IdentifierToken &&
-        Peek(2).Kind == SyntaxKind.EqualsToken;
+    private bool IsTypeFirstVariableDeclarationStart()
+    {
+        if (Current.Kind != SyntaxKind.IdentifierToken)
+            return false;
+
+        int offset = GetTypeReferenceTokenLength(0);
+        return offset > 0 &&
+               Peek(offset).Kind == SyntaxKind.IdentifierToken &&
+               Peek(offset + 1).Kind == SyntaxKind.EqualsToken;
+    }
+
+    private int GetTypeReferenceTokenLength(int offset)
+    {
+        if (Peek(offset).Kind != SyntaxKind.IdentifierToken)
+            return 0;
+
+        int length = 1;
+        if (Peek(offset + length).Kind != SyntaxKind.LessToken)
+            return length;
+
+        length++;
+        while (true)
+        {
+            int argumentLength = GetTypeReferenceTokenLength(offset + length);
+            if (argumentLength == 0)
+                return 0;
+            length += argumentLength;
+            if (Peek(offset + length).Kind != SyntaxKind.CommaToken)
+                break;
+            length++;
+        }
+
+        if (Peek(offset + length).Kind != SyntaxKind.GreaterToken)
+            return 0;
+        return length + 1;
+    }
 
     private ParameterSyntax ParseParameter()
     {
@@ -512,8 +542,26 @@ internal sealed class Parser
         return new ParameterSyntax(identifier, colonToken, ParseTypeReference());
     }
 
-    private TypeReferenceSyntax ParseTypeReference() =>
-        new(MatchToken(SyntaxKind.IdentifierToken));
+    private TypeReferenceSyntax ParseTypeReference()
+    {
+        SyntaxToken nameToken = MatchToken(SyntaxKind.IdentifierToken);
+        if (Current.Kind != SyntaxKind.LessToken)
+            return new TypeReferenceSyntax(nameToken);
+
+        SyntaxToken lessToken = NextToken();
+        List<TypeReferenceSyntax> arguments = [];
+        List<SyntaxToken> commaTokens = [];
+        while (Current.Kind is not SyntaxKind.GreaterToken and not SyntaxKind.EndOfFileToken)
+        {
+            arguments.Add(ParseTypeReference());
+            if (Current.Kind != SyntaxKind.CommaToken)
+                break;
+            commaTokens.Add(NextToken());
+        }
+
+        SyntaxToken greaterToken = MatchToken(SyntaxKind.GreaterToken);
+        return new TypeReferenceSyntax(nameToken, lessToken, arguments, commaTokens, greaterToken);
+    }
 
     private ExpressionSyntax ParseExpression()
     {
@@ -587,7 +635,35 @@ internal sealed class Parser
             if (Current.Kind == SyntaxKind.OpenBracketToken)
             {
                 SyntaxToken openBracket = NextToken();
-                ExpressionSyntax index = ParseExpression();
+                ExpressionSyntax? first = Current.Kind == SyntaxKind.ColonToken ? null : ParseExpression();
+                if (Current.Kind == SyntaxKind.ColonToken)
+                {
+                    SyntaxToken firstColon = NextToken();
+                    ExpressionSyntax? end = Current.Kind is SyntaxKind.ColonToken or SyntaxKind.CloseBracketToken
+                        ? null
+                        : ParseExpression();
+                    SyntaxToken? secondColon = null;
+                    ExpressionSyntax? step = null;
+                    if (Current.Kind == SyntaxKind.ColonToken)
+                    {
+                        secondColon = NextToken();
+                        if (Current.Kind != SyntaxKind.CloseBracketToken)
+                            step = ParseExpression();
+                    }
+                    SyntaxToken sliceCloseBracket = MatchToken(SyntaxKind.CloseBracketToken);
+                    expression = new SliceExpressionSyntax(
+                        expression,
+                        openBracket,
+                        first,
+                        firstColon,
+                        end,
+                        secondColon,
+                        step,
+                        sliceCloseBracket);
+                    continue;
+                }
+
+                ExpressionSyntax index = first ?? ParseExpression();
                 SyntaxToken closeBracket = MatchToken(SyntaxKind.CloseBracketToken);
                 expression = new IndexExpressionSyntax(expression, openBracket, index, closeBracket);
                 continue;

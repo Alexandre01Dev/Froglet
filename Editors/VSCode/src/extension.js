@@ -1,6 +1,7 @@
 "use strict";
 
 const path = require("node:path");
+const fsSync = require("node:fs");
 const fs = require("node:fs/promises");
 const vscode = require("vscode");
 const language = require("./generated-language");
@@ -11,6 +12,7 @@ const { createInterfaceIndex, resolveInterfaceSymbol } = require("./froglet-inte
 const {
   createAutoImportEdit,
   createModuleIndex,
+  findConventionalEntryRoot,
   findReferences,
   getClassContext,
   getClassMembers,
@@ -681,7 +683,7 @@ function moduleRootPath(document) {
     .get("entryFile", "")
     .trim();
   if (!configuredEntry) {
-    return fallbackRoot;
+    return findConventionalEntryRoot(document.uri.fsPath, fallbackRoot, fsSync.existsSync);
   }
   const entryPath = path.isAbsolute(configuredEntry)
     ? configuredEntry
@@ -695,7 +697,7 @@ function projectEntryDirectory(document) {
     .getConfiguration("froglet", document.uri)
     .get("entryFile", "")
     .trim();
-  if (!configuredEntry) return path.dirname(document.uri.fsPath);
+  if (!configuredEntry) return moduleRootPath(document);
   const entryPath = path.isAbsolute(configuredEntry)
     ? configuredEntry
     : path.resolve(workspaceFolder?.uri.fsPath ?? path.dirname(document.uri.fsPath), configuredEntry);

@@ -29,7 +29,8 @@ Features include:
 - conservative module diagnostics for invalid/private imports, cycles, conflicts, invalid exports, and executable
   declarations in imported files;
 - undefined-call diagnostics with quick fixes for importable native/source functions, known incompatible arithmetic
-  errors, and warnings when arithmetic remains dynamic because an operand is `Any`;
+  errors, constant-assignment errors, unsupported compound-assignment errors, and warnings when arithmetic remains
+  dynamic because an operand is `Any`;
 - conservative quick fixes for adding unambiguous literal or `createSprite(...)` type annotations;
 - entry-module class parsing, typed `init` constructors, constructor/type completion, `this`, typed fields and
   methods, member completion, definitions, references, and rename;
@@ -53,9 +54,10 @@ at the workspace root:
 }
 ```
 
-When the setting is empty, the extension uses the workspace folder as the entry directory. For a loose file outside
-a workspace, it falls back to that file's directory. Native paths from shared metadata take precedence over source
-module paths with the same qualified name.
+When the setting is empty, the extension searches upward from the current file for the nearest directory containing
+`main.flet`; this makes `modules/game/math.flet` resolve as `game.math` beside `modules/main.flet`. If no conventional
+entry exists, it uses the workspace folder, or the file's directory for a loose file. Native paths from shared
+metadata take precedence over source module paths with the same qualified name.
 
 ## Project auto-includes
 

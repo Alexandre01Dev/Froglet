@@ -289,15 +289,34 @@ public sealed class RangeExpressionSyntax(
     public override TextSpan Span => TextSpan.FromBounds(Start.Span.Start, Step?.Span.End ?? End.Span.End);
 }
 
-public sealed class TypeReferenceSyntax(SyntaxToken nameToken) : SyntaxNode
+public sealed class TypeReferenceSyntax(
+    SyntaxToken nameToken,
+    SyntaxToken? lessToken = null,
+    IReadOnlyList<TypeReferenceSyntax>? typeArguments = null,
+    IReadOnlyList<SyntaxToken>? commaTokens = null,
+    SyntaxToken? greaterToken = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.TypeReference;
 
     public SyntaxToken NameToken { get; } = nameToken;
 
-    public string Name => NameToken.Text;
+    public SyntaxToken? LessToken { get; } = lessToken;
 
-    public override TextSpan Span => NameToken.Span;
+    public IReadOnlyList<TypeReferenceSyntax> TypeArguments { get; } = typeArguments ?? [];
+
+    public IReadOnlyList<SyntaxToken> CommaTokens { get; } = commaTokens ?? [];
+
+    public SyntaxToken? GreaterToken { get; } = greaterToken;
+
+    public string BaseName => NameToken.Text;
+
+    public string Name => TypeArguments.Count == 0
+        ? BaseName
+        : $"{BaseName}<{string.Join(", ", TypeArguments.Select(argument => argument.Name))}>";
+
+    public override TextSpan Span => GreaterToken is null
+        ? NameToken.Span
+        : TextSpan.FromBounds(NameToken.Span.Start, GreaterToken.Span.End);
 }
 
 public sealed class ParameterSyntax(
@@ -559,6 +578,37 @@ public sealed class IndexExpressionSyntax(
     public SyntaxToken OpenBracketToken { get; } = openBracketToken;
 
     public ExpressionSyntax Index { get; } = index;
+
+    public SyntaxToken CloseBracketToken { get; } = closeBracketToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(Receiver.Span.Start, CloseBracketToken.Span.End);
+}
+
+public sealed class SliceExpressionSyntax(
+    ExpressionSyntax receiver,
+    SyntaxToken openBracketToken,
+    ExpressionSyntax? start,
+    SyntaxToken firstColonToken,
+    ExpressionSyntax? end,
+    SyntaxToken? secondColonToken,
+    ExpressionSyntax? step,
+    SyntaxToken closeBracketToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.SliceExpression;
+
+    public ExpressionSyntax Receiver { get; } = receiver;
+
+    public SyntaxToken OpenBracketToken { get; } = openBracketToken;
+
+    public ExpressionSyntax? Start { get; } = start;
+
+    public SyntaxToken FirstColonToken { get; } = firstColonToken;
+
+    public ExpressionSyntax? End { get; } = end;
+
+    public SyntaxToken? SecondColonToken { get; } = secondColonToken;
+
+    public ExpressionSyntax? Step { get; } = step;
 
     public SyntaxToken CloseBracketToken { get; } = closeBracketToken;
 

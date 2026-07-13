@@ -41,14 +41,9 @@ public final class FrogletFieldDeclaration extends ASTWrapperPsiElement implemen
     public String getTypeName() {
         PsiElement typeReference = findChildByType(FrogletElementTypes.TYPE_REFERENCE);
         if (typeReference != null) {
-            java.util.regex.Matcher name = java.util.regex.Pattern
-                .compile("[\\p{L}_][\\p{L}\\p{Nd}_]*")
-                .matcher(typeReference.getText());
-            String result = "Any";
-            while (name.find()) {
-                result = name.group();
-            }
-            return result;
+            String result = typeReference.getText().strip();
+            if (result.startsWith(":")) result = result.substring(1).stripLeading();
+            return result.replaceAll("\\s+", "");
         }
         java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(":\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*)")
             .matcher(getText());

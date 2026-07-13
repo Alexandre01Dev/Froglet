@@ -1,5 +1,12 @@
-List inventory = ["key", "potion"];
+List<String> inventory = ["key", "potion"];
 inventory.add("coin");
+
+List numbers = [10, 20, 30, 40, 50, 60];
+print("last", numbers[-1]);
+print("without last", numbers[:-1]);
+print("last three", numbers[-3:]);
+print("reversed", numbers[::-1]);
+print("every second reversed", numbers[::-2]);
 
 Map scores = {
     froggy: 10,

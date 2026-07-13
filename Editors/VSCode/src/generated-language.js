@@ -135,7 +135,29 @@ module.exports = {
   "collections": {
     "listType": "List",
     "mapType": "Map",
-    "genericTypes": false,
+    "genericTypes": [
+      "List"
+    ],
+    "recursiveTypeReferences": true,
+    "listElementInference": true,
+    "mixedIntFloatElementType": "Float",
+    "widerNumericElementType": "Number",
+    "incompatibleElementType": "Any",
+    "explicitAnyListIsDynamic": true,
+    "elementTypePropagation": [
+      "index",
+      "removeAt",
+      "for",
+      "add"
+    ],
+    "negativeIndexes": true,
+    "slices": true,
+    "sliceSyntax": "list[start:end:step]",
+    "sliceBoundsOptional": true,
+    "slicePreservesElementType": true,
+    "sliceMayAllocate": true,
+    "sliceRealTimeSafe": false,
+    "sliceZeroStepAllowed": false,
     "iteration": true,
     "iterationSyntax": "for (item in collection)",
     "iterationItemType": "Any",
@@ -1346,6 +1368,10 @@ module.exports = {
   ],
   "diagnostics": [
     {
+      "code": "FLET1102",
+      "summary": "Expected an expression."
+    },
+    {
       "code": "FLET1105",
       "summary": "Grouped import cannot be empty."
     },
@@ -1368,6 +1394,10 @@ module.exports = {
     {
       "code": "FLET1205",
       "summary": "Function, method, or constructor argument count mismatch."
+    },
+    {
+      "code": "FLET1206",
+      "summary": "Assignment to a constant."
     },
     {
       "code": "FLET1214",
@@ -1412,6 +1442,18 @@ module.exports = {
     {
       "code": "FLET1224",
       "summary": "Statically known operator operand type mismatch."
+    },
+    {
+      "code": "FLET1225",
+      "summary": "Unsupported generic type shape."
+    },
+    {
+      "code": "FLET1226",
+      "summary": "Statically incompatible typed List mutation."
+    },
+    {
+      "code": "FLET1227",
+      "summary": "Statically non-Int List index or slice bound."
     },
     {
       "code": "FLET1301",
@@ -1536,6 +1578,10 @@ module.exports = {
     {
       "code": "FLET2505",
       "summary": "Dynamic range step is zero."
+    },
+    {
+      "code": "FLET2506",
+      "summary": "Dynamic List slice step is zero."
     },
     {
       "code": "FLET3002",

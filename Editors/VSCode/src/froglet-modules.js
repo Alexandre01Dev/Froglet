@@ -1659,10 +1659,30 @@ function normalizePath(filePath) {
   return path.resolve(filePath);
 }
 
+function findConventionalEntryRoot(filePath, workspaceRoot, fileExists) {
+  const boundary = normalizePath(workspaceRoot ?? path.dirname(filePath));
+  let current = path.dirname(normalizePath(filePath));
+  while (current === boundary || current.startsWith(`${boundary}${path.sep}`)) {
+    if (fileExists(path.join(current, "main.flet"))) {
+      return current;
+    }
+    if (current === boundary) {
+      break;
+    }
+    const parent = path.dirname(current);
+    if (parent === current) {
+      break;
+    }
+    current = parent;
+  }
+  return boundary;
+}
+
 module.exports = {
   createAutoImportEdit,
   createModuleIndex,
   findReferences,
+  findConventionalEntryRoot,
   getClassContext,
   getClassMembers,
   getClassSymbols,
