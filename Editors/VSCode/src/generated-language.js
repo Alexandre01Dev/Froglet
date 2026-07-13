@@ -1137,7 +1137,7 @@ module.exports = {
       "type": "List",
       "name": "add",
       "kind": "method",
-      "signature": "add(value: Any): Void",
+      "signature": "add(value: T): Void",
       "returnType": "Void",
       "realTimeSafe": false,
       "mayAllocate": true,
@@ -1145,7 +1145,7 @@ module.exports = {
       "parameters": [
         {
           "name": "value",
-          "type": "Any",
+          "type": "T",
           "optional": false,
           "variadic": false,
           "description": "Value to append."
@@ -1159,8 +1159,8 @@ module.exports = {
       "type": "List",
       "name": "removeAt",
       "kind": "method",
-      "signature": "removeAt(index: Int): Any",
-      "returnType": "Any",
+      "signature": "removeAt(index: Int): T",
+      "returnType": "T",
       "realTimeSafe": false,
       "mayAllocate": false,
       "documentation": "Removes and returns the value at index.",

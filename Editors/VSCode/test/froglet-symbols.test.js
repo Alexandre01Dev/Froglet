@@ -132,7 +132,7 @@ test("receiver inference supports annotations, literals, native returns, and mem
   assert.equal(inferReceiverType(chain, chain.length, scanSymbols(chain, chain.length)), "String");
 
   const list = "[1, 2,].";
-  assert.equal(inferReceiverType(list, list.length, scanSymbols(list, list.length)), "List");
+  assert.equal(inferReceiverType(list, list.length, scanSymbols(list, list.length)), "List<Int>");
 
   const map = "{frog: 1,}.";
   assert.equal(inferReceiverType(map, map.length, scanSymbols(map, map.length)), "Map");
@@ -165,7 +165,7 @@ test("annotation quick fix is offered only for unambiguous initializers", () => 
   assert.equal(inferUnambiguousAnnotation("Sprite player = createSprite(0, 0);", 10), undefined);
   assert.equal(inferUnambiguousAnnotation("var Sprite player = createSprite(0, 0);", 14), undefined);
   assert.deepEqual(inferUnambiguousAnnotation("var values = [1, 2];", 4),
-    { insertOffset: 10, typeName: "List" });
+    { insertOffset: 10, typeName: "List<Int>" });
   assert.deepEqual(inferUnambiguousAnnotation("var scores = {frog: 1};", 4),
     { insertOffset: 10, typeName: "Map" });
 });

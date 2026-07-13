@@ -43,6 +43,8 @@ public static class FletLibraryInterfaceGenerator
                 builder.AppendLine();
                 AppendDocumentation(builder, member.Summary, member.Parameters, member.RealTimeSafe,
                     member.MayAllocate, "    ");
+                if (member.Kind == NativeMemberKind.Property)
+                    builder.Append("    /// Writable: ").AppendLine(member.IsWritable ? "yes." : "no.");
                 string declaration = member.Kind == NativeMemberKind.Property
                     ? $"native property {GetMemberSignature(member)};"
                     : $"native fun {GetMemberSignature(member)};";

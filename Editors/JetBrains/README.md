@@ -53,7 +53,8 @@ Implemented editor features:
 - type-aware completion for the exact implemented `String` and `Sprite` members, including signatures and
   real-time/allocation status;
 - `List`/`Map` literal and index parsing/highlighting, bracket matching, multiline and trailing-comma formatting,
-  literal type inference, generated member completion with real-time flags, and conservative index diagnostics;
+  `List<T>` literal inference, element-aware member/loop/index completion, negative indexes, allocating slices,
+  generated member completion with real-time flags, and conservative index/slice diagnostics;
 - `for (item in collection)` parsing/highlighting/formatting, body-scoped `Any` item completion and navigation,
   statically known non-collection diagnostics, and conservative direct mutation-during-iteration diagnostics;
 - integer range-loop PSI for inclusive-start/exclusive-end `start..end` and contextual `step amount`, `Int` item
@@ -121,17 +122,20 @@ plugin does not run a background Froglet generator and does not label host-invok
 real-time.
 
 Untyped values that cannot be traced to literals, known calls, or class constructor calls remain `Any`.
-Casts, type guards, generics, import aliases, re-exports, online package dependencies, qualified calls,
+Casts, type guards, typed Maps, user-defined generics, import aliases, re-exports, online package dependencies,
+qualified calls,
 String interpolation,
 and native property assignment are not supported. Signature help covers generated native functions and class
 constructors; inline parameter-name hints and complete editor-side reproduction of compiler `FLET1216` argument
 diagnostics remain future milestones.
 
-Collection element/key and collection-loop item types remain `Any` because generic contracts are not implemented;
-integer range-loop items are inferred as `Int`. Both forms of iteration are allocation-free and remain available in
+`List<T>` propagates `T` through indexing, `removeAt`, `add`, slices, and List loop items; raw List literals infer a
+common element type. Map keys remain `Any`. Negative indexes count from the end, while slices preserve `List<T>` and
+are marked allocating and unavailable in real-time callbacks. Integer range-loop items are inferred as `Int`.
+Both forms of iteration are allocation-free and remain available in
 real-time callbacks when their expressions are safe. Range starts are inclusive, ends are exclusive, and explicit
 positive or negative steps are supported. `step` remains an ordinary identifier outside that exact range position.
 Editor diagnostics avoid speculative missing-Map-key and dynamic bounds warnings; runtime `FLET2005` and
-`FLET2501`–`FLET2505` diagnostics remain authoritative after aliases, dynamic calls, and mutations the editor cannot
+`FLET2501`–`FLET2506` diagnostics remain authoritative after aliases, dynamic calls, and mutations the editor cannot
 prove. Generic ranges are not implemented or suggested. Loop control targets the innermost active loop; `continue`
 resumes at the condition for `while` and at the increment step for both `for` forms.

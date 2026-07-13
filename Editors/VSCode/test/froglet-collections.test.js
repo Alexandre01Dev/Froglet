@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const { collectCollectionDiagnostics } = require("../src/froglet-collections");
 const { createInterfaceIndex } = require("../src/froglet-interfaces");
-const { inferReceiverType, scanSymbols, tokenize } = require("../src/froglet-symbols");
+const { inferReceiverType, inferTypeAt, scanSymbols, tokenize } = require("../src/froglet-symbols");
 
 const extensionRoot = path.resolve(__dirname, "..");
 const interfaces = createInterfaceIndex(["std", "core"].map((name) => ({
@@ -24,24 +24,73 @@ values.
 `;
   const symbols = scanSymbols(source, source.length);
 
-  assert.equal(symbols.visibleValues.get("empty").typeName, "List");
-  assert.equal(symbols.visibleValues.get("values").typeName, "List");
+  assert.equal(symbols.visibleValues.get("empty").typeName, "List<Any>");
+  assert.equal(symbols.visibleValues.get("values").typeName, "List<Int>");
   assert.equal(symbols.visibleValues.get("scores").typeName, "Map");
-  assert.equal(inferReceiverType(source, source.length, symbols), "List");
+  assert.equal(inferReceiverType(source, source.length, symbols), "List<Int>");
   assert.deepEqual(interfaces.getMembers("Map").map((member) => member.name),
     ["clear", "containsKey", "get", "length", "remove", "set"]);
 });
 
 test("collection and range loop variables are scoped with the authoritative item types", () => {
-  const collection = "List values = []; for (item in values) { item";
+  const collection = "List values = [1, 2]; for (item in values) { item";
   const range = "for (index in 10..0 step -2) { index";
   const after = "for (item in []) { item } item";
 
-  assert.equal(scanSymbols(collection, collection.length).visibleValues.get("item").typeName, "Any");
+  assert.equal(scanSymbols(collection, collection.length).visibleValues.get("item").typeName, "Int");
   const rangeItem = scanSymbols(range, range.length).visibleValues.get("index");
   assert.equal(rangeItem.typeName, "Int");
   assert.equal(rangeItem.declaredType, true);
   assert.equal(scanSymbols(after, after.length).visibleValues.has("item"), false);
+});
+
+test("typed Lists infer and propagate their element type through indexes, removal, and loops", () => {
+  const source = `
+List integers = [10, 20];
+var decimals = [10, 2.5];
+List<Number> numbers = [10, 2.5];
+List<Any> dynamic = [10, 20];
+var removed = integers.removeAt(-1);
+var indexed = integers[-1];
+var sliced = integers[::-1];
+for (item in integers) { item }
+`;
+  const symbols = scanSymbols(source, source.length - 2);
+
+  assert.equal(symbols.visibleValues.get("integers").typeName, "List<Int>");
+  assert.equal(symbols.visibleValues.get("decimals").typeName, "List<Float>");
+  assert.equal(symbols.visibleValues.get("numbers").typeName, "List<Number>");
+  assert.equal(symbols.visibleValues.get("dynamic").typeName, "List<Any>");
+  assert.equal(symbols.visibleValues.get("removed").typeName, "Int");
+  assert.equal(symbols.visibleValues.get("indexed").typeName, "Int");
+  assert.equal(symbols.visibleValues.get("sliced").typeName, "List<Int>");
+  assert.equal(symbols.visibleValues.get("item").typeName, "Int");
+  const sliceEnd = source.indexOf("[::-1]") + "[::-1]".length;
+  assert.equal(inferTypeAt(source, sliceEnd, scanSymbols(source, sliceEnd)), "List<Int>");
+});
+
+test("typed List diagnostics cover generic shapes, mutation, slice bounds, zero step, and real-time allocation", () => {
+  const source = `
+Map<String> unsupported = {};
+List<Int> values = [1, 2, 3];
+values.add("wrong");
+values[0] = "wrong";
+var badIndex = values["wrong"];
+var negative = values[-1];
+var reversed = values[::-1];
+var zero = values[::0];
+var badBound = values[1.5:];
+on game.update(dt) { var forbidden = values[:-1]; }
+`;
+  const diagnostics = collectCollectionDiagnostics(source, "/virtual/main.flet", options);
+  const codes = diagnostics.map((entry) => entry.code);
+
+  assert.ok(codes.includes("FLET1225"));
+  assert.equal(codes.filter((code) => code === "FLET1226").length, 2);
+  assert.equal(codes.filter((code) => code === "FLET1227").length, 2);
+  assert.ok(codes.includes("FLET2506"));
+  assert.ok(codes.includes("FLET5004"));
+  assert.equal(diagnostics.some((entry) => entry.start === source.indexOf("-1") && entry.code === "FLET1227"), false);
 });
 
 test("tokenizer recognizes range punctuation while step stays an ordinary identifier", () => {

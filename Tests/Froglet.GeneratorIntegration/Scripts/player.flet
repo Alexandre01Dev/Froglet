@@ -17,3 +17,13 @@ export const gameTitle: String = "Froglet";
 export class Inventory {
     var values: List<Int> = [];
 }
+
+export class Item {
+    const name: String = "item";
+    var value: Int = 0;
+
+    init(name: String, value: Int) {
+        this.name = name;
+        this.value = value;
+    }
+}

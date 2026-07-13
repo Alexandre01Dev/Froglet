@@ -53,15 +53,26 @@ test("index exposes exported source functions and exact native import paths", ()
   assert.equal(core.includes("hidden"), false);
 });
 
-test("nearest parent main.flet defines the conventional entry root", () => {
+test("nearest parent main.flet or project manifest defines the conventional entry root", () => {
   const workspace = path.resolve("/workspace");
   const entryRoot = path.join(workspace, "Examples/Froglet/modules");
   const importedFile = path.join(entryRoot, "game/math.flet");
-  const knownFiles = new Set([path.join(entryRoot, "main.flet"), importedFile]);
+  const standaloneRoot = path.join(workspace, "Examples/Froglet/core");
+  const standaloneFile = path.join(standaloneRoot, "sprite_movement.flet");
+  const knownFiles = new Set([
+    path.join(entryRoot, "main.flet"),
+    importedFile,
+    path.join(standaloneRoot, "froglet.fletproj"),
+    standaloneFile
+  ]);
 
   assert.equal(
     findConventionalEntryRoot(importedFile, workspace, (candidate) => knownFiles.has(candidate)),
     entryRoot
+  );
+  assert.equal(
+    findConventionalEntryRoot(standaloneFile, workspace, (candidate) => knownFiles.has(candidate)),
+    standaloneRoot
   );
   assert.equal(
     findConventionalEntryRoot(path.join(workspace, "loose/script.flet"), workspace, () => false),

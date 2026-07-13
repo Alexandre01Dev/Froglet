@@ -184,6 +184,10 @@ test("generated completion metadata contains exact types, members, globals, and 
     "x", "y", "setPosition", "move", "setSize", "setColor", "setRotation", "setVisible", "destroy"
   ]);
   assert.deepEqual(listMembers, ["length", "add", "removeAt", "contains", "indexOf", "clear"]);
+  assert.equal(language.typeMembers.find((member) => member.type === "List" && member.name === "add").signature,
+    "add(value: T): Void");
+  assert.equal(language.typeMembers.find((member) => member.type === "List" && member.name === "removeAt").returnType,
+    "T");
   assert.deepEqual(mapMembers, ["length", "containsKey", "get", "set", "remove", "clear"]);
   assert.ok(language.nativeSymbols.some((symbol) => symbol.name === "createSprite"));
   const createSprite = language.nativeSymbols.find((symbol) => symbol.name === "createSprite");
@@ -197,11 +201,12 @@ test("generated completion metadata contains exact types, members, globals, and 
     "FLET1102", "FLET1105", "FLET1106", "FLET1107",
     "FLET1202", "FLET1204", "FLET1205", "FLET1206",
     "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219", "FLET1220", "FLET1221",
-    "FLET1222", "FLET1223", "FLET1224",
+    "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226", "FLET1227",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305",
     "FLET1306", "FLET1307", "FLET1308", "FLET1309",
     "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408",
     "FLET2001", "FLET2005", "FLET2006", "FLET2403", "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505",
+    "FLET2506",
     "FLET3004", "FLET4005", "FLET4006", "FLET4007", "FLET5004"
   ]) {
     assert.ok(diagnosticCodes.includes(code));
@@ -220,6 +225,9 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.variables.preserveDeclarationLayout, true);
   assert.equal(language.interfaces.extension, ".fleti");
   assert.equal(language.collections.iteration, true);
+  assert.deepEqual(language.collections.genericTypes, ["List"]);
+  assert.equal(language.collections.slices, true);
+  assert.equal(language.collections.negativeIndexes, true);
   assert.equal(language.collections.rangeIteration, true);
   assert.equal(language.collections.rangeItemType, "Int");
   assert.equal(language.collections.stepGloballyReserved, false);

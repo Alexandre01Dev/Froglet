@@ -1,5 +1,6 @@
 package com.frogengine.froglet.collections;
 
+import com.frogengine.froglet.completion.FrogletSymbolScanner;
 import com.frogengine.froglet.lexer.FrogletLexer;
 import com.frogengine.froglet.psi.FrogletFile;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
@@ -25,7 +26,12 @@ public final class FrogletCollectionAnnotator implements Annotator {
         Map<String, String> types = new LinkedHashMap<>();
         for (FrogletVariableDeclaration declaration :
             PsiTreeUtil.findChildrenOfType(file, FrogletVariableDeclaration.class)) {
-            if (declaration.getName() != null) types.put(declaration.getName(), collectionType(declaration));
+            if (declaration.getName() != null) {
+                FrogletSymbolScanner.ValueSymbol symbol = FrogletSymbolScanner.scan(
+                    file.getText(), declaration.getTextRange().getEndOffset()).visibleValues().get(declaration.getName());
+                types.put(declaration.getName(), symbol == null ? collectionType(declaration) : symbol.typeName());
+                validateGenericType(holder, declaration.getTypeName(), declaration.getTextRange());
+            }
         }
         for (FrogletCollectionIterationAnalyzer.Issue issue :
             FrogletCollectionIterationAnalyzer.analyze(file.getText(), types)) {
@@ -34,21 +40,34 @@ public final class FrogletCollectionAnnotator implements Annotator {
         List<Token> tokens = lex(file.getText());
         for (int index = 0; index + 2 < tokens.size(); index++) {
             Token receiver = tokens.get(index);
+            if (isIdentifier(receiver.type()) && tokens.get(index + 1).type() == FrogletTokenTypes.DOT &&
+                tokens.get(index + 2).text().equals("add") && index + 4 < tokens.size() &&
+                tokens.get(index + 3).type() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+                String listType = types.getOrDefault(receiver.text(), "Any");
+                String elementType = FrogletSymbolScanner.listElementType(listType);
+                int callClose = matchingParenthesis(tokens, index + 3);
+                if (!elementType.equals("Any") && callClose > index + 4) {
+                    String argumentType = simpleType(tokens, index + 4, callClose, types);
+                    if (!assignable(argumentType, elementType)) {
+                        error(holder, new TextRange(tokens.get(index + 4).start(), tokens.get(callClose - 1).end()),
+                            "FLET1226 List element expects '" + elementType + "', but received '" +
+                                argumentType + "'.");
+                    }
+                }
+                continue;
+            }
             if (!isIdentifier(receiver.type()) || tokens.get(index + 1).type() != FrogletTokenTypes.LEFT_BRACKET) {
                 continue;
             }
             String type = types.getOrDefault(receiver.text(), "Any");
+            String runtimeType = FrogletSymbolScanner.runtimeType(type);
             int close = matchingBracket(tokens, index + 1);
             if (close < 0) continue;
             TextRange range = new TextRange(receiver.start(), tokens.get(close).end());
-            if (!type.equals("Any") && !type.equals("List") && !type.equals("Map")) {
+            if (!type.equals("Any") && !runtimeType.equals("List") && !runtimeType.equals("Map")) {
                 error(holder, range, "FLET2503 Type '" + type + "' does not support indexing.");
-            } else if (type.equals("List") && close > index + 2) {
-                Token listIndex = tokens.get(index + 2);
-                if (listIndex.type() == FrogletTokenTypes.STRING ||
-                    listIndex.type() == FrogletTokenTypes.NUMBER && listIndex.text().contains(".")) {
-                    error(holder, listIndex.range(), "FLET2501 List index must be an Int within bounds.");
-                }
+            } else if (FrogletSymbolScanner.isListType(type)) {
+                validateListAccess(holder, file.getText(), tokens, index, close, type, types);
             }
             index = close;
         }
@@ -64,11 +83,137 @@ public final class FrogletCollectionAnnotator implements Annotator {
         return "Any";
     }
 
+    private static void validateGenericType(AnnotationHolder holder, String type, TextRange range) {
+        if (!type.contains("<")) return;
+        if (!validGenericType(type)) {
+            error(holder, range, "FLET1225 Only List<T> with one type argument is implemented.");
+        }
+    }
+
+    private static boolean validGenericType(String type) {
+        if (!type.contains("<")) return true;
+        if (!type.startsWith("List<") || !type.endsWith(">") || topLevelArgumentCount(type) != 1) return false;
+        return validGenericType(type.substring(5, type.length() - 1));
+    }
+
+    private static int topLevelArgumentCount(String type) {
+        int less = type.indexOf('<');
+        if (less < 0) return 0;
+        int depth = 0;
+        int count = 1;
+        for (int index = less + 1; index < type.length() - 1; index++) {
+            char current = type.charAt(index);
+            if (current == '<') depth++;
+            else if (current == '>') depth--;
+            else if (current == ',' && depth == 0) count++;
+        }
+        return count;
+    }
+
+    private static void validateListAccess(
+        AnnotationHolder holder,
+        String source,
+        List<Token> tokens,
+        int receiverIndex,
+        int close,
+        String listType,
+        Map<String, String> types
+    ) {
+        int open = receiverIndex + 1;
+        List<Integer> colons = new ArrayList<>();
+        int nested = 0;
+        for (int index = open + 1; index < close; index++) {
+            if (tokens.get(index).type() == FrogletTokenTypes.LEFT_BRACKET ||
+                tokens.get(index).type() == FrogletTokenTypes.LEFT_PARENTHESIS) nested++;
+            else if (tokens.get(index).type() == FrogletTokenTypes.RIGHT_BRACKET ||
+                tokens.get(index).type() == FrogletTokenTypes.RIGHT_PARENTHESIS) nested--;
+            else if (nested == 0 && tokens.get(index).type() == FrogletTokenTypes.COLON) colons.add(index);
+        }
+        if (!colons.isEmpty()) {
+            List<Integer> boundaries = new ArrayList<>();
+            boundaries.add(open);
+            boundaries.addAll(colons);
+            boundaries.add(close);
+            for (int index = 0; index + 1 < boundaries.size(); index++) {
+                validateIntExpression(holder, tokens, boundaries.get(index) + 1, boundaries.get(index + 1), types,
+                    "List slice bound");
+            }
+            if (colons.size() > 1 && isZero(tokens, colons.get(1) + 1, close)) {
+                error(holder, tokens.get(close - 1).range(), "FLET2506 A List slice step cannot be zero.");
+            }
+            if (FrogletSymbolScanner.scan(source, tokens.get(open).start()).realTimeContext()) {
+                error(holder, new TextRange(tokens.get(open).start(), tokens.get(close).end()),
+                    "FLET5004 List slicing allocates and is not allowed in a real-time callback.");
+            }
+            return;
+        }
+        validateIntExpression(holder, tokens, open + 1, close, types, "List index");
+        if (close + 2 < tokens.size() && tokens.get(close + 1).text().equals("=") &&
+            !FrogletSymbolScanner.listElementType(listType).equals("Any")) {
+            String valueType = simpleType(tokens, close + 2, Math.min(close + 3, tokens.size()), types);
+            String elementType = FrogletSymbolScanner.listElementType(listType);
+            if (!assignable(valueType, elementType)) {
+                error(holder, tokens.get(close + 2).range(),
+                    "FLET1226 List element expects '" + elementType + "', but received '" + valueType + "'.");
+            }
+        }
+    }
+
+    private static void validateIntExpression(
+        AnnotationHolder holder,
+        List<Token> tokens,
+        int start,
+        int end,
+        Map<String, String> types,
+        String role
+    ) {
+        if (start >= end) return;
+        String type = simpleType(tokens, start, end, types);
+        if (type.equals("Any") || type.equals("Int")) return;
+        error(holder, new TextRange(tokens.get(start).start(), tokens.get(end - 1).end()),
+            "FLET1227 " + role + " expects 'Int', but received '" + type + "'.");
+    }
+
+    private static String simpleType(List<Token> tokens, int start, int end, Map<String, String> types) {
+        if (end - start == 2 && (tokens.get(start).text().equals("-") || tokens.get(start).text().equals("+"))) {
+            return simpleType(tokens, start + 1, end, types);
+        }
+        if (end - start != 1) return "Any";
+        Token token = tokens.get(start);
+        if (token.type() == FrogletTokenTypes.NUMBER) return token.text().contains(".") ? "Float" : "Int";
+        if (token.type() == FrogletTokenTypes.STRING) return "String";
+        if (token.type() == FrogletTokenTypes.LITERAL_KEYWORD) return "Bool";
+        return isIdentifier(token.type()) ? types.getOrDefault(token.text(), "Any") : "Any";
+    }
+
+    private static boolean isZero(List<Token> tokens, int start, int end) {
+        while (start < end && (tokens.get(start).text().equals("+") || tokens.get(start).text().equals("-") ||
+            tokens.get(start).type() == FrogletTokenTypes.LEFT_PARENTHESIS)) start++;
+        while (end > start && tokens.get(end - 1).type() == FrogletTokenTypes.RIGHT_PARENTHESIS) end--;
+        return end - start == 1 && tokens.get(start).type() == FrogletTokenTypes.NUMBER &&
+            tokens.get(start).text().matches("0(?:\\.0+)?");
+    }
+
+    private static boolean assignable(String source, String target) {
+        return source.equals("Any") || target.equals("Any") || source.equals(target) ||
+            target.equals("Number") && (source.equals("Int") || source.equals("Float")) ||
+            target.equals("Float") && source.equals("Int");
+    }
+
     private static int matchingBracket(List<Token> tokens, int open) {
         int depth = 0;
         for (int index = open; index < tokens.size(); index++) {
             if (tokens.get(index).type() == FrogletTokenTypes.LEFT_BRACKET) depth++;
             else if (tokens.get(index).type() == FrogletTokenTypes.RIGHT_BRACKET && --depth == 0) return index;
+        }
+        return -1;
+    }
+
+    private static int matchingParenthesis(List<Token> tokens, int open) {
+        int depth = 0;
+        for (int index = open; index < tokens.size(); index++) {
+            if (tokens.get(index).type() == FrogletTokenTypes.LEFT_PARENTHESIS) depth++;
+            else if (tokens.get(index).type() == FrogletTokenTypes.RIGHT_PARENTHESIS && --depth == 0) return index;
         }
         return -1;
     }

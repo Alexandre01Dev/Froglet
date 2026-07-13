@@ -28,6 +28,8 @@ public final class FrogletFormattingModelBuilder implements FormattingModelBuild
             .before(FrogletTokenTypes.COMMA).spaces(0)
             .before(FrogletTokenTypes.COLON).spaces(0)
             .after(FrogletTokenTypes.COLON).spaces(1)
+            .aroundInside(FrogletTokenTypes.COLON, FrogletElementTypes.SLICE_EXPRESSION).spaces(0)
+            .aroundInside(FrogletTokenTypes.OPERATOR, FrogletElementTypes.TYPE_REFERENCE).spaces(0)
             .before(FrogletTokenTypes.LEFT_BRACE).spaces(1)
             .withinPair(
                 FrogletTokenTypes.LEFT_PARENTHESIS,

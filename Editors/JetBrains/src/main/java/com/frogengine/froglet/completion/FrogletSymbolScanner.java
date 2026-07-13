@@ -49,6 +49,12 @@ public final class FrogletSymbolScanner {
         return dotIndex <= 0 ? ANY : inferExpressionType(tokens, dotIndex - 1, symbols);
     }
 
+    public static String inferTypeAt(CharSequence source, int endOffset, Symbols symbols) {
+        int safeEnd = Math.max(0, Math.min(endOffset, source.length()));
+        List<Token> tokens = lex(source.subSequence(0, safeEnd));
+        return inferExpressionType(tokens, tokens.size() - 1, symbols);
+    }
+
     private static Map<String, FunctionSymbol> collectFunctions(List<Token> tokens) {
         Map<String, FunctionSymbol> functions = new LinkedHashMap<>();
         int braceDepth = 0;
@@ -145,8 +151,12 @@ public final class FrogletSymbolScanner {
             VariableParse declaration = parseVariable(tokens, index, functions);
             if (declaration != null) {
                 String typeName = declaration.typeName();
-                if (!declaration.declaredType() && declaration.initializerIndex() < tokens.size()) {
-                    typeName = inferInitializerType(tokens, declaration.initializerIndex(), scopes, functions);
+                if ((!declaration.declaredType() || declaration.typeName().equals("List")) &&
+                    declaration.initializerIndex() < tokens.size()) {
+                    String inferred = inferInitializerType(tokens, declaration.initializerIndex(), scopes, functions);
+                    typeName = declaration.typeName().equals("List") && !isListType(inferred)
+                        ? "List<Any>"
+                        : inferred;
                 }
                 Token identifier = tokens.get(declaration.nameIndex());
                 scopes.peek().put(
@@ -265,27 +275,31 @@ public final class FrogletSymbolScanner {
             return "Map";
         }
         if (isIdentifier(token)) {
+            if (index + 1 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_BRACKET) {
+                String receiverType = lookupValueType(scopes, token.text());
+                int close = matchingClose(tokens, index + 1,
+                    FrogletTokenTypes.LEFT_BRACKET, FrogletTokenTypes.RIGHT_BRACKET);
+                return close >= 0 && containsTopLevel(tokens, index + 2, close, FrogletTokenTypes.COLON)
+                    ? isListType(receiverType) ? receiverType : ANY
+                    : listElementType(receiverType);
+            }
             if (index + 2 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.DOT &&
                 isIdentifier(tokens.get(index + 2))) {
-                String receiverType = ANY;
-                for (Map<String, ValueSymbol> scope : scopes) {
-                    ValueSymbol receiver = scope.get(token.text());
-                    if (receiver != null) {
-                        receiverType = receiver.typeName();
-                        break;
-                    }
-                }
+                String receiverType = lookupValueType(scopes, token.text());
                 return memberReturnType(receiverType, tokens.get(index + 2).text());
             }
             if (index + 1 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_PARENTHESIS) {
                 return callableReturnType(token.text(), functions);
             }
-            for (Map<String, ValueSymbol> scope : scopes) {
-                ValueSymbol symbol = scope.get(token.text());
-                if (symbol != null) {
-                    return symbol.typeName();
-                }
-            }
+            return lookupValueType(scopes, token.text());
+        }
+        return ANY;
+    }
+
+    private static String lookupValueType(Deque<Map<String, ValueSymbol>> scopes, String name) {
+        for (Map<String, ValueSymbol> scope : scopes) {
+            ValueSymbol symbol = scope.get(name);
+            if (symbol != null) return symbol.typeName();
         }
         return ANY;
     }
@@ -493,17 +507,17 @@ public final class FrogletSymbolScanner {
         return type.equals("Int") || type.equals("Float") || type.equals("Number");
     }
 
-    static boolean isListType(String type) {
+    public static boolean isListType(String type) {
         return type.equals("List") || type.startsWith("List<") && type.endsWith(">");
     }
 
-    static String listElementType(String type) {
+    public static String listElementType(String type) {
         return type.startsWith("List<") && type.endsWith(">")
             ? type.substring(5, type.length() - 1).strip()
             : ANY;
     }
 
-    static String runtimeType(String type) {
+    public static String runtimeType(String type) {
         return isListType(type) ? "List" : type;
     }
 

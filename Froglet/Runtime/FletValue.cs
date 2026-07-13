@@ -1,4 +1,5 @@
 using System.Globalization;
+using Froglet.Hosting;
 
 namespace Froglet.Runtime;
 
@@ -9,6 +10,8 @@ public readonly struct FletValue : IEquatable<FletValue>
     private readonly string? _string;
     private readonly FletObject? _object;
     private readonly object? _collection;
+    private readonly NativeMemberDescriptor? _referenceMember;
+    private readonly FletReferenceKind _referenceKind;
 
     private FletValue(
         FletValueKind kind,
@@ -16,7 +19,9 @@ public readonly struct FletValue : IEquatable<FletValue>
         double floatValue = 0,
         string? stringValue = null,
         FletObject? objectValue = null,
-        object? collectionValue = null)
+        object? collectionValue = null,
+        NativeMemberDescriptor? referenceMember = null,
+        FletReferenceKind referenceKind = default)
     {
         Kind = kind;
         _integer = integer;
@@ -24,6 +29,8 @@ public readonly struct FletValue : IEquatable<FletValue>
         _string = stringValue;
         _object = objectValue;
         _collection = collectionValue;
+        _referenceMember = referenceMember;
+        _referenceKind = referenceKind;
     }
 
     public static FletValue Null { get; } = new(FletValueKind.Null);
@@ -60,6 +67,41 @@ public readonly struct FletValue : IEquatable<FletValue>
 
     internal static FletValue FromMap(FletMap value) =>
         new(FletValueKind.Map, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromLocalReference(int stackIndex) =>
+        new(FletValueKind.Reference, integer: stackIndex, referenceKind: FletReferenceKind.Local);
+
+    internal static FletValue FromGlobalReference(int slot) =>
+        new(FletValueKind.Reference, integer: slot, referenceKind: FletReferenceKind.Global);
+
+    internal static FletValue FromObjectFieldReference(FletObject value, int fieldSlot) =>
+        new(
+            FletValueKind.Reference,
+            integer: fieldSlot,
+            objectValue: value,
+            referenceKind: FletReferenceKind.ObjectField);
+
+    internal static FletValue FromNativePropertyReference(
+        FletValue receiver,
+        NativeMemberDescriptor member)
+    {
+        if (receiver.Kind != FletValueKind.NativeObject)
+            throw new ArgumentException("A native property reference requires a native object.", nameof(receiver));
+        ArgumentNullException.ThrowIfNull(member);
+        return new FletValue(
+            FletValueKind.Reference,
+            integer: receiver._integer,
+            stringValue: receiver._string,
+            referenceMember: member,
+            referenceKind: FletReferenceKind.NativeProperty);
+    }
+
+    /// <summary>Creates a ref value backed by a mutable C# cell.</summary>
+    public static FletValue FromReferenceCell(FletReferenceCell cell) =>
+        new(
+            FletValueKind.Reference,
+            collectionValue: cell ?? throw new ArgumentNullException(nameof(cell)),
+            referenceKind: FletReferenceKind.External);
 
     public long AsInteger() => Kind == FletValueKind.Integer
         ? _integer
@@ -104,6 +146,34 @@ public readonly struct FletValue : IEquatable<FletValue>
         ? (FletMap)_collection!
         : throw new InvalidOperationException($"Expected Map, found {Kind}.");
 
+    internal FletReferenceKind ReferenceKind => Kind == FletValueKind.Reference
+        ? _referenceKind
+        : throw new InvalidOperationException($"Expected Reference, found {Kind}.");
+
+    internal int ReferenceSlot => Kind == FletValueKind.Reference
+        ? checked((int)_integer)
+        : throw new InvalidOperationException($"Expected Reference, found {Kind}.");
+
+    internal FletObject ReferenceObject =>
+        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.ObjectField
+            ? _object!
+            : throw new InvalidOperationException("Expected an object field reference.");
+
+    internal NativeMemberDescriptor ReferenceMember =>
+        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.NativeProperty
+            ? _referenceMember!
+            : throw new InvalidOperationException("Expected a native property reference.");
+
+    internal FletValue ReferenceNativeReceiver =>
+        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.NativeProperty
+            ? FromNativeObject(_string!, _integer)
+            : throw new InvalidOperationException("Expected a native property reference.");
+
+    internal FletReferenceCell ReferenceCell =>
+        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.External
+            ? (FletReferenceCell)_collection!
+            : throw new InvalidOperationException("Expected an external reference.");
+
     public string ToDisplayString() => ToDisplayString(new HashSet<object>(ReferenceEqualityComparer.Instance));
 
     private string ToDisplayString(HashSet<object> visited) => Kind switch
@@ -117,6 +187,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.Object => $"<{_object!.ClassDefinition.Name} #{_object.Identity}>",
         FletValueKind.List => FormatList(AsList(), visited),
         FletValueKind.Map => FormatMap(AsMap(), visited),
+        FletValueKind.Reference => "<ref>",
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
     };
 
@@ -135,6 +206,12 @@ public readonly struct FletValue : IEquatable<FletValue>
                     _integer == other._integer && string.Equals(_string, other._string, StringComparison.Ordinal),
                 FletValueKind.Object => ReferenceEquals(_object, other._object),
                 FletValueKind.List or FletValueKind.Map => ReferenceEquals(_collection, other._collection),
+                FletValueKind.Reference => ReferenceEquals(_object, other._object) &&
+                    ReferenceEquals(_collection, other._collection) &&
+                    ReferenceEquals(_referenceMember, other._referenceMember) &&
+                    _referenceKind == other._referenceKind &&
+                    _integer == other._integer &&
+                    string.Equals(_string, other._string, StringComparison.Ordinal),
                 _ => false
             };
         }
@@ -158,6 +235,13 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Object => unchecked((int)(_object!.Identity ^ (_object.Identity >> 32))),
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
+            FletValueKind.Reference => HashCode.Combine(
+                Kind,
+                _referenceKind,
+                _integer,
+                _string,
+                _object,
+                HashCode.Combine(_collection, _referenceMember)),
             _ => 0
         };
     }

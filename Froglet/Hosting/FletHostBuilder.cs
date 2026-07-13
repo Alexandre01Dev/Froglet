@@ -65,7 +65,8 @@ public sealed class FletHostBuilder
                     member.RealTimeSafe,
                     member.MayAllocate,
                     member.Interface,
-                    member.Implementation);
+                    member.Implementation,
+                    member.Setter);
                 (string TypeName, string Name) key = (member.TypeName, member.Name);
                 if (!membersByType.TryAdd(key, descriptor))
                 {

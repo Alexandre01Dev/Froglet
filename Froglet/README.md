@@ -9,10 +9,10 @@ registering `IFletModule` implementations with `FletHostBuilder`.
 ## Implemented Language Subset
 
 - integer, floating-point, string, Boolean, and `null` runtime values;
-- `var`, `const`, assignment, lexical blocks, shadowing, and optional variable type annotations;
+- `var`, `const`, assignment, compound assignment, lexical blocks, shadowing, and optional type annotations;
 - arithmetic, comparison, equality, and short-circuit logical operators;
 - `if`, `else`, `else if`, `while`, and allocation-free `for`/`in` collection iteration;
-- top-level functions with positional parameters, optional parameter and return types, and `return`;
+- top-level functions with positional and `ref` parameters, optional parameter and return types, and `return`;
 - forward calls, recursion, mutual recursion, local slots, and implicit `null` returns;
 - source modules with private-by-default functions, `export fun`, and dotted imports;
 - single, grouped, and wildcard imports for source and C# native functions;
@@ -146,6 +146,14 @@ player.Health = 80;
 FletInvocationResult<long> damage = player.Damage(15);
 ```
 
+Froglet `ref` parameters become ordinary C# `ref` parameters. Generated wrappers use a temporary
+`FletReferenceCell` and copy the final value back after execution:
+
+```csharp
+long score = 5;
+FletExecutionResult execution = api.AddTen(ref score);
+```
+
 Set `FrogletScriptRoot` to replace the default `Scripts` directory, `FrogletGeneratedNamespace` to choose the C#
 namespace, or `EnableFrogletGenerator` to `false` to disable generation. During Froglet repository development, the
 generator is referenced as an analyzer project; consumers never reference its `.csproj` path.
@@ -223,6 +231,39 @@ any code runs. An operation involving `Any` remains valid and is checked dynamic
 Registered native types such as `Sprite` can also be used. `Int` is assignable to `Float` and `Number`; other
 conversions are explicit future work. Values whose static type is unknown are checked at runtime when they cross an
 annotated function or variable boundary.
+
+## Ref Parameters and Aliases
+
+Use `ref` when a function intentionally modifies its caller's storage. The modifier is required in both the
+parameter and the call, so mutation stays visible at the call site:
+
+```flet
+fun addTen(ref value: Int): Void {
+    value += 10;
+}
+
+Int score = 5;
+addTen(ref score);
+```
+
+A local alias can reference a mutable variable, mutable Froglet field, or writable native property. `var` is
+optional in the alias declaration:
+
+```flet
+on game.update(dt: Float) {
+    ref x = player.x;
+    ref var y = player.y;
+
+    x -= speed * dt;
+    y += gravity * dt;
+}
+```
+
+Aliases are local to functions and events, cannot be `const`, and cannot be returned or stored. Constants,
+read-only fields, temporary expressions, and read-only native properties are invalid targets. Annotated ref types
+are invariant: an `Int` target cannot be passed to `ref value: Float`, because the function could write a Float
+back into the Int storage. Internal VM references and native Sprite property aliases are allocation-free. The C#
+binding bridge allocates one `FletReferenceCell` per ref argument.
 
 ## String API
 

@@ -55,8 +55,9 @@ at the workspace root:
 ```
 
 When the setting is empty, the extension searches upward from the current file for the nearest directory containing
-`main.flet`; this makes `modules/game/math.flet` resolve as `game.math` beside `modules/main.flet`. If no conventional
-entry exists, it uses the workspace folder, or the file's directory for a loose file. Native paths from shared
+`main.flet` or `froglet.fletproj`; this makes `modules/game/math.flet` resolve as `game.math` beside
+`modules/main.flet`, while a standalone entry beside a manifest receives that manifest's auto-includes. If neither
+marker exists, it uses the workspace folder, or the file's directory for a loose file. Native paths from shared
 metadata take precedence over source module paths with the same qualified name.
 
 ## Project auto-includes
@@ -101,7 +102,12 @@ member completion, hover, interface documentation, and active-parameter signatur
 conservatively mirror statically known type, argument, indexing, mutation, range, and real-time-safety failures.
 Runtime-dependent missing keys and bounds remain the compiler/VM's responsibility.
 
-`for (item in collection)` scopes the item as `Any`; Maps yield keys. `for (i in start..end)` scopes the item as
+`List<T>` is the only implemented generic type. Raw List declarations and literals infer `T`, and the extension
+propagates it through `list[index]`, `removeAt`, `add(value: T)`, slices, and List loop items. Negative indexes count
+from the end. Slices such as `values[:-1]` and `values[::-1]` preserve `List<T>`, allocate, and are rejected in
+real-time callbacks.
+
+`for (item in collection)` scopes a List item as `T` and a Map key as `Any`. `for (i in start..end)` scopes the item as
 `Int`, uses an inclusive start and exclusive end, and supports a positive, negative, or default contextual `step`.
 `step` remains a valid variable or event-parameter name elsewhere. Both loop forms are allocation-free and allowed in
 real-time callbacks when their expressions are otherwise safe. `break` and `continue` are completed, highlighted, and
@@ -160,9 +166,9 @@ not a replacement for compiler diagnostics. Third-party `.fleti` files provide n
 navigation, and documentation even when no generated descriptor is present. Class support intentionally excludes imports/exports,
 inheritance, static members, constructor overloads,
 `new`, and file/module rename. Untyped values remain `Any`, and member completion stays conservative. Casts, type
-guards, generics, String interpolation, and native property assignment are intentionally excluded.
+guards, typed Maps, user-defined generics, String interpolation, and native property assignment are intentionally
+excluded.
 Online package/download declarations are not defined and are not suggested.
 Native signature help uses generated descriptors, including the exact `createSprite` optional parameters and legacy
 global APIs whose sprite argument remains `Any`. Diagnostics intentionally avoid runtime-dependent List bounds, Map
-keys, indirect collection mutation, and dynamic range types. Ranges do not add range objects, destructuring, or
-collection generics.
+keys, indirect collection mutation, and dynamic range types. Ranges do not add range objects or destructuring.

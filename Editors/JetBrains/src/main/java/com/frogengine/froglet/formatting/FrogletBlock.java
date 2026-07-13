@@ -95,6 +95,6 @@ final class FrogletBlock extends AbstractBlock {
 
     private static boolean isContainer(IElementType type) {
         return type == FrogletElementTypes.BLOCK || type == FrogletElementTypes.LIST_EXPRESSION ||
-            type == FrogletElementTypes.MAP_EXPRESSION;
+            type == FrogletElementTypes.MAP_EXPRESSION || type == FrogletElementTypes.SLICE_EXPRESSION;
     }
 }

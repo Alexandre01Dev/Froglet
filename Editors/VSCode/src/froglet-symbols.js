@@ -1,6 +1,13 @@
 "use strict";
 
 const language = require("./generated-language");
+const {
+  commonListElementType,
+  isListType,
+  listElementType,
+  parseTypeReference,
+  runtimeType
+} = require("./froglet-types");
 
 const ANY = "Any";
 
@@ -83,8 +90,8 @@ function collectFunctions(tokens) {
     const parameters = parseParameters(tokens, index + 2);
     let returnType = ANY;
     let cursor = parameters.closeParenthesisIndex + 1;
-    if (tokens[cursor]?.text === ":" && isIdentifier(tokens[cursor + 1])) {
-      returnType = tokens[cursor + 1].text;
+    if (tokens[cursor]?.text === ":") {
+      returnType = parseTypeReference(tokens, cursor + 1)?.name ?? ANY;
     }
     const name = tokens[index + 1].text;
     const formattedParameters = parameters.values
@@ -126,10 +133,13 @@ function collectVisibleValues(tokens, functions, caretOffset) {
       const isRange = closeParenthesis > index && tokens
         .slice(index + 4, closeParenthesis)
         .some((candidate) => candidate.text === "..");
+      const collectionType = isRange
+        ? "Int"
+        : inferCollectionExpressionType(tokens, index + 4, closeParenthesis, scopes, functions);
       pendingParameters = [{
         name: tokens[index + 2].text,
-        typeName: isRange ? "Int" : ANY,
-        declaredType: isRange,
+        typeName: isRange ? "Int" : isListType(collectionType) ? listElementType(collectionType) : ANY,
+        declaredType: isRange || isListType(collectionType),
         iterationVariable: true
       }];
     }
@@ -161,8 +171,10 @@ function collectVisibleValues(tokens, functions, caretOffset) {
         continue;
       }
       let typeName = declaration.typeName;
-      if (!declaration.declaredType && tokens[declaration.initializerIndex]) {
-        typeName = inferInitializerType(tokens, declaration.initializerIndex, scopes, functions);
+      if ((!declaration.declaredType || declaration.typeName === "List") &&
+          tokens[declaration.initializerIndex]) {
+        const inferred = inferInitializerType(tokens, declaration.initializerIndex, scopes, functions);
+        typeName = declaration.typeName === "List" && !isListType(inferred) ? "List<Any>" : inferred;
       }
       const name = tokens[declaration.nameIndex].text;
       scopes.at(-1).set(name, {
@@ -192,12 +204,13 @@ function parseVariable(tokens, index) {
     return undefined;
   }
 
-  if (isIdentifier(tokens[cursor + 1]) && tokens[cursor + 2]?.text === "=") {
+  const firstType = parseTypeReference(tokens, cursor);
+  if (firstType && isIdentifier(tokens[firstType.nextIndex]) && tokens[firstType.nextIndex + 1]?.text === "=") {
     return {
-      nameIndex: cursor + 1,
-      typeName: tokens[cursor].text,
+      nameIndex: firstType.nextIndex,
+      typeName: firstType.name,
       declaredType: true,
-      initializerIndex: cursor + 3,
+      initializerIndex: firstType.nextIndex + 2,
       readOnly: modifier === "const",
       layout: modifier ? `${modifier}-type-first` : "type-first"
     };
@@ -207,12 +220,14 @@ function parseVariable(tokens, index) {
   }
 
   const nameIndex = cursor++;
-  if (tokens[cursor]?.text === ":" && isIdentifier(tokens[cursor + 1])) {
+  if (tokens[cursor]?.text === ":") {
+    const type = parseTypeReference(tokens, cursor + 1);
+    if (!type) return undefined;
     return {
       nameIndex,
-      typeName: tokens[cursor + 1].text,
+      typeName: type.name,
       declaredType: true,
-      initializerIndex: tokens[cursor + 2]?.text === "=" ? cursor + 3 : tokens.length,
+      initializerIndex: tokens[type.nextIndex]?.text === "=" ? type.nextIndex + 1 : tokens.length,
       readOnly: modifier === "const",
       layout: "name-first-annotated"
     };
@@ -230,7 +245,11 @@ function parseVariable(tokens, index) {
 function inferInitializerType(tokens, index, scopes, functions) {
   const token = tokens[index];
   if (token.text === "[") {
-    return "List";
+    const close = findMatchingClose(tokens, index, "[", "]");
+    return close < 0 ? "List<Any>" : inferListLiteralType(tokens, index, close, {
+      functions,
+      visibleValues: mergeScopes(scopes)
+    });
   }
   if (token.text === "{") {
     return "Map";
@@ -248,26 +267,30 @@ function inferInitializerType(tokens, index, scopes, functions) {
     return "Bool";
   }
   if (isIdentifier(token)) {
+    if (tokens[index + 1]?.text === "[") {
+      const receiverType = lookupValueType(scopes, token.text);
+      const close = findMatchingClose(tokens, index + 1, "[", "]");
+      return close >= 0 && hasTopLevelToken(tokens, index + 2, close, ":")
+        ? isListType(receiverType) ? receiverType : ANY
+        : listElementType(receiverType);
+    }
     if (tokens[index + 1]?.text === "." && isIdentifier(tokens[index + 2])) {
       let receiverType = ANY;
-      for (let scopeIndex = scopes.length - 1; scopeIndex >= 0; scopeIndex--) {
-        const symbol = scopes[scopeIndex].get(token.text);
-        if (symbol) {
-          receiverType = symbol.typeName;
-          break;
-        }
-      }
+      receiverType = lookupValueType(scopes, token.text);
       return memberReturnType(receiverType, tokens[index + 2].text);
     }
     if (tokens[index + 1]?.text === "(") {
       return callableReturnType(token.text, functions);
     }
-    for (let scopeIndex = scopes.length - 1; scopeIndex >= 0; scopeIndex--) {
-      const symbol = scopes[scopeIndex].get(token.text);
-      if (symbol) {
-        return symbol.typeName;
-      }
-    }
+    return lookupValueType(scopes, token.text);
+  }
+  return ANY;
+}
+
+function lookupValueType(scopes, name) {
+  for (let scopeIndex = scopes.length - 1; scopeIndex >= 0; scopeIndex--) {
+    const symbol = scopes[scopeIndex].get(name);
+    if (symbol) return symbol.typeName;
   }
   return ANY;
 }
@@ -291,7 +314,16 @@ function inferExpressionType(tokens, endIndex, symbols) {
   }
   if (token.text === "]") {
     const openIndex = matchingOpen(tokens, endIndex, "[", "]");
-    return openIndex >= 0 && isListLiteralOpen(tokens, openIndex) ? "List" : ANY;
+    if (openIndex >= 0 && isListLiteralOpen(tokens, openIndex)) {
+      return inferListLiteralType(tokens, openIndex, endIndex, symbols);
+    }
+    if (openIndex > 0) {
+      const receiverType = inferExpressionType(tokens, openIndex - 1, symbols);
+      return hasTopLevelToken(tokens, openIndex + 1, endIndex, ":")
+        ? isListType(receiverType) ? receiverType : ANY
+        : listElementType(receiverType);
+    }
+    return ANY;
   }
   if (token.text === "}") {
     const openIndex = matchingOpen(tokens, endIndex, "{", "}");
@@ -316,6 +348,57 @@ function inferExpressionType(tokens, endIndex, symbols) {
     return symbols.visibleValues.get(token.text)?.typeName ?? ANY;
   }
   return ANY;
+}
+
+function inferCollectionExpressionType(tokens, start, end, scopes, functions) {
+  const visibleValues = mergeScopes(scopes);
+  if (end - start === 1 && isIdentifier(tokens[start])) {
+    return visibleValues.get(tokens[start].text)?.typeName ?? ANY;
+  }
+  if (tokens[start]?.text === "[") {
+    return inferListLiteralType(tokens, start, end - 1, { functions, visibleValues });
+  }
+  return ANY;
+}
+
+function mergeScopes(scopes) {
+  const values = new Map();
+  for (const scope of scopes) {
+    for (const [name, symbol] of scope) values.set(name, symbol);
+  }
+  return values;
+}
+
+function inferListLiteralType(tokens, openIndex, closeIndex, symbols) {
+  let elementType;
+  let rangeStart = openIndex + 1;
+  const stack = [];
+  for (let index = rangeStart; index <= closeIndex; index++) {
+    const token = tokens[index];
+    const separator = index === closeIndex || token?.text === "," && stack.length === 0;
+    if (separator) {
+      if (rangeStart < index) {
+        const current = inferExpressionType(tokens, index - 1, symbols);
+        elementType = elementType === undefined ? current : commonListElementType(elementType, current);
+      }
+      rangeStart = index + 1;
+      continue;
+    }
+    if (["(", "[", "{"].includes(token?.text)) stack.push(token.text);
+    else if ([")", "]", "}"].includes(token?.text)) stack.pop();
+  }
+  return `List<${elementType ?? ANY}>`;
+}
+
+function hasTopLevelToken(tokens, start, end, text) {
+  const stack = [];
+  for (let index = start; index < end; index++) {
+    const token = tokens[index];
+    if (["(", "[", "{"].includes(token.text)) stack.push(token.text);
+    else if ([")", "]", "}"].includes(token.text)) stack.pop();
+    else if (token.text === text && stack.length === 0) return true;
+  }
+  return false;
 }
 
 function isRealTimeContext(tokens, caretOffset) {
@@ -349,10 +432,13 @@ function parseParameters(tokens, openParenthesisIndex) {
     }
     let typeName = ANY;
     let declaredType = false;
-    if (tokens[cursor + 1]?.text === ":" && isIdentifier(tokens[cursor + 2])) {
-      typeName = tokens[cursor + 2].text;
-      declaredType = true;
-      cursor += 2;
+    if (tokens[cursor + 1]?.text === ":") {
+      const type = parseTypeReference(tokens, cursor + 2);
+      if (type) {
+        typeName = type.name;
+        declaredType = true;
+        cursor = type.nextIndex - 1;
+      }
     }
     values.push({ name: token.text, typeName, declaredType });
     cursor++;
@@ -374,9 +460,10 @@ function callableReturnType(name, functions) {
 }
 
 function memberReturnType(receiverType, memberName) {
-  return language.typeMembers.find(
-    (member) => member.type === receiverType && member.name === memberName
-  )?.returnType ?? ANY;
+  const member = language.typeMembers.find(
+    (member) => member.type === runtimeType(receiverType) && member.name === memberName
+  );
+  return member?.returnType === "T" ? listElementType(receiverType) : member?.returnType ?? ANY;
 }
 
 function matchingOpenParenthesis(tokens, closeIndex) {
@@ -456,7 +543,12 @@ function unambiguousInitializerType(initializer) {
     return "Sprite";
   }
   if (/^\[[\s\S]*\]\s*[;}]?$/u.test(initializer)) {
-    return "List";
+    const tokens = tokenize(initializer);
+    const close = tokens.findLastIndex((token) => token.text === "]");
+    return close > 0 ? inferListLiteralType(tokens, 0, close, {
+      functions: new Map(),
+      visibleValues: new Map()
+    }) : "List<Any>";
   }
   if (/^\{[\s\S]*\}\s*[;}]?$/u.test(initializer)) {
     return "Map";

@@ -13,6 +13,9 @@
       "include": "#comments"
     },
     {
+      "include": "#genericTypeReference"
+    },
+    {
       "include": "#moduleDeclaration"
     },
     {
@@ -56,6 +59,40 @@
     }
   ],
   "repository": {
+    "genericTypeReference": {
+      "begin": "\\b(List)(\\s*)(<)",
+      "beginCaptures": {
+        "1": {
+          "name": "support.type.froglet.interface"
+        },
+        "3": {
+          "name": "punctuation.definition.generic.begin.froglet.interface"
+        }
+      },
+      "end": "(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.generic.end.froglet.interface"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#genericTypeReference"
+        },
+        {
+          "name": "support.type.froglet.interface",
+          "match": "\\b(?:Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\b"
+        },
+        {
+          "name": "entity.name.type.froglet.interface",
+          "match": "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*\\b"
+        },
+        {
+          "name": "punctuation.separator.generic.froglet.interface",
+          "match": ","
+        }
+      ]
+    },
     "documentation": {
       "name": "comment.line.documentation.froglet.interface",
       "begin": "///",

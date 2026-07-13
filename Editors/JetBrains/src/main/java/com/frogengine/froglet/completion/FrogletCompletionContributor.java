@@ -37,7 +37,20 @@ import java.util.regex.Pattern;
 public final class FrogletCompletionContributor extends CompletionContributor {
     static boolean isDefiniteTypePosition(String prefix) {
         return prefix.matches("(?s).*:\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*$") ||
-            prefix.matches("(?s).*:\\s*$");
+            prefix.matches("(?s).*:\\s*$") || insideListTypeArgument(prefix);
+    }
+
+    private static boolean insideListTypeArgument(String prefix) {
+        Matcher matcher = Pattern.compile("[\\p{L}_][\\p{L}\\p{Nd}_]*|[<>]").matcher(prefix);
+        List<String> tokens = new java.util.ArrayList<>();
+        while (matcher.find()) tokens.add(matcher.group());
+        List<String> stack = new java.util.ArrayList<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            String token = tokens.get(index);
+            if (token.equals("<")) stack.add(index == 0 ? "" : tokens.get(index - 1));
+            else if (token.equals(">") && !stack.isEmpty()) stack.removeLast();
+        }
+        return stack.contains("List");
     }
 
     static boolean isPossibleTypeFirstPosition(String prefix) {
@@ -372,12 +385,14 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             if (receiverType.equals("Any")) {
                 return;
             }
+            String runtimeReceiverType = FrogletSymbolScanner.runtimeType(receiverType);
             for (FrogletGeneratedSyntax.TypeMember member : FrogletGeneratedSyntax.TYPE_MEMBERS) {
-                if (!member.type().equals(receiverType)) {
+                if (!member.type().equals(runtimeReceiverType)) {
                     continue;
                 }
+                String signature = substituteListElement(member.signature(), receiverType);
                 LookupElementBuilder element = LookupElementBuilder.create(member.name())
-                    .withTailText(member.signature().substring(member.name().length()), true)
+                    .withTailText(signature.substring(member.name().length()), true)
                     .withTypeText(
                         callableStatus(member.kind(), member.realTimeSafe(), member.mayAllocate()),
                         true
@@ -387,7 +402,7 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 }
                 result.addElement(element);
             }
-            addCollectionMembers(result, receiverType, realTimeContext);
+            addCollectionMembers(result, runtimeReceiverType, realTimeContext);
             FrogletClassDeclaration declaration = FrogletClassSupport.findClass(file, receiverType);
             if (declaration != null) {
                 for (PsiElement member : FrogletClassSupport.members(declaration)) {
@@ -404,6 +419,14 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                     }
                 }
             }
+        }
+
+        private static String substituteListElement(String signature, String receiverType) {
+            if (!FrogletSymbolScanner.isListType(receiverType)) return signature;
+            return signature.replaceAll(
+                "\\bT\\b",
+                java.util.regex.Matcher.quoteReplacement(FrogletSymbolScanner.listElementType(receiverType))
+            );
         }
 
         private static void addCollectionMembers(

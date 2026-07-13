@@ -90,9 +90,10 @@ public final class FrogletTypeAnalyzer {
 
     private static List<Issue> assignmentIssues(List<Token> tokens, CharSequence source) {
         List<Issue> issues = new ArrayList<>();
+        Set<Integer> declarationOffsets = constantDeclarationOffsets(tokens);
         for (int index = 0; index < tokens.size(); index++) {
             Token name = tokens.get(index);
-            if (!isIdentifier(name)) continue;
+            if (!isIdentifier(name) || declarationOffsets.contains(name.start())) continue;
             Token operator = tokenAt(tokens, index + 1);
             Token equals = tokenAt(tokens, index + 2);
             boolean compound = operator != null && Set.of("+", "-", "*", "/", "%").contains(operator.text()) &&
@@ -122,6 +123,22 @@ public final class FrogletTypeAnalyzer {
         return issues;
     }
 
+    private static Set<Integer> constantDeclarationOffsets(List<Token> tokens) {
+        Set<Integer> offsets = new java.util.HashSet<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            if (!tokens.get(index).text().equals("const")) continue;
+            for (int cursor = index + 1; cursor < tokens.size(); cursor++) {
+                String text = tokens.get(cursor).text();
+                if (text.equals(";") || text.equals("{") || text.equals("}")) break;
+                if (text.equals("=") && cursor > index + 1 && isIdentifier(tokens.get(cursor - 1))) {
+                    offsets.add(tokens.get(cursor - 1).start());
+                    break;
+                }
+            }
+        }
+        return offsets;
+    }
+
     private static Token tokenAt(List<Token> tokens, int index) {
         return index >= 0 && index < tokens.size() ? tokens.get(index) : null;
     }
@@ -143,6 +160,10 @@ public final class FrogletTypeAnalyzer {
         if (token.type() == FrogletTokenTypes.STRING) return "String";
         if (token.type() == FrogletTokenTypes.LITERAL_KEYWORD) return "Bool";
         if (token.type() == FrogletTokenTypes.NULL_LITERAL) return "Null";
+        if (token.type() == FrogletTokenTypes.RIGHT_BRACKET ||
+            token.type() == FrogletTokenTypes.RIGHT_PARENTHESIS) {
+            return FrogletSymbolScanner.inferTypeAt(source, token.end(), symbols);
+        }
         if (token.type() == FrogletTokenTypes.IDENTIFIER || token.type() == FrogletTokenTypes.TYPE_NAME) {
             if (index + 1 < tokens.size() &&
                 tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_PARENTHESIS) {
@@ -159,8 +180,11 @@ public final class FrogletTypeAnalyzer {
                 }
                 String receiverType = operandType(tokens, index - 2, symbols, source);
                 return com.frogengine.froglet.generated.FrogletGeneratedSyntax.TYPE_MEMBERS.stream()
-                    .filter(member -> member.type().equals(receiverType) && member.name().equals(token.text()))
-                    .map(com.frogengine.froglet.generated.FrogletGeneratedSyntax.TypeMember::returnType)
+                    .filter(member -> member.type().equals(FrogletSymbolScanner.runtimeType(receiverType)) &&
+                        member.name().equals(token.text()))
+                    .map(member -> member.returnType().equals("T")
+                        ? FrogletSymbolScanner.listElementType(receiverType)
+                        : member.returnType())
                     .findFirst().orElse("Any");
             }
             FrogletSymbolScanner.ValueSymbol value = symbols.visibleValues().get(token.text());

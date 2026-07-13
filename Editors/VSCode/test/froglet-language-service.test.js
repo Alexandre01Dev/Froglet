@@ -123,7 +123,8 @@ test("native type hover exposes interface summaries without treating step as a t
 });
 
 test("type completion recognizes name-first annotations and every type-first prefix", () => {
-  for (const prefix of ["var player: Spr", "\nSpr", "\nvar Spr", "\nconst Spr", "{ Spr"]) {
+  for (const prefix of ["var player: Spr", "var values: List<In", "List<List<Str", "\nSpr", "\nvar Spr",
+    "\nconst Spr", "{ Spr"]) {
     assert.equal(isTypeCompletionPosition(prefix), true, prefix);
   }
   for (const prefix of ["player.move", "var player = Spr", "fun run(Spr"]) {

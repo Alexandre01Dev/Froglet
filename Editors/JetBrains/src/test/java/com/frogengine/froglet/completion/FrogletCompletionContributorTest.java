@@ -15,5 +15,7 @@ public final class FrogletCompletionContributorTest {
     @Test
     public void nameFirstAnnotationIsAnUnambiguousTypePosition() {
         assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("var player: Spr"));
+        assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("var values: List<In"));
+        assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("List<List<Str"));
     }
 }

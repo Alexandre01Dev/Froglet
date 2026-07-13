@@ -12,7 +12,8 @@ public sealed class NativeMemberDescriptor
         bool realTimeSafe,
         bool mayAllocate,
         FletNativeMemberInterface? memberInterface,
-        FletNativeFunction implementation)
+        FletNativeFunction implementation,
+        FletNativeFunction? setter)
     {
         ModuleName = moduleName;
         TypeName = typeName;
@@ -25,6 +26,7 @@ public sealed class NativeMemberDescriptor
         MayAllocate = mayAllocate;
         Interface = memberInterface;
         Implementation = implementation;
+        Setter = setter;
     }
 
     public string ModuleName { get; }
@@ -56,5 +58,9 @@ public sealed class NativeMemberDescriptor
     public string Signature => Interface?.FormatSignature(Name, Kind) ??
         (Kind == NativeMemberKind.Property ? Name : $"{Name}(...)");
 
+    public bool IsWritable => Kind == NativeMemberKind.Property && Setter is not null;
+
     internal FletNativeFunction Implementation { get; }
+
+    internal FletNativeFunction? Setter { get; }
 }

@@ -16,4 +16,7 @@ class Counter {
 Counter counter = Counter("score", 1);
 counter.add(2);
 counter.add(3);
+
+var value;
+
 print(counter.name, counter.value);

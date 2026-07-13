@@ -142,11 +142,16 @@ public sealed class VariableDeclarationSyntax(
     SyntaxToken? colonToken,
     TypeReferenceSyntax? type,
     SyntaxToken equalsToken,
-    ExpressionSyntax initializer) : StatementSyntax
+    ExpressionSyntax initializer,
+    SyntaxToken? refKeyword = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.VariableDeclaration;
 
     public SyntaxToken? Keyword { get; } = keyword;
+
+    public SyntaxToken? RefKeyword { get; } = refKeyword;
+
+    public bool IsReference => RefKeyword is not null;
 
     public SyntaxToken Identifier { get; } = identifier;
 
@@ -161,7 +166,7 @@ public sealed class VariableDeclarationSyntax(
     public ExpressionSyntax Initializer { get; } = initializer;
 
     public override TextSpan Span => TextSpan.FromBounds(
-        Keyword?.Span.Start ?? Type?.Span.Start ?? Identifier.Span.Start,
+        RefKeyword?.Span.Start ?? Keyword?.Span.Start ?? Type?.Span.Start ?? Identifier.Span.Start,
         Initializer.Span.End);
 }
 
@@ -322,19 +327,24 @@ public sealed class TypeReferenceSyntax(
 public sealed class ParameterSyntax(
     SyntaxToken identifier,
     SyntaxToken? colonToken = null,
-    TypeReferenceSyntax? type = null) : SyntaxNode
+    TypeReferenceSyntax? type = null,
+    SyntaxToken? refKeyword = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.Parameter;
 
     public SyntaxToken Identifier { get; } = identifier;
 
+    public SyntaxToken? RefKeyword { get; } = refKeyword;
+
+    public bool IsReference => RefKeyword is not null;
+
     public SyntaxToken? ColonToken { get; } = colonToken;
 
     public TypeReferenceSyntax? Type { get; } = type;
 
-    public override TextSpan Span => Type is null
-        ? Identifier.Span
-        : TextSpan.FromBounds(Identifier.Span.Start, Type.Span.End);
+    public override TextSpan Span => TextSpan.FromBounds(
+        RefKeyword?.Span.Start ?? Identifier.Span.Start,
+        Type?.Span.End ?? Identifier.Span.End);
 }
 
 public sealed class FunctionDeclarationSyntax(
@@ -455,16 +465,31 @@ public sealed class NameExpressionSyntax(SyntaxToken identifierToken) : Expressi
     public override TextSpan Span => IdentifierToken.Span;
 }
 
+public sealed class ReferenceExpressionSyntax(
+    SyntaxToken refKeyword,
+    ExpressionSyntax target) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ReferenceExpression;
+
+    public SyntaxToken RefKeyword { get; } = refKeyword;
+
+    public ExpressionSyntax Target { get; } = target;
+
+    public override TextSpan Span => TextSpan.FromBounds(RefKeyword.Span.Start, Target.Span.End);
+}
+
 public sealed class AssignmentExpressionSyntax(
     SyntaxToken identifierToken,
-    SyntaxToken equalsToken,
+    SyntaxToken operatorToken,
     ExpressionSyntax expression) : ExpressionSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.AssignmentExpression;
 
     public SyntaxToken IdentifierToken { get; } = identifierToken;
 
-    public SyntaxToken EqualsToken { get; } = equalsToken;
+    public SyntaxToken OperatorToken { get; } = operatorToken;
+
+    public SyntaxToken EqualsToken => OperatorToken;
 
     public ExpressionSyntax Expression { get; } = expression;
 
@@ -473,14 +498,16 @@ public sealed class AssignmentExpressionSyntax(
 
 public sealed class MemberAssignmentExpressionSyntax(
     MemberAccessExpressionSyntax target,
-    SyntaxToken equalsToken,
+    SyntaxToken operatorToken,
     ExpressionSyntax expression) : ExpressionSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.MemberAssignmentExpression;
 
     public MemberAccessExpressionSyntax Target { get; } = target;
 
-    public SyntaxToken EqualsToken { get; } = equalsToken;
+    public SyntaxToken OperatorToken { get; } = operatorToken;
+
+    public SyntaxToken EqualsToken => OperatorToken;
 
     public ExpressionSyntax Expression { get; } = expression;
 
@@ -489,14 +516,16 @@ public sealed class MemberAssignmentExpressionSyntax(
 
 public sealed class IndexAssignmentExpressionSyntax(
     IndexExpressionSyntax target,
-    SyntaxToken equalsToken,
+    SyntaxToken operatorToken,
     ExpressionSyntax expression) : ExpressionSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.IndexAssignmentExpression;
 
     public IndexExpressionSyntax Target { get; } = target;
 
-    public SyntaxToken EqualsToken { get; } = equalsToken;
+    public SyntaxToken OperatorToken { get; } = operatorToken;
+
+    public SyntaxToken EqualsToken => OperatorToken;
 
     public ExpressionSyntax Expression { get; } = expression;
 

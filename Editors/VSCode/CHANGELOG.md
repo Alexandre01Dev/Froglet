@@ -9,6 +9,14 @@
 - Align statically known operator diagnostics with compiler `FLET1224`, including unary minus.
 - Report `FLET1206` when a `const` binding is assigned and flag unsupported compound assignments such as `+=`.
 - Resolve imports from the nearest parent containing `main.flet` when `froglet.entryFile` is not configured.
+- Parse recursive type references while accepting only `List<T>`, infer literal element types, and propagate `T`
+  through indexing, `removeAt`, `add`, and collection-loop bindings.
+- Support negative List indexes and allocating slices, including optional bounds, static diagnostics, and
+  real-time restrictions.
+- Resolve standalone entry files from the nearest `froglet.fletproj` as well as `main.flet`, so manifest
+  auto-includes such as `core` participate in completion and undefined-call diagnostics.
+- Keep diagnostics for every Froglet project visible when another file is opened, and discard stale asynchronous
+  refreshes instead of clearing the entire workspace collection.
 
 ## 0.7.3
 

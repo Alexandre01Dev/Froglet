@@ -182,6 +182,7 @@ internal static class FletContractParser
             while (Current.Kind != FletTokenKind.End && Current.Text != ")")
             {
                 SkipNewLines();
+                bool isReference = Match("ref");
                 if (Current.Kind != FletTokenKind.Identifier)
                 {
                     Next();
@@ -190,7 +191,7 @@ internal static class FletContractParser
 
                 string parameterName = Next().Text;
                 string typeName = Match(":") ? ReadTypeName() : "Any";
-                parameters.Add(new FletParameterContract(parameterName, typeName));
+                parameters.Add(new FletParameterContract(parameterName, typeName, isReference));
                 if (!Match(","))
                     SkipNewLines();
             }

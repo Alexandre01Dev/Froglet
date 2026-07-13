@@ -154,6 +154,8 @@ internal static class FletBindingWriter
             if (index > 0)
                 output.Append(", ");
             FletParameterContract parameter = method.Parameters[index];
+            if (parameter.IsReference)
+                output.Append("ref ");
             output.Append(CsType(parameter.TypeName, classes)).Append(' ').Append(CSharpIdentifier(parameter.Name));
         }
         if (method.Parameters.Count > 0)
@@ -163,8 +165,21 @@ internal static class FletBindingWriter
         for (int index = 0; index < method.Parameters.Count; index++)
         {
             FletParameterContract parameter = method.Parameters[index];
-            output.Append("        _argumentBuffer[").Append(index).Append("] = ")
-                .Append(ToValue(CSharpIdentifier(parameter.Name), parameter.TypeName, classes)).AppendLine(";");
+            string parameterName = CSharpIdentifier(parameter.Name);
+            string value = ToValue(parameterName, parameter.TypeName, classes);
+            if (parameter.IsReference)
+            {
+                output.Append("        global::Froglet.Runtime.FletReferenceCell __reference")
+                    .Append(index).Append(" = new(").Append(value).AppendLine(");");
+                output.Append("        _argumentBuffer[").Append(index)
+                    .Append("] = global::Froglet.Runtime.FletValue.FromReferenceCell(__reference")
+                    .Append(index).AppendLine(");");
+            }
+            else
+            {
+                output.Append("        _argumentBuffer[").Append(index).Append("] = ")
+                    .Append(value).AppendLine(";");
+            }
         }
 
         string arguments = method.Parameters.Count == 0
@@ -172,6 +187,15 @@ internal static class FletBindingWriter
             : "_argumentBuffer.AsSpan(0, " + method.Parameters.Count + ")";
         output.Append("        global::Froglet.Runtime.FletExecutionResult execution = ")
             .Append(BackingName(method.Name)).Append(".Invoke(").Append(arguments).AppendLine(", __options);");
+        for (int index = 0; index < method.Parameters.Count; index++)
+        {
+            FletParameterContract parameter = method.Parameters[index];
+            if (!parameter.IsReference)
+                continue;
+
+            output.Append("        ").Append(CSharpIdentifier(parameter.Name)).Append(" = ")
+                .Append(ReadReferenceValue(parameter, index, classes)).AppendLine(";");
+        }
         if (!hasTypedResult || method.ReturnTypeName == "Void")
         {
             output.AppendLine("        return execution;");
@@ -189,6 +213,22 @@ internal static class FletBindingWriter
             output.AppendLine("            execution.ExecutedInstructionCount);");
         }
         output.AppendLine("    }");
+    }
+
+    private static string ReadReferenceValue(
+        FletParameterContract parameter,
+        int index,
+        IReadOnlyDictionary<string, FletClassContract> classes)
+    {
+        string value = "__reference" + index + ".Value";
+        if (classes.ContainsKey(parameter.TypeName))
+        {
+            string parameterName = CSharpIdentifier(parameter.Name);
+            return "new " + WrapperName(parameter.TypeName) + "(" + parameterName +
+                ".Handle.CreateHandle(" + value + "))";
+        }
+
+        return ReadValue(value, parameter.TypeName, classes);
     }
 
     private static void WriteExports(

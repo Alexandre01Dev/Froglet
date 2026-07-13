@@ -6,6 +6,7 @@ public static class SyntaxFacts
     {
         "var" => SyntaxKind.VarKeyword,
         "const" => SyntaxKind.ConstKeyword,
+        "ref" => SyntaxKind.RefKeyword,
         "if" => SyntaxKind.IfKeyword,
         "else" => SyntaxKind.ElseKeyword,
         "while" => SyntaxKind.WhileKeyword,

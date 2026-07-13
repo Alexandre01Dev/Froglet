@@ -38,6 +38,7 @@ public sealed class GeneratedBindingRuntimeTests
         Assert.True(vm.Execute().IsSuccess);
 
         PlayerFlet player = vm.GetPlayer();
+
         Assert.Equal(100, player.Health);
         player.Health = 80;
         FletInvocationResult<long> damage = player.Damage(15);
@@ -48,6 +49,45 @@ public sealed class GeneratedBindingRuntimeTests
         Assert.Equal("frog", player.Name);
         Assert.Equal("Froglet", vm.GetGameTitle());
         Assert.True(player.Move(1.0, 2.0).IsSuccess);
+    }
+
+    [Fact]
+    public void GeneratedBinding_CopiesRefParameterBackToCSharp()
+    {
+        const string source = """
+            export class RefBox {
+                var value: Int = 100;
+            }
+
+            export class RefApi {
+                fun addTen(ref value: Int): Void {
+                    value += 10;
+                }
+
+                fun replaceBox(ref box: RefBox): Void {
+                    box = RefBox();
+                }
+            }
+
+            export RefBox refBox = RefBox();
+            export RefApi refApi = RefApi();
+            """;
+        FletHost host = new FletHostBuilder().Build();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        RefApiFlet api = vm.GetRefApi();
+        RefBoxFlet box = vm.GetRefBox();
+        long value = 5;
+
+        FletExecutionResult execution = api.AddTen(ref value);
+        FletExecutionResult replacement = api.ReplaceBox(ref box);
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(replacement.IsSuccess, replacement.Error?.ToString());
+        Assert.Equal(15, value);
+        Assert.Equal(100, box.Value);
     }
 
     private static string FormatDiagnostics(FletCompilationResult result) =>

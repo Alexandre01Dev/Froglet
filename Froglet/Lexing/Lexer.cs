@@ -180,6 +180,26 @@ public sealed class Lexer
         SyntaxKind kind;
         switch (Current)
         {
+            case '+' when Peek(1) == '=':
+                kind = SyntaxKind.PlusEqualsToken;
+                _position += 2;
+                break;
+            case '-' when Peek(1) == '=':
+                kind = SyntaxKind.MinusEqualsToken;
+                _position += 2;
+                break;
+            case '*' when Peek(1) == '=':
+                kind = SyntaxKind.StarEqualsToken;
+                _position += 2;
+                break;
+            case '/' when Peek(1) == '=':
+                kind = SyntaxKind.SlashEqualsToken;
+                _position += 2;
+                break;
+            case '%' when Peek(1) == '=':
+                kind = SyntaxKind.PercentEqualsToken;
+                _position += 2;
+                break;
             case '=' when Peek(1) == '=':
                 kind = SyntaxKind.EqualsEqualsToken;
                 _position += 2;

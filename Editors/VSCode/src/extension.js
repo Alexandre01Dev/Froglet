@@ -6,7 +6,13 @@ const fs = require("node:fs/promises");
 const vscode = require("vscode");
 const language = require("./generated-language");
 const { collectCollectionDiagnostics } = require("./froglet-collections");
+const {
+  beginDiagnosticRefresh,
+  createDiagnosticRefreshState,
+  finishDiagnosticRefresh
+} = require("./froglet-diagnostic-state");
 const { collectTypeDiagnostics } = require("./froglet-type-diagnostics");
+const { instantiateListMember, isListType, runtimeType } = require("./froglet-types");
 const { indentationEdits } = require("./froglet-formatting");
 const { createInterfaceIndex, resolveInterfaceSymbol } = require("./froglet-interfaces");
 const {
@@ -42,6 +48,7 @@ const {
 function activate(context) {
   const moduleDiagnostics = vscode.languages.createDiagnosticCollection("froglet-modules");
   const projectDiagnostics = vscode.languages.createDiagnosticCollection("froglet-project");
+  const moduleDiagnosticState = createDiagnosticRefreshState();
   const provider = vscode.languages.registerCompletionItemProvider(
     { language: "froglet", scheme: "file" },
     {
@@ -139,10 +146,18 @@ function activate(context) {
         }
         if (/\.\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) || /\.\s*$/u.test(beforeCaret)) {
           const receiverType = inferReceiverType(source, offset, symbols);
+          const memberReceiverType = runtimeType(receiverType);
           return [
-            ...moduleIndex.interfaceIndex.getMembers(receiverType),
-            ...getClassMembers(moduleIndex, document.uri.fsPath, receiverType)
+            ...moduleIndex.interfaceIndex.getMembers(memberReceiverType),
+            ...getClassMembers(moduleIndex, document.uri.fsPath, memberReceiverType)
           ]
+            .map((member) => {
+              if (!isListType(receiverType)) return member;
+              const canonical = language.typeMembers.find(
+                (candidate) => candidate.type === "List" && candidate.name === member.name
+              );
+              return instantiateListMember(canonical ?? member, receiverType);
+            })
             .map((member) => memberCompletion(member, symbols.realTimeContext));
         }
         if (!declarationName) {
@@ -303,7 +318,7 @@ function activate(context) {
           analysis.symbols.visibleValues,
           {
             symbols: analysis.symbols,
-            getMember: (type, name) => analysis.moduleIndex.interfaceIndex.getMember(type, name),
+            getMember: (type, name) => typedMember(analysis.moduleIndex.interfaceIndex, type, name),
             getType: (name) => analysis.moduleIndex.interfaceIndex.getType(name)
           }
         );
@@ -325,7 +340,7 @@ function activate(context) {
         const analysis = await analyzeDocument(document, source, offset, context);
         const signatureContext = getSignatureContext(source, offset, analysis.callables, {
           symbols: analysis.symbols,
-          getMember: (type, name) => analysis.moduleIndex.interfaceIndex.getMember(type, name)
+          getMember: (type, name) => typedMember(analysis.moduleIndex.interfaceIndex, type, name)
         });
         if (!signatureContext) {
           return undefined;
@@ -461,7 +476,7 @@ function activate(context) {
     if (document?.languageId !== "froglet" || document.uri.scheme !== "file") {
       return;
     }
-    publishModuleDiagnostics(document, moduleDiagnostics, context).catch((error) => {
+    publishModuleDiagnostics(document, moduleDiagnostics, context, moduleDiagnosticState).catch((error) => {
       console.error("Unable to refresh Froglet module diagnostics.", error);
     });
   };
@@ -704,9 +719,9 @@ function projectEntryDirectory(document) {
   return path.dirname(entryPath);
 }
 
-async function publishModuleDiagnostics(document, collection, context) {
+async function publishModuleDiagnostics(document, collection, context, state) {
+  const ticket = beginDiagnosticRefresh(state, moduleRootPath(document));
   const moduleIndex = await loadModuleIndex(document, context);
-  collection.clear();
   const byPath = new Map();
   const collectionDiagnostics = [];
   const typeDiagnostics = [];
@@ -739,8 +754,19 @@ async function publishModuleDiagnostics(document, collection, context) {
     }
     byPath.get(entry.path).push(item);
   }
-  for (const [filePath, diagnostics] of byPath) {
-    collection.set(vscode.Uri.file(filePath), diagnostics);
+  const currentPaths = new Set([
+    ...moduleIndex.modules.map((module) => module.path),
+    ...byPath.keys()
+  ]);
+  const replacement = finishDiagnosticRefresh(state, ticket, currentPaths);
+  if (!replacement) {
+    return;
+  }
+  for (const filePath of replacement.stalePaths) {
+    collection.delete(vscode.Uri.file(filePath));
+  }
+  for (const filePath of replacement.currentPaths) {
+    collection.set(vscode.Uri.file(filePath), byPath.get(filePath) ?? []);
   }
 }
 
@@ -790,6 +816,15 @@ function memberCompletion(member, realTimeContext) {
   }
   markUnsafeInRealTime(item, member, realTimeContext);
   return item;
+}
+
+function typedMember(interfaceIndex, receiverType, name) {
+  const physical = interfaceIndex.getMember(runtimeType(receiverType), name);
+  if (!isListType(receiverType)) return physical;
+  const canonical = language.typeMembers.find(
+    (member) => member.type === "List" && member.name === name
+  );
+  return canonical || physical ? instantiateListMember(canonical ?? physical, receiverType) : undefined;
 }
 
 function methodSnippet(member) {

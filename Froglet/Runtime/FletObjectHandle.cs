@@ -27,6 +27,16 @@ public sealed class FletObjectHandle
         return FletValue.FromObject(Value);
     }
 
+    /// <summary>Creates a handle for another Froglet object owned by the same virtual machine.</summary>
+    public FletObjectHandle CreateHandle(FletValue value)
+    {
+        EnsureValid();
+        if (value.Kind != FletValueKind.Object)
+            throw new ArgumentException("Expected a Froglet object value.", nameof(value));
+
+        return VirtualMachine.CreateObjectHandle(value.AsObject());
+    }
+
     public FletFieldHandle GetField(string name)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);

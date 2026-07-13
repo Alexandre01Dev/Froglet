@@ -61,6 +61,7 @@ public static class FletTypeFacts
         FletValueKind.Object => value.ObjectTypeName,
         FletValueKind.List => List,
         FletValueKind.Map => Map,
+        FletValueKind.Reference => "Ref",
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 

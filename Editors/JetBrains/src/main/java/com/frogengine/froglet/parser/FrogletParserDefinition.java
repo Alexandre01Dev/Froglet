@@ -14,6 +14,7 @@ import com.frogengine.froglet.psi.FrogletNativeDeclaration;
 import com.frogengine.froglet.psi.FrogletForBinding;
 import com.frogengine.froglet.psi.FrogletForStatement;
 import com.frogengine.froglet.psi.FrogletRangeExpression;
+import com.frogengine.froglet.psi.FrogletSliceExpression;
 import com.frogengine.froglet.psi.FrogletBreakStatement;
 import com.frogengine.froglet.psi.FrogletContinueStatement;
 import com.intellij.lang.ASTNode;

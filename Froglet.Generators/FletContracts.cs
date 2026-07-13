@@ -77,15 +77,18 @@ internal sealed class FletMethodContract
 
 internal sealed class FletParameterContract
 {
-    public FletParameterContract(string name, string typeName)
+    public FletParameterContract(string name, string typeName, bool isReference)
     {
         Name = name;
         TypeName = typeName;
+        IsReference = isReference;
     }
 
     public string Name { get; }
 
     public string TypeName { get; }
+
+    public bool IsReference { get; }
 }
 
 internal sealed class FletGlobalContract

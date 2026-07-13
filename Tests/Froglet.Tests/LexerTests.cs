@@ -85,4 +85,21 @@ public sealed class LexerTests
         Assert.Contains(SyntaxKind.CloseBraceToken, kinds);
         Assert.Empty(lexer.Diagnostics);
     }
+
+    [Fact]
+    public void LexAll_RecognizesRefAndCompoundAssignmentOperators()
+    {
+        SourceText source = SourceText.From("ref value += 1; value -= 1; value *= 2; value /= 2; value %= 2;");
+        Lexer lexer = new(source);
+
+        SyntaxKind[] kinds = lexer.LexAll().Select(token => token.Kind).ToArray();
+
+        Assert.Contains(SyntaxKind.RefKeyword, kinds);
+        Assert.Contains(SyntaxKind.PlusEqualsToken, kinds);
+        Assert.Contains(SyntaxKind.MinusEqualsToken, kinds);
+        Assert.Contains(SyntaxKind.StarEqualsToken, kinds);
+        Assert.Contains(SyntaxKind.SlashEqualsToken, kinds);
+        Assert.Contains(SyntaxKind.PercentEqualsToken, kinds);
+        Assert.Empty(lexer.Diagnostics);
+    }
 }

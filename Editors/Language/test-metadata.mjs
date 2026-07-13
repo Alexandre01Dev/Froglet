@@ -380,9 +380,10 @@ for (const symbol of metadata.nativeSymbols) {
 }
 for (const member of metadata.typeMembers) {
   const moduleName = member.type === "Sprite" ? "core" : "std";
+  const interfaceSignature = member.type === "List" ? member.signature.replace(/\bT\b/gu, "Any") : member.signature;
   assert.equal(
     interfaceDeclarations.get(moduleName).members.get(`${member.type}.${member.name}`),
-    member.signature,
+    interfaceSignature,
     `${member.type}.${member.name} signature drifted from its .fleti declaration.`
   );
 }

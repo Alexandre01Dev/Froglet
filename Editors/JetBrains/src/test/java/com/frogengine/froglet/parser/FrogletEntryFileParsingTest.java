@@ -53,6 +53,14 @@ public final class FrogletEntryFileParsingTest {
             export Player player = Player();
             export var secondPlayer: Player = Player();
             export const gameTitle: String = "Froglet";
+
+            List<Int> scores = [10, 20];
+            var last = scores[-1];
+            var tail = scores[-3:];
+            var middle = scores[-4:-1];
+            var reversed = scores[::-1];
+            var everyOther = scores[::-2];
+            for (score in scores) { print(score); }
             """.stripTrailing();
         RecordingBuilder recording = new RecordingBuilder(source);
 

@@ -178,6 +178,36 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
                     case OpCode.StoreLocal:
                         StoreLocal(instruction.Operand, Pop());
                         break;
+                    case OpCode.CreateLocalReference:
+                        error = ExecuteCreateLocalReference(instruction);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        break;
+                    case OpCode.CreateGlobalReference:
+                        error = ExecuteCreateGlobalReference(instruction);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        break;
+                    case OpCode.CreateObjectFieldReference:
+                        error = ExecuteCreateObjectFieldReference(instruction);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        break;
+                    case OpCode.CreateNativePropertyReference:
+                        error = ExecuteCreateNativePropertyReference(instructionPointer, instruction);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        break;
+                    case OpCode.LoadReference:
+                        error = ExecuteLoadReference(instruction);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        break;
+                    case OpCode.StoreReference:
+                        error = ExecuteStoreReference(instruction);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        break;
                     case OpCode.CheckType:
                         error = ExecuteTypeCheck(instruction);
                         if (error is not null)
@@ -1120,6 +1150,198 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         return null;
     }
 
+    private FletRuntimeError? ExecuteCreateLocalReference(Instruction instruction)
+    {
+        CallFrame frame = GetCurrentCallFrame(instruction.Operand);
+        Push(FletValue.FromLocalReference(frame.BasePointer + instruction.Operand));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteCreateGlobalReference(Instruction instruction)
+    {
+        if ((uint)instruction.Operand >= (uint)_globals.Length)
+            return Error("FLET9024", "Reference bytecode contains an invalid global slot.", instruction.Span);
+        Push(FletValue.FromGlobalReference(instruction.Operand));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteCreateObjectFieldReference(Instruction instruction)
+    {
+        FletValue receiver = Pop();
+        FletRuntimeError? error = TryGetObjectAndField(
+            instruction,
+            receiver,
+            out FletObject? value,
+            out FletField? field);
+        if (error is not null)
+            return error;
+        if (field!.IsReadOnly)
+            return Error("FLET2402", $"Cannot reference constant field '{field.Name}'.", instruction.Span);
+
+        Push(FletValue.FromObjectFieldReference(value!, instruction.Operand));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteCreateNativePropertyReference(
+        int instructionPointer,
+        Instruction instruction)
+    {
+        FletValue receiver = Pop();
+        if (receiver.Kind != FletValueKind.NativeObject)
+            return Error("FLET3004", "A native property reference requires a native object.", instruction.Span);
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return Error("FLET9014", "Native reference bytecode contains an invalid member name.", instruction.Span);
+        }
+
+        string receiverType = receiver.NativeTypeName;
+        string memberName = _module.Constants[instruction.Operand].AsString();
+        ref NativeMemberCacheEntry cache = ref _nativeMemberCaches[instructionPointer];
+        NativeMemberDescriptor? member = cache.Descriptor;
+        if (member is null || !string.Equals(cache.TypeName, receiverType, StringComparison.Ordinal))
+        {
+            _host.TryResolveMember(receiverType, memberName, out member);
+            if (member is not null)
+                cache = new NativeMemberCacheEntry(receiverType, member);
+        }
+        if (member is null || member.Kind != NativeMemberKind.Property || !member.IsWritable)
+        {
+            return Error(
+                "FLET3004",
+                $"Native property '{receiverType}.{memberName}' is not writable.",
+                instruction.Span);
+        }
+
+        Push(FletValue.FromNativePropertyReference(receiver, member));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteLoadReference(Instruction instruction)
+    {
+        FletValue reference = Pop();
+        if (reference.Kind != FletValueKind.Reference)
+            return Error("FLET2007", "Expected a ref value.", instruction.Span);
+
+        switch (reference.ReferenceKind)
+        {
+            case FletReferenceKind.Local:
+                int stackIndex = reference.ReferenceSlot;
+                if ((uint)stackIndex >= (uint)_stackPointer)
+                    return Error("FLET2008", "A local ref is no longer valid.", instruction.Span);
+                Push(_stack[stackIndex]);
+                return null;
+            case FletReferenceKind.Global:
+                int globalSlot = reference.ReferenceSlot;
+                if ((uint)globalSlot >= (uint)_globals.Length)
+                    return Error("FLET2008", "A global ref is no longer valid.", instruction.Span);
+                Push(_globals[globalSlot]);
+                return null;
+            case FletReferenceKind.ObjectField:
+                FletObject value = reference.ReferenceObject;
+                int fieldSlot = reference.ReferenceSlot;
+                if ((uint)fieldSlot >= (uint)value.ClassDefinition.Fields.Count)
+                    return Error("FLET2008", "An object field ref is no longer valid.", instruction.Span);
+                Push(value.GetField(fieldSlot));
+                return null;
+            case FletReferenceKind.NativeProperty:
+                return ExecuteNativeReferenceAccessor(reference, null, instruction);
+            case FletReferenceKind.External:
+                Push(reference.ReferenceCell.Value);
+                return null;
+            default:
+                return Error("FLET9024", "Reference bytecode contains an invalid target kind.", instruction.Span);
+        }
+    }
+
+    private FletRuntimeError? ExecuteStoreReference(Instruction instruction)
+    {
+        FletValue reference = Pop();
+        FletValue value = Pop();
+        if (reference.Kind != FletValueKind.Reference)
+            return Error("FLET2007", "Expected a ref value.", instruction.Span);
+
+        switch (reference.ReferenceKind)
+        {
+            case FletReferenceKind.Local:
+                int stackIndex = reference.ReferenceSlot;
+                if ((uint)stackIndex >= (uint)_stackPointer)
+                    return Error("FLET2008", "A local ref is no longer valid.", instruction.Span);
+                _stack[stackIndex] = value;
+                return null;
+            case FletReferenceKind.Global:
+                int globalSlot = reference.ReferenceSlot;
+                if ((uint)globalSlot >= (uint)_globals.Length)
+                    return Error("FLET2008", "A global ref is no longer valid.", instruction.Span);
+                _globals[globalSlot] = value;
+                return null;
+            case FletReferenceKind.ObjectField:
+                FletObject target = reference.ReferenceObject;
+                int fieldSlot = reference.ReferenceSlot;
+                if ((uint)fieldSlot >= (uint)target.ClassDefinition.Fields.Count)
+                    return Error("FLET2008", "An object field ref is no longer valid.", instruction.Span);
+                FletField field = target.ClassDefinition.Fields[fieldSlot];
+                if (field.IsReadOnly)
+                    return Error("FLET2402", $"Cannot assign to constant field '{field.Name}'.", instruction.Span);
+                if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(value, field.TypeName))
+                {
+                    return Error(
+                        "FLET2403",
+                        $"Field '{field.Name}' expects '{field.TypeName}', " +
+                        $"but received '{FletTypeFacts.GetTypeName(value)}'.",
+                        instruction.Span);
+                }
+                target.SetField(fieldSlot, value);
+                return null;
+            case FletReferenceKind.NativeProperty:
+                return ExecuteNativeReferenceAccessor(reference, value, instruction);
+            case FletReferenceKind.External:
+                reference.ReferenceCell.Value = value;
+                return null;
+            default:
+                return Error("FLET9024", "Reference bytecode contains an invalid target kind.", instruction.Span);
+        }
+    }
+
+    private FletRuntimeError? ExecuteNativeReferenceAccessor(
+        FletValue reference,
+        FletValue? assignedValue,
+        Instruction instruction)
+    {
+        NativeMemberDescriptor member = reference.ReferenceMember;
+        FletNativeFunction? implementation = assignedValue.HasValue ? member.Setter : member.Implementation;
+        if (implementation is null)
+            return Error("FLET3004", $"Native property '{member.QualifiedName}' is not writable.", instruction.Span);
+
+        int start = _stackPointer;
+        Push(reference.ReferenceNativeReceiver);
+        if (assignedValue.HasValue)
+            Push(assignedValue.Value);
+        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span);
+        FletCallResult result;
+        try
+        {
+            result = implementation(ref context, _stack.AsSpan(start, _stackPointer - start));
+        }
+        catch (Exception exception)
+        {
+            Array.Clear(_stack, start, _stackPointer - start);
+            _stackPointer = start;
+            return Error(
+                "FLET3001",
+                $"Native property '{member.QualifiedName}' failed: {exception.Message}",
+                instruction.Span);
+        }
+
+        Array.Clear(_stack, start, _stackPointer - start);
+        _stackPointer = start;
+        if (!result.IsSuccess)
+            return Error(result.Error!.Code, result.Error.Message, instruction.Span);
+        if (!assignedValue.HasValue)
+            Push(result.Value);
+        return null;
+    }
+
     private FletRuntimeError? ExecuteNativeMember(
         int instructionPointer,
         Instruction instruction,
@@ -1241,10 +1463,34 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         for (int index = 0; index < function.Parameters.Count; index++)
         {
             FletParameterInfo parameter = function.Parameters[index];
+            FletValue argument = _stack[basePointer + index];
+            if (parameter.IsReference)
+            {
+                if (argument.Kind != FletValueKind.Reference)
+                {
+                    return Error(
+                        "FLET2007",
+                        $"Parameter '{parameter.Name}' requires a ref argument.",
+                        instruction.Span);
+                }
+
+                Push(argument);
+                FletRuntimeError? referenceError = ExecuteLoadReference(instruction);
+                if (referenceError is not null)
+                    return referenceError;
+                argument = Pop();
+            }
+            else if (argument.Kind == FletValueKind.Reference)
+            {
+                return Error(
+                    "FLET2007",
+                    $"Parameter '{parameter.Name}' does not accept a ref argument.",
+                    instruction.Span);
+            }
+
             if (parameter.TypeName is null)
                 continue;
 
-            FletValue argument = _stack[basePointer + index];
             if (!FletTypeFacts.IsValueAssignableTo(argument, parameter.TypeName))
             {
                 return Error(

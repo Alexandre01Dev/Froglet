@@ -1663,7 +1663,8 @@ function findConventionalEntryRoot(filePath, workspaceRoot, fileExists) {
   const boundary = normalizePath(workspaceRoot ?? path.dirname(filePath));
   let current = path.dirname(normalizePath(filePath));
   while (current === boundary || current.startsWith(`${boundary}${path.sep}`)) {
-    if (fileExists(path.join(current, "main.flet"))) {
+    if (fileExists(path.join(current, "main.flet")) ||
+        fileExists(path.join(current, language.modules.projectManifest.fileName))) {
       return current;
     }
     if (current === boundary) {

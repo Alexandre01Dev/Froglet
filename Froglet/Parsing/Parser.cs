@@ -77,7 +77,7 @@ internal sealed class Parser
             return ParseConstructorDeclaration();
         }
 
-        if (Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword)
+        if (Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword or SyntaxKind.RefKeyword)
             return ParseVariableDeclaration();
 
         if (IsTypeFirstVariableDeclarationStart())
@@ -470,6 +470,7 @@ internal sealed class Parser
 
     private VariableDeclarationSyntax ParseVariableDeclaration()
     {
+        SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken? keyword = Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword
             ? NextToken()
             : null;
@@ -492,7 +493,14 @@ internal sealed class Parser
         }
         SyntaxToken equalsToken = MatchToken(SyntaxKind.EqualsToken);
         ExpressionSyntax initializer = ParseExpression();
-        return new VariableDeclarationSyntax(keyword, identifier, colonToken, type, equalsToken, initializer);
+        return new VariableDeclarationSyntax(
+            keyword,
+            identifier,
+            colonToken,
+            type,
+            equalsToken,
+            initializer,
+            refKeyword);
     }
 
     private bool IsTypeFirstVariableDeclarationStart()
@@ -534,12 +542,13 @@ internal sealed class Parser
 
     private ParameterSyntax ParseParameter()
     {
+        SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         if (Current.Kind != SyntaxKind.ColonToken)
-            return new ParameterSyntax(identifier);
+            return new ParameterSyntax(identifier, refKeyword: refKeyword);
 
         SyntaxToken colonToken = NextToken();
-        return new ParameterSyntax(identifier, colonToken, ParseTypeReference());
+        return new ParameterSyntax(identifier, colonToken, ParseTypeReference(), refKeyword);
     }
 
     private TypeReferenceSyntax ParseTypeReference()
@@ -566,7 +575,7 @@ internal sealed class Parser
     private ExpressionSyntax ParseExpression()
     {
         ExpressionSyntax target = ParseBinaryExpression();
-        if (Current.Kind != SyntaxKind.EqualsToken)
+        if (!IsAssignmentOperator(Current.Kind))
             return target;
 
         SyntaxToken equalsToken = NextToken();
@@ -593,7 +602,12 @@ internal sealed class Parser
         ExpressionSyntax left;
         int unaryPrecedence = SyntaxFacts.GetUnaryOperatorPrecedence(Current.Kind);
 
-        if (unaryPrecedence != 0 && unaryPrecedence >= parentPrecedence)
+        if (Current.Kind == SyntaxKind.RefKeyword)
+        {
+            SyntaxToken refKeyword = NextToken();
+            left = new ReferenceExpressionSyntax(refKeyword, ParseBinaryExpression(7));
+        }
+        else if (unaryPrecedence != 0 && unaryPrecedence >= parentPrecedence)
         {
             SyntaxToken operatorToken = NextToken();
             ExpressionSyntax operand = ParseBinaryExpression(unaryPrecedence);
@@ -617,6 +631,14 @@ internal sealed class Parser
 
         return left;
     }
+
+    private static bool IsAssignmentOperator(SyntaxKind kind) => kind is
+        SyntaxKind.EqualsToken or
+        SyntaxKind.PlusEqualsToken or
+        SyntaxKind.MinusEqualsToken or
+        SyntaxKind.StarEqualsToken or
+        SyntaxKind.SlashEqualsToken or
+        SyntaxKind.PercentEqualsToken;
 
     private ExpressionSyntax ParsePostfixExpression()
     {

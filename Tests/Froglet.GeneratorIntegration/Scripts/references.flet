@@ -1,0 +1,16 @@
+export class RefBox {
+    var value: Int = 100;
+}
+
+export class RefApi {
+    fun addTen(ref value: Int): Void {
+        value += 10;
+    }
+
+    fun replaceBox(ref box: RefBox): Void {
+        box = RefBox();
+    }
+}
+
+export RefBox refBox = RefBox();
+export RefApi refApi = RefApi();

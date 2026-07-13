@@ -459,6 +459,31 @@ fun increment() {
 }
 ```
 
+### 6.1 Explicit References
+
+A function parameter prefixed with `ref` receives a mutable reference rather than a copied value. Calls must repeat
+the modifier, making caller-visible mutation explicit:
+
+```flet
+fun addTen(ref value: Int): Void {
+    value += 10;
+}
+
+Int score = 5;
+addTen(ref score);
+```
+
+`ref alias = target` and `ref var alias = target` create local aliases. Implemented targets are mutable local or
+global variables, mutable Froglet fields, and writable native properties. An alias may forward another reference.
+Aliases may exist only inside a function or event, cannot be `const`, and cannot escape through an ordinary value,
+return, collection, object field, or global. Event parameters cannot be `ref` because their values are supplied by
+the host.
+
+Ref annotations are invariant. `Int` is not compatible with `ref Float`, despite ordinary Int-to-Float widening,
+because the callee could write a Float into Int storage. Untyped refs remain dynamic and are validated when used.
+The VM representation for script variables, object fields, and native properties is allocation-free. C# generated
+bindings use an external reference cell and copy its final value back to the C# `ref` argument.
+
 ## 7. Operators
 
 From highest to lowest precedence:
@@ -906,9 +931,10 @@ for `Float`/`Number`, `bool` for `Bool`, and `string` for `String`. They cache f
 argument buffer. Non-void primitive calls return `FletInvocationResult<T>`; `Void` and dynamic calls return
 `FletExecutionResult`.
 
-The successful primitive bridge path performs no repeated reflection or argument-array allocation. This does not
-yet certify an arbitrary exported method as real-time safe: host-callable real-time validation and explicit method
-safety metadata remain required before generated methods may be advertised as certified frame-loop APIs.
+The successful non-ref primitive bridge path performs no repeated reflection or argument-array allocation. A
+generated ref argument uses one `FletReferenceCell` and copies its final value back to the C# `ref` parameter. This
+does not yet certify an arbitrary exported method as real-time safe: host-callable real-time validation and explicit
+method safety metadata remain required before generated methods may be advertised as certified frame-loop APIs.
 
 Entry-module classes support mutable `var` fields, read-only `const` fields, methods, `this`, member assignment, and
 one typed `init` constructor. Construction uses `ClassName(arguments)` without `new` and returns the new instance
@@ -923,7 +949,7 @@ there. Constructor overloads, inheritance, class imports, and class exports rema
 The source graph is loaded only while compiling `.flet` files. Exported games will serialize the linked graph into
 `.fbc`, so source files are not required at runtime.
 
-Module diagnostics are:
+Additional module, reference, and host diagnostics are:
 
 ```text
 FLET1301 invalid source import or missing entry path
@@ -939,6 +965,14 @@ FLET1501 invalid project-manifest declaration or module name
 FLET1502 duplicate project auto-include
 FLET1503 project manifest cannot be read
 FLET1504 auto-included native module is not registered by the host
+FLET1228 invalid ref alias scope or const ref alias
+FLET1229 ref event parameter
+FLET1230 invariant ref type mismatch
+FLET1231 invalid or read-only ref target
+FLET1232 unsupported compound member/index assignment
+FLET1233 missing or unexpected ref argument modifier
+FLET2007 runtime expected or unexpected ref value
+FLET2008 stale runtime ref target
 FLET4005 invalid or stale C# object handle
 FLET4006 C# method call arity mismatch
 FLET4007 C# attempted to invoke a VM that is already executing
@@ -960,7 +994,10 @@ classDecl       = "class", IDENTIFIER, "{", separators,
 classMember     = variableDecl | constructorDecl | functionDecl ;
 constructorDecl = "init", "(", [parameters], ")", block ;
 
-variableDecl    = inferredVariableDecl | typeFirstVariableDecl ;
+variableDecl    = referenceVariableDecl | inferredVariableDecl | typeFirstVariableDecl ;
+referenceVariableDecl
+                = "ref", ["var"], (IDENTIFIER, [":", typeRef] | typeRef, IDENTIFIER),
+                  "=", expression ;
 inferredVariableDecl
                 = ("var" | "const"), IDENTIFIER,
                   [":", typeRef], "=", expression ;
@@ -970,7 +1007,7 @@ typeFirstVariableDecl
 functionDecl    = "fun", IDENTIFIER, "(", [parameters], ")",
                   [":", typeRef], block ;
 parameters      = parameter, {",", parameter} ;
-parameter       = IDENTIFIER, [":", typeRef], ["=", expression] ;
+parameter       = ["ref"], IDENTIFIER, [":", typeRef], ["=", expression] ;
 typeRef         = IDENTIFIER, ["<", typeRef, {",", typeRef}, ">"] ;
 
 statement       = block
@@ -1022,7 +1059,7 @@ unary           = [("!" | "+" | "-")], unary | postfix ;
 postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | "?"} ;
 call            = "(", [arguments], ")" ;
 arguments       = argument, {",", argument} ;
-argument        = [IDENTIFIER, ":"], expression ;
+argument        = ["ref"], expression ;
 memberAccess    = ".", IDENTIFIER ;
 indexAccess     = "[", expression, "]" ;
 sliceAccess     = "[", [expression], ":", [expression], [":", [expression]], "]" ;

@@ -2,6 +2,13 @@
 
 const language = require("./generated-language");
 const { inferReceiverType, inferTypeAt, scanSymbols, tokenize } = require("./froglet-symbols");
+const {
+  instantiateListMember,
+  isListType,
+  listElementType,
+  parseTypeReference,
+  runtimeType
+} = require("./froglet-types");
 
 const COLLECTION_TYPES = new Set(["List", "Map"]);
 const MUTATING_MEMBERS = new Set(["add", "removeAt", "clear", "set", "remove"]);
@@ -13,6 +20,7 @@ function collectCollectionDiagnostics(source, filePath, options = {}) {
   const getMember = options.getMember ?? ((type, name) =>
     language.typeMembers.find((member) => member.type === type && member.name === name));
 
+  collectGenericTypeDiagnostics(filePath, tokens, diagnostics);
   collectLoopControlDiagnostics(filePath, tokens, diagnostics);
 
   for (let index = 0; index < tokens.length; index++) {
@@ -86,6 +94,73 @@ function collectLoopControlDiagnostics(filePath, tokens, diagnostics) {
   }
 }
 
+function collectGenericTypeDiagnostics(filePath, tokens, diagnostics) {
+  for (let index = 0; index + 2 < tokens.length; index++) {
+    const base = tokens[index];
+    if (base.kind !== "identifier" || tokens[index + 1].text !== "<" || !isTypeReferenceContext(tokens, index)) {
+      continue;
+    }
+    const close = matchingAngleClose(tokens, index + 1);
+    if (close < 0) continue;
+    const argumentsList = genericArgumentRanges(tokens, index + 2, close);
+    const parsed = parseTypeReference(tokens, index);
+    if (!parsed || !validGenericType(parsed.name)) {
+      diagnostics.push(diagnostic(
+        filePath,
+        "FLET1225",
+        base.start,
+        tokens[close].end,
+        `Type '${base.text}' does not accept ${argumentsList.length} type argument(s).`
+      ));
+    }
+  }
+}
+
+function validGenericType(typeName) {
+  if (!typeName.includes("<")) return true;
+  if (!typeName.startsWith("List<") || !typeName.endsWith(">")) return false;
+  const inner = typeName.slice(5, -1);
+  let depth = 0;
+  for (const character of inner) {
+    if (character === "<") depth++;
+    else if (character === ">") depth--;
+    else if (character === "," && depth === 0) return false;
+  }
+  return validGenericType(inner.trim());
+}
+
+function isTypeReferenceContext(tokens, baseIndex) {
+  const previous = tokens[baseIndex - 1]?.text;
+  if (previous === ":" || previous === "var" || previous === "const") return true;
+  const close = matchingAngleClose(tokens, baseIndex + 1);
+  return close >= 0 && tokens[close + 1]?.kind === "identifier" && tokens[close + 2]?.text === "=";
+}
+
+function matchingAngleClose(tokens, openIndex) {
+  let depth = 0;
+  for (let index = openIndex; index < tokens.length; index++) {
+    if (tokens[index].text === "<") depth++;
+    else if (tokens[index].text === ">" && --depth === 0) return index;
+  }
+  return -1;
+}
+
+function genericArgumentRanges(tokens, start, end) {
+  const result = [];
+  let depth = 0;
+  let rangeStart = start;
+  for (let index = start; index < end; index++) {
+    if (tokens[index].text === "<") depth++;
+    else if (tokens[index].text === ">") depth--;
+    else if (tokens[index].text === "," && depth === 0) {
+      result.push({ start: rangeStart, end: index });
+      rangeStart = index + 1;
+    }
+  }
+  result.push({ start: rangeStart, end });
+  return result;
+}
+
 function collectForDiagnostics(source, filePath, tokens, forIndex, diagnostics, callables, getMember) {
   if (tokens[forIndex + 2]?.kind !== "identifier" || tokens[forIndex + 3]?.text !== "in") {
     return;
@@ -102,7 +177,8 @@ function collectForDiagnostics(source, filePath, tokens, forIndex, diagnostics, 
   const expressionEnd = tokens[closeParenthesis - 1];
   const symbols = scanSymbols(source, expressionEnd.end, callables);
   const collectionType = inferTypeAt(source, expressionEnd.end, symbols);
-  if (collectionType !== "Any" && !COLLECTION_TYPES.has(collectionType)) {
+  const runtimeCollectionType = runtimeType(collectionType);
+  if (collectionType !== "Any" && !COLLECTION_TYPES.has(runtimeCollectionType)) {
     diagnostics.push(diagnostic(
       filePath,
       "FLET1219",
@@ -127,7 +203,7 @@ function collectForDiagnostics(source, filePath, tokens, forIndex, diagnostics, 
     }
     if (tokens[index + 1]?.text === "." && MUTATING_MEMBERS.has(tokens[index + 2]?.text) &&
         tokens[index + 3]?.text === "(") {
-      const member = getMember(collectionType, tokens[index + 2].text);
+      const member = getMember(runtimeCollectionType, tokens[index + 2].text);
       if (!member || member.kind === "method") {
         diagnostics.push(diagnostic(
           filePath,
@@ -205,10 +281,15 @@ function collectMemberCallDiagnostics(source, filePath, tokens, memberIndex, dia
   const memberToken = tokens[memberIndex];
   const symbols = scanSymbols(source, memberToken.end, callables);
   const receiverType = inferReceiverType(source, memberToken.start, symbols);
-  if (!COLLECTION_TYPES.has(receiverType)) {
+  const runtimeReceiverType = runtimeType(receiverType);
+  if (!COLLECTION_TYPES.has(runtimeReceiverType)) {
     return;
   }
-  const member = getMember(receiverType, memberToken.text);
+  const canonical = isListType(receiverType)
+    ? language.typeMembers.find((entry) => entry.type === "List" && entry.name === memberToken.text)
+    : undefined;
+  const rawMember = canonical ?? getMember(runtimeReceiverType, memberToken.text);
+  const member = rawMember && instantiateListMember(rawMember, receiverType);
   if (!member) {
     return;
   }
@@ -240,10 +321,12 @@ function collectMemberCallDiagnostics(source, filePath, tokens, memberIndex, dia
     if (!isAssignable(argumentType, parameterType)) {
       diagnostics.push(diagnostic(
         filePath,
-        "FLET1216",
+        isListType(receiverType) && memberToken.text === "add" ? "FLET1226" : "FLET1216",
         tokens[range.start].start,
         argumentEnd.end,
-        `Member parameter '${parameter.name}' expects '${parameterType}', but this argument is '${argumentType}'.`
+        isListType(receiverType) && memberToken.text === "add"
+          ? `List element expects '${parameterType}', but this argument is '${argumentType}'.`
+          : `Member parameter '${parameter.name}' expects '${parameterType}', but this argument is '${argumentType}'.`
       ));
     }
   }
@@ -253,8 +336,9 @@ function collectIndexDiagnostics(source, filePath, tokens, openIndex, diagnostic
   const open = tokens[openIndex];
   const symbols = scanSymbols(source, open.start, callables);
   const receiverType = inferTypeAt(source, open.start, symbols);
+  const runtimeReceiverType = runtimeType(receiverType);
   const closeIndex = matchingClose(tokens, openIndex, "[", "]");
-  if (receiverType !== "Any" && !COLLECTION_TYPES.has(receiverType)) {
+  if (receiverType !== "Any" && !COLLECTION_TYPES.has(runtimeReceiverType)) {
     diagnostics.push(diagnostic(
       filePath,
       "FLET2503",
@@ -265,20 +349,33 @@ function collectIndexDiagnostics(source, filePath, tokens, openIndex, diagnostic
     ));
     return;
   }
-  if (receiverType === "List" && closeIndex === openIndex + 2) {
-    const indexToken = tokens[openIndex + 1];
-    if (indexToken.kind === "string" || indexToken.kind === "number" && indexToken.text.includes(".")) {
-      diagnostics.push(diagnostic(
-        filePath,
-        "FLET2501",
-        indexToken.start,
-        indexToken.end,
-        "List index must be an Int within bounds.",
-        "warning"
-      ));
+  if (isListType(receiverType) && closeIndex >= 0) {
+    const colons = topLevelTokenIndexes(tokens, openIndex + 1, closeIndex, ":");
+    if (colons.length > 0) {
+      collectSliceDiagnostics(source, filePath, tokens, openIndex, closeIndex, colons, diagnostics, symbols);
+      return;
+    }
+    collectListIndexTypeDiagnostic(
+      source, filePath, tokens, openIndex + 1, closeIndex, diagnostics, symbols, "List index"
+    );
+    if (tokens[closeIndex + 1]?.text === "=" && listElementType(receiverType) !== "Any") {
+      const valueEnd = statementExpressionEnd(tokens, closeIndex + 2);
+      if (valueEnd > closeIndex + 2) {
+        const valueType = inferTypeAt(source, tokens[valueEnd - 1].end, symbols);
+        const elementType = listElementType(receiverType);
+        if (!isAssignable(valueType, elementType)) {
+          diagnostics.push(diagnostic(
+            filePath,
+            "FLET1226",
+            tokens[closeIndex + 2].start,
+            tokens[valueEnd - 1].end,
+            `List element expects '${elementType}', but this value is '${valueType}'.`
+          ));
+        }
+      }
     }
   }
-  if (receiverType === "Map" && closeIndex >= 0 && tokens[closeIndex + 1]?.text === "=" &&
+  if (runtimeReceiverType === "Map" && closeIndex >= 0 && tokens[closeIndex + 1]?.text === "=" &&
       symbols.realTimeContext) {
     diagnostics.push(diagnostic(
       filePath,
@@ -309,6 +406,98 @@ function expressionRanges(tokens, start, end) {
   }
   result.push({ start: rangeStart, end });
   return result;
+}
+
+function collectSliceDiagnostics(
+  source,
+  filePath,
+  tokens,
+  openIndex,
+  closeIndex,
+  colons,
+  diagnostics,
+  symbols
+) {
+  const boundaries = [openIndex, ...colons, closeIndex];
+  for (let index = 0; index + 1 < boundaries.length; index++) {
+    collectListIndexTypeDiagnostic(
+      source,
+      filePath,
+      tokens,
+      boundaries[index] + 1,
+      boundaries[index + 1],
+      diagnostics,
+      symbols,
+      "List slice bound"
+    );
+  }
+  if (colons.length > 1) {
+    const step = tokens.slice(colons[1] + 1, closeIndex).filter((token) => !["(", ")", "+", "-"].includes(token.text));
+    if (step.length === 1 && step[0].kind === "number" && /^0(?:\.0+)?$/u.test(step[0].text)) {
+      diagnostics.push(diagnostic(
+        filePath,
+        "FLET2506",
+        step[0].start,
+        step[0].end,
+        "A List slice step cannot be zero."
+      ));
+    }
+  }
+  if (symbols.realTimeContext) {
+    diagnostics.push(diagnostic(
+      filePath,
+      "FLET5004",
+      tokens[openIndex].start,
+      tokens[closeIndex].end,
+      "List slicing allocates and is not allowed in a real-time callback."
+    ));
+  }
+}
+
+function collectListIndexTypeDiagnostic(
+  source,
+  filePath,
+  tokens,
+  start,
+  end,
+  diagnostics,
+  symbols,
+  role
+) {
+  if (start >= end) return;
+  const typeName = inferTypeAt(source, tokens[end - 1].end, symbols);
+  if (typeName === "Any" || typeName === "Int") return;
+  diagnostics.push(diagnostic(
+    filePath,
+    "FLET1227",
+    tokens[start].start,
+    tokens[end - 1].end,
+    `${role} expects 'Int', but this expression is '${typeName}'.`
+  ));
+}
+
+function topLevelTokenIndexes(tokens, start, end, text) {
+  const result = [];
+  const stack = [];
+  for (let index = start; index < end; index++) {
+    if (["(", "[", "{"].includes(tokens[index].text)) stack.push(tokens[index].text);
+    else if ([")", "]", "}"].includes(tokens[index].text)) stack.pop();
+    else if (tokens[index].text === text && stack.length === 0) result.push(index);
+  }
+  return result;
+}
+
+function statementExpressionEnd(tokens, start) {
+  const stack = [];
+  let index = start;
+  for (; index < tokens.length; index++) {
+    if (["(", "[", "{"].includes(tokens[index].text)) stack.push(tokens[index].text);
+    else if ([")", "]", "}"].includes(tokens[index].text)) {
+      if (stack.length === 0) break;
+      stack.pop();
+    } else if (tokens[index].text === ";" && stack.length === 0) break;
+  }
+  return index;
 }
 
 function findTopLevel(tokens, start, end, text) {

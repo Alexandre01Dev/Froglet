@@ -128,7 +128,19 @@ function isTypeCompletionPosition(prefix) {
 }
 
 function isDefiniteTypeCompletionPosition(prefix) {
-  return /:\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix) || /:\s*$/u.test(prefix);
+  return /:\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix) || /:\s*$/u.test(prefix) ||
+    insideListTypeArgument(prefix);
+}
+
+function insideListTypeArgument(prefix) {
+  const tokens = prefix.match(/[\p{L}_][\p{L}\p{Nd}_]*|[<>]/gu) ?? [];
+  const stack = [];
+  for (let index = 0; index < tokens.length; index++) {
+    const token = tokens[index];
+    if (token === "<") stack.push(tokens[index - 1]);
+    else if (token === ">") stack.pop();
+  }
+  return stack.includes("List");
 }
 
 module.exports = {

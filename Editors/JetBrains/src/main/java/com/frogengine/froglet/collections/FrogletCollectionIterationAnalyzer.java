@@ -50,8 +50,9 @@ public final class FrogletCollectionIterationAnalyzer {
                 tokens.get(index + 4).start(),
                 tokens.get(closeParenthesis - 1).end()
             );
-            if (!collectionType.equals("Any") && !collectionType.equals("List") &&
-                !collectionType.equals("Map")) {
+            String runtimeCollectionType = runtimeType(collectionType);
+            if (!collectionType.equals("Any") && !runtimeCollectionType.equals("List") &&
+                !runtimeCollectionType.equals("Map")) {
                 issues.add(new Issue(
                     "FLET1219",
                     "Cannot iterate over '" + collectionType + "'. A for-in collection must be a List or Map.",
@@ -59,7 +60,7 @@ public final class FrogletCollectionIterationAnalyzer {
                 ));
             }
 
-            if (!collectionType.equals("List") && !collectionType.equals("Map")) {
+            if (!runtimeCollectionType.equals("List") && !runtimeCollectionType.equals("Map")) {
                 continue;
             }
             String collectionName = simpleIdentifier(tokens, index + 4, closeParenthesis);
@@ -77,7 +78,7 @@ public final class FrogletCollectionIterationAnalyzer {
             if (bodyClose < 0) {
                 continue;
             }
-            addMutationIssues(tokens, bodyOpen, bodyClose, collectionName, collectionType, issues);
+            addMutationIssues(tokens, bodyOpen, bodyClose, collectionName, runtimeCollectionType, issues);
         }
         return issues;
     }
@@ -138,7 +139,8 @@ public final class FrogletCollectionIterationAnalyzer {
             tokens.get(start + 1).type() == FrogletTokenTypes.DOT &&
             tokens.get(start + 2).text().equals("length")) {
             String receiverType = knownTypes.getOrDefault(tokens.get(start).text(), "Any");
-            if (receiverType.equals("List") || receiverType.equals("Map") || receiverType.equals("String")) {
+            String runtimeType = runtimeType(receiverType);
+            if (runtimeType.equals("List") || runtimeType.equals("Map") || runtimeType.equals("String")) {
                 return "Int";
             }
         }
@@ -305,6 +307,10 @@ public final class FrogletCollectionIterationAnalyzer {
 
     private static String simpleIdentifier(List<Token> tokens, int start, int end) {
         return end - start == 1 && isIdentifier(tokens.get(start)) ? tokens.get(start).text() : null;
+    }
+
+    private static String runtimeType(String type) {
+        return type.startsWith("List<") && type.endsWith(">") ? "List" : type;
     }
 
     private static int matchingDelimiter(

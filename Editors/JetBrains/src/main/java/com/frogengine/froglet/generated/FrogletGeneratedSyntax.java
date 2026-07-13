@@ -843,10 +843,10 @@ public final class FrogletGeneratedSyntax {
             "List",
             "add",
             "method",
-            "add(value: Any): Void",
+            "add(value: T): Void",
             "Void",
             List.of(
-                new NativeParameter("value", "Any", false, "Value to append.")
+                new NativeParameter("value", "T", false, "Value to append.")
             ),
             false,
             "std",
@@ -859,8 +859,8 @@ public final class FrogletGeneratedSyntax {
             "List",
             "removeAt",
             "method",
-            "removeAt(index: Int): Any",
-            "Any",
+            "removeAt(index: Int): T",
+            "T",
             List.of(
                 new NativeParameter("index", "Int", false, "Zero-based index to remove.")
             ),

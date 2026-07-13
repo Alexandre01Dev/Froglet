@@ -1,5 +1,6 @@
 package com.frogengine.froglet.psi;
 
+import com.frogengine.froglet.completion.FrogletSymbolScanner;
 import com.intellij.extapi.psi.ASTWrapperPsiElement;
 import com.intellij.lang.ASTNode;
 import com.intellij.openapi.editor.Document;
@@ -36,9 +37,13 @@ public final class FrogletForBinding extends ASTWrapperPsiElement implements Psi
 
     public @NotNull String getTypeName() {
         FrogletForStatement statement = PsiTreeUtil.getParentOfType(this, FrogletForStatement.class);
-        return statement != null && PsiTreeUtil.findChildOfType(statement, FrogletRangeExpression.class) != null
-            ? "Int"
-            : "Any";
+        if (statement == null) return "Any";
+        if (PsiTreeUtil.findChildOfType(statement, FrogletRangeExpression.class) != null) return "Int";
+        int body = statement.getText().indexOf('{');
+        if (body < 0 || getName() == null) return "Any";
+        FrogletSymbolScanner.ValueSymbol symbol = FrogletSymbolScanner.scan(
+            getContainingFile().getText(), statement.getTextOffset() + body + 1).visibleValues().get(getName());
+        return symbol == null ? "Any" : symbol.typeName();
     }
 
     @Override

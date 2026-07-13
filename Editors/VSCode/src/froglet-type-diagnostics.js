@@ -1,7 +1,8 @@
 "use strict";
 
 const language = require("./generated-language");
-const { scanSymbols, tokenize } = require("./froglet-symbols");
+const { inferTypeAt, scanSymbols, tokenize } = require("./froglet-symbols");
+const { listElementType, runtimeType } = require("./froglet-types");
 
 const NUMERIC_TYPES = new Set(["Int", "Float", "Number"]);
 const NUMERIC_OPERATORS = new Set(["-", "*", "/", "%", "<", "<=", ">", ">="]);
@@ -82,9 +83,10 @@ function collectTypeDiagnostics(source, filePath, callables = new Map()) {
 
 function collectAssignmentDiagnostics(tokens, filePath, source) {
   const diagnostics = [];
+  const declarationOffsets = constantDeclarationOffsets(tokens);
   for (let index = 0; index < tokens.length; index++) {
     const name = tokens[index];
-    if (name.kind !== "identifier") continue;
+    if (name.kind !== "identifier" || declarationOffsets.has(name.start)) continue;
     const next = tokens[index + 1];
     const equals = tokens[index + 2];
     const compound = ["+", "-", "*", "/", "%"].includes(next?.text) &&
@@ -116,12 +118,28 @@ function collectAssignmentDiagnostics(tokens, filePath, source) {
   return diagnostics;
 }
 
+function constantDeclarationOffsets(tokens) {
+  const offsets = new Set();
+  for (let index = 0; index < tokens.length; index++) {
+    if (tokens[index].text !== "const") continue;
+    for (let cursor = index + 1; cursor < tokens.length; cursor++) {
+      if ([";", "{", "}"].includes(tokens[cursor].text)) break;
+      if (tokens[cursor].text === "=" && tokens[cursor - 1]?.kind === "identifier") {
+        offsets.add(tokens[cursor - 1].start);
+        break;
+      }
+    }
+  }
+  return offsets;
+}
+
 function operandType(tokens, index, symbols, source) {
   const token = tokens[index];
   if (token.kind === "number") return token.text.includes(".") ? "Float" : "Int";
   if (token.kind === "string") return "String";
   if (token.text === "true" || token.text === "false") return "Bool";
   if (token.text === "null") return "Null";
+  if (token.text === "]" || token.text === ")") return inferTypeAt(source, token.end, symbols);
   if (token.kind === "identifier") {
     if (tokens[index + 1]?.text === "(") {
       return symbols.functions.get(token.text)?.returnType ??
@@ -132,9 +150,10 @@ function operandType(tokens, index, symbols, source) {
         return declaredFieldType(source, token.text) ?? "Any";
       }
       const receiverType = operandType(tokens, index - 2, symbols, source);
-      return language.typeMembers.find(
-        (member) => member.type === receiverType && member.name === token.text
-      )?.returnType ?? "Any";
+      const member = language.typeMembers.find(
+        (member) => member.type === runtimeType(receiverType) && member.name === token.text
+      );
+      return member?.returnType === "T" ? listElementType(receiverType) : member?.returnType ?? "Any";
     }
     return symbols.visibleValues.get(token.text)?.typeName ?? "Any";
   }

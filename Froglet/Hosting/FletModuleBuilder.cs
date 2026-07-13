@@ -82,7 +82,8 @@ public sealed class FletModuleBuilder
         FletNativeFunction getter,
         bool realTimeSafe = false,
         bool mayAllocate = true,
-        FletNativeMemberInterface? memberInterface = null) =>
+        FletNativeMemberInterface? memberInterface = null,
+        FletNativeFunction? setter = null) =>
         AddNativeMember(
             typeName,
             name,
@@ -92,7 +93,8 @@ public sealed class FletModuleBuilder
             getter,
             realTimeSafe,
             mayAllocate,
-            memberInterface);
+            memberInterface,
+            setter);
 
     /// <summary>Registers a callable member on a Froglet built-in or native type.</summary>
     public void NativeMethod(
@@ -113,7 +115,8 @@ public sealed class FletModuleBuilder
             implementation,
             realTimeSafe,
             mayAllocate,
-            memberInterface);
+            memberInterface,
+            null);
 
     private void AddNativeMember(
         string typeName,
@@ -124,7 +127,8 @@ public sealed class FletModuleBuilder
         FletNativeFunction implementation,
         bool realTimeSafe,
         bool mayAllocate,
-        FletNativeMemberInterface? memberInterface)
+        FletNativeMemberInterface? memberInterface,
+        FletNativeFunction? setter)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -152,7 +156,8 @@ public sealed class FletModuleBuilder
             realTimeSafe,
             mayAllocate,
             memberInterface,
-            implementation));
+            implementation,
+            setter));
     }
 
     private static void ValidateMemberInterface(
@@ -211,5 +216,6 @@ public sealed class FletModuleBuilder
         bool RealTimeSafe,
         bool MayAllocate,
         FletNativeMemberInterface? Interface,
-        FletNativeFunction Implementation);
+        FletNativeFunction Implementation,
+        FletNativeFunction? Setter);
 }

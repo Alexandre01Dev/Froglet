@@ -32,7 +32,7 @@
     "generate:check": "node ../Language/generate.mjs --check",
     "metadata:test": "node ../Language/test-metadata.mjs",
     "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
-    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-language-service.js && node --check src/froglet-interfaces.js && node --check src/froglet-collections.js && node --check src/froglet-type-diagnostics.js && node --check src/froglet-formatting.js && npm test",
+    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-language-service.js && node --check src/froglet-interfaces.js && node --check src/froglet-collections.js && node --check src/froglet-type-diagnostics.js && node --check src/froglet-formatting.js && npm test",
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
@@ -43,7 +43,7 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Path to the Froglet entry .flet file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the workspace folder is used."
+          "description": "Path to the Froglet entry .flet file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the nearest parent containing main.flet or froglet.fletproj is used."
         },
         "froglet.interfacePaths": {
           "type": "array",

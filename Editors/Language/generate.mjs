@@ -361,7 +361,17 @@ function enrichNativeMemberMetadata(value, sources) {
   value.typeMembers = value.typeMembers.map((member) => {
     const descriptor = descriptors.get(`${member.type}.${member.name}`);
     assert.ok(descriptor, `Missing .fleti declaration for ${member.type}.${member.name}.`);
-    return { ...member, ...descriptor };
+    const merged = { ...member, ...descriptor };
+    if (member.type === "List" && member.signature.includes("T")) {
+      const semanticParameters = parseInterfaceParameters(member.signature, []);
+      merged.signature = member.signature;
+      merged.returnType = member.returnType;
+      merged.parameters = descriptor.parameters.map((parameter, index) => ({
+        ...parameter,
+        type: semanticParameters[index]?.type ?? parameter.type
+      }));
+    }
+    return merged;
   });
 }
 
@@ -845,6 +855,7 @@ function generateTextMateGrammar(value) {
       { include: "#classDeclaration" },
       { include: "#constructorDeclaration" },
       { include: "#functionDeclaration" },
+      { include: "#genericTypeReference" },
       { include: "#knownTypeFirstDeclaration" },
       { include: "#typeFirstDeclaration" },
       { include: "#knownTypeReference" },
@@ -865,6 +876,23 @@ function generateTextMateGrammar(value) {
       }
     ],
     repository: {
+      genericTypeReference: {
+        begin: "\\b(List)(\\s*)(<)",
+        beginCaptures: {
+          "1": { name: "support.type.froglet" },
+          "3": { name: "punctuation.definition.generic.begin.froglet" }
+        },
+        end: "(>)",
+        endCaptures: {
+          "1": { name: "punctuation.definition.generic.end.froglet" }
+        },
+        patterns: [
+          { include: "#genericTypeReference" },
+          { name: "support.type.froglet", match: `\\b(?:${typeNames})\\b` },
+          { name: "entity.name.type.froglet", match: "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*\\b" },
+          { name: "punctuation.separator.generic.froglet", match: "," }
+        ]
+      },
       comments: {
         patterns: [
           { name: "comment.line.double-slash.froglet", begin: "//", end: "$" },
@@ -1025,6 +1053,7 @@ function generateInterfaceTextMateGrammar(value) {
     patterns: [
       { include: "#documentation" },
       { include: "#comments" },
+      { include: "#genericTypeReference" },
       { include: "#moduleDeclaration" },
       { include: "#nativeTypeDeclaration" },
       { include: "#nativeFunctionDeclaration" },
@@ -1039,6 +1068,23 @@ function generateInterfaceTextMateGrammar(value) {
       { name: "punctuation.section.group.froglet.interface", match: "[(){}]" }
     ],
     repository: {
+      genericTypeReference: {
+        begin: "\\b(List)(\\s*)(<)",
+        beginCaptures: {
+          "1": { name: "support.type.froglet.interface" },
+          "3": { name: "punctuation.definition.generic.begin.froglet.interface" }
+        },
+        end: "(>)",
+        endCaptures: {
+          "1": { name: "punctuation.definition.generic.end.froglet.interface" }
+        },
+        patterns: [
+          { include: "#genericTypeReference" },
+          { name: "support.type.froglet.interface", match: `\\b(?:${typeNames})\\b` },
+          { name: "entity.name.type.froglet.interface", match: "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*\\b" },
+          { name: "punctuation.separator.generic.froglet.interface", match: "," }
+        ]
+      },
       documentation: {
         name: "comment.line.documentation.froglet.interface",
         begin: "///",

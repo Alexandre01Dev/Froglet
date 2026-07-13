@@ -190,9 +190,9 @@ public final class FrogletSymbolScannerTest {
     public void infersListAndMapLiteralReceiverTypes() {
         String listSource = "var values = [1, 2];\nvalues.";
         FrogletSymbolScanner.Symbols listSymbols = FrogletSymbolScanner.scan(listSource, listSource.length());
-        assertEquals("List", listSymbols.visibleValues().get("values").typeName());
+        assertEquals("List<Int>", listSymbols.visibleValues().get("values").typeName());
         assertEquals(
-            "List",
+            "List<Int>",
             FrogletSymbolScanner.inferReceiverType(listSource, listSource.length(), listSymbols)
         );
 
@@ -213,9 +213,9 @@ public final class FrogletSymbolScannerTest {
         int insideCaret = source.lastIndexOf("ite") + 3;
         FrogletSymbolScanner.Symbols inside = FrogletSymbolScanner.scan(source, insideCaret);
 
-        assertEquals("Any", inside.visibleValues().get("item").typeName());
-        assertFalse(inside.visibleValues().get("item").declaredType());
-        assertEquals("List", inside.visibleValues().get("inventory").typeName());
+        assertEquals("String", inside.visibleValues().get("item").typeName());
+        assertTrue(inside.visibleValues().get("item").declaredType());
+        assertEquals("List<String>", inside.visibleValues().get("inventory").typeName());
 
         FrogletSymbolScanner.Symbols outside = FrogletSymbolScanner.scan(source, source.length());
         assertFalse(outside.visibleValues().containsKey("item"));
@@ -290,5 +290,31 @@ public final class FrogletSymbolScannerTest {
 
         assertEquals("Any", header.visibleValues().get("item").typeName());
         assertEquals("Int", body.visibleValues().get("item").typeName());
+    }
+
+    @Test
+    public void preservesGenericListsAndPropagatesTheirElementTypes() {
+        String source = """
+            List integers = [10, 20];
+            var decimals = [10, 2.5];
+            List<Number> numbers = [10, 2.5];
+            List<Any> dynamic = [10, 20];
+            var removed = integers.removeAt(-1);
+            var indexed = integers[-1];
+            var sliced = integers[::-1];
+            for (item in integers) {
+                marker
+            }
+            """;
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, source.indexOf("marker"));
+
+        assertEquals("List<Int>", symbols.visibleValues().get("integers").typeName());
+        assertEquals("List<Float>", symbols.visibleValues().get("decimals").typeName());
+        assertEquals("List<Number>", symbols.visibleValues().get("numbers").typeName());
+        assertEquals("List<Any>", symbols.visibleValues().get("dynamic").typeName());
+        assertEquals("Int", symbols.visibleValues().get("removed").typeName());
+        assertEquals("Int", symbols.visibleValues().get("indexed").typeName());
+        assertEquals("List<Int>", symbols.visibleValues().get("sliced").typeName());
+        assertEquals("Int", symbols.visibleValues().get("item").typeName());
     }
 }

@@ -31,7 +31,21 @@ public final class FrogletGeneratedSyntaxTest {
 
     @Test
     public void exposesCollectionAndRangeIterationContracts() {
+        FrogletGeneratedSyntax.TypeMember add = FrogletGeneratedSyntax.TYPE_MEMBERS.stream()
+            .filter(member -> member.type().equals("List") && member.name().equals("add"))
+            .findFirst().orElseThrow();
+        FrogletGeneratedSyntax.TypeMember removeAt = FrogletGeneratedSyntax.TYPE_MEMBERS.stream()
+            .filter(member -> member.type().equals("List") && member.name().equals("removeAt"))
+            .findFirst().orElseThrow();
+        assertEquals("add(value: T): Void", add.signature());
+        assertEquals("removeAt(index: Int): T", removeAt.signature());
         assertTrue(FrogletGeneratedSyntax.COLLECTIONS.iteration());
+        assertEquals(java.util.List.of("List"), FrogletGeneratedSyntax.COLLECTIONS.genericTypes());
+        assertTrue(FrogletGeneratedSyntax.COLLECTIONS.recursiveTypeReferences());
+        assertTrue(FrogletGeneratedSyntax.COLLECTIONS.listElementInference());
+        assertTrue(FrogletGeneratedSyntax.COLLECTIONS.negativeIndexes());
+        assertTrue(FrogletGeneratedSyntax.COLLECTIONS.slices());
+        assertFalse(FrogletGeneratedSyntax.COLLECTIONS.sliceRealTimeSafe());
         assertFalse(FrogletGeneratedSyntax.COLLECTIONS.iterationMayAllocate());
         assertTrue(FrogletGeneratedSyntax.COLLECTIONS.iterationRealTimeSafe());
         assertTrue(FrogletGeneratedSyntax.COLLECTIONS.rangeIteration());
@@ -51,8 +65,8 @@ public final class FrogletGeneratedSyntaxTest {
             .collect(java.util.stream.Collectors.toSet());
         assertTrue(codes.containsAll(java.util.Set.of(
             "FLET1102", "FLET1206", "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223",
-            "FLET1224", "FLET2005",
-            "FLET2504", "FLET2505", "FLET4005", "FLET4006", "FLET4007"
+            "FLET1224", "FLET1225", "FLET1226", "FLET1227", "FLET2005",
+            "FLET2504", "FLET2505", "FLET2506", "FLET4005", "FLET4006", "FLET4007"
         )));
     }
 }

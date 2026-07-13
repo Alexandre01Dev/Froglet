@@ -34,6 +34,9 @@
       "include": "#functionDeclaration"
     },
     {
+      "include": "#genericTypeReference"
+    },
+    {
       "include": "#knownTypeFirstDeclaration"
     },
     {
@@ -91,6 +94,40 @@
     }
   ],
   "repository": {
+    "genericTypeReference": {
+      "begin": "\\b(List)(\\s*)(<)",
+      "beginCaptures": {
+        "1": {
+          "name": "support.type.froglet"
+        },
+        "3": {
+          "name": "punctuation.definition.generic.begin.froglet"
+        }
+      },
+      "end": "(>)",
+      "endCaptures": {
+        "1": {
+          "name": "punctuation.definition.generic.end.froglet"
+        }
+      },
+      "patterns": [
+        {
+          "include": "#genericTypeReference"
+        },
+        {
+          "name": "support.type.froglet",
+          "match": "\\b(?:Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\b"
+        },
+        {
+          "name": "entity.name.type.froglet",
+          "match": "\\b[\\p{L}_][\\p{L}\\p{Nd}_]*\\b"
+        },
+        {
+          "name": "punctuation.separator.generic.froglet",
+          "match": ","
+        }
+      ]
+    },
     "comments": {
       "patterns": [
         {

@@ -198,6 +198,12 @@ internal sealed class BytecodeCompiler
     private void CompileVariableDeclaration(VariableDeclarationSyntax variable)
     {
         ValidateTypeReference(variable.Type);
+        if (variable.IsReference)
+        {
+            CompileReferenceVariableDeclaration(variable);
+            return;
+        }
+
         string name = variable.Identifier.Text;
         Dictionary<string, VariableSymbol> currentScope = _scopes[^1];
         if (currentScope.ContainsKey(name))
@@ -250,6 +256,142 @@ internal sealed class BytecodeCompiler
         currentScope.Add(name, symbol);
         _globalNames.Add(isTopLevel ? name : $"$local:{slot}:{name}");
         Emit(OpCode.StoreGlobal, slot, variable.Span);
+    }
+
+    private void CompileReferenceVariableDeclaration(VariableDeclarationSyntax variable)
+    {
+        string name = variable.Identifier.Text;
+        Dictionary<string, VariableSymbol> currentScope = _scopes[^1];
+        if (currentScope.ContainsKey(name))
+        {
+            Report("FLET1201", $"Variable '{name}' is already declared.", variable.Identifier.Span);
+            CompileExpression(variable.Initializer);
+            Emit(OpCode.Pop, variable.Initializer.Span);
+            return;
+        }
+        if (_currentFunction is null)
+        {
+            Report("FLET1228", "A ref alias can only be declared inside a function or event.", variable.Span);
+            CompileExpression(variable.Initializer);
+            Emit(OpCode.Pop, variable.Initializer.Span);
+            return;
+        }
+        if (variable.Keyword?.Kind == SyntaxKind.ConstKeyword)
+            Report("FLET1228", "A ref alias cannot be declared const.", variable.Keyword.Span);
+
+        string targetType = InferExpressionType(variable.Initializer);
+        string? declaredType = variable.Type?.Name;
+        if (declaredType is not null &&
+            declaredType != FletTypeFacts.Any &&
+            targetType != FletTypeFacts.Any &&
+            declaredType != targetType)
+        {
+            Report(
+                "FLET1230",
+                $"Ref alias '{name}' expects exactly '{declaredType}', but its target is '{targetType}'.",
+                variable.Initializer.Span);
+        }
+
+        CompileReferenceTarget(variable.Initializer);
+        int localSlot = _currentFunction.NextLocalSlot++;
+        string? typeName = declaredType ?? (targetType == FletTypeFacts.Any ? null : targetType);
+        currentScope.Add(name, new VariableSymbol(
+            localSlot,
+            false,
+            VariableStorage.Local,
+            typeName,
+            typeName,
+            true));
+        Emit(OpCode.StoreLocal, localSlot, variable.Span);
+    }
+
+    private void CompileReferenceTarget(ExpressionSyntax target)
+    {
+        if (target is NameExpressionSyntax name)
+        {
+            if (!TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) || symbol is null)
+            {
+                Report("FLET1202", $"Undefined name '{name.IdentifierToken.Text}'.", name.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), name.Span);
+                return;
+            }
+            if (symbol.IsReadOnly)
+            {
+                Report("FLET1231", $"Cannot reference constant '{name.IdentifierToken.Text}'.", name.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), name.Span);
+                return;
+            }
+            if (symbol.IsReference)
+            {
+                EmitRawLoad(symbol, name.Span);
+                return;
+            }
+
+            OpCode opCode = symbol.Storage == VariableStorage.Local
+                ? OpCode.CreateLocalReference
+                : OpCode.CreateGlobalReference;
+            Emit(opCode, symbol.Slot, name.Span);
+            return;
+        }
+
+        if (target is MemberAccessExpressionSyntax memberAccess)
+        {
+            if (TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) &&
+                classBuilder is not null)
+            {
+                if (!classBuilder.Fields.TryGetValue(memberAccess.NameToken.Text, out FieldBuilder? field))
+                {
+                    Report(
+                        "FLET1403",
+                        $"Class '{classBuilder.Name}' has no field '{memberAccess.NameToken.Text}'.",
+                        memberAccess.NameToken.Span);
+                    Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+                    return;
+                }
+                if (field.IsReadOnly)
+                {
+                    Report("FLET1231", $"Cannot reference constant field '{field.Name}'.", memberAccess.Span);
+                    Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+                    return;
+                }
+
+                CompileExpression(memberAccess.Receiver);
+                _instructions.Add(new Instruction(
+                    OpCode.CreateObjectFieldReference,
+                    field.Slot,
+                    classBuilder.Id,
+                    memberAccess.Span,
+                    _currentModule.Source.SourceIndex));
+                return;
+            }
+
+            string receiverType = FletTypeFacts.GetRuntimeTypeName(InferExpressionType(memberAccess.Receiver));
+            if (!_host.TryResolveMember(
+                    receiverType,
+                    memberAccess.NameToken.Text,
+                    out NativeMemberDescriptor? member) ||
+                member is null ||
+                member.Kind != NativeMemberKind.Property ||
+                !member.IsWritable)
+            {
+                Report(
+                    "FLET1231",
+                    $"Property '{receiverType}.{memberAccess.NameToken.Text}' is not writable by ref.",
+                    memberAccess.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+                return;
+            }
+
+            CompileExpression(memberAccess.Receiver);
+            Emit(
+                OpCode.CreateNativePropertyReference,
+                AddConstant(FletValue.FromString(memberAccess.NameToken.Text)),
+                memberAccess.Span);
+            return;
+        }
+
+        Report("FLET1231", "A ref target must be a variable, field, or writable native property.", target.Span);
+        Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), target.Span);
     }
 
     private void DeclareFunction(FunctionDeclarationSyntax function)
@@ -415,6 +557,13 @@ internal sealed class BytecodeCompiler
             eventSpan: eventDeclaration.Span,
             isRealTime: isRealTime);
         ValidateParameters(eventDeclaration.Parameters);
+        foreach (ParameterSyntax parameter in eventDeclaration.Parameters.Where(parameter => parameter.IsReference))
+        {
+            Report(
+                "FLET1229",
+                "Event parameters cannot use ref because the host supplies event values.",
+                parameter.Span);
+        }
         _events.Add(eventName, builder);
         _eventBuilders.Add(builder);
         _functionBuilders.Add(builder);
@@ -466,7 +615,8 @@ internal sealed class BytecodeCompiler
                 false,
                 VariableStorage.Local,
                 parameter.Type?.Name,
-                parameter.Type?.Name);
+                parameter.Type?.Name,
+                parameter.IsReference);
             if (!functionScope.TryAdd(parameter.Identifier.Text, symbol))
             {
                 Report("FLET1209",
@@ -758,6 +908,13 @@ internal sealed class BytecodeCompiler
             case NameExpressionSyntax name:
                 CompileNameExpression(name);
                 break;
+            case ReferenceExpressionSyntax reference:
+                Report(
+                    "FLET1233",
+                    "The 'ref' modifier is only valid for a ref function argument.",
+                    reference.RefKeyword.Span);
+                CompileExpression(reference.Target);
+                break;
             case AssignmentExpressionSyntax assignment:
                 CompileAssignmentExpression(assignment);
                 break;
@@ -807,6 +964,8 @@ internal sealed class BytecodeCompiler
         {
             OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.LoadLocal : OpCode.LoadGlobal;
             Emit(opCode, symbol.Slot, name.Span);
+            if (symbol.IsReference)
+                Emit(OpCode.LoadReference, name.Span);
             return;
         }
 
@@ -816,19 +975,32 @@ internal sealed class BytecodeCompiler
 
     private void CompileAssignmentExpression(AssignmentExpressionSyntax assignment)
     {
-        CompileExpression(assignment.Expression);
         string name = assignment.IdentifierToken.Text;
         if (!TryLookupVariable(name, out VariableSymbol? symbol) || symbol is null)
         {
             Report("FLET1202", $"Undefined name '{name}'.", assignment.IdentifierToken.Span);
+            CompileExpression(assignment.Expression);
             return;
         }
 
         if (symbol.IsReadOnly)
             Report("FLET1206", $"Cannot assign to constant '{name}'.", assignment.IdentifierToken.Span);
 
+        string assignedType;
+        if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
+        {
+            CompileExpression(assignment.Expression);
+            assignedType = InferExpressionType(assignment.Expression);
+        }
+        else
+        {
+            BinaryExpressionSyntax binary = CreateCompoundAssignmentExpression(assignment);
+            CompileBinaryExpression(binary);
+            assignedType = InferBinaryType(binary);
+        }
+
         ValidateTypeCompatibility(
-            InferExpressionType(assignment.Expression),
+            assignedType,
             symbol.TypeName,
             "variable",
             name,
@@ -837,12 +1009,52 @@ internal sealed class BytecodeCompiler
             EmitTypeCheck(symbol.TypeName, assignment.IdentifierToken.Span);
 
         Emit(OpCode.Duplicate, assignment.Span);
-        OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.StoreLocal : OpCode.StoreGlobal;
-        Emit(opCode, symbol.Slot, assignment.Span);
+        if (symbol.IsReference)
+        {
+            EmitRawLoad(symbol, assignment.Span);
+            Emit(OpCode.StoreReference, assignment.Span);
+        }
+        else
+        {
+            OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.StoreLocal : OpCode.StoreGlobal;
+            Emit(opCode, symbol.Slot, assignment.Span);
+        }
+    }
+
+    private BinaryExpressionSyntax CreateCompoundAssignmentExpression(AssignmentExpressionSyntax assignment)
+    {
+        SyntaxKind binaryKind = assignment.OperatorToken.Kind switch
+        {
+            SyntaxKind.PlusEqualsToken => SyntaxKind.PlusToken,
+            SyntaxKind.MinusEqualsToken => SyntaxKind.MinusToken,
+            SyntaxKind.StarEqualsToken => SyntaxKind.StarToken,
+            SyntaxKind.SlashEqualsToken => SyntaxKind.SlashToken,
+            SyntaxKind.PercentEqualsToken => SyntaxKind.PercentToken,
+            _ => throw new InvalidOperationException(
+                $"Unsupported compound assignment operator '{assignment.OperatorToken.Kind}'.")
+        };
+        SyntaxToken binaryToken = new(
+            binaryKind,
+            assignment.OperatorToken.Position,
+            assignment.OperatorToken.Text[..1]);
+        return new BinaryExpressionSyntax(
+            new NameExpressionSyntax(assignment.IdentifierToken),
+            binaryToken,
+            assignment.Expression);
     }
 
     private void CompileMemberAssignmentExpression(MemberAssignmentExpressionSyntax assignment)
     {
+        if (assignment.OperatorToken.Kind != SyntaxKind.EqualsToken)
+        {
+            Report(
+                "FLET1232",
+                "Compound assignment currently requires a variable or ref alias target.",
+                assignment.OperatorToken.Span);
+            CompileExpression(assignment.Expression);
+            return;
+        }
+
         MemberAccessExpressionSyntax target = assignment.Target;
         if (!TryResolveReceiverClass(target.Receiver, out ClassBuilder? classBuilder) || classBuilder is null)
         {
@@ -890,6 +1102,16 @@ internal sealed class BytecodeCompiler
 
     private void CompileIndexAssignmentExpression(IndexAssignmentExpressionSyntax assignment)
     {
+        if (assignment.OperatorToken.Kind != SyntaxKind.EqualsToken)
+        {
+            Report(
+                "FLET1232",
+                "Compound assignment currently requires a variable or ref alias target.",
+                assignment.OperatorToken.Span);
+            CompileExpression(assignment.Expression);
+            return;
+        }
+
         ValidateIndexType(assignment.Target.Receiver, assignment.Target.Index);
         ValidateListElementAssignment(assignment.Target.Receiver, assignment.Expression);
         CompileExpression(assignment.Target.Receiver);
@@ -1108,16 +1330,13 @@ internal sealed class BytecodeCompiler
             {
                 foreach (ExpressionSyntax argument in call.Arguments)
                 {
-                    CompileExpression(argument);
+                    CompileValueArgument(argument);
                     Emit(OpCode.Pop, argument.Span);
                 }
                 return;
             }
 
-            foreach (ExpressionSyntax argument in call.Arguments)
-            {
-                CompileExpression(argument);
-            }
+            CompileFunctionArguments(call, constructor);
             ValidateFunctionArguments(call, constructor);
             _instructions.Add(new Instruction(
                 OpCode.CallFlet,
@@ -1140,8 +1359,7 @@ internal sealed class BytecodeCompiler
                     call.Span);
             }
 
-            foreach (ExpressionSyntax argument in call.Arguments)
-                CompileExpression(argument);
+            CompileFunctionArguments(call, fletFunction);
 
             ValidateFunctionArguments(call, fletFunction);
 
@@ -1173,7 +1391,7 @@ internal sealed class BytecodeCompiler
         }
 
         foreach (ExpressionSyntax argument in call.Arguments)
-            CompileExpression(argument);
+            CompileValueArgument(argument);
 
         ValidateNativeFunctionArguments(call, function);
 
@@ -1259,8 +1477,7 @@ internal sealed class BytecodeCompiler
         }
 
         CompileExpression(memberAccess.Receiver);
-        foreach (ExpressionSyntax argument in call.Arguments)
-            CompileExpression(argument);
+        CompileFunctionArguments(call, method);
         ValidateFunctionArguments(call, method);
         _instructions.Add(new Instruction(
             OpCode.CallFlet,
@@ -1274,7 +1491,7 @@ internal sealed class BytecodeCompiler
     {
         CompileExpression(memberAccess.Receiver);
         foreach (ExpressionSyntax argument in call.Arguments)
-            CompileExpression(argument);
+            CompileValueArgument(argument);
 
         string memberName = memberAccess.NameToken.Text;
         IReadOnlyList<NativeMemberDescriptor> candidates = GetMemberCandidatesForReceiver(
@@ -1386,6 +1603,9 @@ internal sealed class BytecodeCompiler
                 break;
             case ParenthesizedExpressionSyntax parenthesized:
                 ValidateRealTimeExpression(parenthesized.Expression, visitedFunctions);
+                break;
+            case ReferenceExpressionSyntax reference:
+                ValidateRealTimeExpression(reference.Target, visitedFunctions);
                 break;
             case MemberAccessExpressionSyntax memberAccess:
                 ValidateRealTimeExpression(memberAccess.Receiver, visitedFunctions);
@@ -1668,19 +1888,73 @@ internal sealed class BytecodeCompiler
         for (int index = 0; index < count; index++)
         {
             ParameterSyntax parameter = function.Parameters[index];
+            ExpressionSyntax argument = call.Arguments[index];
+            ExpressionSyntax valueExpression = argument is ReferenceExpressionSyntax reference
+                ? reference.Target
+                : argument;
             if (parameter.Type is null)
                 continue;
 
-            string argumentType = InferExpressionType(call.Arguments[index]);
-            if (FletTypeFacts.IsTypeAssignableTo(argumentType, parameter.Type.Name))
+            string argumentType = InferExpressionType(valueExpression);
+            bool isCompatible = parameter.IsReference
+                ? argumentType == FletTypeFacts.Any ||
+                  parameter.Type.Name == FletTypeFacts.Any ||
+                  argumentType == parameter.Type.Name
+                : FletTypeFacts.IsTypeAssignableTo(argumentType, parameter.Type.Name);
+            if (isCompatible)
                 continue;
 
             Report(
-                "FLET1216",
-                $"Argument for parameter '{parameter.Identifier.Text}' expects '{parameter.Type.Name}', " +
-                $"but received '{argumentType}'.",
-                call.Arguments[index].Span);
+                parameter.IsReference ? "FLET1230" : "FLET1216",
+                parameter.IsReference
+                    ? $"Ref parameter '{parameter.Identifier.Text}' expects exactly '{parameter.Type.Name}', " +
+                      $"but received '{argumentType}'."
+                    : $"Argument for parameter '{parameter.Identifier.Text}' expects '{parameter.Type.Name}', " +
+                      $"but received '{argumentType}'.",
+                argument.Span);
         }
+    }
+
+    private void CompileFunctionArguments(CallExpressionSyntax call, FunctionBuilder function)
+    {
+        for (int index = 0; index < call.Arguments.Count; index++)
+        {
+            ExpressionSyntax argument = call.Arguments[index];
+            bool expectsReference = index < function.Parameters.Count && function.Parameters[index].IsReference;
+            if (expectsReference)
+            {
+                if (argument is ReferenceExpressionSyntax reference)
+                {
+                    CompileReferenceTarget(reference.Target);
+                }
+                else
+                {
+                    Report(
+                        "FLET1233",
+                        $"Parameter '{function.Parameters[index].Identifier.Text}' requires a ref argument.",
+                        argument.Span);
+                    CompileExpression(argument);
+                }
+                continue;
+            }
+
+            CompileValueArgument(argument);
+        }
+    }
+
+    private void CompileValueArgument(ExpressionSyntax argument)
+    {
+        if (argument is ReferenceExpressionSyntax reference)
+        {
+            Report(
+                "FLET1233",
+                "A ref argument can only be passed to a ref parameter.",
+                reference.RefKeyword.Span);
+            CompileExpression(reference.Target);
+            return;
+        }
+
+        CompileExpression(argument);
     }
 
     private void ValidateNativeFunctionArguments(
@@ -1775,6 +2049,7 @@ internal sealed class BytecodeCompiler
     private string InferExpressionType(ExpressionSyntax expression) => expression switch
     {
         LiteralExpressionSyntax literal => InferLiteralType(literal.Value),
+        ReferenceExpressionSyntax reference => InferExpressionType(reference.Target),
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
         AssignmentExpressionSyntax assignment
@@ -2105,6 +2380,12 @@ internal sealed class BytecodeCompiler
         Emit(opCode, symbol.Slot, span);
     }
 
+    private void EmitRawLoad(VariableSymbol symbol, TextSpan span)
+    {
+        OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.LoadLocal : OpCode.LoadGlobal;
+        Emit(opCode, symbol.Slot, span);
+    }
+
     private void EmitStore(VariableSymbol symbol, TextSpan span)
     {
         OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.StoreLocal : OpCode.StoreGlobal;
@@ -2197,7 +2478,8 @@ internal sealed class BytecodeCompiler
         bool IsReadOnly,
         VariableStorage Storage,
         string? TypeName,
-        string? InferredTypeName);
+        string? InferredTypeName,
+        bool IsReference = false);
 
     private sealed class ModuleState(SourceModule source)
     {
@@ -2259,7 +2541,8 @@ internal sealed class BytecodeCompiler
         {
             IEnumerable<FletParameterInfo> parameters = Parameters.Select(parameter => new FletParameterInfo(
                 parameter.Identifier.Text,
-                parameter.Type?.Name));
+                parameter.Type?.Name,
+                parameter.IsReference));
             if (DeclaringClass is not null)
                 parameters = [new FletParameterInfo("this", DeclaringClass.Name), .. parameters];
 
@@ -2319,7 +2602,8 @@ internal sealed class BytecodeCompiler
                     Constructor.Id,
                     Constructor.Parameters.Select(parameter => new FletParameterInfo(
                         parameter.Identifier.Text,
-                        parameter.Type?.Name)).ToArray()),
+                        parameter.Type?.Name,
+                        parameter.IsReference)).ToArray()),
             Methods.Select(method => new FletMethod(
                 method.Key,
                 method.Value.Id,

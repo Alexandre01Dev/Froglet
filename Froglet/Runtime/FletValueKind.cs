@@ -10,5 +10,6 @@ public enum FletValueKind : byte
     NativeObject,
     Object,
     List,
-    Map
+    Map,
+    Reference
 }
