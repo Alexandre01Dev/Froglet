@@ -20,6 +20,9 @@ Completed or largely in place:
 - Explicit `override` markers with inherited signature validation
 - Direct `super.method(...)` calls to base implementations
 - Dynamic object-method dispatch in VM and IL
+- Shared IL module artifacts for initialization and event handlers
+- IL coverage for collections, slices, iteration, native calls, and runtime callbacks
+- VM/IL parity tests for collections, loops, native members, and event state
 - Project manifest auto-includes via `froglet.proj`
 
 Not complete yet:
@@ -46,7 +49,7 @@ New advanced features should lower to the standard Froglet AST so that:
 
 ### Phase 1: Solid IL Backend
 
-Status: In progress (whole-file foundation hardened)
+Status: In progress (shared module and Core event dispatch implemented)
 
 Goals:
 
@@ -61,6 +64,10 @@ Completed in the current implementation slice:
 - Void-returning object methods use a dedicated null conversion in generated IL
 - Added module-initializer regression coverage for typed object calls and void methods
 - Added command-runner coverage proving the standalone `--mode il` path stays on IL for this class of script
+- Added shared IL module compilation for module initialization and event handlers
+- Added VM/IL parity coverage for list/map state, loops, native members, and event callbacks
+- Whole-file standalone IL now compiles declared non-Core events without a VM fallback
+- Core window scripts now execute through the same shared IL artifact, including `game.start`, `game.update`, and `game.fixedUpdate`
 - Non-graphical examples were manually checked in IL; the remaining invalid example fails during normal Froglet type checking rather than during IL lowering
 
 Exit criteria:

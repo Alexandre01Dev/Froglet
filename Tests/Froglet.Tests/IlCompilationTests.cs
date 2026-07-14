@@ -469,6 +469,104 @@ public sealed class IlCompilationTests
     }
 
     [Fact]
+    public void CompileModule_PreservesStateAcrossNativeCollectionsLoopsAndEvents()
+    {
+        const string source = """
+            List<Int> values = [1, 2, 3];
+            Map scores = { frog: 0 };
+            Int total = 0;
+            values.add(4);
+
+            on game.start() {
+                for (value in values) {
+                    total += value;
+                }
+                scores["frog"] = total;
+                print("start", total, values.length, scores["frog"]);
+            }
+
+            on game.update(dt: Float) {
+                values[0] = values[0] + 1;
+                total += 1;
+                print("update", total, values[-1], scores["frog"]);
+            }
+            """;
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(source, "events-il.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModule();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        FletIlCompiledModule module = ilCompilation.Module!;
+
+        module.Initialize();
+        module.InvokeEvent(FletEventNames.GameStart);
+        module.InvokeEventValues(FletEventNames.GameUpdate, FletValue.FromFloat(0.016));
+
+        Assert.Equal(
+            $"start 10 4 10{Environment.NewLine}update 11 4 10{Environment.NewLine}",
+            output.ToString());
+    }
+
+    [Fact]
+    public void CompileModule_MatchesVmForCollectionsLoopsNativeCallsAndEvents()
+    {
+        const string source = """
+            List<Int> values = [1, 2, 3];
+            Map scores = { frog: 0 };
+            Int total = 0;
+            values.add(4);
+
+            on game.start() {
+                for (value in values) {
+                    total += value;
+                }
+                scores["frog"] = total;
+                print("start", total, values.length, scores["frog"]);
+            }
+
+            on game.update(dt: Float) {
+                values[0] = values[0] + 1;
+                total += 1;
+                print("update", total, values[-1], scores["frog"]);
+            }
+            """;
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(vmOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult vmCompilation = FletCompilation.Create(source, "parity-vm.flet").Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join(Environment.NewLine, vmCompilation.Diagnostics));
+        using FletVirtualMachine virtualMachine = new(vmCompilation.Module!, vmHost);
+        Assert.True(virtualMachine.Execute().IsSuccess);
+        Assert.True(virtualMachine.InvokeEvent(FletEventNames.GameStart).IsSuccess);
+        Assert.True(virtualMachine.InvokeEvent(
+            FletEventNames.GameUpdate,
+            [FletValue.FromFloat(0.016)]).IsSuccess);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(ilOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult ilSource = FletCompilation.Create(source, "parity-il.flet").Compile(ilHost);
+        Assert.True(ilSource.IsSuccess, string.Join(Environment.NewLine, ilSource.Diagnostics));
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(ilSource.Module!, ilHost)
+            .CompileModule();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        FletIlCompiledModule ilModule = ilCompilation.Module!;
+        ilModule.Initialize();
+        ilModule.InvokeEvent(FletEventNames.GameStart);
+        ilModule.InvokeEventValues(FletEventNames.GameUpdate, FletValue.FromFloat(0.016));
+
+        Assert.Equal(vmOutput.ToString(), ilOutput.ToString());
+    }
+
+    [Fact]
     public void CompileModuleInitializer_SupportsGlobalFieldAndIndexReferenceWriteBack()
     {
         StringWriter output = new();

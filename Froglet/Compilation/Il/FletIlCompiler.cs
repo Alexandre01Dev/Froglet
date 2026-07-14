@@ -104,6 +104,66 @@ public sealed class FletIlCompiler
         return FletIlCompilationResult.Success(function);
     }
 
+    /// <summary>
+    /// Compiles the module initializer and all declared event handlers into one shared IL artifact.
+    /// Globals and runtime-created objects therefore retain their state across callbacks.
+    /// </summary>
+    public FletIlModuleCompilationResult CompileModule()
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported || !RuntimeFeature.IsDynamicCodeCompiled)
+        {
+            return FletIlModuleCompilationResult.Unsupported(
+                "Dynamic IL generation is unavailable on this platform. Use the VM or the future AOT backend.");
+        }
+
+        FletFunction initializer = new(
+            "$module",
+            0,
+            Array.Empty<FletParameterInfo>(),
+            0,
+            Froglet.Runtime.FletTypeFacts.Void);
+        TypedBytecodeLowerer initializerLowerer = new(_module, _host);
+        if (!initializerLowerer.TryLower(
+                initializer,
+                out TypedFunction? typedInitializer,
+                out string? initializerFailure))
+        {
+            return FletIlModuleCompilationResult.Unsupported(initializerFailure!);
+        }
+
+        HashSet<int> reachableFunctions = CollectReachableFunctions(initializer);
+        Dictionary<string, int> eventFunctionIds = new(StringComparer.Ordinal);
+        foreach (FletEventHandler eventHandler in _module.EventHandlers)
+        {
+            if ((uint)eventHandler.FunctionId >= (uint)_module.Functions.Count)
+            {
+                return FletIlModuleCompilationResult.Unsupported(
+                    $"Event '{eventHandler.EventName}' references an invalid function id.");
+            }
+
+            eventFunctionIds.Add(eventHandler.EventName, eventHandler.FunctionId);
+            reachableFunctions.UnionWith(CollectReachableFunctions(eventHandler.FunctionId));
+        }
+
+        Dictionary<int, TypedFunction> typedFunctions = new() { [-1] = typedInitializer! };
+        TypedBytecodeLowerer functionLowerer = new(_module, _host, typedInitializer!.GlobalTypes);
+        foreach (int functionId in reachableFunctions)
+        {
+            FletFunction candidate = _module.Functions[functionId];
+            if (!functionLowerer.TryLower(candidate, out TypedFunction? typedFunction, out string? failureReason))
+            {
+                return FletIlModuleCompilationResult.Unsupported(
+                    $"Called function '{candidate.Name}' is not IL-compatible: {failureReason}");
+            }
+
+            typedFunctions.Add(functionId, typedFunction!);
+        }
+
+        FletIlCompiledModule module = new DynamicMethodEmitter(_module, _host, _options)
+            .EmitModule(typedFunctions, -1, eventFunctionIds);
+        return FletIlModuleCompilationResult.Success(module);
+    }
+
     private HashSet<int> CollectReachableFunctions(int rootFunctionId)
     {
         HashSet<int> reachable = [];

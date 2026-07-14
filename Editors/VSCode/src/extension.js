@@ -636,8 +636,8 @@ async function runFrogletFile() {
     },
     {
       label: "IL",
-      description: "Typed IL module initializer for non-Core scripts; explicit VM fallback for Core host scripts.",
-      detail: "No budget by default; optional safe or exact IL instruction accounting.",
+      description: "Shared typed IL module for supported scripts, including Core event dispatch.",
+      detail: "Preserves globals across callbacks; no budget by default, optional safe or exact accounting.",
       mode: "il"
     }
   ].sort((left, right) => left.mode === defaultMode ? -1 : right.mode === defaultMode ? 1 : 0);
@@ -653,7 +653,7 @@ async function runFrogletFile() {
     title: selected.mode === "vm" ? "VM Function (Optional)" : "Strict IL Function (Optional)",
     prompt: selected.mode === "vm"
       ? "Leave empty for the whole script. A function run initializes the module and preserves its globals."
-      : "Leave empty for whole-file execution: typed IL for non-Core scripts, explicit VM fallback for Core.",
+      : "Leave empty for whole-file execution through the shared IL module and Core event dispatch.",
     value: functionName
   });
   if (functionName === undefined) return;

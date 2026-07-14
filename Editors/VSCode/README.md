@@ -61,15 +61,17 @@ preserves globals, and applies an independent instruction budget to initializati
 Maps, and `ref` arguments require `FletVirtualMachine.InvokeFunction()` from C#. Function mode rejects Core window
 projects in both backends.
 
-With no function, IL executes the whole file: non-Core scripts select the typed .NET IL module initializer, while
-Core host scripts use an explicit VM fallback.
+With no function, IL executes the whole file through one shared typed .NET IL module containing the initializer and
+event handlers. Supported Core window scripts use IL dispatch for `game.start`, `game.update`, and
+`game.fixedUpdate`, preserving globals, collections, and objects across callbacks; unsupported mixed VM/IL cases are
+reported explicitly rather than silently rewritten.
 
 Advanced defaults are available under `froglet.runner.*` for the initial mode, function/arguments, instruction
 limit, IL budget mode, window width/height, and title. The old `ilFunction`/`ilArguments` settings remain as deprecated
 compatibility aliases. The task invokes `dotnet` directly and does not rewrite the runner's backend, timing,
 instruction count, result, or cache output. Strict function IL never falls back. All 51 Froglet bytecode opcodes are
 IL-capable, including dynamic values, classes, collections, native members, and references. Remaining gaps are IL
-game-event dispatch/hot reload, source-mapped IL errors, persistent caching, and AOT emission.
+hot reload, source-mapped IL errors, persistent caching, AOT emission, and stricter mixed VM/IL fallback policy.
 
 IL budgeting defaults to **Off**, the recommended performance setting with no generated counter, wrapper, or checks.
 **Safe** checks function entries and taken backward loop edges with a low-overhead approximate count. **Exact**

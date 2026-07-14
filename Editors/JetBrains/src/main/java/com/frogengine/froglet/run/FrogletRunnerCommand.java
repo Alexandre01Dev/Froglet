@@ -73,8 +73,9 @@ public final class FrogletRunnerCommand {
         }
         return new BackendStatus(
             "IL preferred · backend reported by runner",
-            "The runner selects a typed .NET IL module initializer for non-Core scripts. Core host scripts use an " +
-                "explicit VM fallback, and the console reports the selected backend. " +
+            "The runner uses one shared typed .NET IL module (initializer plus event handlers) for supported " +
+                "non-Core and Core scripts, preserving globals, collections, and objects across callbacks. The " +
+                "console reports the selected backend; unsupported mixed VM/IL cases remain explicit. " +
                 ilBudgetDescription(options)
         );
     }

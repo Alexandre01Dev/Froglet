@@ -83,14 +83,16 @@ independently to initialization and invocation. It reports `VM (function)`, invo
 result. Objects, Lists, Maps, and `ref` arguments require the public C# invocation API. Function mode rejects Core
 window projects in both backends.
 
-With no function, IL runs the whole file: non-Core scripts select the typed .NET IL module initializer, while Core
-host scripts use an explicit VM fallback. Strict function IL never falls back. The **IL instruction budget** selector
+With no function, IL runs the whole file through one shared typed .NET IL module containing the initializer and event
+handlers. Supported Core window scripts use IL dispatch for `game.start`, `game.update`, and `game.fixedUpdate`,
+preserving globals, collections, and objects across callbacks; unsupported mixed VM/IL cases are reported explicitly.
+Strict function IL never falls back. The **IL instruction budget** selector
 defaults to **Off**, which generates no counter, wrapper, or checks and is recommended for performance. **Safe**
 checks function entries and taken backward loop edges with low approximate overhead; **Exact** deterministically
 counts reachable Froglet opcodes in basic-block batches with higher overhead. Both require a positive maximum,
 produce `FLET5001` when exceeded, reset for every root invocation, and leave the runner's budget/result lines
-unchanged. All 51 Froglet bytecode opcodes are IL-capable; remaining gaps are IL game-event dispatch/hot reload,
-source-mapped IL errors, persistent caching, and AOT emission.
+unchanged. All 51 Froglet bytecode opcodes are IL-capable; remaining gaps are hot reload, source-mapped IL errors,
+persistent caching, AOT emission, and stricter mixed VM/IL fallback policy.
 
 ## Build and test
 

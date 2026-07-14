@@ -18,7 +18,21 @@ internal sealed class DynamicMethodEmitter(
         IReadOnlyDictionary<int, TypedFunction> functions,
         int rootFunctionId)
     {
-        TypedFunction rootFunction = functions[rootFunctionId];
+        FletIlCompiledModule module = EmitModule(
+            functions,
+            rootFunctionId,
+            new Dictionary<string, int>(StringComparer.Ordinal));
+        return module.GetFunction(rootFunctionId);
+    }
+
+    public FletIlCompiledModule EmitModule(
+        IReadOnlyDictionary<int, TypedFunction> functions,
+        int initializerFunctionId,
+        IReadOnlyDictionary<string, int> eventFunctionIds)
+    {
+        if (!functions.TryGetValue(initializerFunctionId, out TypedFunction? initializer))
+            throw new ArgumentException("The generated module has no initializer function.", nameof(functions));
+
         IlDynamicOperations.IlContextLease contextLease = IlDynamicOperations.Register(module, host);
         int contextId = contextLease.ContextId;
         int assemblyId = Interlocked.Increment(ref _nextAssemblyId);
@@ -81,9 +95,23 @@ internal sealed class DynamicMethodEmitter(
                 budgetField,
                 globalFields);
 
-        MethodBuilder rootEntryMethod = budgetField is null
-            ? methods[rootFunctionId]
-            : DefineBudgetEntryMethod(typeBuilder, rootFunction, methods[rootFunctionId], budgetField);
+        HashSet<int> entryFunctionIds = [initializerFunctionId];
+        foreach (int functionId in eventFunctionIds.Values)
+            entryFunctionIds.Add(functionId);
+
+        Dictionary<int, MethodBuilder> entryMethods = [];
+        foreach (int functionId in entryFunctionIds)
+        {
+            TypedFunction rootFunction = functions[functionId];
+            entryMethods[functionId] = budgetField is null
+                ? methods[functionId]
+                : DefineBudgetEntryMethod(
+                    typeBuilder,
+                    rootFunction,
+                    methods[functionId],
+                    budgetField,
+                    functionId);
+        }
 
         Type generatedType = typeBuilder.CreateType()!;
         if (host is not null)
@@ -99,13 +127,38 @@ internal sealed class DynamicMethodEmitter(
                 .SetValue(null, instructionBudget);
         }
         IlDynamicOperations.AttachMethods(contextId, generatedType);
-        MethodInfo rootMethod = generatedType.GetMethod(rootEntryMethod.Name)!;
-        Type[] rootParameterTypes = rootFunction.ParameterTypes.Select(ToSystemType).ToArray();
+
+        Dictionary<int, FletIlCompiledFunction> compiledFunctions = [];
+        foreach ((int functionId, MethodBuilder entryMethod) in entryMethods)
+        {
+            TypedFunction function = functions[functionId];
+            compiledFunctions[functionId] = CreateCompiledFunction(
+                generatedType,
+                entryMethod,
+                function,
+                instructionBudget);
+        }
+
+        Dictionary<string, FletIlCompiledFunction> compiledEvents = new(StringComparer.Ordinal);
+        foreach ((string eventName, int functionId) in eventFunctionIds)
+            compiledEvents.Add(eventName, compiledFunctions[functionId]);
+
+        return new FletIlCompiledModule(compiledFunctions[initializerFunctionId], compiledEvents, compiledFunctions);
+    }
+
+    private static FletIlCompiledFunction CreateCompiledFunction(
+        Type generatedType,
+        MethodBuilder entryMethod,
+        TypedFunction function,
+        FletIlInstructionBudget? instructionBudget)
+    {
+        MethodInfo method = generatedType.GetMethod(entryMethod.Name)!;
+        Type[] parameterTypes = function.ParameterTypes.Select(ToSystemType).ToArray();
         return new FletIlCompiledFunction(
-            rootFunction.Function.Name,
-            rootMethod,
-            rootParameterTypes,
-            ToSystemType(rootFunction.ReturnType),
+            function.Function.Name,
+            method,
+            parameterTypes,
+            ToSystemType(function.ReturnType),
             instructionBudget);
     }
 
@@ -1119,11 +1172,12 @@ internal sealed class DynamicMethodEmitter(
         TypeBuilder typeBuilder,
         TypedFunction rootFunction,
         MethodBuilder bodyMethod,
-        FieldBuilder budgetField)
+        FieldBuilder budgetField,
+        int functionId)
     {
         Type[] parameterTypes = rootFunction.ParameterTypes.Select(ToSystemType).ToArray();
         MethodBuilder entryMethod = typeBuilder.DefineMethod(
-            $"FrogletEntry_{SanitizeName(rootFunction.Function.Name)}",
+            $"FrogletEntry_{functionId}_{SanitizeName(rootFunction.Function.Name)}",
             MethodAttributes.Public | MethodAttributes.Static,
             ToSystemType(rootFunction.ReturnType),
             parameterTypes);

@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Reflection;
+using Froglet.Runtime;
 
 namespace Froglet.Compilation.Il;
 
@@ -70,6 +71,24 @@ public sealed class FletIlCompiledFunction
         return _method.Invoke(null, arguments);
     }
 
+    /// <summary>Invokes the generated function after converting Froglet values to its CLR signature.</summary>
+    public object? InvokeFletValues(params FletValue[] arguments)
+    {
+        ArgumentNullException.ThrowIfNull(arguments);
+        if (arguments.Length != _parameterTypes.Length)
+        {
+            throw new ArgumentException(
+                $"Froglet function '{Name}' expects {_parameterTypes.Length} argument(s), " +
+                $"but received {arguments.Length}.",
+                nameof(arguments));
+        }
+
+        object?[] converted = new object?[arguments.Length];
+        for (int index = 0; index < arguments.Length; index++)
+            converted[index] = ConvertFletValue(arguments[index], _parameterTypes[index]);
+        return Invoke(converted);
+    }
+
     public TDelegate CreateDelegate<TDelegate>() where TDelegate : Delegate
     {
         MethodInfo invoke = typeof(TDelegate).GetMethod("Invoke")!;
@@ -84,5 +103,26 @@ public sealed class FletIlCompiledFunction
         }
 
         return _method.CreateDelegate<TDelegate>();
+    }
+
+    private static object? ConvertFletValue(FletValue value, Type targetType)
+    {
+        if (targetType == typeof(FletValue))
+            return value;
+        if (targetType == typeof(bool))
+            return IlNativeCallOperations.ToClrValue(value, FletTypeFacts.Bool);
+        if (targetType == typeof(string))
+            return IlNativeCallOperations.ToClrValue(value, FletTypeFacts.String);
+        if (targetType == typeof(object))
+            return value.Kind == FletValueKind.Null ? null : value;
+
+        FletNumericType? numericType = FletTypeFacts.NumericTypes
+            .FirstOrDefault(candidate => candidate.ClrType == targetType);
+        if (numericType is not null)
+            return IlNativeCallOperations.ToClrValue(value, numericType.CanonicalName);
+
+        throw new ArgumentException(
+            $"Froglet function '{nameof(InvokeFletValues)}' cannot convert a value to '{targetType.Name}'.",
+            nameof(targetType));
     }
 }

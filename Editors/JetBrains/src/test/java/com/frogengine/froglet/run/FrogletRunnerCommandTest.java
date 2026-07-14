@@ -108,8 +108,10 @@ public final class FrogletRunnerCommandTest {
             )
         );
         assertEquals("IL preferred · backend reported by runner", status.label());
-        assertTrue(status.description().contains("typed .NET IL module initializer for non-Core scripts"));
-        assertTrue(status.description().contains("Core host scripts use an explicit VM fallback"));
+        assertTrue(status.description().contains("one shared typed .NET IL module"));
+        assertTrue(status.description().contains("initializer plus event handlers"));
+        assertTrue(status.description().contains("preserving globals, collections, and objects"));
+        assertTrue(status.description().contains("unsupported mixed VM/IL cases remain explicit"));
         assertTrue(status.description().contains("recommended performance default"));
     }
 

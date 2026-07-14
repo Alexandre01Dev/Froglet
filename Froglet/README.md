@@ -452,14 +452,18 @@ if (il.IsSuccess)
 ```
 
 Unsupported functions return a reason and remain eligible for VM execution; the IL compiler never silently weakens
-dynamic Froglet behavior. Whole-file execution first attempts `CompileModuleInitializer()` and prints the selected
+dynamic Froglet behavior. Whole-file execution first attempts `CompileModule()` and prints the selected
 backend before running. Numeric kernels stay unboxed on native CLR types; dynamic operations box only at the boundary
 that requires a `FletValue`. Dynamic IL is used by FrogStudio and JIT-capable runtimes. The same typed lowering is
 intended to feed generated C# for AOT exports.
 
-The remaining IL runtime milestones are game-event dispatch and hot reload, instruction-budget polling,
-source-mapped failures, a persistent artifact cache, AOT source emission, bytecode serialization, and richer engine
-object APIs. These are execution-host features rather than missing bytecode opcodes. See
+`FletIlCompiler.CompileModule()` now emits one shared IL artifact containing the module initializer and declared event
+handlers. Globals, collections, and Froglet objects therefore keep their state between generated callbacks. The
+standalone runner uses this artifact for both non-Core files and Core window scripts; Core events are dispatched by
+`FrogletIlScriptRuntime` on the game loop. The remaining IL runtime milestones are hot reload, instruction-budget
+polling refinements, source-mapped failures, a persistent artifact cache, AOT source emission, bytecode
+serialization, and richer engine object APIs. These are execution-host features rather than missing bytecode
+opcodes. See
 [`FROGLET_SPEC.md`](../FROGLET_SPEC.md) for the complete Froglet design target.
 
 ## Running Froglet Files
@@ -491,9 +495,10 @@ Initialization and function invocation each receive an independent `--max-instru
 `Bool`, numeric types, `String`, `null`, and inferred `Any` scalar values. Pass objects, collections, and `ref`
 arguments through the C# `FletVirtualMachine.InvokeFunction()` API.
 
-IL mode runs the complete file with IL preferred. The runner compiles a typed module initializer when every reachable
-opcode is supported and otherwise announces an explicit VM fallback instead of requiring a synthetic `main`
-function. Use `--function` to require and run an eligible typed function directly; each argument is parsed from its
+IL mode runs the complete file with IL preferred. The runner compiles a typed module artifact, including reachable
+event handlers, when every required opcode is supported and otherwise announces an explicit VM fallback for
+non-Core files instead of requiring a synthetic `main` function. Core window files fail with a diagnostic when their
+IL requirements are not supported, rather than silently switching execution engines. Use `--function` to require and run an eligible typed function directly; each argument is parsed from its
 declared Froglet scalar type:
 
 ```bash

@@ -7,8 +7,10 @@
 - Add `readonly` and `private` class fields, enforce immutable `const` semantics, filter private member completion,
   and describe getter-only/omitted C# wrapper exposure.
 - Add a standalone Froglet run action with VM/IL selection, optional named function and repeatable scalar arguments,
-  typed whole-file IL for non-Core scripts, visible Core-host fallback, instruction/window settings, Core discovery,
-  and unmodified runner output.
+  shared whole-file IL modules with Core event dispatch, instruction/window settings, Core discovery, and unmodified
+  runner output.
+- Coordinate the shared `FletIlCompiledModule` initializer/event-handler backend, preserving script state across
+  callbacks and reporting unsupported mixed VM/IL cases explicitly.
 - Align backend status with the complete 51-opcode IL emitter and keep unannotated `Any` parameters gradual without
   speculative operator warnings; constructor calls continue to infer their declaring class.
 - Support `--function` and scalar `--arg` values in VM as well as IL, label VM function tasks explicitly, accept
