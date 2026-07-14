@@ -25,6 +25,9 @@
       "include": "#importDeclaration"
     },
     {
+      "include": "#interfaceDeclaration"
+    },
+    {
       "include": "#classDeclaration"
     },
     {
@@ -50,7 +53,7 @@
     },
     {
       "name": "keyword.declaration.froglet",
-      "match": "\\b(?:exclude|export|import|class|const|init|fun|ref|var|on)\\b"
+      "match": "\\b(?:interface|abstract|readonly|exclude|extends|private|export|import|class|const|init|fun|ref|var|on)\\b"
     },
     {
       "name": "keyword.control.froglet",
@@ -279,16 +282,68 @@
       ]
     },
     "classDeclaration": {
-      "begin": "\\b(class)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "begin": "\\b(?:(abstract)(\\s+))?(class)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
       "beginCaptures": {
         "1": {
+          "name": "storage.modifier.abstract.froglet"
+        },
+        "3": {
           "name": "keyword.declaration.class.froglet"
         },
-        "2": {
+        "4": {
           "name": "entity.name.type.class.froglet"
         }
       },
-      "end": "(?=\\{)"
+      "end": "(?=\\{)",
+      "patterns": [
+        {
+          "match": "\\b(extends)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+          "captures": {
+            "1": {
+              "name": "keyword.declaration.inheritance.froglet"
+            },
+            "2": {
+              "name": "entity.other.inherited-class.froglet"
+            }
+          }
+        },
+        {
+          "match": "([:,])(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:,|\\{))",
+          "captures": {
+            "1": {
+              "name": "punctuation.separator.inheritance.froglet"
+            },
+            "3": {
+              "name": "entity.other.inherited-interface.froglet"
+            }
+          }
+        }
+      ]
+    },
+    "interfaceDeclaration": {
+      "begin": "\\b(interface)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "beginCaptures": {
+        "1": {
+          "name": "keyword.declaration.interface.froglet"
+        },
+        "2": {
+          "name": "entity.name.type.interface.froglet"
+        }
+      },
+      "end": "(?=\\{)",
+      "patterns": [
+        {
+          "match": "([:,])(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:,|\\{))",
+          "captures": {
+            "1": {
+              "name": "punctuation.separator.inheritance.froglet"
+            },
+            "3": {
+              "name": "entity.other.inherited-interface.froglet"
+            }
+          }
+        }
+      ]
     },
     "constructorDeclaration": {
       "begin": "\\b(init)\\b",
@@ -300,12 +355,15 @@
       "end": "(?=\\()"
     },
     "functionDeclaration": {
-      "begin": "\\b(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "begin": "\\b(?:(abstract)(\\s+))?(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
       "beginCaptures": {
         "1": {
+          "name": "storage.modifier.abstract.froglet"
+        },
+        "3": {
           "name": "keyword.declaration.function.froglet"
         },
-        "2": {
+        "4": {
           "name": "entity.name.function.froglet"
         }
       },

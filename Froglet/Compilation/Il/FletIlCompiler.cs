@@ -126,6 +126,10 @@ public sealed class FletIlCompiler
                 {
                     pending.Push(instruction.Operand);
                 }
+                else if (instruction.OpCode == OpCode.CallObjectMethod)
+                {
+                    AddObjectMethodCandidates(instruction, pending);
+                }
             }
         }
         return reachable;
@@ -158,6 +162,10 @@ public sealed class FletIlCompiler
             {
                 pending.Push(instruction.Operand);
             }
+            else if (instruction.OpCode == OpCode.CallObjectMethod)
+            {
+                AddObjectMethodCandidates(instruction, pending);
+            }
         }
     }
 
@@ -166,10 +174,29 @@ public sealed class FletIlCompiler
         foreach (FletClass classDefinition in _module.Classes)
         {
             foreach (FletMethod method in classDefinition.Methods.Where(method =>
-                         method.Name is "equals" or "hashCode" or "toString"))
+                         method.Name is "equals" or "hashCode" or "toString" && method.FunctionId >= 0))
             {
                 pending.Push(method.FunctionId);
             }
+        }
+    }
+
+    private void AddObjectMethodCandidates(Instruction instruction, Stack<int> pending)
+    {
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != Froglet.Runtime.FletValueKind.String)
+        {
+            return;
+        }
+
+        string methodName = _module.Constants[instruction.Operand].AsString();
+        foreach (FletMethod method in _module.Classes
+                     .SelectMany(classDefinition => classDefinition.Methods)
+                     .Where(method => method.FunctionId >= 0 &&
+                                      method.ParameterCount == instruction.Operand2 &&
+                                      string.Equals(method.Name, methodName, StringComparison.Ordinal)))
+        {
+            pending.Push(method.FunctionId);
         }
     }
 

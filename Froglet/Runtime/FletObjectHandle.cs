@@ -43,7 +43,8 @@ public sealed class FletObjectHandle
         EnsureValid();
         for (int slot = 0; slot < Value.ClassDefinition.Fields.Count; slot++)
         {
-            if (string.Equals(Value.ClassDefinition.Fields[slot].Name, name, StringComparison.Ordinal))
+            if (string.Equals(Value.ClassDefinition.Fields[slot].Name, name, StringComparison.Ordinal) &&
+                !Value.ClassDefinition.Fields[slot].IsPrivate)
                 return new FletFieldHandle(this, slot);
         }
 

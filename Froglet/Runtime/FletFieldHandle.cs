@@ -19,7 +19,11 @@ public readonly struct FletFieldHandle
 
     public string? TypeName => Definition.TypeName;
 
-    public bool IsReadOnly => Definition.IsReadOnly;
+    public bool IsConst => Definition.IsConst;
+
+    public bool IsReadOnly => Definition.IsConst || Definition.IsReadOnly;
+
+    public bool IsPrivate => Definition.IsPrivate;
 
     public FletValue GetValue()
     {
@@ -31,7 +35,7 @@ public readonly struct FletFieldHandle
     {
         _owner.EnsureValid();
         FletField field = Definition;
-        if (field.IsReadOnly)
+        if (field.IsConst || field.IsReadOnly)
             throw new InvalidOperationException($"Field '{field.Name}' is read-only.");
         if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(value, field.TypeName))
         {

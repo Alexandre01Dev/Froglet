@@ -19,4 +19,14 @@ public final class FrogletCompletionContributorTest {
         assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("var values: List<In"));
         assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("List<List<Str"));
     }
+
+    @Test
+    public void inheritanceHeadersUseNominalTypeCompletion() {
+        assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("class Frog extends Ent"));
+        assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("class Frog : Named, Upd"));
+        assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("interface Named : Tag"));
+        assertTrue(FrogletCompletionContributor.inheritanceTypePosition("class Frog extends Ent").equals("base"));
+        assertTrue(FrogletCompletionContributor.inheritanceTypePosition("class Frog : Named, Upd")
+            .equals("interface"));
+    }
 }

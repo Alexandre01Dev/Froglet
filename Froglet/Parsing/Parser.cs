@@ -69,8 +69,14 @@ internal sealed class Parser
         if (Current.Kind == SyntaxKind.ExportKeyword)
             return ParseExportDeclaration();
 
+        if (Current.Kind == SyntaxKind.AbstractKeyword && Peek(1).Kind == SyntaxKind.ClassKeyword)
+            return ParseClassDeclaration();
+
         if (Current.Kind == SyntaxKind.ClassKeyword)
             return ParseClassDeclaration();
+
+        if (Current.Kind == SyntaxKind.InterfaceKeyword)
+            return ParseInterfaceDeclaration();
 
         if (Current.Kind == SyntaxKind.InitKeyword)
         {
@@ -100,6 +106,9 @@ internal sealed class Parser
 
         if (Current.Kind == SyntaxKind.ContinueKeyword)
             return ParseContinueStatement();
+
+        if (Current.Kind == SyntaxKind.AbstractKeyword && Peek(1).Kind == SyntaxKind.FunKeyword)
+            return ParseFunctionDeclaration();
 
         if (Current.Kind == SyntaxKind.FunKeyword)
             return ParseFunctionDeclaration();
@@ -200,20 +209,44 @@ internal sealed class Parser
 
     private ClassDeclarationSyntax ParseClassDeclaration()
     {
+        SyntaxToken? abstractKeyword = Current.Kind == SyntaxKind.AbstractKeyword ? NextToken() : null;
         SyntaxToken classKeyword = MatchToken(SyntaxKind.ClassKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken? extendsKeyword = null;
+        TypeReferenceSyntax? baseType = null;
+        SyntaxToken? interfaceColonToken = null;
+        List<TypeReferenceSyntax> interfaceTypes = [];
+        List<SyntaxToken> interfaceCommaTokens = [];
+        if (Current.Kind == SyntaxKind.ExtendsKeyword)
+        {
+            extendsKeyword = NextToken();
+            baseType = ParseTypeReference();
+        }
+        if (Current.Kind == SyntaxKind.ColonToken)
+        {
+            interfaceColonToken = NextToken();
+            while (Current.Kind is not SyntaxKind.OpenBraceToken and not SyntaxKind.EndOfFileToken)
+            {
+                interfaceTypes.Add(ParseTypeReference());
+                if (Current.Kind != SyntaxKind.CommaToken)
+                    break;
+                interfaceCommaTokens.Add(NextToken());
+            }
+        }
         SyntaxToken openBraceToken = MatchToken(SyntaxKind.OpenBraceToken);
         List<StatementSyntax> members = [];
         SkipSeparators();
 
         while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
         {
-            if (Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword ||
+            if (Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword or
+                SyntaxKind.PrivateKeyword or SyntaxKind.ReadonlyKeyword ||
                 IsTypeFirstVariableDeclarationStart())
             {
-                members.Add(ParseVariableDeclaration());
+                members.Add(ParseClassFieldDeclaration());
             }
-            else if (Current.Kind == SyntaxKind.FunKeyword)
+            else if (Current.Kind == SyntaxKind.FunKeyword ||
+                     Current.Kind == SyntaxKind.AbstractKeyword && Peek(1).Kind == SyntaxKind.FunKeyword)
             {
                 members.Add(ParseFunctionDeclaration());
             }
@@ -240,8 +273,73 @@ internal sealed class Parser
 
         SyntaxToken closeBraceToken = MatchToken(SyntaxKind.CloseBraceToken);
         return new ClassDeclarationSyntax(
+            abstractKeyword,
             classKeyword,
             identifier,
+            extendsKeyword,
+            baseType,
+            interfaceColonToken,
+            interfaceTypes,
+            interfaceCommaTokens,
+            openBraceToken,
+            members,
+            closeBraceToken);
+    }
+
+    private InterfaceDeclarationSyntax ParseInterfaceDeclaration()
+    {
+        SyntaxToken interfaceKeyword = MatchToken(SyntaxKind.InterfaceKeyword);
+        SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken? interfaceColonToken = null;
+        List<TypeReferenceSyntax> baseInterfaces = [];
+        List<SyntaxToken> interfaceCommaTokens = [];
+        if (Current.Kind == SyntaxKind.ColonToken)
+        {
+            interfaceColonToken = NextToken();
+            while (Current.Kind is not SyntaxKind.OpenBraceToken and not SyntaxKind.EndOfFileToken)
+            {
+                baseInterfaces.Add(ParseTypeReference());
+                if (Current.Kind != SyntaxKind.CommaToken)
+                    break;
+                interfaceCommaTokens.Add(NextToken());
+            }
+        }
+
+        SyntaxToken openBraceToken = MatchToken(SyntaxKind.OpenBraceToken);
+        List<StatementSyntax> members = [];
+        SkipSeparators();
+
+        while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
+        {
+            if (Current.Kind == SyntaxKind.FunKeyword ||
+                Current.Kind == SyntaxKind.AbstractKeyword && Peek(1).Kind == SyntaxKind.FunKeyword)
+            {
+                members.Add(ParseFunctionDeclaration());
+            }
+            else
+            {
+                Diagnostics.Report(
+                    "FLET1106",
+                    "An interface body can contain only methods.",
+                    _source,
+                    Current.Span);
+                members.Add(ParseStatement());
+            }
+
+            if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
+                SkipSeparators();
+            else if (Current.Kind != SyntaxKind.CloseBraceToken)
+                Diagnostics.Report("FLET1101", "Expected ';' or a line break between interface members.",
+                    _source, Current.Span);
+        }
+
+        SyntaxToken closeBraceToken = MatchToken(SyntaxKind.CloseBraceToken);
+        return new InterfaceDeclarationSyntax(
+            interfaceKeyword,
+            identifier,
+            interfaceColonToken,
+            baseInterfaces,
+            interfaceCommaTokens,
             openBraceToken,
             members,
             closeBraceToken);
@@ -358,6 +456,7 @@ internal sealed class Parser
 
     private FunctionDeclarationSyntax ParseFunctionDeclaration()
     {
+        SyntaxToken? abstractKeyword = Current.Kind == SyntaxKind.AbstractKeyword ? NextToken() : null;
         SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
@@ -379,9 +478,32 @@ internal sealed class Parser
             returnTypeColon = NextToken();
             returnType = ParseTypeReference();
         }
-        SkipSeparators();
-        BlockStatementSyntax body = ParseRequiredBlock("function declaration");
+        BlockStatementSyntax? body;
+        if (Current.Kind == SyntaxKind.OpenBraceToken)
+        {
+            body = ParseBlockStatement();
+        }
+        else if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
+        {
+            int offset = 0;
+            while (Peek(offset).Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
+                offset++;
+            if (Peek(offset).Kind == SyntaxKind.OpenBraceToken)
+            {
+                SkipSeparators();
+                body = ParseBlockStatement();
+            }
+            else
+            {
+                body = null;
+            }
+        }
+        else
+        {
+            body = null;
+        }
         return new FunctionDeclarationSyntax(
+            abstractKeyword,
             funKeyword,
             identifier,
             openParenthesis,
@@ -501,6 +623,58 @@ internal sealed class Parser
             equalsToken,
             initializer,
             refKeyword);
+    }
+
+    private VariableDeclarationSyntax ParseClassFieldDeclaration()
+    {
+        SyntaxToken? privateKeyword = null;
+        SyntaxToken? readonlyKeyword = null;
+        while (true)
+        {
+            if (Current.Kind == SyntaxKind.PrivateKeyword)
+            {
+                privateKeyword ??= NextToken();
+                continue;
+            }
+            if (Current.Kind == SyntaxKind.ReadonlyKeyword)
+            {
+                readonlyKeyword ??= NextToken();
+                continue;
+            }
+            break;
+        }
+
+        SyntaxToken? keyword = Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword
+            ? NextToken()
+            : null;
+        SyntaxToken identifier;
+        SyntaxToken? colonToken = null;
+        TypeReferenceSyntax? type = null;
+        if (IsTypeFirstVariableDeclarationStart())
+        {
+            type = ParseTypeReference();
+            identifier = MatchToken(SyntaxKind.IdentifierToken);
+        }
+        else
+        {
+            identifier = MatchToken(SyntaxKind.IdentifierToken);
+            if (Current.Kind == SyntaxKind.ColonToken)
+            {
+                colonToken = NextToken();
+                type = ParseTypeReference();
+            }
+        }
+        SyntaxToken equalsToken = MatchToken(SyntaxKind.EqualsToken);
+        ExpressionSyntax initializer = ParseExpression();
+        return new VariableDeclarationSyntax(
+            keyword,
+            identifier,
+            colonToken,
+            type,
+            equalsToken,
+            initializer,
+            privateKeyword: privateKeyword,
+            readonlyKeyword: readonlyKeyword);
     }
 
     private bool IsTypeFirstVariableDeclarationStart()

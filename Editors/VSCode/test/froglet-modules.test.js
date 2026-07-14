@@ -412,6 +412,136 @@ test("class index exposes constructors, fields, methods, and method context", ()
   assert.equal(context.method.name, "add");
 });
 
+test("interfaces and abstract classes index inherited contracts and concrete dynamic dispatch", () => {
+  const typeFile = fixture("../classes/inheritance.flet");
+  const index = createModuleIndex([typeFile], path.dirname(typeFile.path));
+  const module = index.modules[0];
+  const named = module.classes.find((candidate) => candidate.name === "Named");
+  const entity = module.classes.find((candidate) => candidate.name === "Entity");
+  const frog = module.classes.find((candidate) => candidate.name === "Frog");
+  const frogMembers = getClassMembers(index, typeFile.path, "Frog");
+  const namedMembers = getClassMembers(index, typeFile.path, "Named");
+  const symbols = getClassSymbols(index, typeFile.path);
+
+  assert.equal(named.isInterface, true);
+  assert.equal(named.methods[0].hasBody, false);
+  assert.equal(entity.isAbstract, true);
+  assert.equal(frog.baseClass, entity);
+  assert.deepEqual(frog.interfaces.map((candidate) => candidate.name), ["Updatable"]);
+  assert.ok(frogMembers.some((member) => member.name === "describe" && member.declaringClass === "Entity"));
+  assert.ok(frogMembers.some((member) => member.name === "label"));
+  assert.equal(frogMembers.some((member) => member.name === "id"), false);
+  assert.deepEqual(namedMembers.map((member) => member.name), ["name"]);
+  assert.equal(symbols.get("Named").isInstantiable, false);
+  assert.equal(symbols.get("Entity").isInstantiable, false);
+  assert.equal(symbols.get("Frog").isInstantiable, true);
+  assert.equal(index.diagnostics.some((entry) => /^FLET14(?:1[5-9]|2\d)$/u.test(entry.code)), false);
+});
+
+test("body detection preserves generic return types before following bodyless members", () => {
+  const root = path.resolve("/virtual/froglet-interface-generic-methods");
+  const source = `
+interface Inventory {
+    fun items(): List<Int>
+    fun count(): Int
+}
+abstract class InventoryBase : Inventory {
+    abstract fun items(): List<Int>
+    abstract fun count(): Int
+}
+`;
+  const index = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root);
+  const inventory = index.modules[0].classes.find((candidate) => candidate.name === "Inventory");
+
+  assert.deepEqual(inventory.methods.map((method) => [method.returnType, method.hasBody]), [
+    ["List<Int>", false], ["Int", false]
+  ]);
+  assert.equal(index.diagnostics.some((entry) => ["FLET1416", "FLET1417"].includes(entry.code)), false);
+});
+
+test("inheritance navigation resolves base/interface names and inherited member declarations", () => {
+  const typeFile = fixture("../classes/inheritance.flet");
+  const index = createModuleIndex([typeFile], path.dirname(typeFile.path));
+  const source = typeFile.source;
+  const baseTarget = resolveSymbolAt(index, typeFile.path, source.indexOf("extends Entity") + 10);
+  const interfaceTarget = resolveSymbolAt(index, typeFile.path, source.indexOf(": Updatable") + 3);
+  const inheritedTarget = resolveSymbolAt(index, typeFile.path, source.lastIndexOf("frog.label") + 7);
+
+  assert.equal(baseTarget.name, "Entity");
+  assert.equal(baseTarget.kind, "class");
+  assert.equal(interfaceTarget.name, "Updatable");
+  assert.equal(interfaceTarget.kind, "interface");
+  assert.equal(inheritedTarget.className, "Entity");
+  assert.equal(inheritedTarget.name, "label");
+  assert.ok(findReferences(index, inheritedTarget, true).length >= 2);
+});
+
+test("class hierarchy diagnostics cover bodies, base kinds, cycles, signatures, and construction", () => {
+  const root = path.resolve("/virtual/froglet-hierarchy-diagnostics");
+  const source = `
+interface IBody { fun body(): Int { return 1; } init() {} }
+interface IUnknown : Missing { fun run(value: Int): Int }
+class ConcreteAbstract { abstract fun missing(): Int }
+class Bodyless { fun missing(): Int }
+abstract class AbstractBody { abstract fun bad(): Int { return 1; } }
+class Plain { fun run(value: String): Int { return 1; } }
+class WrongBase extends IBody : Plain, Missing { }
+class MissingImpl : IUnknown { }
+class WrongSignature : IUnknown { fun run(value: String): Int { return 1; } }
+class CycleA extends CycleB { }
+class CycleB extends CycleA { }
+var interfaceValue = IBody();
+var abstractValue = AbstractBody();
+`;
+  const codes = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root)
+    .diagnostics.map((entry) => entry.code);
+
+  for (const code of ["FLET1415", "FLET1416", "FLET1417", "FLET1418", "FLET1419", "FLET1420",
+    "FLET1422", "FLET1423", "FLET1424", "FLET1425", "FLET1426", "FLET1427", "FLET1428"]) {
+    assert.ok(codes.includes(code), `Expected ${code}.`);
+  }
+});
+
+test("unknown base classes report FLET1421 and derived constructor arguments satisfy base/interface types", () => {
+  const root = path.resolve("/virtual/froglet-hierarchy-assignability");
+  const source = `
+interface Named { fun name(): String }
+abstract class Entity : Named { }
+class Frog extends Entity { fun name(): String { return "frog"; } }
+class UnknownDerived extends MissingBase { }
+class Holder {
+    init(named: Named, entity: Entity) { }
+}
+var valid = Holder(Frog(), Frog());
+var invalid = Holder(1, Frog());
+`;
+  const diagnostics = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root).diagnostics;
+
+  assert.equal(diagnostics.filter((entry) => entry.code === "FLET1421").length, 1);
+  assert.equal(diagnostics.filter((entry) => entry.code === "FLET1216").length, 1);
+});
+
+test("derived classes cannot access inherited private fields or write inherited readonly fields", () => {
+  const root = path.resolve("/virtual/froglet-inherited-field-access");
+  const source = `
+class Base {
+    private var secret: Int = 1;
+    readonly label: String = "base";
+}
+class Derived extends Base {
+    fun invalid(): Void { this.secret = 2; this.label = "derived"; }
+}
+`;
+  const modulePath = path.join(root, "main.flet");
+  const index = createModuleIndex([{ path: modulePath, source }], root);
+  const insideDerived = source.indexOf("this.secret");
+  const members = getClassMembers(index, modulePath, "Derived", insideDerived);
+
+  assert.equal(members.some((member) => member.name === "secret"), false);
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1411"));
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1412"));
+});
+
 test("class index exposes one typed constructor as the class callable", () => {
   const classFile = fixture("../classes/player.flet");
   const index = createModuleIndex([classFile], path.dirname(classFile.path));
@@ -424,6 +554,8 @@ test("class index exposes one typed constructor as the class callable", () => {
   assert.equal(classDefinition.constructors.length, 1);
   assert.equal(classDefinition.constructor.parameters[0].typeName, "String");
   assert.equal(classDefinition.constructor.parameters[1].typeName, "Any");
+  assert.equal(classDefinition.fields[0].isReadonly, true);
+  assert.equal(classDefinition.fields[0].isConstant, false);
   assert.equal(classSymbol.signature, "Player(name: String, x: Any): Player");
   assert.equal(classSymbol.parameters.length, 2);
   assert.equal(context.insideConstructor, true);
@@ -434,7 +566,7 @@ test("semicolon-free fields stop before init declarations", () => {
   const root = path.resolve("/virtual/froglet-field-init-boundary");
   const source = `
 class Player {
-    const name: String = "unknown"
+    readonly name: String = "unknown"
     init(name: String) { this.name = name; }
 }
 var player = Player("Froggy");
@@ -536,23 +668,54 @@ var wrong = Player(42);
   }
 });
 
-test("constructor const initialization is allowed only through this", () => {
-  const root = path.resolve("/virtual/froglet-constructor-const");
+test("const is immutable while readonly is writable inside its declaring class", () => {
+  const root = path.resolve("/virtual/froglet-field-access");
   const source = `
 class Player {
-    const name: String = "unknown";
+    const id: Int = 1;
+    readonly name: String = "unknown";
+    private var health: Int = 100;
     init(name: String, other: Player) {
         this.name = name;
-        other.name = "changed";
+        other.name = "changed inside class";
+        this.id = 2;
+        other.health = 90;
     }
 }
 var player = Player("Froggy", null);
+player.name = "outside";
+print(player.health);
 `;
-  const diagnostics = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root)
-    .diagnostics.filter((entry) => entry.code === "FLET1404");
+  const diagnostics = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root).diagnostics;
 
-  assert.equal(diagnostics.length, 1);
-  assert.match(diagnostics[0].message, /constant field 'name'/u);
+  assert.equal(diagnostics.filter((entry) => entry.code === "FLET1404").length, 1);
+  assert.equal(diagnostics.filter((entry) => entry.code === "FLET1412").length, 1);
+  assert.equal(diagnostics.filter((entry) => entry.code === "FLET1411").length, 1);
+});
+
+test("class field modifiers drive validation and context-aware completion", () => {
+  const root = path.resolve("/virtual/froglet-field-modifiers");
+  const source = `
+class Vault {
+    readonly const invalid: Int = 0;
+    readonly label: String = "vault";
+    private var secret: Int = 42;
+    fun reveal(): Int { return this.secret; }
+}
+Vault vault = Vault();
+`;
+  const modulePath = path.join(root, "main.flet");
+  const index = createModuleIndex([{ path: modulePath, source }], root);
+  const outsideMembers = getClassMembers(index, modulePath, "Vault");
+  const insideMembers = getClassMembers(index, modulePath, "Vault", source.indexOf("this.secret"));
+  const readonlyMember = outsideMembers.find((member) => member.name === "label");
+
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1413"));
+  assert.equal(outsideMembers.some((member) => member.name === "secret"), false);
+  assert.equal(insideMembers.some((member) => member.name === "secret"), true);
+  assert.equal(readonlyMember.readOnly, true);
+  assert.match(readonlyMember.documentation, /getter-only outside/u);
+  assert.match(readonlyMember.documentation, /Generated C# wrappers expose a getter only/u);
 });
 
 test("class value hooks require exact signatures and a paired equals/hashCode contract", () => {
@@ -639,6 +802,8 @@ test("entry exported classes and typed globals expose C# binding names", () => {
   const modulePath = path.join(root, "main.flet");
   const source = `
 export class Player {
+    readonly name: String = "unknown";
+    private var secret: Int = 7;
     var health: Int = 100;
     fun damage(amount: Int): Int { return this.health - amount; }
 }
@@ -653,6 +818,8 @@ export const gameTitle: String = "Froglet";
   assert.equal(playerClass.exported, true);
   assert.equal(playerClass.generatedName, "PlayerFlet");
   assert.equal(playerClass.generatedMethodsRealTimeCertified, false);
+  assert.match(playerClass.documentation, /Private fields are omitted/u);
+  assert.match(playerClass.documentation, /const and readonly fields are getter-only/u);
   assert.deepEqual(globals.map((global) => [global.name, global.typeName, global.generatedName]), [
     ["player", "Player", "GetPlayer"],
     ["gameTitle", "String", "GetGameTitle"]

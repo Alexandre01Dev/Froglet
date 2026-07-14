@@ -21,6 +21,9 @@ function createModuleIndex(files, rootPath, nativeSymbols = language.nativeSymbo
     language.modules.projectManifest.defaultAutoIncludes);
   const index = { rootPath: normalizedRoot, modules, modulesByPath, modulesByName, nativeByPath, autoIncludes,
     projectManifest };
+  for (const module of modules) {
+    resolveTypeHierarchies(module);
+  }
   index.diagnostics = [...collectModuleDiagnostics(index), ...(projectManifest?.diagnostics ?? [])];
   return index;
 }
@@ -65,8 +68,10 @@ function parseModule(source, filePath, rootPath) {
         index = parsed.nextIndex;
         continue;
       }
-      if (tokens[index + 1]?.text === "class") {
-        const parsed = parseClass(tokens, index + 1, true);
+      if (tokens[index + 1]?.text === "class" ||
+          tokens[index + 1]?.text === "abstract" && tokens[index + 2]?.text === "class") {
+        const classIndex = tokens[index + 1].text === "abstract" ? index + 2 : index + 1;
+        const parsed = parseClass(tokens, classIndex, true, tokens[index + 1].text === "abstract");
         if (parsed.value) {
           classes.push(parsed.value);
         }
@@ -92,20 +97,48 @@ function parseModule(source, filePath, rootPath) {
       continue;
     }
     if (token.text === "fun") {
-      const parsed = parseFunction(tokens, index, false, token.start);
+      const parsed = parseFunction(tokens, index, false, token.start, false);
       if (parsed.value) {
         functions.push(parsed.value);
       }
       index = parsed.nextIndex;
       continue;
     }
-    if (token.text === "class") {
-      const parsed = parseClass(tokens, index, false);
+    if (token.text === "abstract" && tokens[index + 1]?.text === "class") {
+      const parsed = parseClass(tokens, index + 1, false, true);
       if (parsed.value) {
         classes.push(parsed.value);
       }
       syntaxIssues.push(...parsed.issues);
       executableTokens.push(token);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "class") {
+      const parsed = parseClass(tokens, index, false, false);
+      if (parsed.value) {
+        classes.push(parsed.value);
+      }
+      syntaxIssues.push(...parsed.issues);
+      executableTokens.push(token);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "interface") {
+      const parsed = parseInterface(tokens, index);
+      if (parsed.value) {
+        classes.push(parsed.value);
+      }
+      syntaxIssues.push(...parsed.issues);
+      executableTokens.push(token);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "abstract" && tokens[index + 1]?.text === "fun") {
+      const parsed = parseFunction(tokens, index + 1, false, token.start, true);
+      if (parsed.value) {
+        functions.push(parsed.value);
+      }
       index = parsed.nextIndex;
       continue;
     }
@@ -267,7 +300,7 @@ function parseImport(tokens, startIndex) {
   };
 }
 
-function parseFunction(tokens, funIndex, exported, declarationStart) {
+function parseFunction(tokens, funIndex, exported, declarationStart, isAbstract = false) {
   const nameToken = tokens[funIndex + 1];
   const openIndex = funIndex + 2;
   if (nameToken?.kind !== "identifier" || tokens[openIndex]?.text !== "(") {
@@ -279,10 +312,11 @@ function parseFunction(tokens, funIndex, exported, declarationStart) {
   let cursor = parameterList.nextIndex;
   let returnType = "Any";
   if (tokens[cursor]?.text === ":" && tokens[cursor + 1]?.kind === "identifier") {
-    returnType = tokens[cursor + 1].text;
-    cursor += 2;
+    const typeReference = parseTypeName(tokens, cursor + 1);
+    returnType = typeReference.name;
+    cursor = typeReference.nextIndex;
   }
-  const openBraceIndex = findNextToken(tokens, cursor, "{");
+  const openBraceIndex = tokens[cursor]?.text === "{" ? cursor : -1;
   const closeBraceIndex = openBraceIndex >= 0 ? matchingCloseBrace(tokens, openBraceIndex) : -1;
   const formattedParameters = parameters
     .map((parameter) => `${parameter.isReference ? "ref " : ""}${parameter.name}: ${parameter.typeName}`)
@@ -294,6 +328,9 @@ function parseFunction(tokens, funIndex, exported, declarationStart) {
       nameEnd: nameToken.end,
       declarationStart,
       exported,
+      isAbstract,
+      explicitlyAbstract: isAbstract,
+      hasBody: openBraceIndex >= 0,
       parameters,
       returnType,
       signature: `${nameToken.text}(${formattedParameters}): ${returnType}`,
@@ -304,11 +341,33 @@ function parseFunction(tokens, funIndex, exported, declarationStart) {
   };
 }
 
-function parseClass(tokens, classIndex, exported) {
+function parseClass(tokens, classIndex, exported, isAbstract = false) {
   const issues = [];
   const keyword = tokens[classIndex];
   const nameToken = tokens[classIndex + 1];
-  const openBraceIndex = classIndex + 2;
+  let cursor = classIndex + 2;
+  let baseType;
+  let baseTypeToken;
+  const interfaceTypes = [];
+  const interfaceTypeTokens = [];
+  if (tokens[cursor]?.text === "extends") {
+    baseTypeToken = tokens[cursor + 1];
+    if (baseTypeToken?.kind === "identifier") {
+      baseType = baseTypeToken.text;
+      cursor += 2;
+    }
+  }
+  if (tokens[cursor]?.text === ":") {
+    cursor++;
+    while (tokens[cursor]?.kind === "identifier") {
+      interfaceTypes.push(tokens[cursor].text);
+      interfaceTypeTokens.push(tokens[cursor]);
+      cursor++;
+      if (tokens[cursor]?.text !== ",") break;
+      cursor++;
+    }
+  }
+  const openBraceIndex = cursor;
   if (nameToken?.kind !== "identifier" || tokens[openBraceIndex]?.text !== "{") {
     return {
       value: undefined,
@@ -321,24 +380,27 @@ function parseClass(tokens, classIndex, exported) {
   const fields = [];
   const methods = [];
   const constructors = [];
-  let cursor = openBraceIndex + 1;
+  cursor = openBraceIndex + 1;
   while (cursor < endIndex) {
     const token = tokens[cursor];
     if (token.text === ";") {
       cursor++;
       continue;
     }
-    if (token.text === "var" || token.text === "const" || isTypeFirstFieldStart(tokens, cursor)) {
+    if (["var", "const", "private", "readonly"].includes(token.text) ||
+        isTypeFirstFieldStart(tokens, cursor)) {
       const parsed = parseClassField(tokens, cursor, endIndex);
       if (parsed.value) {
-        fields.push(parsed.value);
+        fields.push({ ...parsed.value, declaringClass: nameToken.text });
       }
       issues.push(...parsed.issues);
       cursor = parsed.nextIndex;
       continue;
     }
-    if (token.text === "fun") {
-      const parsed = parseFunction(tokens, cursor, false, token.start);
+    if (token.text === "fun" || token.text === "abstract" && tokens[cursor + 1]?.text === "fun") {
+      const abstractMethod = token.text === "abstract";
+      const funIndex = abstractMethod ? cursor + 1 : cursor;
+      const parsed = parseFunction(tokens, funIndex, false, token.start, abstractMethod);
       if (parsed.value) {
         methods.push({ ...parsed.value, declaringClass: nameToken.text });
       }
@@ -360,6 +422,13 @@ function parseClass(tokens, classIndex, exported) {
   return {
     value: {
       name: nameToken.text,
+      kind: "class",
+      isInterface: false,
+      isAbstract,
+      baseType,
+      baseTypeToken,
+      interfaceTypes,
+      interfaceTypeTokens,
       nameStart: nameToken.start,
       nameEnd: nameToken.end,
       start: keyword.start,
@@ -373,6 +442,95 @@ function parseClass(tokens, classIndex, exported) {
       exported,
       generatedName: exported ? `${nameToken.text}${language.classes.generatedClassSuffix}` : undefined,
       generatedMethodsRealTimeCertified: language.classes.generatedMethodsRealTimeCertified
+    },
+    issues,
+    nextIndex: closeBraceIndex >= 0 ? closeBraceIndex + 1 : tokens.length
+  };
+}
+
+function parseInterface(tokens, interfaceIndex) {
+  const issues = [];
+  const keyword = tokens[interfaceIndex];
+  const nameToken = tokens[interfaceIndex + 1];
+  let cursor = interfaceIndex + 2;
+  const interfaceTypes = [];
+  const interfaceTypeTokens = [];
+  if (tokens[cursor]?.text === ":") {
+    cursor++;
+    while (tokens[cursor]?.kind === "identifier") {
+      interfaceTypes.push(tokens[cursor].text);
+      interfaceTypeTokens.push(tokens[cursor]);
+      cursor++;
+      if (tokens[cursor]?.text !== ",") break;
+      cursor++;
+    }
+  }
+  const openBraceIndex = cursor;
+  if (nameToken?.kind !== "identifier" || tokens[openBraceIndex]?.text !== "{") {
+    return {
+      value: undefined,
+      issues: [issue("FLET1401", keyword, "Invalid interface declaration.")],
+      nextIndex: skipTopLevelStatement(tokens, interfaceIndex + 1)
+    };
+  }
+  const closeBraceIndex = matchingCloseBrace(tokens, openBraceIndex);
+  const endIndex = closeBraceIndex >= 0 ? closeBraceIndex : tokens.length;
+  const methods = [];
+  const constructors = [];
+  cursor = openBraceIndex + 1;
+  while (cursor < endIndex) {
+    const token = tokens[cursor];
+    if (token.text === ";") {
+      cursor++;
+      continue;
+    }
+    if (token.text === "fun" || token.text === "abstract" && tokens[cursor + 1]?.text === "fun") {
+      const explicitlyAbstract = token.text === "abstract";
+      const funIndex = explicitlyAbstract ? cursor + 1 : cursor;
+      const parsed = parseFunction(tokens, funIndex, false, token.start, explicitlyAbstract);
+      if (parsed.value) {
+        methods.push({ ...parsed.value, declaringClass: nameToken.text, isAbstract: true,
+          explicitlyAbstract });
+      }
+      cursor = Math.min(parsed.nextIndex, endIndex);
+      continue;
+    }
+    if (token.text === "init") {
+      const parsed = parseConstructor(tokens, cursor, nameToken.text);
+      if (parsed.value) constructors.push(parsed.value);
+      issues.push(issue("FLET1419", token, `Interface '${nameToken.text}' cannot declare a constructor.`));
+      cursor = Math.min(parsed.nextIndex, endIndex);
+      continue;
+    }
+    if (["var", "const", "private", "readonly"].includes(token.text) ||
+        isTypeFirstFieldStart(tokens, cursor)) {
+      issues.push(issue("FLET1414", token, `Interface '${nameToken.text}' cannot declare fields.`));
+    } else {
+      issues.push(issue("FLET1106", token, "An interface body can contain only methods."));
+    }
+    cursor = skipClassMember(tokens, cursor, endIndex);
+  }
+  return {
+    value: {
+      name: nameToken.text,
+      nameStart: nameToken.start,
+      nameEnd: nameToken.end,
+      kind: "interface",
+      isInterface: true,
+      isAbstract: true,
+      baseType: undefined,
+      interfaceTypes,
+      interfaceTypeTokens,
+      start: keyword.start,
+      end: closeBraceIndex >= 0 ? tokens[closeBraceIndex].end : nameToken.end,
+      bodyStart: tokens[openBraceIndex].end,
+      bodyEnd: closeBraceIndex >= 0 ? tokens[closeBraceIndex].start : nameToken.end,
+      fields: [],
+      methods,
+      constructors,
+      constructor: undefined,
+      exported: false,
+      generatedMethodsRealTimeCertified: false
     },
     issues,
     nextIndex: closeBraceIndex >= 0 ? closeBraceIndex + 1 : tokens.length
@@ -477,8 +635,9 @@ function parseParameterList(tokens, openIndex) {
     }
     const parameter = { name: tokens[cursor].text, typeName: "Any", isReference };
     if (tokens[cursor + 1]?.text === ":" && tokens[cursor + 2]?.kind === "identifier") {
-      parameter.typeName = tokens[cursor + 2].text;
-      cursor += 2;
+      const typeReference = parseTypeName(tokens, cursor + 2);
+      parameter.typeName = typeReference.name;
+      cursor = typeReference.nextIndex - 1;
     }
     parameters.push(parameter);
     cursor++;
@@ -492,11 +651,34 @@ function parseParameterList(tokens, openIndex) {
   return { parameters, nextIndex: tokens[cursor]?.text === ")" ? cursor + 1 : cursor };
 }
 
+function parseTypeName(tokens, startIndex) {
+  const first = tokens[startIndex];
+  if (first?.kind !== "identifier") return { name: "Any", nextIndex: startIndex };
+  let cursor = startIndex + 1;
+  let name = first.text;
+  if (tokens[cursor]?.text !== "<") return { name, nextIndex: cursor };
+  let depth = 0;
+  while (cursor < tokens.length) {
+    const token = tokens[cursor++];
+    name += token.text;
+    if (token.text === "<") depth++;
+    if (token.text === ">" && --depth === 0) break;
+  }
+  return { name, nextIndex: cursor };
+}
+
 function parseClassField(tokens, startIndex, classEndIndex) {
   const issues = [];
   const firstToken = tokens[startIndex];
-  const modifier = ["var", "const"].includes(firstToken.text) ? firstToken : undefined;
-  let cursor = startIndex + (modifier ? 1 : 0);
+  let cursor = startIndex;
+  let privateToken;
+  let readonlyToken;
+  while (["private", "readonly"].includes(tokens[cursor]?.text)) {
+    if (tokens[cursor].text === "private") privateToken ??= tokens[cursor];
+    if (tokens[cursor].text === "readonly") readonlyToken ??= tokens[cursor];
+    cursor++;
+  }
+  const modifier = ["var", "const"].includes(tokens[cursor]?.text) ? tokens[cursor++] : undefined;
   const firstIdentifier = tokens[cursor];
   const typeFirst = firstIdentifier?.kind === "identifier" &&
     tokens[cursor + 1]?.kind === "identifier" && tokens[cursor + 2]?.text === "=";
@@ -522,7 +704,8 @@ function parseClassField(tokens, startIndex, classEndIndex) {
   }
   const initializerStart = cursor;
   while (cursor < classEndIndex && tokens[cursor].text !== ";") {
-    if (cursor > initializerStart && (["var", "const", "fun", "init"].includes(tokens[cursor].text) ||
+    if (cursor > initializerStart &&
+        (["var", "const", "private", "readonly", "fun", "init"].includes(tokens[cursor].text) ||
         isTypeFirstFieldStart(tokens, cursor))) {
       break;
     }
@@ -539,17 +722,28 @@ function parseClassField(tokens, startIndex, classEndIndex) {
   if (typeName === "Any" && initializerTokens.length === 1) {
     typeName = literalType(initializerTokens[0]) ?? typeName;
   }
+  const isConstant = modifier?.text === "const";
+  const isReadonly = Boolean(readonlyToken);
+  const isPrivate = Boolean(privateToken);
+  if (isConstant && isReadonly) {
+    issues.push(issue("FLET1413", readonlyToken, `Field '${nameToken.text}' cannot be both const and readonly.`));
+  }
+  const signatureModifiers = [isPrivate ? "private" : "", isReadonly ? "readonly" : "",
+    isConstant ? "const" : ""].filter(Boolean).join(" ");
   return {
     value: {
       name: nameToken.text,
       nameStart: nameToken.start,
       nameEnd: nameToken.end,
       typeName,
-      readOnly: modifier?.text === "const",
+      isConstant,
+      isReadonly,
+      isPrivate,
+      readOnly: isConstant || isReadonly,
       declarationLayout: typeFirst
         ? modifier ? `${modifier.text}-type-first` : "type-first"
         : annotatedNameFirst ? "name-first-annotated" : "name-first",
-      signature: `${nameToken.text}: ${typeName}`,
+      signature: `${signatureModifiers ? `${signatureModifiers} ` : ""}${nameToken.text}: ${typeName}`,
       initializerStart: initializerTokens[0]?.start,
       initializerEnd: initializerTokens.at(-1)?.end
     },
@@ -599,20 +793,128 @@ function collectNestedModuleDeclarations(tokens, issues) {
   for (let index = 0; index < tokens.length; index++) {
     const token = tokens[index];
     if (token.text === "{") {
-      const classBody = tokens[index - 2]?.text === "class" && tokens[index - 1]?.kind === "identifier";
-      scopes.push(classBody ? "class" : "block");
+      const declarationBody = isTypeDeclarationOpenBrace(tokens, index);
+      scopes.push(declarationBody ?? "block");
     } else if (token.text === "}") {
       if (scopes.length > 1) {
         scopes.pop();
       }
     } else if (scopes.length > 1 && ["import", "exclude", "export"].includes(token.text)) {
       issues.push(issue("FLET1309", token, "Import, exclude, and export declarations must be at module scope."));
-    } else if (scopes.length > 1 && token.text === "class") {
-      issues.push(issue("FLET1401", token, "Classes are only allowed at module scope."));
+    } else if (scopes.length > 1 && ["class", "interface"].includes(token.text)) {
+      issues.push(issue("FLET1401", token, "Classes and interfaces are only allowed at module scope."));
     } else if (token.text === "init" && scopes.at(-1) !== "class") {
       issues.push(issue("FLET1407", token, "Constructors are only allowed directly inside a class."));
     }
   }
+}
+
+function isTypeDeclarationOpenBrace(tokens, openIndex) {
+  for (let index = openIndex - 1; index >= 0 && index >= openIndex - 12; index--) {
+    if (["class", "interface"].includes(tokens[index].text) && tokens[index + 1]?.kind === "identifier") {
+      return tokens[index].text;
+    }
+    if (["{", "}", ";", "fun", "init", "on"].includes(tokens[index].text)) break;
+  }
+  return undefined;
+}
+
+function resolveTypeHierarchies(module) {
+  const types = new Map();
+  for (const definition of module.classes) {
+    definition.declaredFields = definition.fields;
+    definition.declaredMethods = definition.methods;
+    definition.hierarchyIssues = [];
+    definition.hierarchyResolved = false;
+    if (!types.has(definition.name)) types.set(definition.name, definition);
+  }
+
+  function visit(definition, visiting = new Set()) {
+    if (definition.hierarchyResolved) return;
+    if (visiting.has(definition)) {
+      const token = definition.baseTypeToken ?? definition.interfaceTypeTokens?.[0] ??
+        { start: definition.nameStart, end: definition.nameEnd };
+      definition.hierarchyIssues.push(issue("FLET1420", token,
+        `Type '${definition.name}' participates in an inheritance cycle.`));
+      return;
+    }
+    visiting.add(definition);
+    let baseClass;
+    if (definition.baseType) {
+      const resolved = types.get(definition.baseType);
+      if (!resolved) {
+        definition.hierarchyIssues.push(issue("FLET1421", definition.baseTypeToken,
+          `Unknown base class '${definition.baseType}'.`));
+      } else if (resolved.isInterface) {
+        definition.hierarchyIssues.push(issue("FLET1422", definition.baseTypeToken,
+          `Type '${definition.baseType}' is an interface and cannot be extended as a class.`));
+      } else {
+        visit(resolved, visiting);
+        baseClass = resolved;
+      }
+    }
+    const interfaces = [];
+    for (let index = 0; index < definition.interfaceTypes.length; index++) {
+      const name = definition.interfaceTypes[index];
+      const token = definition.interfaceTypeTokens[index];
+      const resolved = types.get(name);
+      if (!resolved) {
+        definition.hierarchyIssues.push(issue("FLET1423", token, `Unknown interface '${name}'.`));
+      } else if (!resolved.isInterface) {
+        definition.hierarchyIssues.push(issue("FLET1424", token, `Type '${name}' is not an interface.`));
+      } else {
+        visit(resolved, visiting);
+        interfaces.push(resolved);
+      }
+    }
+
+    definition.baseClass = baseClass;
+    definition.interfaces = interfaces;
+    const fields = [...(baseClass?.resolvedFields ?? [])];
+    const methods = new Map((baseClass?.resolvedMethods ?? []).map((method) => [method.name, method]));
+    for (const inheritedInterface of interfaces) {
+      for (const method of inheritedInterface.resolvedMethods ?? []) {
+        const existing = methods.get(method.name);
+        if (existing && !haveMatchingSignatures(existing, method)) {
+          definition.hierarchyIssues.push(issue("FLET1425",
+            { start: definition.nameStart, end: definition.nameEnd },
+            `Method '${definition.name}.${method.name}' must match the inherited signature.`));
+        } else if (!existing) {
+          methods.set(method.name, method);
+        }
+      }
+    }
+    fields.push(...definition.declaredFields);
+    for (const method of definition.declaredMethods) {
+      const inherited = methods.get(method.name);
+      if (inherited && !haveMatchingSignatures(inherited, method)) {
+        definition.hierarchyIssues.push(issue("FLET1425",
+          { start: method.nameStart, end: method.nameEnd },
+          `Method '${definition.name}.${method.name}' must match the inherited signature.`));
+      }
+      methods.set(method.name, method);
+    }
+    definition.resolvedFields = fields;
+    definition.resolvedMethods = [...methods.values()];
+    if (!definition.isInterface && !definition.isAbstract) {
+      for (const method of definition.resolvedMethods.filter((candidate) => candidate.isAbstract)) {
+        definition.hierarchyIssues.push(issue("FLET1426",
+          { start: definition.nameStart, end: definition.nameEnd },
+          `Class '${definition.name}' must implement abstract method '${method.name}'.`));
+      }
+    }
+    definition.hierarchyResolved = true;
+    visiting.delete(definition);
+  }
+
+  for (const definition of module.classes) visit(definition);
+}
+
+function haveMatchingSignatures(left, right) {
+  if (left.returnType !== right.returnType || left.parameters.length !== right.parameters.length) return false;
+  return left.parameters.every((parameter, index) =>
+    parameter.typeName === right.parameters[index].typeName &&
+    Boolean(parameter.isReference) === Boolean(right.parameters[index].isReference));
 }
 
 function collectClassDiagnostics(module, diagnostics) {
@@ -620,9 +922,10 @@ function collectClassDiagnostics(module, diagnostics) {
   for (const classDefinition of module.classes) {
     if (classNames.has(classDefinition.name)) {
       diagnostics.push(diagnostic(module.path, "FLET1402", classDefinition.nameStart, classDefinition.nameEnd,
-        `Class '${classDefinition.name}' is already declared.`));
+        `Type '${classDefinition.name}' is already declared.`));
     }
     classNames.add(classDefinition.name);
+    diagnostics.push(...classDefinition.hierarchyIssues.map((entry) => ({ ...entry, path: module.path })));
     const memberNames = new Set();
     for (const member of [...classDefinition.fields, ...classDefinition.methods]) {
       if (memberNames.has(member.name)) {
@@ -637,7 +940,27 @@ function collectClassDiagnostics(module, diagnostics) {
           `Class '${classDefinition.name}' already has a constructor.`));
       }
     }
-    collectClassValueMethodDiagnostics(module, classDefinition, diagnostics);
+    if (!classDefinition.isInterface) {
+      collectClassValueMethodDiagnostics(module, classDefinition, diagnostics);
+    }
+    for (const method of classDefinition.declaredMethods) {
+      if (method.explicitlyAbstract && method.hasBody) {
+        diagnostics.push(diagnostic(module.path, "FLET1415", method.declarationStart, method.bodyEnd,
+          `Abstract method '${classDefinition.name}.${method.name}' cannot declare a body.`));
+      }
+      if (classDefinition.isInterface && method.hasBody) {
+        diagnostics.push(diagnostic(module.path, "FLET1416", method.declarationStart, method.bodyEnd,
+          `Interface method '${classDefinition.name}.${method.name}' cannot declare a body.`));
+      }
+      if (!classDefinition.isInterface && !method.isAbstract && !method.hasBody) {
+        diagnostics.push(diagnostic(module.path, "FLET1417", method.declarationStart, method.nameEnd,
+          `Method '${classDefinition.name}.${method.name}' requires a body.`));
+      }
+      if (method.isAbstract && !classDefinition.isAbstract) {
+        diagnostics.push(diagnostic(module.path, "FLET1418", method.declarationStart, method.nameEnd,
+          `Method '${classDefinition.name}.${method.name}' can be abstract only in an abstract class.`));
+      }
+    }
     const callables = [
       ...classDefinition.methods.map((callable) => ({ callable, isConstructor: false })),
       ...classDefinition.constructors.map((callable) => ({ callable, isConstructor: true }))
@@ -658,8 +981,8 @@ function collectClassDiagnostics(module, diagnostics) {
           continue;
         }
         const nameToken = callableTokens[index + 2];
-        const field = receiverClass.fields.find((candidate) => candidate.name === nameToken.text);
-        const classMethod = receiverClass.methods.find((candidate) => candidate.name === nameToken.text);
+        const field = receiverClass.resolvedFields.find((candidate) => candidate.name === nameToken.text);
+        const classMethod = receiverClass.resolvedMethods.find((candidate) => candidate.name === nameToken.text);
         const call = callableTokens[index + 3]?.text === "(";
         if (receiverToken.text === "this" && (call ? !classMethod : !field)) {
           diagnostics.push(diagnostic(module.path, "FLET1403", nameToken.start, nameToken.end,
@@ -682,7 +1005,7 @@ function collectClassDiagnostics(module, diagnostics) {
     }
   }
 
-  collectConstFieldAssignmentDiagnostics(module, diagnostics);
+  collectFieldAccessDiagnostics(module, diagnostics);
 
   for (let index = 0; index + 1 < module.tokens.length; index++) {
     const token = module.tokens[index];
@@ -695,6 +1018,16 @@ function collectClassDiagnostics(module, diagnostics) {
       continue;
     }
     const argumentsList = splitCallArguments(module.tokens, index + 2, close);
+    if (classDefinition.isInterface) {
+      diagnostics.push(diagnostic(module.path, "FLET1427", token.start, module.tokens[close].end,
+        `Interface '${classDefinition.name}' cannot be instantiated.`));
+      continue;
+    }
+    if (classDefinition.isAbstract) {
+      diagnostics.push(diagnostic(module.path, "FLET1428", token.start, module.tokens[close].end,
+        `Abstract class '${classDefinition.name}' cannot be instantiated.`));
+      continue;
+    }
     const parameters = classDefinition.constructor?.parameters ?? [];
     if (argumentsList.length !== parameters.length) {
       diagnostics.push(diagnostic(module.path, "FLET1205", token.start, module.tokens[close].end,
@@ -705,7 +1038,7 @@ function collectClassDiagnostics(module, diagnostics) {
     for (let argumentIndex = 0; argumentIndex < argumentsList.length; argumentIndex++) {
       const actualType = inferStaticArgumentType(argumentsList[argumentIndex], module);
       const expectedType = parameters[argumentIndex].typeName;
-      if (actualType && !isTypeCompatible(actualType, expectedType)) {
+      if (actualType && !isTypeCompatible(actualType, expectedType, module)) {
         const argument = argumentsList[argumentIndex];
         diagnostics.push(diagnostic(module.path, "FLET1216", argument[0].start, argument.at(-1).end,
           `Argument ${argumentIndex + 1} expects '${expectedType}', but received '${actualType}'.`));
@@ -742,12 +1075,11 @@ function collectClassValueMethodDiagnostics(module, classDefinition, diagnostics
   }
 }
 
-function collectConstFieldAssignmentDiagnostics(module, diagnostics) {
-  for (let index = 0; index + 3 < module.tokens.length; index++) {
+function collectFieldAccessDiagnostics(module, diagnostics) {
+  for (let index = 0; index + 2 < module.tokens.length; index++) {
     const receiverToken = module.tokens[index];
     const nameToken = module.tokens[index + 2];
-    if (module.tokens[index + 1].text !== "." || nameToken.kind !== "identifier" ||
-        !["=", "+=", "-=", "*=", "/=", "%="].includes(module.tokens[index + 3].text)) {
+    if (module.tokens[index + 1].text !== "." || nameToken.kind !== "identifier") {
       continue;
     }
     const receiverClass = receiverToken.text === "this"
@@ -755,19 +1087,34 @@ function collectConstFieldAssignmentDiagnostics(module, diagnostics) {
         candidate.bodyStart <= receiverToken.start && receiverToken.end <= candidate.bodyEnd
       )
       : inferReceiverClass(module, index);
-    const field = receiverClass?.fields.find((candidate) => candidate.name === nameToken.text);
-    if (!field?.readOnly) {
+    const field = receiverClass?.resolvedFields.find((candidate) => candidate.name === nameToken.text);
+    if (!field) {
       continue;
     }
-    const enclosingConstructor = receiverClass?.constructors.find((candidate) =>
-      candidate.bodyStart <= receiverToken.start && receiverToken.end <= candidate.bodyEnd
-    );
-    if (receiverToken.text === "this" && enclosingConstructor) {
-      continue;
+    const declaringClass = module.classes.find((candidate) => candidate.name === field.declaringClass) ?? receiverClass;
+    const insideDeclaringClass = declaringClass.bodyStart <= receiverToken.start &&
+      receiverToken.end <= declaringClass.bodyEnd;
+    const assignment = ["=", "+=", "-=", "*=", "/=", "%="].includes(module.tokens[index + 3]?.text);
+    const reference = isReferenceFieldAccess(module.tokens, index);
+    if (field.isPrivate && !insideDeclaringClass) {
+      diagnostics.push(diagnostic(module.path, "FLET1411", nameToken.start, nameToken.end,
+        `Private field '${nameToken.text}' is inaccessible outside class '${declaringClass.name}'.`));
+    } else if (field.isConstant && (assignment || reference)) {
+      diagnostics.push(diagnostic(module.path, "FLET1404", nameToken.start, nameToken.end,
+        `Cannot assign or bind ref to constant field '${nameToken.text}'.`));
+    } else if (field.isReadonly && !insideDeclaringClass && (assignment || reference)) {
+      diagnostics.push(diagnostic(module.path, "FLET1412", nameToken.start, nameToken.end,
+        `Readonly field '${nameToken.text}' can be written or referenced only inside its declaring class.`));
     }
-    diagnostics.push(diagnostic(module.path, "FLET1404", nameToken.start, nameToken.end,
-      `Cannot assign to constant field '${nameToken.text}'.`));
   }
+}
+
+function isReferenceFieldAccess(tokens, receiverIndex) {
+  if (tokens[receiverIndex - 1]?.text === "ref") return true;
+  let start = receiverIndex - 1;
+  while (start >= 0 && ![";", "{", "}"].includes(tokens[start].text)) start--;
+  const prefix = tokens.slice(start + 1, receiverIndex).map((token) => token.text);
+  return prefix[0] === "ref" && prefix.includes("=");
 }
 
 function splitCallArguments(tokens, startIndex, closeIndex) {
@@ -811,10 +1158,28 @@ function inferStaticArgumentType(argument, module) {
   return undefined;
 }
 
-function isTypeCompatible(actualType, expectedType) {
+function isTypeCompatible(actualType, expectedType, module) {
+  if (module && isObjectTypeAssignable(module, actualType, expectedType)) return true;
   return expectedType === "Any" || actualType === expectedType ||
     expectedType === "Number" && ["Int", "Float"].includes(actualType) ||
     expectedType === "Float" && actualType === "Int";
+}
+
+function isObjectTypeAssignable(module, actualType, expectedType) {
+  if (actualType === expectedType) return true;
+  const actual = module.classes.find((candidate) => candidate.name === actualType);
+  const expected = module.classes.find((candidate) => candidate.name === expectedType);
+  if (!actual || !expected) return false;
+  const visited = new Set();
+  const pending = [actual];
+  while (pending.length) {
+    const current = pending.pop();
+    if (!current || visited.has(current)) continue;
+    if (current === expected) return true;
+    visited.add(current);
+    pending.push(current.baseClass, ...(current.interfaces ?? []));
+  }
+  return false;
 }
 
 function collectModuleDiagnostics(index) {
@@ -823,6 +1188,16 @@ function collectModuleDiagnostics(index) {
 
   for (const module of index.modules) {
     diagnostics.push(...module.syntaxIssues.map((entry) => ({ ...entry, path: module.path })));
+    for (const fn of module.functions) {
+      if (fn.isAbstract) {
+        diagnostics.push(diagnostic(module.path, "FLET1418", fn.declarationStart, fn.nameEnd,
+          `Function '${fn.name}' can be abstract only in an abstract class or interface.`));
+      }
+      if (!fn.hasBody) {
+        diagnostics.push(diagnostic(module.path, "FLET1417", fn.declarationStart, fn.nameEnd,
+          `Function '${fn.name}' requires a body.`));
+      }
+    }
     const exportedNames = new Set();
     const exportedDeclarations = [
       ...module.functions.filter((candidate) => candidate.exported),
@@ -1250,10 +1625,12 @@ function resolveSymbolAt(index, modulePath, offset) {
   const tokenIndex = module.tokens.indexOf(token);
   if (module.tokens[tokenIndex - 1]?.text === ".") {
     const receiverClass = inferReceiverClass(module, tokenIndex - 2);
-    const member = receiverClass && [...receiverClass.fields, ...receiverClass.methods]
+    const member = receiverClass && [...receiverClass.resolvedFields, ...receiverClass.resolvedMethods]
       .find((candidate) => candidate.name === token.text);
     if (receiverClass && member) {
-      return memberTarget(module, receiverClass, member);
+      const declaringClass = module.classes.find((candidate) => candidate.name === member.declaringClass) ??
+        receiverClass;
+      return memberTarget(module, declaringClass, member);
     }
   }
   const local = module.functions.find((fn) =>
@@ -1276,7 +1653,7 @@ function resolveSymbolAt(index, modulePath, offset) {
 
 function findReferences(index, symbolTarget, includeDeclaration = true) {
   const definitionModule = index.modulesByPath.get(normalizePath(symbolTarget.path));
-  if (symbolTarget.kind === "class") {
+  if (["class", "interface"].includes(symbolTarget.kind)) {
     return findClassReferences(definitionModule, symbolTarget, includeDeclaration);
   }
   if (symbolTarget.kind === "global") {
@@ -1322,7 +1699,7 @@ function renameSymbol(index, symbolTarget, newName) {
     throw new Error(`'${newName}' is not a valid Froglet function name.`);
   }
   const definitionModule = index.modulesByPath.get(normalizePath(symbolTarget.path));
-  if (symbolTarget.kind === "class") {
+  if (["class", "interface"].includes(symbolTarget.kind)) {
     const classDefinition = definitionModule?.classes.find((candidate) => candidate.name === symbolTarget.name);
     if (!classDefinition) {
       throw new Error("The Froglet class definition could not be resolved.");
@@ -1405,7 +1782,10 @@ function findMemberReferences(module, symbolTarget, includeDeclaration) {
     if (token.text !== member.name || module.tokens[index - 1].text !== ".") {
       continue;
     }
-    if (inferReceiverClass(module, index - 2)?.name === classDefinition.name) {
+    const receiverClass = inferReceiverClass(module, index - 2);
+    const resolvedMember = receiverClass && [...receiverClass.resolvedFields, ...receiverClass.resolvedMethods]
+      .find((candidate) => candidate.name === member.name);
+    if (resolvedMember?.declaringClass === classDefinition.name) {
       references.push(reference(module.path, token.start, token.end));
     }
   }
@@ -1451,7 +1831,8 @@ function target(module, fn) {
 }
 
 function classTarget(module, classDefinition) {
-  return { kind: "class", path: module.path, name: classDefinition.name, exported: classDefinition.exported,
+  return { kind: classDefinition.kind, path: module.path, name: classDefinition.name,
+    exported: classDefinition.exported,
     generatedName: classDefinition.generatedName,
     start: classDefinition.nameStart, end: classDefinition.nameEnd };
 }
@@ -1476,18 +1857,27 @@ function getClassSymbols(index, modulePath) {
       .join(", ");
     return [classDefinition.name, {
       name: classDefinition.name,
-      kind: "class",
+      kind: classDefinition.kind,
+      isInterface: classDefinition.isInterface,
+      isAbstract: classDefinition.isAbstract,
+      isInstantiable: !classDefinition.isInterface && !classDefinition.isAbstract,
       signature: `${classDefinition.name}(${formattedParameters}): ${classDefinition.name}`,
       parameters,
       returnType: classDefinition.name,
-      realTimeSafe: false,
-      mayAllocate: true,
+      realTimeSafe: classDefinition.isInterface || classDefinition.isAbstract ? null : false,
+      mayAllocate: !classDefinition.isInterface && !classDefinition.isAbstract,
       exported: classDefinition.exported,
       generatedName: classDefinition.generatedName,
       generatedMethodsRealTimeCertified: classDefinition.generatedMethodsRealTimeCertified,
-      documentation: classDefinition.exported
+      documentation: classDefinition.isInterface
+        ? `Interface ${classDefinition.name}. Values use dynamic dispatch through their concrete runtime class.`
+        : classDefinition.isAbstract
+          ? `Abstract class ${classDefinition.name}. It cannot be instantiated; concrete derived values use ` +
+            "dynamic method dispatch."
+          : classDefinition.exported
         ? `Entry class exported to C# as ${classDefinition.generatedName}. Host-invoked methods are not yet ` +
-          "certified real-time."
+          "certified real-time. Private fields are omitted from its wrapper; const and readonly fields are " +
+          "getter-only."
         : `Constructs a new ${classDefinition.name} instance, runs its init body, and returns it with ` +
           "identity equality."
     }];
@@ -1503,36 +1893,67 @@ function getExportedGlobals(index, modulePath) {
   }));
 }
 
-function getClassMembers(index, modulePath, className) {
+function getClassMembers(index, modulePath, className, offset) {
   const module = index.modulesByPath.get(normalizePath(modulePath));
   const classDefinition = module?.classes.find((candidate) => candidate.name === className);
   if (!classDefinition) {
     return [];
   }
   return [
-    ...classDefinition.fields.map((field) => ({
+    ...classDefinition.resolvedFields.filter((field) => {
+      const declaringClass = module.classes.find((candidate) => candidate.name === field.declaringClass);
+      const insideFieldClass = Number.isInteger(offset) && declaringClass?.bodyStart <= offset &&
+        offset <= declaringClass?.bodyEnd;
+      return !field.isPrivate || insideFieldClass;
+    }).map((field) => ({
       type: className,
       name: field.name,
       kind: "property",
       signature: field.signature,
       returnType: field.typeName,
-      readOnly: field.readOnly,
+      readOnly: field.isConstant || field.isReadonly && !isOffsetInsideType(module, field.declaringClass, offset),
+      isPrivate: field.isPrivate,
+      isReadonly: field.isReadonly,
+      isConstant: field.isConstant,
       realTimeSafe: true,
       mayAllocate: false,
-      documentation: `${field.readOnly ? "Read-only" : "Mutable"} ${className} field. ` +
-        "It participates in value behavior only when the class hooks reference it."
+      documentation: classFieldDocumentation(className, field, isOffsetInsideType(module, field.declaringClass, offset))
     })),
-    ...classDefinition.methods.map((method) => ({
+    ...classDefinition.resolvedMethods.map((method) => ({
       type: className,
       name: method.name,
       kind: "method",
       signature: method.signature,
+      parameters: method.parameters,
       returnType: method.returnType,
       realTimeSafe: null,
       mayAllocate: false,
+      isAbstract: method.isAbstract,
+      declaringClass: method.declaringClass,
       documentation: classMethodDocumentation(className, method.name)
     }))
   ];
+}
+
+function isOffsetInsideType(module, typeName, offset) {
+  const definition = module.classes.find((candidate) => candidate.name === typeName);
+  return Number.isInteger(offset) && Boolean(definition) && definition.bodyStart <= offset &&
+    offset <= definition.bodyEnd;
+}
+
+function classFieldDocumentation(className, field, insideDeclaringClass) {
+  if (field.isPrivate) {
+    return `Private ${className} field, accessible only inside its declaring class and omitted from generated C# ` +
+      "wrappers.";
+  }
+  if (field.isConstant) {
+    return `Immutable ${className} field. Generated C# wrappers expose a getter only.`;
+  }
+  if (field.isReadonly) {
+    return `Readonly ${className} field: ${insideDeclaringClass ? "writable here inside its declaring class" :
+      "getter-only outside its declaring class"}. Generated C# wrappers expose a getter only.`;
+  }
+  return `Mutable ${className} field. It participates in value behavior only when class hooks reference it.`;
 }
 
 function classMethodDocumentation(className, methodName) {
@@ -1619,7 +2040,7 @@ function inferReceiverClass(module, receiverIndex) {
 
 function isClassReference(tokens, token) {
   const index = tokens.indexOf(token);
-  return tokens[index - 1]?.text === ":" || tokens[index + 1]?.text === "(" ||
+  return [":", "extends", ","].includes(tokens[index - 1]?.text) || tokens[index + 1]?.text === "(" ||
     tokens[index + 1]?.kind === "identifier" && tokens[index + 2]?.text === "=";
 }
 

@@ -169,7 +169,7 @@ Classes support literal field defaults, typed constructors, methods, and `this`:
 
 ```flet
 class Counter {
-    const name: String = "counter";
+    readonly name: String = "counter";
     var value: Int = 0;
 
     init(name: String, start: Int) {

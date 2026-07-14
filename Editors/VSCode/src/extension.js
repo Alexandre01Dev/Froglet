@@ -103,14 +103,19 @@ function activate(context) {
         let typeCompletions = [];
         if (typeCompletionPosition) {
           const moduleIndex = await loadModuleIndex(document, context);
-          const classTypes = [...getClassSymbols(moduleIndex, document.uri.fsPath).values()].map((classSymbol) => ({
+          const inheritanceKind = inheritanceTypeCompletionKind(beforeCaret);
+          const classTypes = [...getClassSymbols(moduleIndex, document.uri.fsPath).values()]
+            .filter((classSymbol) => inheritanceKind === "base" ? !classSymbol.isInterface :
+              inheritanceKind === "interface" ? classSymbol.isInterface : true)
+            .map((classSymbol) => ({
             name: classSymbol.name,
-            kind: "class",
+            kind: classSymbol.kind,
             documentation: classSymbol.documentation
           }));
-          typeCompletions = [...moduleIndex.interfaceIndex.allTypes(), ...classTypes].map((type) => completion(
+          const nativeTypes = inheritanceKind ? [] : moduleIndex.interfaceIndex.allTypes();
+          typeCompletions = [...nativeTypes, ...classTypes].map((type) => completion(
             type.name,
-            vscode.CompletionItemKind.Class,
+            type.kind === "interface" ? vscode.CompletionItemKind.Interface : vscode.CompletionItemKind.Class,
             `${type.kind} type${type.module ? ` · ${type.module}.fleti · globally available` : ""}`,
             type.documentation
           ));
@@ -132,7 +137,8 @@ function activate(context) {
           suggestions.set(item.label, item);
         }
         const declarationName = /\bfun\s+[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) ||
-          /(?:(?:var|const)\s+)?[\p{L}_][\p{L}\p{Nd}_]*\s+[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret);
+          /(?:(?:private|readonly)\s+)*(?:(?:var|const)\s+)?[\p{L}_][\p{L}\p{Nd}_]*\s+[\p{L}_][\p{L}\p{Nd}_]*$/u
+            .test(beforeCaret);
         const moduleIndex = await loadModuleIndex(document, context);
         const autoImports = getAutoImportCandidates(moduleIndex, document.uri.fsPath);
         const autoImportsByQualifiedName = new Map(autoImports.map((candidate) =>
@@ -141,7 +147,7 @@ function activate(context) {
         const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
         const exportedGlobals = new Map(getExportedGlobals(moduleIndex, document.uri.fsPath)
           .map((global) => [global.name, global]));
-        const callableSymbols = new Map([...importedSymbols, ...classSymbols]);
+        const callableSymbols = new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]);
         const symbols = scanSymbols(source, offset, callableSymbols);
         const classContext = getClassContext(moduleIndex, document.uri.fsPath, offset);
         if (classContext?.insideCallable) {
@@ -156,7 +162,7 @@ function activate(context) {
           const memberReceiverType = runtimeType(receiverType);
           return [
             ...moduleIndex.interfaceIndex.getMembers(memberReceiverType),
-            ...getClassMembers(moduleIndex, document.uri.fsPath, memberReceiverType)
+            ...getClassMembers(moduleIndex, document.uri.fsPath, memberReceiverType, offset)
           ]
             .map((member) => {
               if (!isListType(receiverType)) return member;
@@ -178,7 +184,19 @@ function activate(context) {
                 continue;
               }
               if (keyword === "init" && (!classContext || classContext.insideCallable ||
-                  classContext.classDefinition.constructor)) {
+                  classContext.classDefinition.constructor || classContext.classDefinition.isInterface)) {
+                continue;
+              }
+              if (["private", "readonly"].includes(keyword) &&
+                  (!classContext || classContext.insideCallable || classContext.classDefinition.isInterface)) {
+                continue;
+              }
+              if (keyword === "interface" && classContext || keyword === "extends" &&
+                  !/\b(?:abstract\s+)?class\s+[\p{L}_][\p{L}\p{Nd}_]*\s+[\p{L}_]*$/u.test(beforeCaret)) {
+                continue;
+              }
+              if (keyword === "abstract" && classContext && (classContext.insideCallable ||
+                  !classContext.classDefinition.isAbstract && !classContext.classDefinition.isInterface)) {
                 continue;
               }
               suggestions.set(keyword, completion(keyword, vscode.CompletionItemKind.Keyword, group));
@@ -241,12 +259,15 @@ function activate(context) {
           for (const [name, classSymbol] of classSymbols) {
             const item = completion(
               name,
-              vscode.CompletionItemKind.Class,
-              `${classSymbol.signature} · ${status(classSymbol)}`,
+              classSymbol.isInterface ? vscode.CompletionItemKind.Interface : vscode.CompletionItemKind.Class,
+              classSymbol.isInstantiable ? `${classSymbol.signature} · ${status(classSymbol)}` :
+                `${classSymbol.kind}${classSymbol.isAbstract && !classSymbol.isInterface ? " · abstract" : ""}`,
               completionDocumentation(classSymbol.documentation, classSymbol)
             );
-            item.insertText = methodSnippet(classSymbol);
-            markUnsafeInRealTime(item, classSymbol, symbols.realTimeContext);
+            if (classSymbol.isInstantiable) {
+              item.insertText = methodSnippet(classSymbol);
+              markUnsafeInRealTime(item, classSymbol, symbols.realTimeContext);
+            }
             suggestions.set(name, item);
           }
           for (const [name, value] of symbols.visibleValues) {
@@ -336,8 +357,10 @@ function activate(context) {
           analysis.symbols.visibleValues,
           {
             symbols: analysis.symbols,
-            getMember: (type, name) => typedMember(analysis.moduleIndex.interfaceIndex, type, name),
-            getType: (name) => analysis.moduleIndex.interfaceIndex.getType(name)
+            getMember: (type, name) => typedMember(analysis.moduleIndex.interfaceIndex, type, name) ??
+              sourceClassMember(analysis.moduleIndex, document.uri.fsPath, type, name, offset),
+            getType: (name) => analysis.moduleIndex.interfaceIndex.getType(name) ??
+              analysis.classSymbols.get(name)
           }
         );
         return hover
@@ -358,7 +381,8 @@ function activate(context) {
         const analysis = await analyzeDocument(document, source, offset, context);
         const signatureContext = getSignatureContext(source, offset, analysis.callables, {
           symbols: analysis.symbols,
-          getMember: (type, name) => typedMember(analysis.moduleIndex.interfaceIndex, type, name)
+          getMember: (type, name) => typedMember(analysis.moduleIndex.interfaceIndex, type, name) ??
+            sourceClassMember(analysis.moduleIndex, document.uri.fsPath, type, name, offset)
         });
         if (!signatureContext) {
           return undefined;
@@ -710,15 +734,44 @@ function isAssignmentOperatorPosition(linePrefix) {
     .test(linePrefix);
 }
 
+function inheritanceTypeCompletionKind(prefix) {
+  if (/\b(?:abstract\s+)?class\s+[\p{L}_][\p{L}\p{Nd}_]*\s+extends\s+[\p{L}\p{Nd}_]*$/u
+    .test(prefix)) {
+    return "base";
+  }
+  if (/\b(?:abstract\s+class|class|interface)\s+[\p{L}_][\p{L}\p{Nd}_]*(?:\s+extends\s+[\p{L}_][\p{L}\p{Nd}_]*)?\s*:\s*(?:[\p{L}_][\p{L}\p{Nd}_]*\s*,\s*)*[\p{L}\p{Nd}_]*$/u
+    .test(prefix)) {
+    return "interface";
+  }
+  return undefined;
+}
+
+function instantiableClassSymbols(classSymbols) {
+  return [...classSymbols].filter(([, symbol]) => symbol.isInstantiable);
+}
+
+function sourceClassMember(moduleIndex, modulePath, type, name, offset) {
+  return getClassMembers(moduleIndex, modulePath, runtimeType(type), offset)
+    .find((member) => member.name === name);
+}
+
 function contextualSnippetText(snippet, classContext, afterClosingBrace) {
-  const classOnly = ["init", "tostring", "equalshashcode", "hashcodeequals", "valuehooks"]
+  const classOnly = [
+    "init", "readonlyfield", "privatefield", "tostring", "equalshashcode", "hashcodeequals", "valuehooks"
+  ]
     .includes(snippet.label);
   const directClassBody = Boolean(classContext && !classContext.insideCallable);
-  const moduleOnly = snippet.label === "class" || snippet.label.startsWith("ongame");
+  const moduleOnly = ["class", "interface", "abstractclass"].includes(snippet.label) ||
+    snippet.label.startsWith("ongame");
+  const abstractMethod = snippet.label === "abstractfun";
+  const supportsAbstractMethod = directClassBody &&
+    (classContext.classDefinition.isAbstract || classContext.classDefinition.isInterface);
   if (classOnly && !directClassBody || moduleOnly && classContext ||
+      abstractMethod && !supportsAbstractMethod ||
       snippet.label === "else" && !afterClosingBrace) {
     return undefined;
   }
+  if (classOnly && classContext.classDefinition.isInterface) return undefined;
   if (!classOnly) return snippet.insertText;
   return generatedClassSnippet(snippet.label, classContext.classDefinition);
 }
@@ -728,8 +781,9 @@ function generatedClassSnippet(label, classDefinition) {
   const methods = new Set(classDefinition.methods.map((method) => method.name));
   if (label === "init") {
     if (classDefinition.constructor) return undefined;
-    const parameters = classDefinition.fields.map((field) => `${field.name}: ${field.typeName}`).join(", ");
-    const assignments = classDefinition.fields.map((field) => `    this.${field.name} = ${field.name};`);
+    const assignableFields = classDefinition.fields.filter((field) => !field.isConstant);
+    const parameters = assignableFields.map((field) => `${field.name}: ${field.typeName}`).join(", ");
+    const assignments = assignableFields.map((field) => `    this.${field.name} = ${field.name};`);
     return `init(${parameters}) {${assignments.length ? `\n${assignments.join("\n")}\n` : ""}}`;
   }
   const toString = methods.has("toString") ? undefined :
@@ -753,7 +807,8 @@ async function analyzeDocument(document, source, offset, context) {
   const moduleIndex = await loadModuleIndex(document, context);
   const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
   const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
-  const symbols = scanSymbols(source, offset, new Map([...importedSymbols, ...classSymbols]));
+  const symbols = scanSymbols(source, offset,
+    new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]));
   const classContext = getClassContext(moduleIndex, document.uri.fsPath, offset);
   if (classContext?.insideCallable) {
     symbols.visibleValues.set("this", {
@@ -766,7 +821,7 @@ async function analyzeDocument(document, source, offset, context) {
   for (const [name, symbol] of symbols.functions) {
     callables.set(name, symbol);
   }
-  return { moduleIndex, symbols, callables };
+  return { moduleIndex, symbols, callables, classSymbols };
 }
 
 async function loadModuleIndex(document, context) {
@@ -954,13 +1009,13 @@ async function publishModuleDiagnostics(document, collection, context, state) {
     const importedSymbols = getImportedSymbols(moduleIndex, module.path);
     const classSymbols = getClassSymbols(moduleIndex, module.path);
     collectionDiagnostics.push(...collectCollectionDiagnostics(module.source, module.path, {
-      callables: new Map([...importedSymbols, ...classSymbols]),
+      callables: new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]),
       getMember: (type, name) => moduleIndex.interfaceIndex.getMember(type, name)
     }));
     typeDiagnostics.push(...collectTypeDiagnostics(
       module.source,
       module.path,
-      new Map([...importedSymbols, ...classSymbols])
+      new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)])
     ));
   }
   for (const entry of [...moduleIndex.diagnostics, ...collectionDiagnostics, ...typeDiagnostics]) {
@@ -998,7 +1053,8 @@ async function publishModuleDiagnostics(document, collection, context, state) {
 function resolveNativeTarget(moduleIndex, document, offset) {
   const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
   const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
-  const symbols = scanSymbols(document.getText(), offset, new Map([...importedSymbols, ...classSymbols]));
+  const symbols = scanSymbols(document.getText(), offset,
+    new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]));
   return resolveInterfaceSymbol(
     document.getText(),
     offset,

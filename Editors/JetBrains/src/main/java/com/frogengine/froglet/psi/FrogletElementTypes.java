@@ -10,6 +10,7 @@ public final class FrogletElementTypes {
     public static final IElementType EXCLUDE_DECLARATION = new FrogletElementType("EXCLUDE_DECLARATION");
     public static final IElementType EXPORT_DECLARATION = new FrogletElementType("EXPORT_DECLARATION");
     public static final IElementType CLASS_DECLARATION = new FrogletElementType("CLASS_DECLARATION");
+    public static final IElementType INTERFACE_DECLARATION = new FrogletElementType("INTERFACE_DECLARATION");
     public static final IElementType FIELD_DECLARATION = new FrogletElementType("FIELD_DECLARATION");
     public static final IElementType VARIABLE_DECLARATION = new FrogletElementType("VARIABLE_DECLARATION");
     public static final IElementType CONSTRUCTOR_DECLARATION = new FrogletElementType("CONSTRUCTOR_DECLARATION");

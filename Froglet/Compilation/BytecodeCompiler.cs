@@ -41,8 +41,15 @@ internal sealed class BytecodeCompiler
         SetCurrentModule(_modules[_sourceGraph.Entry]);
         foreach (StatementSyntax statement in _sourceGraph.Entry.SyntaxTree.Root.Statements)
         {
-            if (UnwrapExport(statement) is ClassDeclarationSyntax classDeclaration)
-                PredeclareClass(classDeclaration, statement is ExportDeclarationSyntax);
+            switch (UnwrapExport(statement))
+            {
+                case ClassDeclarationSyntax classDeclaration:
+                    PredeclareClass(classDeclaration, statement is ExportDeclarationSyntax);
+                    break;
+                case InterfaceDeclarationSyntax interfaceDeclaration:
+                    PredeclareInterface(interfaceDeclaration, statement is ExportDeclarationSyntax);
+                    break;
+            }
         }
 
         foreach (SourceModule sourceModule in _sourceGraph.Modules)
@@ -59,12 +66,17 @@ internal sealed class BytecodeCompiler
                     case ClassDeclarationSyntax classDeclaration when sourceModule.IsEntry:
                         DeclareClassMembers(classDeclaration);
                         break;
+                    case InterfaceDeclarationSyntax interfaceDeclaration when sourceModule.IsEntry:
+                        DeclareInterfaceMembers(interfaceDeclaration);
+                        break;
                     case EventDeclarationSyntax eventDeclaration when sourceModule.IsEntry:
                         DeclareEvent(eventDeclaration);
                         break;
                 }
             }
         }
+
+        ResolveTypeHierarchies();
 
         LinkImports();
 
@@ -151,6 +163,9 @@ internal sealed class BytecodeCompiler
                 break;
             case ClassDeclarationSyntax classDeclaration:
                 CompileClassDeclaration(classDeclaration);
+                break;
+            case InterfaceDeclarationSyntax interfaceDeclaration:
+                CompileInterfaceDeclaration(interfaceDeclaration);
                 break;
             case ConstructorDeclarationSyntax constructor:
                 Report("FLET1407", "Constructors are only allowed directly inside a class.", constructor.Span);
@@ -369,9 +384,27 @@ internal sealed class BytecodeCompiler
                     Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
                     return;
                 }
-                if (field.IsReadOnly)
+                if (!CanAccessField(field, classBuilder))
+                {
+                    Report(
+                        "FLET1411",
+                        $"Field '{field.Name}' is private to class '{classBuilder.Name}'.",
+                        memberAccess.Span);
+                    Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+                    return;
+                }
+                if (field.IsConst)
                 {
                     Report("FLET1231", $"Cannot reference constant field '{field.Name}'.", memberAccess.Span);
+                    Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+                    return;
+                }
+                if (field.IsReadOnly && !CanWriteField(field, classBuilder))
+                {
+                    Report(
+                        "FLET1412",
+                        $"Readonly field '{field.Name}' can be referenced only inside class '{classBuilder.Name}'.",
+                        memberAccess.Span);
                     Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
                     return;
                 }
@@ -435,12 +468,22 @@ internal sealed class BytecodeCompiler
             Report("FLET1207", $"Function '{name}' is already declared.", function.Identifier.Span);
             return;
         }
+        if (function.IsAbstract)
+        {
+            Report("FLET1418", $"Function '{name}' can be abstract only in an abstract class or interface.",
+                function.Span);
+        }
+        if (!function.HasBody)
+        {
+            Report("FLET1417", $"Function '{name}' requires a body.", function.Span);
+            return;
+        }
 
         FunctionBuilder builder = new(
             _functionBuilders.Count,
             function.Identifier.Text,
             function.Parameters,
-            function.Body,
+            function.Body!,
             _currentModule,
             function.ReturnType);
         ValidateParameters(function.Parameters);
@@ -459,7 +502,39 @@ internal sealed class BytecodeCompiler
             return;
         }
 
-        ClassBuilder builder = new(_classBuilders.Count, name, _currentModule, declaration, isExported);
+        ClassBuilder builder = new(
+            _classBuilders.Count,
+            name,
+            declaration.Identifier.Span,
+            _currentModule,
+            isExported,
+            isInterface: false,
+            declaration.IsAbstract,
+            declaration.BaseType,
+            declaration.InterfaceTypes);
+        _currentModule.Classes.Add(name, builder);
+        _classBuilders.Add(builder);
+    }
+
+    private void PredeclareInterface(InterfaceDeclarationSyntax declaration, bool isExported)
+    {
+        string name = declaration.Identifier.Text;
+        if (_currentModule.Classes.ContainsKey(name))
+        {
+            Report("FLET1402", $"Interface '{name}' is already declared.", declaration.Identifier.Span);
+            return;
+        }
+
+        ClassBuilder builder = new(
+            _classBuilders.Count,
+            name,
+            declaration.Identifier.Span,
+            _currentModule,
+            isExported,
+            isInterface: true,
+            isAbstract: true,
+            baseType: null,
+            declaration.BaseInterfaces);
         _currentModule.Classes.Add(name, builder);
         _classBuilders.Add(builder);
     }
@@ -468,6 +543,7 @@ internal sealed class BytecodeCompiler
     {
         if (!_currentModule.Classes.TryGetValue(declaration.Identifier.Text, out ClassBuilder? classBuilder))
             return;
+        classBuilder.MembersDeclared = true;
 
         foreach (StatementSyntax member in declaration.Members)
         {
@@ -489,6 +565,24 @@ internal sealed class BytecodeCompiler
         }
 
         ValidateValueMethods(classBuilder, declaration);
+    }
+
+    private void DeclareInterfaceMembers(InterfaceDeclarationSyntax declaration)
+    {
+        if (!_currentModule.Classes.TryGetValue(declaration.Identifier.Text, out ClassBuilder? interfaceBuilder))
+            return;
+        interfaceBuilder.MembersDeclared = true;
+
+        foreach (StatementSyntax member in declaration.Members)
+        {
+            if (member is FunctionDeclarationSyntax method)
+            {
+                DeclareMethod(interfaceBuilder, method);
+                continue;
+            }
+
+            Report("FLET1401", "An interface can contain only methods.", member.Span);
+        }
     }
 
     private void ValidateValueMethods(ClassBuilder classBuilder, ClassDeclarationSyntax declaration)
@@ -549,10 +643,176 @@ internal sealed class BytecodeCompiler
         }
     }
 
+    private void ResolveTypeHierarchies()
+    {
+        foreach (ClassBuilder classBuilder in _classBuilders)
+            ResolveTypeHierarchy(classBuilder, []);
+    }
+
+    private void ResolveTypeHierarchy(ClassBuilder classBuilder, HashSet<int> visiting)
+    {
+        if (classBuilder.HierarchyResolved)
+            return;
+        if (!visiting.Add(classBuilder.Id))
+        {
+            Report("FLET1420", $"Type '{classBuilder.Name}' participates in an inheritance cycle.",
+                classBuilder.BaseType?.Span ?? classBuilder.InterfaceTypes.FirstOrDefault()?.Span ?? default);
+            return;
+        }
+
+        if (classBuilder.BaseType is not null)
+        {
+            if (!classBuilder.Module.Classes.TryGetValue(classBuilder.BaseType.Name, out ClassBuilder? baseClass))
+            {
+                Report("FLET1421", $"Unknown base class '{classBuilder.BaseType.Name}'.", classBuilder.BaseType.Span);
+            }
+            else if (baseClass!.IsInterface)
+            {
+                Report("FLET1422", $"Type '{classBuilder.BaseType.Name}' is an interface and cannot be extended as a class.",
+                    classBuilder.BaseType.Span);
+            }
+            else
+            {
+                ResolveTypeHierarchy(baseClass, visiting);
+                classBuilder.BaseClass = baseClass;
+            }
+        }
+
+        classBuilder.Interfaces.Clear();
+        foreach (TypeReferenceSyntax interfaceType in classBuilder.InterfaceTypes)
+        {
+            if (!classBuilder.Module.Classes.TryGetValue(interfaceType.Name, out ClassBuilder? resolvedInterface))
+            {
+                Report("FLET1423", $"Unknown interface '{interfaceType.Name}'.", interfaceType.Span);
+                continue;
+            }
+            if (!resolvedInterface!.IsInterface)
+            {
+                Report("FLET1424", $"Type '{interfaceType.Name}' is not an interface.", interfaceType.Span);
+                continue;
+            }
+
+            ResolveTypeHierarchy(resolvedInterface, visiting);
+            classBuilder.Interfaces.Add(resolvedInterface);
+        }
+
+        classBuilder.Fields.Clear();
+        classBuilder.Methods.Clear();
+
+        if (classBuilder.BaseClass is not null)
+        {
+            foreach ((string name, FieldBuilder field) in classBuilder.BaseClass.Fields)
+                classBuilder.Fields.Add(name, field);
+            foreach ((string name, MethodBuilder method) in classBuilder.BaseClass.Methods)
+                classBuilder.Methods.Add(name, method);
+        }
+
+        foreach (ClassBuilder interfaceType in classBuilder.Interfaces)
+            MergeInterfaceMethods(classBuilder, interfaceType);
+
+        foreach ((string name, FieldBuilder field) in classBuilder.DeclaredFields)
+        {
+            if (classBuilder.Fields.ContainsKey(name) || classBuilder.Methods.ContainsKey(name))
+            {
+                Report("FLET1402", $"Class member '{name}' is already declared.", classBuilder.NameSpan);
+                continue;
+            }
+
+            classBuilder.Fields.Add(name, field with { Slot = classBuilder.Fields.Count });
+        }
+
+        foreach ((string name, MethodBuilder method) in classBuilder.DeclaredMethods)
+        {
+            if (classBuilder.Fields.ContainsKey(name))
+            {
+                Report("FLET1402", $"Class member '{name}' is already declared.", method.DeclarationSpan);
+                continue;
+            }
+
+            if (classBuilder.Methods.TryGetValue(name, out MethodBuilder? inherited) &&
+                !HaveMatchingSignatures(inherited, method))
+            {
+                Report(
+                    "FLET1425",
+                    $"Method '{classBuilder.Name}.{name}' must match the inherited signature.",
+                    method.DeclarationSpan);
+            }
+
+            classBuilder.Methods[name] = method;
+        }
+
+        if (!classBuilder.IsInterface && !classBuilder.IsAbstract)
+        {
+            foreach (MethodBuilder method in classBuilder.Methods.Values)
+            {
+                if (!method.IsAbstract)
+                    continue;
+                Report(
+                    "FLET1426",
+                    $"Class '{classBuilder.Name}' must implement abstract method '{method.Name}'.",
+                    classBuilder.NameSpan);
+            }
+        }
+
+        classBuilder.HierarchyResolved = true;
+        visiting.Remove(classBuilder.Id);
+    }
+
+    private void MergeInterfaceMethods(ClassBuilder classBuilder, ClassBuilder interfaceType)
+    {
+        foreach (MethodBuilder method in interfaceType.Methods.Values)
+        {
+            if (classBuilder.Methods.TryGetValue(method.Name, out MethodBuilder? existing))
+            {
+                if (!HaveMatchingSignatures(existing, method))
+                {
+                    Report(
+                        "FLET1425",
+                        $"Method '{classBuilder.Name}.{method.Name}' must match the inherited signature.",
+                        classBuilder.NameSpan);
+                }
+                continue;
+            }
+
+            classBuilder.Methods.Add(method.Name, method);
+        }
+    }
+
+    private static bool HaveMatchingSignatures(MethodBuilder left, MethodBuilder right)
+    {
+        if (left.Parameters.Count != right.Parameters.Count)
+            return false;
+        if (!string.Equals(left.ReturnType?.Name ?? FletTypeFacts.Any, right.ReturnType?.Name ?? FletTypeFacts.Any,
+                StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        for (int index = 0; index < left.Parameters.Count; index++)
+        {
+            ParameterSyntax leftParameter = left.Parameters[index];
+            ParameterSyntax rightParameter = right.Parameters[index];
+            if (leftParameter.IsReference != rightParameter.IsReference)
+                return false;
+            string leftType = leftParameter.Type?.Name ?? FletTypeFacts.Any;
+            string rightType = rightParameter.Type?.Name ?? FletTypeFacts.Any;
+            if (!string.Equals(leftType, rightType, StringComparison.Ordinal))
+                return false;
+        }
+
+        return true;
+    }
+
     private void DeclareField(ClassBuilder classBuilder, VariableDeclarationSyntax field)
     {
+        if (classBuilder.IsInterface)
+        {
+            Report("FLET1414", $"Interface '{classBuilder.Name}' cannot declare fields.", field.Span);
+            return;
+        }
+
         string name = field.Identifier.Text;
-        if (classBuilder.Fields.ContainsKey(name) || classBuilder.Methods.ContainsKey(name))
+        if (classBuilder.DeclaredFields.ContainsKey(name) || classBuilder.DeclaredMethods.ContainsKey(name))
         {
             Report("FLET1402", $"Class member '{name}' is already declared.", field.Identifier.Span);
             return;
@@ -568,41 +828,77 @@ internal sealed class BytecodeCompiler
             defaultValue = FletValue.Null;
         }
         ValidateExpressionType(field.Initializer, field.Type, "field", name);
+        if (field.Keyword?.Kind == SyntaxKind.ConstKeyword && field.IsReadonly)
+        {
+            Report(
+                "FLET1413",
+                $"Field '{name}' cannot be both const and readonly.",
+                field.Span);
+        }
 
         FieldBuilder builder = new(
             classBuilder.Fields.Count,
             name,
             field.Type?.Name,
             field.Keyword?.Kind == SyntaxKind.ConstKeyword,
-            defaultValue);
-        classBuilder.Fields.Add(name, builder);
+            field.IsReadonly,
+            field.IsPrivate,
+            defaultValue,
+            classBuilder);
+        classBuilder.DeclaredFields.Add(name, builder);
     }
 
     private void DeclareMethod(ClassBuilder classBuilder, FunctionDeclarationSyntax method)
     {
         string name = method.Identifier.Text;
-        if (classBuilder.Fields.ContainsKey(name) || classBuilder.Methods.ContainsKey(name))
+        if (classBuilder.DeclaredFields.ContainsKey(name) || classBuilder.DeclaredMethods.ContainsKey(name))
         {
             Report("FLET1402", $"Class member '{name}' is already declared.", method.Identifier.Span);
             return;
         }
-
-        FunctionBuilder builder = new(
-            _functionBuilders.Count,
-            $"{classBuilder.Name}.{name}",
-            method.Parameters,
-            method.Body,
-            classBuilder.Module,
-            method.ReturnType,
-            declaringClass: classBuilder);
         ValidateParameters(method.Parameters);
         ValidateTypeReference(method.ReturnType);
-        classBuilder.Methods.Add(name, builder);
-        _functionBuilders.Add(builder);
+        if (method.IsAbstract && method.HasBody)
+            Report("FLET1415", $"Abstract method '{classBuilder.Name}.{name}' cannot declare a body.", method.Span);
+        if (classBuilder.IsInterface && method.HasBody)
+            Report("FLET1416", $"Interface method '{classBuilder.Name}.{name}' cannot declare a body.", method.Span);
+        if (!classBuilder.IsInterface && !method.IsAbstract && !method.HasBody)
+            Report("FLET1417", $"Method '{classBuilder.Name}.{name}' requires a body.", method.Span);
+        if (method.IsAbstract && !classBuilder.IsAbstract)
+            Report("FLET1418", $"Method '{classBuilder.Name}.{name}' can be abstract only in an abstract class.",
+                method.Span);
+
+        FunctionBuilder? implementation = null;
+        if (method.HasBody)
+        {
+            implementation = new FunctionBuilder(
+                _functionBuilders.Count,
+                $"{classBuilder.Name}.{name}",
+                method.Parameters,
+                method.Body!,
+                classBuilder.Module,
+                method.ReturnType,
+                declaringClass: classBuilder);
+            _functionBuilders.Add(implementation);
+        }
+
+        classBuilder.DeclaredMethods.Add(name, new MethodBuilder(
+            name,
+            method.Parameters,
+            method.ReturnType,
+            implementation,
+            classBuilder.IsInterface || method.IsAbstract,
+            method.Span,
+            classBuilder));
     }
 
     private void DeclareConstructor(ClassBuilder classBuilder, ConstructorDeclarationSyntax constructor)
     {
+        if (classBuilder.IsInterface)
+        {
+            Report("FLET1419", $"Interface '{classBuilder.Name}' cannot declare a constructor.", constructor.Span);
+            return;
+        }
         if (classBuilder.Constructor is not null)
         {
             Report("FLET1402", $"Class '{classBuilder.Name}' already has a constructor.", constructor.Span);
@@ -628,6 +924,14 @@ internal sealed class BytecodeCompiler
             return;
 
         Report("FLET1401", "Classes are only allowed at module scope.", declaration.Span);
+    }
+
+    private void CompileInterfaceDeclaration(InterfaceDeclarationSyntax declaration)
+    {
+        if (_currentFunction is null && _scopes.Count == 1)
+            return;
+
+        Report("FLET1401", "Interfaces are only allowed at module scope.", declaration.Span);
     }
 
     private void DeclareEvent(EventDeclarationSyntax eventDeclaration)
@@ -1177,55 +1481,45 @@ internal sealed class BytecodeCompiler
                 Emit(OpCode.Pop, assignment.Span);
             return;
         }
-
-        bool isConstructorInitialization = field.IsReadOnly &&
-            _currentFunction?.IsConstructor == true &&
-            ReferenceEquals(_currentFunction.DeclaringClass, classBuilder) &&
-            target.Receiver is NameExpressionSyntax { IdentifierToken.Text: "this" };
-        if (isConstructorInitialization && assignment.OperatorToken.Kind != SyntaxKind.EqualsToken)
+        if (!CanAccessField(field, classBuilder))
         {
-            Report("FLET1404", $"Cannot use compound assignment on constant field '{field.Name}'.",
+            Report(
+                "FLET1411",
+                $"Field '{field.Name}' is private to class '{classBuilder.Name}'.",
                 target.NameToken.Span);
             CompileExpression(assignment.Expression);
             if (!valueRequired)
                 Emit(OpCode.Pop, assignment.Span);
             return;
         }
-        if (field.IsReadOnly && !isConstructorInitialization)
+        if (field.IsConst)
         {
             Report("FLET1404", $"Cannot assign to constant field '{field.Name}'.", target.NameToken.Span);
+            CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
+            return;
         }
-
-        if (!isConstructorInitialization)
+        if (field.IsReadOnly && !CanWriteField(field, classBuilder))
         {
-            CompileReferenceAssignment(
-                target,
-                assignment.OperatorToken,
-                assignment.Expression,
-                field.TypeName,
-                "field",
-                field.Name,
-                valueRequired);
+            Report(
+                "FLET1412",
+                $"Readonly field '{field.Name}' can be written only inside class '{classBuilder.Name}'.",
+                target.NameToken.Span);
+            CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
             return;
         }
 
-        ValidateTypeCompatibility(
-            InferExpressionType(assignment.Expression),
+        CompileReferenceAssignment(
+            target,
+            assignment.OperatorToken,
+            assignment.Expression,
             field.TypeName,
             "field",
             field.Name,
-            assignment.Expression.Span);
-
-        CompileExpression(target.Receiver);
-        CompileExpression(assignment.Expression);
-        _instructions.Add(new Instruction(
-            isConstructorInitialization ? OpCode.InitializeObjectField : OpCode.SetObjectField,
-            field.Slot,
-            classBuilder.Id,
-            assignment.Span,
-            _currentModule.Source.SourceIndex));
-        if (!valueRequired)
-            Emit(OpCode.Pop, assignment.Span);
+            valueRequired);
     }
 
     private void CompileIndexAssignmentExpression(
@@ -1492,6 +1786,19 @@ internal sealed class BytecodeCompiler
         string functionName = name.IdentifierToken.Text;
         if (TryResolveClass(functionName, out ClassBuilder? classBuilder) && classBuilder is not null)
         {
+            if (classBuilder.IsInterface)
+            {
+                Report("FLET1427", $"Interface '{functionName}' cannot be instantiated.", call.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+                return;
+            }
+            if (classBuilder.IsAbstract)
+            {
+                Report("FLET1428", $"Abstract class '{functionName}' cannot be instantiated.", call.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+                return;
+            }
+
             FunctionBuilder? constructor = classBuilder.Constructor;
             int parameterCount = constructor?.Parameters.Count ?? 0;
             if (call.Arguments.Count != parameterCount)
@@ -1585,16 +1892,26 @@ internal sealed class BytecodeCompiler
     {
         if (TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) && classBuilder is not null)
         {
-            CompileExpression(memberAccess.Receiver);
             if (!classBuilder.Fields.TryGetValue(memberAccess.NameToken.Text, out FieldBuilder? field))
             {
                 Report(
                     "FLET1403",
                     $"Class '{classBuilder.Name}' has no field '{memberAccess.NameToken.Text}'.",
                     memberAccess.NameToken.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+                return;
+            }
+            if (!CanAccessField(field, classBuilder))
+            {
+                Report(
+                    "FLET1411",
+                    $"Field '{field.Name}' is private to class '{classBuilder.Name}'.",
+                    memberAccess.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
                 return;
             }
 
+            CompileExpression(memberAccess.Receiver);
             _instructions.Add(new Instruction(
                 OpCode.GetObjectField,
                 field.Slot,
@@ -1635,7 +1952,7 @@ internal sealed class BytecodeCompiler
         MemberAccessExpressionSyntax memberAccess,
         ClassBuilder classBuilder)
     {
-        if (!classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out FunctionBuilder? method))
+        if (!classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out MethodBuilder? method))
         {
             Report(
                 "FLET1403",
@@ -1655,12 +1972,12 @@ internal sealed class BytecodeCompiler
         }
 
         CompileExpression(memberAccess.Receiver);
-        CompileFunctionArguments(call, method);
-        ValidateFunctionArguments(call, method);
+        CompileFunctionArguments(call, method.Parameters);
+        ValidateFunctionArguments(call, method.Parameters);
         _instructions.Add(new Instruction(
-            OpCode.CallFlet,
-            method.Id,
-            call.Arguments.Count + 1,
+            OpCode.CallObjectMethod,
+            AddConstant(FletValue.FromString(method.Name)),
+            call.Arguments.Count,
             call.Span,
             _currentModule.Source.SourceIndex));
     }
@@ -1823,9 +2140,10 @@ internal sealed class BytecodeCompiler
                 if (binary.OperatorToken.Kind is SyntaxKind.EqualsEqualsToken or SyntaxKind.BangEqualsToken &&
                     TryResolveReceiverClass(binary.Left, out ClassBuilder? equalityClass) &&
                     equalityClass is not null &&
-                    equalityClass.Methods.TryGetValue("equals", out FunctionBuilder? equalsMethod))
+                    equalityClass.Methods.TryGetValue("equals", out MethodBuilder? equalsMethod) &&
+                    equalsMethod.Implementation is not null)
                 {
-                    ValidateRealTimeFunction(equalsMethod, visitedFunctions);
+                    ValidateRealTimeFunction(equalsMethod.Implementation, visitedFunctions);
                 }
                 break;
             case CallExpressionSyntax call:
@@ -1859,10 +2177,10 @@ internal sealed class BytecodeCompiler
             if (TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) &&
                 classBuilder is not null)
             {
-                if (classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out FunctionBuilder? method) &&
-                    method is not null)
+                if (classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out MethodBuilder? method) &&
+                    method.Implementation is not null)
                 {
-                    ValidateRealTimeFunction(method, visitedFunctions);
+                    ValidateRealTimeFunction(method.Implementation, visitedFunctions);
                 }
                 return;
             }
@@ -2018,6 +2336,21 @@ internal sealed class BytecodeCompiler
         }
     }
 
+    private bool IsTypeAssignableTo(string sourceTypeName, string targetTypeName)
+    {
+        if (FletTypeFacts.IsTypeAssignableTo(sourceTypeName, targetTypeName))
+            return true;
+        if (!_currentModule.Classes.TryGetValue(sourceTypeName, out ClassBuilder? sourceType) &&
+            !_currentModule.Classes.TryGetValue(targetTypeName, out _))
+        {
+            return false;
+        }
+        if (!_currentModule.Classes.TryGetValue(sourceTypeName, out sourceType))
+            return false;
+        return string.Equals(sourceType.Name, targetTypeName, StringComparison.Ordinal) ||
+            sourceType.ToClass().IsAssignableTo(targetTypeName);
+    }
+
     private void ValidateExpressionType(
         ExpressionSyntax expression,
         TypeReferenceSyntax? targetType,
@@ -2095,7 +2428,7 @@ internal sealed class BytecodeCompiler
         string targetName,
         TextSpan span)
     {
-        if (targetType is null || FletTypeFacts.IsTypeAssignableTo(sourceType, targetType))
+        if (targetType is null || IsTypeAssignableTo(sourceType, targetType))
             return;
 
         Report(
@@ -2110,12 +2443,15 @@ internal sealed class BytecodeCompiler
         FletTypeFacts.IsNumericType(sourceType) &&
         FletTypeFacts.IsNumericType(targetType);
 
-    private void ValidateFunctionArguments(CallExpressionSyntax call, FunctionBuilder function)
+    private void ValidateFunctionArguments(CallExpressionSyntax call, FunctionBuilder function) =>
+        ValidateFunctionArguments(call, function.Parameters);
+
+    private void ValidateFunctionArguments(CallExpressionSyntax call, IReadOnlyList<ParameterSyntax> parameters)
     {
-        int count = Math.Min(call.Arguments.Count, function.Parameters.Count);
+        int count = Math.Min(call.Arguments.Count, parameters.Count);
         for (int index = 0; index < count; index++)
         {
-            ParameterSyntax parameter = function.Parameters[index];
+            ParameterSyntax parameter = parameters[index];
             ExpressionSyntax argument = call.Arguments[index];
             ExpressionSyntax valueExpression = argument is ReferenceExpressionSyntax reference
                 ? reference.Target
@@ -2128,7 +2464,7 @@ internal sealed class BytecodeCompiler
                 ? argumentType == FletTypeFacts.Any ||
                   parameter.Type.Name == FletTypeFacts.Any ||
                   argumentType == parameter.Type.Name
-                : FletTypeFacts.IsTypeAssignableTo(argumentType, parameter.Type.Name);
+                : IsTypeAssignableTo(argumentType, parameter.Type.Name);
             if (isCompatible)
                 continue;
 
@@ -2143,12 +2479,15 @@ internal sealed class BytecodeCompiler
         }
     }
 
-    private void CompileFunctionArguments(CallExpressionSyntax call, FunctionBuilder function)
+    private void CompileFunctionArguments(CallExpressionSyntax call, FunctionBuilder function) =>
+        CompileFunctionArguments(call, function.Parameters);
+
+    private void CompileFunctionArguments(CallExpressionSyntax call, IReadOnlyList<ParameterSyntax> parameters)
     {
         for (int index = 0; index < call.Arguments.Count; index++)
         {
             ExpressionSyntax argument = call.Arguments[index];
-            bool expectsReference = index < function.Parameters.Count && function.Parameters[index].IsReference;
+            bool expectsReference = index < parameters.Count && parameters[index].IsReference;
             if (expectsReference)
             {
                 if (argument is ReferenceExpressionSyntax reference)
@@ -2159,7 +2498,7 @@ internal sealed class BytecodeCompiler
                 {
                     Report(
                         "FLET1233",
-                        $"Parameter '{function.Parameters[index].Identifier.Text}' requires a ref argument.",
+                        $"Parameter '{parameters[index].Identifier.Text}' requires a ref argument.",
                         argument.Span);
                     CompileExpression(argument);
                 }
@@ -2203,7 +2542,7 @@ internal sealed class BytecodeCompiler
 
             FletNativeParameterInfo parameter = functionInterface.Parameters[parameterIndex];
             string argumentType = InferExpressionType(call.Arguments[index]);
-            if (FletTypeFacts.IsTypeAssignableTo(argumentType, parameter.TypeName))
+            if (IsTypeAssignableTo(argumentType, parameter.TypeName))
                 continue;
 
             Report(
@@ -2239,7 +2578,7 @@ internal sealed class BytecodeCompiler
 
             FletNativeParameterInfo parameter = memberInterface.Parameters[parameterIndex];
             string argumentType = InferExpressionType(call.Arguments[index]);
-            if (FletTypeFacts.IsTypeAssignableTo(argumentType, parameter.TypeName))
+            if (IsTypeAssignableTo(argumentType, parameter.TypeName))
             {
                 continue;
             }
@@ -2265,7 +2604,7 @@ internal sealed class BytecodeCompiler
     private void ValidateReturnType(string sourceType, TextSpan span)
     {
         string? returnType = _currentFunction?.ReturnType?.Name;
-        if (returnType is null || FletTypeFacts.IsTypeAssignableTo(sourceType, returnType))
+        if (returnType is null || IsTypeAssignableTo(sourceType, returnType))
             return;
 
         Report(
@@ -2317,6 +2656,8 @@ internal sealed class BytecodeCompiler
             classBuilder is not null &&
             classBuilder.Fields.TryGetValue(memberAccess.NameToken.Text, out FieldBuilder? field))
         {
+            if (!CanAccessField(field, classBuilder))
+                return FletTypeFacts.Any;
             return field.StaticTypeName;
         }
 
@@ -2338,7 +2679,7 @@ internal sealed class BytecodeCompiler
     {
         if (TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) &&
             classBuilder is not null &&
-            classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out FunctionBuilder? method))
+            classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out MethodBuilder? method))
         {
             return method.ReturnType?.Name ?? FletTypeFacts.Any;
         }
@@ -2447,7 +2788,7 @@ internal sealed class BytecodeCompiler
         }
 
         string valueType = InferExpressionType(value);
-        if (FletTypeFacts.IsTypeAssignableTo(valueType, elementType))
+        if (IsTypeAssignableTo(valueType, elementType))
             return;
 
         Report(
@@ -2806,38 +3147,83 @@ internal sealed class BytecodeCompiler
             Module.Source.SourceIndex);
     }
 
-    private sealed class ClassBuilder(
-        int id,
-        string name,
-        ModuleState module,
-        ClassDeclarationSyntax declaration,
-        bool isExported)
+    private sealed class ClassBuilder
     {
-        public int Id { get; } = id;
+        public ClassBuilder(
+            int id,
+            string name,
+            TextSpan nameSpan,
+            ModuleState module,
+            bool isExported,
+            bool isInterface,
+            bool isAbstract,
+            TypeReferenceSyntax? baseType,
+            IReadOnlyList<TypeReferenceSyntax> interfaceTypes)
+        {
+            Id = id;
+            Name = name;
+            NameSpan = nameSpan;
+            Module = module;
+            IsExported = isExported;
+            IsInterface = isInterface;
+            IsAbstract = isAbstract || isInterface;
+            BaseType = baseType;
+            InterfaceTypes = interfaceTypes;
+        }
 
-        public string Name { get; } = name;
+        public int Id { get; }
 
-        public ModuleState Module { get; } = module;
+        public string Name { get; }
 
-        public ClassDeclarationSyntax Declaration { get; } = declaration;
+        public TextSpan NameSpan { get; }
 
-        public bool IsExported { get; } = isExported;
+        public ModuleState Module { get; }
+
+        public bool IsExported { get; }
+
+        public bool IsInterface { get; }
+
+        public bool IsAbstract { get; set; }
+
+        public TypeReferenceSyntax? BaseType { get; }
+
+        public IReadOnlyList<TypeReferenceSyntax> InterfaceTypes { get; }
+
+        public ClassBuilder? BaseClass { get; set; }
+
+        public List<ClassBuilder> Interfaces { get; } = [];
+
+        public Dictionary<string, FieldBuilder> DeclaredFields { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, FieldBuilder> Fields { get; } = new(StringComparer.Ordinal);
 
-        public Dictionary<string, FunctionBuilder> Methods { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, MethodBuilder> DeclaredMethods { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, MethodBuilder> Methods { get; } = new(StringComparer.Ordinal);
 
         public FunctionBuilder? Constructor { get; set; }
+
+        public bool HierarchyResolved { get; set; }
+
+        public bool MembersDeclared { get; set; }
 
         public FletClass ToClass() => new(
             Id,
             Name,
+            IsAbstract,
+            IsInterface,
+            BaseClass?.Id,
+            Interfaces.Select(type => type.Name).ToArray(),
+            GetCompatibleClassIds(),
+            GetAssignableTypeNames(),
             Fields.Values
                 .OrderBy(field => field.Slot)
                 .Select(field => new FletField(
                     field.Name,
                     field.TypeName,
+                    field.IsConst,
                     field.IsReadOnly,
+                    field.IsPrivate,
                     field.DefaultValue))
                 .ToArray(),
             Constructor is null
@@ -2848,25 +3234,85 @@ internal sealed class BytecodeCompiler
                         parameter.Identifier.Text,
                         parameter.Type?.Name,
                         parameter.IsReference)).ToArray()),
-            Methods.Select(method => new FletMethod(
-                method.Key,
-                method.Value.Id,
-                method.Value.Parameters.Count,
-                method.Value.ReturnType?.Name)).ToArray(),
+            Methods.Values
+                .Select(method => new FletMethod(
+                    method.Name,
+                    method.Implementation?.Id ?? -1,
+                    method.Parameters.Count,
+                    method.ReturnType?.Name,
+                    method.IsAbstract))
+                .ToArray(),
             IsExported);
+
+        private int[] GetCompatibleClassIds()
+        {
+            List<int> result = [];
+            ClassBuilder? current = BaseClass;
+            while (current is not null)
+            {
+                if (!current.IsInterface)
+                    result.Add(current.Id);
+                current = current.BaseClass;
+            }
+            return result.ToArray();
+        }
+
+        private string[] GetAssignableTypeNames()
+        {
+            HashSet<string> names = new(StringComparer.Ordinal);
+            ClassBuilder? current = this;
+            while (current is not null)
+            {
+                names.Add(current.Name);
+                foreach (ClassBuilder interfaceType in current.Interfaces)
+                    CollectInterfaceNames(interfaceType, names);
+                current = current.BaseClass;
+            }
+            names.Remove(Name);
+            return names.ToArray();
+        }
+
+        private static void CollectInterfaceNames(ClassBuilder interfaceType, HashSet<string> names)
+        {
+            if (!names.Add(interfaceType.Name))
+                return;
+            foreach (ClassBuilder nested in interfaceType.Interfaces)
+                CollectInterfaceNames(nested, names);
+        }
+    }
+
+    private sealed record MethodBuilder(
+        string Name,
+        IReadOnlyList<ParameterSyntax> Parameters,
+        TypeReferenceSyntax? ReturnType,
+        FunctionBuilder? Implementation,
+        bool IsAbstract,
+        TextSpan DeclarationSpan,
+        ClassBuilder DeclaringType)
+    {
+        public bool HasImplementation => Implementation is not null;
     }
 
     private sealed record FieldBuilder(
         int Slot,
         string Name,
         string? TypeName,
+        bool IsConst,
         bool IsReadOnly,
-        FletValue DefaultValue)
+        bool IsPrivate,
+        FletValue DefaultValue,
+        ClassBuilder DeclaringType)
     {
         public string StaticTypeName => TypeName ?? InferLiteralType(DefaultValue);
 
         private static string InferLiteralType(FletValue value) => FletTypeFacts.GetTypeName(value);
     }
+
+    private bool CanAccessField(FieldBuilder field, ClassBuilder classBuilder) =>
+        !field.IsPrivate || ReferenceEquals(_currentFunction?.DeclaringClass, field.DeclaringType);
+
+    private bool CanWriteField(FieldBuilder field, ClassBuilder classBuilder) =>
+        !field.IsReadOnly || ReferenceEquals(_currentFunction?.DeclaringClass, field.DeclaringType);
 
     private sealed class LoopContext(int? continueTarget = null)
     {

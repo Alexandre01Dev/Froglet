@@ -100,17 +100,37 @@ public sealed class ExportDeclarationSyntax(
 }
 
 public sealed class ClassDeclarationSyntax(
+    SyntaxToken? abstractKeyword,
     SyntaxToken classKeyword,
     SyntaxToken identifier,
+    SyntaxToken? extendsKeyword,
+    TypeReferenceSyntax? baseType,
+    SyntaxToken? interfaceColonToken,
+    IReadOnlyList<TypeReferenceSyntax>? interfaceTypes,
+    IReadOnlyList<SyntaxToken>? interfaceCommaTokens,
     SyntaxToken openBraceToken,
     IReadOnlyList<StatementSyntax> members,
     SyntaxToken closeBraceToken) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.ClassDeclaration;
 
+    public SyntaxToken? AbstractKeyword { get; } = abstractKeyword;
+
+    public bool IsAbstract => AbstractKeyword is not null;
+
     public SyntaxToken ClassKeyword { get; } = classKeyword;
 
     public SyntaxToken Identifier { get; } = identifier;
+
+    public SyntaxToken? ExtendsKeyword { get; } = extendsKeyword;
+
+    public TypeReferenceSyntax? BaseType { get; } = baseType;
+
+    public SyntaxToken? InterfaceColonToken { get; } = interfaceColonToken;
+
+    public IReadOnlyList<TypeReferenceSyntax> InterfaceTypes { get; } = interfaceTypes ?? [];
+
+    public IReadOnlyList<SyntaxToken> InterfaceCommaTokens { get; } = interfaceCommaTokens ?? [];
 
     public SyntaxToken OpenBraceToken { get; } = openBraceToken;
 
@@ -119,6 +139,37 @@ public sealed class ClassDeclarationSyntax(
     public SyntaxToken CloseBraceToken { get; } = closeBraceToken;
 
     public override TextSpan Span => TextSpan.FromBounds(ClassKeyword.Span.Start, CloseBraceToken.Span.End);
+}
+
+public sealed class InterfaceDeclarationSyntax(
+    SyntaxToken interfaceKeyword,
+    SyntaxToken identifier,
+    SyntaxToken? interfaceColonToken,
+    IReadOnlyList<TypeReferenceSyntax>? baseInterfaces,
+    IReadOnlyList<SyntaxToken>? interfaceCommaTokens,
+    SyntaxToken openBraceToken,
+    IReadOnlyList<StatementSyntax> members,
+    SyntaxToken closeBraceToken) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.InterfaceDeclaration;
+
+    public SyntaxToken InterfaceKeyword { get; } = interfaceKeyword;
+
+    public SyntaxToken Identifier { get; } = identifier;
+
+    public SyntaxToken? InterfaceColonToken { get; } = interfaceColonToken;
+
+    public IReadOnlyList<TypeReferenceSyntax> BaseInterfaces { get; } = baseInterfaces ?? [];
+
+    public IReadOnlyList<SyntaxToken> InterfaceCommaTokens { get; } = interfaceCommaTokens ?? [];
+
+    public SyntaxToken OpenBraceToken { get; } = openBraceToken;
+
+    public IReadOnlyList<StatementSyntax> Members { get; } = members;
+
+    public SyntaxToken CloseBraceToken { get; } = closeBraceToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(InterfaceKeyword.Span.Start, CloseBraceToken.Span.End);
 }
 
 public sealed class CompilationUnitSyntax(
@@ -143,7 +194,9 @@ public sealed class VariableDeclarationSyntax(
     TypeReferenceSyntax? type,
     SyntaxToken equalsToken,
     ExpressionSyntax initializer,
-    SyntaxToken? refKeyword = null) : StatementSyntax
+    SyntaxToken? refKeyword = null,
+    SyntaxToken? privateKeyword = null,
+    SyntaxToken? readonlyKeyword = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.VariableDeclaration;
 
@@ -152,6 +205,14 @@ public sealed class VariableDeclarationSyntax(
     public SyntaxToken? RefKeyword { get; } = refKeyword;
 
     public bool IsReference => RefKeyword is not null;
+
+    public SyntaxToken? PrivateKeyword { get; } = privateKeyword;
+
+    public SyntaxToken? ReadonlyKeyword { get; } = readonlyKeyword;
+
+    public bool IsPrivate => PrivateKeyword is not null;
+
+    public bool IsReadonly => ReadonlyKeyword is not null;
 
     public SyntaxToken Identifier { get; } = identifier;
 
@@ -166,7 +227,12 @@ public sealed class VariableDeclarationSyntax(
     public ExpressionSyntax Initializer { get; } = initializer;
 
     public override TextSpan Span => TextSpan.FromBounds(
-        RefKeyword?.Span.Start ?? Keyword?.Span.Start ?? Type?.Span.Start ?? Identifier.Span.Start,
+        RefKeyword?.Span.Start ??
+        PrivateKeyword?.Span.Start ??
+        ReadonlyKeyword?.Span.Start ??
+        Keyword?.Span.Start ??
+        Type?.Span.Start ??
+        Identifier.Span.Start,
         Initializer.Span.End);
 }
 
@@ -348,6 +414,7 @@ public sealed class ParameterSyntax(
 }
 
 public sealed class FunctionDeclarationSyntax(
+    SyntaxToken? abstractKeyword,
     SyntaxToken funKeyword,
     SyntaxToken identifier,
     SyntaxToken openParenthesisToken,
@@ -355,9 +422,13 @@ public sealed class FunctionDeclarationSyntax(
     SyntaxToken closeParenthesisToken,
     SyntaxToken? returnTypeColonToken,
     TypeReferenceSyntax? returnType,
-    BlockStatementSyntax body) : StatementSyntax
+    BlockStatementSyntax? body) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.FunctionDeclaration;
+
+    public SyntaxToken? AbstractKeyword { get; } = abstractKeyword;
+
+    public bool IsAbstract => AbstractKeyword is not null;
 
     public SyntaxToken FunKeyword { get; } = funKeyword;
 
@@ -373,9 +444,13 @@ public sealed class FunctionDeclarationSyntax(
 
     public TypeReferenceSyntax? ReturnType { get; } = returnType;
 
-    public BlockStatementSyntax Body { get; } = body;
+    public BlockStatementSyntax? Body { get; } = body;
 
-    public override TextSpan Span => TextSpan.FromBounds(FunKeyword.Span.Start, Body.Span.End);
+    public bool HasBody => Body is not null;
+
+    public override TextSpan Span => TextSpan.FromBounds(
+        AbstractKeyword?.Span.Start ?? FunKeyword.Span.Start,
+        Body?.Span.End ?? ReturnType?.Span.End ?? CloseParenthesisToken.Span.End);
 }
 
 public sealed class ConstructorDeclarationSyntax(

@@ -126,8 +126,29 @@ internal static class FletContractParser
         private FletFieldContract? ParseField()
         {
             int start = _position;
-            bool isReadOnly = Match("const");
-            if (!isReadOnly)
+            bool isPrivate = false;
+            bool isReadOnly = false;
+            bool isConst = false;
+            bool consumedModifier;
+            do
+            {
+                consumedModifier = false;
+                if (Current.Text == "private")
+                {
+                    isPrivate = true;
+                    Next();
+                    consumedModifier = true;
+                }
+                else if (Current.Text == "readonly")
+                {
+                    isReadOnly = true;
+                    Next();
+                    consumedModifier = true;
+                }
+            } while (consumedModifier);
+
+            isConst = Match("const");
+            if (!isConst)
                 Match("var");
             if (Current.Kind != FletTokenKind.Identifier)
             {
@@ -165,7 +186,7 @@ internal static class FletContractParser
             }
 
             SkipToMemberBoundary();
-            return new FletFieldContract(name, typeName, isReadOnly);
+            return new FletFieldContract(name, typeName, isConst, isReadOnly, isPrivate);
         }
 
         private FletMethodContract? ParseMethod()

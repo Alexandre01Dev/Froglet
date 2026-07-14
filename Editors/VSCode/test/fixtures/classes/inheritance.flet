@@ -1,0 +1,29 @@
+interface Named {
+    fun name(): String
+}
+
+interface Updatable : Named {
+    fun update(dt: Float): Void
+}
+
+abstract class Entity : Named {
+    private var id: Int = 0;
+    readonly label: String = "entity";
+
+    abstract fun speed(): Int
+
+    fun describe(): String {
+        return this.name() + ":fast";
+    }
+}
+
+class Frog extends Entity : Updatable {
+    fun name(): String { return "frog"; }
+    fun speed(): Int { return 9; }
+    fun update(dt: Float): Void { print(dt); }
+}
+
+Named named = Frog();
+Entity entity = Frog();
+Frog frog = Frog();
+print(named.name(), entity.speed(), entity.describe(), frog.label);

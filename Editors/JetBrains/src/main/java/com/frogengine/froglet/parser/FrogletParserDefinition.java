@@ -6,6 +6,7 @@ import com.frogengine.froglet.psi.FrogletFile;
 import com.frogengine.froglet.psi.FrogletElementTypes;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
+import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
@@ -66,6 +67,9 @@ public final class FrogletParserDefinition implements ParserDefinition {
         }
         if (node.getElementType() == FrogletElementTypes.CLASS_DECLARATION) {
             return new FrogletClassDeclaration(node);
+        }
+        if (node.getElementType() == FrogletElementTypes.INTERFACE_DECLARATION) {
+            return new FrogletInterfaceDeclaration(node);
         }
         if (node.getElementType() == FrogletElementTypes.FIELD_DECLARATION) {
             return new FrogletFieldDeclaration(node);

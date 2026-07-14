@@ -14,6 +14,8 @@ public sealed class CSharpInteropTests
         const string source = """
             export class Player {
                 const name: String = "frog";
+                private var secret: Int = 42;
+                readonly level: Int = 1;
                 var health: Int = 100;
 
                 fun damage(amount: Int): Int {
@@ -49,6 +51,9 @@ public sealed class CSharpInteropTests
         Assert.Equal(65, health.GetValue().AsInteger());
         Assert.Throws<InvalidOperationException>(() =>
             player.GetField("name").SetValue(FletValue.FromString("toad")));
+        Assert.Throws<InvalidOperationException>(() =>
+            player.GetField("level").SetValue(FletValue.FromInteger(2)));
+        Assert.Throws<MissingMemberException>(() => player.GetField("secret"));
         Assert.False(vm.TryGetExportedValue("hidden", out _));
     }
 

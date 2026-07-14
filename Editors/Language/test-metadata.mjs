@@ -152,17 +152,48 @@ assert.equal(metadata.classes.maximumConstructors, 1);
 assert.equal(metadata.classes.constructorParameters, true);
 assert.equal(metadata.classes.implicitThisReturn, true);
 assert.equal(metadata.classes.explicitReturnValue, false);
-assert.equal(metadata.classes.constFieldInitialization, true);
+assert.equal(metadata.classes.constFieldInitialization, false);
+assert.equal(metadata.classes.readonlyFieldInitialization, true);
 assert.deepEqual(metadata.classes.fieldDeclarations, ["var", "const"]);
+assert.deepEqual(metadata.classes.fieldModifiers, ["private", "readonly"]);
+assert.equal(metadata.classes.privateFieldsInGeneratedWrappers, false);
+assert.deepEqual(metadata.classes.getterOnlyWrapperModifiers, ["const", "readonly"]);
 assert.equal(metadata.classes.supportsTypeFirstFields, true);
 assert.equal(metadata.classes.fieldDefaults, "literal");
 assert.equal(metadata.classes.thisKeyword, "this");
+assert.equal(metadata.classes.inheritance, true);
+assert.equal(metadata.classes.singleBaseClass, true);
+assert.equal(metadata.classes.extendsKeyword, "extends");
+assert.equal(metadata.classes.interfaces, true);
+assert.equal(metadata.classes.interfaceInheritance, true);
+assert.equal(metadata.classes.multipleInterfaces, true);
+assert.equal(metadata.classes.interfaceListSeparator, ":");
+assert.equal(metadata.classes.abstractClasses, true);
+assert.equal(metadata.classes.abstractMethodKeyword, "abstract");
+assert.equal(metadata.classes.interfaceMethodsRequireNoBody, true);
+assert.equal(metadata.classes.abstractMethodsRequireNoBody, true);
+assert.equal(metadata.classes.concreteMethodsRequireBody, true);
+assert.equal(metadata.classes.dynamicMethodDispatch, true);
+assert.equal(metadata.classes.inheritedFieldAccess, true);
+assert.equal(metadata.classes.interfaceInstantiation, false);
+assert.equal(metadata.classes.abstractClassInstantiation, false);
 assert.equal(metadata.classes.identityEquality, true);
 assert.equal(metadata.classes.stableIdentityHash, true);
 assert.match(syntaxKind, /\bClassDeclaration\b/u);
+assert.match(syntaxKind, /\bInterfaceDeclaration\b/u);
+assert.match(syntaxKind, /\bAbstractKeyword\b/u);
+assert.match(syntaxKind, /\bInterfaceKeyword\b/u);
+assert.match(syntaxKind, /\bExtendsKeyword\b/u);
 assert.match(syntaxKind, /\bMemberAssignmentExpression\b/u);
 assert.match(syntaxKind, /\bConstructorDeclaration\b/u);
 assert.match(syntaxNodes, /class ClassDeclarationSyntax/u);
+assert.match(syntaxNodes, /class InterfaceDeclarationSyntax/u);
+assert.match(syntaxNodes, /public SyntaxToken\? AbstractKeyword/u);
+assert.match(syntaxNodes, /public SyntaxToken\? ExtendsKeyword/u);
+assert.match(syntaxNodes, /public IReadOnlyList<TypeReferenceSyntax> InterfaceTypes/u);
+assert.match(syntaxNodes, /public IReadOnlyList<TypeReferenceSyntax> BaseInterfaces/u);
+assert.match(syntaxNodes, /SyntaxToken\? PrivateKeyword/u);
+assert.match(syntaxNodes, /SyntaxToken\? ReadonlyKeyword/u);
 assert.match(syntaxNodes, /class MemberAssignmentExpressionSyntax/u);
 assert.match(syntaxNodes, /class ConstructorDeclarationSyntax/u);
 assert.match(syntaxNodes, /public SyntaxToken InitKeyword/u);
@@ -306,6 +337,16 @@ assert.ok(
   )
 );
 assert.ok(textMateGrammar.repository.classDeclaration);
+assert.ok(textMateGrammar.repository.interfaceDeclaration);
+assert.ok(textMateGrammar.patterns.some((pattern) => pattern.include === "#interfaceDeclaration"));
+assert.equal(textMateGrammar.repository.classDeclaration.beginCaptures["1"].name,
+  "storage.modifier.abstract.froglet");
+assert.equal(textMateGrammar.repository.functionDeclaration.beginCaptures["1"].name,
+  "storage.modifier.abstract.froglet");
+assert.ok(textMateGrammar.repository.classDeclaration.patterns.some((pattern) =>
+  pattern.captures?.["2"]?.name === "entity.other.inherited-class.froglet"));
+assert.ok(textMateGrammar.repository.interfaceDeclaration.patterns.some((pattern) =>
+  pattern.captures?.["3"]?.name === "entity.other.inherited-interface.froglet"));
 assert.ok(textMateGrammar.repository.constructorDeclaration);
 assert.ok(textMateGrammar.patterns.some((pattern) => pattern.include === "#constructorDeclaration"));
 assert.ok(textMateGrammar.repository.typeFirstDeclaration);
@@ -540,6 +581,7 @@ for (const code of [
   "FLET1205", "FLET1206",
   "FLET1102", "FLET1105", "FLET1106", "FLET1107",
   "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",
+  "FLET1411", "FLET1412", "FLET1413",
   "FLET1501", "FLET1502", "FLET1503", "FLET1504",
   "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226",
   "FLET1227",

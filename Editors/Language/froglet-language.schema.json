@@ -36,7 +36,7 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 9
+      "const": 11
     },
     "languageVersion": {
       "type": "string"
@@ -364,13 +364,32 @@
         "implicitThisReturn",
         "explicitReturnValue",
         "constFieldInitialization",
+        "readonlyFieldInitialization",
         "fieldDeclarations",
+        "fieldModifiers",
+        "privateFieldsInGeneratedWrappers",
+        "getterOnlyWrapperModifiers",
         "supportsTypeFirstFields",
         "fieldDefaults",
         "methods",
         "thisKeyword",
         "staticMembers",
         "inheritance",
+        "singleBaseClass",
+        "extendsKeyword",
+        "interfaces",
+        "interfaceInheritance",
+        "multipleInterfaces",
+        "interfaceListSeparator",
+        "abstractClasses",
+        "abstractMethodKeyword",
+        "interfaceMethodsRequireNoBody",
+        "abstractMethodsRequireNoBody",
+        "concreteMethodsRequireBody",
+        "dynamicMethodDispatch",
+        "inheritedFieldAccess",
+        "interfaceInstantiation",
+        "abstractClassInstantiation",
         "identityEquality",
         "stableIdentityHash",
         "valueMethods",
@@ -433,12 +452,30 @@
           "const": false
         },
         "constFieldInitialization": {
+          "const": false
+        },
+        "readonlyFieldInitialization": {
           "const": true
         },
         "fieldDeclarations": {
           "const": [
             "var",
             "const"
+          ]
+        },
+        "fieldModifiers": {
+          "const": [
+            "private",
+            "readonly"
+          ]
+        },
+        "privateFieldsInGeneratedWrappers": {
+          "const": false
+        },
+        "getterOnlyWrapperModifiers": {
+          "const": [
+            "const",
+            "readonly"
           ]
         },
         "supportsTypeFirstFields": {
@@ -457,6 +494,51 @@
           "const": false
         },
         "inheritance": {
+          "const": true
+        },
+        "singleBaseClass": {
+          "const": true
+        },
+        "extendsKeyword": {
+          "const": "extends"
+        },
+        "interfaces": {
+          "const": true
+        },
+        "interfaceInheritance": {
+          "const": true
+        },
+        "multipleInterfaces": {
+          "const": true
+        },
+        "interfaceListSeparator": {
+          "const": ":"
+        },
+        "abstractClasses": {
+          "const": true
+        },
+        "abstractMethodKeyword": {
+          "const": "abstract"
+        },
+        "interfaceMethodsRequireNoBody": {
+          "const": true
+        },
+        "abstractMethodsRequireNoBody": {
+          "const": true
+        },
+        "concreteMethodsRequireBody": {
+          "const": true
+        },
+        "dynamicMethodDispatch": {
+          "const": true
+        },
+        "inheritedFieldAccess": {
+          "const": true
+        },
+        "interfaceInstantiation": {
+          "const": false
+        },
+        "abstractClassInstantiation": {
           "const": false
         },
         "identityEquality": {

@@ -34,6 +34,7 @@ public enum OpCode : byte
     Jump,
     JumpIfFalse,
     CallFlet,
+    CallObjectMethod,
     CallNative,
     CreateObject,
     GetObjectField,

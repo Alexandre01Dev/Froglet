@@ -33,8 +33,11 @@ Features include:
   errors, constant-assignment errors, unsupported compound-assignment errors, and warnings when arithmetic remains
   dynamic because an operand is `Any`;
 - conservative quick fixes for adding unambiguous literal or `createSprite(...)` type annotations;
-- entry-module class parsing, typed `init` constructors, constructor/type completion, `this`, typed fields and
-  methods, member completion, definitions, references, and rename;
+- entry-module class parsing, typed `init` constructors, constructor/type completion, `this`, typed mutable,
+  `const`, `readonly`, and `private` fields, access-aware member completion and diagnostics, definitions, references,
+  and rename;
+- interface and abstract-class parsing, single base-class inheritance, multiple implemented/inherited interfaces,
+  hierarchy-aware completion/assignability, abstract contract diagnostics, and inherited member navigation;
 - entry `export class` and typed exported-global indexing for `Froglet.Sdk`, with generated `*Flet`/`Get*` names in
   completion and navigation to a physical `FrogletBindings.g.cs` when generated files are emitted to disk;
 - suppression of completion inside comments and strings;
@@ -147,13 +150,22 @@ accepted inside `while`, collection `for`, and range `for`; editor diagnostics r
 
 ## Classes and constructors
 
-Entry scripts can declare classes with literal `var`/`const` field defaults, one typed or dynamic `init` constructor,
-and instance methods. The extension adds declared class names to type and constructor completion, resolves `this`,
+Entry scripts can declare interfaces, abstract classes, and concrete classes. Classes support one base class through
+`extends` and multiple implemented interfaces after `:`. Interfaces may inherit multiple interfaces and contain
+bodyless method contracts. Abstract classes may contain bodyless `abstract fun` declarations. Completion and local
+analysis include inherited fields/methods and respect base/interface assignability and dynamic dispatch. Interfaces
+and abstract classes cannot be instantiated.
+
+Concrete classes can declare literal mutable, `const`, `readonly`, and `private` field defaults, one typed
+or dynamic `init` constructor, and instance methods. `const` fields are immutable after declaration. `readonly`
+fields are writable only inside their declaring class, while `private` fields cannot be accessed outside it. Private
+fields are omitted from generated C# wrappers; `const` and `readonly` wrapper properties are getter-only. The
+extension adds declared class names to type and constructor completion, resolves `this`,
 and offers class fields and methods for annotated or constructed receivers. Constructor completion, hover, signature
 help, active parameters, and return inference use the indexed `init` parameters. Construction is marked as allocating
 and unsafe in real-time callbacks; every constructor callable returns its declaring class, including unannotated
 constructor parameters carried as `Any`. Constructor parameters are visible inside `init`; assigning `this.field` may
-initialize a `const` field there, while other constant-field assignments are diagnosed. Fields are documented as
+initialize a `readonly` field there, while every constant-field assignment is diagnosed. Fields are documented as
 mutable or read-only; object equality and hashing are identity-based by default. Exact `toString(): String`,
 `equals(other: ClassName): Bool`, and `hashCode(): Int` hooks opt into display/value behavior; `equals` and
 `hashCode` must be declared together and drive equality, List searches, and Map key hashing. Type-first
@@ -165,6 +177,9 @@ Entry modules may export classes and explicitly typed globals as their C# intero
 `IFletRuntimeExports`. Imported source modules still export functions only; classes and globals are neither
 importable nor re-exportable. Generated wrapper calls are allocation-aware, but the extension does not describe
 host-invoked methods as certified real-time.
+
+Source modules still do not import or export class/interface declarations. Multiple base classes, static members,
+constructor overloads, and interface constructors are not supported.
 
 ## Build and test
 

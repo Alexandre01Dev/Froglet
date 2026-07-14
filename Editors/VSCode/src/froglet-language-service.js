@@ -39,7 +39,9 @@ function getHoverInfo(source, offset, callables, visibleValues = new Map(), opti
     name: token.text,
     start: token.start,
     end: token.end,
-    signature: `native type ${token.text}`,
+    signature: ["class", "interface"].includes(type.kind)
+      ? `${type.kind} ${token.text}`
+      : `native type ${token.text}`,
     documentation: type.documentation
   } : undefined;
 }
@@ -129,6 +131,8 @@ function isTypeCompletionPosition(prefix) {
 
 function isDefiniteTypeCompletionPosition(prefix) {
   return /:\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix) || /:\s*$/u.test(prefix) ||
+    /\b(?:abstract\s+)?class\s+[\p{L}_][\p{L}\p{Nd}_]*\s+extends\s+[\p{L}\p{Nd}_]*$/u.test(prefix) ||
+    /\b(?:abstract\s+class|class|interface)\s+[\p{L}_][\p{L}\p{Nd}_]*(?:\s+extends\s+[\p{L}_][\p{L}\p{Nd}_]*)?\s*:\s*(?:[\p{L}_][\p{L}\p{Nd}_]*\s*,\s*)*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix) ||
     insideListTypeArgument(prefix);
 }
 

@@ -13,7 +13,7 @@ public sealed class ClassValueMethodTests
     {
         const string source = """
             class PlayerKey {
-                const id: Int = 0;
+                readonly id: Int = 0;
 
                 init(id: Int) {
                     this.id = id;

@@ -10,6 +10,8 @@ import com.intellij.util.IncorrectOperationException;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
+
 public final class FrogletFunctionDeclaration extends ASTWrapperPsiElement implements PsiNameIdentifierOwner {
     public FrogletFunctionDeclaration(@NotNull ASTNode node) {
         super(node);
@@ -77,5 +79,30 @@ public final class FrogletFunctionDeclaration extends ASTWrapperPsiElement imple
         int body = text.indexOf('{');
         String header = body < 0 ? text : text.substring(0, body);
         return header.trim().replaceAll("\\s+", " ");
+    }
+
+    public boolean isAbstract() {
+        return getText().stripLeading().startsWith("abstract fun ");
+    }
+
+    public boolean hasBody() {
+        return findChildByType(FrogletElementTypes.BLOCK) != null;
+    }
+
+    public @NotNull String getContractSignature() {
+        return getSignature().replaceFirst("^abstract\\s+", "");
+    }
+
+    public @NotNull List<FrogletParameter> getParameters() {
+        return com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(this, FrogletParameter.class);
+    }
+
+    public @NotNull String getReturnTypeName() {
+        for (PsiElement child = getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child.getNode() != null && child.getNode().getElementType() == FrogletElementTypes.TYPE_REFERENCE) {
+                return child.getText().trim();
+            }
+        }
+        return "Any";
     }
 }

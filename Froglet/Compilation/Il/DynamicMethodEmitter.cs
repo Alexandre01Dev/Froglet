@@ -336,6 +336,10 @@ internal sealed class DynamicMethodEmitter(
             case FletOpCode.CallFlet:
                 EmitFletCall(il, instruction, state, functions, methods, contextField);
                 break;
+            case FletOpCode.CallObjectMethod:
+                EmitObjectMethodCall(il, instruction, state);
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
             case FletOpCode.CallNative:
                 EmitNativeCall(il, instruction, state, hostField!);
                 break;
@@ -629,6 +633,22 @@ internal sealed class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldloc, arguments);
         EmitSourceLocation(il, instruction);
         il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallNativeMethod)));
+    }
+
+    private void EmitObjectMethodCall(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state)
+    {
+        EmitDynamicArray(il, state, instruction.Operand2);
+        LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, arguments);
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+        il.Emit(OpCodes.Ldloc, arguments);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallObjectMethod)));
     }
 
     private void EmitSourceLocation(ILGenerator il, Instruction instruction)

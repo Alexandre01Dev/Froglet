@@ -41,14 +41,17 @@ Implemented editor features:
 - class and `this` syntax with PSI declarations for classes and fields, class names in type completion, allocating
   constructor completion, typed/untyped `init` parameter signatures, constructor signature help, and field/method
   completion for `this`, explicitly typed values, and values inferred from a constructor call;
+- interfaces, abstract classes/methods, single `extends` inheritance, implemented/inherited interface lists,
+  inherited member completion, hierarchy-aware assignability, and dynamic-dispatch-aware method resolution;
 - entry `export class` and typed exported-global PSI/index support for `Froglet.Sdk`, generated `*Flet`/`Get*`
   names in completion and hover, and bidirectional navigation when Rider exposes `FrogletBindings.g.cs` through
   its generated-source index;
 - navigation, find usages, and rename for classes, fields, methods, constructor calls, type references, and direct
   member references where the receiver class can be determined;
 - conservative class diagnostics for duplicate classes/members, unsupported class members, non-literal field
-  defaults, unknown members, constant-field assignment, duplicate constructors, explicit constructor return values,
-  and simple constructor arity/type mismatches;
+  defaults, unknown members, immutable `const` assignment, private access, external `readonly` writes/refs, invalid
+  `const readonly` combinations, duplicate constructors, explicit constructor return values, and simple constructor
+  arity/type mismatches;
 - type-aware completion for the exact implemented `String` and `Sprite` members, including signatures and
   real-time/allocation status;
 - `List`/`Map` literal and index parsing/highlighting, bracket matching, multiline and trailing-comma formatting,
@@ -137,15 +140,25 @@ references with a known receiver. Native declarations navigate into a preferred 
 file or the packaged interface fallback. The parser remains intentionally recovery-oriented, and editor diagnostics
 are conservative rather than a replacement for compiler analysis.
 
-Classes follow the currently implemented subset: they are entry-module declarations with `var`/`const` fields,
-literal field defaults, methods, `this`, and at most one `init` constructor with typed or dynamic parameters.
+Classes and interfaces are entry-module declarations. Classes support one base class through `extends`, multiple
+implemented interfaces after `:`, inherited fields/methods, abstract classes, and abstract methods. Interfaces may
+inherit multiple interfaces and declare bodyless method contracts. Concrete classes must implement every inherited
+abstract contract; interface and abstract-class construction is diagnosed. Runtime calls dispatch against the
+concrete object even when a value is typed as a base class or interface.
+
+Concrete classes support mutable, `const`,
+`readonly`, and `private` fields, literal field defaults, methods, `this`, and at most one `init` constructor with
+typed or dynamic parameters. `const` fields are immutable after declaration. `readonly` fields are writable only
+inside their declaring class, while `private` fields cannot be accessed outside it. Private fields are omitted from
+generated C# wrappers; `const` and `readonly` wrapper properties are getter-only.
 Constructors return `this` implicitly, carry the declaring class as their callable return type, accept bare `return`,
-allow `const` field initialization, and are invoked as `ClassName(arguments)` without `new`. Instances use identity
+allow `readonly` field initialization, and are invoked as `ClassName(arguments)` without `new`. Instances use identity
 behavior by default. Exact `toString(): String`,
 `equals(other: ClassName): Bool`, and `hashCode(): Int` hooks opt into display and value behavior; `equals` and
 `hashCode` must be declared together. The hooks drive printing, equality, List searches, and Map key hashing.
-There are no constructor overloads, inheritance, static members, imported/exported classes in source modules, or
-imported class declarations. Entry classes and explicitly typed entry globals may be exported for C# bindings.
+There are no constructor overloads, multiple base classes, static members, imported/exported classes or interfaces
+in source modules, or imported type declarations. Entry classes and explicitly typed entry globals may be exported
+for C# bindings.
 Constructors are struck out by completion in real-time callbacks, but the plugin does not yet reproduce every compiler
 real-time data-flow diagnostic.
 

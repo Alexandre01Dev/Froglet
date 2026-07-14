@@ -239,6 +239,8 @@ test("generated completion metadata contains exact types, members, globals, and 
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305",
     "FLET1306", "FLET1307", "FLET1308", "FLET1309",
     "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",
+    "FLET1411", "FLET1412", "FLET1413", "FLET1415", "FLET1416", "FLET1417", "FLET1418", "FLET1419",
+    "FLET1420", "FLET1421", "FLET1422", "FLET1423", "FLET1424", "FLET1425", "FLET1426", "FLET1427", "FLET1428",
     "FLET2001", "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2403", "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505",
     "FLET2506",
     "FLET3004", "FLET4005", "FLET4006", "FLET4007", "FLET5004"
@@ -252,6 +254,24 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.classes.identityEquality, true);
   assert.equal(language.classes.constructorArguments, true);
   assert.equal(language.classes.constructorKeyword, "init");
+  assert.equal(language.classes.constFieldInitialization, false);
+  assert.equal(language.classes.readonlyFieldInitialization, true);
+  assert.deepEqual(language.classes.fieldModifiers, ["private", "readonly"]);
+  assert.equal(language.classes.privateFieldsInGeneratedWrappers, false);
+  assert.deepEqual(language.classes.getterOnlyWrapperModifiers, ["const", "readonly"]);
+  assert.equal(language.classes.inheritance, true);
+  assert.equal(language.classes.singleBaseClass, true);
+  assert.equal(language.classes.extendsKeyword, "extends");
+  assert.equal(language.classes.interfaces, true);
+  assert.equal(language.classes.interfaceInheritance, true);
+  assert.equal(language.classes.multipleInterfaces, true);
+  assert.equal(language.classes.interfaceListSeparator, ":");
+  assert.equal(language.classes.abstractClasses, true);
+  assert.equal(language.classes.abstractMethodKeyword, "abstract");
+  assert.equal(language.classes.dynamicMethodDispatch, true);
+  assert.equal(language.classes.inheritedFieldAccess, true);
+  assert.equal(language.classes.interfaceInstantiation, false);
+  assert.equal(language.classes.abstractClassInstantiation, false);
   assert.equal(language.classes.maximumConstructors, 1);
   assert.equal(language.classes.implicitThisReturn, true);
   assert.ok(language.nativeImportPaths.includes("core.createSprite"));
@@ -271,6 +291,9 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.ok(language.keywords.control.includes("break"));
   assert.ok(language.keywords.control.includes("continue"));
   assert.ok(language.keywords.declaration.includes("ref"));
+  assert.ok(language.keywords.declaration.includes("abstract"));
+  assert.ok(language.keywords.declaration.includes("interface"));
+  assert.ok(language.keywords.declaration.includes("extends"));
   assert.deepEqual(language.references.compoundAssignmentOperators, ["+=", "-=", "*=", "/=", "%="]);
   assert.equal(language.references.compoundMemberAndIndexAssignment, true);
   assert.equal(language.references.directWritableNativePropertyAssignment, true);
@@ -283,12 +306,15 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.ok(language.snippets.some((snippet) => snippet.label === "break"));
   assert.ok(language.snippets.some((snippet) => snippet.label === "continue"));
   for (const label of [
-    "fun", "if", "else", "while", "for", "forrange", "class", "init",
+    "fun", "if", "else", "while", "for", "forrange", "class", "interface", "abstractclass",
+    "abstractfun", "init",
     "ongamestart", "ongameupdate", "ongamefixedupdate", "tostring", "equalshashcode",
     "hashcodeequals", "valuehooks"
   ]) {
     assert.ok(language.snippets.some((snippet) => snippet.label === label), label);
   }
+  assert.ok(language.snippets.some((snippet) => snippet.label === "readonlyfield"));
+  assert.ok(language.snippets.some((snippet) => snippet.label === "privatefield"));
   assert.equal(language.diagnostics.find((diagnostic) => diagnostic.code === "FLET1216").summary,
     "Statically known call argument type mismatch.");
   assert.equal(language.diagnostics.some((diagnostic) => diagnostic.code === "FLET1232"), false);

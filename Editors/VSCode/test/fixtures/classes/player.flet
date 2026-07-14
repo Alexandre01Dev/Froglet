@@ -1,5 +1,5 @@
 class Player {
-    const name: String = "unknown";
+    readonly name: String = "unknown";
     var x: Float = 0.0;
 
     init(name: String, x) {

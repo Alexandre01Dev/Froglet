@@ -10,6 +10,8 @@ import com.intellij.util.IncorrectOperationException;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.List;
+
 public final class FrogletClassDeclaration extends ASTWrapperPsiElement implements PsiNameIdentifierOwner {
     public FrogletClassDeclaration(@NotNull ASTNode node) { super(node); }
 
@@ -22,6 +24,28 @@ public final class FrogletClassDeclaration extends ASTWrapperPsiElement implemen
         PsiElement parent = getParent();
         return parent != null && parent.getNode() != null &&
             parent.getNode().getElementType() == FrogletElementTypes.EXPORT_DECLARATION;
+    }
+
+    public boolean isAbstract() {
+        return getText().stripLeading().startsWith("abstract class ");
+    }
+
+    public @Nullable String getBaseClassName() {
+        boolean afterExtends = false;
+        for (PsiElement child = getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (!afterExtends) {
+                afterExtends = child.textMatches("extends");
+                continue;
+            }
+            if (child.getNode() != null && child.getNode().getElementType() == FrogletElementTypes.TYPE_REFERENCE) {
+                return child.getText().trim();
+            }
+        }
+        return null;
+    }
+
+    public @NotNull List<String> getInterfaceNames() {
+        return FrogletTypeDeclarationSupport.headerTypeNames(this, getBaseClassName() != null);
     }
 
     public boolean isAtModuleScope() {

@@ -9,6 +9,7 @@ import com.frogengine.froglet.classes.FrogletClassSupport;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
 import com.frogengine.froglet.psi.FrogletConstructorDeclaration;
 import com.frogengine.froglet.modules.FrogletModuleResolver;
 import com.frogengine.froglet.navigation.FrogletCSharpBindingSupport;
@@ -38,7 +39,27 @@ import java.util.regex.Pattern;
 public final class FrogletCompletionContributor extends CompletionContributor {
     static boolean isDefiniteTypePosition(String prefix) {
         return prefix.matches("(?s).*:\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*$") ||
-            prefix.matches("(?s).*:\\s*$") || insideListTypeArgument(prefix);
+            prefix.matches("(?s).*:\\s*$") || inheritanceTypePosition(prefix) != null ||
+            insideListTypeArgument(prefix);
+    }
+
+    static String inheritanceTypePosition(String prefix) {
+        if (prefix.matches(
+            "(?s).*\\b(?:abstract\\s+)?class\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+extends\\s+" +
+                "[\\p{L}_][\\p{L}\\p{Nd}_]*$"
+        ) || prefix.matches(
+            "(?s).*\\b(?:abstract\\s+)?class\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+extends\\s*$"
+        )) return "base";
+        if (prefix.matches(
+            "(?s).*\\b(?:(?:abstract\\s+)?class|interface)\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*" +
+                "(?:\\s+extends\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*)?\\s*:\\s*" +
+                "(?:[\\p{L}_][\\p{L}\\p{Nd}_]*\\s*,\\s*)*[\\p{L}_][\\p{L}\\p{Nd}_]*$"
+        ) || prefix.matches(
+            "(?s).*\\b(?:(?:abstract\\s+)?class|interface)\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*" +
+                "(?:\\s+extends\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*)?\\s*:\\s*" +
+                "(?:[\\p{L}_][\\p{L}\\p{Nd}_]*\\s*,\\s*)*$"
+        )) return "interface";
+        return null;
     }
 
     private static boolean insideListTypeArgument(String prefix) {
@@ -96,9 +117,13 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             boolean rangeStepPosition = isRangeStepPosition(prefix);
             boolean declarationName = !forHeaderKeywordPosition && !rangeStepPosition && prefix.matches(
                 "(?s).*\\b(?:fun\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*|" +
-                    "(?:(?:var|const)\\s+)?[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+" +
+                    "(?:(?:private|readonly)\\s+)*(?:(?:var|const)\\s+)?" +
+                    "[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+" +
                     "[\\p{L}_][\\p{L}\\p{Nd}_]*)$"
             );
+            if (prefix.matches(
+                "(?s).*\\b(?:(?:abstract\\s+)?class|interface)\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s*$"
+            )) declarationName = false;
             Map<String, FrogletSymbolScanner.FunctionSymbol> importedFunctions =
                 importedFunctions(parameters.getOriginalFile());
             addClassConstructors(importedFunctions, parameters.getOriginalFile());
@@ -123,7 +148,9 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             } else if (exclusionPath) {
                 addNativeModules(result);
             } else if (definiteTypePosition) {
-                addTypes(result, parameters.getOriginalFile());
+                String inheritancePosition = inheritanceTypePosition(prefix);
+                if (inheritancePosition == null) addTypes(result, parameters.getOriginalFile());
+                else addInheritanceTypes(result, parameters.getOriginalFile(), inheritancePosition.equals("base"));
             } else if (eventPath) {
                 addEventSymbols(result);
             } else if (memberPosition) {
@@ -134,7 +161,13 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 if (receiverType.equals("Any") && prefix.matches("(?s).*\\bthis\\s*\\.[\\p{L}\\p{Nd}_]*$")) {
                     receiverType = enclosing == null || enclosing.getName() == null ? "Any" : enclosing.getName();
                 }
-                addMembers(result, receiverType, symbols.realTimeContext(), parameters.getOriginalFile());
+                addMembers(
+                    result,
+                    receiverType,
+                    symbols.realTimeContext(),
+                    parameters.getOriginalFile(),
+                    enclosing
+                );
             } else if (!declarationName) {
                 // A bare identifier at statement start can become either a type-first declaration
                 // (`Sprite player = ...`) or an executable call (`print(...)`). Keep both families visible.
@@ -142,7 +175,7 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                     addTypes(result, parameters.getOriginalFile());
                 }
                 addSnippets(result, parameters.getOriginalFile(), caretOffset, afterClosingBrace(prefix));
-                addKeywords(result, prefix);
+                addKeywords(result, prefix, parameters.getOriginalFile(), caretOffset);
                 addAssignmentOperators(result, prefix);
                 if (rangeStepPosition) {
                     result.addElement(LookupElementBuilder.create("step")
@@ -191,12 +224,22 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             FrogletClassDeclaration declaration = element == null ? null :
                 com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletClassDeclaration.class);
             boolean insideClass = declaration != null;
+            boolean insideInterface = element != null &&
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletInterfaceDeclaration.class) != null;
+            boolean directTypeBody = element != null &&
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletFunctionDeclaration.class) == null &&
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletConstructorDeclaration.class) == null;
             for (FrogletGeneratedSyntax.Snippet snippet : FrogletGeneratedSyntax.SNIPPETS) {
                 boolean classOnly = List.of(
-                    "init", "tostring", "equalshashcode", "hashcodeequals", "valuehooks"
+                    "init", "readonlyfield", "privatefield", "tostring", "equalshashcode",
+                    "hashcodeequals", "valuehooks"
                 ).contains(snippet.label());
-                boolean moduleOnly = snippet.label().equals("class") || snippet.label().startsWith("ongame");
-                if (classOnly && !insideClass || moduleOnly && insideClass ||
+                boolean typeMemberOnly = snippet.label().equals("abstractfun");
+                boolean moduleOnly = List.of("class", "interface", "abstractclass").contains(snippet.label()) ||
+                    snippet.label().startsWith("ongame");
+                if (classOnly && !insideClass || typeMemberOnly && (!directTypeBody ||
+                    !(insideInterface || declaration != null && declaration.isAbstract())) ||
+                    moduleOnly && (insideClass || insideInterface) ||
                     snippet.label().equals("else") && !afterClosingBrace) continue;
                 String insertText = declaration == null
                     ? snippet.insertText()
@@ -276,18 +319,47 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 type == FrogletTokenTypes.BLOCK_COMMENT;
         }
 
-        private static void addKeywords(CompletionResultSet result, String prefix) {
+        private static void addKeywords(CompletionResultSet result, String prefix, PsiFile file, int caretOffset) {
             List<String> keywords = new ArrayList<>(FrogletGeneratedSyntax.KEYWORDS);
             keywords.sort(Comparator.naturalOrder());
             boolean afterClosingBrace = prefix.stripTrailing().endsWith("}");
             boolean insideForHeader = prefix.matches(
                 "(?s).*\\bfor\\s*\\(\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+[\\p{L}_]*$"
             );
+            PsiElement element = file.findElementAt(Math.max(0, caretOffset - 1));
+            FrogletClassDeclaration enclosingClass = element == null ? null :
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletClassDeclaration.class);
+            FrogletInterfaceDeclaration enclosingInterface = element == null ? null :
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletInterfaceDeclaration.class);
+            boolean directClassBody = enclosingClass != null &&
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletFunctionDeclaration.class) == null &&
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletConstructorDeclaration.class) == null;
             for (String keyword : keywords) {
                 if (keyword.equals("else") && !afterClosingBrace) {
                     continue;
                 }
                 if (keyword.equals("in") && !insideForHeader) {
+                    continue;
+                }
+                if (List.of("private", "readonly").contains(keyword) && !directClassBody) {
+                    continue;
+                }
+                if (List.of("class", "interface").contains(keyword) &&
+                    (enclosingClass != null || enclosingInterface != null)) {
+                    continue;
+                }
+                if (keyword.equals("extends") && !prefix.matches(
+                    "(?s).*\\b(?:abstract\\s+)?class\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+[\\p{L}_]*$")) {
+                    continue;
+                }
+                if (keyword.equals("abstract") && (
+                    enclosingClass != null && (!enclosingClass.isAbstract() || !directClassBody) ||
+                    enclosingInterface != null &&
+                        com.intellij.psi.util.PsiTreeUtil.getParentOfType(
+                            element,
+                            FrogletFunctionDeclaration.class
+                        ) != null
+                )) {
                     continue;
                 }
                 result.addElement(LookupElementBuilder.create(keyword)
@@ -327,14 +399,38 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 if (type.getName() != null) {
                     String detail = type.isExported()
                         ? "exported class · C# " + FrogletCSharpBindingSupport.wrapperName(type.getName())
-                        : "class";
+                        : type.isAbstract() ? "abstract class" : "class";
                     result.addElement(LookupElementBuilder.create(type.getName()).withTypeText(detail, true));
+                }
+            }
+            for (FrogletInterfaceDeclaration type : FrogletClassSupport.interfaces(file)) {
+                if (type.getName() != null) {
+                    result.addElement(LookupElementBuilder.create(type.getName())
+                        .withTypeText("interface", true));
                 }
             }
             for (String collectionType : List.of("List", "Map")) {
                 if (!FrogletGeneratedSyntax.TYPE_NAMES.contains(collectionType)) {
                     result.addElement(LookupElementBuilder.create(collectionType)
                         .withTypeText("builtin collection type", true));
+                }
+            }
+        }
+
+        private static void addInheritanceTypes(CompletionResultSet result, PsiFile file, boolean baseClass) {
+            if (baseClass) {
+                for (FrogletClassDeclaration type : FrogletClassSupport.classes(file)) {
+                    if (type.getName() != null) {
+                        result.addElement(LookupElementBuilder.create(type.getName())
+                            .withTypeText(type.isAbstract() ? "abstract base class" : "base class", true));
+                    }
+                }
+                return;
+            }
+            for (FrogletInterfaceDeclaration type : FrogletClassSupport.interfaces(file)) {
+                if (type.getName() != null) {
+                    result.addElement(LookupElementBuilder.create(type.getName())
+                        .withTypeText("interface", true));
                 }
             }
         }
@@ -455,7 +551,7 @@ public final class FrogletCompletionContributor extends CompletionContributor {
         ) {
             for (FrogletClassDeclaration declaration : FrogletClassSupport.classes(file)) {
                 String name = declaration.getName();
-                if (name != null) {
+                if (name != null && !declaration.isAbstract()) {
                     FrogletConstructorDeclaration constructor = FrogletClassSupport.constructor(declaration);
                     List<FrogletSymbolScanner.ValueSymbol> parameters = constructor == null
                         ? List.of()
@@ -484,7 +580,8 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             CompletionResultSet result,
             String receiverType,
             boolean realTimeContext,
-            PsiFile file
+            PsiFile file,
+            FrogletClassDeclaration enclosingClass
         ) {
             if (receiverType.equals("Any")) {
                 return;
@@ -508,22 +605,41 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 result.addElement(element);
             }
             addCollectionMembers(result, runtimeReceiverType, realTimeContext);
-            FrogletClassDeclaration declaration = FrogletClassSupport.findClass(file, receiverType);
-            if (declaration != null) {
-                for (PsiElement member : FrogletClassSupport.members(declaration)) {
+            PsiElement typeDeclaration = FrogletClassSupport.findType(file, receiverType);
+            if (typeDeclaration != null) {
+                FrogletClassDeclaration declaration = typeDeclaration instanceof FrogletClassDeclaration value
+                    ? value : null;
+                boolean insideDeclaringClass = declaration == enclosingClass;
+                for (PsiElement member : FrogletClassSupport.membersIncludingInherited(file, receiverType)) {
                     if (member instanceof FrogletFieldDeclaration field && field.getName() != null) {
+                        FrogletClassDeclaration fieldClass =
+                            com.intellij.psi.util.PsiTreeUtil.getParentOfType(field, FrogletClassDeclaration.class);
+                        boolean insideFieldClass = fieldClass == enclosingClass;
+                        if (field.isPrivate() && !insideFieldClass) continue;
                         result.addElement(LookupElementBuilder.create(field.getName())
-                            .withTypeText(
-                                (field.isConstant() ? "const field · " : "field · ") + field.getTypeName(),
-                                true
-                            ));
+                            .withTypeText(fieldCompletionDetail(field, insideFieldClass), true));
                     } else if (member instanceof FrogletFunctionDeclaration method && method.getName() != null) {
                         result.addElement(LookupElementBuilder.create(method.getName())
-                            .withTailText(method.getSignature().substring(("fun " + method.getName()).length()), true)
-                            .withTypeText("method", true));
+                            .withTailText(method.getContractSignature()
+                                .substring(("fun " + method.getName()).length()), true)
+                            .withTypeText(method.isAbstract() || !method.hasBody() ? "abstract method" : "method", true));
                     }
                 }
             }
+        }
+
+        private static String fieldCompletionDetail(
+            FrogletFieldDeclaration field,
+            boolean insideDeclaringClass
+        ) {
+            String access = field.isPrivate() ? "private field" : field.isReadonly() ? "readonly field" :
+                field.isConstant() ? "const field" : "field";
+            String writable = field.isConstant() ? " · immutable" : field.isReadonly() && !insideDeclaringClass
+                ? " · getter-only"
+                : " · writable";
+            String wrapper = field.isPrivate() ? " · omitted from C# wrapper" :
+                field.isConstant() || field.isReadonly() ? " · getter-only C#" : "";
+            return access + writable + wrapper + " · " + field.getTypeName();
         }
 
         private static String substituteListElement(String signature, String receiverType) {
@@ -568,7 +684,7 @@ public final class FrogletCompletionContributor extends CompletionContributor {
 
         private static void addClasses(CompletionResultSet result, PsiFile file, boolean realTimeContext) {
             for (FrogletClassDeclaration type : FrogletClassSupport.classes(file)) {
-                if (type.getName() == null) continue;
+                if (type.getName() == null || type.isAbstract()) continue;
                 FrogletConstructorDeclaration constructor = FrogletClassSupport.constructor(type);
                 String signature = constructor == null
                     ? type.getName() + "(): " + type.getName()

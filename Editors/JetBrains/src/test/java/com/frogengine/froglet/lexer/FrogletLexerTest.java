@@ -84,6 +84,8 @@ public final class FrogletLexerTest {
             import game.math.{isOdd, isEven};
             import core.*;
             class Counter {
+                readonly label: String = "counter";
+                private var secret: Int = 1;
                 var value: Int = 0;
                 init(start: Int) { this.value = start; }
                 fun read(): Int { return this.value; }
@@ -94,6 +96,7 @@ public final class FrogletLexerTest {
         assertTrue(tokens.contains(FrogletTokenTypes.CLASS_KEYWORD));
         assertTrue(tokens.contains(FrogletTokenTypes.THIS_KEYWORD));
         assertTrue(tokens.contains(FrogletTokenTypes.INIT_KEYWORD));
+        assertTrue(tokens.stream().filter(type -> type == FrogletTokenTypes.DECLARATION_KEYWORD).count() >= 4);
         assertTrue(tokens.contains(FrogletTokenTypes.LEFT_BRACE));
         assertTrue(tokens.contains(FrogletTokenTypes.COMMA));
         assertTrue(tokens.contains(FrogletTokenTypes.OPERATOR));

@@ -2,6 +2,10 @@
 
 ## 0.9.0
 
+- Add interfaces, abstract classes/methods, single base-class inheritance, interface inheritance/implementation,
+  dynamic-dispatch-aware type analysis, inherited member completion, and FLET1415-FLET1428 diagnostics.
+- Add `readonly` and `private` class fields, enforce immutable `const` semantics, filter private member completion,
+  and describe getter-only/omitted C# wrapper exposure.
 - Add a standalone Froglet run action with VM/IL selection, optional named function and repeatable scalar arguments,
   typed whole-file IL for non-Core scripts, visible Core-host fallback, instruction/window settings, Core discovery,
   and unmodified runner output.

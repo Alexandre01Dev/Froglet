@@ -47,11 +47,14 @@ public final class FrogletEntryFileParsingTest {
             print(!s);
 
             export class Player {
+                readonly name: String = "unknown";
+                private var secret: Int = 7;
                 var health: Int = 100;
-                fun damage(amount: Int): Int { return this.health - amount; }
+                init(name: String) { this.name = name; }
+                fun damage(amount: Int): Int { return this.health - amount + this.secret; }
             }
-            export Player player = Player();
-            export var secondPlayer: Player = Player();
+            export Player player = Player("Froggy");
+            export var secondPlayer: Player = Player("Toad");
             export const gameTitle: String = "Froglet";
 
             List<Int> scores = [10, 20];
@@ -84,10 +87,76 @@ public final class FrogletEntryFileParsingTest {
         assertTrue(recording.errors().toString(), recording.errors().isEmpty());
     }
 
+    @Test
+    public void inheritanceAndBodylessInterfaceMethodsParseWithoutErrors() {
+        String source = """
+            interface Named {
+                fun name(): String
+            }
+
+            interface Tagged : Named {
+                fun tag(): String
+            }
+
+            abstract class Entity : Tagged {
+                readonly id: Int = 0
+                abstract fun speed(): Int
+
+                fun describe(): String {
+                    return this.name() + this.tag();
+                }
+            }
+
+            class Frog extends Entity : Named {
+                fun name(): String { return "frog"; }
+                fun tag(): String { return "green"; }
+                fun speed(): Int { return 9; }
+            }
+
+            Named named = Frog();
+            Entity entity = Frog();
+            print(named.name(), entity.speed(), entity.describe());
+            """.stripTrailing();
+        RecordingBuilder recording = new RecordingBuilder(source);
+
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+
+        assertTrue(recording.errors().toString(), recording.errors().isEmpty());
+        assertTrue(recording.completedTypes().contains(
+            com.frogengine.froglet.psi.FrogletElementTypes.INTERFACE_DECLARATION
+        ));
+        assertTrue(recording.completedTypes().contains(com.frogengine.froglet.psi.FrogletElementTypes.CLASS_DECLARATION));
+    }
+
+    @Test
+    public void reportsInvalidAbstractAndInterfaceMethodBodies() {
+        String source = """
+            class Bad {
+                abstract fun body(): Int { return 1; }
+                fun missing(): Int
+            }
+            interface Broken {
+                fun body(): Int { return 1; }
+                init() {}
+            }
+            """.stripTrailing();
+        RecordingBuilder recording = new RecordingBuilder(source);
+
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+
+        String errors = recording.errors().toString();
+        assertTrue(errors, errors.contains("FLET1415"));
+        assertTrue(errors, errors.contains("FLET1416"));
+        assertTrue(errors, errors.contains("FLET1417"));
+        assertTrue(errors, errors.contains("FLET1418"));
+        assertTrue(errors, errors.contains("FLET1419"));
+    }
+
     private static final class RecordingBuilder {
         private final String source;
         private final List<Token> tokens = new ArrayList<>();
         private final List<String> errors = new ArrayList<>();
+        private final List<IElementType> completedTypes = new ArrayList<>();
         private final PsiBuilder builder;
         private int index;
 
@@ -143,6 +212,10 @@ public final class FrogletEntryFileParsingTest {
             return errors;
         }
 
+        private List<IElementType> completedTypes() {
+            return completedTypes;
+        }
+
         private PsiBuilder.Marker marker(int rollbackIndex) {
             return (PsiBuilder.Marker) Proxy.newProxyInstance(
                 PsiBuilder.Marker.class.getClassLoader(),
@@ -150,6 +223,9 @@ public final class FrogletEntryFileParsingTest {
                 (proxy, method, arguments) -> {
                     if (method.getName().equals("rollbackTo")) {
                         index = rollbackIndex;
+                    } else if (method.getName().equals("done") && arguments != null &&
+                        arguments.length == 1 && arguments[0] instanceof IElementType type) {
+                        completedTypes.add(type);
                     }
                     return defaultValue(method.getReturnType());
                 }

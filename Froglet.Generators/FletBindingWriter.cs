@@ -52,6 +52,8 @@ internal static class FletBindingWriter
         output.AppendLine("    private readonly global::Froglet.Runtime.FletObjectHandle _handle;");
         foreach (FletFieldContract field in declaration.Fields)
         {
+            if (field.IsPrivate)
+                continue;
             output.Append("    private readonly global::Froglet.Runtime.FletFieldHandle ")
                 .Append(BackingName(field.Name)).AppendLine(";");
         }
@@ -82,6 +84,8 @@ internal static class FletBindingWriter
         output.AppendLine("        _handle = handle;");
         foreach (FletFieldContract field in declaration.Fields)
         {
+            if (field.IsPrivate)
+                continue;
             output.Append("        ").Append(BackingName(field.Name)).Append(" = handle.GetField(\"")
                 .Append(Escape(field.Name)).AppendLine("\");");
         }
@@ -105,6 +109,8 @@ internal static class FletBindingWriter
 
         foreach (FletFieldContract field in declaration.Fields)
         {
+            if (field.IsPrivate)
+                continue;
             output.AppendLine();
             WriteProperty(output, field, classes);
         }
@@ -131,7 +137,7 @@ internal static class FletBindingWriter
             ? "new " + WrapperName(field.TypeName) + "(" + backingName + ".GetObject())"
             : ReadValue(backingName + ".GetValue()", field.TypeName, classes);
         output.Append("        get => ").Append(getter).AppendLine(";");
-        if (!field.IsReadOnly)
+        if (!field.IsReadOnly && !field.IsConst)
         {
             output.Append("        set => ").Append(backingName).Append(".SetValue(")
                 .Append(ToValue("value", field.TypeName, classes)).AppendLine(");");

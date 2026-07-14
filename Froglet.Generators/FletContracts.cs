@@ -42,18 +42,24 @@ internal sealed class FletClassContract
 
 internal sealed class FletFieldContract
 {
-    public FletFieldContract(string name, string typeName, bool isReadOnly)
+    public FletFieldContract(string name, string typeName, bool isConst, bool isReadOnly, bool isPrivate)
     {
         Name = name;
         TypeName = typeName;
+        IsConst = isConst;
         IsReadOnly = isReadOnly;
+        IsPrivate = isPrivate;
     }
 
     public string Name { get; }
 
     public string TypeName { get; }
 
+    public bool IsConst { get; }
+
     public bool IsReadOnly { get; }
+
+    public bool IsPrivate { get; }
 }
 
 internal sealed class FletMethodContract

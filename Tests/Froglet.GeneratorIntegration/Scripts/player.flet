@@ -19,7 +19,7 @@ export class Inventory {
 }
 
 export class Item {
-    const name: String = "item";
+    readonly name: String = "item";
     var value: Int = 0;
 
     init(name: String, value: Int) {

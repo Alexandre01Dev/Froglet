@@ -1,7 +1,7 @@
 {
   "$schema": "./froglet-language.schema.json",
-  "schemaVersion": 9,
-  "languageVersion": "0.9-implemented",
+  "schemaVersion": 11,
+  "languageVersion": "0.10-implemented",
   "id": "froglet",
   "displayName": "Froglet",
   "extensions": [
@@ -9,6 +9,7 @@
   ],
   "keywords": {
     "declaration": [
+      "abstract",
       "class",
       "const",
       "exclude",
@@ -16,8 +17,12 @@
       "fun",
       "import",
       "init",
+      "interface",
       "on",
+      "private",
+      "readonly",
       "ref",
+      "extends",
       "var"
     ],
     "control": [
@@ -49,11 +54,8 @@
     "defer",
     "enum",
     "every",
-    "extends",
     "finally",
-    "interface",
     "match",
-    "private",
     "public",
     "static",
     "super",
@@ -239,17 +241,42 @@
     "constructorParameters": true,
     "implicitThisReturn": true,
     "explicitReturnValue": false,
-    "constFieldInitialization": true,
+    "constFieldInitialization": false,
+    "readonlyFieldInitialization": true,
     "fieldDeclarations": [
       "var",
       "const"
+    ],
+    "fieldModifiers": [
+      "private",
+      "readonly"
+    ],
+    "privateFieldsInGeneratedWrappers": false,
+    "getterOnlyWrapperModifiers": [
+      "const",
+      "readonly"
     ],
     "supportsTypeFirstFields": true,
     "fieldDefaults": "literal",
     "methods": true,
     "thisKeyword": "this",
     "staticMembers": false,
-    "inheritance": false,
+    "inheritance": true,
+    "singleBaseClass": true,
+    "extendsKeyword": "extends",
+    "interfaces": true,
+    "interfaceInheritance": true,
+    "multipleInterfaces": true,
+    "interfaceListSeparator": ":",
+    "abstractClasses": true,
+    "abstractMethodKeyword": "abstract",
+    "interfaceMethodsRequireNoBody": true,
+    "abstractMethodsRequireNoBody": true,
+    "concreteMethodsRequireBody": true,
+    "dynamicMethodDispatch": true,
+    "inheritedFieldAccess": true,
+    "interfaceInstantiation": false,
+    "abstractClassInstantiation": false,
     "identityEquality": true,
     "stableIdentityHash": true,
     "valueMethods": true,
@@ -1247,6 +1274,74 @@
       "summary": "equals and hashCode must be declared together."
     },
     {
+      "code": "FLET1411",
+      "summary": "Private field is accessed outside its declaring class."
+    },
+    {
+      "code": "FLET1412",
+      "summary": "Readonly field is written or referenced outside its declaring class."
+    },
+    {
+      "code": "FLET1413",
+      "summary": "A class field cannot combine const and readonly."
+    },
+    {
+      "code": "FLET1415",
+      "summary": "An abstract method cannot declare a body."
+    },
+    {
+      "code": "FLET1416",
+      "summary": "An interface method cannot declare a body."
+    },
+    {
+      "code": "FLET1417",
+      "summary": "A concrete function or method requires a body."
+    },
+    {
+      "code": "FLET1418",
+      "summary": "An abstract function is allowed only in an abstract class or interface context."
+    },
+    {
+      "code": "FLET1419",
+      "summary": "An interface cannot declare a constructor."
+    },
+    {
+      "code": "FLET1420",
+      "summary": "Type inheritance contains a cycle."
+    },
+    {
+      "code": "FLET1421",
+      "summary": "A base class is unknown."
+    },
+    {
+      "code": "FLET1422",
+      "summary": "An interface cannot be extended as a class."
+    },
+    {
+      "code": "FLET1423",
+      "summary": "An implemented or inherited interface is unknown."
+    },
+    {
+      "code": "FLET1424",
+      "summary": "A type in an interface list is not an interface."
+    },
+    {
+      "code": "FLET1425",
+      "summary": "An overriding or implementing method does not match its inherited signature."
+    },
+    {
+      "code": "FLET1426",
+      "summary": "A concrete class does not implement an inherited abstract method."
+    },
+    {
+      "code": "FLET1427",
+      "summary": "An interface cannot be instantiated."
+    },
+    {
+      "code": "FLET1428",
+      "summary": "An abstract class cannot be instantiated."
+    },
+    {
       "code": "FLET1501",
       "summary": "Invalid froglet.fletproj declaration or native module name."
     },
@@ -1354,6 +1449,16 @@
       "insertText": "class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    init(${5:parameters}) {\n        ${6}\n    }\n\n    fun ${7:method}(${8:parameters}): ${9:Void} {\n        ${0}\n    }\n}"
     },
     {
+      "label": "interface",
+      "detail": "Interface declaration",
+      "insertText": "interface ${1:Name}${2:: BaseInterface} {\n    fun ${3:method}(${4:parameters}): ${5:Void}\n    ${0}\n}"
+    },
+    {
+      "label": "abstractclass",
+      "detail": "Abstract class declaration",
+      "insertText": "abstract class ${1:Name}${2: extends BaseClass}${3:: Interface} {\n    abstract fun ${4:method}(${5:parameters}): ${6:Void}\n\n    ${0}\n}"
+    },
+    {
       "label": "typevar",
       "detail": "Type-first variable declaration",
       "insertText": "${1:Type} ${2:name} = ${0:value};"
@@ -1399,9 +1504,24 @@
       "insertText": "fun ${1:name}(${2:parameters}) {\n    ${0}\n}"
     },
     {
+      "label": "abstractfun",
+      "detail": "Abstract method declaration",
+      "insertText": "abstract fun ${1:name}(${2:parameters}): ${3:Void}"
+    },
+    {
       "label": "init",
       "detail": "Class constructor",
       "insertText": "init(${1:parameters}) {\n    ${0}\n}"
+    },
+    {
+      "label": "readonlyfield",
+      "detail": "Constructor-initialized readonly class field",
+      "insertText": "readonly ${1:name}: ${2:Type} = ${0:value};"
+    },
+    {
+      "label": "privatefield",
+      "detail": "Private mutable class field",
+      "insertText": "private var ${1:name}: ${2:Type} = ${0:value};"
     },
     {
       "label": "if",

@@ -552,6 +552,45 @@ public sealed class IlCompilationTests
     }
 
     [Fact]
+    public void CompileModuleInitializer_DispatchesAbstractAndInterfaceMethods()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            interface Named {
+                fun name(): String
+            }
+
+            abstract class Entity : Named {
+                abstract fun speed(): Int
+
+                fun describe(): String {
+                    return this.name() + ":fast";
+                }
+            }
+
+            class Frog extends Entity {
+                fun name(): String { return "frog"; }
+                fun speed(): Int { return 9; }
+            }
+
+            Named named = Frog();
+            Entity entity = Frog();
+            print(named.name(), entity.speed(), entity.describe());
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.CreateDelegate<Action>()();
+
+        Assert.Equal($"frog 9 frog:fast{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
     public void CreateDelegate_RejectsAnIncompatibleSignature()
     {
         FletIlCompiledFunction function = CompileFunction(

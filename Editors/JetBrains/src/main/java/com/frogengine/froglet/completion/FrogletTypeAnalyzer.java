@@ -303,10 +303,11 @@ public final class FrogletTypeAnalyzer {
     private static boolean isMutableClassField(CharSequence source, String className, String fieldName) {
         String classPattern = java.util.regex.Pattern.quote(FrogletSymbolScanner.runtimeType(className));
         String fieldPattern = java.util.regex.Pattern.quote(fieldName);
+        String type = "[\\p{L}_][\\p{L}\\p{Nd}_]*(?:<[^;={}]+>)?";
         return java.util.regex.Pattern.compile(
-            "(?s)\\bclass\\s+" + classPattern + "\\s*\\{.*?(?:\\bvar\\s+" +
-                "(?:(?:[\\p{L}_][\\p{L}\\p{Nd}_]*(?:<[^;={}]+>)?)\\s+)?" + fieldPattern +
-                "\\b|\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?:<[^;={}]+>)?\\s+" + fieldPattern + "\\s*=)"
+            "(?sm)\\bclass\\s+" + classPattern + "\\s*\\{.*?^[\\t ]*" +
+                "(?:(?:private|readonly)\\s+)*(?:(?:var|const)\\s+)?(?:" + type + "\\s+)?" +
+                fieldPattern + "\\b(?:\\s*:\\s*" + type + ")?\\s*="
         ).matcher(source).find();
     }
 

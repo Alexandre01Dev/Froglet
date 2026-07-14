@@ -103,7 +103,7 @@ if (hasDrift) {
 }
 
 function validateMetadata(value) {
-  assert.equal(value.schemaVersion, 9, "Unsupported metadata schema version.");
+  assert.equal(value.schemaVersion, 11, "Unsupported metadata schema version.");
   assert.equal(value.id, "froglet");
   assert.deepEqual(value.extensions, [".flet"]);
 
@@ -120,6 +120,9 @@ function validateMetadata(value) {
   assert.ok(value.keywords.declaration.includes("class"), "class must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("init"), "init must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("ref"), "ref must be an implemented declaration keyword.");
+  assert.ok(value.keywords.declaration.includes("abstract"), "abstract must be implemented.");
+  assert.ok(value.keywords.declaration.includes("interface"), "interface must be implemented.");
+  assert.ok(value.keywords.declaration.includes("extends"), "extends must be implemented.");
   assert.ok(value.keywords.control.includes("for"), "for must be an implemented control keyword.");
   assert.ok(value.keywords.control.includes("in"), "in must be an implemented control keyword.");
   assert.ok(!implementedKeywords.includes("step") && !value.futureKeywords.includes("step"),
@@ -195,14 +198,33 @@ function validateMetadata(value) {
   assert.equal(value.classes.constructorParameters, true);
   assert.equal(value.classes.implicitThisReturn, true);
   assert.equal(value.classes.explicitReturnValue, false);
-  assert.equal(value.classes.constFieldInitialization, true);
+  assert.equal(value.classes.constFieldInitialization, false);
+  assert.equal(value.classes.readonlyFieldInitialization, true);
   assert.deepEqual(value.classes.fieldDeclarations, ["var", "const"]);
+  assert.deepEqual(value.classes.fieldModifiers, ["private", "readonly"]);
+  assert.equal(value.classes.privateFieldsInGeneratedWrappers, false);
+  assert.deepEqual(value.classes.getterOnlyWrapperModifiers, ["const", "readonly"]);
   assert.equal(value.classes.supportsTypeFirstFields, true);
   assert.equal(value.classes.fieldDefaults, "literal");
   assert.equal(value.classes.methods, true);
   assert.equal(value.classes.thisKeyword, "this");
   assert.equal(value.classes.staticMembers, false);
-  assert.equal(value.classes.inheritance, false);
+  assert.equal(value.classes.inheritance, true);
+  assert.equal(value.classes.singleBaseClass, true);
+  assert.equal(value.classes.extendsKeyword, "extends");
+  assert.equal(value.classes.interfaces, true);
+  assert.equal(value.classes.interfaceInheritance, true);
+  assert.equal(value.classes.multipleInterfaces, true);
+  assert.equal(value.classes.interfaceListSeparator, ":");
+  assert.equal(value.classes.abstractClasses, true);
+  assert.equal(value.classes.abstractMethodKeyword, "abstract");
+  assert.equal(value.classes.interfaceMethodsRequireNoBody, true);
+  assert.equal(value.classes.abstractMethodsRequireNoBody, true);
+  assert.equal(value.classes.concreteMethodsRequireBody, true);
+  assert.equal(value.classes.dynamicMethodDispatch, true);
+  assert.equal(value.classes.inheritedFieldAccess, true);
+  assert.equal(value.classes.interfaceInstantiation, false);
+  assert.equal(value.classes.abstractClassInstantiation, false);
   assert.equal(value.classes.identityEquality, true);
   assert.equal(value.classes.stableIdentityHash, true);
   assert.equal(value.classes.valueMethods, true);
@@ -325,6 +347,8 @@ function validateMetadata(value) {
     "FLET1228", "FLET1229", "FLET1230", "FLET1231", "FLET1233",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305", "FLET1306", "FLET1307", "FLET1308", "FLET1309",
     "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",
+    "FLET1411", "FLET1412", "FLET1413", "FLET1415", "FLET1416", "FLET1417", "FLET1418", "FLET1419",
+    "FLET1420", "FLET1421", "FLET1422", "FLET1423", "FLET1424", "FLET1425", "FLET1426", "FLET1427", "FLET1428",
     "FLET1501", "FLET1502", "FLET1503", "FLET1504",
     "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2401", "FLET2402", "FLET2403",
     "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003", "FLET3004",
@@ -569,13 +593,32 @@ function generateJava(value) {
     `        ${value.classes.implicitThisReturn},\n` +
     `        ${value.classes.explicitReturnValue},\n` +
     `        ${value.classes.constFieldInitialization},\n` +
+    `        ${value.classes.readonlyFieldInitialization},\n` +
     `        ${javaList(value.classes.fieldDeclarations)},\n` +
+    `        ${javaList(value.classes.fieldModifiers)},\n` +
+    `        ${value.classes.privateFieldsInGeneratedWrappers},\n` +
+    `        ${javaList(value.classes.getterOnlyWrapperModifiers)},\n` +
     `        ${value.classes.supportsTypeFirstFields},\n` +
     `        ${javaString(value.classes.fieldDefaults)},\n` +
     `        ${value.classes.methods},\n` +
     `        ${javaString(value.classes.thisKeyword)},\n` +
     `        ${value.classes.staticMembers},\n` +
     `        ${value.classes.inheritance},\n` +
+    `        ${value.classes.singleBaseClass},\n` +
+    `        ${javaString(value.classes.extendsKeyword)},\n` +
+    `        ${value.classes.interfaces},\n` +
+    `        ${value.classes.interfaceInheritance},\n` +
+    `        ${value.classes.multipleInterfaces},\n` +
+    `        ${javaString(value.classes.interfaceListSeparator)},\n` +
+    `        ${value.classes.abstractClasses},\n` +
+    `        ${javaString(value.classes.abstractMethodKeyword)},\n` +
+    `        ${value.classes.interfaceMethodsRequireNoBody},\n` +
+    `        ${value.classes.abstractMethodsRequireNoBody},\n` +
+    `        ${value.classes.concreteMethodsRequireBody},\n` +
+    `        ${value.classes.dynamicMethodDispatch},\n` +
+    `        ${value.classes.inheritedFieldAccess},\n` +
+    `        ${value.classes.interfaceInstantiation},\n` +
+    `        ${value.classes.abstractClassInstantiation},\n` +
     `        ${value.classes.identityEquality},\n` +
     `        ${value.classes.stableIdentityHash},\n` +
     `        ${value.classes.valueMethods},\n` +
@@ -824,13 +867,32 @@ function generateJava(value) {
     `        boolean implicitThisReturn,\n` +
     `        boolean explicitReturnValue,\n` +
     `        boolean constFieldInitialization,\n` +
+    `        boolean readonlyFieldInitialization,\n` +
     `        List<String> fieldDeclarations,\n` +
+    `        List<String> fieldModifiers,\n` +
+    `        boolean privateFieldsInGeneratedWrappers,\n` +
+    `        List<String> getterOnlyWrapperModifiers,\n` +
     `        boolean supportsTypeFirstFields,\n` +
     `        String fieldDefaults,\n` +
     `        boolean methods,\n` +
     `        String thisKeyword,\n` +
     `        boolean staticMembers,\n` +
     `        boolean inheritance,\n` +
+    `        boolean singleBaseClass,\n` +
+    `        String extendsKeyword,\n` +
+    `        boolean interfaces,\n` +
+    `        boolean interfaceInheritance,\n` +
+    `        boolean multipleInterfaces,\n` +
+    `        String interfaceListSeparator,\n` +
+    `        boolean abstractClasses,\n` +
+    `        String abstractMethodKeyword,\n` +
+    `        boolean interfaceMethodsRequireNoBody,\n` +
+    `        boolean abstractMethodsRequireNoBody,\n` +
+    `        boolean concreteMethodsRequireBody,\n` +
+    `        boolean dynamicMethodDispatch,\n` +
+    `        boolean inheritedFieldAccess,\n` +
+    `        boolean interfaceInstantiation,\n` +
+    `        boolean abstractClassInstantiation,\n` +
     `        boolean identityEquality,\n` +
     `        boolean stableIdentityHash,\n` +
     `        boolean valueMethods,\n` +
@@ -976,6 +1038,7 @@ function generateTextMateGrammar(value) {
       { include: "#forStatement" },
       { include: "#mapLiteral" },
       { include: "#importDeclaration" },
+      { include: "#interfaceDeclaration" },
       { include: "#classDeclaration" },
       { include: "#constructorDeclaration" },
       { include: "#functionDeclaration" },
@@ -1109,12 +1172,46 @@ function generateTextMateGrammar(value) {
         ]
       },
       classDeclaration: {
-        begin: "\\b(class)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        begin: "\\b(?:(abstract)(\\s+))?(class)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
         beginCaptures: {
-          "1": { name: "keyword.declaration.class.froglet" },
-          "2": { name: "entity.name.type.class.froglet" }
+          "1": { name: "storage.modifier.abstract.froglet" },
+          "3": { name: "keyword.declaration.class.froglet" },
+          "4": { name: "entity.name.type.class.froglet" }
         },
-        end: "(?=\\{)"
+        end: "(?=\\{)",
+        patterns: [
+          {
+            match: "\\b(extends)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+            captures: {
+              "1": { name: "keyword.declaration.inheritance.froglet" },
+              "2": { name: "entity.other.inherited-class.froglet" }
+            }
+          },
+          {
+            match: "([:,])(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:,|\\{))",
+            captures: {
+              "1": { name: "punctuation.separator.inheritance.froglet" },
+              "3": { name: "entity.other.inherited-interface.froglet" }
+            }
+          }
+        ]
+      },
+      interfaceDeclaration: {
+        begin: "\\b(interface)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        beginCaptures: {
+          "1": { name: "keyword.declaration.interface.froglet" },
+          "2": { name: "entity.name.type.interface.froglet" }
+        },
+        end: "(?=\\{)",
+        patterns: [
+          {
+            match: "([:,])(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:,|\\{))",
+            captures: {
+              "1": { name: "punctuation.separator.inheritance.froglet" },
+              "3": { name: "entity.other.inherited-interface.froglet" }
+            }
+          }
+        ]
       },
       constructorDeclaration: {
         begin: "\\b(init)\\b",
@@ -1124,10 +1221,11 @@ function generateTextMateGrammar(value) {
         end: "(?=\\()"
       },
       functionDeclaration: {
-        begin: "\\b(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        begin: "\\b(?:(abstract)(\\s+))?(fun)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
         beginCaptures: {
-          "1": { name: "keyword.declaration.function.froglet" },
-          "2": { name: "entity.name.function.froglet" }
+          "1": { name: "storage.modifier.abstract.froglet" },
+          "3": { name: "keyword.declaration.function.froglet" },
+          "4": { name: "entity.name.function.froglet" }
         },
         end: "(?=\\()"
       },

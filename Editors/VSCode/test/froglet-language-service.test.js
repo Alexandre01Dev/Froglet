@@ -6,7 +6,7 @@ const path = require("node:path");
 const test = require("node:test");
 const language = require("../src/generated-language");
 const { createInterfaceIndex } = require("../src/froglet-interfaces");
-const { createModuleIndex, getClassSymbols } = require("../src/froglet-modules");
+const { createModuleIndex, getClassMembers, getClassSymbols } = require("../src/froglet-modules");
 const { inferReceiverType, scanSymbols } = require("../src/froglet-symbols");
 const {
   getHoverInfo,
@@ -133,4 +133,49 @@ test("type completion recognizes name-first annotations and every type-first pre
   assert.equal(isDefiniteTypeCompletionPosition("var player: Spr"), true);
   assert.equal(isDefiniteTypeCompletionPosition("\npri"), false,
     "A root statement identifier remains ambiguous so function calls stay in completion.");
+});
+
+test("type completion recognizes base classes and interface inheritance lists", () => {
+  assert.equal(isDefiniteTypeCompletionPosition("class Frog extends "), true);
+  assert.equal(isDefiniteTypeCompletionPosition("class Frog extends Ent"), true);
+  assert.equal(isDefiniteTypeCompletionPosition("class Frog : Named, Up"), true);
+  assert.equal(isDefiniteTypeCompletionPosition("interface Named : Tag"), true);
+  assert.equal(isDefiniteTypeCompletionPosition("abstract class Entity : "), true);
+});
+
+test("interface and abstract-class type hover is not presented as construction", () => {
+  const source = "Named named = value;";
+  const hover = getHoverInfo(source, 2, new Map(), new Map(), {
+    getType: (name) => name === "Named" ? { kind: "interface", documentation: "A naming contract." } : undefined
+  });
+
+  assert.equal(hover.signature, "interface Named");
+  assert.equal(hover.documentation, "A naming contract.");
+});
+
+test("source interface methods provide hover and signature help through their static receiver type", () => {
+  const root = path.resolve("/virtual/froglet-interface-language-service");
+  const filePath = path.join(root, "main.flet");
+  const source = `
+interface Updatable { fun update(dt: Float): Void }
+class Frog : Updatable { fun update(dt: Float): Void { } }
+Updatable value = Frog();
+value.update(
+`;
+  const index = createModuleIndex([{ path: filePath, source }], root);
+  const classSymbols = getClassSymbols(index, filePath);
+  const symbols = scanSymbols(source, source.length,
+    new Map([...classSymbols].filter(([, symbol]) => symbol.isInstantiable)));
+  const member = (type, name) => getClassMembers(index, filePath, type, source.length)
+    .find((candidate) => candidate.name === name);
+  const hoverOffset = source.lastIndexOf("update") + 2;
+  const hover = getHoverInfo(source, hoverOffset, new Map(), symbols.visibleValues, {
+    symbols,
+    getMember: member
+  });
+  const signature = getSignatureContext(source, source.length, new Map(), { symbols, getMember: member });
+
+  assert.equal(hover.signature, "update(dt: Float): Void");
+  assert.equal(signature.symbol.signature, "update(dt: Float): Void");
+  assert.equal(signature.symbol.parameters[0].typeName, "Float");
 });

@@ -16,6 +16,27 @@
     ],
     "description": "Class declaration"
   },
+  "Interface declaration": {
+    "prefix": "interface",
+    "body": [
+      "interface ${1:Name}${2:: BaseInterface} {",
+      "    fun ${3:method}(${4:parameters}): ${5:Void}",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Interface declaration"
+  },
+  "Abstract class declaration": {
+    "prefix": "abstractclass",
+    "body": [
+      "abstract class ${1:Name}${2: extends BaseClass}${3:: Interface} {",
+      "    abstract fun ${4:method}(${5:parameters}): ${6:Void}",
+      "",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Abstract class declaration"
+  },
   "Type-first variable declaration": {
     "prefix": "typevar",
     "body": [
@@ -87,6 +108,13 @@
     ],
     "description": "Function declaration"
   },
+  "Abstract method declaration": {
+    "prefix": "abstractfun",
+    "body": [
+      "abstract fun ${1:name}(${2:parameters}): ${3:Void}"
+    ],
+    "description": "Abstract method declaration"
+  },
   "Class constructor": {
     "prefix": "init",
     "body": [
@@ -95,6 +123,20 @@
       "}"
     ],
     "description": "Class constructor"
+  },
+  "Constructor-initialized readonly class field": {
+    "prefix": "readonlyfield",
+    "body": [
+      "readonly ${1:name}: ${2:Type} = ${0:value};"
+    ],
+    "description": "Constructor-initialized readonly class field"
+  },
+  "Private mutable class field": {
+    "prefix": "privatefield",
+    "body": [
+      "private var ${1:name}: ${2:Type} = ${0:value};"
+    ],
+    "description": "Private mutable class field"
   },
   "If block": {
     "prefix": "if",

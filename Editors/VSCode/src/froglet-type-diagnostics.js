@@ -287,11 +287,12 @@ function isMutableClassField(source, className, fieldName) {
   if (!className) return false;
   const escapedClass = runtimeType(className).replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
   const escapedField = fieldName.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+  const type = "[\\p{L}_][\\p{L}\\p{Nd}_]*(?:<[^;={}]+>)?";
   return new RegExp(
-    `\\bclass\\s+${escapedClass}\\s*\\{[\\s\\S]*?(?:\\bvar\\s+` +
-      `(?:(?:[\\p{L}_][\\p{L}\\p{Nd}_]*(?:<[^;={}]+>)?)\\s+)?${escapedField}\\b|` +
-      `\\b[\\p{L}_][\\p{L}\\p{Nd}_]*(?:<[^;={}]+>)?\\s+${escapedField}\\s*=)`,
-    "u"
+    `\\bclass\\s+${escapedClass}\\s*\\{[\\s\\S]*?^[\\t ]*` +
+      `(?:(?:private|readonly)\\s+)*(?:(?:var|const)\\s+)?(?:${type}\\s+)?${escapedField}` +
+      `\\b(?:\\s*:\\s*${type})?\\s*=`,
+    "mu"
   ).test(source);
 }
 

@@ -4,6 +4,7 @@ import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
 import com.frogengine.froglet.psi.FrogletNativeDeclaration;
 import com.frogengine.froglet.interfaces.FrogletInterfaceSupport;
 import com.frogengine.froglet.navigation.FrogletCSharpBindingSupport;
@@ -20,6 +21,13 @@ public final class FrogletDocumentationProvider implements DocumentationProvider
         if (exportedClass != null) {
             return "export class " + exportedClass.getName() + " → C# " +
                 FrogletCSharpBindingSupport.wrapperName(exportedClass.getName());
+        }
+        PsiElement nominalType = findNominalType(element, originalElement);
+        if (nominalType instanceof FrogletClassDeclaration declaration) {
+            return classHeader(declaration);
+        }
+        if (nominalType instanceof FrogletInterfaceDeclaration declaration) {
+            return interfaceHeader(declaration);
         }
         FrogletNativeDeclaration declaration = findNativeDeclaration(element, originalElement);
         if (declaration != null) return declaration.getText().strip();
@@ -43,7 +51,18 @@ public final class FrogletDocumentationProvider implements DocumentationProvider
         if (exportedClass != null) {
             return "<pre>export class " + escape(exportedClass.getName()) + "</pre><p>Generated C# wrapper: <code>" +
                 escape(FrogletCSharpBindingSupport.wrapperName(exportedClass.getName())) +
-                "</code>.</p><p>Host-invoked generated methods are not yet certified real-time.</p>";
+                "</code>.</p><p>Private fields are omitted. Const and readonly fields are exposed as getter-only " +
+                "properties.</p><p>Host-invoked generated methods are not yet certified real-time.</p>";
+        }
+        PsiElement nominalType = findNominalType(element, originalElement);
+        if (nominalType instanceof FrogletClassDeclaration declaration) {
+            return "<pre>" + escape(classHeader(declaration)) + "</pre><p>" +
+                "Abstract classes cannot be instantiated. Calls through base and interface types use dynamic " +
+                "dispatch.</p>";
+        }
+        if (nominalType instanceof FrogletInterfaceDeclaration declaration) {
+            return "<pre>" + escape(interfaceHeader(declaration)) + "</pre><p>" +
+                "Interfaces declare bodyless method contracts and cannot be instantiated.</p>";
         }
         FrogletNativeDeclaration declaration = findNativeDeclaration(element, originalElement);
         if (declaration != null) {
@@ -136,6 +155,44 @@ public final class FrogletDocumentationProvider implements DocumentationProvider
             false
         );
         return declaration != null && declaration.isExported() ? declaration : null;
+    }
+
+    private static @Nullable PsiElement findNominalType(PsiElement element, PsiElement originalElement) {
+        PsiElement candidate = originalElement == null ? element : originalElement;
+        if (candidate instanceof FrogletClassDeclaration || candidate instanceof FrogletInterfaceDeclaration) {
+            return candidate;
+        }
+        FrogletClassDeclaration classDeclaration = candidate == null ? null : PsiTreeUtil.getParentOfType(
+            candidate, FrogletClassDeclaration.class, false);
+        if (classDeclaration != null && classDeclaration.getNameIdentifier() == candidate) return classDeclaration;
+        FrogletInterfaceDeclaration interfaceDeclaration = candidate == null ? null : PsiTreeUtil.getParentOfType(
+            candidate, FrogletInterfaceDeclaration.class, false);
+        if (interfaceDeclaration != null && interfaceDeclaration.getNameIdentifier() == candidate) {
+            return interfaceDeclaration;
+        }
+        PsiReference reference = candidate == null ? null : candidate.getReference();
+        PsiElement resolved = reference == null ? null : reference.resolve();
+        return resolved instanceof FrogletClassDeclaration || resolved instanceof FrogletInterfaceDeclaration
+            ? resolved
+            : null;
+    }
+
+    private static String classHeader(FrogletClassDeclaration declaration) {
+        StringBuilder result = new StringBuilder(declaration.isAbstract() ? "abstract class " : "class ")
+            .append(declaration.getName());
+        if (declaration.getBaseClassName() != null) {
+            result.append(" extends ").append(declaration.getBaseClassName());
+        }
+        if (!declaration.getInterfaceNames().isEmpty()) {
+            result.append(" : ").append(String.join(", ", declaration.getInterfaceNames()));
+        }
+        return result.toString();
+    }
+
+    private static String interfaceHeader(FrogletInterfaceDeclaration declaration) {
+        return "interface " + declaration.getName() + (declaration.getBaseInterfaceNames().isEmpty()
+            ? ""
+            : " : " + String.join(", ", declaration.getBaseInterfaceNames()));
     }
 
     private static @Nullable FrogletGeneratedSyntax.NativeSymbol findNativeSymbol(

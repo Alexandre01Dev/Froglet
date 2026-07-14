@@ -203,6 +203,8 @@ public static class FletTypeFacts
                 _ => false
             };
         }
+        if (value.Kind == FletValueKind.Object)
+            return value.AsObject().ClassDefinition.IsAssignableTo(targetTypeName);
 
         return IsTypeAssignableTo(GetTypeName(value), targetTypeName);
     }

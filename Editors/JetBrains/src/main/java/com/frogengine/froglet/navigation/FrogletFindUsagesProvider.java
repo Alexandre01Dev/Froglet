@@ -3,6 +3,7 @@ package com.frogengine.froglet.navigation;
 import com.frogengine.froglet.lexer.FrogletLexer;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
+import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
@@ -30,6 +31,7 @@ public final class FrogletFindUsagesProvider implements FindUsagesProvider {
     @Override
     public boolean canFindUsagesFor(@NotNull PsiElement psiElement) {
         return psiElement instanceof FrogletFunctionDeclaration || psiElement instanceof FrogletClassDeclaration ||
+            psiElement instanceof FrogletInterfaceDeclaration ||
             psiElement instanceof FrogletFieldDeclaration || psiElement instanceof FrogletVariableDeclaration ||
             psiElement instanceof FrogletNativeDeclaration || psiElement instanceof FrogletForBinding;
     }

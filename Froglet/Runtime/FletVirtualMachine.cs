@@ -362,6 +362,12 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                             return FletExecutionResult.Failure(error, executedInstructionCount);
                         instructionPointer = entryPoint - 1;
                         break;
+                    case OpCode.CallObjectMethod:
+                        error = ExecuteObjectMethodCall(instruction, instructionPointer, out int objectEntryPoint);
+                        if (error is not null)
+                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                        instructionPointer = objectEntryPoint - 1;
+                        break;
                     case OpCode.CallNative:
                         error = ExecuteNativeCall(instruction);
                         if (error is not null)
@@ -963,8 +969,60 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             return Error("FLET2401", $"Unknown class id '{instruction.Operand}'.", instruction.Span);
 
         FletClass classDefinition = _module.Classes[instruction.Operand];
+        if (classDefinition.IsInterface)
+            return Error("FLET2401", $"Interface '{classDefinition.Name}' cannot be instantiated.", instruction.Span);
+        if (classDefinition.IsAbstract)
+            return Error("FLET2401", $"Abstract class '{classDefinition.Name}' cannot be instantiated.", instruction.Span);
         Push(FletValue.FromObject(new FletObject(this, classDefinition, _nextObjectIdentity++)));
         return null;
+    }
+
+    private FletRuntimeError? ExecuteObjectMethodCall(
+        Instruction instruction,
+        int instructionPointer,
+        out int entryPoint)
+    {
+        entryPoint = 0;
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return Error("FLET9017", "Method-call bytecode contains an invalid member name.", instruction.Span);
+        }
+
+        int argumentCount = instruction.Operand2;
+        if (argumentCount < 0 || argumentCount + 1 > _stackPointer)
+            return Error("FLET9010", "Method call requires more values than the stack contains.", instruction.Span);
+
+        int receiverIndex = _stackPointer - argumentCount - 1;
+        FletValue receiverValue = _stack[receiverIndex];
+        if (receiverValue.Kind != FletValueKind.Object)
+            return Error("FLET2404", "Method calls on Froglet objects require an object receiver.", instruction.Span);
+
+        FletObject receiver = receiverValue.AsObject();
+        string methodName = _module.Constants[instruction.Operand].AsString();
+        FletMethod? method = receiver.ClassDefinition.FindMethod(methodName);
+        if (method is null)
+        {
+            return Error(
+                "FLET2404",
+                $"Class '{receiver.ClassDefinition.Name}' has no method '{methodName}'.",
+                instruction.Span);
+        }
+        if (method.IsAbstract || method.FunctionId < 0)
+        {
+            return Error(
+                "FLET2405",
+                $"Abstract method '{receiver.ClassDefinition.Name}.{methodName}' has no implementation.",
+                instruction.Span);
+        }
+
+        Instruction rewritten = new(
+            OpCode.CallFlet,
+            method.FunctionId,
+            argumentCount + 1,
+            instruction.Span,
+            instruction.SourceIndex);
+        return EnterFunction(rewritten, instructionPointer, out entryPoint);
     }
 
     private FletRuntimeError? ExecuteGetObjectField(Instruction instruction)
@@ -988,7 +1046,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             out FletField? field);
         if (error is not null)
             return error;
-        if (field!.IsReadOnly && !allowReadOnly)
+        if (field!.IsConst)
         {
             return Error("FLET2402", $"Cannot assign to constant field '{field.Name}'.", instruction.Span);
         }
@@ -1395,7 +1453,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             return Error("FLET2401", "Field access requires a Froglet object.", instruction.Span);
 
         value = receiver.AsObject();
-        if (value.ClassDefinition.Id != instruction.Operand2 ||
+        if (!value.ClassDefinition.IsCompatibleWithClassId(instruction.Operand2) ||
             (uint)instruction.Operand >= (uint)value.ClassDefinition.Fields.Count)
         {
             return Error(
@@ -1433,7 +1491,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             out FletField? field);
         if (error is not null)
             return error;
-        if (field!.IsReadOnly)
+        if (field!.IsConst)
             return Error("FLET2402", $"Cannot reference constant field '{field.Name}'.", instruction.Span);
 
         Push(FletValue.FromObjectFieldReference(value!, instruction.Operand));
@@ -1570,7 +1628,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 if ((uint)fieldSlot >= (uint)target.ClassDefinition.Fields.Count)
                     return Error("FLET2008", "An object field ref is no longer valid.", instruction.Span);
                 FletField field = target.ClassDefinition.Fields[fieldSlot];
-                if (field.IsReadOnly)
+                if (field.IsConst)
                     return Error("FLET2402", $"Cannot assign to constant field '{field.Name}'.", instruction.Span);
                 if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(value, field.TypeName))
                 {

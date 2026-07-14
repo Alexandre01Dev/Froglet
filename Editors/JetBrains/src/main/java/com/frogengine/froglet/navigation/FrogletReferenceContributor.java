@@ -6,6 +6,7 @@ import com.frogengine.froglet.classes.FrogletClassSupport;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
 import com.frogengine.froglet.psi.FrogletForBinding;
@@ -58,6 +59,11 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             if (classDeclaration != null && classDeclaration.getNameIdentifier() == element) {
                 return PsiReference.EMPTY_ARRAY;
             }
+            FrogletInterfaceDeclaration interfaceDeclaration =
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletInterfaceDeclaration.class, false);
+            if (interfaceDeclaration != null && interfaceDeclaration.getNameIdentifier() == element) {
+                return PsiReference.EMPTY_ARRAY;
+            }
             FrogletFieldDeclaration fieldDeclaration =
                 com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletFieldDeclaration.class, false);
             if (fieldDeclaration != null && fieldDeclaration.getNameIdentifier() == element) {
@@ -82,7 +88,7 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
                 }
             }
             return isCallTarget(element) || isMemberName(element) ||
-                FrogletClassSupport.findClass(file, element.getText()) != null ||
+                FrogletClassSupport.findType(file, element.getText()) != null ||
                 findVariable(file, element.getText(), offset) != null ||
                 findForBinding(element, element.getText()) != null
                 ? new PsiReference[]{new FrogletSymbolReference(element, null, -1)}
@@ -181,7 +187,7 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             if (getElement().getParent() != null && getElement().getParent().getNode() != null &&
                 getElement().getParent().getNode().getElementType() ==
                     com.frogengine.froglet.psi.FrogletElementTypes.TYPE_REFERENCE) {
-                FrogletClassDeclaration localType = FrogletClassSupport.findClass(file, name);
+                PsiElement localType = FrogletClassSupport.findType(file, name);
                 return localType == null ? FrogletInterfaceSupport.findType(file.getProject(), name) : localType;
             }
             FrogletForBinding forBinding = FrogletReferenceProvider.findForBinding(getElement(), name);
@@ -192,7 +198,7 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
                 getElement().getTextOffset()
             );
             if (variable != null) return variable;
-            FrogletClassDeclaration localType = FrogletClassSupport.findClass(file, name);
+            PsiElement localType = FrogletClassSupport.findType(file, name);
             return localType == null ? FrogletInterfaceSupport.findType(file.getProject(), name) : localType;
         }
 
@@ -217,13 +223,13 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
                 start--;
             }
             String receiver = source.substring(start + 1, end);
-            FrogletClassDeclaration type = null;
+            PsiElement type = null;
             String typeName = null;
             if (receiver.equals("this")) {
                 type = com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletClassDeclaration.class);
             } else {
                 java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
-                    "\\b(?:var|const)\\s+" + java.util.regex.Pattern.quote(receiver) +
+                    "\\b" + java.util.regex.Pattern.quote(receiver) +
                         "\\s*:\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*)"
                 ).matcher(source.substring(0, element.getTextOffset()));
                 while (matcher.find()) {
@@ -248,10 +254,15 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
                     }
                 }
                 if (typeName != null) {
-                    type = FrogletClassSupport.findClass(file, typeName);
+                    type = FrogletClassSupport.findType(file, typeName);
                 }
             }
-            if (type != null) return FrogletClassSupport.findMember(type, element.getText());
+            if (type instanceof FrogletClassDeclaration declaration) {
+                return FrogletClassSupport.findMemberIncludingInherited(file, declaration.getName(), element.getText());
+            }
+            if (type instanceof FrogletInterfaceDeclaration declaration) {
+                return FrogletClassSupport.findMemberIncludingInherited(file, declaration.getName(), element.getText());
+            }
             return typeName == null ? null : FrogletInterfaceSupport.findMember(
                 file.getProject(), typeName, element.getText());
         }

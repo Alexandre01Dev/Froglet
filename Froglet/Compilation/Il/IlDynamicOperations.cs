@@ -153,6 +153,27 @@ public static class IlDynamicOperations
     public static FletValue GetObjectField(FletValue receiver, int fieldSlot, int classId) =>
         GetObject(receiver, fieldSlot, classId).GetField(fieldSlot);
 
+    public static FletValue CallObjectMethod(FletValue receiver, string memberName, FletValue[] arguments)
+    {
+        if (receiver.Kind != FletValueKind.Object)
+            throw new InvalidOperationException("FLET2404: Method calls on Froglet objects require an object receiver.");
+
+        FletObject target = receiver.AsObject();
+        FletMethod? method = target.ClassDefinition.FindMethod(memberName);
+        if (method is null)
+        {
+            throw new InvalidOperationException(
+                $"FLET2404: Class '{target.ClassDefinition.Name}' has no method '{memberName}'.");
+        }
+        if (method.IsAbstract || method.FunctionId < 0)
+        {
+            throw new InvalidOperationException(
+                $"FLET2405: Abstract method '{target.ClassDefinition.Name}.{memberName}' has no implementation.");
+        }
+
+        return ((IlExecutionContext)target.Owner).InvokeMethod(target, method, arguments);
+    }
+
     public static FletValue SetObjectField(
         FletValue receiver,
         FletValue value,
@@ -162,7 +183,7 @@ public static class IlDynamicOperations
     {
         FletObject target = GetObject(receiver, fieldSlot, classId);
         FletField field = target.ClassDefinition.Fields[fieldSlot];
-        if (field.IsReadOnly && !allowReadOnly)
+        if (field.IsConst)
             throw new InvalidOperationException($"FLET2402: Cannot assign to constant field '{field.Name}'.");
         EnsureAssignable(value, field.TypeName, $"Field '{field.Name}'");
         target.SetField(fieldSlot, value);
@@ -173,7 +194,7 @@ public static class IlDynamicOperations
     {
         FletObject target = GetObject(receiver, fieldSlot, classId);
         FletField field = target.ClassDefinition.Fields[fieldSlot];
-        if (field.IsReadOnly)
+        if (field.IsConst)
             throw new InvalidOperationException($"FLET2402: Cannot reference constant field '{field.Name}'.");
         return FletValue.FromObjectFieldReference(target, fieldSlot);
     }
@@ -345,9 +366,12 @@ public static class IlDynamicOperations
         if (receiver.Kind != FletValueKind.Object)
             throw new InvalidOperationException("FLET2401: Field access requires a Froglet object.");
         FletObject value = receiver.AsObject();
-        if (value.ClassDefinition.Id != classId || (uint)fieldSlot >= (uint)value.ClassDefinition.Fields.Count)
+        if (!value.ClassDefinition.IsCompatibleWithClassId(classId) ||
+            (uint)fieldSlot >= (uint)value.ClassDefinition.Fields.Count)
+        {
             throw new InvalidOperationException(
                 $"FLET2401: Invalid field access for class '{value.ClassDefinition.Name}'.");
+        }
         return value;
     }
 
@@ -463,7 +487,12 @@ public static class IlDynamicOperations
         {
             if ((uint)classId >= (uint)module.Classes.Count)
                 throw new InvalidOperationException($"FLET2401: Unknown class id '{classId}'.");
-            return FletValue.FromObject(new FletObject(this, module.Classes[classId], _nextIdentity++));
+            FletClass classDefinition = module.Classes[classId];
+            if (classDefinition.IsInterface)
+                throw new InvalidOperationException($"FLET2401: Interface '{classDefinition.Name}' cannot be instantiated.");
+            if (classDefinition.IsAbstract)
+                throw new InvalidOperationException($"FLET2401: Abstract class '{classDefinition.Name}' cannot be instantiated.");
+            return FletValue.FromObject(new FletObject(this, classDefinition, _nextIdentity++));
         }
 
         public FletValue CreateList(IEnumerable<FletValue> values) =>
@@ -576,7 +605,7 @@ public static class IlDynamicOperations
                 : InvokeMethod(value, method, []).AsString();
         }
 
-        private FletValue InvokeMethod(FletObject receiver, FletMethod method, IReadOnlyList<FletValue> arguments)
+        public FletValue InvokeMethod(FletObject receiver, FletMethod method, IReadOnlyList<FletValue> arguments)
         {
             if (!_methods.TryGetValue(method.FunctionId, out WeakReference<MethodInfo>? targetReference) ||
                 !targetReference.TryGetTarget(out MethodInfo? target))

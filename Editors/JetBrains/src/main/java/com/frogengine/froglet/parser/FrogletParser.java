@@ -38,11 +38,16 @@ public final class FrogletParser implements PsiParser {
                     builder.error("FLET1309 Export declarations are only allowed at module scope.");
                 }
                 parseExport(builder);
-            } else if (isText(builder, "fun")) {
-                parseFunction(builder);
+            } else if (isText(builder, "abstract") && lookAheadText(builder, 1, "class")) {
+                parseClass(builder, moduleScope);
+            } else if (isText(builder, "interface")) {
+                parseInterface(builder, moduleScope);
+            } else if (isText(builder, "fun") ||
+                isText(builder, "abstract") && lookAheadText(builder, 1, "fun")) {
+                parseFunction(builder, FunctionContext.ORDINARY);
             } else if (isText(builder, "on")) {
                 parseEvent(builder);
-            } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD) {
+            } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD || isText(builder, "class")) {
                 parseClass(builder, moduleScope);
             } else if (builder.getTokenType() == FrogletTokenTypes.INIT_KEYWORD) {
                 parseConstructor(builder, false);
@@ -294,11 +299,22 @@ public final class FrogletParser implements PsiParser {
         if (!moduleScope) {
             builder.error("FLET1401 Classes are only allowed at module scope.");
         }
-        builder.advanceLexer();
+        boolean abstractClass = isText(builder, "abstract");
+        if (abstractClass) builder.advanceLexer();
+        if (isText(builder, "class")) builder.advanceLexer();
+        else builder.error("Expected 'class' after 'abstract'.");
         if (isIdentifier(builder.getTokenType())) {
             builder.advanceLexer();
         } else {
             builder.error("Expected a class name.");
+        }
+        if (isText(builder, "extends")) {
+            builder.advanceLexer();
+            parseTypeReference(builder);
+        }
+        if (builder.getTokenType() == FrogletTokenTypes.COLON) {
+            builder.advanceLexer();
+            parseTypeList(builder);
         }
         if (builder.getTokenType() != FrogletTokenTypes.LEFT_BRACE) {
             builder.error("Expected a class body.");
@@ -307,11 +323,15 @@ public final class FrogletParser implements PsiParser {
         }
         builder.advanceLexer();
         while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.RIGHT_BRACE) {
-            if (isText(builder, "fun")) {
-                parseFunction(builder);
+            if (isText(builder, "fun") ||
+                isText(builder, "abstract") && lookAheadText(builder, 1, "fun")) {
+                parseFunction(
+                    builder,
+                    abstractClass ? FunctionContext.ABSTRACT_CLASS : FunctionContext.CONCRETE_CLASS
+                );
             } else if (builder.getTokenType() == FrogletTokenTypes.INIT_KEYWORD) {
                 parseConstructor(builder, true);
-            } else if (isVariableDeclarationStart(builder)) {
+            } else if (isClassFieldDeclarationStart(builder)) {
                 parseVariable(builder, FrogletElementTypes.FIELD_DECLARATION);
             } else if (builder.getTokenType() == FrogletTokenTypes.NEW_LINE ||
                 builder.getTokenType() == FrogletTokenTypes.SEMICOLON) {
@@ -325,6 +345,55 @@ public final class FrogletParser implements PsiParser {
             builder.advanceLexer();
         }
         marker.done(FrogletElementTypes.CLASS_DECLARATION);
+    }
+
+    private void parseInterface(PsiBuilder builder, boolean moduleScope) {
+        PsiBuilder.Marker marker = builder.mark();
+        if (!moduleScope) {
+            builder.error("FLET1401 Interfaces are only allowed at module scope.");
+        }
+        builder.advanceLexer();
+        if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+        else builder.error("Expected an interface name.");
+        if (builder.getTokenType() == FrogletTokenTypes.COLON) {
+            builder.advanceLexer();
+            parseTypeList(builder);
+        }
+        if (builder.getTokenType() != FrogletTokenTypes.LEFT_BRACE) {
+            builder.error("Expected an interface body.");
+            marker.done(FrogletElementTypes.INTERFACE_DECLARATION);
+            return;
+        }
+        builder.advanceLexer();
+        while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.RIGHT_BRACE) {
+            if (isText(builder, "fun") ||
+                isText(builder, "abstract") && lookAheadText(builder, 1, "fun")) {
+                parseFunction(builder, FunctionContext.INTERFACE);
+            } else if (builder.getTokenType() == FrogletTokenTypes.INIT_KEYWORD) {
+                builder.error("FLET1419 An interface cannot declare a constructor.");
+                parseConstructor(builder, true);
+            } else if (builder.getTokenType() == FrogletTokenTypes.NEW_LINE ||
+                builder.getTokenType() == FrogletTokenTypes.SEMICOLON) {
+                builder.advanceLexer();
+            } else {
+                builder.error("FLET1106 An interface body can contain only methods.");
+                builder.advanceLexer();
+            }
+        }
+        if (builder.getTokenType() == FrogletTokenTypes.RIGHT_BRACE) builder.advanceLexer();
+        marker.done(FrogletElementTypes.INTERFACE_DECLARATION);
+    }
+
+    private void parseTypeList(PsiBuilder builder) {
+        if (!isIdentifier(builder.getTokenType())) {
+            builder.error("Expected a type name.");
+            return;
+        }
+        parseTypeReference(builder);
+        while (builder.getTokenType() == FrogletTokenTypes.COMMA) {
+            builder.advanceLexer();
+            parseTypeReference(builder);
+        }
     }
 
     private void parseConstructor(PsiBuilder builder, boolean classMember) {
@@ -351,6 +420,9 @@ public final class FrogletParser implements PsiParser {
 
     private void parseVariable(PsiBuilder builder, IElementType declarationType) {
         PsiBuilder.Marker marker = builder.mark();
+        while (isText(builder, "private") || isText(builder, "readonly")) {
+            builder.advanceLexer();
+        }
         if (builder.getTokenType() == FrogletTokenTypes.REF_KEYWORD) {
             builder.advanceLexer();
         }
@@ -484,8 +556,9 @@ public final class FrogletParser implements PsiParser {
         PsiBuilder.Marker marker = builder.mark();
         builder.advanceLexer();
         if (isText(builder, "fun")) {
-            parseFunction(builder);
-        } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD) {
+            parseFunction(builder, FunctionContext.ORDINARY);
+        } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD ||
+            isText(builder, "abstract") && lookAheadText(builder, 1, "class")) {
             parseClass(builder, true);
         } else if (isVariableDeclarationStart(builder)) {
             parseVariable(builder, FrogletElementTypes.VARIABLE_DECLARATION);
@@ -500,8 +573,10 @@ public final class FrogletParser implements PsiParser {
         marker.done(FrogletElementTypes.EXPORT_DECLARATION);
     }
 
-    private void parseFunction(PsiBuilder builder) {
+    private void parseFunction(PsiBuilder builder, FunctionContext context) {
         PsiBuilder.Marker marker = builder.mark();
+        boolean abstractMethod = isText(builder, "abstract");
+        if (abstractMethod) builder.advanceLexer();
         builder.advanceLexer();
         if (isIdentifier(builder.getTokenType())) {
             builder.advanceLexer();
@@ -516,15 +591,37 @@ public final class FrogletParser implements PsiParser {
         if (builder.getTokenType() == FrogletTokenTypes.COLON) {
             parseTypeReference(builder);
         }
-        while (builder.getTokenType() == FrogletTokenTypes.NEW_LINE) {
-            builder.advanceLexer();
+        boolean bodyFollows = bodyFollowsSeparators(builder);
+        if (bodyFollows) {
+            while (builder.getTokenType() == FrogletTokenTypes.NEW_LINE ||
+                builder.getTokenType() == FrogletTokenTypes.SEMICOLON) builder.advanceLexer();
         }
-        if (builder.getTokenType() == FrogletTokenTypes.LEFT_BRACE) {
+        boolean hasBody = builder.getTokenType() == FrogletTokenTypes.LEFT_BRACE;
+        if (hasBody) {
             parseBlock(builder, FrogletTokenTypes.RIGHT_BRACE);
-        } else {
-            builder.error("Expected a function body.");
+        }
+        if (abstractMethod && hasBody) {
+            builder.error("FLET1415 An abstract method cannot declare a body.");
+        }
+        if (context == FunctionContext.INTERFACE && hasBody) {
+            builder.error("FLET1416 An interface method cannot declare a body.");
+        }
+        if (!abstractMethod && !hasBody && context != FunctionContext.INTERFACE) {
+            builder.error("FLET1417 A non-abstract function or method requires a body.");
+        }
+        if (abstractMethod && context != FunctionContext.ABSTRACT_CLASS && context != FunctionContext.INTERFACE) {
+            builder.error("FLET1418 Abstract methods are allowed only in abstract classes or interfaces.");
         }
         marker.done(FrogletElementTypes.FUNCTION_DECLARATION);
+    }
+
+    private static boolean bodyFollowsSeparators(PsiBuilder builder) {
+        PsiBuilder.Marker probe = builder.mark();
+        while (builder.getTokenType() == FrogletTokenTypes.NEW_LINE ||
+            builder.getTokenType() == FrogletTokenTypes.SEMICOLON) builder.advanceLexer();
+        boolean result = builder.getTokenType() == FrogletTokenTypes.LEFT_BRACE;
+        probe.rollbackTo();
+        return result;
     }
 
     private void parseEvent(PsiBuilder builder) {
@@ -653,6 +750,14 @@ public final class FrogletParser implements PsiParser {
         return text.equals(builder.getTokenText());
     }
 
+    private static boolean lookAheadText(PsiBuilder builder, int steps, String text) {
+        PsiBuilder.Marker probe = builder.mark();
+        for (int index = 0; index < steps && !builder.eof(); index++) builder.advanceLexer();
+        boolean result = isText(builder, text);
+        probe.rollbackTo();
+        return result;
+    }
+
     private static boolean isLiteralStart(PsiBuilder builder) {
         int offset = builder.getCurrentOffset() - 1;
         CharSequence source = builder.getOriginalText();
@@ -695,6 +800,17 @@ public final class FrogletParser implements PsiParser {
         return declaration;
     }
 
+    private static boolean isClassFieldDeclarationStart(PsiBuilder builder) {
+        return isText(builder, "private") || isText(builder, "readonly") || isVariableDeclarationStart(builder);
+    }
+
     private record RangeShape(boolean range, int stepOffset) {
+    }
+
+    private enum FunctionContext {
+        ORDINARY,
+        CONCRETE_CLASS,
+        ABSTRACT_CLASS,
+        INTERFACE
     }
 }

@@ -5,7 +5,9 @@ import com.frogengine.froglet.psi.FrogletFieldDeclaration;
 import com.frogengine.froglet.psi.FrogletFile;
 import com.frogengine.froglet.psi.FrogletConstructorDeclaration;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
+import com.frogengine.froglet.highlighting.FrogletSyntaxHighlighter;
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.Annotator;
 import com.intellij.lang.annotation.HighlightSeverity;
@@ -25,6 +27,24 @@ public final class FrogletClassAnnotator implements Annotator {
     @Override public void annotate(@NotNull PsiElement element, @NotNull AnnotationHolder holder) {
         if (!(element instanceof FrogletFile file)) return;
         Set<String> classNames = new HashSet<>();
+        for (FrogletInterfaceDeclaration declaration : FrogletClassSupport.interfaces(file)) {
+            String interfaceName = declaration.getName();
+            if (interfaceName == null) continue;
+            if (!classNames.add(interfaceName) && declaration.getNameIdentifier() != null) {
+                error(holder, declaration.getNameIdentifier(),
+                    "FLET1402 Type '" + interfaceName + "' is already declared.");
+            }
+            validateInterfaceMethods(holder, declaration);
+            for (FrogletConstructorCallScanner.Call call :
+                FrogletConstructorCallScanner.findCalls(file.getText(), interfaceName)) {
+                holder.newAnnotation(
+                        HighlightSeverity.ERROR,
+                        "FLET1427 Interface '" + interfaceName + "' cannot be instantiated."
+                    )
+                    .range(call.range())
+                    .create();
+            }
+        }
         for (FrogletClassDeclaration declaration : FrogletClassSupport.classes(file)) {
             String className = declaration.getName();
             if (className == null) continue;
@@ -58,9 +78,19 @@ public final class FrogletClassAnnotator implements Annotator {
                 validateConstructorReturns(holder, constructor);
             }
             validateValueMethods(holder, declaration, className);
+            validateClassMethodBodies(holder, declaration);
             validateMemberAccesses(holder, declaration, file);
             for (FrogletConstructorCallScanner.Call call :
                 FrogletConstructorCallScanner.findCalls(file.getText(), className)) {
+                if (declaration.isAbstract()) {
+                    holder.newAnnotation(
+                            HighlightSeverity.ERROR,
+                            "FLET1428 Abstract class '" + className + "' cannot be instantiated."
+                        )
+                        .range(call.range())
+                        .create();
+                    continue;
+                }
                 validateConstructorCall(
                     holder,
                     className,
@@ -69,6 +99,279 @@ public final class FrogletClassAnnotator implements Annotator {
                 );
             }
         }
+        validateTypeHierarchies(holder, file);
+    }
+
+    private static void validateInterfaceMethods(
+        AnnotationHolder holder,
+        FrogletInterfaceDeclaration declaration
+    ) {
+        for (FrogletFunctionDeclaration method :
+            com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(
+                declaration,
+                FrogletFunctionDeclaration.class
+            )) {
+            if (method.hasBody()) {
+                if (method.isAbstract()) {
+                    error(holder, method, "FLET1415 An abstract method cannot declare a body.");
+                }
+                error(holder, method, "FLET1416 An interface method cannot declare a body.");
+            }
+        }
+        for (FrogletConstructorDeclaration constructor :
+            com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(
+                declaration,
+                FrogletConstructorDeclaration.class
+            )) {
+            error(holder, constructor, "FLET1419 An interface cannot declare a constructor.");
+        }
+    }
+
+    private static void validateClassMethodBodies(
+        AnnotationHolder holder,
+        FrogletClassDeclaration declaration
+    ) {
+        for (PsiElement member : FrogletClassSupport.members(declaration)) {
+            if (!(member instanceof FrogletFunctionDeclaration method)) continue;
+            if (method.isAbstract() && method.hasBody()) {
+                error(holder, method, "FLET1415 An abstract method cannot declare a body.");
+            } else if (!method.isAbstract() && !method.hasBody()) {
+                error(holder, method, "FLET1417 A non-abstract method requires a body.");
+            }
+            if (method.isAbstract() && !declaration.isAbstract()) {
+                error(holder, method, "FLET1418 Abstract methods are allowed only in abstract classes.");
+            }
+        }
+    }
+
+    private static void validateTypeHierarchies(AnnotationHolder holder, FrogletFile file) {
+        for (FrogletClassDeclaration declaration : FrogletClassSupport.classes(file)) {
+            String name = declaration.getName();
+            if (name == null) continue;
+            String baseName = declaration.getBaseClassName();
+            if (baseName != null) {
+                typeHighlight(holder, headerTypeElement(declaration, baseName));
+                if (FrogletClassSupport.findInterface(file, baseName) != null) {
+                    error(holder, headerTypeElement(declaration, baseName),
+                        "FLET1422 Interface '" + baseName + "' cannot be extended as a class.");
+                } else if (FrogletClassSupport.findClass(file, baseName) == null) {
+                    error(holder, headerTypeElement(declaration, baseName),
+                        "FLET1421 Unknown base class '" + baseName + "'.");
+                }
+            }
+            for (String interfaceName : declaration.getInterfaceNames()) {
+                typeHighlight(holder, headerTypeElement(declaration, interfaceName));
+                if (FrogletClassSupport.findClass(file, interfaceName) != null) {
+                    error(holder, headerTypeElement(declaration, interfaceName),
+                        "FLET1424 Type '" + interfaceName + "' is not an interface.");
+                } else if (FrogletClassSupport.findInterface(file, interfaceName) == null) {
+                    error(holder, headerTypeElement(declaration, interfaceName),
+                        "FLET1423 Unknown interface '" + interfaceName + "'.");
+                }
+            }
+            validateInheritedMethods(holder, file, declaration);
+            if (hasHierarchyCycle(file, name, new HashSet<>(), new HashSet<>()) &&
+                declaration.getNameIdentifier() != null) {
+                error(holder, declaration.getNameIdentifier(),
+                    "FLET1420 Type '" + name + "' participates in an inheritance cycle.");
+            }
+        }
+        for (FrogletInterfaceDeclaration declaration : FrogletClassSupport.interfaces(file)) {
+            String name = declaration.getName();
+            if (name == null) continue;
+            for (String baseName : declaration.getBaseInterfaceNames()) {
+                typeHighlight(holder, headerTypeElement(declaration, baseName));
+                if (FrogletClassSupport.findClass(file, baseName) != null) {
+                    error(holder, headerTypeElement(declaration, baseName),
+                        "FLET1424 Type '" + baseName + "' is not an interface.");
+                } else if (FrogletClassSupport.findInterface(file, baseName) == null) {
+                    error(holder, headerTypeElement(declaration, baseName),
+                        "FLET1423 Unknown interface '" + baseName + "'.");
+                }
+            }
+            validateInterfaceInheritanceMethods(holder, file, declaration);
+            if (hasHierarchyCycle(file, name, new HashSet<>(), new HashSet<>()) &&
+                declaration.getNameIdentifier() != null) {
+                error(holder, declaration.getNameIdentifier(),
+                    "FLET1420 Type '" + name + "' participates in an inheritance cycle.");
+            }
+        }
+    }
+
+    private static void validateInheritedMethods(
+        AnnotationHolder holder,
+        FrogletFile file,
+        FrogletClassDeclaration declaration
+    ) {
+        Map<String, MethodContract> inherited = new LinkedHashMap<>();
+        String baseName = declaration.getBaseClassName();
+        if (baseName != null) {
+            Map<String, MethodContract> baseContracts = new LinkedHashMap<>();
+            collectMethodContracts(file, baseName, baseContracts, new HashSet<>());
+            mergeInheritedContracts(holder, declaration, inherited, baseContracts);
+        }
+        for (String interfaceName : declaration.getInterfaceNames()) {
+            Map<String, MethodContract> interfaceContracts = new LinkedHashMap<>();
+            collectMethodContracts(file, interfaceName, interfaceContracts, new HashSet<>());
+            mergeInheritedContracts(holder, declaration, inherited, interfaceContracts);
+        }
+        Map<String, MethodContract> effective = new LinkedHashMap<>(inherited);
+        for (PsiElement member : FrogletClassSupport.members(declaration)) {
+            if (!(member instanceof FrogletFunctionDeclaration method) || method.getName() == null) continue;
+            MethodContract current = contract(method, method.isAbstract());
+            MethodContract inheritedMethod = inherited.get(method.getName());
+            if (inheritedMethod != null && !inheritedMethod.shape().equals(current.shape())) {
+                error(holder, method, "FLET1425 Method '" + declaration.getName() + "." + method.getName() +
+                    "' must match the inherited signature.");
+            }
+            effective.put(method.getName(), current);
+        }
+        if (!declaration.isAbstract()) {
+            for (MethodContract contract : effective.values()) {
+                if (contract.isAbstract()) {
+                    error(holder, declaration.getNameIdentifier() == null ? declaration : declaration.getNameIdentifier(),
+                        "FLET1426 Class '" + declaration.getName() + "' must implement abstract method '" +
+                            contract.name() + "'.");
+                }
+            }
+        }
+    }
+
+    private static void validateInterfaceInheritanceMethods(
+        AnnotationHolder holder,
+        FrogletFile file,
+        FrogletInterfaceDeclaration declaration
+    ) {
+        Map<String, MethodContract> inherited = new LinkedHashMap<>();
+        for (String baseName : declaration.getBaseInterfaceNames()) {
+            Map<String, MethodContract> baseContracts = new LinkedHashMap<>();
+            collectMethodContracts(file, baseName, baseContracts, new HashSet<>());
+            mergeInheritedContracts(holder, declaration, inherited, baseContracts);
+        }
+        for (FrogletFunctionDeclaration method :
+            com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(
+                declaration,
+                FrogletFunctionDeclaration.class
+            )) {
+            MethodContract inheritedMethod = inherited.get(method.getName());
+            if (inheritedMethod != null && !inheritedMethod.shape().equals(contract(method, true).shape())) {
+                error(holder, method, "FLET1425 Method '" + declaration.getName() + "." + method.getName() +
+                    "' must match the inherited signature.");
+            }
+        }
+    }
+
+    private static void mergeInheritedContracts(
+        AnnotationHolder holder,
+        PsiElement declaration,
+        Map<String, MethodContract> target,
+        Map<String, MethodContract> incoming
+    ) {
+        for (Map.Entry<String, MethodContract> entry : incoming.entrySet()) {
+            MethodContract existing = target.get(entry.getKey());
+            if (existing != null && !existing.shape().equals(entry.getValue().shape())) {
+                error(holder, declaration, "FLET1425 Inherited method '" + entry.getKey() +
+                    "' has conflicting signatures.");
+                continue;
+            }
+            target.putIfAbsent(entry.getKey(), entry.getValue());
+        }
+    }
+
+    private static void collectMethodContracts(
+        FrogletFile file,
+        String typeName,
+        Map<String, MethodContract> result,
+        Set<String> visiting
+    ) {
+        if (!visiting.add(typeName)) return;
+        FrogletClassDeclaration classDeclaration = FrogletClassSupport.findClass(file, typeName);
+        if (classDeclaration != null) {
+            String base = classDeclaration.getBaseClassName();
+            if (base != null) collectMethodContracts(file, base, result, visiting);
+            for (String interfaceName : classDeclaration.getInterfaceNames()) {
+                collectMethodContracts(file, interfaceName, result, visiting);
+            }
+            for (PsiElement member : FrogletClassSupport.members(classDeclaration)) {
+                if (member instanceof FrogletFunctionDeclaration method && method.getName() != null) {
+                    result.put(method.getName(), contract(method, method.isAbstract()));
+                }
+            }
+            return;
+        }
+        FrogletInterfaceDeclaration interfaceDeclaration = FrogletClassSupport.findInterface(file, typeName);
+        if (interfaceDeclaration == null) return;
+        for (String base : interfaceDeclaration.getBaseInterfaceNames()) {
+            collectMethodContracts(file, base, result, visiting);
+        }
+        for (FrogletFunctionDeclaration method :
+            com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(
+                interfaceDeclaration,
+                FrogletFunctionDeclaration.class
+            )) {
+            if (method.getName() != null) result.put(method.getName(), contract(method, true));
+        }
+    }
+
+    private static MethodContract contract(FrogletFunctionDeclaration method, boolean isAbstract) {
+        List<String> parameters = method.getParameters().stream()
+            .map(parameter -> (parameter.isReference() ? "ref " : "") + parameter.getTypeName())
+            .toList();
+        return new MethodContract(
+            method.getName() == null ? "" : method.getName(),
+            new MethodShape(parameters, method.getReturnTypeName()),
+            isAbstract
+        );
+    }
+
+    private static boolean hasHierarchyCycle(
+        FrogletFile file,
+        String name,
+        Set<String> visiting,
+        Set<String> complete
+    ) {
+        if (complete.contains(name)) return false;
+        if (!visiting.add(name)) return true;
+        FrogletClassDeclaration classDeclaration = FrogletClassSupport.findClass(file, name);
+        if (classDeclaration != null) {
+            String base = classDeclaration.getBaseClassName();
+            if (base != null && hasHierarchyCycle(file, base, visiting, complete)) return true;
+            for (String interfaceName : classDeclaration.getInterfaceNames()) {
+                if (hasHierarchyCycle(file, interfaceName, visiting, complete)) return true;
+            }
+        } else {
+            FrogletInterfaceDeclaration declaration = FrogletClassSupport.findInterface(file, name);
+            if (declaration != null) {
+                for (String base : declaration.getBaseInterfaceNames()) {
+                    if (hasHierarchyCycle(file, base, visiting, complete)) return true;
+                }
+            }
+        }
+        visiting.remove(name);
+        complete.add(name);
+        return false;
+    }
+
+    private static PsiElement headerTypeElement(PsiElement declaration, String typeName) {
+        for (PsiElement child = declaration.getFirstChild(); child != null; child = child.getNextSibling()) {
+            if (child.getNode() != null && child.getNode().getElementType() ==
+                com.frogengine.froglet.psi.FrogletElementTypes.TYPE_REFERENCE &&
+                child.getText().trim().equals(typeName)) return child;
+        }
+        return declaration;
+    }
+
+    private static void typeHighlight(AnnotationHolder holder, PsiElement element) {
+        holder.newSilentAnnotation(HighlightSeverity.INFORMATION)
+            .range(element)
+            .textAttributes(FrogletSyntaxHighlighter.TYPE)
+            .create();
+    }
+
+    private record MethodShape(List<String> parameterTypes, String returnType) {
+    }
+
+    private record MethodContract(String name, MethodShape shape, boolean isAbstract) {
     }
 
     private static void validateValueMethods(
@@ -125,6 +428,9 @@ public final class FrogletClassAnnotator implements Annotator {
     }
 
     private static void validateField(AnnotationHolder holder, FrogletFieldDeclaration field) {
+        if (field.isConstant() && field.isReadonly()) {
+            error(holder, field, "FLET1413 A class field cannot be both const and readonly.");
+        }
         String text = field.getText();
         int equals = text.indexOf('=');
         if (equals >= 0) {
@@ -202,6 +508,7 @@ public final class FrogletClassAnnotator implements Annotator {
         Set<Integer> reportedAssignments = new HashSet<>();
         validateReceiverMembers(
             holder,
+            file,
             declaration,
             declaration.getText(),
             declaration.getTextOffset(),
@@ -214,6 +521,21 @@ public final class FrogletClassAnnotator implements Annotator {
         if (className == null) {
             return;
         }
+        Matcher typedParameter = Pattern.compile(
+            "\\b([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*:\\s*" + Pattern.quote(className) + "\\b"
+        ).matcher(file.getText());
+        while (typedParameter.find()) {
+            validateReceiverMembers(
+                holder,
+                file,
+                declaration,
+                file.getText(),
+                0,
+                typedParameter.group(1),
+                reportedOffsets,
+                reportedAssignments
+            );
+        }
         for (FrogletConstructorDeclaration constructor :
             com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(
                 declaration,
@@ -223,6 +545,7 @@ public final class FrogletClassAnnotator implements Annotator {
                 if (parameter.typeName().equals(className)) {
                     validateReceiverMembers(
                         holder,
+                        file,
                         declaration,
                         constructor.getText(),
                         constructor.getTextOffset(),
@@ -241,6 +564,7 @@ public final class FrogletClassAnnotator implements Annotator {
             }
             validateReceiverMembers(
                 holder,
+                file,
                 declaration,
                 file.getText(),
                 0,
@@ -266,6 +590,7 @@ public final class FrogletClassAnnotator implements Annotator {
 
     private static void validateReceiverMembers(
         AnnotationHolder holder,
+        FrogletFile file,
         FrogletClassDeclaration declaration,
         String source,
         int baseOffset,
@@ -279,7 +604,11 @@ public final class FrogletClassAnnotator implements Annotator {
         Matcher access = accesses.matcher(source);
         while (access.find()) {
             String name = access.group(1);
-            PsiElement member = FrogletClassSupport.findMember(declaration, name);
+            PsiElement member = FrogletClassSupport.findMemberIncludingInherited(
+                file,
+                declaration.getName(),
+                name
+            );
             int memberOffset = baseOffset + access.start(1);
             if (member == null && reportedOffsets.add(memberOffset)) {
                 holder.newAnnotation(
@@ -288,7 +617,7 @@ public final class FrogletClassAnnotator implements Annotator {
                     )
                     .range(new TextRange(memberOffset, baseOffset + access.end(1)))
                     .create();
-            } else if (member instanceof FrogletFieldDeclaration field && field.isConstant()) {
+            } else if (member instanceof FrogletFieldDeclaration field) {
                 int cursor = access.end();
                 while (cursor < source.length() && Character.isWhitespace(source.charAt(cursor))) {
                     cursor++;
@@ -299,22 +628,53 @@ public final class FrogletClassAnnotator implements Annotator {
                     cursor + 1 < source.length() && "+-*/%".indexOf(source.charAt(cursor)) >= 0 &&
                         source.charAt(cursor + 1) == '='
                 );
-                PsiElement assignmentElement = declaration.getContainingFile().findElementAt(memberOffset);
-                boolean constructorInitialization = receiver.equals("this") && assignmentElement != null &&
-                    com.intellij.psi.util.PsiTreeUtil.getParentOfType(
-                        assignmentElement,
-                        FrogletConstructorDeclaration.class
-                    ) != null;
-                if (assignment && !constructorInitialization && reportedAssignments.add(memberOffset)) {
+                boolean reference = isReferenceAccess(source, access.start());
+                FrogletClassDeclaration fieldOwner =
+                    com.intellij.psi.util.PsiTreeUtil.getParentOfType(field, FrogletClassDeclaration.class);
+                boolean insideDeclaringClass = fieldOwner != null && fieldOwner.getTextRange().contains(memberOffset);
+                if (field.isPrivate() && !insideDeclaringClass && reportedOffsets.add(memberOffset)) {
                     holder.newAnnotation(
                             HighlightSeverity.ERROR,
-                            "FLET1404 Constant field '" + name + "' cannot be assigned."
+                            "FLET1411 Private field '" + name + "' is inaccessible outside class '" +
+                                (fieldOwner == null ? declaration.getName() : fieldOwner.getName()) + "'."
+                        )
+                        .range(new TextRange(memberOffset, baseOffset + access.end(1)))
+                        .create();
+                } else if (field.isConstant() && (assignment || reference) &&
+                    reportedAssignments.add(memberOffset)) {
+                    holder.newAnnotation(
+                            HighlightSeverity.ERROR,
+                            "FLET1404 Constant field '" + name + "' cannot be assigned or referenced."
+                        )
+                        .range(new TextRange(memberOffset, baseOffset + access.end(1)))
+                        .create();
+                } else if (field.isReadonly() && !insideDeclaringClass && (assignment || reference) &&
+                    reportedAssignments.add(memberOffset)) {
+                    holder.newAnnotation(
+                            HighlightSeverity.ERROR,
+                            "FLET1412 Readonly field '" + name +
+                                "' can be written or referenced only inside its declaring class."
                         )
                         .range(new TextRange(memberOffset, baseOffset + access.end(1)))
                         .create();
                 }
             }
         }
+    }
+
+    private static boolean isReferenceAccess(String source, int receiverStart) {
+        int cursor = receiverStart - 1;
+        while (cursor >= 0 && Character.isWhitespace(source.charAt(cursor))) cursor--;
+        int end = cursor + 1;
+        while (cursor >= 0 && Character.isJavaIdentifierPart(source.charAt(cursor))) cursor--;
+        if (source.substring(cursor + 1, end).equals("ref")) return true;
+
+        int statementStart = receiverStart;
+        while (statementStart > 0 && ";{}\n\r".indexOf(source.charAt(statementStart - 1)) < 0) {
+            statementStart--;
+        }
+        String prefix = source.substring(statementStart, receiverStart);
+        return prefix.matches("(?s)\\s*ref\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s*=.*");
     }
 
     private static void error(AnnotationHolder holder, PsiElement element, String message) {

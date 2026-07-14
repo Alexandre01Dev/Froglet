@@ -1,5 +1,5 @@
 class Counter {
-    const name: String = "counter";
+    readonly name: String = "counter";
     var value: Int = 0;
 
     init(name: String, start: Int) {

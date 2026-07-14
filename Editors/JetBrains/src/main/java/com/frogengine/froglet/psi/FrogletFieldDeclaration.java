@@ -23,7 +23,8 @@ public final class FrogletFieldDeclaration extends ASTWrapperPsiElement implemen
         PsiElement typeReference = findChildByType(FrogletElementTypes.TYPE_REFERENCE);
         boolean afterType = false;
         for (PsiElement child = getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (child.textMatches("var") || child.textMatches("const")) {
+            if (child.textMatches("var") || child.textMatches("const") ||
+                child.textMatches("private") || child.textMatches("readonly")) {
                 afterKeyword = true;
             } else if (child == typeReference) {
                 afterType = true;
@@ -36,7 +37,23 @@ public final class FrogletFieldDeclaration extends ASTWrapperPsiElement implemen
         return null;
     }
 
-    public boolean isConstant() { return getText().stripLeading().startsWith("const "); }
+    public boolean isConstant() { return hasModifier("const"); }
+
+    public boolean isReadonly() { return hasModifier("readonly"); }
+
+    public boolean isPrivate() { return hasModifier("private"); }
+
+    public boolean isExternallyWritable() { return !isConstant() && !isReadonly() && !isPrivate(); }
+
+    public boolean isWritableInsideClass() { return !isConstant(); }
+
+    private boolean hasModifier(String modifier) {
+        PsiElement identifier = getNameIdentifier();
+        String prefix = identifier == null ? getText() : getText().substring(0, identifier.getStartOffsetInParent());
+        return java.util.regex.Pattern.compile("(?:^|\\s)" + java.util.regex.Pattern.quote(modifier) + "(?:\\s|$)")
+            .matcher(prefix)
+            .find();
+    }
 
     public String getTypeName() {
         PsiElement typeReference = findChildByType(FrogletElementTypes.TYPE_REFERENCE);

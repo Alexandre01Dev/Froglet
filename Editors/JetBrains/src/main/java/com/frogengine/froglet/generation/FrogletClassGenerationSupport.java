@@ -18,6 +18,7 @@ public final class FrogletClassGenerationSupport {
         List<Field> fields = FrogletClassSupport.members(declaration).stream()
             .filter(FrogletFieldDeclaration.class::isInstance)
             .map(FrogletFieldDeclaration.class::cast)
+            .filter(field -> !field.isConstant())
             .filter(field -> field.getName() != null)
             .map(field -> new Field(field.getName(), field.getTypeName()))
             .toList();

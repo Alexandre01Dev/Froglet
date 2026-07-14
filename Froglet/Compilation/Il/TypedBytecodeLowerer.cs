@@ -418,6 +418,10 @@ internal sealed class TypedBytecodeLowerer(
                 if (!TryTransferFletCall(function, instruction, state, out failureReason))
                     return false;
                 break;
+            case OpCode.CallObjectMethod:
+                if (!TryTransferObjectMethodCall(function, instruction, state, out failureReason))
+                    return false;
+                break;
             case OpCode.CallNative:
                 if (!TryTransferNativeCall(function, instruction, state, out failureReason))
                     return false;
@@ -693,6 +697,40 @@ internal sealed class TypedBytecodeLowerer(
         return true;
     }
 
+    private bool TryTransferObjectMethodCall(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out string? failureReason)
+    {
+        failureReason = null;
+        if ((uint)instruction.Operand >= (uint)module.Constants.Count ||
+            module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            failureReason = $"Function '{caller.Name}' calls an object method with invalid metadata.";
+            return false;
+        }
+
+        int argumentCount = instruction.Operand2;
+        if (argumentCount < 0 || state.Stack.Count < argumentCount + 1)
+        {
+            failureReason = $"Method call inside '{caller.Name}' has invalid argument metadata.";
+            return false;
+        }
+
+        for (int index = 0; index < argumentCount; index++)
+        {
+            if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                return false;
+        }
+
+        if (!TryPopDynamic(caller, instruction, state, out IlValueType receiverType, out failureReason))
+            return false;
+
+        state.Stack.Add(GetObjectMethodType(instruction, receiverType));
+        return true;
+    }
+
     private bool TryMergeState(
         FletFunction function,
         int instructionIndex,
@@ -900,6 +938,31 @@ internal sealed class TypedBytecodeLowerer(
         }
         string?[] returnTypes = candidates.Select(candidate => candidate.ReturnTypeName).Distinct().ToArray();
         return returnTypes.Length == 1 && TryMapType(returnTypes[0], out IlValueType returnType)
+            ? (returnType.IsVoid ? IlValueType.Null : returnType)
+            : IlValueType.Dynamic;
+    }
+
+    private IlValueType GetObjectMethodType(Instruction instruction, IlValueType receiverType)
+    {
+        if (receiverType.DynamicTypeName is not string receiverName ||
+            receiverName == FletTypeFacts.Any ||
+            (uint)instruction.Operand >= (uint)module.Constants.Count ||
+            module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return IlValueType.Dynamic;
+        }
+
+        FletClass? classDefinition = module.Classes.FirstOrDefault(candidate =>
+            string.Equals(candidate.Name, receiverName, StringComparison.Ordinal));
+        if (classDefinition is null)
+            return IlValueType.Dynamic;
+
+        string memberName = module.Constants[instruction.Operand].AsString();
+        FletMethod? method = classDefinition.FindMethod(memberName);
+        if (method is null || method.ParameterCount != instruction.Operand2)
+            return IlValueType.Dynamic;
+
+        return TryMapType(method.ReturnTypeName, out IlValueType returnType)
             ? (returnType.IsVoid ? IlValueType.Null : returnType)
             : IlValueType.Dynamic;
     }
