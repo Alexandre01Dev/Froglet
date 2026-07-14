@@ -66,7 +66,7 @@ public final class FrogletGeneratedSyntaxTest {
         assertTrue(codes.containsAll(java.util.Set.of(
             "FLET1102", "FLET1206", "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223",
             "FLET1224", "FLET1225", "FLET1226", "FLET1227", "FLET1228", "FLET1229",
-            "FLET1230", "FLET1231", "FLET1233", "FLET1409", "FLET1410", "FLET2005", "FLET2007", "FLET2008",
+            "FLET1230", "FLET1231", "FLET1233", "FLET1234", "FLET1409", "FLET1410", "FLET2005", "FLET2007", "FLET2008",
             "FLET2504", "FLET2505", "FLET2506", "FLET4005", "FLET4006", "FLET4007"
         )));
         assertEquals("ref", FrogletGeneratedSyntax.REFERENCES.keyword());
@@ -75,6 +75,10 @@ public final class FrogletGeneratedSyntaxTest {
         assertTrue(FrogletGeneratedSyntax.REFERENCES.targetKinds().containsAll(
             java.util.List.of("listIndex", "mapIndex")));
         assertTrue(FrogletGeneratedSyntax.CLASSES.equalsHashCodePairRequired());
+        assertTrue(FrogletGeneratedSyntax.TYPE_NAMES.containsAll(java.util.Set.of(
+            "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16", "UInt32", "UInt64",
+            "Float", "Float32", "Float64", "Number"
+        )));
         assertTrue(FrogletGeneratedSyntax.TYPE_MEMBERS.stream().anyMatch(member ->
             member.type().equals("Sprite") && member.name().equals("x") && member.isWritable()));
         assertTrue(FrogletGeneratedSyntax.SNIPPETS.stream().anyMatch(snippet -> snippet.label().equals("for")));

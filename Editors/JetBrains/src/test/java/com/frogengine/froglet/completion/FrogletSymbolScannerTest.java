@@ -149,6 +149,34 @@ public final class FrogletSymbolScannerTest {
     }
 
     @Test
+    public void infersConcreteNumericArithmeticUsingCompilerPromotionRules() {
+        String source = """
+            Int8 small = 1;
+            Int16 medium = 2;
+            UInt16 channel = 3;
+            UInt32 mask = 4;
+            Float32 delta = 0.5;
+            Int64 wide = 5;
+            var signed = small + medium;
+            var unsigned = channel + channel;
+            var mixed = medium + mask;
+            var decimal = delta + medium;
+            var precise = delta + wide;
+            var values = [small, medium];
+            marker
+            """;
+
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, source.indexOf("marker"));
+
+        assertEquals("Int32", symbols.visibleValues().get("signed").typeName());
+        assertEquals("UInt32", symbols.visibleValues().get("unsigned").typeName());
+        assertEquals("Int64", symbols.visibleValues().get("mixed").typeName());
+        assertEquals("Float32", symbols.visibleValues().get("decimal").typeName());
+        assertEquals("Float64", symbols.visibleValues().get("precise").typeName());
+        assertEquals("List<Int32>", symbols.visibleValues().get("values").typeName());
+    }
+
+    @Test
     public void preservesTypeFirstFieldsInsideClassScope() {
         String source = """
             class Counter {

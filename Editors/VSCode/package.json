@@ -24,7 +24,8 @@
   "activationEvents": [
     "onLanguage:froglet",
     "onLanguage:froglet-interface",
-    "onLanguage:froglet-project"
+    "onLanguage:froglet-project",
+    "onCommand:froglet.runFile"
   ],
   "main": "./src/extension.js",
   "scripts": {
@@ -32,7 +33,7 @@
     "generate:check": "node ../Language/generate.mjs --check",
     "metadata:test": "node ../Language/test-metadata.mjs",
     "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
-    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-language-service.js && node --check src/froglet-interfaces.js && node --check src/froglet-collections.js && node --check src/froglet-type-diagnostics.js && node --check src/froglet-formatting.js && npm test",
+    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-language-service.js && node --check src/froglet-interfaces.js && node --check src/froglet-collections.js && node --check src/froglet-type-diagnostics.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && npm test",
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
@@ -53,8 +54,79 @@
           "default": [],
           "scope": "resource",
           "description": "Additional .fleti declaration files. Relative paths are resolved from the workspace folder and take precedence over discovered or packaged interfaces."
+        },
+        "froglet.runner.defaultMode": {
+          "type": "string",
+          "enum": ["vm", "il"],
+          "default": "vm",
+          "scope": "resource",
+          "description": "Initially selected mode in the Froglet run action."
+        },
+        "froglet.runner.ilFunction": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional strict IL function. Empty selects whole-file IL-preferred execution with explicit VM fallback."
+        },
+        "froglet.runner.ilArguments": {
+          "type": "array",
+          "items": { "type": ["string", "number", "boolean"] },
+          "default": [],
+          "scope": "resource",
+          "description": "Default repeatable strict-function IL --arg values. They are used only when a function is selected."
+        },
+        "froglet.runner.maxInstructions": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "scope": "resource",
+          "description": "VM instruction limit. Zero uses the runner default."
+        },
+        "froglet.runner.width": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "scope": "resource",
+          "description": "ScriptWindow width. Zero uses the runner default."
+        },
+        "froglet.runner.height": {
+          "type": "integer",
+          "minimum": 0,
+          "default": 0,
+          "scope": "resource",
+          "description": "ScriptWindow height. Zero uses the runner default."
+        },
+        "froglet.runner.title": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional ScriptWindow title. Empty uses the runner default."
         }
       }
+    },
+    "commands": [
+      {
+        "command": "froglet.runFile",
+        "title": "Run Froglet File...",
+        "category": "Froglet",
+        "icon": "$(run)"
+      }
+    ],
+    "menus": {
+      "editor/title": [
+        {
+          "command": "froglet.runFile",
+          "when": "editorLangId == froglet",
+          "group": "navigation"
+        }
+      ],
+      "editor/context": [
+        {
+          "command": "froglet.runFile",
+          "when": "editorLangId == froglet",
+          "group": "run@1"
+        }
+      ]
     },
     "languages": [
       {

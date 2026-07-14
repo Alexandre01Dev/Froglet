@@ -283,7 +283,10 @@ function validateMetadata(value) {
   assert.equal(new Set(typeNames).size, typeNames.length, "Type names must be unique.");
   assert.deepEqual(
     typeNames.filter((name) => name !== "Sprite").sort(),
-    ["Any", "Bool", "Float", "Int", "List", "Map", "Null", "Number", "String", "Void"],
+    [
+      "Any", "Bool", "Byte", "Float", "Float32", "Float64", "Int", "Int16", "Int32", "Int64", "Int8",
+      "List", "Map", "Null", "Number", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
+    ],
     "Canonical built-in types must match Froglet."
   );
   assert.ok(typeNames.includes("Sprite"), "The Core Sprite native type is required.");

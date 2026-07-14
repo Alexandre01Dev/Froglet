@@ -164,8 +164,26 @@ on game.fixedUpdate(step) {
 `;
   const diagnostics = collectCollectionDiagnostics(source, "/virtual/main.flet", options);
 
-  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1220", "FLET1221", "FLET1220"]);
-  assert.match(diagnostics[2].message, /range end/u);
+  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1220", "FLET1221"]);
+});
+
+test("all exact-width integers are valid List indexes, slice bounds, and range values", () => {
+  const source = `
+UInt8 index = 1;
+Int16 start = -2;
+UInt32 end = 3;
+Int64 amount = 1;
+List<Int> values = [10, 20, 30];
+var selected = values[index];
+var sliced = values[start:end:amount];
+for (i in start..end step amount) {}
+Float32 invalid = 1.5;
+var bad = values[invalid];
+for (i in invalid..end) {}
+`;
+  const diagnostics = collectCollectionDiagnostics(source, "/virtual/main.flet", options);
+
+  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1227", "FLET1220"]);
 });
 
 test("preallocated collection and range iteration remain allocation-free in real-time callbacks", () => {

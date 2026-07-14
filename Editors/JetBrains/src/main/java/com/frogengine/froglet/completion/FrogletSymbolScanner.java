@@ -13,6 +13,7 @@ import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 public final class FrogletSymbolScanner {
     private static final String ANY = "Any";
@@ -258,61 +259,40 @@ public final class FrogletSymbolScanner {
         Deque<Map<String, ValueSymbol>> scopes,
         Map<String, FunctionSymbol> functions
     ) {
-        Token token = tokens.get(index);
-        if (token.type() == FrogletTokenTypes.STRING) {
-            return "String";
-        }
-        if (token.type() == FrogletTokenTypes.NUMBER) {
-            return token.text().contains(".") ? "Float" : "Int";
-        }
-        if (token.type() == FrogletTokenTypes.NULL_LITERAL) {
-            return "Null";
-        }
-        if (token.type() == FrogletTokenTypes.LITERAL_KEYWORD) {
-            return "Bool";
-        }
-        if (token.type() == FrogletTokenTypes.LEFT_BRACKET) {
-            int close = matchingClose(tokens, index, FrogletTokenTypes.LEFT_BRACKET, FrogletTokenTypes.RIGHT_BRACKET);
-            return close < 0 ? "List<Any>" : inferListLiteralType(tokens, index, close,
-                new Symbols(functions, visibleValues(scopes), false));
-        }
-        if (token.type() == FrogletTokenTypes.LEFT_BRACE) {
-            return "Map";
-        }
-        if (isIdentifier(token)) {
-            if (index + 1 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_BRACKET) {
-                String receiverType = lookupValueType(scopes, token.text());
-                int close = matchingClose(tokens, index + 1,
-                    FrogletTokenTypes.LEFT_BRACKET, FrogletTokenTypes.RIGHT_BRACKET);
-                return close >= 0 && containsTopLevel(tokens, index + 2, close, FrogletTokenTypes.COLON)
-                    ? isListType(receiverType) ? receiverType : ANY
-                    : listElementType(receiverType);
-            }
-            if (index + 2 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.DOT &&
-                isIdentifier(tokens.get(index + 2))) {
-                String receiverType = lookupValueType(scopes, token.text());
-                return memberReturnType(receiverType, tokens.get(index + 2).text());
-            }
-            if (index + 1 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_PARENTHESIS) {
-                return callableReturnType(token.text(), functions);
-            }
-            return lookupValueType(scopes, token.text());
-        }
-        return ANY;
-    }
-
-    private static String lookupValueType(Deque<Map<String, ValueSymbol>> scopes, String name) {
-        for (Map<String, ValueSymbol> scope : scopes) {
-            ValueSymbol symbol = scope.get(name);
-            if (symbol != null) return symbol.typeName();
-        }
-        return ANY;
+        return inferExpressionRange(
+            tokens,
+            index,
+            initializerExpressionEnd(tokens, index),
+            new Symbols(functions, visibleValues(scopes), false)
+        );
     }
 
     private static String inferExpressionType(List<Token> tokens, int endIndex, Symbols symbols) {
         if (endIndex < 0 || endIndex >= tokens.size()) {
             return ANY;
         }
+        return inferExpressionRange(tokens, expressionStart(tokens, endIndex), endIndex + 1, symbols);
+    }
+
+    private static String inferExpressionRange(List<Token> tokens, int start, int end, Symbols symbols) {
+        if (start >= end) return ANY;
+        while (tokens.get(start).type() == FrogletTokenTypes.LEFT_PARENTHESIS &&
+            matchingClose(tokens, start, FrogletTokenTypes.LEFT_PARENTHESIS,
+                FrogletTokenTypes.RIGHT_PARENTHESIS) == end - 1) {
+            start++;
+            end--;
+        }
+        int binary = findTopLevelArithmeticOperator(tokens, start, end);
+        if (binary >= 0) {
+            String left = inferExpressionRange(tokens, start, binary, symbols);
+            String right = inferExpressionRange(tokens, binary + 1, end, symbols);
+            if (tokens.get(binary).text().equals("+") && left.equals("String") && right.equals("String")) {
+                return "String";
+            }
+            String promoted = FrogletNumericTypes.promote(left, right);
+            return promoted == null ? ANY : promoted;
+        }
+        int endIndex = end - 1;
         Token token = tokens.get(endIndex);
         if (token.type() == FrogletTokenTypes.STRING) {
             return "String";
@@ -323,12 +303,16 @@ public final class FrogletSymbolScanner {
         if (token.type() == FrogletTokenTypes.NULL_LITERAL) {
             return "Null";
         }
+        if (token.type() == FrogletTokenTypes.RIGHT_BRACE &&
+            tokens.get(start).type() == FrogletTokenTypes.LEFT_BRACE) {
+            return "Map";
+        }
         if (token.type() == FrogletTokenTypes.RIGHT_PARENTHESIS) {
             int openIndex = matchingOpenParenthesis(tokens, endIndex);
             if (openIndex > 0 && isIdentifier(tokens.get(openIndex - 1))) {
                 String targetName = tokens.get(openIndex - 1).text();
                 if (openIndex >= 3 && tokens.get(openIndex - 2).type() == FrogletTokenTypes.DOT) {
-                    String receiverType = inferExpressionType(tokens, openIndex - 3, symbols);
+                    String receiverType = inferExpressionRange(tokens, start, openIndex - 2, symbols);
                     return memberReturnType(receiverType, targetName);
                 }
                 return callableReturnType(targetName, symbols.functions());
@@ -341,7 +325,7 @@ public final class FrogletSymbolScanner {
                 return inferListLiteralType(tokens, openIndex, endIndex, symbols);
             }
             if (openIndex > 0) {
-                String receiverType = inferExpressionType(tokens, openIndex - 1, symbols);
+                String receiverType = inferExpressionRange(tokens, start, openIndex, symbols);
                 return containsTopLevel(tokens, openIndex + 1, endIndex, FrogletTokenTypes.COLON)
                     ? isListType(receiverType) ? receiverType : ANY
                     : listElementType(receiverType);
@@ -349,13 +333,74 @@ public final class FrogletSymbolScanner {
         }
         if (isIdentifier(token)) {
             if (endIndex >= 2 && tokens.get(endIndex - 1).type() == FrogletTokenTypes.DOT) {
-                String receiverType = inferExpressionType(tokens, endIndex - 2, symbols);
+                String receiverType = inferExpressionRange(tokens, start, endIndex - 1, symbols);
                 return memberReturnType(receiverType, token.text());
             }
             ValueSymbol value = symbols.visibleValues().get(token.text());
             return value == null ? ANY : value.typeName();
         }
         return ANY;
+    }
+
+    private static int initializerExpressionEnd(List<Token> tokens, int start) {
+        Deque<IElementType> stack = new ArrayDeque<>();
+        int index = start;
+        for (; index < tokens.size(); index++) {
+            IElementType type = tokens.get(index).type();
+            if (type == FrogletTokenTypes.LEFT_PARENTHESIS || type == FrogletTokenTypes.LEFT_BRACKET ||
+                type == FrogletTokenTypes.LEFT_BRACE) {
+                stack.push(type);
+            } else if (type == FrogletTokenTypes.RIGHT_PARENTHESIS || type == FrogletTokenTypes.RIGHT_BRACKET ||
+                type == FrogletTokenTypes.RIGHT_BRACE) {
+                if (stack.isEmpty()) break;
+                stack.pop();
+            } else if (tokens.get(index).text().equals(";") && stack.isEmpty()) {
+                break;
+            }
+        }
+        return index;
+    }
+
+    private static int expressionStart(List<Token> tokens, int endIndex) {
+        int depth = 0;
+        for (int index = endIndex; index >= 0; index--) {
+            IElementType type = tokens.get(index).type();
+            if (type == FrogletTokenTypes.RIGHT_PARENTHESIS || type == FrogletTokenTypes.RIGHT_BRACKET ||
+                type == FrogletTokenTypes.RIGHT_BRACE) {
+                depth++;
+            } else if (type == FrogletTokenTypes.LEFT_PARENTHESIS || type == FrogletTokenTypes.LEFT_BRACKET ||
+                type == FrogletTokenTypes.LEFT_BRACE) {
+                if (depth > 0) depth--;
+                else return index + 1;
+            } else if (depth == 0 && Set.of(";", "=", ",", "return", "in").contains(tokens.get(index).text())) {
+                return index + 1;
+            }
+        }
+        return 0;
+    }
+
+    private static int findTopLevelArithmeticOperator(List<Token> tokens, int start, int end) {
+        for (Set<String> operators : List.of(Set.of("+", "-"), Set.of("*", "/", "%"))) {
+            int depth = 0;
+            int candidate = -1;
+            for (int index = start; index < end; index++) {
+                IElementType type = tokens.get(index).type();
+                if (type == FrogletTokenTypes.LEFT_PARENTHESIS || type == FrogletTokenTypes.LEFT_BRACKET ||
+                    type == FrogletTokenTypes.LEFT_BRACE) depth++;
+                else if (type == FrogletTokenTypes.RIGHT_PARENTHESIS || type == FrogletTokenTypes.RIGHT_BRACKET ||
+                    type == FrogletTokenTypes.RIGHT_BRACE) depth--;
+                else if (depth == 0 && operators.contains(tokens.get(index).text()) &&
+                    !isUnaryInRange(tokens, index, start)) candidate = index;
+            }
+            if (candidate >= 0) return candidate;
+        }
+        return -1;
+    }
+
+    private static boolean isUnaryInRange(List<Token> tokens, int index, int start) {
+        if (index == start) return true;
+        return Set.of("(", "[", "{", "=", ",", ":", "return", "in", "+", "-", "*", "/", "%")
+            .contains(tokens.get(index - 1).text());
     }
 
     private static boolean isRealTimeContext(List<Token> tokens, int caretOffset) {
@@ -486,7 +531,7 @@ public final class FrogletSymbolScanner {
                 parentheses == 0 && brackets == 0 && braces == 0;
             if (separator) {
                 if (start < index) {
-                    String current = inferExpressionType(tokens, index - 1, symbols);
+                    String current = inferExpressionRange(tokens, start, index, symbols);
                     elementType = elementType == null ? current : commonListElementType(elementType, current);
                 }
                 start = index + 1;
@@ -505,14 +550,8 @@ public final class FrogletSymbolScanner {
     private static String commonListElementType(String left, String right) {
         if (left.equals(right)) return left;
         if (left.equals(ANY) || right.equals(ANY)) return ANY;
-        if ((left.equals("Int") || left.equals("Float")) &&
-            (right.equals("Int") || right.equals("Float"))) return "Float";
-        if (isNumeric(left) && isNumeric(right)) return "Number";
-        return ANY;
-    }
-
-    private static boolean isNumeric(String type) {
-        return type.equals("Int") || type.equals("Float") || type.equals("Number");
+        String promoted = FrogletNumericTypes.promote(left, right);
+        return promoted == null ? ANY : promoted;
     }
 
     public static boolean isListType(String type) {

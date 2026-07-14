@@ -125,11 +125,21 @@ The VM follows these constraints:
 `FletValue` uses a compact tagged representation to avoid systematic boxing of numbers. Benchmarks select its exact
 memory layout without changing language semantics.
 
-### 2.3 Future Performance Tiers
+### 2.3 Performance Tiers
 
-Bytecode is the required portable backend. A future runtime may compile hot functions to .NET delegates or IL when
-the platform permits dynamic code generation. This optimization remains optional: AOT exports and restricted
-platforms continue to use the bytecode VM.
+Bytecode remains the required portable and debug backend. On platforms that support dynamic code, a typed lowering
+can compile eligible functions to .NET IL delegates. Unsupported functions stay on the bytecode VM without changing
+their language semantics. The current IL tier supports `Bool` and all concrete signed, unsigned, and floating-point
+numeric types in typed control flow, including checked integer overflow, checked narrowing, and CLR-native storage.
+
+FrogStudio loads valid bytecode immediately after a source change, compiles eligible functions in the background,
+and swaps delegates only at a frame boundary. Precise instruction stepping can force VM execution. Release exports
+reuse the typed lowering to generate C# for Roslyn/AOT instead of relying on dynamic code generation. Restricted
+platforms continue to use bytecode for any function not covered by the AOT backend.
+
+Compiled real-time functions poll their execution budget at loop backedges and selected call boundaries rather than
+after every source-level operation. Runtime failures are mapped back to Froglet source spans before they cross the
+host boundary. These two behaviors are required before automatic IL dispatch is enabled for game callbacks.
 
 ### 2.4 Real-Time Target
 
@@ -381,8 +391,13 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 |---|---|---|
 | `Null` | absence of value | `null` |
 | `Bool` | Boolean | `true` |
-| `Int` | signed 64-bit integer | `42` |
-| `Float` | 64-bit floating point | `3.14` |
+| `Int` / `Int64` | signed 64-bit integer | `42` |
+| `Int8`, `Int16`, `Int32` | exact-width signed integer | `Int32 score = 42` |
+| `Byte` / `UInt8` | unsigned 8-bit integer | `Byte alpha = 255` |
+| `UInt16`, `UInt32`, `UInt64` | exact-width unsigned integer | `UInt32 mask = 4294967295` |
+| `Float` / `Float64` | 64-bit floating point | `3.14` |
+| `Float32` | 32-bit floating point | `Float32 dt = 0.016` |
+| `Number` | gradual supertype for all numeric values | `var value: Number = 42` |
 | `String` | Unicode string | `"frog"` |
 | `Object` | identity-based Froglet class instance | `Enemy()` |
 | `List` | mutable ordered list | `[1, 2, 3]` |
@@ -392,7 +407,17 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Result` | recoverable success or failure | `Ok(value)` |
 | `Error` | structured error data | `FileError("missing")` |
 
-`Int` converts implicitly to `Float`. `Float` to `Int` is explicit.
+Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
+uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
+integer-to-float, and float-to-float assignments are range checked; float-to-integer conversion is not implicit.
+Integer arithmetic promotes to at least 32 bits. Signed/unsigned combinations use a wider signed representation when
+one exists, and otherwise have no safe typed promotion.
+
+The portable VM currently normalizes numeric payloads to signed 64-bit integer and 64-bit floating-point storage
+while enforcing exact-width contracts. Typed IL and future generated C# AOT use the descriptor's exact CLR type.
+The VM therefore cannot construct `UInt64` values above `Int64.MaxValue` yet; typed IL parameters and returns support
+the complete `UInt64` range. Specialized typed collections remain required before narrow annotations reduce VM
+collection memory.
 
 These values are false in conditions:
 
@@ -518,8 +543,9 @@ Lists are mutable and ordered. The implemented members are `length`, `add`, `rem
 last value. Non-integer and out-of-range indexes produce `FLET2501`.
 
 `List<T>` is the implemented generic collection contract. Homogeneous literals infer their exact element type. An
-`Int` and `Float` combination promotes to `Float`, wider numeric combinations promote to `Number`, and incompatible
-types infer `Any`. An explicit `List<Any>` disables homogeneous checking. Raw `List` declarations preserve the
+Numeric combinations use the central promotion rules from section 5; combinations without a concrete safe result
+promote to `Number`, and incompatible types infer `Any`. An explicit `List<Any>` disables homogeneous checking. Raw
+`List` declarations preserve the
 initializer's inferred element type. Indexed reads, `removeAt`, and List iteration propagate `T`; `add` and indexed
 writes reject statically known incompatible values with `FLET1226`.
 
@@ -926,10 +952,12 @@ or the VM is disposed. Field writes enforce `const` and declared runtime type co
 
 The `Froglet.Sdk` incremental Roslyn generator consumes `.flet` files as `AdditionalFiles`. Its package contributes
 the analyzer and transitive MSBuild props that discover `Scripts/**/*.flet`, so Rider design-time builds regenerate
-bindings after saved source changes without a separate process. Generated wrappers use `long` for `Int`, `double`
-for `Float`/`Number`, `bool` for `Bool`, and `string` for `String`. They cache field/method handles and reuse an
-argument buffer. Non-void primitive calls return `FletInvocationResult<T>`; `Void` and dynamic calls return
-`FletExecutionResult`.
+bindings after saved source changes without a separate process. Generated wrappers use exact C# scalar types for
+numeric annotations (`sbyte` through `ulong`, `float`, and `double`), while the simple aliases map `Int` to `long`
+and `Float`/`Number` to `double`. `Bool` maps to `bool` and `String` to `string`. They cache field/method handles and
+reuse an argument buffer. Non-void primitive calls return `FletInvocationResult<T>`; `Void` and dynamic calls return
+`FletExecutionResult`. The VM bridge cannot transport `UInt64` values above `Int64.MaxValue` until unsigned
+`FletValue` storage is implemented; generated checked conversions reject such values instead of truncating them.
 
 The successful non-ref primitive bridge path performs no repeated reflection or argument-array allocation. A
 generated ref argument uses one `FletReferenceCell` and copies its final value back to the C# `ref` parameter. This
@@ -1100,7 +1128,7 @@ separators      = {NEWLINE | ";"} ;
 - operator overloading;
 - macros and metaprogramming;
 - arbitrary C# reflection access;
-- native or JIT compilation;
+- complete IL/AOT coverage for dynamic language features;
 - script-controlled parallelism;
 - Python syntax compatibility.
 

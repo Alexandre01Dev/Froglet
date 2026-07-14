@@ -985,7 +985,7 @@ internal sealed class BytecodeCompiler
     private void ValidateRangeInteger(ExpressionSyntax expression, string role)
     {
         string typeName = InferExpressionType(expression);
-        if (typeName is FletTypeFacts.Any or FletTypeFacts.Int)
+        if (typeName == FletTypeFacts.Any || FletTypeFacts.IsIntegerType(typeName))
             return;
 
         Report("FLET1220", $"A range {role} must be an Int, but this expression is '{typeName}'.", expression.Span);
@@ -1106,8 +1106,11 @@ internal sealed class BytecodeCompiler
             "variable",
             name,
             assignment.Expression.Span);
-        if (symbol.TypeName is not null && assignedType == FletTypeFacts.Any)
-            EmitTypeCheck(symbol.TypeName, assignment.IdentifierToken.Span);
+        if (symbol.TypeName is not null &&
+            (assignedType == FletTypeFacts.Any || RequiresNumericRuntimeTypeCheck(assignedType, symbol.TypeName)))
+        {
+            EmitTypeCheck(symbol.TypeName!, assignment.IdentifierToken.Span);
+        }
 
         if (symbol.IsReference)
         {
@@ -1273,6 +1276,8 @@ internal sealed class BytecodeCompiler
             targetKind,
             targetName,
             expression.Span);
+        if (RequiresNumericRuntimeTypeCheck(assignedType, targetType))
+            EmitTypeCheck(targetType!, expression.Span);
         Emit(
             valueRequired ? OpCode.StoreReference : OpCode.StoreReferenceDiscard,
             TextSpan.FromBounds(target.Span.Start, expression.Span.End));
@@ -1389,8 +1394,19 @@ internal sealed class BytecodeCompiler
         }
 
         string operandType = InferExpressionType(unary.Operand);
-        if (operandType == FletTypeFacts.Any || IsNumericType(operandType))
+        if (operandType == FletTypeFacts.Any || operandType == FletTypeFacts.Number)
         {
+            return;
+        }
+        if (FletTypeFacts.TryGetNumericType(operandType, out FletNumericType? numericType))
+        {
+            if (numericType!.IsUnsigned)
+            {
+                Report(
+                    "FLET1224",
+                    $"Unary '-' cannot be applied to unsigned type '{operandType}'.",
+                    unary.Operand.Span);
+            }
             return;
         }
 
@@ -1416,9 +1432,9 @@ internal sealed class BytecodeCompiler
         }
 
         bool isValid = operatorKind == SyntaxKind.PlusToken
-            ? IsNumericType(leftType) && IsNumericType(rightType) ||
+            ? FletTypeFacts.IsNumericType(leftType) && FletTypeFacts.IsNumericType(rightType) ||
               leftType == FletTypeFacts.String && rightType == FletTypeFacts.String
-            : IsNumericType(leftType) && IsNumericType(rightType);
+            : FletTypeFacts.IsNumericType(leftType) && FletTypeFacts.IsNumericType(rightType);
         if (isValid)
         {
             return;
@@ -1430,9 +1446,6 @@ internal sealed class BytecodeCompiler
               $"'{leftType}' and '{rightType}'.";
         Report("FLET1224", message, binary.Span);
     }
-
-    private static bool IsNumericType(string typeName) => typeName is
-        FletTypeFacts.Int or FletTypeFacts.Float or FletTypeFacts.Number;
 
     private void CompileLogicalExpression(BinaryExpressionSyntax binary)
     {
@@ -2017,6 +2030,14 @@ internal sealed class BytecodeCompiler
         {
             foreach (ExpressionSyntax element in list.Elements)
             {
+                if (!ValidateNumericLiteralRange(
+                        element,
+                        targetElementType,
+                        "List element",
+                        targetName))
+                {
+                    continue;
+                }
                 ValidateTypeCompatibility(
                     InferExpressionType(element),
                     targetElementType,
@@ -2027,12 +2048,42 @@ internal sealed class BytecodeCompiler
             return;
         }
 
+        if (!ValidateNumericLiteralRange(expression, targetType.Name, targetKind, targetName))
+            return;
+
         ValidateTypeCompatibility(
             InferExpressionType(expression),
             targetType.Name,
             targetKind,
             targetName,
             expression.Span);
+    }
+
+    private bool ValidateNumericLiteralRange(
+        ExpressionSyntax expression,
+        string targetType,
+        string targetKind,
+        string targetName)
+    {
+        if (expression is not LiteralExpressionSyntax { Value: long or double } literal ||
+            !FletTypeFacts.TryGetNumericType(targetType, out FletNumericType? numericType))
+        {
+            return true;
+        }
+
+        FletValue value = ToFletValue(literal.Value);
+        if (FletTypeFacts.IsValueAssignableTo(value, targetType))
+            return true;
+
+        string range = numericType!.IsInteger
+            ? $"{numericType.MinimumIntegerValue} to {numericType.MaximumIntegerValue}"
+            : $"the finite {numericType.BitWidth}-bit floating-point range";
+        Report(
+            "FLET1234",
+            $"Numeric literal '{value.ToDisplayString()}' is outside the range of {targetKind} " +
+            $"'{targetName}' with type '{targetType}' ({range}).",
+            expression.Span);
+        return false;
     }
 
     private void ValidateTypeCompatibility(
@@ -2050,6 +2101,12 @@ internal sealed class BytecodeCompiler
             $"Cannot assign a value of type '{sourceType}' to {targetKind} '{targetName}' of type '{targetType}'.",
             span);
     }
+
+    private static bool RequiresNumericRuntimeTypeCheck(string sourceType, string? targetType) =>
+        targetType is not null &&
+        sourceType != targetType &&
+        FletTypeFacts.IsNumericType(sourceType) &&
+        FletTypeFacts.IsNumericType(targetType);
 
     private void ValidateFunctionArguments(CallExpressionSyntax call, FunctionBuilder function)
     {
@@ -2320,18 +2377,10 @@ internal sealed class BytecodeCompiler
         {
             return FletTypeFacts.String;
         }
-        if (left == FletTypeFacts.Int && right == FletTypeFacts.Int)
-            return FletTypeFacts.Int;
-        if (left is FletTypeFacts.Int or FletTypeFacts.Float &&
-            right is FletTypeFacts.Int or FletTypeFacts.Float)
-        {
-            return FletTypeFacts.Float;
-        }
-        if (left is FletTypeFacts.Int or FletTypeFacts.Float or FletTypeFacts.Number &&
-            right is FletTypeFacts.Int or FletTypeFacts.Float or FletTypeFacts.Number)
-        {
+        if (FletTypeFacts.TryPromoteNumericTypes(left, right, out FletNumericType? promotedType))
+            return FletTypeFacts.GetPromotedTypeName(left, right, promotedType!);
+        if (FletTypeFacts.IsNumericType(left) && FletTypeFacts.IsNumericType(right))
             return FletTypeFacts.Number;
-        }
 
         return FletTypeFacts.Any;
     }
@@ -2353,12 +2402,9 @@ internal sealed class BytecodeCompiler
             return left;
         if (left == FletTypeFacts.Any || right == FletTypeFacts.Any)
             return FletTypeFacts.Any;
-        if (left is FletTypeFacts.Int or FletTypeFacts.Float &&
-            right is FletTypeFacts.Int or FletTypeFacts.Float)
-        {
-            return FletTypeFacts.Float;
-        }
-        if (IsNumericType(left) && IsNumericType(right))
+        if (FletTypeFacts.TryPromoteNumericTypes(left, right, out FletNumericType? promotedType))
+            return FletTypeFacts.GetPromotedTypeName(left, right, promotedType!);
+        if (FletTypeFacts.IsNumericType(left) && FletTypeFacts.IsNumericType(right))
             return FletTypeFacts.Number;
         return FletTypeFacts.Any;
     }
@@ -2383,7 +2429,7 @@ internal sealed class BytecodeCompiler
             return;
 
         string indexType = InferExpressionType(index);
-        if (indexType is FletTypeFacts.Any or FletTypeFacts.Int)
+        if (indexType == FletTypeFacts.Any || FletTypeFacts.IsIntegerType(indexType))
             return;
 
         Report("FLET1227", $"List index expects 'Int', but received '{indexType}'.", index.Span);
@@ -2414,7 +2460,7 @@ internal sealed class BytecodeCompiler
             return;
 
         string type = InferExpressionType(expression);
-        if (type is FletTypeFacts.Any or FletTypeFacts.Int)
+        if (type == FletTypeFacts.Any || FletTypeFacts.IsIntegerType(type))
             return;
 
         Report("FLET1227", $"List slice bounds expect 'Int', but received '{type}'.", expression.Span);

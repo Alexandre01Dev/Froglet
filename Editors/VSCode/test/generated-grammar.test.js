@@ -37,6 +37,8 @@ test("generated grammar highlights annotations, null, colon, dot, and canonical 
   assert.match(grammarText, /punctuation\.accessor\.dot\.froglet/u);
   assert.match(grammarText, /support\.type\.froglet/u);
   assert.match(grammarText, /Sprite/u);
+  assert.match(grammarText, /UInt8/u);
+  assert.match(grammarText, /Float32/u);
 });
 
 test("generated grammar highlights source module declarations and paths", () => {
@@ -157,6 +159,17 @@ test("generated project grammar and package register froglet.fletproj", () => {
   assert.match(JSON.stringify(grammar), /keyword\.declaration\.include/u);
 });
 
+test("package registers whole-file IL-preferred execution without a default function", () => {
+  const packageManifest = JSON.parse(readFileSync(path.join(extensionRoot, "package.json"), "utf8"));
+
+  assert.ok(packageManifest.contributes.commands.some((entry) => entry.command === "froglet.runFile"));
+  assert.equal(packageManifest.contributes.configuration.properties["froglet.runner.ilFunction"].default, "");
+  assert.match(
+    packageManifest.contributes.configuration.properties["froglet.runner.ilFunction"].description,
+    /whole-file IL-preferred execution with explicit VM fallback/u
+  );
+});
+
 test("generated completion metadata contains exact types, members, globals, and diagnostics", () => {
   const language = require("../src/generated-language");
   const typeNames = language.types.map((type) => type.name);
@@ -175,7 +188,11 @@ test("generated completion metadata contains exact types, members, globals, and 
   const diagnosticCodes = language.diagnostics.map((diagnostic) => diagnostic.code);
 
   assert.deepEqual(typeNames,
-    ["Any", "Null", "Bool", "Int", "Float", "Number", "String", "List", "Map", "Void", "Sprite"]);
+    [
+      "Any", "Null", "Bool", "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16",
+      "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "List", "Map", "Void",
+      "Sprite"
+    ]);
   assert.deepEqual(stringMembers, [
     "length", "isEmpty", "contains", "startsWith", "endsWith", "indexOf",
     "substring", "replace", "trim", "toUpper", "toLower"
@@ -202,7 +219,7 @@ test("generated completion metadata contains exact types, members, globals, and 
     "FLET1202", "FLET1204", "FLET1205", "FLET1206",
     "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219", "FLET1220", "FLET1221",
     "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226", "FLET1227",
-    "FLET1228", "FLET1229", "FLET1230", "FLET1231", "FLET1233",
+    "FLET1228", "FLET1229", "FLET1230", "FLET1231", "FLET1233", "FLET1234",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305",
     "FLET1306", "FLET1307", "FLET1308", "FLET1309",
     "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",

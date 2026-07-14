@@ -32,6 +32,33 @@ test("known invalid unary minus receives FLET1224", () => {
   assert.equal(diagnostics[0].message, "Unary '-' requires a numeric operand, but found 'Bool'.");
 });
 
+test("unsigned unary minus and declared literal ranges use the compiler diagnostics", () => {
+  const source = `
+UInt8 channel = 255;
+Byte alias = 0;
+UInt64 maximum = 18446744073709551615;
+var invalid = -channel;
+UInt8 overflow = 256;
+Int8 underflow = -129;
+`;
+  const diagnostics = collectTypeDiagnostics(source, "/virtual/main.flet");
+
+  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1234", "FLET1234", "FLET1224"]);
+  assert.match(diagnostics.at(-1).message, /unsigned type 'UInt8'/u);
+});
+
+test("all concrete numeric types participate in arithmetic without false operand diagnostics", () => {
+  const source = `
+Int8 left = 1;
+UInt16 right = 2;
+Float32 delta = 0.5;
+var integer = left + right;
+var decimal = integer * delta;
+`;
+
+  assert.deepEqual(collectTypeDiagnostics(source, "/virtual/main.flet"), []);
+});
+
 test("equality remains valid for dynamic values", () => {
   assert.deepEqual(
     collectTypeDiagnostics("fun same(value) { return value == 0; }", "main.flet"),

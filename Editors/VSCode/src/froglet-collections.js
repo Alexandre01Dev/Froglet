@@ -4,7 +4,9 @@ const language = require("./generated-language");
 const { inferReceiverType, inferTypeAt, scanSymbols, tokenize } = require("./froglet-symbols");
 const {
   instantiateListMember,
+  isIntegerType,
   isListType,
+  isNumericAssignable,
   listElementType,
   parseTypeReference,
   runtimeType
@@ -256,13 +258,13 @@ function collectRangeDiagnostics(
     const endToken = tokens[part.end - 1];
     const symbols = scanSymbols(source, endToken.end, callables);
     const typeName = inferTypeAt(source, endToken.end, symbols);
-    if (typeName !== "Any" && typeName !== "Int") {
+    if (typeName !== "Any" && !isIntegerType(typeName)) {
       diagnostics.push(diagnostic(
         filePath,
         "FLET1220",
         tokens[part.start].start,
         endToken.end,
-        `A range ${part.role} must be an Int, but this expression is '${typeName}'.`
+        `A range ${part.role} must be an integer, but this expression is '${typeName}'.`
       ));
     }
   }
@@ -466,13 +468,13 @@ function collectListIndexTypeDiagnostic(
 ) {
   if (start >= end) return;
   const typeName = inferTypeAt(source, tokens[end - 1].end, symbols);
-  if (typeName === "Any" || typeName === "Int") return;
+  if (typeName === "Any" || isIntegerType(typeName)) return;
   diagnostics.push(diagnostic(
     filePath,
     "FLET1227",
     tokens[start].start,
     tokens[end - 1].end,
-    `${role} expects 'Int', but this expression is '${typeName}'.`
+    `${role} expects an integer, but this expression is '${typeName}'.`
   ));
 }
 
@@ -550,12 +552,7 @@ function matchingClose(tokens, openIndex, open, close) {
 }
 
 function isAssignable(sourceType, targetType) {
-  if (sourceType === "Any" || targetType === "Any" || sourceType === targetType) {
-    return true;
-  }
-  return targetType === "Number" && ["Int", "Float"].includes(sourceType) ||
-    targetType === "Float" && sourceType === "Int" ||
-    targetType === "Void" && sourceType === "Null";
+  return isNumericAssignable(sourceType, targetType);
 }
 
 function isExpressionStart(previous) {

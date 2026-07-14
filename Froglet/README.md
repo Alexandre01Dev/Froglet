@@ -260,12 +260,33 @@ const Sprite mainPlayer = createSprite(0, 0);
 `var` is optional only when a type is written before the name. Omitting both keeps the existing `var name = value`
 form. `const` is never implicit and always makes the binding read-only.
 
-The built-in type names are `Any`, `Null`, `Bool`, `Int`, `Float`, `Number`, `String`, `List`, `Map`, and `Void`.
-When both operand types are known, incompatible arithmetic is rejected during compilation with `FLET1224`, before
-any code runs. An operation involving `Any` remains valid and is checked dynamically at runtime.
-Registered native types such as `Sprite` can also be used. `Int` is assignable to `Float` and `Number`; other
-conversions are explicit future work. Values whose static type is unknown are checked at runtime when they cross an
-annotated function or variable boundary.
+The simple numeric names remain `Int` and `Float`; they are aliases for `Int64` and `Float64`. Code that needs an
+exact layout may use `Int8`, `Int16`, `Int32`, `Int64`, `UInt8`, `UInt16`, `UInt32`, `UInt64`, `Float32`, or
+`Float64`. `Byte` is an alias for `UInt8`, and `Number` accepts every numeric type.
+
+```flet
+var score = 10;             // inferred Int / Int64
+UInt8 alpha = 255;          // no literal suffix or cast required
+Float32 simulationTime = 0.0;
+const UInt32 layerMask = 4294967295;
+```
+
+Integer narrowing and signed/unsigned boundaries are checked. A statically known out-of-range literal reports
+`FLET1234`; computed values are checked when assigned to their annotated storage. Integer arithmetic promotes to at
+least 32 bits, mixed signed/unsigned arithmetic selects a safe wider signed type when one exists, and floating-point
+arithmetic selects `Float32` or `Float64` from its operands. A combination with no safe representation is rejected
+by typed IL and remains eligible for VM fallback.
+
+The VM currently stores all supported integer values in its `Int64` payload and floating-point values in its
+`Float64` payload while enforcing narrower contracts. Typed IL uses the exact CLR representation. Consequently,
+full-range `UInt64` values are supported by IL delegates, but VM-created `UInt64` values are limited to
+`Int64.MaxValue` until `FletValue` gains unsigned storage. Narrow scalar annotations reduce field and array memory in
+IL/AOT code, not in the current generic VM value stack.
+
+The other built-in names are `Any`, `Null`, `Bool`, `String`, `List`, `Map`, and `Void`. When both operand types are
+known, incompatible arithmetic is rejected during compilation with `FLET1224`, before any code runs. An operation
+involving `Any` remains valid and is checked dynamically at runtime. Registered native types such as `Sprite` can
+also be used.
 
 ## Ref Parameters and Aliases
 
@@ -389,8 +410,32 @@ Module initialization runs through `FletVirtualMachine.Execute()`. C# then dispa
 Globals remain alive between callbacks, while the value stack, call frames, and instruction budget are reset for
 each invocation. Missing handlers are ignored, which lets the engine broadcast optional events without branching.
 
-The next implementation milestones are bytecode serialization, generic collection contracts, and richer engine object
-APIs. See [`FROGLET_SPEC.md`](../FROGLET_SPEC.md) for the complete Froglet 0.1 design target.
+### Typed IL Tier
+
+`FletIlCompiler` provides the first opt-in performance tier for functions whose complete reachable bytecode can be
+proved compatible with typed .NET IL. The current vertical slice supports `Bool` and every concrete numeric type in
+parameters, returns, and locals. It emits native signed, unsigned, and floating-point CLR operations, checked integer
+overflow and narrowing, numeric promotion, comparisons, Boolean logic, branches, and loops.
+
+```csharp
+using Froglet.Compilation.Il;
+
+FletIlCompilationResult il = new FletIlCompiler(compilation.Module!).CompileFunction("kernel");
+if (il.IsSuccess)
+{
+    Func<long, long> kernel = il.Function!.CreateDelegate<Func<long, long>>();
+    long result = kernel(250_000);
+}
+```
+
+Unsupported functions return a reason and remain eligible for VM execution; the IL compiler never silently weakens
+dynamic Froglet behavior. This first API does not yet perform automatic VM dispatch, instruction-budget polling,
+source-mapped runtime error conversion, Froglet/native calls, `ref`, objects, or collections. Dynamic IL is
+used by FrogStudio and JIT-capable runtimes. The same typed lowering is intended to feed generated C# for AOT exports.
+
+The next implementation milestones are typed Froglet calls, automatic tier dispatch and hot reload, budget polling,
+source-mapped failures, AOT source emission, bytecode serialization, and richer engine object APIs. See
+[`FROGLET_SPEC.md`](../FROGLET_SPEC.md) for the complete Froglet design target.
 
 ## Running Froglet Files
 
@@ -403,6 +448,37 @@ dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/func
 dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/modules/main.flet
 dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/classes.flet
 ```
+
+### FrogEngine Standalone Runner
+
+The `Core` executable can run a Froglet file with an explicit backend. VM mode supports the complete implemented
+language and automatically creates a `ScriptWindow` when the entry project includes the `core` module:
+
+```bash
+dotnet run --project Core/Core.csproj -- Examples/Froglet/hello.flet --mode vm
+dotnet run --project Core/Core.csproj -- Examples/Froglet/core/sprite_movement.flet --mode vm
+```
+
+IL mode runs the complete file with IL preferred. Because whole-file IL module initializers are not implemented yet,
+the runner currently announces an explicit VM fallback instead of requiring a synthetic `main` function. Use
+`--function` to require and run an eligible typed function directly; each argument is parsed from its declared
+Froglet numeric or Boolean type:
+
+```bash
+dotnet run --project Core/Core.csproj -- \
+  Examples/Froglet/il_numeric_kernel.flet --mode il --function kernel --arg 250000
+```
+
+Every run reports source reading, project discovery, bytecode compilation, and the total time until the program is
+ready. IL mode additionally reports `IL generation (cold)`, the aggregate `Flet to IL (cold)`, and
+`First invocation/JIT`. Dynamic IL is currently generated in memory for every new process, so the runner prints an
+explicit cache miss. A persistent IL/AOT artifact cache will later make it possible to compare cold generation with
+a cache hit.
+
+Whole-file fallback is always printed as `Backend selected: VM fallback`; it is never hidden. Strict function mode
+does not fall back, and Core calls or game events therefore remain unsupported with `--function`. Use
+`--function <name>` to select a typed function, repeat `--arg <value>` for its parameters, and pass `--help` with a
+`.flet` path to see all runner options.
 
 Events can be invoked in order after module initialization. Every `--arg` belongs to the preceding `--invoke`:
 

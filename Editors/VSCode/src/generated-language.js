@@ -693,17 +693,72 @@ module.exports = {
     {
       "name": "Int",
       "kind": "builtin",
-      "documentation": "Signed 64-bit integer."
+      "documentation": "Simple signed integer alias for Int64."
+    },
+    {
+      "name": "Int8",
+      "kind": "builtin",
+      "documentation": "Signed 8-bit integer with checked boundaries."
+    },
+    {
+      "name": "Int16",
+      "kind": "builtin",
+      "documentation": "Signed 16-bit integer with checked boundaries."
+    },
+    {
+      "name": "Int32",
+      "kind": "builtin",
+      "documentation": "Signed 32-bit integer with checked boundaries."
+    },
+    {
+      "name": "Int64",
+      "kind": "builtin",
+      "documentation": "Signed 64-bit integer; canonical representation of Int."
+    },
+    {
+      "name": "Byte",
+      "kind": "builtin",
+      "documentation": "Simple byte alias for UInt8."
+    },
+    {
+      "name": "UInt8",
+      "kind": "builtin",
+      "documentation": "Unsigned 8-bit integer with checked boundaries."
+    },
+    {
+      "name": "UInt16",
+      "kind": "builtin",
+      "documentation": "Unsigned 16-bit integer with checked boundaries."
+    },
+    {
+      "name": "UInt32",
+      "kind": "builtin",
+      "documentation": "Unsigned 32-bit integer with checked boundaries."
+    },
+    {
+      "name": "UInt64",
+      "kind": "builtin",
+      "documentation": "Unsigned 64-bit integer; full-range values require the typed IL/AOT representation."
     },
     {
       "name": "Float",
       "kind": "builtin",
-      "documentation": "64-bit floating-point value; accepts Int values."
+      "documentation": "Simple floating-point alias for Float64; accepts integer values."
+    },
+    {
+      "name": "Float32",
+      "kind": "builtin",
+      "documentation": "32-bit floating-point value with checked narrowing boundaries."
+    },
+    {
+      "name": "Float64",
+      "kind": "builtin",
+      "documentation": "64-bit floating-point value; canonical representation of Float."
     },
     {
       "name": "Number",
       "kind": "builtin",
-      "documentation": "Numeric value accepting Int or Float."
+      "documentation": "Gradual numeric value accepting every concrete integer and floating-point type."
     },
     {
       "name": "String",
@@ -1551,6 +1606,10 @@ module.exports = {
     {
       "code": "FLET1233",
       "summary": "Missing or unexpected ref argument modifier."
+    },
+    {
+      "code": "FLET1234",
+      "summary": "Numeric literal is outside the declared type range."
     },
     {
       "code": "FLET1301",

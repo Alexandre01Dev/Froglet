@@ -1,5 +1,6 @@
 package com.frogengine.froglet.collections;
 
+import com.frogengine.froglet.completion.FrogletNumericTypes;
 import com.frogengine.froglet.completion.FrogletSymbolScanner;
 import com.frogengine.froglet.lexer.FrogletLexer;
 import com.frogengine.froglet.psi.FrogletFile;
@@ -169,9 +170,9 @@ public final class FrogletCollectionAnnotator implements Annotator {
     ) {
         if (start >= end) return;
         String type = simpleType(tokens, start, end, types);
-        if (type.equals("Any") || type.equals("Int")) return;
+        if (type.equals("Any") || FrogletNumericTypes.isInteger(type)) return;
         error(holder, new TextRange(tokens.get(start).start(), tokens.get(end - 1).end()),
-            "FLET1227 " + role + " expects 'Int', but received '" + type + "'.");
+            "FLET1227 " + role + " expects an integer, but received '" + type + "'.");
     }
 
     private static String simpleType(List<Token> tokens, int start, int end, Map<String, String> types) {
@@ -195,9 +196,7 @@ public final class FrogletCollectionAnnotator implements Annotator {
     }
 
     private static boolean assignable(String source, String target) {
-        return source.equals("Any") || target.equals("Any") || source.equals(target) ||
-            target.equals("Number") && (source.equals("Int") || source.equals("Float")) ||
-            target.equals("Float") && source.equals("Int");
+        return FrogletNumericTypes.isAssignable(source, target);
     }
 
     private static int matchingBracket(List<Token> tokens, int open) {

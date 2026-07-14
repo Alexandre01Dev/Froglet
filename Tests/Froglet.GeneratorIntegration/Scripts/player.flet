@@ -27,3 +27,15 @@ export class Item {
         this.value = value;
     }
 }
+
+export class NumericBox {
+    var signed: Int32 = 10;
+    var unsigned: UInt32 = 20;
+
+    fun scale(value: Float32): Float64 {
+        return value * 2.0;
+    }
+}
+
+export NumericBox numericBox = NumericBox();
+export UInt8 channel = 255;

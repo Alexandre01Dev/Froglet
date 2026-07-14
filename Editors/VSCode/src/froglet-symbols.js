@@ -6,6 +6,7 @@ const {
   isListType,
   listElementType,
   parseTypeReference,
+  promoteNumericTypes,
   runtimeType
 } = require("./froglet-types");
 
@@ -249,62 +250,34 @@ function parseVariable(tokens, index) {
 }
 
 function inferInitializerType(tokens, index, scopes, functions) {
-  const token = tokens[index];
-  if (token.text === "[") {
-    const close = findMatchingClose(tokens, index, "[", "]");
-    return close < 0 ? "List<Any>" : inferListLiteralType(tokens, index, close, {
-      functions,
-      visibleValues: mergeScopes(scopes)
-    });
-  }
-  if (token.text === "{") {
-    return "Map";
-  }
-  if (token.kind === "string") {
-    return "String";
-  }
-  if (token.kind === "number") {
-    return token.text.includes(".") ? "Float" : "Int";
-  }
-  if (token.text === "null") {
-    return "Null";
-  }
-  if (token.text === "true" || token.text === "false") {
-    return "Bool";
-  }
-  if (isIdentifier(token)) {
-    if (tokens[index + 1]?.text === "[") {
-      const receiverType = lookupValueType(scopes, token.text);
-      const close = findMatchingClose(tokens, index + 1, "[", "]");
-      return close >= 0 && hasTopLevelToken(tokens, index + 2, close, ":")
-        ? isListType(receiverType) ? receiverType : ANY
-        : listElementType(receiverType);
-    }
-    if (tokens[index + 1]?.text === "." && isIdentifier(tokens[index + 2])) {
-      let receiverType = ANY;
-      receiverType = lookupValueType(scopes, token.text);
-      return memberReturnType(receiverType, tokens[index + 2].text);
-    }
-    if (tokens[index + 1]?.text === "(") {
-      return callableReturnType(token.text, functions);
-    }
-    return lookupValueType(scopes, token.text);
-  }
-  return ANY;
-}
-
-function lookupValueType(scopes, name) {
-  for (let scopeIndex = scopes.length - 1; scopeIndex >= 0; scopeIndex--) {
-    const symbol = scopes[scopeIndex].get(name);
-    if (symbol) return symbol.typeName;
-  }
-  return ANY;
+  const end = initializerExpressionEnd(tokens, index);
+  return inferExpressionRange(tokens, index, end, {
+    functions,
+    visibleValues: mergeScopes(scopes)
+  });
 }
 
 function inferExpressionType(tokens, endIndex, symbols) {
   if (endIndex < 0 || endIndex >= tokens.length) {
     return ANY;
   }
+  return inferExpressionRange(tokens, expressionStart(tokens, endIndex), endIndex + 1, symbols);
+}
+
+function inferExpressionRange(tokens, start, end, symbols) {
+  if (start >= end) return ANY;
+  while (tokens[start]?.text === "(" && matchingClose(tokens, start, "(", ")") === end - 1) {
+    start++;
+    end--;
+  }
+  const binary = findTopLevelArithmeticOperator(tokens, start, end);
+  if (binary >= 0) {
+    const left = inferExpressionRange(tokens, start, binary, symbols);
+    const right = inferExpressionRange(tokens, binary + 1, end, symbols);
+    if (tokens[binary].text === "+" && left === "String" && right === "String") return "String";
+    return promoteNumericTypes(left, right) ?? ANY;
+  }
+  const endIndex = end - 1;
   const token = tokens[endIndex];
   if (token.kind === "string") {
     return "String";
@@ -324,7 +297,7 @@ function inferExpressionType(tokens, endIndex, symbols) {
       return inferListLiteralType(tokens, openIndex, endIndex, symbols);
     }
     if (openIndex > 0) {
-      const receiverType = inferExpressionType(tokens, openIndex - 1, symbols);
+      const receiverType = inferExpressionRange(tokens, start, openIndex, symbols);
       return hasTopLevelToken(tokens, openIndex + 1, endIndex, ":")
         ? isListType(receiverType) ? receiverType : ANY
         : listElementType(receiverType);
@@ -340,7 +313,7 @@ function inferExpressionType(tokens, endIndex, symbols) {
     if (openIndex > 0 && isIdentifier(tokens[openIndex - 1])) {
       const targetName = tokens[openIndex - 1].text;
       if (tokens[openIndex - 2]?.text === ".") {
-        const receiverType = inferExpressionType(tokens, openIndex - 3, symbols);
+        const receiverType = inferExpressionRange(tokens, start, openIndex - 2, symbols);
         return memberReturnType(receiverType, targetName);
       }
       return callableReturnType(targetName, symbols.functions);
@@ -348,12 +321,64 @@ function inferExpressionType(tokens, endIndex, symbols) {
   }
   if (isIdentifier(token)) {
     if (tokens[endIndex - 1]?.text === ".") {
-      const receiverType = inferExpressionType(tokens, endIndex - 2, symbols);
+      const receiverType = inferExpressionRange(tokens, start, endIndex - 1, symbols);
       return memberReturnType(receiverType, token.text);
     }
     return symbols.visibleValues.get(token.text)?.typeName ?? ANY;
   }
   return ANY;
+}
+
+function initializerExpressionEnd(tokens, start) {
+  const stack = [];
+  let index = start;
+  for (; index < tokens.length; index++) {
+    const text = tokens[index].text;
+    if (["(", "[", "{"].includes(text)) stack.push(text);
+    else if ([")", "]", "}"].includes(text)) {
+      if (stack.length === 0) break;
+      stack.pop();
+    } else if (text === ";" && stack.length === 0) break;
+  }
+  return index;
+}
+
+function expressionStart(tokens, endIndex) {
+  const stack = [];
+  for (let index = endIndex; index >= 0; index--) {
+    const text = tokens[index].text;
+    if ([")", "]", "}"].includes(text)) stack.push(text);
+    else if (["(", "[", "{"].includes(text)) {
+      if (stack.length > 0) stack.pop();
+      else return index + 1;
+    } else if (stack.length === 0 && [";", "=", ",", "return", "in"].includes(text)) {
+      return index + 1;
+    }
+  }
+  return 0;
+}
+
+function findTopLevelArithmeticOperator(tokens, start, end) {
+  for (const operators of [["+", "-"], ["*", "/", "%"]]) {
+    const stack = [];
+    let candidate = -1;
+    for (let index = start; index < end; index++) {
+      const text = tokens[index].text;
+      if (["(", "[", "{"].includes(text)) stack.push(text);
+      else if ([")", "]", "}"].includes(text)) stack.pop();
+      else if (stack.length === 0 && operators.includes(text) && !isUnaryInRange(tokens, index, start)) {
+        candidate = index;
+      }
+    }
+    if (candidate >= 0) return candidate;
+  }
+  return -1;
+}
+
+function isUnaryInRange(tokens, index, start) {
+  if (index === start) return true;
+  return ["(", "[", "{", "=", ",", ":", "return", "in", "+", "-", "*", "/", "%"]
+    .includes(tokens[index - 1]?.text);
 }
 
 function inferCollectionExpressionType(tokens, start, end, scopes, functions) {
@@ -384,7 +409,7 @@ function inferListLiteralType(tokens, openIndex, closeIndex, symbols) {
     const separator = index === closeIndex || token?.text === "," && stack.length === 0;
     if (separator) {
       if (rangeStart < index) {
-        const current = inferExpressionType(tokens, index - 1, symbols);
+        const current = inferExpressionRange(tokens, rangeStart, index, symbols);
         elementType = elementType === undefined ? current : commonListElementType(elementType, current);
       }
       rangeStart = index + 1;

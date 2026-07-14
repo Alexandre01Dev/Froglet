@@ -274,8 +274,16 @@ internal static class FletBindingWriter
         string typeName,
         IReadOnlyDictionary<string, FletClassContract> classes) => typeName switch
     {
-        "Int" => "long",
-        "Float" or "Number" => "double",
+        "Int8" => "sbyte",
+        "Int16" => "short",
+        "Int32" => "int",
+        "Int" or "Int64" => "long",
+        "Byte" or "UInt8" => "byte",
+        "UInt16" => "ushort",
+        "UInt32" => "uint",
+        "UInt64" => "ulong",
+        "Float32" => "float",
+        "Float" or "Float64" or "Number" => "double",
         "Bool" => "bool",
         "String" => "string",
         _ when classes.ContainsKey(typeName) => WrapperName(typeName),
@@ -287,8 +295,16 @@ internal static class FletBindingWriter
         string typeName,
         IReadOnlyDictionary<string, FletClassContract> classes) => typeName switch
     {
-        "Int" => expression + ".AsInteger()",
-        "Float" or "Number" => expression + ".AsFloat()",
+        "Int8" => "checked((sbyte)" + expression + ".AsInteger())",
+        "Int16" => "checked((short)" + expression + ".AsInteger())",
+        "Int32" => "checked((int)" + expression + ".AsInteger())",
+        "Int" or "Int64" => expression + ".AsInteger()",
+        "Byte" or "UInt8" => "checked((byte)" + expression + ".AsInteger())",
+        "UInt16" => "checked((ushort)" + expression + ".AsInteger())",
+        "UInt32" => "checked((uint)" + expression + ".AsInteger())",
+        "UInt64" => "checked((ulong)" + expression + ".AsInteger())",
+        "Float32" => "(float)" + expression + ".AsFloat()",
+        "Float" or "Float64" or "Number" => expression + ".AsFloat()",
         "Bool" => expression + ".AsBoolean()",
         "String" => expression + ".AsString()",
         _ => expression
@@ -299,8 +315,11 @@ internal static class FletBindingWriter
         string typeName,
         IReadOnlyDictionary<string, FletClassContract> classes) => typeName switch
     {
-        "Int" => "global::Froglet.Runtime.FletValue.FromInteger(" + expression + ")",
-        "Float" or "Number" => "global::Froglet.Runtime.FletValue.FromFloat(" + expression + ")",
+        "Int" or "Int8" or "Int16" or "Int32" or "Int64" or "Byte" or "UInt8" or "UInt16" or
+            "UInt32" or "UInt64" =>
+            "global::Froglet.Runtime.FletValue.FromInteger(checked((long)" + expression + "))",
+        "Float" or "Float32" or "Float64" or "Number" =>
+            "global::Froglet.Runtime.FletValue.FromFloat(" + expression + ")",
         "Bool" => "global::Froglet.Runtime.FletValue.FromBoolean(" + expression + ")",
         "String" => "global::Froglet.Runtime.FletValue.FromString(" + expression + ")",
         _ when classes.ContainsKey(typeName) => expression + ".Handle.ToValue()",
@@ -308,7 +327,9 @@ internal static class FletBindingWriter
     };
 
     private static bool IsDirectType(string typeName) =>
-        typeName is "Int" or "Float" or "Number" or "Bool" or "String";
+        typeName is "Int" or "Int8" or "Int16" or "Int32" or "Int64" or
+            "Byte" or "UInt8" or "UInt16" or "UInt32" or "UInt64" or
+            "Float" or "Float32" or "Float64" or "Number" or "Bool" or "String";
 
     private static string WrapperName(string name) => PascalIdentifier(name) + "Flet";
 

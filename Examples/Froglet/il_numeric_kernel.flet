@@ -1,0 +1,9 @@
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        checksum = checksum + (index % 97) * 3;
+        index = index + 1;
+    }
+    return checksum;
+}

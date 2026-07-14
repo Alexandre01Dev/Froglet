@@ -1,5 +1,4 @@
-import game.math.{isOdd};
-import std.*;
+import game.math.isOdd;
 
 var value = 9;
 

@@ -13,6 +13,7 @@ const {
 } = require("./froglet-diagnostic-state");
 const { collectTypeDiagnostics } = require("./froglet-type-diagnostics");
 const { instantiateListMember, isListType, runtimeType } = require("./froglet-types");
+const { buildRunnerArguments, parseIlArguments, resolveCoreProject } = require("./froglet-runner");
 const { indentationEdits } = require("./froglet-formatting");
 const { createInterfaceIndex, resolveInterfaceSymbol } = require("./froglet-interfaces");
 const {
@@ -49,6 +50,7 @@ function activate(context) {
   const moduleDiagnostics = vscode.languages.createDiagnosticCollection("froglet-modules");
   const projectDiagnostics = vscode.languages.createDiagnosticCollection("froglet-project");
   const moduleDiagnosticState = createDiagnosticRefreshState();
+  const runFileCommand = vscode.commands.registerCommand("froglet.runFile", () => runFrogletFile());
   const provider = vscode.languages.registerCompletionItemProvider(
     { language: "froglet", scheme: "file" },
     {
@@ -493,6 +495,7 @@ function activate(context) {
   };
   const fileWatcher = vscode.workspace.createFileSystemWatcher("**/*.{flet,fleti,fletproj}");
   context.subscriptions.push(
+    runFileCommand,
     provider,
     codeActions,
     hoverProvider,
@@ -533,6 +536,106 @@ function activate(context) {
     refreshDiagnostics(document);
     refreshProject(document);
   }
+}
+
+async function runFrogletFile() {
+  const editor = vscode.window.activeTextEditor;
+  const document = editor?.document;
+  if (!document || document.languageId !== "froglet" || document.uri.scheme !== "file") {
+    await vscode.window.showErrorMessage("Open a physical .flet file before running Froglet.");
+    return;
+  }
+  if (document.isDirty && !await document.save()) return;
+  const workspaceFolder = vscode.workspace.getWorkspaceFolder(document.uri);
+  const coreProject = resolveCoreProject(
+    document.uri.fsPath,
+    workspaceFolder?.uri.fsPath,
+    fsSync.existsSync
+  );
+  if (!coreProject) {
+    await vscode.window.showErrorMessage(
+      "Core/Core.csproj could not be found in the Froglet file or workspace parent directories."
+    );
+    return;
+  }
+  const configuration = vscode.workspace.getConfiguration("froglet", document.uri);
+  const defaultMode = configuration.get("runner.defaultMode", "vm");
+  const modes = [
+    {
+      label: "VM",
+      description: "Run bytecode and Core scenes through ScriptWindow.",
+      mode: "vm"
+    },
+    {
+      label: "IL",
+      description: "Whole-file IL preferred; visibly falls back to VM until IL module initializers exist.",
+      mode: "il"
+    }
+  ].sort((left, right) => left.mode === defaultMode ? -1 : right.mode === defaultMode ? 1 : 0);
+  const selected = await vscode.window.showQuickPick(modes, {
+    title: "Run Froglet File",
+    placeHolder: "Execution mode"
+  });
+  if (!selected) return;
+
+  let functionName = configuration.get("runner.ilFunction", "");
+  let ilArguments = [];
+  if (selected.mode === "il") {
+    functionName = await vscode.window.showInputBox({
+      title: "Strict IL Function (Optional)",
+      prompt: "Leave empty for whole-file IL-preferred execution with an explicit VM fallback.",
+      value: functionName
+    });
+    if (functionName === undefined) return;
+    if (functionName.trim()) {
+      ilArguments = configuration.get("runner.ilArguments", []);
+      const argumentText = await vscode.window.showInputBox({
+        title: "Strict IL Arguments",
+        prompt: "JSON array; each value becomes one repeatable --arg option for the selected function.",
+        value: JSON.stringify(ilArguments),
+        validateInput: (value) => {
+          try {
+            parseIlArguments(value);
+            return undefined;
+          } catch (error) {
+            return error.message;
+          }
+        }
+      });
+      if (argumentText === undefined) return;
+      ilArguments = parseIlArguments(argumentText);
+    }
+  }
+
+  const argumentsList = buildRunnerArguments({
+    coreProject,
+    entryFile: document.uri.fsPath,
+    mode: selected.mode,
+    functionName,
+    arguments: ilArguments,
+    maxInstructions: configuration.get("runner.maxInstructions", 0),
+    width: configuration.get("runner.width", 0),
+    height: configuration.get("runner.height", 0),
+    title: configuration.get("runner.title", "")
+  });
+  const backendLabel = selected.mode === "vm"
+    ? "VM"
+    : functionName.trim() ? "IL strict function" : "IL preferred · VM fallback expected";
+  const task = new vscode.Task(
+    { type: "froglet", mode: selected.mode, functionName: functionName.trim(), entryFile: document.uri.fsPath },
+    workspaceFolder ?? vscode.TaskScope.Workspace,
+    `Run ${path.basename(document.uri.fsPath)} (${backendLabel})`,
+    "Froglet",
+    new vscode.ProcessExecution("dotnet", argumentsList, { cwd: path.dirname(path.dirname(coreProject)) }),
+    []
+  );
+  task.presentationOptions = {
+    reveal: vscode.TaskRevealKind.Always,
+    panel: vscode.TaskPanelKind.Dedicated,
+    focus: true,
+    clear: false
+  };
+  await vscode.tasks.executeTask(task);
 }
 
 function isAssignmentOperatorPosition(linePrefix) {

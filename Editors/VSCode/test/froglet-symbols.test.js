@@ -120,6 +120,32 @@ pri
   assert.equal(symbols.visibleValues.get("inferred").typeName, "Sprite");
 });
 
+test("scanner preserves concrete numeric types and applies compiler arithmetic promotion", () => {
+  const source = `
+Int8 small = 1;
+Int16 medium = 2;
+UInt16 channel = 3;
+UInt32 mask = 4;
+Float32 delta = 0.5;
+Int64 wide = 5;
+var signed = small + medium;
+var unsigned = channel + channel;
+var mixed = medium + mask;
+var decimal = delta + medium;
+var precise = delta + wide;
+var values = [small, medium];
+marker
+`;
+  const symbols = scanSymbols(source, source.indexOf("marker"));
+
+  assert.equal(symbols.visibleValues.get("signed").typeName, "Int32");
+  assert.equal(symbols.visibleValues.get("unsigned").typeName, "UInt32");
+  assert.equal(symbols.visibleValues.get("mixed").typeName, "Int64");
+  assert.equal(symbols.visibleValues.get("decimal").typeName, "Float32");
+  assert.equal(symbols.visibleValues.get("precise").typeName, "Float64");
+  assert.equal(symbols.visibleValues.get("values").typeName, "List<Int32>");
+});
+
 test("scanner preserves ref parameters and infers ref aliases from their targets", () => {
   const source = `
 fun addTen(ref value: Int): Void {

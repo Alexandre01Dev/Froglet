@@ -116,7 +116,7 @@
         },
         {
           "name": "support.type.froglet",
-          "match": "\\b(?:Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\b"
+          "match": "\\b(?:Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
         },
         {
           "name": "entity.name.type.froglet",
@@ -312,7 +312,7 @@
       "end": "(?=\\()"
     },
     "knownTypeFirstDeclaration": {
-      "match": "\\b(?:(var|const)\\s+)?(Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+      "match": "\\b(?:(var|const)\\s+)?(Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
       "captures": {
         "1": {
           "name": "storage.modifier.froglet"
@@ -340,7 +340,7 @@
       }
     },
     "knownTypeReference": {
-      "match": "(:)(\\s*)(Number|Sprite|String|Float|Bool|List|Null|Void|Any|Int|Map)\\b",
+      "match": "(:)(\\s*)(Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b",
       "captures": {
         "1": {
           "name": "punctuation.separator.type.froglet"

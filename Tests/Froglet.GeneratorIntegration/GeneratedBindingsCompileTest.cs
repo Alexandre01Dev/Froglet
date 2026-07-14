@@ -15,9 +15,18 @@ public static class GeneratedBindingsCompileTest
         FletInvocationResult<long> damage = player.Damage(1);
         FletExecutionResult move = player.Move(1.0, 2.0);
         string title = runtime.GetGameTitle();
+        NumericBoxFlet numericBox = runtime.GetNumericBox();
+        int signed = numericBox.Signed;
+        uint unsigned = numericBox.Unsigned;
+        FletInvocationResult<double> scaled = numericBox.Scale(2.5f);
+        byte channel = runtime.GetChannel();
 
         _ = damage;
         _ = move;
         _ = title;
+        _ = signed;
+        _ = unsigned;
+        _ = scaled;
+        _ = channel;
     }
 }

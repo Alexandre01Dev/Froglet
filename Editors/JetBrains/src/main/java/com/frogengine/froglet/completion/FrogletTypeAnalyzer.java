@@ -12,7 +12,6 @@ import java.util.List;
 import java.util.Set;
 
 public final class FrogletTypeAnalyzer {
-    private static final Set<String> NUMERIC_TYPES = Set.of("Int", "Float", "Number");
     private static final Set<String> NUMERIC_OPERATORS = Set.of("-", "*", "/", "%", "<", "<=", ">", ">=");
 
     private FrogletTypeAnalyzer() {
@@ -21,6 +20,7 @@ public final class FrogletTypeAnalyzer {
     public static @NotNull List<Issue> analyze(@NotNull CharSequence source) {
         List<Token> tokens = lex(source);
         List<Issue> issues = new ArrayList<>(assignmentIssues(tokens, source));
+        issues.addAll(numericLiteralRangeIssues(tokens));
         issues.addAll(referenceIssues(tokens, source));
         for (int index = 1; index + 1 < tokens.size(); index++) {
             Token operator = tokens.get(index);
@@ -79,7 +79,14 @@ public final class FrogletTypeAnalyzer {
                     "Operand '" + operand.text() + "' has type Any; operator '-' is checked only at runtime.",
                     true
                 ));
-            } else if (!NUMERIC_TYPES.contains(operandType)) {
+            } else if (FrogletNumericTypes.isUnsignedInteger(operandType)) {
+                issues.add(new Issue(
+                    "FLET1224",
+                    operand.range(),
+                    "Unary '-' cannot be applied to unsigned type '" + operandType + "'.",
+                    false
+                ));
+            } else if (!FrogletNumericTypes.isNumeric(operandType)) {
                 issues.add(new Issue(
                     "FLET1224",
                     operand.range(),
@@ -89,6 +96,48 @@ public final class FrogletTypeAnalyzer {
             }
         }
         return List.copyOf(issues);
+    }
+
+    private static List<Issue> numericLiteralRangeIssues(List<Token> tokens) {
+        List<Issue> issues = new ArrayList<>();
+        for (int equalsIndex = 1; equalsIndex + 1 < tokens.size(); equalsIndex++) {
+            if (!tokens.get(equalsIndex).text().equals("=")) continue;
+            String targetType = declarationTypeBeforeEquals(tokens, equalsIndex);
+            if (targetType == null || !FrogletNumericTypes.isNumeric(targetType)) continue;
+            int literalIndex = equalsIndex + 1;
+            String sign = "";
+            if (tokens.get(literalIndex).text().equals("+") || tokens.get(literalIndex).text().equals("-")) {
+                sign = tokens.get(literalIndex).text();
+                literalIndex++;
+            }
+            if (literalIndex >= tokens.size() || tokens.get(literalIndex).type() != FrogletTokenTypes.NUMBER) continue;
+            int afterLiteral = literalIndex + 1;
+            if (afterLiteral < tokens.size() && !Set.of(";", "}", ",").contains(tokens.get(afterLiteral).text())) {
+                continue;
+            }
+            String literal = sign + tokens.get(literalIndex).text();
+            if (FrogletNumericTypes.literalFits(literal, targetType)) continue;
+            int start = sign.isEmpty() ? tokens.get(literalIndex).start() : tokens.get(literalIndex - 1).start();
+            issues.add(new Issue(
+                "FLET1234",
+                new TextRange(start, tokens.get(literalIndex).end()),
+                "Numeric literal '" + literal + "' is outside the range of type '" + targetType + "' (" +
+                    FrogletNumericTypes.rangeDescription(targetType) + ").",
+                false
+            ));
+        }
+        return issues;
+    }
+
+    private static String declarationTypeBeforeEquals(List<Token> tokens, int equalsIndex) {
+        if (equalsIndex >= 3 && tokens.get(equalsIndex - 2).text().equals(":")) {
+            return tokens.get(equalsIndex - 1).text();
+        }
+        if (equalsIndex >= 2 && isIdentifier(tokens.get(equalsIndex - 1)) &&
+            isIdentifier(tokens.get(equalsIndex - 2))) {
+            return tokens.get(equalsIndex - 2).text();
+        }
+        return null;
     }
 
     private static List<Issue> assignmentIssues(List<Token> tokens, CharSequence source) {
@@ -371,6 +420,7 @@ public final class FrogletTypeAnalyzer {
     private static boolean isUnary(List<Token> tokens, int index) {
         String operator = tokens.get(index).text();
         if (!operator.equals("-") && !operator.equals("+")) return false;
+        if (index == 0) return true;
         String previous = tokens.get(index - 1).text();
         return Set.of("(", "[", "{", "=", ",", ":", "return", "in").contains(previous);
     }
@@ -393,7 +443,7 @@ public final class FrogletTypeAnalyzer {
     }
 
     private static boolean bothNumeric(String left, String right) {
-        return NUMERIC_TYPES.contains(left) && NUMERIC_TYPES.contains(right);
+        return FrogletNumericTypes.isNumeric(left) && FrogletNumericTypes.isNumeric(right);
     }
 
     private static List<Token> lex(CharSequence source) {

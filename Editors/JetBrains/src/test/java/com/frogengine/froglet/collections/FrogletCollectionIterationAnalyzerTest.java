@@ -10,6 +10,23 @@ import static org.junit.Assert.assertTrue;
 
 public final class FrogletCollectionIterationAnalyzerTest {
     @Test
+    public void acceptsEveryConcreteIntegerTypeInRangeBoundsAndSteps() {
+        String source = """
+            for (a in first..last step amount) { }
+            for (b in small..large step unsignedAmount) { }
+            """;
+
+        assertTrue(FrogletCollectionIterationAnalyzer.analyze(source, Map.of(
+            "first", "Int8",
+            "last", "UInt16",
+            "amount", "Int32",
+            "small", "UInt32",
+            "large", "Int64",
+            "unsignedAmount", "UInt64"
+        )).isEmpty());
+    }
+
+    @Test
     public void rejectsOnlyStaticallyKnownNonCollections() {
         List<FrogletCollectionIterationAnalyzer.Issue> literalIssues =
             FrogletCollectionIterationAnalyzer.analyze("for (item in 42) { }", Map.of());

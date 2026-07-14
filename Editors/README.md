@@ -23,3 +23,8 @@ those interfaces into both plugin packages and derives member signatures and par
 Update the implementation first, then update the metadata and regenerate both editors when the language grows.
 The shared class metadata also records the `Froglet.Sdk` `*Flet`/`Get*` naming contract and its current lack of
 host-invoked real-time certification.
+
+Both installable plugins also expose the standalone Core runner without adding language metadata. Their run actions
+select VM or IL, support optional strict-function/repeatable arguments and window/instruction options, and pass
+console output through unchanged. Whole-file IL-preferred execution visibly falls back to VM until IL module
+initializers exist; strict function IL never falls back and still rejects Core/native/event code.

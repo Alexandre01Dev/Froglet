@@ -11,5 +11,13 @@ for (index in 0..numbers.length - 1) {
     print("Number at index", index, "is", numbers[index]);
 }
 
-print(!s)
+
+Int i = 2;
+t1(ref i);
+
+fun t1(ref value : Int){
+    value = 10
+}
+
+print(i)
 

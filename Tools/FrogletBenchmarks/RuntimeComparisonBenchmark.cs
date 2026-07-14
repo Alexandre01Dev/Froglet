@@ -1,6 +1,8 @@
 using System.Diagnostics;
 using System.Globalization;
+using Froglet.Bytecode;
 using Froglet.Compilation;
+using Froglet.Compilation.Il;
 using Froglet.Hosting;
 using Froglet.Runtime;
 
@@ -61,10 +63,11 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         Console.WriteLine();
 
         BenchmarkResult native = RunNative();
+        BenchmarkResult frogletIl = RunFrogletIl();
         BenchmarkResult froglet = RunFroglet();
         BenchmarkResult? python = await RunPythonAsync();
-        ValidateChecksums(native, froglet, python);
-        PrintResults(native, froglet, python);
+        ValidateChecksums(native, frogletIl, froglet, python);
+        PrintResults(native, frogletIl, froglet, python);
         return python is null ? 3 : 0;
     }
 
@@ -84,18 +87,32 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         return new BenchmarkResult("Native C#", checksum, elapsed);
     }
 
+    private BenchmarkResult RunFrogletIl()
+    {
+        BytecodeModule module = CompileFrogletModule();
+        FletIlCompilationResult compilation = new FletIlCompiler(module).CompileFunction("kernel");
+        if (!compilation.IsSuccess)
+            throw new InvalidOperationException($"Froglet IL compilation failed: {compilation.FailureReason}");
+        Func<long, long> kernel = compilation.Function!.CreateDelegate<Func<long, long>>();
+
+        for (int index = 0; index < options.WarmupCount; index++)
+            kernel(options.Iterations);
+
+        List<double> elapsed = new(options.RepeatCount);
+        long checksum = 0;
+        for (int index = 0; index < options.RepeatCount; index++)
+        {
+            long start = Stopwatch.GetTimestamp();
+            checksum = kernel(options.Iterations);
+            elapsed.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
+        }
+        return new BenchmarkResult("Froglet IL", checksum, elapsed);
+    }
+
     private BenchmarkResult RunFroglet()
     {
-        string source = $"Int iterationCount = {options.Iterations};{Environment.NewLine}{FrogletSource}";
         FletHost host = new FletHostBuilder().Build();
-        FletCompilationResult compilation = FletCompilation.Create(source, "benchmark.flet").Compile(host);
-        if (!compilation.IsSuccess)
-        {
-            throw new InvalidOperationException(
-                string.Join(Environment.NewLine, compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())));
-        }
-
-        FletVirtualMachine vm = new(compilation.Module!, host);
+        FletVirtualMachine vm = new(CompileFrogletModule(host), host);
         FletExecutionOptions executionOptions = new()
         {
             InstructionBudget = Math.Max(1_000_000L, options.Iterations * 32L + 10_000L)
@@ -118,6 +135,21 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
             checksum = value.AsInteger();
         }
         return new BenchmarkResult("Froglet VM", checksum, elapsed, executedInstructions);
+    }
+
+    private BytecodeModule CompileFrogletModule(FletHost? host = null)
+    {
+        string source = $"Int iterationCount = {options.Iterations};{Environment.NewLine}{FrogletSource}";
+        FletHost compilationHost = host ?? new FletHostBuilder().Build();
+        FletCompilationResult compilation = FletCompilation
+            .Create(source, "benchmark.flet")
+            .Compile(compilationHost);
+        if (!compilation.IsSuccess)
+        {
+            throw new InvalidOperationException(
+                string.Join(Environment.NewLine, compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())));
+        }
+        return compilation.Module!;
     }
 
     private async Task<BenchmarkResult?> RunPythonAsync()
@@ -206,21 +238,28 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
 
     private static void ValidateChecksums(
         BenchmarkResult native,
+        BenchmarkResult frogletIl,
         BenchmarkResult froglet,
         BenchmarkResult? python)
     {
-        if (froglet.Checksum != native.Checksum || python is not null && python.Checksum != native.Checksum)
+        if (frogletIl.Checksum != native.Checksum ||
+            froglet.Checksum != native.Checksum ||
+            python is not null && python.Checksum != native.Checksum)
+        {
             throw new InvalidOperationException("The benchmark runtimes produced different checksums.");
+        }
     }
 
     private static void PrintResults(
         BenchmarkResult native,
+        BenchmarkResult frogletIl,
         BenchmarkResult froglet,
         BenchmarkResult? python)
     {
         Console.WriteLine($"{"Runtime",-24} {"Median",12} {"Minimum",12} {"vs C#",10}");
         Console.WriteLine(new string('-', 62));
-        foreach (BenchmarkResult result in new[] { native, froglet }.Concat(python is null ? [] : [python]))
+        foreach (BenchmarkResult result in new[] { native, frogletIl, froglet }
+                     .Concat(python is null ? [] : [python]))
         {
             double ratio = result.Median / native.Median;
             Console.WriteLine(

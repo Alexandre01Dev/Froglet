@@ -68,6 +68,18 @@ Implemented editor features:
   events, and class value-method hooks; **Alt+Insert** inside a class offers a field-aware `init`, `toString`, the
   required `equals`/`hashCode` pair (or a missing companion), or all missing value hooks together;
 - conservative `Add inferred type annotation` intentions for literal and `createSprite(...)` initializers.
+- **Run Froglet File...** in the Run/editor context menus, with a VM/IL mode selector, strict-IL function and
+  repeatable arguments, instruction/window options, and unchanged standalone-runner output in the Run console.
+
+## Run a Froglet file
+
+Open a physical `.flet` file and choose **Run > Run Froglet File...** or use the editor context menu. The dialog
+discovers `Core/Core.csproj` in the file or project parent directories. VM mode supports Core scenes and events.
+In IL mode, leave **Strict IL function** empty for whole-file IL-preferred execution. Until IL module initializers are
+implemented, the runner prominently selects and reports the VM fallback, then executes the complete script. Enter a
+function only for strict typed IL; arguments become available then, with one repeated `--arg` value per line. Strict
+function IL never falls back and still rejects Core/native calls and events. The action does not claim mixed VM/IL
+dispatch or a persistent IL artifact cache.
 
 ## Build and test
 
@@ -100,6 +112,10 @@ The installable plugin archive is written under `Editors/JetBrains/build/distrib
 ## Current limits
 
 The plugin does not call the C# compiler for live diagnostics, and the Froglet compiler remains authoritative.
+The run action invokes the repository's standalone Core runner and therefore requires a discoverable
+`Core/Core.csproj` plus the `dotnet` executable. It streams the runner console output without interpreting timing or
+cache lines. Whole-file IL-preferred Core scripts visibly fall back to the Core VM/window path. Strict function IL
+remains limited to supported source-only functions.
 For each physical `.flet` file, project auto-includes use the nearest `froglet.fletproj` in its directory or a parent;
 without one, only `std` is automatic. Because an IDE project does not currently declare which `.flet` file is the
 runtime entry file, source imports use a

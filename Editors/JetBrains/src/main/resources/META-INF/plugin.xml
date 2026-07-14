@@ -114,5 +114,13 @@
             description="Generate a Froglet constructor or value-method hook">
             <add-to-group group-id="GenerateGroup" anchor="last"/>
         </action>
+        <action
+            id="Froglet.RunFile"
+            class="com.frogengine.froglet.run.FrogletRunFileAction"
+            text="Run Froglet File..."
+            description="Run the current Froglet file through the standalone Core VM or IL runner">
+            <add-to-group group-id="RunMenu" anchor="last"/>
+            <add-to-group group-id="EditorPopupMenu" anchor="last"/>
+        </action>
     </actions>
 </idea-plugin>

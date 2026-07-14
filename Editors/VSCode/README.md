@@ -45,6 +45,22 @@ Features include:
 - `ref` parameters, explicit call-site modifiers, local aliases, writable native-property and List/Map index targets,
   invariant type checks, and all compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) on mutable bindings, fields,
   native properties, and indexes.
+- a **Run Froglet File...** editor action with a VM/IL selector, strict-IL function and repeatable arguments, optional
+  instruction/window settings, and unchanged standalone-runner output in a dedicated task terminal.
+
+## Run a Froglet file
+
+Open a physical `.flet` file and select the run icon, **Froglet: Run Froglet File...** from the Command Palette, or
+the editor context-menu action. The extension discovers `Core/Core.csproj` in the file or workspace parents. Select
+VM for bytecode/Core scenes. Select IL and leave the optional function empty for whole-file IL-preferred execution;
+the runner visibly reports its current VM fallback and executes the complete script. Enter a function only for strict
+typed IL, then provide a JSON array such as `[42, true, "hello world"]`; every value becomes one `--arg` option.
+
+Advanced defaults are available under `froglet.runner.*` for the initial mode, IL function/arguments,
+`--max-instructions`, window width/height, and title. The task invokes `dotnet` directly and does not rewrite the
+runner's backend, timing, or cache output. Strict function IL never falls back and currently rejects Core/native calls
+and events. Whole-file Core IL-preferred execution falls back to the Core VM/window path. Mixed VM/IL dispatch and
+persistent IL/AOT artifacts are not advertised.
 
 ## Source module root
 
@@ -175,6 +191,8 @@ inheritance, static members, constructor overloads,
 guards, typed Maps, user-defined generics, and String interpolation are intentionally excluded. Read-only native
 properties reject assignment; writable native properties support direct, compound, and `ref` assignment.
 Online package/download declarations are not defined and are not suggested.
+The run action requires a discoverable `Core/Core.csproj` and `dotnet`. Whole-file Core IL-preferred execution uses
+the visible Core VM fallback; strict function IL remains source-only until the runtime implements mixed dispatch.
 Native signature help uses generated descriptors, including the exact `createSprite` optional parameters and legacy
 global APIs whose sprite argument remains `Any`. Diagnostics intentionally avoid runtime-dependent List bounds, Map
 keys, indirect collection mutation, and dynamic range types. Ranges do not add range objects or destructuring.

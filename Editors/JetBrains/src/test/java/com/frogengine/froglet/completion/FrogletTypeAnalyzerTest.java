@@ -39,6 +39,37 @@ public final class FrogletTypeAnalyzerTest {
     }
 
     @Test
+    public void rejectsUnsignedUnaryMinusAndOutOfRangeDeclaredLiterals() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            UInt8 channel = 255;
+            Byte alias = 0;
+            UInt64 maximum = 18446744073709551615;
+            var invalid = -channel;
+            UInt8 overflow = 256;
+            Int8 underflow = -129;
+            """);
+
+        assertEquals(
+            java.util.List.of("FLET1234", "FLET1234", "FLET1224"),
+            issues.stream().map(FrogletTypeAnalyzer.Issue::code).toList()
+        );
+        assertTrue(issues.getLast().message().contains("unsigned type 'UInt8'"));
+    }
+
+    @Test
+    public void acceptsArithmeticAcrossEveryConcreteNumericFamily() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            Int8 left = 1;
+            UInt16 right = 2;
+            Float32 delta = 0.5;
+            var integer = left + right;
+            var decimal = integer * delta;
+            """);
+
+        assertTrue(issues.isEmpty());
+    }
+
+    @Test
     public void acceptsKnownNumericOperandsAndDynamicEquality() {
         assertTrue(FrogletTypeAnalyzer.analyze("fun next(value: Int) { return value - 1; }").isEmpty());
         assertTrue(FrogletTypeAnalyzer.analyze("fun same(value) { return value == 0; }").isEmpty());

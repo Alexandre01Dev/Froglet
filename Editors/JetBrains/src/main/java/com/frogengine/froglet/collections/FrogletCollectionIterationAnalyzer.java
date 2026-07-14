@@ -1,5 +1,6 @@
 package com.frogengine.froglet.collections;
 
+import com.frogengine.froglet.completion.FrogletNumericTypes;
 import com.frogengine.froglet.lexer.FrogletLexer;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
 import com.intellij.openapi.util.TextRange;
@@ -116,10 +117,10 @@ public final class FrogletCollectionIterationAnalyzer {
     ) {
         if (start >= end) return;
         String type = inferExpressionType(tokens, start, end, knownTypes);
-        if (type.equals("Any") || type.equals("Int")) return;
+        if (type.equals("Any") || FrogletNumericTypes.isInteger(type)) return;
         issues.add(new Issue(
             "FLET1220",
-            "A range " + role + " must be an Int, but this expression is '" + type + "'.",
+            "A range " + role + " must be an integer, but this expression is '" + type + "'.",
             expressionRange(tokens, start, end)
         ));
     }

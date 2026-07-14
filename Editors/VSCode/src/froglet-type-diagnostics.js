@@ -2,14 +2,21 @@
 
 const language = require("./generated-language");
 const { inferTypeAt, scanSymbols, tokenize } = require("./froglet-symbols");
-const { listElementType, runtimeType } = require("./froglet-types");
+const {
+  isNumericType,
+  isUnsignedIntegerType,
+  listElementType,
+  numericLiteralFits,
+  numericRangeDescription,
+  runtimeType
+} = require("./froglet-types");
 
-const NUMERIC_TYPES = new Set(["Int", "Float", "Number"]);
 const NUMERIC_OPERATORS = new Set(["-", "*", "/", "%", "<", "<=", ">", ">="]);
 
 function collectTypeDiagnostics(source, filePath, callables = new Map()) {
   const tokens = tokenize(source).filter((token) => token.kind !== "comment");
   const diagnostics = collectAssignmentDiagnostics(tokens, filePath, source);
+  diagnostics.push(...collectNumericLiteralRangeDiagnostics(tokens, filePath));
   diagnostics.push(...collectReferenceDiagnostics(tokens, filePath, source, callables));
   for (let index = 1; index + 1 < tokens.length; index++) {
     const operator = tokens[index];
@@ -69,7 +76,16 @@ function collectTypeDiagnostics(source, filePath, callables = new Map()) {
         `Operand '${operand.text}' has type Any; operator '-' is checked only at runtime.`,
         "warning"
       ));
-    } else if (!NUMERIC_TYPES.has(operandTypeName)) {
+    } else if (isUnsignedIntegerType(operandTypeName)) {
+      diagnostics.push(issue(
+        filePath,
+        "FLET1224",
+        operand.start,
+        operand.end,
+        `Unary '-' cannot be applied to unsigned type '${operandTypeName}'.`,
+        "error"
+      ));
+    } else if (!isNumericType(operandTypeName)) {
       diagnostics.push(issue(
         filePath,
         "FLET1224",
@@ -81,6 +97,40 @@ function collectTypeDiagnostics(source, filePath, callables = new Map()) {
     }
   }
   return diagnostics;
+}
+
+function collectNumericLiteralRangeDiagnostics(tokens, filePath) {
+  const diagnostics = [];
+  for (let equalsIndex = 1; equalsIndex + 1 < tokens.length; equalsIndex++) {
+    if (tokens[equalsIndex].text !== "=") continue;
+    const targetType = declarationTypeBeforeEquals(tokens, equalsIndex);
+    if (!targetType || !isNumericType(targetType)) continue;
+    let literalIndex = equalsIndex + 1;
+    let sign = "";
+    if (["+", "-"].includes(tokens[literalIndex]?.text)) sign = tokens[literalIndex++].text;
+    if (tokens[literalIndex]?.kind !== "number") continue;
+    if (tokens[literalIndex + 1] && ![";", "}", ","].includes(tokens[literalIndex + 1].text)) continue;
+    const literal = sign + tokens[literalIndex].text;
+    if (numericLiteralFits(literal, targetType)) continue;
+    diagnostics.push(issue(
+      filePath,
+      "FLET1234",
+      sign ? tokens[literalIndex - 1].start : tokens[literalIndex].start,
+      tokens[literalIndex].end,
+      `Numeric literal '${literal}' is outside the range of type '${targetType}' (` +
+        `${numericRangeDescription(targetType)}).`,
+      "error"
+    ));
+  }
+  return diagnostics;
+}
+
+function declarationTypeBeforeEquals(tokens, equalsIndex) {
+  if (tokens[equalsIndex - 2]?.text === ":") return tokens[equalsIndex - 1]?.text;
+  if (tokens[equalsIndex - 1]?.kind === "identifier" && tokens[equalsIndex - 2]?.kind === "identifier") {
+    return tokens[equalsIndex - 2].text;
+  }
+  return undefined;
 }
 
 function collectAssignmentDiagnostics(tokens, filePath, source) {
@@ -350,7 +400,7 @@ function isListTypeAngle(tokens, index) {
 }
 
 function bothNumeric(left, right) {
-  return NUMERIC_TYPES.has(left) && NUMERIC_TYPES.has(right);
+  return isNumericType(left) && isNumericType(right);
 }
 
 function issue(path, code, start, end, message, severity) {
