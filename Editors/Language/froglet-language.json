@@ -8,9 +8,9 @@
     ".flet"
   ],
   "keywords": {
-    "declaration": [
-      "abstract",
-      "class",
+      "declaration": [
+        "abstract",
+        "class",
       "const",
       "exclude",
       "export",
@@ -18,8 +18,9 @@
       "import",
       "init",
       "interface",
-      "on",
-      "private",
+        "on",
+        "override",
+        "private",
       "readonly",
       "ref",
       "extends",
@@ -36,6 +37,7 @@
       "while"
     ],
     "context": [
+      "super",
       "this"
     ],
     "literals": [
@@ -58,7 +60,6 @@
     "match",
     "public",
     "static",
-    "super",
     "task",
     "throw",
     "try",
@@ -1340,6 +1341,26 @@
     {
       "code": "FLET1428",
       "summary": "An abstract class cannot be instantiated."
+    },
+    {
+      "code": "FLET1430",
+      "summary": "An override method does not match an inherited method."
+    },
+    {
+      "code": "FLET1431",
+      "summary": "An interface method cannot use the override modifier."
+    },
+    {
+      "code": "FLET1432",
+      "summary": "The override modifier is only valid on class methods."
+    },
+    {
+      "code": "FLET1433",
+      "summary": "An abstract inherited method cannot be called through super."
+    },
+    {
+      "code": "FLET1434",
+      "summary": "No inherited method is available through super."
     },
     {
       "code": "FLET1501",

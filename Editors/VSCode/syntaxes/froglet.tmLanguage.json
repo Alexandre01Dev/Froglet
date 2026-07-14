@@ -53,7 +53,7 @@
     },
     {
       "name": "keyword.declaration.froglet",
-      "match": "\\b(?:interface|abstract|readonly|exclude|extends|private|export|import|class|const|init|fun|ref|var|on)\\b"
+      "match": "\\b(?:interface|abstract|override|readonly|exclude|extends|private|export|import|class|const|init|fun|ref|var|on)\\b"
     },
     {
       "name": "keyword.control.froglet",
@@ -61,7 +61,7 @@
     },
     {
       "name": "variable.language.this.froglet",
-      "match": "\\b(?:this)\\b"
+      "match": "\\b(?:super|this)\\b"
     },
     {
       "name": "constant.language.boolean.froglet",

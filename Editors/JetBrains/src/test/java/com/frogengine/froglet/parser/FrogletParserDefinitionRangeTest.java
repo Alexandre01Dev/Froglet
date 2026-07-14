@@ -7,6 +7,7 @@ import com.frogengine.froglet.psi.FrogletRangeExpression;
 import com.frogengine.froglet.psi.FrogletSliceExpression;
 import com.frogengine.froglet.psi.FrogletBreakStatement;
 import com.frogengine.froglet.psi.FrogletContinueStatement;
+import com.frogengine.froglet.psi.FrogletSuperExpression;
 import com.intellij.psi.impl.source.tree.CompositeElement;
 import org.junit.Test;
 
@@ -29,5 +30,7 @@ public final class FrogletParserDefinitionRangeTest {
             instanceof FrogletBreakStatement);
         assertTrue(definition.createElement(new CompositeElement(FrogletElementTypes.CONTINUE_STATEMENT))
             instanceof FrogletContinueStatement);
+        assertTrue(definition.createElement(new CompositeElement(FrogletElementTypes.SUPER_EXPRESSION))
+            instanceof FrogletSuperExpression);
     }
 }

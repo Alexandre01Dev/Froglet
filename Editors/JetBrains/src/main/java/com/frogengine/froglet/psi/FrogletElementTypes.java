@@ -28,6 +28,7 @@ public final class FrogletElementTypes {
     public static final IElementType CONTINUE_STATEMENT = new FrogletElementType("CONTINUE_STATEMENT");
     public static final IElementType PARAMETER = new FrogletElementType("PARAMETER");
     public static final IElementType REFERENCE_EXPRESSION = new FrogletElementType("REFERENCE_EXPRESSION");
+    public static final IElementType SUPER_EXPRESSION = new FrogletElementType("SUPER_EXPRESSION");
     public static final IElementType EVENT_DECLARATION = new FrogletElementType("EVENT_DECLARATION");
     public static final IElementType INTERFACE_MODULE = new FrogletElementType("INTERFACE_MODULE");
     public static final IElementType NATIVE_FUNCTION = new FrogletElementType("NATIVE_FUNCTION");

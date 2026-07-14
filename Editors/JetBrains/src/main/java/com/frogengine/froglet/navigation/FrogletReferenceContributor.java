@@ -227,6 +227,18 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             String typeName = null;
             if (receiver.equals("this")) {
                 type = com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletClassDeclaration.class);
+            } else if (receiver.equals("super")) {
+                FrogletClassDeclaration enclosing =
+                    com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletClassDeclaration.class);
+                if (enclosing != null && enclosing.getBaseClassName() != null) {
+                    FrogletClassDeclaration base = FrogletClassSupport.findClass(file, enclosing.getBaseClassName());
+                    if (base != null) {
+                        // super is a direct, non-virtual call: deliberately do not
+                        // resolve against the direct base's effective member set.
+                        return FrogletClassSupport.findMemberIncludingInherited(file, base.getName(), element.getText());
+                    }
+                }
+                return null;
             } else {
                 java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
                     "\\b" + java.util.regex.Pattern.quote(receiver) +

@@ -17,6 +17,8 @@ Completed or largely in place:
 - Interfaces
 - Single inheritance with `extends`
 - Multiple interface implementation with `: Interface1, Interface2`
+- Explicit `override` markers with inherited signature validation
+- Direct `super.method(...)` calls to base implementations
 - Dynamic object-method dispatch in VM and IL
 - Project manifest auto-includes via `froglet.proj`
 
@@ -44,7 +46,7 @@ New advanced features should lower to the standard Froglet AST so that:
 
 ### Phase 1: Solid IL Backend
 
-Status: In progress
+Status: In progress (whole-file foundation hardened)
 
 Goals:
 
@@ -52,6 +54,14 @@ Goals:
 - Expand IL support coverage for existing Froglet features
 - Keep VM fallback only for unsupported cases
 - Preserve source-mapped diagnostics and stable runtime behavior
+
+Completed in the current implementation slice:
+
+- Whole-file IL execution now handles user-defined object methods with concrete arguments
+- Void-returning object methods use a dedicated null conversion in generated IL
+- Added module-initializer regression coverage for typed object calls and void methods
+- Added command-runner coverage proving the standalone `--mode il` path stays on IL for this class of script
+- Non-graphical examples were manually checked in IL; the remaining invalid example fails during normal Froglet type checking rather than during IL lowering
 
 Exit criteria:
 
@@ -85,6 +95,8 @@ Goals:
 - Add clearer numeric conversion and promotion rules
 - Tighten generic collection typing
 - Improve return, override, and constructor typing rules
+- Define final override requirements and inherited value-method rules
+- Clarify `equals`, `hashCode`, and `toString` behavior across inheritance
 - Prepare the type model needed by metadata-driven APIs
 
 Exit criteria:

@@ -179,3 +179,32 @@ value.update(
   assert.equal(signature.symbol.signature, "update(dt: Float): Void");
   assert.equal(signature.symbol.parameters[0].typeName, "Float");
 });
+
+test("super calls provide base-method hover and signature help", () => {
+  const root = path.resolve("/virtual/froglet-super-language-service");
+  const filePath = path.join(root, "main.flet");
+  const source = `
+class Base {
+    fun greet(value: String): String { return value; }
+}
+class Child extends Base {
+    override fun greet(value: String): String { return super.greet(
+`;
+  const index = createModuleIndex([{ path: filePath, source }], root);
+  const symbols = scanSymbols(source, source.length, getClassSymbols(index, filePath));
+  symbols.visibleValues.set("super", { name: "super", typeName: "Base", declaredType: true });
+  const member = (type, name) => getClassMembers(index, filePath, type, source.length)
+    .find((candidate) => candidate.name === name);
+  const hoverOffset = source.lastIndexOf("super.greet") + 8;
+  const hover = getHoverInfo(source, hoverOffset, new Map(), symbols.visibleValues, {
+    symbols,
+    getMember: member
+  });
+  const signature = getSignatureContext(source, source.length, new Map(), {
+    symbols,
+    getMember: member
+  });
+
+  assert.equal(hover.signature, "greet(value: String): String");
+  assert.equal(signature.symbol.signature, "greet(value: String): String");
+});

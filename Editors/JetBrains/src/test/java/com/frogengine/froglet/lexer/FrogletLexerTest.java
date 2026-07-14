@@ -172,6 +172,16 @@ public final class FrogletLexerTest {
         assertTrue(operators.containsAll(List.of("+=", "-=", "*=", "/=", "%=")));
     }
 
+    @Test
+    public void lexesOverrideAndSuperAsDedicatedKeywords() {
+        List<IElementType> tokens = tokenTypes(
+            "abstract override fun describe(): String { return super.describe(); }"
+        );
+
+        assertEquals(3, tokens.stream().filter(type -> type == FrogletTokenTypes.DECLARATION_KEYWORD).count());
+        assertTrue(tokens.contains(FrogletTokenTypes.SUPER_KEYWORD));
+    }
+
     private static List<IElementType> tokenTypes(String source) {
         Lexer lexer = new FrogletLexer();
         lexer.start(source);

@@ -473,6 +473,10 @@ internal sealed class BytecodeCompiler
             Report("FLET1418", $"Function '{name}' can be abstract only in an abstract class or interface.",
                 function.Span);
         }
+        if (function.IsOverride)
+        {
+            Report("FLET1432", $"Method '{name}' marked override must be declared inside a class.", function.Span);
+        }
         if (!function.HasBody)
         {
             Report("FLET1417", $"Function '{name}' requires a body.", function.Span);
@@ -737,6 +741,13 @@ internal sealed class BytecodeCompiler
                     $"Method '{classBuilder.Name}.{name}' must match the inherited signature.",
                     method.DeclarationSpan);
             }
+            else if (method.IsOverride && inherited is null)
+            {
+                Report(
+                    "FLET1430",
+                    $"Method '{classBuilder.Name}.{name}' is marked override but no inherited method was found.",
+                    method.DeclarationSpan);
+            }
 
             classBuilder.Methods[name] = method;
         }
@@ -867,6 +878,13 @@ internal sealed class BytecodeCompiler
         if (method.IsAbstract && !classBuilder.IsAbstract)
             Report("FLET1418", $"Method '{classBuilder.Name}.{name}' can be abstract only in an abstract class.",
                 method.Span);
+        if (classBuilder.IsInterface && method.IsOverride)
+        {
+            Report(
+                "FLET1431",
+                $"Interface method '{classBuilder.Name}.{name}' cannot use the override modifier.",
+                method.Span);
+        }
 
         FunctionBuilder? implementation = null;
         if (method.HasBody)
@@ -882,14 +900,15 @@ internal sealed class BytecodeCompiler
             _functionBuilders.Add(implementation);
         }
 
-        classBuilder.DeclaredMethods.Add(name, new MethodBuilder(
-            name,
-            method.Parameters,
-            method.ReturnType,
-            implementation,
-            classBuilder.IsInterface || method.IsAbstract,
-            method.Span,
-            classBuilder));
+            classBuilder.DeclaredMethods.Add(name, new MethodBuilder(
+                name,
+                method.Parameters,
+                method.ReturnType,
+                implementation,
+                classBuilder.IsInterface || method.IsAbstract,
+                method.IsOverride,
+                method.Span,
+                classBuilder));
     }
 
     private void DeclareConstructor(ClassBuilder classBuilder, ConstructorDeclarationSyntax constructor)
@@ -1938,6 +1957,12 @@ internal sealed class BytecodeCompiler
 
     private void CompileMemberMethodCall(CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess)
     {
+        if (memberAccess.Receiver is NameExpressionSyntax { IdentifierToken.Text: "super" })
+        {
+            CompileSuperMethodCall(call, memberAccess);
+            return;
+        }
+
         if (TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) && classBuilder is not null)
         {
             CompileObjectMethodCall(call, memberAccess, classBuilder);
@@ -1978,6 +2003,47 @@ internal sealed class BytecodeCompiler
             OpCode.CallObjectMethod,
             AddConstant(FletValue.FromString(method.Name)),
             call.Arguments.Count,
+            call.Span,
+            _currentModule.Source.SourceIndex));
+    }
+
+    private void CompileSuperMethodCall(CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess)
+    {
+        if (!TryResolveSuperMethod(memberAccess.NameToken.Text, out _, out MethodBuilder? method) ||
+            method is null)
+        {
+            Report(
+                "FLET1434",
+                $"No inherited method '{memberAccess.NameToken.Text}' is available through super.",
+                memberAccess.NameToken.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return;
+        }
+
+        if (method.Implementation is null)
+        {
+            Report(
+                "FLET1433",
+                $"Cannot call abstract inherited method '{memberAccess.NameToken.Text}' through super.",
+                memberAccess.NameToken.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return;
+        }
+
+        if (!TryLookupVariable("this", out VariableSymbol? thisSymbol) || thisSymbol is null)
+        {
+            Report("FLET1434", "The super keyword is only valid inside an instance method.", call.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return;
+        }
+
+        EmitLoad(thisSymbol, memberAccess.Receiver.Span);
+        CompileFunctionArguments(call, method.Implementation);
+        ValidateFunctionArguments(call, method.Implementation);
+        _instructions.Add(new Instruction(
+            OpCode.CallFlet,
+            method.Implementation.Id,
+            call.Arguments.Count + 1,
             call.Span,
             _currentModule.Source.SourceIndex));
     }
@@ -2677,6 +2743,13 @@ internal sealed class BytecodeCompiler
 
     private string InferMethodCallType(MemberAccessExpressionSyntax memberAccess)
     {
+        if (memberAccess.Receiver is NameExpressionSyntax { IdentifierToken.Text: "super" } &&
+            TryResolveSuperMethod(memberAccess.NameToken.Text, out _, out MethodBuilder? superMethod) &&
+            superMethod is not null)
+        {
+            return superMethod.ReturnType?.Name ?? FletTypeFacts.Any;
+        }
+
         if (TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) &&
             classBuilder is not null &&
             classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out MethodBuilder? method))
@@ -2967,6 +3040,22 @@ internal sealed class BytecodeCompiler
 
         string receiverType = InferExpressionType(receiver);
         return TryResolveClass(receiverType, out classBuilder);
+    }
+
+    private bool TryResolveSuperMethod(
+        string methodName,
+        out ClassBuilder? baseClass,
+        out MethodBuilder? method)
+    {
+        ClassBuilder? declaringClass = _currentFunction?.DeclaringClass ?? _currentValidationFunction?.DeclaringClass;
+        baseClass = declaringClass?.BaseClass;
+        if (baseClass is null)
+        {
+            method = null;
+            return false;
+        }
+
+        return baseClass.Methods.TryGetValue(methodName, out method);
     }
 
     private bool TryResolveNativeFunction(string name, out NativeFunctionDescriptor? function)
@@ -3287,6 +3376,7 @@ internal sealed class BytecodeCompiler
         TypeReferenceSyntax? ReturnType,
         FunctionBuilder? Implementation,
         bool IsAbstract,
+        bool IsOverride,
         TextSpan DeclarationSpan,
         ClassBuilder DeclaringType)
     {

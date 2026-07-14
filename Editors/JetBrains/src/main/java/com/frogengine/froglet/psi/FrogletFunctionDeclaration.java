@@ -82,7 +82,23 @@ public final class FrogletFunctionDeclaration extends ASTWrapperPsiElement imple
     }
 
     public boolean isAbstract() {
-        return getText().stripLeading().startsWith("abstract fun ");
+        return hasModifier("abstract");
+    }
+
+    public boolean isOverride() {
+        return hasModifier("override");
+    }
+
+    public boolean hasModifier(@NotNull String modifier) {
+        String header = getText();
+        int body = header.indexOf('{');
+        if (body >= 0) header = header.substring(0, body);
+        int fun = header.indexOf("fun");
+        if (fun < 0) return false;
+        for (String token : header.substring(0, fun).trim().split("\\s+")) {
+            if (modifier.equals(token)) return true;
+        }
+        return false;
     }
 
     public boolean hasBody() {
@@ -90,7 +106,7 @@ public final class FrogletFunctionDeclaration extends ASTWrapperPsiElement imple
     }
 
     public @NotNull String getContractSignature() {
-        return getSignature().replaceFirst("^abstract\\s+", "");
+        return getSignature().replaceFirst("^(?:(?:abstract|override)\\s+)+", "");
     }
 
     public @NotNull List<FrogletParameter> getParameters() {

@@ -26,7 +26,9 @@ public final class FrogletClassGenerationSupportTest {
         assertTrue(candidates.stream().anyMatch(candidate -> candidate.text().contains(
             "fun equals(other: Player): Bool")));
         assertTrue(candidates.stream().anyMatch(candidate -> candidate.text().contains(
-            "this.name == other.name && this.x == other.x")));
+            "return true;")));
+        assertFalse(candidates.stream().anyMatch(candidate -> candidate.text().contains(
+            "this.name == other.name")));
         assertTrue(candidates.stream().filter(candidate -> candidate.text().contains("fun equals"))
             .allMatch(candidate -> candidate.text().contains("fun hashCode")));
         assertTrue(candidates.stream().anyMatch(candidate -> candidate.label().startsWith("All missing")));

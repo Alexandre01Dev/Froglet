@@ -107,7 +107,7 @@ internal sealed class Parser
         if (Current.Kind == SyntaxKind.ContinueKeyword)
             return ParseContinueStatement();
 
-        if (Current.Kind == SyntaxKind.AbstractKeyword && Peek(1).Kind == SyntaxKind.FunKeyword)
+        if (IsFunctionDeclarationStart())
             return ParseFunctionDeclaration();
 
         if (Current.Kind == SyntaxKind.FunKeyword)
@@ -245,8 +245,7 @@ internal sealed class Parser
             {
                 members.Add(ParseClassFieldDeclaration());
             }
-            else if (Current.Kind == SyntaxKind.FunKeyword ||
-                     Current.Kind == SyntaxKind.AbstractKeyword && Peek(1).Kind == SyntaxKind.FunKeyword)
+            else if (IsFunctionDeclarationStart())
             {
                 members.Add(ParseFunctionDeclaration());
             }
@@ -311,8 +310,7 @@ internal sealed class Parser
 
         while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
         {
-            if (Current.Kind == SyntaxKind.FunKeyword ||
-                Current.Kind == SyntaxKind.AbstractKeyword && Peek(1).Kind == SyntaxKind.FunKeyword)
+            if (IsFunctionDeclarationStart())
             {
                 members.Add(ParseFunctionDeclaration());
             }
@@ -456,7 +454,15 @@ internal sealed class Parser
 
     private FunctionDeclarationSyntax ParseFunctionDeclaration()
     {
-        SyntaxToken? abstractKeyword = Current.Kind == SyntaxKind.AbstractKeyword ? NextToken() : null;
+        SyntaxToken? overrideKeyword = null;
+        SyntaxToken? abstractKeyword = null;
+        while (Current.Kind is SyntaxKind.OverrideKeyword or SyntaxKind.AbstractKeyword)
+        {
+            if (Current.Kind == SyntaxKind.OverrideKeyword)
+                overrideKeyword = NextToken();
+            else
+                abstractKeyword = NextToken();
+        }
         SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
@@ -503,6 +509,7 @@ internal sealed class Parser
             body = null;
         }
         return new FunctionDeclarationSyntax(
+            overrideKeyword,
             abstractKeyword,
             funKeyword,
             identifier,
@@ -513,6 +520,14 @@ internal sealed class Parser
             returnType,
             body);
     }
+
+    private bool IsFunctionDeclarationStart() =>
+        Current.Kind == SyntaxKind.FunKeyword ||
+        Current.Kind == SyntaxKind.OverrideKeyword &&
+        Peek(1).Kind is SyntaxKind.FunKeyword or SyntaxKind.AbstractKeyword ||
+        Current.Kind == SyntaxKind.AbstractKeyword &&
+        (Peek(1).Kind == SyntaxKind.FunKeyword ||
+         Peek(1).Kind == SyntaxKind.OverrideKeyword && Peek(2).Kind == SyntaxKind.FunKeyword);
 
     private ConstructorDeclarationSyntax ParseConstructorDeclaration()
     {
@@ -907,7 +922,7 @@ internal sealed class Parser
             SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or SyntaxKind.NullKeyword)
             return new LiteralExpressionSyntax(NextToken());
 
-        if (Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.ThisKeyword)
+        if (Current.Kind is SyntaxKind.IdentifierToken or SyntaxKind.ThisKeyword or SyntaxKind.SuperKeyword)
             return new NameExpressionSyntax(NextToken());
 
         SyntaxToken unexpected = NextToken();

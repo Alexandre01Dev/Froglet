@@ -476,6 +476,54 @@ test("inheritance navigation resolves base/interface names and inherited member 
   assert.ok(findReferences(index, inheritedTarget, true).length >= 2);
 });
 
+test("override modifiers and super calls resolve direct base methods with focused diagnostics", () => {
+  const root = path.resolve("/virtual/froglet-override-super");
+  const source = `
+abstract class Base {
+    fun greet(value: String): String { return value; }
+    abstract fun missing(): Void
+}
+class Child extends Base {
+    override fun greet(value: String): String { return super.greet(value); }
+    override fun missing(): Void { }
+    fun invalid(): Void { super.noSuchMethod(); }
+}
+abstract class AbstractCaller extends Base {
+    fun invalidAbstract(): Void { super.missing(); }
+}
+abstract class AbstractOverride extends Base {
+    abstract override fun missing(): Void
+}
+interface Named { fun name(): String }
+class InterfaceChild : Named {
+    override fun name(): String { return "child"; }
+}
+class NoOverride extends Base {
+    override fun noMatch(): Void { }
+}
+override fun root(): Void { }
+`;
+  const filePath = path.join(root, "main.flet");
+  const index = createModuleIndex([{ path: filePath, source }], root);
+  const child = index.modules[0].classes.find((candidate) => candidate.name === "Child");
+  const abstractOverride = index.modules[0].classes.find((candidate) => candidate.name === "AbstractOverride");
+  const greet = getClassMembers(index, filePath, "Child")
+    .find((member) => member.name === "greet");
+  const superTarget = resolveSymbolAt(index, filePath, source.indexOf("super.greet") + 7);
+  const codes = index.diagnostics.map((entry) => entry.code);
+
+  assert.equal(child.baseClass.name, "Base");
+  assert.equal(greet.isOverride, true);
+  assert.equal(greet.isInherited, false);
+  assert.equal(abstractOverride.methods[0].isOverride, true);
+  assert.equal(superTarget.className, "Base");
+  assert.equal(superTarget.name, "greet");
+  for (const code of ["FLET1431", "FLET1432", "FLET1433", "FLET1434"]) {
+    assert.ok(codes.includes(code), `Expected ${code}.`);
+  }
+  assert.ok(codes.includes("FLET1430"));
+});
+
 test("class hierarchy diagnostics cover bodies, base kinds, cycles, signatures, and construction", () => {
   const root = path.resolve("/virtual/froglet-hierarchy-diagnostics");
   const source = `

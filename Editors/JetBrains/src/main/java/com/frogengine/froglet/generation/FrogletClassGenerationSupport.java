@@ -27,8 +27,69 @@ public final class FrogletClassGenerationSupport {
             .map(FrogletFunctionDeclaration.class::cast)
             .map(FrogletFunctionDeclaration::getName)
             .toList();
-        return candidates(declaration.getName() == null ? "ClassName" : declaration.getName(), fields,
-            FrogletClassSupport.constructor(declaration) != null, methods);
+        List<Candidate> result = new ArrayList<>(candidates(
+            declaration.getName() == null ? "ClassName" : declaration.getName(), fields,
+            FrogletClassSupport.constructor(declaration) != null, methods));
+        java.util.Set<String> inheritedNames = new java.util.HashSet<>();
+        if (declaration.getContainingFile() != null && declaration.getName() != null) {
+            for (PsiElement member : FrogletClassSupport.membersIncludingInherited(
+                declaration.getContainingFile(), declaration.getName())) {
+                FrogletClassDeclaration owner =
+                    com.intellij.psi.util.PsiTreeUtil.getParentOfType(member, FrogletClassDeclaration.class);
+                if (owner != null && owner != declaration && member instanceof FrogletFunctionDeclaration method &&
+                    method.getName() != null) {
+                    inheritedNames.add(method.getName());
+                }
+            }
+        }
+        if (!inheritedNames.isEmpty()) {
+            for (int index = 0; index < result.size(); index++) {
+                Candidate candidate = result.get(index);
+                String text = candidate.text();
+                for (String hook : List.of("toString", "equals", "hashCode")) {
+                    if (inheritedNames.contains(hook)) {
+                        text = text.replaceAll("(?m)^fun " + java.util.regex.Pattern.quote(hook) + "\\b",
+                            "override fun " + hook);
+                    }
+                }
+                result.set(index, new Candidate(candidate.label(), text));
+            }
+        }
+        result.addAll(inheritedOverrideCandidates(declaration));
+        return List.copyOf(result);
+    }
+
+    private static List<Candidate> inheritedOverrideCandidates(FrogletClassDeclaration declaration) {
+        if (declaration.getName() == null || declaration.getContainingFile() == null) return List.of();
+        List<Candidate> result = new ArrayList<>();
+        java.util.Set<String> seen = new java.util.HashSet<>();
+        for (PsiElement member : FrogletClassSupport.membersIncludingInherited(
+            declaration.getContainingFile(), declaration.getName())) {
+            if (!(member instanceof FrogletFunctionDeclaration method) || method.getName() == null) continue;
+            FrogletClassDeclaration owner =
+                com.intellij.psi.util.PsiTreeUtil.getParentOfType(member, FrogletClassDeclaration.class);
+            if (owner == null || owner == declaration || !seen.add(method.getName())) continue;
+            String signature = method.getContractSignature();
+            if (!signature.startsWith("fun ")) continue;
+            result.add(new Candidate(
+                "override " + signature.substring("fun ".length()),
+                overrideBody(signature, method.getReturnTypeName())
+            ));
+        }
+        return List.copyOf(result);
+    }
+
+    private static String overrideBody(String signature, String returnType) {
+        String header = "override " + signature;
+        if ("Void".equals(returnType)) return header + " {\n}";
+        String value = switch (returnType) {
+            case "Bool" -> "false";
+            case "String" -> "\"\"";
+            case "Int", "Float", "Number", "Int8", "Int16", "Int32", "Int64",
+                "UInt8", "UInt16", "UInt32", "UInt64", "Float32", "Float64" -> "0";
+            default -> "null";
+        };
+        return header + " {\n    return " + value + ";\n}";
     }
 
     static @NotNull List<Candidate> candidates(
@@ -76,11 +137,11 @@ public final class FrogletClassGenerationSupport {
     }
 
     private static String equalsHook(String className, List<Field> fields) {
-        String comparison = fields.isEmpty()
-            ? "true"
-            : String.join(" && ", fields.stream()
-                .map(field -> "this." + field.name() + " == other." + field.name()).toList());
-        return "fun equals(other: " + className + "): Bool {\n    return " + comparison + ";\n}";
+        // Keep generated value hooks conservative.  The compiler gives hooks
+        // their exact semantics, but it cannot infer which fields define a
+        // class's value identity.  Never silently turn every discoverable
+        // field into an equality/hash contract.
+        return "fun equals(other: " + className + "): Bool {\n    return true;\n}";
     }
 
     private static String hashCodeHook() {

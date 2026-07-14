@@ -96,13 +96,17 @@ function parseModule(source, filePath, rootPath) {
       index = skipTopLevelStatement(tokens, index + 1);
       continue;
     }
-    if (token.text === "fun") {
-      const parsed = parseFunction(tokens, index, false, token.start, false);
-      if (parsed.value) {
-        functions.push(parsed.value);
+    if (token.text === "fun" || token.text === "override" || token.text === "abstract") {
+      const declaration = parseMethodModifiers(tokens, index);
+      if (declaration && declaration.funIndex >= 0) {
+        const parsed = parseFunction(tokens, declaration.funIndex, false, token.start,
+          declaration.isAbstract, declaration.isOverride, declaration.overrideToken);
+        if (parsed.value) {
+          functions.push(parsed.value);
+        }
+        index = parsed.nextIndex;
+        continue;
       }
-      index = parsed.nextIndex;
-      continue;
     }
     if (token.text === "abstract" && tokens[index + 1]?.text === "class") {
       const parsed = parseClass(tokens, index + 1, false, true);
@@ -131,14 +135,6 @@ function parseModule(source, filePath, rootPath) {
       }
       syntaxIssues.push(...parsed.issues);
       executableTokens.push(token);
-      index = parsed.nextIndex;
-      continue;
-    }
-    if (token.text === "abstract" && tokens[index + 1]?.text === "fun") {
-      const parsed = parseFunction(tokens, index + 1, false, token.start, true);
-      if (parsed.value) {
-        functions.push(parsed.value);
-      }
       index = parsed.nextIndex;
       continue;
     }
@@ -300,7 +296,27 @@ function parseImport(tokens, startIndex) {
   };
 }
 
-function parseFunction(tokens, funIndex, exported, declarationStart, isAbstract = false) {
+function parseMethodModifiers(tokens, startIndex) {
+  let cursor = startIndex;
+  let isAbstract = false;
+  let isOverride = false;
+  let overrideToken;
+  while (["abstract", "override"].includes(tokens[cursor]?.text)) {
+    if (tokens[cursor].text === "abstract") {
+      isAbstract = true;
+    } else {
+      isOverride = true;
+      overrideToken ??= tokens[cursor];
+    }
+    cursor++;
+  }
+  return tokens[cursor]?.text === "fun"
+    ? { funIndex: cursor, isAbstract, isOverride, overrideToken }
+    : undefined;
+}
+
+function parseFunction(tokens, funIndex, exported, declarationStart, isAbstract = false, isOverride = false,
+  overrideToken = undefined) {
   const nameToken = tokens[funIndex + 1];
   const openIndex = funIndex + 2;
   if (nameToken?.kind !== "identifier" || tokens[openIndex]?.text !== "(") {
@@ -330,6 +346,8 @@ function parseFunction(tokens, funIndex, exported, declarationStart, isAbstract 
       exported,
       isAbstract,
       explicitlyAbstract: isAbstract,
+      isOverride,
+      overrideToken,
       hasBody: openBraceIndex >= 0,
       parameters,
       returnType,
@@ -397,10 +415,10 @@ function parseClass(tokens, classIndex, exported, isAbstract = false) {
       cursor = parsed.nextIndex;
       continue;
     }
-    if (token.text === "fun" || token.text === "abstract" && tokens[cursor + 1]?.text === "fun") {
-      const abstractMethod = token.text === "abstract";
-      const funIndex = abstractMethod ? cursor + 1 : cursor;
-      const parsed = parseFunction(tokens, funIndex, false, token.start, abstractMethod);
+    const methodDeclaration = parseMethodModifiers(tokens, cursor);
+    if (methodDeclaration) {
+      const parsed = parseFunction(tokens, methodDeclaration.funIndex, false, token.start,
+        methodDeclaration.isAbstract, methodDeclaration.isOverride, methodDeclaration.overrideToken);
       if (parsed.value) {
         methods.push({ ...parsed.value, declaringClass: nameToken.text });
       }
@@ -484,13 +502,13 @@ function parseInterface(tokens, interfaceIndex) {
       cursor++;
       continue;
     }
-    if (token.text === "fun" || token.text === "abstract" && tokens[cursor + 1]?.text === "fun") {
-      const explicitlyAbstract = token.text === "abstract";
-      const funIndex = explicitlyAbstract ? cursor + 1 : cursor;
-      const parsed = parseFunction(tokens, funIndex, false, token.start, explicitlyAbstract);
+    const methodDeclaration = parseMethodModifiers(tokens, cursor);
+    if (methodDeclaration) {
+      const parsed = parseFunction(tokens, methodDeclaration.funIndex, false, token.start,
+        true, methodDeclaration.isOverride, methodDeclaration.overrideToken);
       if (parsed.value) {
         methods.push({ ...parsed.value, declaringClass: nameToken.text, isAbstract: true,
-          explicitlyAbstract });
+          explicitlyAbstract: methodDeclaration.isAbstract });
       }
       cursor = Math.min(parsed.nextIndex, endIndex);
       continue;
@@ -887,6 +905,20 @@ function resolveTypeHierarchies(module) {
     fields.push(...definition.declaredFields);
     for (const method of definition.declaredMethods) {
       const inherited = methods.get(method.name);
+      if (method.isOverride && !definition.isInterface) {
+        if (!inherited) {
+          definition.hierarchyIssues.push(issue("FLET1430", method.overrideToken ??
+            { start: method.declarationStart, end: method.declarationStart + 8 },
+          `Override method '${definition.name}.${method.name}' does not match an inherited method.`));
+        } else {
+          const inheritedType = types.get(inherited.declaringClass);
+          if (inheritedType?.isInterface) {
+            definition.hierarchyIssues.push(issue("FLET1431", method.overrideToken ??
+              { start: method.declarationStart, end: method.declarationStart + 8 },
+            `Method '${definition.name}.${method.name}' cannot use override for an interface method.`));
+          }
+        }
+      }
       if (inherited && !haveMatchingSignatures(inherited, method)) {
         definition.hierarchyIssues.push(issue("FLET1425",
           { start: method.nameStart, end: method.nameEnd },
@@ -960,6 +992,11 @@ function collectClassDiagnostics(module, diagnostics) {
         diagnostics.push(diagnostic(module.path, "FLET1418", method.declarationStart, method.nameEnd,
           `Method '${classDefinition.name}.${method.name}' can be abstract only in an abstract class.`));
       }
+      if (classDefinition.isInterface && method.isOverride) {
+        diagnostics.push(diagnostic(module.path, "FLET1431", method.overrideToken?.start ?? method.declarationStart,
+          method.overrideToken?.end ?? method.declarationStart + 8,
+          `Interface method '${classDefinition.name}.${method.name}' cannot use the override modifier.`));
+      }
     }
     const callables = [
       ...classDefinition.methods.map((callable) => ({ callable, isConstructor: false })),
@@ -987,6 +1024,22 @@ function collectClassDiagnostics(module, diagnostics) {
         if (receiverToken.text === "this" && (call ? !classMethod : !field)) {
           diagnostics.push(diagnostic(module.path, "FLET1403", nameToken.start, nameToken.end,
             `Class '${receiverClass.name}' has no ${call ? "method" : "field"} '${nameToken.text}'.`));
+        }
+      }
+      for (let index = 0; index + 2 < callableTokens.length; index++) {
+        if (callableTokens[index].text !== "super" || callableTokens[index + 1].text !== "." ||
+            callableTokens[index + 2].kind !== "identifier") {
+          continue;
+        }
+        const methodToken = callableTokens[index + 2];
+        const baseClass = classDefinition.baseClass;
+        const inherited = baseClass?.resolvedMethods?.find((candidate) => candidate.name === methodToken.text);
+        if (!inherited) {
+          diagnostics.push(diagnostic(module.path, "FLET1434", methodToken.start, methodToken.end,
+            `No inherited method '${methodToken.text}' is available through super.`));
+        } else if (inherited.isAbstract) {
+          diagnostics.push(diagnostic(module.path, "FLET1433", methodToken.start, methodToken.end,
+            `Abstract inherited method '${methodToken.text}' cannot be called through super.`));
         }
       }
       if (isConstructor) {
@@ -1188,7 +1241,27 @@ function collectModuleDiagnostics(index) {
 
   for (const module of index.modules) {
     diagnostics.push(...module.syntaxIssues.map((entry) => ({ ...entry, path: module.path })));
+    for (let tokenIndex = 0; tokenIndex + 2 < module.tokens.length; tokenIndex++) {
+      if (module.tokens[tokenIndex].text !== "super" || module.tokens[tokenIndex + 1].text !== "." ||
+          module.tokens[tokenIndex + 2].kind !== "identifier") {
+        continue;
+      }
+      const superToken = module.tokens[tokenIndex];
+      const insideCallable = module.classes.some((classDefinition) =>
+        [...classDefinition.methods, ...classDefinition.constructors].some((callable) =>
+          callable.bodyStart <= superToken.start && superToken.end <= callable.bodyEnd));
+      if (!insideCallable) {
+        const methodToken = module.tokens[tokenIndex + 2];
+        diagnostics.push(diagnostic(module.path, "FLET1434", methodToken.start, methodToken.end,
+          `No inherited method '${methodToken.text}' is available through super.`));
+      }
+    }
     for (const fn of module.functions) {
+      if (fn.isOverride) {
+        diagnostics.push(diagnostic(module.path, "FLET1432", fn.overrideToken?.start ?? fn.declarationStart,
+          fn.overrideToken?.end ?? fn.declarationStart + 8,
+          `The override modifier is only valid on class methods.`));
+      }
       if (fn.isAbstract) {
         diagnostics.push(diagnostic(module.path, "FLET1418", fn.declarationStart, fn.nameEnd,
           `Function '${fn.name}' can be abstract only in an abstract class or interface.`));
@@ -1930,7 +2003,9 @@ function getClassMembers(index, modulePath, className, offset) {
       mayAllocate: false,
       isAbstract: method.isAbstract,
       declaringClass: method.declaringClass,
-      documentation: classMethodDocumentation(className, method.name)
+      isOverride: method.isOverride,
+      isInherited: method.declaringClass !== className,
+      documentation: classMethodDocumentation(className, method.name, method.declaringClass)
     }))
   ];
 }
@@ -1956,19 +2031,20 @@ function classFieldDocumentation(className, field, insideDeclaringClass) {
   return `Mutable ${className} field. It participates in value behavior only when class hooks reference it.`;
 }
 
-function classMethodDocumentation(className, methodName) {
+function classMethodDocumentation(className, methodName, declaringClass = className) {
   const realTime = "Real-time safety is validated transitively by the compiler.";
+  const inherited = declaringClass !== className ? ` Inherited from ${declaringClass}; use an explicit override when replacing it.` : "";
   if (methodName === "toString") {
-    return `Exact ${className} display hook used by print and nested List/Map display. ${realTime}`;
+    return `Exact ${className} display hook used by print and nested List/Map display.${inherited} ${realTime}`;
   }
   if (methodName === "equals") {
     return `Exact ${className} equality hook used by ==, !=, List searches, and Map key equality. ` +
-      `It must be declared with hashCode. ${realTime}`;
+      `It must be declared with hashCode.${inherited} ${realTime}`;
   }
   if (methodName === "hashCode") {
-    return `Exact ${className} Map-bucket hook. It must be declared with equals. ${realTime}`;
+    return `Exact ${className} Map-bucket hook. It must be declared with equals.${inherited} ${realTime}`;
   }
-  return `${className} instance method. ${realTime}`;
+  return `${className} instance method.${inherited} ${realTime}`;
 }
 
 function getClassContext(index, modulePath, offset) {
@@ -2002,6 +2078,10 @@ function inferReceiverClass(module, receiverIndex) {
   }
   if (token.text === "this") {
     return module.classes.find((candidate) => candidate.bodyStart <= token.start && token.end <= candidate.bodyEnd);
+  }
+  if (token.text === "super") {
+    const owner = module.classes.find((candidate) => candidate.bodyStart <= token.start && token.end <= candidate.bodyEnd);
+    return owner?.baseClass;
   }
   if (token.text === ")") {
     const openIndex = matchingOpenParenthesis(module.tokens, receiverIndex);

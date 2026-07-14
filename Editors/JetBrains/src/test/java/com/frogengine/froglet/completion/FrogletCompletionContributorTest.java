@@ -29,4 +29,11 @@ public final class FrogletCompletionContributorTest {
         assertTrue(FrogletCompletionContributor.inheritanceTypePosition("class Frog : Named, Upd")
             .equals("interface"));
     }
+
+    @Test
+    public void recognizesSuperMemberCompletionInsideMethodExpressions() {
+        assertTrue(FrogletCompletionContributor.isSuperMemberPosition("super."));
+        assertTrue(FrogletCompletionContributor.isSuperMemberPosition("return super.describe"));
+        assertFalse(FrogletCompletionContributor.isSuperMemberPosition("super"));
+    }
 }

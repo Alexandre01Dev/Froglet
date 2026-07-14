@@ -6,6 +6,7 @@ import com.frogengine.froglet.psi.FrogletFile;
 import com.frogengine.froglet.psi.FrogletConstructorDeclaration;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
+import com.frogengine.froglet.psi.FrogletSuperExpression;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
 import com.frogengine.froglet.highlighting.FrogletSyntaxHighlighter;
 import com.intellij.lang.annotation.AnnotationHolder;
@@ -80,6 +81,7 @@ public final class FrogletClassAnnotator implements Annotator {
             validateValueMethods(holder, declaration, className);
             validateClassMethodBodies(holder, declaration);
             validateMemberAccesses(holder, declaration, file);
+            validateSuperCalls(holder, declaration, file);
             for (FrogletConstructorCallScanner.Call call :
                 FrogletConstructorCallScanner.findCalls(file.getText(), className)) {
                 if (declaration.isAbstract()) {
@@ -99,6 +101,12 @@ public final class FrogletClassAnnotator implements Annotator {
                 );
             }
         }
+        for (FrogletSuperExpression expression :
+            com.intellij.psi.util.PsiTreeUtil.findChildrenOfType(file, FrogletSuperExpression.class)) {
+            if (com.intellij.psi.util.PsiTreeUtil.getParentOfType(expression, FrogletClassDeclaration.class) == null) {
+                error(holder, expression, "FLET1434 No inherited method is available through super.");
+            }
+        }
         validateTypeHierarchies(holder, file);
     }
 
@@ -110,7 +118,10 @@ public final class FrogletClassAnnotator implements Annotator {
             com.intellij.psi.util.PsiTreeUtil.getChildrenOfTypeAsList(
                 declaration,
                 FrogletFunctionDeclaration.class
-            )) {
+        )) {
+            if (method.isOverride()) {
+                error(holder, method, "FLET1431 An interface method cannot use the override modifier.");
+            }
             if (method.hasBody()) {
                 if (method.isAbstract()) {
                     error(holder, method, "FLET1415 An abstract method cannot declare a body.");
@@ -220,6 +231,14 @@ public final class FrogletClassAnnotator implements Annotator {
             if (!(member instanceof FrogletFunctionDeclaration method) || method.getName() == null) continue;
             MethodContract current = contract(method, method.isAbstract());
             MethodContract inheritedMethod = inherited.get(method.getName());
+            if (method.isOverride()) {
+                if (inheritedMethod == null) {
+                    error(holder, method, "FLET1430 Override method '" + method.getName() +
+                        "' does not match an inherited method.");
+                } else if (isInterfaceOnlyInherited(file, declaration, method.getName())) {
+                    error(holder, method, "FLET1431 Override cannot target an interface method directly.");
+                }
+            }
             if (inheritedMethod != null && !inheritedMethod.shape().equals(current.shape())) {
                 error(holder, method, "FLET1425 Method '" + declaration.getName() + "." + method.getName() +
                     "' must match the inherited signature.");
@@ -276,6 +295,51 @@ public final class FrogletClassAnnotator implements Annotator {
             }
             target.putIfAbsent(entry.getKey(), entry.getValue());
         }
+    }
+
+    private static boolean isInterfaceOnlyInherited(
+        FrogletFile file,
+        FrogletClassDeclaration declaration,
+        String methodName
+    ) {
+        String base = declaration.getBaseClassName();
+        if (base != null && classHierarchyContainsMethod(file, base, methodName, new HashSet<>())) {
+            return false;
+        }
+        for (String interfaceName : declaration.getInterfaceNames()) {
+            if (interfaceHierarchyContainsMethod(file, interfaceName, methodName, new HashSet<>())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean classHierarchyContainsMethod(
+        FrogletFile file,
+        String typeName,
+        String methodName,
+        Set<String> visiting
+    ) {
+        if (!visiting.add(typeName)) return false;
+        FrogletClassDeclaration type = FrogletClassSupport.findClass(file, typeName);
+        if (type == null) return false;
+        if (FrogletClassSupport.findDirectMember(type, methodName) instanceof FrogletFunctionDeclaration) return true;
+        return type.getBaseClassName() != null &&
+            classHierarchyContainsMethod(file, type.getBaseClassName(), methodName, visiting);
+    }
+
+    private static boolean interfaceHierarchyContainsMethod(
+        FrogletFile file,
+        String typeName,
+        String methodName,
+        Set<String> visiting
+    ) {
+        if (!visiting.add(typeName)) return false;
+        FrogletInterfaceDeclaration type = FrogletClassSupport.findInterface(file, typeName);
+        if (type == null) return false;
+        if (FrogletClassSupport.findDirectMember(type, methodName) instanceof FrogletFunctionDeclaration) return true;
+        return type.getBaseInterfaceNames().stream().anyMatch(base ->
+            interfaceHierarchyContainsMethod(file, base, methodName, visiting));
     }
 
     private static void collectMethodContracts(
@@ -572,6 +636,37 @@ public final class FrogletClassAnnotator implements Annotator {
                 reportedOffsets,
                 reportedAssignments
             );
+        }
+    }
+
+    private static void validateSuperCalls(
+        AnnotationHolder holder,
+        FrogletClassDeclaration declaration,
+        FrogletFile file
+    ) {
+        String baseName = declaration.getBaseClassName();
+        Pattern calls = Pattern.compile("\\bsuper\\s*\\.\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\(");
+        Matcher matcher = calls.matcher(declaration.getText());
+        FrogletClassDeclaration base = baseName == null ? null : FrogletClassSupport.findClass(file, baseName);
+        while (matcher.find()) {
+            String methodName = matcher.group(1);
+            PsiElement target = base == null ? null :
+                FrogletClassSupport.findMemberIncludingInherited(file, base.getName(), methodName);
+            String code;
+            String message;
+            if (target == null) {
+                code = "FLET1434";
+                message = "No inherited method '" + methodName + "' is available through super.";
+            } else if (target instanceof FrogletFunctionDeclaration method && method.isAbstract()) {
+                code = "FLET1433";
+                message = "Abstract inherited method '" + methodName + "' cannot be called through super.";
+            } else {
+                continue;
+            }
+            int start = declaration.getTextOffset() + matcher.start(1);
+            holder.newAnnotation(HighlightSeverity.ERROR, code + " " + message)
+                .range(new TextRange(start, declaration.getTextOffset() + matcher.end(1)))
+                .create();
         }
     }
 

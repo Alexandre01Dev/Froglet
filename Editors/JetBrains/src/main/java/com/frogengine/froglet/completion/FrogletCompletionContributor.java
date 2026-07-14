@@ -43,6 +43,11 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             insideListTypeArgument(prefix);
     }
 
+    static boolean isSuperMemberPosition(String prefix) {
+        return prefix.matches("(?s).*\\bsuper\\s*\\.\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*$") ||
+            prefix.matches("(?s).*\\bsuper\\s*\\.\\s*$");
+    }
+
     static String inheritanceTypePosition(String prefix) {
         if (prefix.matches(
             "(?s).*\\b(?:abstract\\s+)?class\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+extends\\s+" +
@@ -158,6 +163,15 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 PsiElement atCaret = parameters.getOriginalFile().findElementAt(Math.max(0, caretOffset - 1));
                 FrogletClassDeclaration enclosing = atCaret == null ? null :
                     com.intellij.psi.util.PsiTreeUtil.getParentOfType(atCaret, FrogletClassDeclaration.class);
+                boolean insideMethod = atCaret != null &&
+                    com.intellij.psi.util.PsiTreeUtil.getParentOfType(
+                        atCaret,
+                        FrogletFunctionDeclaration.class
+                    ) != null;
+                if (insideMethod && isSuperMemberPosition(prefix)) {
+                    receiverType = enclosing == null || enclosing.getBaseClassName() == null
+                        ? "Any" : enclosing.getBaseClassName();
+                }
                 if (receiverType.equals("Any") && prefix.matches("(?s).*\\bthis\\s*\\.[\\p{L}\\p{Nd}_]*$")) {
                     receiverType = enclosing == null || enclosing.getName() == null ? "Any" : enclosing.getName();
                 }
@@ -342,6 +356,17 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                     continue;
                 }
                 if (List.of("private", "readonly").contains(keyword) && !directClassBody) {
+                    continue;
+                }
+                if (keyword.equals("override") && !directClassBody) {
+                    continue;
+                }
+                if (keyword.equals("super") &&
+                    (enclosingClass == null ||
+                        com.intellij.psi.util.PsiTreeUtil.getParentOfType(
+                            element,
+                            FrogletFunctionDeclaration.class
+                        ) == null)) {
                     continue;
                 }
                 if (List.of("class", "interface").contains(keyword) &&
@@ -619,10 +644,15 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                         result.addElement(LookupElementBuilder.create(field.getName())
                             .withTypeText(fieldCompletionDetail(field, insideFieldClass), true));
                     } else if (member instanceof FrogletFunctionDeclaration method && method.getName() != null) {
+                        FrogletClassDeclaration declaringClass =
+                            com.intellij.psi.util.PsiTreeUtil.getParentOfType(method, FrogletClassDeclaration.class);
+                        boolean inherited = declaringClass != null && declaringClass != enclosingClass;
                         result.addElement(LookupElementBuilder.create(method.getName())
                             .withTailText(method.getContractSignature()
                                 .substring(("fun " + method.getName()).length()), true)
-                            .withTypeText(method.isAbstract() || !method.hasBody() ? "abstract method" : "method", true));
+                            .withTypeText((inherited ? "inherited " : "") +
+                                (method.isAbstract() || !method.hasBody() ? "abstract method" : "method") +
+                                (inherited ? " · use override when replacing" : ""), true));
                     }
                 }
             }

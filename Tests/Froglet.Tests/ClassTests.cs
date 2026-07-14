@@ -115,6 +115,33 @@ public sealed class ClassTests
     }
 
     [Fact]
+    public void Parse_PreservesOverrideMethodsAndSuperReceivers()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("""
+            class Entity {
+                fun describe(): String { return "entity"; }
+            }
+
+            class Player extends Entity {
+                override fun describe(): String {
+                    return super.describe() + ":player";
+                }
+            }
+            """);
+
+        Assert.Empty(tree.Diagnostics);
+        ClassDeclarationSyntax declaration = Assert.IsType<ClassDeclarationSyntax>(tree.Root.Statements[1]);
+        FunctionDeclarationSyntax method = Assert.IsType<FunctionDeclarationSyntax>(declaration.Members[0]);
+        Assert.True(method.IsOverride);
+        Assert.Equal(SyntaxKind.OverrideKeyword, method.OverrideKeyword?.Kind);
+        ReturnStatementSyntax returnStatement = Assert.IsType<ReturnStatementSyntax>(method.Body!.Statements[0]);
+        BinaryExpressionSyntax binary = Assert.IsType<BinaryExpressionSyntax>(returnStatement.Expression);
+        CallExpressionSyntax call = Assert.IsType<CallExpressionSyntax>(binary.Left);
+        MemberAccessExpressionSyntax member = Assert.IsType<MemberAccessExpressionSyntax>(call.Target);
+        Assert.Equal(SyntaxKind.SuperKeyword, Assert.IsType<NameExpressionSyntax>(member.Receiver).IdentifierToken.Kind);
+    }
+
+    [Fact]
     public void CompileAndExecute_SupportsFieldsMethodsAndThis()
     {
         const string source = """
@@ -261,6 +288,36 @@ public sealed class ClassTests
     }
 
     [Fact]
+    public void CompileAndExecute_SupportsExplicitOverridesAndSuperCalls()
+    {
+        const string source = """
+            class Entity {
+                fun describe(): String {
+                    return "entity";
+                }
+            }
+
+            class Player extends Entity {
+                override fun describe(): String {
+                    return super.describe() + ":player";
+                }
+            }
+
+            var result = Player().describe();
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "override.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromString("entity:player"), result);
+    }
+
+    [Fact]
     public void Compile_ValidatesConstructorArityTypesAndDeclarations()
     {
         FletCompilationResult wrongCall = FletCompilation.Create("""
@@ -366,6 +423,22 @@ public sealed class ClassTests
         Assert.Contains(signatureMismatch.Diagnostics, diagnostic => diagnostic.Code == "FLET1425");
         Assert.Contains(abstractInstantiation.Diagnostics, diagnostic => diagnostic.Code == "FLET1428");
         Assert.Contains(interfaceInstantiation.Diagnostics, diagnostic => diagnostic.Code == "FLET1427");
+    }
+
+    [Fact]
+    public void Compile_RejectsAnOverrideWithoutAnInheritedMethod()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class Entity {
+                fun update(): Void { }
+            }
+
+            class Player extends Entity {
+                override fun missing(): Void { }
+            }
+            """).Compile(CreateHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1430");
     }
 
     [Fact]

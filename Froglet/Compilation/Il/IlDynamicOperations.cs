@@ -75,6 +75,10 @@ public static class IlDynamicOperations
 
     public static string? UnboxString(FletValue value) => value.Kind == FletValueKind.Null ? null : value.AsString();
 
+    public static object? UnboxNull(FletValue value) => value.Kind == FletValueKind.Null
+        ? null
+        : throw new InvalidOperationException($"Expected Null, found {value.Kind}.");
+
     public static bool IsTruthy(FletValue value) => value.IsTruthy();
 
     public static bool Equals(FletValue left, FletValue right) => left.Equals(right);

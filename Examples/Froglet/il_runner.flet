@@ -5,7 +5,6 @@ fun main(iterations: Int): Int {
         checksum += (index % 97) * 3;
         index += 1;
     }
-
     Int number = 5;
     refTest(ref number);
     print("Number after refTest:", number);
@@ -15,3 +14,16 @@ fun main(iterations: Int): Int {
 fun refTest(ref value: Int) {
     value = 10;
 }
+
+
+abstract class Overall {
+    abstract fun run(iterations: Int) : Int;
+}
+
+class Test extends Overall {
+    fun run(iterations: Int): Int {
+        return main(iterations);
+    }
+}
+
+class

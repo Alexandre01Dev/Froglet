@@ -123,11 +123,12 @@ function validateMetadata(value) {
   assert.ok(value.keywords.declaration.includes("abstract"), "abstract must be implemented.");
   assert.ok(value.keywords.declaration.includes("interface"), "interface must be implemented.");
   assert.ok(value.keywords.declaration.includes("extends"), "extends must be implemented.");
+  assert.ok(value.keywords.declaration.includes("override"), "override must be implemented.");
   assert.ok(value.keywords.control.includes("for"), "for must be an implemented control keyword.");
   assert.ok(value.keywords.control.includes("in"), "in must be an implemented control keyword.");
   assert.ok(!implementedKeywords.includes("step") && !value.futureKeywords.includes("step"),
     "step is contextual and must remain an ordinary identifier token.");
-  assert.deepEqual(value.keywords.context, ["this"]);
+  assert.deepEqual(value.keywords.context, ["super", "this"]);
   assert.ok(value.punctuation.includes(":"), "Colon punctuation is required for type annotations.");
   assert.ok(value.punctuation.includes("[") && value.punctuation.includes("]"),
     "Collection punctuation requires square brackets.");

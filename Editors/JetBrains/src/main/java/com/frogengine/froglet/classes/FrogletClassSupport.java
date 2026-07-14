@@ -72,6 +72,15 @@ public final class FrogletClassSupport {
         return null;
     }
 
+    /** Finds a member declared directly on the type, without walking its base types. */
+    public static @Nullable PsiElement findDirectMember(FrogletClassDeclaration declaration, String name) {
+        return findMember(declaration, name);
+    }
+
+    public static @Nullable PsiElement findDirectMember(FrogletInterfaceDeclaration declaration, String name) {
+        return findMember(declaration, name);
+    }
+
     public static @Nullable PsiElement findMember(FrogletInterfaceDeclaration declaration, String name) {
         for (FrogletFunctionDeclaration member :
             PsiTreeUtil.getChildrenOfTypeAsList(declaration, FrogletFunctionDeclaration.class)) {

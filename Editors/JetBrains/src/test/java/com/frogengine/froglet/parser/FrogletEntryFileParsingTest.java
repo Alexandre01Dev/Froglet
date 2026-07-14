@@ -152,6 +152,29 @@ public final class FrogletEntryFileParsingTest {
         assertTrue(errors, errors.contains("FLET1419"));
     }
 
+    @Test
+    public void parsesModifierOrderingAndDirectSuperCalls() {
+        String source = """
+            class Base {
+                fun describe(): String { return "base"; }
+            }
+            abstract class Child extends Base {
+                override fun describe(): String {
+                    return super.describe() + ":child";
+                }
+                abstract override fun pending(): Int
+            }
+            """.stripTrailing();
+        RecordingBuilder recording = new RecordingBuilder(source);
+
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+
+        assertTrue(recording.errors().toString(), recording.errors().isEmpty());
+        assertTrue(recording.completedTypes().contains(
+            com.frogengine.froglet.psi.FrogletElementTypes.SUPER_EXPRESSION
+        ));
+    }
+
     private static final class RecordingBuilder {
         private final String source;
         private final List<Token> tokens = new ArrayList<>();

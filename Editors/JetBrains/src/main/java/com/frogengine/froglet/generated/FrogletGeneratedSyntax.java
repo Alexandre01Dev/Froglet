@@ -16,6 +16,7 @@ public final class FrogletGeneratedSyntax {
         "init",
         "interface",
         "on",
+        "override",
         "private",
         "readonly",
         "ref",
@@ -32,7 +33,7 @@ public final class FrogletGeneratedSyntax {
         "return",
         "while"
     );
-    public static final Set<String> CONTEXT_KEYWORDS = Set.of("this");
+    public static final Set<String> CONTEXT_KEYWORDS = Set.of("super", "this");
     public static final Set<String> LITERAL_KEYWORDS = Set.of("false", "null", "true");
     public static final Set<String> KEYWORDS = Set.of(
         "abstract",
@@ -45,6 +46,7 @@ public final class FrogletGeneratedSyntax {
         "init",
         "interface",
         "on",
+        "override",
         "private",
         "readonly",
         "ref",
@@ -58,6 +60,7 @@ public final class FrogletGeneratedSyntax {
         "in",
         "return",
         "while",
+        "super",
         "this",
         "false",
         "null",
@@ -1200,6 +1203,11 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1426", "A concrete class does not implement an inherited abstract method."),
         new DiagnosticInfo("FLET1427", "An interface cannot be instantiated."),
         new DiagnosticInfo("FLET1428", "An abstract class cannot be instantiated."),
+        new DiagnosticInfo("FLET1430", "An override method does not match an inherited method."),
+        new DiagnosticInfo("FLET1431", "An interface method cannot use the override modifier."),
+        new DiagnosticInfo("FLET1432", "The override modifier is only valid on class methods."),
+        new DiagnosticInfo("FLET1433", "An abstract inherited method cannot be called through super."),
+        new DiagnosticInfo("FLET1434", "No inherited method is available through super."),
         new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),

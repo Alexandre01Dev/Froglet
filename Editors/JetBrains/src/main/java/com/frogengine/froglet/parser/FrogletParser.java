@@ -42,8 +42,7 @@ public final class FrogletParser implements PsiParser {
                 parseClass(builder, moduleScope);
             } else if (isText(builder, "interface")) {
                 parseInterface(builder, moduleScope);
-            } else if (isText(builder, "fun") ||
-                isText(builder, "abstract") && lookAheadText(builder, 1, "fun")) {
+            } else if (isFunctionDeclarationStart(builder)) {
                 parseFunction(builder, FunctionContext.ORDINARY);
             } else if (isText(builder, "on")) {
                 parseEvent(builder);
@@ -60,6 +59,8 @@ public final class FrogletParser implements PsiParser {
             } else if (builder.getTokenType() == FrogletTokenTypes.REF_KEYWORD &&
                 !isVariableDeclarationStart(builder)) {
                 parseReferenceExpression(builder);
+            } else if (builder.getTokenType() == FrogletTokenTypes.SUPER_KEYWORD) {
+                parseSuperExpression(builder);
             } else if (closingToken != FrogletTokenTypes.RIGHT_PARENTHESIS &&
                 isVariableDeclarationStart(builder)) {
                 parseVariable(builder, FrogletElementTypes.VARIABLE_DECLARATION);
@@ -323,8 +324,7 @@ public final class FrogletParser implements PsiParser {
         }
         builder.advanceLexer();
         while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.RIGHT_BRACE) {
-            if (isText(builder, "fun") ||
-                isText(builder, "abstract") && lookAheadText(builder, 1, "fun")) {
+            if (isFunctionDeclarationStart(builder)) {
                 parseFunction(
                     builder,
                     abstractClass ? FunctionContext.ABSTRACT_CLASS : FunctionContext.CONCRETE_CLASS
@@ -366,8 +366,7 @@ public final class FrogletParser implements PsiParser {
         }
         builder.advanceLexer();
         while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.RIGHT_BRACE) {
-            if (isText(builder, "fun") ||
-                isText(builder, "abstract") && lookAheadText(builder, 1, "fun")) {
+            if (isFunctionDeclarationStart(builder)) {
                 parseFunction(builder, FunctionContext.INTERFACE);
             } else if (builder.getTokenType() == FrogletTokenTypes.INIT_KEYWORD) {
                 builder.error("FLET1419 An interface cannot declare a constructor.");
@@ -555,7 +554,7 @@ public final class FrogletParser implements PsiParser {
     private void parseExport(PsiBuilder builder) {
         PsiBuilder.Marker marker = builder.mark();
         builder.advanceLexer();
-        if (isText(builder, "fun")) {
+        if (isFunctionDeclarationStart(builder)) {
             parseFunction(builder, FunctionContext.ORDINARY);
         } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD ||
             isText(builder, "abstract") && lookAheadText(builder, 1, "class")) {
@@ -575,8 +574,20 @@ public final class FrogletParser implements PsiParser {
 
     private void parseFunction(PsiBuilder builder, FunctionContext context) {
         PsiBuilder.Marker marker = builder.mark();
-        boolean abstractMethod = isText(builder, "abstract");
-        if (abstractMethod) builder.advanceLexer();
+        boolean abstractMethod = false;
+        boolean overrideMethod = false;
+        // Both modifiers are order-independent: abstract override fun ... and
+        // override abstract fun ... are equivalent in Froglet.
+        while (isText(builder, "abstract") || isText(builder, "override")) {
+            if (isText(builder, "abstract")) abstractMethod = true;
+            if (isText(builder, "override")) overrideMethod = true;
+            builder.advanceLexer();
+        }
+        if (!isText(builder, "fun")) {
+            builder.error("Expected 'fun' after method modifiers.");
+            marker.done(FrogletElementTypes.FUNCTION_DECLARATION);
+            return;
+        }
         builder.advanceLexer();
         if (isIdentifier(builder.getTokenType())) {
             builder.advanceLexer();
@@ -611,6 +622,12 @@ public final class FrogletParser implements PsiParser {
         }
         if (abstractMethod && context != FunctionContext.ABSTRACT_CLASS && context != FunctionContext.INTERFACE) {
             builder.error("FLET1418 Abstract methods are allowed only in abstract classes or interfaces.");
+        }
+        if (overrideMethod && context == FunctionContext.INTERFACE) {
+            builder.error("FLET1431 An interface method cannot use the override modifier.");
+        } else if (overrideMethod && context != FunctionContext.CONCRETE_CLASS &&
+            context != FunctionContext.ABSTRACT_CLASS) {
+            builder.error("FLET1432 The override modifier is only valid on class methods.");
         }
         marker.done(FrogletElementTypes.FUNCTION_DECLARATION);
     }
@@ -674,6 +691,20 @@ public final class FrogletParser implements PsiParser {
             builder.advanceLexer();
         }
         marker.done(FrogletElementTypes.REFERENCE_EXPRESSION);
+    }
+
+    private void parseSuperExpression(PsiBuilder builder) {
+        PsiBuilder.Marker marker = builder.mark();
+        builder.advanceLexer();
+        if (builder.getTokenType() == FrogletTokenTypes.DOT) {
+            builder.advanceLexer();
+            if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+            else builder.error("Expected a method name after 'super.'.");
+            if (builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+                parseBlock(builder, FrogletTokenTypes.RIGHT_PARENTHESIS);
+            }
+        }
+        marker.done(FrogletElementTypes.SUPER_EXPRESSION);
     }
 
     private void parseTypeReference(PsiBuilder builder) {
@@ -802,6 +833,21 @@ public final class FrogletParser implements PsiParser {
 
     private static boolean isClassFieldDeclarationStart(PsiBuilder builder) {
         return isText(builder, "private") || isText(builder, "readonly") || isVariableDeclarationStart(builder);
+    }
+
+    private static boolean isFunctionDeclarationStart(PsiBuilder builder) {
+        PsiBuilder.Marker probe = builder.mark();
+        boolean foundModifier = false;
+        while (isText(builder, "abstract") || isText(builder, "override")) {
+            foundModifier = true;
+            builder.advanceLexer();
+        }
+        boolean result = foundModifier || isText(builder, "fun");
+        // A modifier must be followed by fun; an identifier named abstract or
+        // override remains an ordinary expression/declaration when malformed.
+        if (foundModifier) result = isText(builder, "fun");
+        probe.rollbackTo();
+        return result;
     }
 
     private record RangeShape(boolean range, int stepOffset) {

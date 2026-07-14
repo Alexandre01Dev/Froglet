@@ -195,9 +195,30 @@ By default, class instances use identity equality and an immutable VM-assigned i
 not affect Map keys. Typed fields are checked statically when possible and at runtime across dynamic boundaries.
 Object construction allocates and is rejected inside `game.update` and `game.fixedUpdate`.
 
-Classes currently live only in the entry module, where they may be exported to generated C# bindings. Constructor
-overloads, inheritance, static members, records, and automatic structural equality are not implemented yet. The
-`new` keyword is intentionally unnecessary.
+Classes currently live only in the entry module, where they may be exported to generated C# bindings. A class may
+extend one base class and implement multiple interfaces using `: Interface1, Interface2`. Abstract classes and
+abstract methods are supported. The `new` keyword is intentionally unnecessary.
+
+Methods may mark an inherited implementation explicitly with `override`. The compiler verifies that the inherited
+method exists and that its signature matches. Existing files may still omit the marker for compatibility, but new
+code should use it when replacing an inherited method. `super.method(arguments)` calls the direct base-class
+implementation and does not re-enter virtual dispatch:
+
+```flet
+class Entity {
+    fun describe(): String {
+        return "entity";
+    }
+}
+
+class Player extends Entity {
+    override fun describe(): String {
+        return super.describe() + ":player";
+    }
+}
+```
+
+Constructor overloads, static members, records, and automatic structural equality are not implemented yet.
 
 Classes use identity equality, identity hashing, and `<Class #id>` display by default. A class may opt into value
 semantics with three Java/Haxe-style methods:

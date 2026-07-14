@@ -414,6 +414,7 @@ public sealed class ParameterSyntax(
 }
 
 public sealed class FunctionDeclarationSyntax(
+    SyntaxToken? overrideKeyword,
     SyntaxToken? abstractKeyword,
     SyntaxToken funKeyword,
     SyntaxToken identifier,
@@ -425,6 +426,10 @@ public sealed class FunctionDeclarationSyntax(
     BlockStatementSyntax? body) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.FunctionDeclaration;
+
+    public SyntaxToken? OverrideKeyword { get; } = overrideKeyword;
+
+    public bool IsOverride => OverrideKeyword is not null;
 
     public SyntaxToken? AbstractKeyword { get; } = abstractKeyword;
 
@@ -449,7 +454,7 @@ public sealed class FunctionDeclarationSyntax(
     public bool HasBody => Body is not null;
 
     public override TextSpan Span => TextSpan.FromBounds(
-        AbstractKeyword?.Span.Start ?? FunKeyword.Span.Start,
+        OverrideKeyword?.Span.Start ?? AbstractKeyword?.Span.Start ?? FunKeyword.Span.Start,
         Body?.Span.End ?? ReturnType?.Span.End ?? CloseParenthesisToken.Span.End);
 }
 

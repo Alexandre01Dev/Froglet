@@ -997,7 +997,7 @@ internal sealed class DynamicMethodEmitter(
             {
                 { IsBoolean: true } => nameof(IlDynamicOperations.UnboxBoolean),
                 { IsString: true } => nameof(IlDynamicOperations.UnboxString),
-                { IsNull: true } => nameof(IlDynamicOperations.UnboxString),
+                { IsNull: true } => nameof(IlDynamicOperations.UnboxNull),
                 { NumericType.ClrType: Type type } when type == typeof(sbyte) => nameof(IlDynamicOperations.UnboxInt8),
                 { NumericType.ClrType: Type type } when type == typeof(short) => nameof(IlDynamicOperations.UnboxInt16),
                 { NumericType.ClrType: Type type } when type == typeof(int) => nameof(IlDynamicOperations.UnboxInt32),

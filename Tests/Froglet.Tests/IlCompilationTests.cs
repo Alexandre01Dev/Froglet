@@ -552,6 +552,66 @@ public sealed class IlCompilationTests
     }
 
     [Fact]
+    public void CompileModuleInitializer_AllowsConcreteArgumentsForObjectMethods()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class Counter {
+                var value: Int = 0;
+                fun add(amount: Int): Int {
+                    this.value += amount;
+                    return this.value;
+                }
+            }
+
+            Counter counter = Counter();
+            counter.add(2);
+            counter.add(3);
+            print(counter.value);
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.CreateDelegate<Action>()();
+
+        Assert.Equal($"5{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_HandlesVoidObjectMethods()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class Counter {
+                var value: Int = 5;
+                fun reset(): Void {
+                    this.value = 0;
+                }
+            }
+
+            Counter counter = Counter();
+            counter.reset();
+            print(counter.value);
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.CreateDelegate<Action>()();
+
+        Assert.Equal($"0{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
     public void CompileModuleInitializer_DispatchesAbstractAndInterfaceMethods()
     {
         StringWriter output = new();
@@ -588,6 +648,37 @@ public sealed class IlCompilationTests
         ilCompilation.Function!.CreateDelegate<Action>()();
 
         Assert.Equal($"frog 9 frog:fast{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_DispatchesExplicitOverridesAndSuperCalls()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class Entity {
+                fun describe(): String { return "entity"; }
+            }
+
+            class Player extends Entity {
+                override fun describe(): String {
+                    return super.describe() + ":player";
+                }
+            }
+
+            Player player = Player();
+            print(player.describe());
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.CreateDelegate<Action>()();
+
+        Assert.Equal($"entity:player{Environment.NewLine}", output.ToString());
     }
 
     [Fact]

@@ -96,7 +96,7 @@ public final class FrogletSyntaxHighlighter extends SyntaxHighlighterBase {
             return KEYWORD_KEYS;
         }
         if (tokenType == FrogletTokenTypes.CLASS_KEYWORD || tokenType == FrogletTokenTypes.THIS_KEYWORD ||
-            tokenType == FrogletTokenTypes.INIT_KEYWORD) {
+            tokenType == FrogletTokenTypes.INIT_KEYWORD || tokenType == FrogletTokenTypes.SUPER_KEYWORD) {
             return KEYWORD_KEYS;
         }
         if (tokenType == FrogletTokenTypes.LITERAL_KEYWORD) {

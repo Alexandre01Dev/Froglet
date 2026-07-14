@@ -156,14 +156,26 @@ function activate(context) {
             typeName: classContext.classDefinition.name,
             declaredType: true
           });
+          if (classContext.insideMethod && classContext.classDefinition.baseType) {
+            symbols.visibleValues.set("super", {
+              name: "super",
+              typeName: classContext.classDefinition.baseType,
+              declaredType: true
+            });
+          }
         }
         if (/\.\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) || /\.\s*$/u.test(beforeCaret)) {
-          const receiverType = inferReceiverType(source, offset, symbols);
+          const superAccess = classContext?.insideMethod === true &&
+            (/\bsuper\.\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) ||
+              /\bsuper\.\s*$/u.test(beforeCaret));
+          const superClass = superAccess && classContext?.classDefinition?.baseType;
+          const receiverType = superClass ?? inferReceiverType(source, offset, symbols);
           const memberReceiverType = runtimeType(receiverType);
-          return [
+          const members = [
             ...moduleIndex.interfaceIndex.getMembers(memberReceiverType),
             ...getClassMembers(moduleIndex, document.uri.fsPath, memberReceiverType, offset)
-          ]
+          ].filter((member) => !superAccess || member.kind === "method");
+          return members
             .map((member) => {
               if (!isListType(receiverType)) return member;
               const canonical = language.typeMembers.find(
@@ -183,6 +195,10 @@ function activate(context) {
               if (keyword === "this" && !classContext?.insideCallable) {
                 continue;
               }
+              if (keyword === "super" && (!classContext?.insideMethod ||
+                  !classContext.classDefinition.baseType)) {
+                continue;
+              }
               if (keyword === "init" && (!classContext || classContext.insideCallable ||
                   classContext.classDefinition.constructor || classContext.classDefinition.isInterface)) {
                 continue;
@@ -197,6 +213,13 @@ function activate(context) {
               }
               if (keyword === "abstract" && classContext && (classContext.insideCallable ||
                   !classContext.classDefinition.isAbstract && !classContext.classDefinition.isInterface)) {
+                continue;
+              }
+              if (keyword === "override" && (!classContext || classContext.insideCallable ||
+                  classContext.classDefinition.isInterface ||
+                  !(classContext.classDefinition.resolvedMethods ?? []).some((method) =>
+                    method.declaringClass !== classContext.classDefinition.name &&
+                    !classContext.classDefinition.methods.some((declared) => declared.name === method.name)))) {
                 continue;
               }
               suggestions.set(keyword, completion(keyword, vscode.CompletionItemKind.Keyword, group));
@@ -279,6 +302,21 @@ function activate(context) {
               exported ? `${typeDetail} · C# ${exported.generatedName}` : typeDetail,
               exported?.documentation
             ));
+          }
+          if (classContext && !classContext.insideCallable && !classContext.classDefinition.isInterface) {
+            const inheritedMethods = (classContext.classDefinition.resolvedMethods ?? [])
+              .filter((method) => method.declaringClass !== classContext.classDefinition.name &&
+                !classContext.classDefinition.methods.some((declared) => declared.name === method.name));
+            for (const method of inheritedMethods) {
+              const item = completion(
+                `override ${method.name}`,
+                vscode.CompletionItemKind.Method,
+                `override ${method.signature} · inherited from ${method.declaringClass}`,
+                "Generate an explicit override for the inherited method."
+              );
+              item.insertText = new vscode.SnippetString(generatedOverrideSnippet(method));
+              suggestions.set(`override:${method.name}`, item);
+            }
           }
           for (const snippet of language.snippets) {
             const insertText = contextualSnippetText(snippet, classContext, afterClosingBrace);
@@ -779,6 +817,10 @@ function contextualSnippetText(snippet, classContext, afterClosingBrace) {
 function generatedClassSnippet(label, classDefinition) {
   const className = classDefinition.name;
   const methods = new Set(classDefinition.methods.map((method) => method.name));
+  const inheritedMethods = new Set((classDefinition.resolvedMethods ?? [])
+    .filter((method) => method.declaringClass !== className)
+    .map((method) => method.name));
+  const hookPrefix = (name) => inheritedMethods.has(name) ? "override " : "";
   if (label === "init") {
     if (classDefinition.constructor) return undefined;
     const assignableFields = classDefinition.fields.filter((field) => !field.isConstant);
@@ -787,13 +829,14 @@ function generatedClassSnippet(label, classDefinition) {
     return `init(${parameters}) {${assignments.length ? `\n${assignments.join("\n")}\n` : ""}}`;
   }
   const toString = methods.has("toString") ? undefined :
-    `fun toString(): String {\n    return "${className}";\n}`;
-  const comparisons = classDefinition.fields.length
-    ? classDefinition.fields.map((field) => `this.${field.name} == other.${field.name}`).join(" && ")
-    : "true";
+    `${hookPrefix("toString")}fun toString(): String {\n    return "${className}";\n}`;
+  // Value hooks intentionally start as safe stubs.  The compiler owns the
+  // exact hook contract; do not guess that every field participates in value
+  // equality or hashing.
   const equals = methods.has("equals") ? undefined :
-    `fun equals(other: ${className}): Bool {\n    return ${comparisons};\n}`;
-  const hashCode = methods.has("hashCode") ? undefined : "fun hashCode(): Int {\n    return 0;\n}";
+    `${hookPrefix("equals")}fun equals(other: ${className}): Bool {\n    return true;\n}`;
+  const hashCode = methods.has("hashCode") ? undefined :
+    `${hookPrefix("hashCode")}fun hashCode(): Int {\n    return 0;\n}`;
   if (label === "tostring") return toString;
   if (["equalshashcode", "hashcodeequals"].includes(label)) {
     const equalityHooks = [equals, hashCode].filter(Boolean);
@@ -801,6 +844,15 @@ function generatedClassSnippet(label, classDefinition) {
   }
   const hooks = [toString, equals, hashCode].filter(Boolean);
   return hooks.length ? hooks.join("\n\n") : undefined;
+}
+
+function generatedOverrideSnippet(method) {
+  const parameters = (method.parameters ?? [])
+    .map((parameter) => `${parameter.isReference ? "ref " : ""}${parameter.name}: ${parameter.typeName}`)
+    .join(", ");
+  const returnType = method.returnType ?? "Any";
+  const body = returnType === "Void" ? "" : "\n    \${0}\n";
+  return `override fun ${method.name}(${parameters}): ${returnType} {${body}}`;
 }
 
 async function analyzeDocument(document, source, offset, context) {
@@ -816,6 +868,13 @@ async function analyzeDocument(document, source, offset, context) {
       typeName: classContext.classDefinition.name,
       declaredType: true
     });
+    if (classContext.insideMethod && classContext.classDefinition.baseType) {
+      symbols.visibleValues.set("super", {
+        name: "super",
+        typeName: classContext.classDefinition.baseType,
+        declaredType: true
+      });
+    }
   }
   const callables = new Map(moduleIndex.interfaceIndex.allFunctions().map((symbol) => [symbol.name, symbol]));
   for (const [name, symbol] of symbols.functions) {

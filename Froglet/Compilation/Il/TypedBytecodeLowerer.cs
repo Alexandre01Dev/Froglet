@@ -720,7 +720,9 @@ internal sealed class TypedBytecodeLowerer(
 
         for (int index = 0; index < argumentCount; index++)
         {
-            if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+            // The receiver needs Froglet's dynamic representation for runtime dispatch,
+            // but method arguments may already have concrete IL types.
+            if (!TryPop(caller, instruction, state, out _, out failureReason))
                 return false;
         }
 
