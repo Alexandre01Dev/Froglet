@@ -45,22 +45,34 @@ Features include:
 - `ref` parameters, explicit call-site modifiers, local aliases, writable native-property and List/Map index targets,
   invariant type checks, and all compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) on mutable bindings, fields,
   native properties, and indexes.
-- a **Run Froglet File...** editor action with a VM/IL selector, strict-IL function and repeatable arguments, optional
-  instruction/window settings, and unchanged standalone-runner output in a dedicated task terminal.
+- a **Run Froglet File...** editor action with a VM/IL selector, an optional named function, repeatable scalar
+  arguments, VM instruction/window settings, and unchanged runner output in a dedicated task terminal.
 
 ## Run a Froglet file
 
 Open a physical `.flet` file and select the run icon, **Froglet: Run Froglet File...** from the Command Palette, or
 the editor context-menu action. The extension discovers `Core/Core.csproj` in the file or workspace parents. Select
-VM for bytecode/Core scenes. Select IL and leave the optional function empty for whole-file IL-preferred execution;
-the runner visibly reports its current VM fallback and executes the complete script. Enter a function only for strict
-typed IL, then provide a JSON array such as `[42, true, "hello world"]`; every value becomes one `--arg` option.
+VM for bytecode/Core scenes. In either backend, enter an optional named function and a JSON scalar array such as
+`[42, true, "hello world", null]`; every value becomes one `--arg` option. VM function mode initializes the module,
+preserves globals, and applies an independent instruction budget to initialization and invocation. Objects, Lists,
+Maps, and `ref` arguments require `FletVirtualMachine.InvokeFunction()` from C#. Function mode rejects Core window
+projects in both backends.
 
-Advanced defaults are available under `froglet.runner.*` for the initial mode, IL function/arguments,
-`--max-instructions`, window width/height, and title. The task invokes `dotnet` directly and does not rewrite the
-runner's backend, timing, or cache output. Strict function IL never falls back and currently rejects Core/native calls
-and events. Whole-file Core IL-preferred execution falls back to the Core VM/window path. Mixed VM/IL dispatch and
-persistent IL/AOT artifacts are not advertised.
+With no function, IL executes the whole file: non-Core scripts select the typed .NET IL module initializer, while
+Core host scripts use an explicit VM fallback.
+
+Advanced defaults are available under `froglet.runner.*` for the initial mode, function/arguments, instruction
+limit, IL budget mode, window width/height, and title. The old `ilFunction`/`ilArguments` settings remain as deprecated
+compatibility aliases. The task invokes `dotnet` directly and does not rewrite the runner's backend, timing,
+instruction count, result, or cache output. Strict function IL never falls back. All 51 Froglet bytecode opcodes are
+IL-capable, including dynamic values, classes, collections, native members, and references. Remaining gaps are IL
+game-event dispatch/hot reload, source-mapped IL errors, persistent caching, and AOT emission.
+
+IL budgeting defaults to **Off**, the recommended performance setting with no generated counter, wrapper, or checks.
+**Safe** checks function entries and taken backward loop edges with a low-overhead approximate count. **Exact**
+deterministically counts every reachable Froglet opcode in basic-block batches with more overhead. Both require a
+positive maximum, reset for each root invocation, and report `FLET5001` when exceeded. The terminal preserves
+`IL instruction budget` and `Budgeted IL instructions` output unchanged.
 
 ## Source module root
 
@@ -139,7 +151,8 @@ Entry scripts can declare classes with literal `var`/`const` field defaults, one
 and instance methods. The extension adds declared class names to type and constructor completion, resolves `this`,
 and offers class fields and methods for annotated or constructed receivers. Constructor completion, hover, signature
 help, active parameters, and return inference use the indexed `init` parameters. Construction is marked as allocating
-and unsafe in real-time callbacks. Constructor parameters are visible inside `init`; assigning `this.field` may
+and unsafe in real-time callbacks; every constructor callable returns its declaring class, including unannotated
+constructor parameters carried as `Any`. Constructor parameters are visible inside `init`; assigning `this.field` may
 initialize a `const` field there, while other constant-field assignments are diagnosed. Fields are documented as
 mutable or read-only; object equality and hashing are identity-based by default. Exact `toString(): String`,
 `equals(other: ClassName): Bool`, and `hashCode(): Int` hooks opt into display/value behavior; `equals` and
@@ -192,7 +205,10 @@ guards, typed Maps, user-defined generics, and String interpolation are intentio
 properties reject assignment; writable native properties support direct, compound, and `ref` assignment.
 Online package/download declarations are not defined and are not suggested.
 The run action requires a discoverable `Core/Core.csproj` and `dotnet`. Whole-file Core IL-preferred execution uses
-the visible Core VM fallback; strict function IL remains source-only until the runtime implements mixed dispatch.
+the visible Core VM fallback; named functions are unavailable for Core window projects in both VM and IL. VM always
+uses exact instruction accounting; IL uses no budget unless safe or exact is selected.
 Native signature help uses generated descriptors, including the exact `createSprite` optional parameters and legacy
 global APIs whose sprite argument remains `Any`. Diagnostics intentionally avoid runtime-dependent List bounds, Map
-keys, indirect collection mutation, and dynamic range types. Ranges do not add range objects or destructuring.
+keys, indirect collection mutation, and dynamic range types. Untyped parameters remain gradual `Any` values and do
+not receive speculative operator diagnostics; statically impossible operands are still diagnosed. Ranges do not add
+range objects or destructuring.

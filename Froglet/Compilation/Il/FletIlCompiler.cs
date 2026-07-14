@@ -1,12 +1,26 @@
 using System.Runtime.CompilerServices;
 using Froglet.Bytecode;
+using Froglet.Hosting;
 
 namespace Froglet.Compilation.Il;
 
 /// <summary>Compiles eligible typed Froglet functions to dynamic .NET IL.</summary>
-public sealed class FletIlCompiler(BytecodeModule module)
+public sealed class FletIlCompiler
 {
-    private readonly BytecodeModule _module = module ?? throw new ArgumentNullException(nameof(module));
+    private readonly BytecodeModule _module;
+    private readonly FletHost? _host;
+    private readonly FletIlCompilationOptions _options;
+
+    public FletIlCompiler(
+        BytecodeModule module,
+        FletHost? host = null,
+        FletIlCompilationOptions? options = null)
+    {
+        _module = module ?? throw new ArgumentNullException(nameof(module));
+        _host = host;
+        _options = options ?? FletIlCompilationOptions.Default;
+        _options.Validate();
+    }
 
     public FletIlCompilationResult CompileFunction(string functionName)
     {
@@ -25,11 +39,148 @@ public sealed class FletIlCompiler(BytecodeModule module)
         if (matches.Length > 1)
             return FletIlCompilationResult.Unsupported($"Froglet function name '{functionName}' is ambiguous.");
 
-        TypedBytecodeLowerer lowerer = new(_module);
-        if (!lowerer.TryLower(matches[0], out TypedFunction? typedFunction, out string? failureReason))
-            return FletIlCompilationResult.Unsupported(failureReason!);
+        int rootFunctionId = Array.IndexOf(_module.Functions.ToArray(), matches[0]);
+        HashSet<int> reachableFunctions = CollectReachableFunctions(rootFunctionId);
+        TypedBytecodeLowerer lowerer = new(_module, _host);
+        Dictionary<int, TypedFunction> typedFunctions = [];
+        foreach (int functionId in reachableFunctions)
+        {
+            FletFunction candidate = _module.Functions[functionId];
+            if (!lowerer.TryLower(candidate, out TypedFunction? typedFunction, out string? failureReason))
+            {
+                return FletIlCompilationResult.Unsupported(
+                    functionId == rootFunctionId
+                        ? failureReason!
+                        : $"Called function '{candidate.Name}' is not IL-compatible: {failureReason}");
+            }
+            typedFunctions.Add(functionId, typedFunction!);
+        }
 
-        FletIlCompiledFunction function = new DynamicMethodEmitter(_module).Emit(typedFunction!);
+        FletIlCompiledFunction function = new DynamicMethodEmitter(_module, _host, _options)
+            .Emit(typedFunctions, rootFunctionId);
         return FletIlCompilationResult.Success(function);
+    }
+
+    public FletIlCompilationResult CompileModuleInitializer()
+    {
+        if (!RuntimeFeature.IsDynamicCodeSupported || !RuntimeFeature.IsDynamicCodeCompiled)
+        {
+            return FletIlCompilationResult.Unsupported(
+                "Dynamic IL generation is unavailable on this platform. Use the VM or the future AOT backend.");
+        }
+
+        FletFunction initializer = new(
+            "$module",
+            0,
+            Array.Empty<FletParameterInfo>(),
+            0,
+            Froglet.Runtime.FletTypeFacts.Void);
+        TypedBytecodeLowerer initializerLowerer = new(_module, _host);
+        if (!initializerLowerer.TryLower(
+                initializer,
+                out TypedFunction? typedInitializer,
+                out string? initializerFailure))
+        {
+            return FletIlCompilationResult.Unsupported(initializerFailure!);
+        }
+
+        HashSet<int> reachableFunctions = CollectReachableFunctions(initializer);
+        Dictionary<int, TypedFunction> typedFunctions =
+            new() { [-1] = typedInitializer! };
+        TypedBytecodeLowerer functionLowerer = new(_module, _host, typedInitializer!.GlobalTypes);
+        foreach (int functionId in reachableFunctions)
+        {
+            FletFunction candidate = _module.Functions[functionId];
+            if (!functionLowerer.TryLower(candidate, out TypedFunction? typedFunction, out string? failureReason))
+            {
+                return FletIlCompilationResult.Unsupported(
+                    $"Called function '{candidate.Name}' is not IL-compatible: {failureReason}");
+            }
+            typedFunctions.Add(functionId, typedFunction!);
+        }
+
+        FletIlCompiledFunction function = new DynamicMethodEmitter(_module, _host, _options)
+            .Emit(typedFunctions, -1);
+        return FletIlCompilationResult.Success(function);
+    }
+
+    private HashSet<int> CollectReachableFunctions(int rootFunctionId)
+    {
+        HashSet<int> reachable = [];
+        Stack<int> pending = new();
+        pending.Push(rootFunctionId);
+        AddObjectHooks(pending);
+        while (pending.Count > 0)
+        {
+            int functionId = pending.Pop();
+            if (!reachable.Add(functionId))
+                continue;
+
+            FletFunction function = _module.Functions[functionId];
+            int endPoint = FindEndPoint(function);
+            for (int index = function.EntryPoint; index < endPoint; index++)
+            {
+                Instruction instruction = _module.Instructions[index];
+                if (instruction.OpCode == OpCode.CallFlet &&
+                    (uint)instruction.Operand < (uint)_module.Functions.Count)
+                {
+                    pending.Push(instruction.Operand);
+                }
+            }
+        }
+        return reachable;
+    }
+
+    private HashSet<int> CollectReachableFunctions(FletFunction root)
+    {
+        HashSet<int> reachable = [];
+        Stack<int> pending = new();
+        AddCalls(root, pending);
+        AddObjectHooks(pending);
+        while (pending.Count > 0)
+        {
+            int functionId = pending.Pop();
+            if (!reachable.Add(functionId))
+                continue;
+            AddCalls(_module.Functions[functionId], pending);
+        }
+        return reachable;
+    }
+
+    private void AddCalls(FletFunction function, Stack<int> pending)
+    {
+        int endPoint = FindEndPoint(function);
+        for (int index = function.EntryPoint; index < endPoint; index++)
+        {
+            Instruction instruction = _module.Instructions[index];
+            if (instruction.OpCode == OpCode.CallFlet &&
+                (uint)instruction.Operand < (uint)_module.Functions.Count)
+            {
+                pending.Push(instruction.Operand);
+            }
+        }
+    }
+
+    private void AddObjectHooks(Stack<int> pending)
+    {
+        foreach (FletClass classDefinition in _module.Classes)
+        {
+            foreach (FletMethod method in classDefinition.Methods.Where(method =>
+                         method.Name is "equals" or "hashCode" or "toString"))
+            {
+                pending.Push(method.FunctionId);
+            }
+        }
+    }
+
+    private int FindEndPoint(FletFunction function)
+    {
+        int endPoint = _module.Instructions.Count;
+        foreach (FletFunction candidate in _module.Functions)
+        {
+            if (candidate.EntryPoint > function.EntryPoint && candidate.EntryPoint < endPoint)
+                endPoint = candidate.EntryPoint;
+        }
+        return endPoint;
     }
 }

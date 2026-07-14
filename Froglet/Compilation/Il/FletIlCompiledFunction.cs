@@ -1,28 +1,30 @@
 using System.Collections.ObjectModel;
 using System.Reflection;
-using System.Reflection.Emit;
 
 namespace Froglet.Compilation.Il;
 
 /// <summary>A typed Froglet function compiled to a dynamic .NET method.</summary>
 public sealed class FletIlCompiledFunction
 {
-    private readonly DynamicMethod _method;
+    private readonly MethodInfo _method;
     private readonly Type[] _parameterTypes;
     private readonly ReadOnlyCollection<Type> _readOnlyParameterTypes;
     private readonly Type _returnType;
+    private readonly FletIlInstructionBudget? _instructionBudget;
 
     internal FletIlCompiledFunction(
         string name,
-        DynamicMethod method,
+        MethodInfo method,
         Type[] parameterTypes,
-        Type returnType)
+        Type returnType,
+        FletIlInstructionBudget? instructionBudget)
     {
         Name = name;
         _method = method;
         _parameterTypes = (Type[])parameterTypes.Clone();
         _readOnlyParameterTypes = Array.AsReadOnly(_parameterTypes);
         _returnType = returnType;
+        _instructionBudget = instructionBudget;
     }
 
     public string Name { get; }
@@ -30,6 +32,12 @@ public sealed class FletIlCompiledFunction
     public IReadOnlyList<Type> ParameterTypes => _readOnlyParameterTypes;
 
     public Type ReturnType => _returnType;
+
+    /// <summary>Gets whether the generated IL contains instruction-budget instrumentation.</summary>
+    public bool HasInstructionBudget => _instructionBudget is not null;
+
+    /// <summary>Gets the budgeted instruction count for the current or most recent invocation.</summary>
+    public long ExecutedInstructionCount => _instructionBudget?.ExecutedInstructions ?? 0;
 
     /// <summary>
     /// Invokes the compiled method through the tooling boundary. Runtime hot paths should create a typed delegate.
@@ -48,7 +56,8 @@ public sealed class FletIlCompiledFunction
         for (int index = 0; index < arguments.Length; index++)
         {
             object? argument = arguments[index];
-            if (argument is null || argument.GetType() != _parameterTypes[index])
+            if ((argument is null && _parameterTypes[index].IsValueType) ||
+                (argument is not null && argument.GetType() != _parameterTypes[index]))
             {
                 string actualType = argument?.GetType().Name ?? "null";
                 throw new ArgumentException(

@@ -1,12 +1,16 @@
 using Froglet.Compilation;
 using Froglet.Compilation.Il;
 using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
 using Xunit;
 
 namespace Froglet.Tests;
 
 public sealed class IlCompilationTests
 {
+    private delegate void SetValueByReference(ref long value);
+
     [Fact]
     public void CompileFunction_ExecutesTypedIntegerLoop()
     {
@@ -182,15 +186,369 @@ public sealed class IlCompilationTests
     }
 
     [Fact]
-    public void CompileFunction_RejectsDynamicParametersForVmFallback()
+    public void CompileFunction_SupportsStringParametersConcatenationAndReturns()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun greet(name: String): String { return \"Hello \" + name; }",
+            "greet");
+        Func<string, string> greet = function.CreateDelegate<Func<string, string>>();
+
+        Assert.Equal("Hello Froglet", greet("Froglet"));
+    }
+
+    [Fact]
+    public void CompileFunction_SupportsStringAndNumericTruthiness()
+    {
+        FletIlCompiledFunction stringFunction = CompileFunction(
+            """
+            fun hasText(value: String): Bool {
+                if (value) {
+                    return true;
+                }
+                return false;
+            }
+            """,
+            "hasText");
+        FletIlCompiledFunction numberFunction = CompileFunction(
+            """
+            fun hasNumber(value: Int): Bool {
+                if (value) {
+                    return true;
+                }
+                return false;
+            }
+            """,
+            "hasNumber");
+        Func<string, bool> hasText = stringFunction.CreateDelegate<Func<string, bool>>();
+        Func<long, bool> hasNumber = numberFunction.CreateDelegate<Func<long, bool>>();
+
+        Assert.False(hasText(string.Empty));
+        Assert.True(hasText("frog"));
+        Assert.False(hasNumber(0));
+        Assert.True(hasNumber(-1));
+    }
+
+    [Fact]
+    public void CompileFunction_SupportsNullAndStringEquality()
+    {
+        FletIlCompiledFunction nullFunction = CompileFunction(
+            "fun sameNull(): Bool { return null == null; }",
+            "sameNull");
+        FletIlCompiledFunction stringFunction = CompileFunction(
+            "fun sameText(left: String, right: String): Bool { return left == right; }",
+            "sameText");
+        Func<bool> sameNull = nullFunction.CreateDelegate<Func<bool>>();
+        Func<string, string, bool> sameText = stringFunction.CreateDelegate<Func<string, string, bool>>();
+
+        Assert.True(sameNull());
+        Assert.True(sameText("frog", "frog"));
+        Assert.False(sameText("frog", "toad"));
+    }
+
+    [Fact]
+    public void CompileFunction_PreservesFloatingPointEqualsNanSemantics()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun same(value: Float64): Bool { return value == value; }",
+            "same");
+        Func<double, bool> same = function.CreateDelegate<Func<double, bool>>();
+
+        Assert.True(same(double.NaN));
+    }
+
+    [Fact]
+    public void CompileFunction_SupportsExplicitVoidReturns()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun consume(value: String): Void { String copy = value; }",
+            "consume");
+        Action<string> consume = function.CreateDelegate<Action<string>>();
+
+        consume("frog");
+
+        Assert.Equal(typeof(void), function.ReturnType);
+    }
+
+    [Fact]
+    public void CompileFunction_ChecksFloatingPointDivisionByZeroLikeTheVm()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun divide(left: Float64, right: Float64): Float64 { return left / right; }",
+            "divide");
+        Func<double, double, double> divide = function.CreateDelegate<Func<double, double, double>>();
+
+        Assert.Equal(2.5, divide(5, 2));
+        Assert.Throws<DivideByZeroException>(() => divide(1, 0));
+    }
+
+    [Fact]
+    public void CompileFunction_EmitsDirectCallsBetweenTypedFunctions()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            """
+            fun doubleValue(value: Int): Int {
+                return value * 2;
+            }
+
+            fun calculate(value: Int): Int {
+                return doubleValue(value) + 1;
+            }
+            """,
+            "calculate");
+        Func<long, long> calculate = function.CreateDelegate<Func<long, long>>();
+
+        Assert.Equal(43, calculate(21));
+    }
+
+    [Fact]
+    public void CompileFunction_EmitsDirectRecursiveCalls()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            """
+            fun factorial(value: Int): Int {
+                if (value <= 1) {
+                    return 1;
+                }
+                return value * factorial(value - 1);
+            }
+            """,
+            "factorial");
+        Func<long, long> factorial = function.CreateDelegate<Func<long, long>>();
+
+        Assert.Equal(720, factorial(6));
+    }
+
+    [Fact]
+    public void CompileFunction_UsesClrManagedPointersForRefParameters()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun setValue(ref value: Int): Void { value = 10; }",
+            "setValue");
+        SetValueByReference setValue = function.CreateDelegate<SetValueByReference>();
+        long value = 5;
+
+        setValue(ref value);
+
+        Assert.Equal(10, value);
+    }
+
+    [Fact]
+    public void CompileFunction_UsesClrManagedPointersForLocalAliases()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            """
+            fun mutate(): Int {
+                Int value = 5;
+                ref alias = value;
+                alias += 10;
+                return value;
+            }
+            """,
+            "mutate");
+        Func<long> mutate = function.CreateDelegate<Func<long>>();
+
+        Assert.Equal(15, mutate());
+    }
+
+    [Fact]
+    public void CompileFunction_InvokesTypedNativeFunctionsThroughTheHostBoundary()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(
+            "fun announce(value: String): Void { print(\"Value\", value); }")
+            .Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileFunction("announce");
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        Action<string> announce = ilCompilation.Function!.CreateDelegate<Action<string>>();
+
+        announce("frog");
+
+        Assert.Equal($"Value frog{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileFunction_UsesInferredVoidReturnTypesForUnannotatedHelpers()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun doNothing(value: Int) { Int copy = value; }",
+            "doNothing");
+        Action<long> doNothing = function.CreateDelegate<Action<long>>();
+
+        doNothing(42);
+
+        Assert.Equal(typeof(void), function.ReturnType);
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_ExecutesTypedGlobalsAndLoops()
     {
         FletCompilationResult compilation = Compile(
-            "fun increment(value): Int { return value + 1; }");
+            """
+            Int score = 0;
+            while (score < 5) {
+                score = score + 1;
+            }
+            """);
         FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!)
-            .CompileFunction("increment");
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        Action initialize = ilCompilation.Function!.CreateDelegate<Action>();
 
-        Assert.False(ilCompilation.IsSuccess);
-        Assert.Contains("explicit type", ilCompilation.FailureReason, StringComparison.Ordinal);
+        initialize();
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_SharesTypedGlobalsWithCalledFunctions()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(
+            """
+            Int score = 1;
+            addScore(4);
+            print(score);
+
+            fun addScore(amount: Int): Void {
+                score = score + amount;
+            }
+            """)
+            .Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        Action initialize = ilCompilation.Function!.CreateDelegate<Action>();
+
+        initialize();
+
+        Assert.Equal($"5{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileFunction_SupportsDynamicParameters()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun increment(value): Int { return value + 1; }",
+            "increment");
+        Func<Froglet.Runtime.FletValue, long> increment =
+            function.CreateDelegate<Func<Froglet.Runtime.FletValue, long>>();
+
+        Assert.Equal(42, increment(Froglet.Runtime.FletValue.FromInteger(41)));
+    }
+
+    [Theory]
+    [InlineData("List<Int> values = [1, 2]; values.add(3); print(values);")]
+    [InlineData("List<Int> values = [10, 20, 30]; print(values[::-1]);")]
+    [InlineData("Map values = { frog: 1 }; print(values);")]
+    [InlineData("Map values = { frog: 1 }; values[\"frog\"] = 2; print(values);")]
+    [InlineData("Map values = { frog: 1 }; print(values[\"frog\"]);")]
+    [InlineData("Map values = { frog: 1 }; values[\"frog\"] = 2; print(values[\"frog\"]);")]
+    public void CompileModuleInitializer_SupportsDynamicCollectionFamilies(string source)
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        Action initialize = ilCompilation.Function!.CreateDelegate<Action>();
+
+        initialize();
+
+        Assert.NotEmpty(output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_SupportsGlobalFieldAndIndexReferenceWriteBack()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        const string source = """
+            class Counter { var value: Int = 5; }
+            fun addTen(ref value: Int): Void { value += 10; }
+            Int globalValue = 1;
+            Counter counter = Counter();
+            List<Int> values = [2];
+            addTen(ref globalValue);
+            addTen(ref counter.value);
+            addTen(ref values[0]);
+            print(globalValue, counter.value, values[0]);
+            """;
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.CreateDelegate<Action>()();
+
+        Assert.Equal($"11 15 12{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_SupportsNativePropertyReferences()
+    {
+        MutableBoxModule module = new();
+        FletHost host = new FletHostBuilder().AddModule(module, exposeGlobally: true).Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Box box = createBox();
+            mutate(box);
+            fun mutate(box: Box): Void {
+                ref value = box.value;
+                value += 7;
+            }
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.CreateDelegate<Action>()();
+
+        Assert.Equal(7, module.Value);
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_UsesGeneratedObjectValueHooks()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class Key {
+                var value: Int = 0;
+                init(value: Int) { this.value = value; }
+                fun equals(other: Key): Bool { return this.value == other.value; }
+                fun hashCode(): Int { return this.value; }
+                fun toString(): String { return "Key"; }
+            }
+            Key first = Key(7);
+            Key second = Key(7);
+            Map values = { seed: 0 };
+            values[first] = 10;
+            print(first, first == second, values[second]);
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.CreateDelegate<Action>()();
+
+        Assert.Equal($"Key true 10{Environment.NewLine}", output.ToString());
     }
 
     [Fact]
@@ -229,10 +587,147 @@ public sealed class IlCompilationTests
         Assert.Contains("must be 'Int64'", exception.Message, StringComparison.Ordinal);
     }
 
-    private static FletIlCompiledFunction CompileFunction(string source, string functionName)
+    [Fact]
+    public void CompileFunction_DoesNotEnableAnInstructionBudgetByDefault()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun increment(value: Int): Int { return value + 1; }",
+            "increment");
+
+        Assert.False(function.HasInstructionBudget);
+        Assert.Equal(0, function.ExecutedInstructionCount);
+        Assert.Equal(42, function.CreateDelegate<Func<long, long>>()(41));
+    }
+
+    [Theory]
+    [InlineData(FletIlBudgetMode.Safe)]
+    [InlineData(FletIlBudgetMode.Exact)]
+    public void CompileFunction_StopsInfiniteLoopsWhenAnInstructionBudgetIsEnabled(
+        FletIlBudgetMode budgetMode)
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            """
+            fun forever(): Void {
+                while (true) {
+                }
+            }
+            """,
+            "forever",
+            new FletIlCompilationOptions
+            {
+                BudgetMode = budgetMode,
+                InstructionBudget = 100
+            });
+        Action forever = function.CreateDelegate<Action>();
+
+        FletIlInstructionBudgetExceededException exception =
+            Assert.Throws<FletIlInstructionBudgetExceededException>(forever);
+
+        Assert.Equal(100, exception.Limit);
+        Assert.True(function.HasInstructionBudget);
+        Assert.InRange(function.ExecutedInstructionCount, 1, 100);
+    }
+
+    [Fact]
+    public void CompileFunction_SafeBudgetStopsInfiniteRecursion()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun recurse(value: Int): Int { return recurse(value + 1); }",
+            "recurse",
+            new FletIlCompilationOptions
+            {
+                BudgetMode = FletIlBudgetMode.Safe,
+                InstructionBudget = 100
+            });
+        Func<long, long> recurse = function.CreateDelegate<Func<long, long>>();
+
+        FletIlInstructionBudgetExceededException exception =
+            Assert.Throws<FletIlInstructionBudgetExceededException>(() => recurse(0));
+
+        Assert.Equal(100, exception.ExecutedInstructions);
+    }
+
+    [Fact]
+    public void CompileFunction_ExactBudgetMatchesVmInstructionCount()
+    {
+        const string source = """
+            fun sum(limit: Int): Int {
+                Int result = 0;
+                Int index = 0;
+                while (index < limit) {
+                    if (index % 2 == 0) {
+                        result += index;
+                    }
+                    index += 1;
+                }
+                return result;
+            }
+            """;
+        FletCompilationResult compilation = Compile(source);
+        FletHost host = new FletHostBuilder().Build();
+        using FletVirtualMachine virtualMachine = new(compilation.Module!, host);
+        Assert.True(virtualMachine.Execute().IsSuccess);
+        FletExecutionResult vmResult = virtualMachine.InvokeFunction(
+            "sum",
+            [FletValue.FromInteger(100)],
+            new FletExecutionOptions { InstructionBudget = 10_000 });
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(
+            compilation.Module!,
+            host,
+            new FletIlCompilationOptions
+            {
+                BudgetMode = FletIlBudgetMode.Exact,
+                InstructionBudget = 10_000
+            }).CompileFunction("sum");
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        long ilResult = ilCompilation.Function!.CreateDelegate<Func<long, long>>()(100);
+
+        Assert.True(vmResult.IsSuccess, vmResult.Error?.ToString());
+        Assert.Equal(vmResult.Value.AsInteger(), ilResult);
+        Assert.Equal(vmResult.ExecutedInstructionCount, ilCompilation.Function.ExecutedInstructionCount);
+    }
+
+    [Theory]
+    [InlineData(FletIlBudgetMode.Safe)]
+    [InlineData(FletIlBudgetMode.Exact)]
+    public void CompileFunction_ResetsTheInstructionBudgetForEachRootInvocation(
+        FletIlBudgetMode budgetMode)
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            """
+            fun sum(limit: Int): Int {
+                Int result = 0;
+                Int index = 0;
+                while (index < limit) {
+                    result += index;
+                    index += 1;
+                }
+                return result;
+            }
+            """,
+            "sum",
+            new FletIlCompilationOptions
+            {
+                BudgetMode = budgetMode,
+                InstructionBudget = 1_000
+            });
+        Func<long, long> sum = function.CreateDelegate<Func<long, long>>();
+
+        Assert.Equal(45, sum(10));
+        long firstCount = function.ExecutedInstructionCount;
+        Assert.Equal(45, sum(10));
+
+        Assert.Equal(firstCount, function.ExecutedInstructionCount);
+    }
+
+    private static FletIlCompiledFunction CompileFunction(
+        string source,
+        string functionName,
+        FletIlCompilationOptions? options = null)
     {
         FletCompilationResult compilation = Compile(source);
-        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!)
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, options: options)
             .CompileFunction(functionName);
 
         Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
@@ -255,5 +750,46 @@ public sealed class IlCompilationTests
         for (long index = 0; index < iterations; index++)
             checksum += index % 97 * 3;
         return checksum;
+    }
+
+    private sealed class MutableBoxModule : IFletModule
+    {
+        public FletModuleInfo Info { get; } = new("box", new Version(1, 0, 0), FletApiVersion.V1);
+
+        public long Value { get; private set; }
+
+        public void Register(FletModuleBuilder module)
+        {
+            module.NativeFunction(
+                "createBox",
+                0,
+                0,
+                static (ref FletCallContext context, ReadOnlySpan<Froglet.Runtime.FletValue> arguments) =>
+                    FletCallResult.Success(Froglet.Runtime.FletValue.FromNativeObject("Box", 1)),
+                false,
+                true,
+                new FletNativeFunctionInterface("Creates a mutable box.", "Box", []));
+            module.NativeProperty(
+                "Box",
+                "value",
+                GetValue,
+                true,
+                false,
+                new FletNativeMemberInterface("Gets or sets the value.", FletTypeFacts.Int),
+                SetValue);
+        }
+
+        private FletCallResult GetValue(
+            ref FletCallContext context,
+            ReadOnlySpan<Froglet.Runtime.FletValue> arguments) =>
+            FletCallResult.Success(Froglet.Runtime.FletValue.FromInteger(Value));
+
+        private FletCallResult SetValue(
+            ref FletCallContext context,
+            ReadOnlySpan<Froglet.Runtime.FletValue> arguments)
+        {
+            Value = arguments[1].AsInteger();
+            return FletCallResult.Success(Froglet.Runtime.FletValue.FromInteger(Value));
+        }
     }
 }

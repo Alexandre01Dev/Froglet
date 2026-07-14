@@ -30,18 +30,7 @@ function collectTypeDiagnostics(source, filePath, callables = new Map()) {
     const leftType = operandType(tokens, index - 1, symbols, source);
     const rightType = operandType(tokens, index + 1, symbols, source);
     if (!leftType || !rightType) continue;
-    if (leftType === "Any" || rightType === "Any") {
-      const dynamic = leftType === "Any" ? left : right;
-      diagnostics.push(issue(
-        filePath,
-        "FLET-ANY001",
-        dynamic.start,
-        dynamic.end,
-        `Operand '${dynamic.text}' has type Any; operator '${operator.text}' is checked only at runtime.`,
-        "warning"
-      ));
-      continue;
-    }
+    if (leftType === "Any" || rightType === "Any") continue;
 
     const valid = operator.text === "+"
       ? bothNumeric(leftType, rightType) || leftType === "String" && rightType === "String"
@@ -68,14 +57,7 @@ function collectTypeDiagnostics(source, filePath, callables = new Map()) {
     const operandTypeName = operandType(tokens, index + 1, symbols, source);
     if (!operandTypeName) continue;
     if (operandTypeName === "Any") {
-      diagnostics.push(issue(
-        filePath,
-        "FLET-ANY001",
-        operand.start,
-        operand.end,
-        `Operand '${operand.text}' has type Any; operator '-' is checked only at runtime.`,
-        "warning"
-      ));
+      continue;
     } else if (isUnsignedIntegerType(operandTypeName)) {
       diagnostics.push(issue(
         filePath,

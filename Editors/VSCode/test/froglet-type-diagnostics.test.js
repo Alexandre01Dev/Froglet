@@ -4,10 +4,10 @@ const assert = require("node:assert/strict");
 const test = require("node:test");
 const { collectTypeDiagnostics } = require("../src/froglet-type-diagnostics");
 
-test("dynamic numeric operands receive a runtime-check warning", () => {
+test("dynamic numeric operands remain gradual without speculative diagnostics", () => {
   const diagnostics = collectTypeDiagnostics("fun next(value) { return value - 1; }", "main.flet");
 
-  assert.deepEqual(diagnostics.map((entry) => [entry.code, entry.severity]), [["FLET-ANY001", "warning"]]);
+  assert.deepEqual(diagnostics, []);
 });
 
 test("known invalid numeric operands receive FLET1224 while valid arithmetic stays clean", () => {
@@ -93,7 +93,7 @@ test("typed this fields participate in arithmetic without dynamic warnings", () 
   assert.deepEqual(collectTypeDiagnostics(source, "main.flet"), []);
 });
 
-test("sprite member inference avoids false errors while untyped dt remains a warning", () => {
+test("sprite member inference stays numeric while untyped dt remains gradual", () => {
   const diagnostics = collectTypeDiagnostics(`
     const Float speed = 240.0;
     Sprite player = createSprite(0, 0);
@@ -103,8 +103,7 @@ test("sprite member inference avoids false errors while untyped dt remains a war
     }
   `, "main.flet");
 
-  assert.equal(diagnostics.some((entry) => entry.severity === "error"), false);
-  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET-ANY001"]);
+  assert.deepEqual(diagnostics, []);
 });
 
 test("constant assignments are rejected for direct and compound spelling", () => {

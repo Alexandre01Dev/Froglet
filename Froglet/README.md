@@ -412,10 +412,12 @@ each invocation. Missing handlers are ignored, which lets the engine broadcast o
 
 ### Typed IL Tier
 
-`FletIlCompiler` provides the first opt-in performance tier for functions whose complete reachable bytecode can be
-proved compatible with typed .NET IL. The current vertical slice supports `Bool` and every concrete numeric type in
-parameters, returns, and locals. It emits native signed, unsigned, and floating-point CLR operations, checked integer
-overflow and narrowing, numeric promotion, comparisons, Boolean logic, branches, and loops.
+`FletIlCompiler` provides an opt-in performance tier for code whose complete reachable bytecode can be proved
+compatible with typed .NET IL. The fast scalar path supports `Bool`, `String`, `Null`, `Void`, and every concrete
+numeric type in parameters, returns, locals, and globals. The general path retains Froglet's dynamic behavior with
+`FletValue`. Together they emit all 51 bytecode opcodes: checked numeric operations and conversions, branches,
+loops, direct recursive calls, every `ref` target, objects and value hooks, lists, maps, slices, iteration, native
+functions, native members, and module initializers.
 
 ```csharp
 using Froglet.Compilation.Il;
@@ -429,12 +431,14 @@ if (il.IsSuccess)
 ```
 
 Unsupported functions return a reason and remain eligible for VM execution; the IL compiler never silently weakens
-dynamic Froglet behavior. This first API does not yet perform automatic VM dispatch, instruction-budget polling,
-source-mapped runtime error conversion, Froglet/native calls, `ref`, objects, or collections. Dynamic IL is
-used by FrogStudio and JIT-capable runtimes. The same typed lowering is intended to feed generated C# for AOT exports.
+dynamic Froglet behavior. Whole-file execution first attempts `CompileModuleInitializer()` and prints the selected
+backend before running. Numeric kernels stay unboxed on native CLR types; dynamic operations box only at the boundary
+that requires a `FletValue`. Dynamic IL is used by FrogStudio and JIT-capable runtimes. The same typed lowering is
+intended to feed generated C# for AOT exports.
 
-The next implementation milestones are typed Froglet calls, automatic tier dispatch and hot reload, budget polling,
-source-mapped failures, AOT source emission, bytecode serialization, and richer engine object APIs. See
+The remaining IL runtime milestones are game-event dispatch and hot reload, instruction-budget polling,
+source-mapped failures, a persistent artifact cache, AOT source emission, bytecode serialization, and richer engine
+object APIs. These are execution-host features rather than missing bytecode opcodes. See
 [`FROGLET_SPEC.md`](../FROGLET_SPEC.md) for the complete Froglet design target.
 
 ## Running Froglet Files
@@ -457,16 +461,38 @@ language and automatically creates a `ScriptWindow` when the entry project inclu
 ```bash
 dotnet run --project Core/Core.csproj -- Examples/Froglet/hello.flet --mode vm
 dotnet run --project Core/Core.csproj -- Examples/Froglet/core/sprite_movement.flet --mode vm
+dotnet run --project Core/Core.csproj -- \
+  Examples/Froglet/il_numeric_kernel.flet --mode vm --function kernel --arg 250000
 ```
 
-IL mode runs the complete file with IL preferred. Because whole-file IL module initializers are not implemented yet,
-the runner currently announces an explicit VM fallback instead of requiring a synthetic `main` function. Use
-`--function` to require and run an eligible typed function directly; each argument is parsed from its declared
-Froglet numeric or Boolean type:
+VM function mode initializes the module first, then invokes the selected function while preserving its globals.
+Initialization and function invocation each receive an independent `--max-instructions` budget. CLI arguments support
+`Bool`, numeric types, `String`, `null`, and inferred `Any` scalar values. Pass objects, collections, and `ref`
+arguments through the C# `FletVirtualMachine.InvokeFunction()` API.
+
+IL mode runs the complete file with IL preferred. The runner compiles a typed module initializer when every reachable
+opcode is supported and otherwise announces an explicit VM fallback instead of requiring a synthetic `main`
+function. Use `--function` to require and run an eligible typed function directly; each argument is parsed from its
+declared Froglet scalar type:
 
 ```bash
 dotnet run --project Core/Core.csproj -- \
   Examples/Froglet/il_numeric_kernel.flet --mode il --function kernel --arg 250000
+
+# Low-overhead loop and recursion protection
+dotnet run --project Core/Core.csproj -- \
+  Examples/Froglet/il_numeric_kernel.flet --mode il --function kernel --arg 250000 \
+  --max-instructions 10000000
+
+# Exact Froglet bytecode accounting in generated IL
+dotnet run --project Core/Core.csproj -- \
+  Examples/Froglet/il_numeric_kernel.flet --mode il --function kernel --arg 250000 \
+  --max-instructions 10000000 --budget-mode exact
+
+# Explicitly request the default uninstrumented mode
+dotnet run --project Core/Core.csproj -- \
+  Examples/Froglet/il_numeric_kernel.flet --mode il --function kernel --arg 250000 \
+  --budget off
 ```
 
 Every run reports source reading, project discovery, bytecode compilation, and the total time until the program is
@@ -475,10 +501,23 @@ ready. IL mode additionally reports `IL generation (cold)`, the aggregate `Flet 
 explicit cache miss. A persistent IL/AOT artifact cache will later make it possible to compare cold generation with
 a cache hit.
 
-Whole-file fallback is always printed as `Backend selected: VM fallback`; it is never hidden. Strict function mode
-does not fall back, and Core calls or game events therefore remain unsupported with `--function`. Use
-`--function <name>` to select a typed function, repeat `--arg <value>` for its parameters, and pass `--help` with a
-`.flet` path to see all runner options.
+Whole-file fallback is always printed as `Backend selected: VM fallback`; it is never hidden. Strict IL function mode
+does not fall back. Core window projects and game events remain unsupported with `--function` in both backends. Use
+`--function <name>` to select a function, repeat `--arg <value>` for its parameters, and pass `--help` with a `.flet`
+path to see all runner options. IL budget instrumentation is an explicit opt-in so uninstrumented performance builds
+keep their native-speed hot loops.
+
+Without `--max-instructions`, IL generation uses `FletIlBudgetMode.Off`: it emits no counter field, wrapper, or runtime
+budget calls. Supplying `--max-instructions` enables `safe` mode by default. Safe mode checks function entries and
+taken loop back edges, protecting against runaway loops and recursion with lower overhead, but its reported count is
+an approximation. Add `--budget-mode exact` to count every reachable Froglet bytecode instruction in basic-block
+batches. Exact mode is deterministic but inserts more checks. Both modes reset the budget for each root invocation
+and throw `FLET5001` when the next batch would exceed the limit.
+
+The runner accepts both `--budget` and `--budget-mode` as IL-only aliases. Valid values are `off`, `safe`, and
+`exact`. `off` may be specified explicitly without `--max-instructions`, but `safe` and `exact` require a positive
+`--max-instructions` value. Combining `--budget off` with `--max-instructions` is rejected so performance-oriented
+runs do not silently ignore a requested limit.
 
 Events can be invoked in order after module initialization. Every `--arg` belongs to the preceding `--invoke`:
 

@@ -7,11 +7,10 @@ import static org.junit.Assert.assertTrue;
 
 public final class FrogletTypeAnalyzerTest {
     @Test
-    public void warnsWhenNumericOperationUsesAny() {
+    public void acceptsGradualNumericOperationUsingAny() {
         var issues = FrogletTypeAnalyzer.analyze("fun next(value) { return value - 1; }");
 
-        assertEquals("FLET-ANY001", issues.getFirst().code());
-        assertTrue(issues.getFirst().warning());
+        assertTrue(issues.isEmpty());
     }
 
     @Test
@@ -105,7 +104,7 @@ public final class FrogletTypeAnalyzerTest {
     }
 
     @Test
-    public void spriteMembersStayNumericWhileUntypedDtWarns() {
+    public void spriteMembersStayNumericWhileUntypedDtRemainsGradual() {
         var issues = FrogletTypeAnalyzer.analyze("""
             const Float speed = 240.0;
             Sprite player = createSprite(0, 0);
@@ -115,8 +114,7 @@ public final class FrogletTypeAnalyzerTest {
             }
             """);
 
-        assertEquals(1, issues.size());
-        assertEquals("FLET-ANY001", issues.getFirst().code());
+        assertTrue(issues.isEmpty());
     }
 
     @Test

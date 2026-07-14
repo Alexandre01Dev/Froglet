@@ -62,25 +62,52 @@
           "scope": "resource",
           "description": "Initially selected mode in the Froglet run action."
         },
+        "froglet.runner.function": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional named function for VM or strict IL execution. Empty runs the whole file. Function mode is unsupported for Core window projects."
+        },
+        "froglet.runner.arguments": {
+          "type": "array",
+          "items": { "type": ["string", "number", "boolean", "null"] },
+          "default": [],
+          "scope": "resource",
+          "description": "Default repeatable VM/IL function --arg scalar values. Objects, Lists, Maps, and ref values require the C# API."
+        },
         "froglet.runner.ilFunction": {
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Optional strict IL function. Empty selects whole-file IL-preferred execution with explicit VM fallback."
+          "description": "Legacy strict IL function setting. Use froglet.runner.function for both VM and IL.",
+          "deprecationMessage": "Use froglet.runner.function instead."
         },
         "froglet.runner.ilArguments": {
           "type": "array",
-          "items": { "type": ["string", "number", "boolean"] },
+          "items": { "type": ["string", "number", "boolean", "null"] },
           "default": [],
           "scope": "resource",
-          "description": "Default repeatable strict-function IL --arg values. They are used only when a function is selected."
+          "description": "Legacy strict IL argument setting. Use froglet.runner.arguments for both VM and IL.",
+          "deprecationMessage": "Use froglet.runner.arguments instead."
         },
         "froglet.runner.maxInstructions": {
           "type": "integer",
           "minimum": 0,
           "default": 0,
           "scope": "resource",
-          "description": "VM instruction limit. Zero uses the runner default."
+          "description": "Instruction limit. In VM it is exact per initialization/invocation. In IL it is used only when safe or exact budgeting is selected. Zero disables the configured limit."
+        },
+        "froglet.runner.ilBudgetMode": {
+          "type": "string",
+          "enum": ["off", "safe", "exact"],
+          "enumDescriptions": [
+            "Recommended performance default: no generated IL counter, wrapper, or checks.",
+            "Low-overhead approximate checks at function entries and taken backward loop edges.",
+            "Deterministic VM-equivalent Froglet opcode accounting with higher overhead."
+          ],
+          "default": "off",
+          "scope": "resource",
+          "description": "Default IL instruction-budget strategy shown by the run action. Safe and exact require a positive maximum instruction count."
         },
         "froglet.runner.width": {
           "type": "integer",

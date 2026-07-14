@@ -1,26 +1,132 @@
+using System.Reflection;
 using System.Reflection.Emit;
 using Froglet.Bytecode;
+using Froglet.Hosting;
 using Froglet.Runtime;
 using FletOpCode = Froglet.Bytecode.OpCode;
 
 namespace Froglet.Compilation.Il;
 
-internal sealed class DynamicMethodEmitter(BytecodeModule module)
+internal sealed class DynamicMethodEmitter(
+    BytecodeModule module,
+    FletHost? host,
+    FletIlCompilationOptions options)
 {
-    public FletIlCompiledFunction Emit(TypedFunction function)
+    private static int _nextAssemblyId;
+
+    public FletIlCompiledFunction Emit(
+        IReadOnlyDictionary<int, TypedFunction> functions,
+        int rootFunctionId)
     {
-        Type[] parameterTypes = function.ParameterTypes.Select(ToSystemType).ToArray();
-        Type returnType = ToSystemType(function.ReturnType);
-        DynamicMethod method = new(
-            $"Froglet_{SanitizeName(function.Function.Name)}",
-            returnType,
-            parameterTypes,
-            typeof(FletIlCompiler).Module,
-            skipVisibility: true);
-        ILGenerator il = method.GetILGenerator();
+        TypedFunction rootFunction = functions[rootFunctionId];
+        IlDynamicOperations.IlContextLease contextLease = IlDynamicOperations.Register(module, host);
+        int contextId = contextLease.ContextId;
+        int assemblyId = Interlocked.Increment(ref _nextAssemblyId);
+        AssemblyName assemblyName = new($"Froglet.DynamicIl.{assemblyId}");
+        AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(
+            assemblyName,
+            AssemblyBuilderAccess.RunAndCollect);
+        ModuleBuilder dynamicModule = assembly.DefineDynamicModule(assemblyName.Name!);
+        TypeBuilder typeBuilder = dynamicModule.DefineType(
+            $"FrogletGeneratedModule_{assemblyId}",
+            TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
+        FieldBuilder? hostField = host is null
+            ? null
+            : typeBuilder.DefineField("Host", typeof(FletHost), FieldAttributes.Private | FieldAttributes.Static);
+        FieldBuilder contextField = typeBuilder.DefineField(
+            "ContextId", typeof(int), FieldAttributes.Private | FieldAttributes.Static);
+        FieldBuilder contextLeaseField = typeBuilder.DefineField(
+            "ContextLease",
+            typeof(IlDynamicOperations.IlContextLease),
+            FieldAttributes.Private | FieldAttributes.Static);
+        FieldBuilder? budgetField = options.BudgetMode == FletIlBudgetMode.Off
+            ? null
+            : typeBuilder.DefineField(
+                "InstructionBudget",
+                typeof(FletIlInstructionBudget),
+                FieldAttributes.Private | FieldAttributes.Static);
+        IlValueType?[] globalTypes = MergeGlobalTypes(functions.Values);
+        FieldBuilder?[] globalFields = new FieldBuilder?[globalTypes.Length];
+        for (int index = 0; index < globalTypes.Length; index++)
+        {
+            if (globalTypes[index] is IlValueType globalType)
+            {
+                globalFields[index] = typeBuilder.DefineField(
+                    $"Global_{index}_{SanitizeName(module.GlobalNames[index])}",
+                    ToSystemType(globalType),
+                    FieldAttributes.Private | FieldAttributes.Static);
+            }
+        }
+        Dictionary<int, MethodBuilder> methods = [];
+        foreach ((int functionId, TypedFunction function) in functions.OrderBy(pair => pair.Key))
+        {
+            Type[] parameterTypes = function.ParameterTypes.Select(ToSystemType).ToArray();
+            Type returnType = ToSystemType(function.ReturnType);
+            MethodBuilder method = typeBuilder.DefineMethod(
+                $"Froglet_{functionId}_{SanitizeName(function.Function.Name)}",
+                MethodAttributes.Public | MethodAttributes.Static,
+                returnType,
+                parameterTypes);
+            methods.Add(functionId, method);
+        }
+
+        foreach ((int functionId, TypedFunction function) in functions.OrderBy(pair => pair.Key))
+            EmitFunction(
+                methods[functionId].GetILGenerator(),
+                function,
+                functions,
+                methods,
+                hostField,
+                contextField,
+                budgetField,
+                globalFields);
+
+        MethodBuilder rootEntryMethod = budgetField is null
+            ? methods[rootFunctionId]
+            : DefineBudgetEntryMethod(typeBuilder, rootFunction, methods[rootFunctionId], budgetField);
+
+        Type generatedType = typeBuilder.CreateType()!;
+        if (host is not null)
+            generatedType.GetField("Host", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, host);
+        generatedType.GetField("ContextId", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, contextId);
+        generatedType.GetField("ContextLease", BindingFlags.NonPublic | BindingFlags.Static)!
+            .SetValue(null, contextLease);
+        FletIlInstructionBudget? instructionBudget = null;
+        if (budgetField is not null)
+        {
+            instructionBudget = new FletIlInstructionBudget(options.InstructionBudget!.Value);
+            generatedType.GetField("InstructionBudget", BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, instructionBudget);
+        }
+        IlDynamicOperations.AttachMethods(contextId, generatedType);
+        MethodInfo rootMethod = generatedType.GetMethod(rootEntryMethod.Name)!;
+        Type[] rootParameterTypes = rootFunction.ParameterTypes.Select(ToSystemType).ToArray();
+        return new FletIlCompiledFunction(
+            rootFunction.Function.Name,
+            rootMethod,
+            rootParameterTypes,
+            ToSystemType(rootFunction.ReturnType),
+            instructionBudget);
+    }
+
+    private void EmitFunction(
+        ILGenerator il,
+        TypedFunction function,
+        IReadOnlyDictionary<int, TypedFunction> functions,
+        IReadOnlyDictionary<int, MethodBuilder> methods,
+        FieldBuilder? hostField,
+        FieldBuilder contextField,
+        FieldBuilder? budgetField,
+        FieldBuilder?[] globalFields)
+    {
         LocalBuilder?[] locals = DeclareLocals(il, function.LocalTypes);
         Dictionary<IlValueType, LocalBuilder> numericScratches = DeclareNumericScratches(il);
         CopyParametersToLocals(il, function, locals);
+        IReadOnlyDictionary<int, int> exactBlockCosts = options.BudgetMode == FletIlBudgetMode.Exact
+            ? CalculateBasicBlockCosts(function)
+            : new Dictionary<int, int>();
+        if (options.BudgetMode == FletIlBudgetMode.Safe)
+            EmitBudgetConsumption(il, budgetField!, 1);
 
         int entryPoint = function.Function.EntryPoint;
         Label?[] labels = new Label?[function.States.Length];
@@ -37,33 +143,49 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
                 continue;
 
             il.MarkLabel(labels[instructionIndex - entryPoint]!.Value);
+            if (exactBlockCosts.TryGetValue(instructionIndex, out int blockCost))
+                EmitBudgetConsumption(il, budgetField!, blockCost);
+            if (options.BudgetMode == FletIlBudgetMode.Safe &&
+                module.Instructions[instructionIndex] is { OpCode: FletOpCode.Jump } backwardJump &&
+                backwardJump.Operand <= instructionIndex)
+            {
+                EmitBudgetConsumption(il, budgetField!, instructionIndex - backwardJump.Operand + 1);
+            }
             EmitInstruction(
                 il,
+                instructionIndex,
                 module.Instructions[instructionIndex],
                 state,
                 function,
                 entryPoint,
                 labels,
                 locals,
-                numericScratches);
+                numericScratches,
+                functions,
+                methods,
+                hostField,
+                contextField,
+                budgetField,
+                globalFields);
         }
-
-        return new FletIlCompiledFunction(
-            function.Function.Name,
-            method,
-            parameterTypes,
-            returnType);
     }
 
     private void EmitInstruction(
         ILGenerator il,
+        int instructionIndex,
         Instruction instruction,
         FlowState state,
         TypedFunction function,
         int entryPoint,
         Label?[] labels,
         LocalBuilder?[] locals,
-        IReadOnlyDictionary<IlValueType, LocalBuilder> numericScratches)
+        IReadOnlyDictionary<IlValueType, LocalBuilder> numericScratches,
+        IReadOnlyDictionary<int, TypedFunction> functions,
+        IReadOnlyDictionary<int, MethodBuilder> methods,
+        FieldBuilder? hostField,
+        FieldBuilder contextField,
+        FieldBuilder? budgetField,
+        FieldBuilder?[] globalFields)
     {
         switch (instruction.OpCode)
         {
@@ -73,9 +195,71 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
             case FletOpCode.LoadLocal:
                 il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
                 break;
+            case FletOpCode.LoadGlobal:
+                il.Emit(OpCodes.Ldsfld, globalFields[instruction.Operand]!);
+                break;
             case FletOpCode.StoreLocal:
                 EmitConversion(il, state.Stack[^1], function.LocalTypes[instruction.Operand]!.Value);
                 il.Emit(OpCodes.Stloc, locals[instruction.Operand]!);
+                break;
+            case FletOpCode.StoreGlobal:
+                EmitConversion(il, state.Stack[^1], function.GlobalTypes[instruction.Operand]!.Value);
+                il.Emit(OpCodes.Stsfld, globalFields[instruction.Operand]!);
+                break;
+            case FletOpCode.CreateLocalReference:
+                if (function.LocalTypes[instruction.Operand]!.Value.IsReference)
+                    il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
+                else
+                    il.Emit(OpCodes.Ldloca, locals[instruction.Operand]!);
+                break;
+            case FletOpCode.CreateGlobalReference:
+                il.Emit(OpCodes.Ldsflda, globalFields[instruction.Operand]!);
+                break;
+            case FletOpCode.CreateObjectFieldReference:
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObjectFieldReference)));
+                break;
+            case FletOpCode.CreateNativePropertyReference:
+                il.Emit(OpCodes.Ldsfld, contextField);
+                EmitSwapTwo(il, typeof(FletValue), typeof(int));
+                il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateNativePropertyReference)));
+                break;
+            case FletOpCode.CreateIndexReference:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateIndexReference)));
+                break;
+            case FletOpCode.LoadReference:
+                if (state.Stack[^1].IsDynamicReference)
+                {
+                    LocalBuilder reference = il.DeclareLocal(typeof(FletValue));
+                    il.Emit(OpCodes.Stloc, reference);
+                    il.Emit(OpCodes.Ldsfld, contextField);
+                    il.Emit(OpCodes.Ldloc, reference);
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.LoadReference)));
+                    EmitConversion(il, IlValueType.Dynamic, state.Stack[^1].ElementType);
+                }
+                else
+                {
+                    il.Emit(OpCodes.Ldobj, state.Stack[^1].ElementType.ClrType);
+                }
+                break;
+            case FletOpCode.StoreReference:
+            case FletOpCode.StoreReferenceDiscard:
+                if (state.Stack[^2].IsDynamicReference)
+                    EmitDynamicReferenceStore(
+                        il,
+                        contextField,
+                        instruction.OpCode == FletOpCode.StoreReference,
+                        state.Stack[^1],
+                        state.Stack[^2].ElementType);
+                else
+                    EmitReferenceStore(
+                        il,
+                        instruction.OpCode == FletOpCode.StoreReference,
+                        state.Stack[^2].ElementType,
+                        state.Stack[^1]);
                 break;
             case FletOpCode.CheckType:
                 EmitTypeCheckConversion(il, instruction, state);
@@ -91,10 +275,28 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
             case FletOpCode.Multiply:
             case FletOpCode.Divide:
             case FletOpCode.Remainder:
-                EmitNumericBinary(il, instruction.OpCode, state, numericScratches);
+                if (state.Stack[^2].IsDynamic || state.Stack[^1].IsDynamic)
+                {
+                    EmitDynamicBinary(il, instruction.OpCode, state);
+                }
+                else if (instruction.OpCode == FletOpCode.Add &&
+                    state.Stack[^2].IsString &&
+                    state.Stack[^1].IsString)
+                {
+                    il.Emit(OpCodes.Call, typeof(string).GetMethod(
+                        nameof(string.Concat),
+                        [typeof(string), typeof(string)])!);
+                }
+                else
+                {
+                    EmitNumericBinary(il, instruction.OpCode, state, numericScratches);
+                }
                 break;
             case FletOpCode.Negate:
-                EmitNegate(il, state.Stack[^1], numericScratches);
+                if (state.Stack[^1].IsDynamic)
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.Negate)));
+                else
+                    EmitNegate(il, state.Stack[^1], numericScratches);
                 break;
             case FletOpCode.Equal:
             case FletOpCode.NotEqual:
@@ -107,18 +309,115 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
                 EmitComparison(il, instruction.OpCode, state, numericScratches);
                 break;
             case FletOpCode.Not:
+                EmitTruthiness(il, state.Stack[^1]);
                 EmitBooleanNot(il);
                 break;
             case FletOpCode.ToBoolean:
+                EmitTruthiness(il, state.Stack[^1]);
                 break;
             case FletOpCode.Jump:
                 il.Emit(OpCodes.Br, GetLabel(instruction.Operand, entryPoint, labels));
                 break;
             case FletOpCode.JumpIfFalse:
-                il.Emit(OpCodes.Brfalse, GetLabel(instruction.Operand, entryPoint, labels));
+                EmitTruthiness(il, state.Stack[^1]);
+                if (options.BudgetMode == FletIlBudgetMode.Safe && instruction.Operand <= instructionIndex)
+                {
+                    Label continueLabel = il.DefineLabel();
+                    il.Emit(OpCodes.Brtrue, continueLabel);
+                    EmitBudgetConsumption(il, budgetField!, instructionIndex - instruction.Operand + 1);
+                    il.Emit(OpCodes.Br, GetLabel(instruction.Operand, entryPoint, labels));
+                    il.MarkLabel(continueLabel);
+                }
+                else
+                {
+                    il.Emit(OpCodes.Brfalse, GetLabel(instruction.Operand, entryPoint, labels));
+                }
+                break;
+            case FletOpCode.CallFlet:
+                EmitFletCall(il, instruction, state, functions, methods, contextField);
+                break;
+            case FletOpCode.CallNative:
+                EmitNativeCall(il, instruction, state, hostField!);
+                break;
+            case FletOpCode.CreateObject:
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObject)));
+                break;
+            case FletOpCode.GetObjectField:
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetObjectField)));
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
+            case FletOpCode.SetObjectField:
+            case FletOpCode.InitializeObjectField:
+                EmitObjectFieldStore(il, instruction, state, GetNextStackType(function, instructionIndex));
+                break;
+            case FletOpCode.CreateList:
+                EmitDynamicArray(il, state, instruction.Operand);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                EmitSwapTwo(il, typeof(FletValue[]), typeof(int));
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateList)));
+                break;
+            case FletOpCode.CreateMap:
+                EmitDynamicArray(il, state, instruction.Operand * 2);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                EmitSwapTwo(il, typeof(FletValue[]), typeof(int));
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateMap)));
+                break;
+            case FletOpCode.GetIndex:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIndex)));
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
+            case FletOpCode.SetIndex:
+                EmitSetIndex(il, state, GetNextStackType(function, instructionIndex));
+                break;
+            case FletOpCode.SliceList:
+                EmitSlice(il, state, contextField);
+                break;
+            case FletOpCode.GetIterationVersion:
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIterationVersion)));
+                break;
+            case FletOpCode.GetIterationCount:
+                EmitConversion(il, state.Stack[^1], IntType());
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIterationCount)));
+                break;
+            case FletOpCode.GetIterationItem:
+                EmitIterationItem(il, state);
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
+            case FletOpCode.CheckRangeStep:
+                if (state.Stack[^1].IsDynamic)
+                {
+                    EmitConversion(il, state.Stack[^1], IntType());
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckRangeStep)));
+                    EmitConversion(il, IntType(), state.Stack[^1]);
+                }
+                else
+                {
+                    EmitConversion(il, state.Stack[^1], IntType());
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckRangeStep)));
+                    EmitConversion(il, IntType(), state.Stack[^1]);
+                }
+                break;
+            case FletOpCode.GetNativeProperty:
+                EmitNativeProperty(il, instruction, contextField);
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
+            case FletOpCode.CallNativeMethod:
+                EmitNativeMethod(il, instruction, state, contextField);
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.Return:
-                EmitConversion(il, state.Stack[^1], function.ReturnType);
+                if (function.ReturnType.IsVoid)
+                    il.Emit(OpCodes.Pop);
+                else
+                    EmitConversion(il, state.Stack[^1], function.ReturnType);
+                il.Emit(OpCodes.Ret);
+                break;
+            case FletOpCode.Halt:
                 il.Emit(OpCodes.Ret);
                 break;
             default:
@@ -127,11 +426,316 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
         }
     }
 
+    private static void EmitFletCall(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        IReadOnlyDictionary<int, TypedFunction> functions,
+        IReadOnlyDictionary<int, MethodBuilder> methods,
+        FieldBuilder contextField)
+    {
+        TypedFunction callee = functions[instruction.Operand];
+        int argumentCount = callee.ParameterTypes.Length;
+        int argumentStart = state.Stack.Count - argumentCount;
+        LocalBuilder[] arguments = new LocalBuilder[argumentCount];
+        List<(LocalBuilder Reference, LocalBuilder Value)> writeBacks = [];
+        for (int index = argumentCount - 1; index >= 0; index--)
+        {
+            IlValueType sourceType = state.Stack[argumentStart + index];
+            IlValueType targetType = callee.ParameterTypes[index];
+            if (sourceType.IsDynamicReference && targetType.IsManagedReference)
+            {
+                LocalBuilder reference = il.DeclareLocal(typeof(FletValue));
+                il.Emit(OpCodes.Stloc, reference);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldloc, reference);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.LoadReference)));
+                EmitConversion(il, IlValueType.Dynamic, targetType.ElementType);
+                LocalBuilder value = il.DeclareLocal(ToSystemType(targetType.ElementType));
+                il.Emit(OpCodes.Stloc, value);
+                arguments[index] = value;
+                writeBacks.Add((reference, value));
+                continue;
+            }
+            EmitConversion(il, sourceType, targetType);
+            arguments[index] = il.DeclareLocal(ToSystemType(targetType));
+            il.Emit(OpCodes.Stloc, arguments[index]);
+        }
+        for (int index = 0; index < arguments.Length; index++)
+        {
+            if (callee.ParameterTypes[index].IsManagedReference &&
+                state.Stack[argumentStart + index].IsDynamicReference)
+            {
+                il.Emit(OpCodes.Ldloca, arguments[index]);
+            }
+            else
+            {
+                il.Emit(OpCodes.Ldloc, arguments[index]);
+            }
+        }
+
+        il.Emit(OpCodes.Call, methods[instruction.Operand]);
+        LocalBuilder? returnValue = null;
+        if (writeBacks.Count > 0 && !callee.ReturnType.IsVoid)
+        {
+            returnValue = il.DeclareLocal(ToSystemType(callee.ReturnType));
+            il.Emit(OpCodes.Stloc, returnValue);
+        }
+        foreach ((LocalBuilder reference, LocalBuilder value) in writeBacks)
+        {
+            il.Emit(OpCodes.Ldsfld, contextField);
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Ldloc, value);
+            EmitConversion(il, FromSystemType(value.LocalType), IlValueType.Dynamic);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.StoreReference)));
+            il.Emit(OpCodes.Pop);
+        }
+        if (returnValue is not null)
+            il.Emit(OpCodes.Ldloc, returnValue);
+        if (callee.ReturnType.IsVoid)
+            il.Emit(OpCodes.Ldnull);
+    }
+
+    private static void EmitReferenceStore(
+        ILGenerator il,
+        bool preserveValue,
+        IlValueType targetType,
+        IlValueType valueType)
+    {
+        EmitConversion(il, valueType, targetType);
+        LocalBuilder value = il.DeclareLocal(ToSystemType(targetType));
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Stobj, ToSystemType(targetType));
+        if (preserveValue)
+            il.Emit(OpCodes.Ldloc, value);
+    }
+
+    private static void EmitDynamicReferenceStore(
+        ILGenerator il,
+        FieldBuilder contextField,
+        bool preserveValue,
+        IlValueType valueType,
+        IlValueType targetType)
+    {
+        EmitConversion(il, valueType, targetType);
+        EmitConversion(il, targetType, IlValueType.Dynamic);
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder reference = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Stloc, reference);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldloc, reference);
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.StoreReference)));
+        if (preserveValue)
+            EmitConversion(il, IlValueType.Dynamic, targetType);
+        else
+            il.Emit(OpCodes.Pop);
+    }
+
+    private static void EmitDynamicBinary(ILGenerator il, FletOpCode opCode, FlowState state)
+    {
+        LocalBuilder right = il.DeclareLocal(typeof(FletValue));
+        EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+        il.Emit(OpCodes.Stloc, right);
+        EmitConversion(il, state.Stack[^2], IlValueType.Dynamic);
+        il.Emit(OpCodes.Ldc_I4, (int)opCode);
+        EmitSwapTwo(il, typeof(FletValue), typeof(int));
+        il.Emit(OpCodes.Ldloc, right);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.Binary)));
+    }
+
+    private static void EmitObjectFieldStore(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        IlValueType resultType)
+    {
+        EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+        il.Emit(instruction.OpCode == FletOpCode.InitializeObjectField ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SetObjectField)));
+        EmitConversion(il, IlValueType.Dynamic, resultType);
+    }
+
+    private static void EmitSetIndex(ILGenerator il, FlowState state, IlValueType resultType)
+    {
+        EmitDynamicArray(il, state, 3);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SetIndexValues)));
+        EmitConversion(il, IlValueType.Dynamic, resultType);
+    }
+
+    private static void EmitSlice(ILGenerator il, FlowState state, FieldBuilder contextField)
+    {
+        LocalBuilder[] parts = new LocalBuilder[3];
+        for (int index = 2; index >= 0; index--)
+        {
+            EmitConversion(il, state.Stack[state.Stack.Count - 3 + index], IlValueType.Dynamic);
+            parts[index] = il.DeclareLocal(typeof(FletValue));
+            il.Emit(OpCodes.Stloc, parts[index]);
+        }
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldloc, receiver);
+        foreach (LocalBuilder part in parts)
+            il.Emit(OpCodes.Ldloc, part);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SliceList)));
+    }
+
+    private static void EmitIterationItem(ILGenerator il, FlowState state)
+    {
+        EmitConversion(il, state.Stack[^1], IntType());
+        LocalBuilder version = il.DeclareLocal(typeof(long));
+        il.Emit(OpCodes.Stloc, version);
+        EmitConversion(il, state.Stack[^2], IntType());
+        LocalBuilder index = il.DeclareLocal(typeof(long));
+        il.Emit(OpCodes.Stloc, index);
+        il.Emit(OpCodes.Ldloc, index);
+        il.Emit(OpCodes.Ldloc, version);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIterationItem)));
+    }
+
+    private void EmitNativeProperty(ILGenerator il, Instruction instruction, FieldBuilder contextField)
+    {
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+        EmitSourceLocation(il, instruction);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetNativeProperty)));
+    }
+
+    private void EmitNativeMethod(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder contextField)
+    {
+        EmitDynamicArray(il, state, instruction.Operand2);
+        LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, arguments);
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+        il.Emit(OpCodes.Ldloc, arguments);
+        EmitSourceLocation(il, instruction);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallNativeMethod)));
+    }
+
+    private void EmitSourceLocation(ILGenerator il, Instruction instruction)
+    {
+        il.Emit(OpCodes.Ldstr, module.Sources[instruction.SourceIndex].FilePath);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Start);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
+    }
+
+    private static void EmitDynamicArray(ILGenerator il, FlowState state, int count)
+    {
+        int start = state.Stack.Count - count;
+        LocalBuilder[] values = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            EmitConversion(il, state.Stack[start + index], IlValueType.Dynamic);
+            values[index] = il.DeclareLocal(typeof(FletValue));
+            il.Emit(OpCodes.Stloc, values[index]);
+        }
+        il.Emit(OpCodes.Ldc_I4, count);
+        il.Emit(OpCodes.Newarr, typeof(FletValue));
+        for (int index = 0; index < count; index++)
+        {
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Ldc_I4, index);
+            il.Emit(OpCodes.Ldloc, values[index]);
+            il.Emit(OpCodes.Stelem, typeof(FletValue));
+        }
+    }
+
+    private static void EmitSwapTwo(ILGenerator il, Type firstType, Type secondType)
+    {
+        LocalBuilder second = il.DeclareLocal(secondType);
+        LocalBuilder first = il.DeclareLocal(firstType);
+        il.Emit(OpCodes.Stloc, second);
+        il.Emit(OpCodes.Stloc, first);
+        il.Emit(OpCodes.Ldloc, second);
+        il.Emit(OpCodes.Ldloc, first);
+    }
+
+    private void EmitNativeCall(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder hostField)
+    {
+        NativeFunctionDescriptor descriptor = host!.GetFunction(instruction.Operand);
+        int argumentCount = instruction.Operand2;
+        int argumentStart = state.Stack.Count - argumentCount;
+        LocalBuilder[] arguments = new LocalBuilder[argumentCount];
+        for (int index = argumentCount - 1; index >= 0; index--)
+        {
+            IlValueType argumentType = state.Stack[argumentStart + index];
+            LocalBuilder boxedArgument = il.DeclareLocal(typeof(object));
+            if (argumentType.ClrType.IsValueType)
+                il.Emit(OpCodes.Box, argumentType.ClrType);
+            il.Emit(OpCodes.Stloc, boxedArgument);
+            arguments[index] = boxedArgument;
+        }
+
+        LocalBuilder argumentArray = il.DeclareLocal(typeof(object[]));
+        il.Emit(OpCodes.Ldc_I4, argumentCount);
+        il.Emit(OpCodes.Newarr, typeof(object));
+        il.Emit(OpCodes.Stloc, argumentArray);
+        for (int index = 0; index < arguments.Length; index++)
+        {
+            il.Emit(OpCodes.Ldloc, argumentArray);
+            il.Emit(OpCodes.Ldc_I4, index);
+            il.Emit(OpCodes.Ldloc, arguments[index]);
+            il.Emit(OpCodes.Stelem_Ref);
+        }
+
+        il.Emit(OpCodes.Ldsfld, hostField);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldstr, module.Sources[instruction.SourceIndex].FilePath);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Start);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
+        il.Emit(OpCodes.Ldstr, descriptor.ReturnTypeName ?? FletTypeFacts.Any);
+        il.Emit(OpCodes.Ldloc, argumentArray);
+        il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
+
+        TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType returnType);
+        if (returnType.IsVoid)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldnull);
+        }
+        else if (returnType.ClrType.IsValueType)
+        {
+            il.Emit(OpCodes.Unbox_Any, returnType.ClrType);
+        }
+        else
+        {
+            il.Emit(OpCodes.Castclass, returnType.ClrType);
+        }
+    }
+
     private void EmitTypeCheckConversion(ILGenerator il, Instruction instruction, FlowState state)
     {
         string expectedName = module.Constants[instruction.Operand].AsString();
         if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expectedType))
             throw new InvalidOperationException($"Typed IL accepted unsupported type check '{expectedName}'.");
+        if (state.Stack[^1].IsDynamic)
+        {
+            il.Emit(OpCodes.Ldstr, expectedName);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+        }
         EmitConversion(il, state.Stack[^1], expectedType);
     }
 
@@ -144,6 +748,19 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
         IlValueType resultType = PrepareNumericPair(il, state, numericScratches);
         if (resultType.NumericType!.IsFloatingPoint)
         {
+            if (opCode is FletOpCode.Divide or FletOpCode.Remainder)
+            {
+                string methodName = (opCode, resultType.NumericType.BitWidth) switch
+                {
+                    (FletOpCode.Divide, 32) => nameof(IlScalarOperations.DivideFloat32),
+                    (FletOpCode.Divide, 64) => nameof(IlScalarOperations.DivideFloat64),
+                    (FletOpCode.Remainder, 32) => nameof(IlScalarOperations.RemainderFloat32),
+                    (FletOpCode.Remainder, 64) => nameof(IlScalarOperations.RemainderFloat64),
+                    _ => throw new InvalidOperationException($"Unsupported floating-point operation '{opCode}'.")
+                };
+                il.Emit(OpCodes.Call, typeof(IlScalarOperations).GetMethod(methodName)!);
+                return;
+            }
             il.Emit(opCode switch
             {
                 FletOpCode.Add => OpCodes.Add,
@@ -195,8 +812,57 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
     {
         IlValueType left = state.Stack[^2];
         IlValueType right = state.Stack[^1];
+        if (left.IsDynamic || right.IsDynamic)
+        {
+            LocalBuilder rightValue = il.DeclareLocal(typeof(FletValue));
+            EmitConversion(il, right, IlValueType.Dynamic);
+            il.Emit(OpCodes.Stloc, rightValue);
+            EmitConversion(il, left, IlValueType.Dynamic);
+            il.Emit(OpCodes.Ldloc, rightValue);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.Equals)));
+            if (opCode == FletOpCode.NotEqual)
+                EmitBooleanNot(il);
+            return;
+        }
         if (left.IsNumeric && right.IsNumeric)
-            PrepareNumericPair(il, state, numericScratches);
+        {
+            IlValueType equalityType = PrepareNumericPair(il, state, numericScratches);
+            if (equalityType.NumericType!.IsFloatingPoint)
+            {
+                string methodName = equalityType.NumericType.BitWidth == 32
+                    ? nameof(IlScalarOperations.Float32Equals)
+                    : nameof(IlScalarOperations.Float64Equals);
+                il.Emit(OpCodes.Call, typeof(IlScalarOperations).GetMethod(methodName)!);
+                if (opCode == FletOpCode.NotEqual)
+                    EmitBooleanNot(il);
+                return;
+            }
+        }
+        else if (left.IsString && right.IsString)
+        {
+            il.Emit(OpCodes.Call, typeof(IlScalarOperations).GetMethod(nameof(IlScalarOperations.StringEquals))!);
+            if (opCode == FletOpCode.NotEqual)
+                EmitBooleanNot(il);
+            return;
+        }
+        else if (left.IsNull && right.IsNull)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldc_I4_1);
+            if (opCode == FletOpCode.NotEqual)
+                EmitBooleanNot(il);
+            return;
+        }
+        else if (left != right)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldc_I4_0);
+            if (opCode == FletOpCode.NotEqual)
+                EmitBooleanNot(il);
+            return;
+        }
 
         il.Emit(OpCodes.Ceq);
         if (opCode == FletOpCode.NotEqual)
@@ -209,6 +875,18 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
         FlowState state,
         IReadOnlyDictionary<IlValueType, LocalBuilder> numericScratches)
     {
+        if (state.Stack[^2].IsDynamic || state.Stack[^1].IsDynamic)
+        {
+            LocalBuilder right = il.DeclareLocal(typeof(FletValue));
+            EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+            il.Emit(OpCodes.Stloc, right);
+            EmitConversion(il, state.Stack[^2], IlValueType.Dynamic);
+            il.Emit(OpCodes.Ldc_I4, (int)opCode);
+            EmitSwapTwo(il, typeof(FletValue), typeof(int));
+            il.Emit(OpCodes.Ldloc, right);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.Compare)));
+            return;
+        }
         IlValueType comparisonType = PrepareNumericPair(il, state, numericScratches);
         bool unsigned = comparisonType.NumericType!.IsUnsigned;
         bool unorderedIsTrue = unsigned || comparisonType.NumericType.IsFloatingPoint;
@@ -262,6 +940,64 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
     {
         if (source == target)
             return;
+        if (source.IsDynamic && target.IsDynamic)
+            return;
+        if (target.IsDynamic)
+        {
+            if (source.IsNull)
+            {
+                il.Emit(OpCodes.Pop);
+                il.Emit(OpCodes.Call, typeof(FletValue).GetProperty(nameof(FletValue.Null))!.GetMethod!);
+                return;
+            }
+            string boxMethod = source switch
+            {
+                { IsBoolean: true } => nameof(IlDynamicOperations.BoxBoolean),
+                { IsString: true } => nameof(IlDynamicOperations.BoxString),
+                { NumericType.ClrType: Type type } when type == typeof(sbyte) => nameof(IlDynamicOperations.BoxInt8),
+                { NumericType.ClrType: Type type } when type == typeof(short) => nameof(IlDynamicOperations.BoxInt16),
+                { NumericType.ClrType: Type type } when type == typeof(int) => nameof(IlDynamicOperations.BoxInt32),
+                { NumericType.ClrType: Type type } when type == typeof(long) => nameof(IlDynamicOperations.BoxInt64),
+                { NumericType.ClrType: Type type } when type == typeof(byte) => nameof(IlDynamicOperations.BoxUInt8),
+                { NumericType.ClrType: Type type } when type == typeof(ushort) => nameof(IlDynamicOperations.BoxUInt16),
+                { NumericType.ClrType: Type type } when type == typeof(uint) => nameof(IlDynamicOperations.BoxUInt32),
+                { NumericType.ClrType: Type type } when type == typeof(ulong) => nameof(IlDynamicOperations.BoxUInt64),
+                { NumericType.ClrType: Type type } when type == typeof(float) => nameof(IlDynamicOperations.BoxFloat32),
+                { NumericType.ClrType: Type type } when type == typeof(double) =>
+                    nameof(IlDynamicOperations.BoxFloat64),
+                _ => throw new InvalidOperationException(
+                    $"Cannot box IL type '{source.DisplayName}' as a Froglet value.")
+            };
+            il.Emit(OpCodes.Call, DynamicMethod(boxMethod));
+            return;
+        }
+        if (source.IsDynamic)
+        {
+            string unboxMethod = target switch
+            {
+                { IsBoolean: true } => nameof(IlDynamicOperations.UnboxBoolean),
+                { IsString: true } => nameof(IlDynamicOperations.UnboxString),
+                { IsNull: true } => nameof(IlDynamicOperations.UnboxString),
+                { NumericType.ClrType: Type type } when type == typeof(sbyte) => nameof(IlDynamicOperations.UnboxInt8),
+                { NumericType.ClrType: Type type } when type == typeof(short) => nameof(IlDynamicOperations.UnboxInt16),
+                { NumericType.ClrType: Type type } when type == typeof(int) => nameof(IlDynamicOperations.UnboxInt32),
+                { NumericType.ClrType: Type type } when type == typeof(long) => nameof(IlDynamicOperations.UnboxInt64),
+                { NumericType.ClrType: Type type } when type == typeof(byte) => nameof(IlDynamicOperations.UnboxUInt8),
+                { NumericType.ClrType: Type type } when type == typeof(ushort) =>
+                    nameof(IlDynamicOperations.UnboxUInt16),
+                { NumericType.ClrType: Type type } when type == typeof(uint) => nameof(IlDynamicOperations.UnboxUInt32),
+                { NumericType.ClrType: Type type } when type == typeof(ulong) =>
+                    nameof(IlDynamicOperations.UnboxUInt64),
+                { NumericType.ClrType: Type type } when type == typeof(float) =>
+                    nameof(IlDynamicOperations.UnboxFloat32),
+                { NumericType.ClrType: Type type } when type == typeof(double) =>
+                    nameof(IlDynamicOperations.UnboxFloat64),
+                _ => throw new InvalidOperationException(
+                    $"Cannot unbox Froglet value as IL type '{target.DisplayName}'.")
+            };
+            il.Emit(OpCodes.Call, DynamicMethod(unboxMethod));
+            return;
+        }
         if (!source.IsNumeric || !target.IsNumeric)
         {
             throw new InvalidOperationException(
@@ -359,6 +1095,87 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
         }
     }
 
+    private static MethodBuilder DefineBudgetEntryMethod(
+        TypeBuilder typeBuilder,
+        TypedFunction rootFunction,
+        MethodBuilder bodyMethod,
+        FieldBuilder budgetField)
+    {
+        Type[] parameterTypes = rootFunction.ParameterTypes.Select(ToSystemType).ToArray();
+        MethodBuilder entryMethod = typeBuilder.DefineMethod(
+            $"FrogletEntry_{SanitizeName(rootFunction.Function.Name)}",
+            MethodAttributes.Public | MethodAttributes.Static,
+            ToSystemType(rootFunction.ReturnType),
+            parameterTypes);
+        ILGenerator il = entryMethod.GetILGenerator();
+        il.Emit(OpCodes.Ldsfld, budgetField);
+        il.Emit(OpCodes.Callvirt, typeof(FletIlInstructionBudget).GetMethod(
+            nameof(FletIlInstructionBudget.Reset))!);
+        for (int index = 0; index < parameterTypes.Length; index++)
+            il.Emit(OpCodes.Ldarg, index);
+        il.Emit(OpCodes.Call, bodyMethod);
+        il.Emit(OpCodes.Ret);
+        return entryMethod;
+    }
+
+    private IReadOnlyDictionary<int, int> CalculateBasicBlockCosts(TypedFunction function)
+    {
+        int entryPoint = function.Function.EntryPoint;
+        SortedSet<int> leaders = [entryPoint];
+        for (int instructionIndex = entryPoint; instructionIndex < function.EndPoint; instructionIndex++)
+        {
+            if (function.States[instructionIndex - entryPoint] is null)
+                continue;
+
+            Instruction instruction = module.Instructions[instructionIndex];
+            if (instruction.OpCode is FletOpCode.Jump or FletOpCode.JumpIfFalse &&
+                instruction.Operand >= entryPoint &&
+                instruction.Operand < function.EndPoint)
+            {
+                leaders.Add(instruction.Operand);
+            }
+            if (instruction.OpCode is FletOpCode.Jump or FletOpCode.JumpIfFalse or
+                FletOpCode.Return or FletOpCode.Halt &&
+                instructionIndex + 1 < function.EndPoint &&
+                function.States[instructionIndex + 1 - entryPoint] is not null)
+            {
+                leaders.Add(instructionIndex + 1);
+            }
+        }
+
+        int[] orderedLeaders = leaders
+            .Where(index => function.States[index - entryPoint] is not null)
+            .ToArray();
+        Dictionary<int, int> costs = [];
+        for (int leaderIndex = 0; leaderIndex < orderedLeaders.Length; leaderIndex++)
+        {
+            int leader = orderedLeaders[leaderIndex];
+            int blockEnd = leaderIndex + 1 < orderedLeaders.Length
+                ? orderedLeaders[leaderIndex + 1]
+                : function.EndPoint;
+            int instructionCount = 0;
+            for (int instructionIndex = leader; instructionIndex < blockEnd; instructionIndex++)
+            {
+                if (function.States[instructionIndex - entryPoint] is not null)
+                    instructionCount++;
+            }
+            if (instructionCount > 0)
+                costs.Add(leader, instructionCount);
+        }
+        return costs;
+    }
+
+    private static void EmitBudgetConsumption(
+        ILGenerator il,
+        FieldBuilder budgetField,
+        int instructionCount)
+    {
+        il.Emit(OpCodes.Ldsfld, budgetField);
+        il.Emit(OpCodes.Ldc_I4, instructionCount);
+        il.Emit(OpCodes.Callvirt, typeof(FletIlInstructionBudget).GetMethod(
+            nameof(FletIlInstructionBudget.Consume))!);
+    }
+
     private static void EmitConstant(ILGenerator il, FletValue value)
     {
         switch (value.Kind)
@@ -372,6 +1189,12 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
             case FletValueKind.Bool:
                 il.Emit(value.AsBoolean() ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
                 break;
+            case FletValueKind.String:
+                il.Emit(OpCodes.Ldstr, value.AsString());
+                break;
+            case FletValueKind.Null:
+                il.Emit(OpCodes.Ldnull);
+                break;
             default:
                 throw new InvalidOperationException($"Unsupported typed IL constant '{value.Kind}'.");
         }
@@ -383,11 +1206,113 @@ internal sealed class DynamicMethodEmitter(BytecodeModule module)
         il.Emit(OpCodes.Ceq);
     }
 
+    private static void EmitTruthiness(ILGenerator il, IlValueType type)
+    {
+        if (type.IsDynamic)
+        {
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsTruthy)));
+            return;
+        }
+        if (type.IsBoolean)
+            return;
+        if (type.IsString)
+        {
+            il.Emit(
+                OpCodes.Call,
+                typeof(IlScalarOperations).GetMethod(nameof(IlScalarOperations.StringIsTruthy))!);
+            return;
+        }
+        if (type.IsNull)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldc_I4_0);
+            return;
+        }
+        if (type.IsNumeric)
+        {
+            if (type.NumericType!.IsFloatingPoint)
+            {
+                if (type.NumericType.BitWidth == 32)
+                    il.Emit(OpCodes.Ldc_R4, 0.0f);
+                else
+                    il.Emit(OpCodes.Ldc_R8, 0.0);
+            }
+            else if (type.NumericType.BitWidth == 64)
+                il.Emit(OpCodes.Ldc_I8, 0L);
+            else
+                il.Emit(OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Ceq);
+            EmitBooleanNot(il);
+            return;
+        }
+
+        throw new InvalidOperationException($"Unsupported truthiness type '{type.DisplayName}'.");
+    }
+
+    private static IlValueType?[] MergeGlobalTypes(IEnumerable<TypedFunction> functions)
+    {
+        TypedFunction[] values = functions.ToArray();
+        int count = values.Length == 0 ? 0 : values.Max(function => function.GlobalTypes.Length);
+        IlValueType?[] result = new IlValueType?[count];
+        foreach (TypedFunction function in values)
+        {
+            for (int index = 0; index < function.GlobalTypes.Length; index++)
+            {
+                if (function.GlobalTypes[index] is not IlValueType type)
+                    continue;
+                if (result[index] is IlValueType existing && existing != type)
+                {
+                    throw new InvalidOperationException(
+                        $"Generated functions disagree about global slot {index} IL type.");
+                }
+                result[index] = type;
+            }
+        }
+        return result;
+    }
+
     private static Label GetLabel(int instructionIndex, int entryPoint, Label?[] labels) =>
         labels[instructionIndex - entryPoint] ??
         throw new InvalidOperationException("Typed IL branch target was not lowered.");
 
     private static Type ToSystemType(IlValueType type) => type.ClrType;
+
+    private static MethodInfo DynamicMethod(string name) =>
+        typeof(IlDynamicOperations).GetMethod(name, BindingFlags.Public | BindingFlags.Static) ??
+        throw new MissingMethodException(typeof(IlDynamicOperations).FullName, name);
+
+    private static IlValueType IntType()
+    {
+        FletTypeFacts.TryGetNumericType(FletTypeFacts.Int, out FletNumericType? type);
+        return IlValueType.FromNumeric(type!);
+    }
+
+    private static IlValueType FromSystemType(Type type)
+    {
+        if (type == typeof(FletValue))
+            return IlValueType.Dynamic;
+        if (type == typeof(bool))
+            return IlValueType.Boolean;
+        if (type == typeof(string))
+            return IlValueType.String;
+        FletNumericType? numericType = FletTypeFacts.NumericTypes
+            .FirstOrDefault(candidate => candidate.ClrType == type);
+        return numericType is not null
+            ? IlValueType.FromNumeric(numericType)
+            : throw new InvalidOperationException($"Unsupported generated CLR type '{type.Name}'.");
+    }
+
+    private static IlValueType GetNextStackType(TypedFunction function, int instructionIndex)
+    {
+        int nextState = instructionIndex - function.Function.EntryPoint + 1;
+        if ((uint)nextState >= (uint)function.States.Length ||
+            function.States[nextState] is not FlowState state || state.Stack.Count == 0)
+        {
+            throw new InvalidOperationException(
+                $"Opcode at {instructionIndex} has no lowered result stack inside '{function.Function.Name}'.");
+        }
+        return state.Stack[^1];
+    }
 
     private static string SanitizeName(string name) =>
         new(name.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray());

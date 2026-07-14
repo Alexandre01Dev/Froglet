@@ -1,6 +1,6 @@
 namespace Froglet.Compilation.Il;
 
-internal static class IlNumericConversions
+public static class IlNumericConversions
 {
     public static float ToFloat32Checked(double value)
     {

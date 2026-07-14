@@ -4,7 +4,7 @@ using Froglet.Text;
 
 namespace Froglet.Runtime;
 
-public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
+public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime, IDisposable
 {
     private readonly BytecodeModule _module;
     private readonly FletHost _host;
@@ -136,6 +136,91 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
         string eventName,
         FletExecutionOptions? options = null) =>
         InvokeEvent(eventName, ReadOnlySpan<FletValue>.Empty, options);
+
+    /// <summary>Invokes a named Froglet function after module initialization.</summary>
+    public FletExecutionResult InvokeFunction(
+        string functionName,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
+        FletExecutionOptions executionOptions = ValidateOptions(options);
+        if (!_isInitialized)
+        {
+            return FletExecutionResult.Failure(Error(
+                "FLET4001",
+                "Module initialization must complete before functions can be invoked.",
+                new TextSpan(0, 0),
+                0));
+        }
+
+        int functionId = -1;
+        for (int index = 0; index < _module.Functions.Count; index++)
+        {
+            if (!string.Equals(_module.Functions[index].Name, functionName, StringComparison.Ordinal))
+                continue;
+            if (functionId >= 0)
+            {
+                return FletExecutionResult.Failure(Error(
+                    "FLET4009",
+                    $"Function name '{functionName}' is ambiguous.",
+                    new TextSpan(0, 0),
+                    0));
+            }
+            functionId = index;
+        }
+
+        if (functionId < 0)
+        {
+            return FletExecutionResult.Failure(Error(
+                "FLET4008",
+                $"Froglet function '{functionName}' was not found.",
+                new TextSpan(0, 0),
+                0));
+        }
+
+        FletFunction function = _module.Functions[functionId];
+        if (arguments.Length != function.ParameterCount)
+        {
+            return FletExecutionResult.Failure(Error(
+                "FLET4010",
+                $"Function '{functionName}' expects {function.ParameterCount} argument(s), " +
+                $"but received {arguments.Length}.",
+                new TextSpan(0, 0),
+                0));
+        }
+
+        BeginExecution(executionOptions);
+        try
+        {
+            ResetExecutionState(clearGlobals: false);
+            for (int index = 0; index < arguments.Length; index++)
+                Push(arguments[index]);
+
+            Instruction callInstruction = new(
+                OpCode.CallFlet,
+                functionId,
+                arguments.Length,
+                new TextSpan(0, 0),
+                0);
+            FletRuntimeError? error = EnterFunction(callInstruction, -1, out int entryPoint);
+            if (error is not null)
+                return FletExecutionResult.Failure(error);
+
+            return ExecuteInstructions(entryPoint, executionOptions, stopOnRootReturn: true);
+        }
+        finally
+        {
+            EndExecution();
+        }
+    }
+
+    /// <summary>Invokes a named Froglet function without arguments.</summary>
+    public FletExecutionResult InvokeFunction(
+        string functionName,
+        FletExecutionOptions? options = null) =>
+        InvokeFunction(functionName, ReadOnlySpan<FletValue>.Empty, options);
 
     private FletExecutionResult ExecuteInstructions(
         int startInstructionPointer,
@@ -609,6 +694,12 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IDisposable
             ? $"<{value.ClassDefinition.Name} #{value.Identity}>"
             : InvokeObjectHook(value, method, []).AsString();
     }
+
+    bool IFletObjectRuntime.AreObjectsEqual(FletObject left, FletObject right) => AreObjectsEqual(left, right);
+
+    int IFletObjectRuntime.GetObjectHashCode(FletObject value) => GetObjectHashCode(value);
+
+    string IFletObjectRuntime.GetObjectDisplayString(FletObject value) => GetObjectDisplayString(value);
 
     private FletValue InvokeObjectHook(
         FletObject receiver,

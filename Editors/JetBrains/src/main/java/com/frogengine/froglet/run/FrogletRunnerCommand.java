@@ -25,19 +25,70 @@ public final class FrogletRunnerCommand {
             "--mode",
             options.mode().argument()
         ));
-        if (options.mode() == Mode.IL) {
-            if (!options.functionName().isBlank()) {
-                command.addAll(List.of("--function", options.functionName().strip()));
-                for (String argument : options.arguments()) command.addAll(List.of("--arg", argument));
-            } else if (!options.arguments().isEmpty()) {
-                throw new IllegalArgumentException("IL arguments require a strict --function selection.");
-            }
+        if (!options.functionName().isBlank()) {
+            command.addAll(List.of("--function", options.functionName().strip()));
+            for (String argument : options.arguments()) command.addAll(List.of("--arg", argument));
+        } else if (!options.arguments().isEmpty()) {
+            throw new IllegalArgumentException("Function arguments require a --function selection.");
+        }
+        if (options.mode() == Mode.VM && options.budgetMode() != BudgetMode.OFF) {
+            throw new IllegalArgumentException("--budget-mode is available only in IL mode.");
+        }
+        if (options.mode() == Mode.IL && options.budgetMode() != BudgetMode.OFF &&
+            options.maxInstructions().isBlank()) {
+            throw new IllegalArgumentException("An IL safe/exact budget requires maximum instructions.");
         }
         append(command, "--max-instructions", options.maxInstructions());
+        if (options.budgetMode().argument() != null) {
+            command.addAll(List.of("--budget-mode", options.budgetMode().argument()));
+        }
         append(command, "--width", options.width());
         append(command, "--height", options.height());
         append(command, "--title", options.title());
         return List.copyOf(command);
+    }
+
+    public static BackendStatus backendStatus(Options options) {
+        if (options.mode() == Mode.VM) {
+            if (!options.functionName().isBlank()) {
+                return new BackendStatus(
+                    "VM (function)",
+                    "VM function mode initializes the module, preserves its globals, then invokes the named " +
+                        "function with an independent exact instruction budget. CLI arguments are scalars only; Core " +
+                        "window projects are unsupported with --function."
+                );
+            }
+            return new BackendStatus(
+                "VM",
+                "VM bytecode execution selected; a configured maximum uses exact instruction accounting."
+            );
+        }
+        if (!options.functionName().isBlank()) {
+            return new BackendStatus(
+                "IL strict function",
+                "Typed .NET IL selected. All Froglet bytecode opcodes are IL-capable; strict function mode never " +
+                    "falls back. Core window projects are unsupported with --function. " +
+                    ilBudgetDescription(options)
+            );
+        }
+        return new BackendStatus(
+            "IL preferred · backend reported by runner",
+            "The runner selects a typed .NET IL module initializer for non-Core scripts. Core host scripts use an " +
+                "explicit VM fallback, and the console reports the selected backend. " +
+                ilBudgetDescription(options)
+        );
+    }
+
+    private static String ilBudgetDescription(Options options) {
+        return switch (options.budgetMode()) {
+            case OFF -> options.maxInstructions().isBlank()
+                ? "No IL instruction budget is generated, which is the recommended performance default."
+                : "The IL instruction limit enables safe budgeting by default with approximate low-overhead checks.";
+            case SAFE -> "Safe IL budgeting checks function entries and taken backward edges with low overhead; " +
+                "its count is approximate and exceeding the limit produces FLET5001.";
+            case EXACT -> "Exact IL budgeting deterministically counts every reachable Froglet opcode in batches " +
+                "with higher overhead; exceeding the limit produces FLET5001.";
+        };
     }
 
     public static @Nullable Path findCoreProject(Path entryFile, @Nullable Path projectBase) {
@@ -83,10 +134,27 @@ public final class FrogletRunnerCommand {
         }
     }
 
+    public enum BudgetMode {
+        OFF(null),
+        SAFE("safe"),
+        EXACT("exact");
+
+        private final String argument;
+
+        BudgetMode(@Nullable String argument) {
+            this.argument = argument;
+        }
+
+        public @Nullable String argument() {
+            return argument;
+        }
+    }
+
     public record Options(
         Mode mode,
         String functionName,
         List<String> arguments,
+        BudgetMode budgetMode,
         String maxInstructions,
         String width,
         String height,
@@ -95,5 +163,8 @@ public final class FrogletRunnerCommand {
         public Options {
             arguments = List.copyOf(arguments);
         }
+    }
+
+    public record BackendStatus(String label, String description) {
     }
 }

@@ -13,7 +13,12 @@ const {
 } = require("./froglet-diagnostic-state");
 const { collectTypeDiagnostics } = require("./froglet-type-diagnostics");
 const { instantiateListMember, isListType, runtimeType } = require("./froglet-types");
-const { buildRunnerArguments, parseIlArguments, resolveCoreProject } = require("./froglet-runner");
+const {
+  backendStatus,
+  buildRunnerArguments,
+  parseFunctionArguments,
+  resolveCoreProject
+} = require("./froglet-runner");
 const { indentationEdits } = require("./froglet-formatting");
 const { createInterfaceIndex, resolveInterfaceSymbol } = require("./froglet-interfaces");
 const {
@@ -563,12 +568,14 @@ async function runFrogletFile() {
   const modes = [
     {
       label: "VM",
-      description: "Run bytecode and Core scenes through ScriptWindow.",
+      description: "Run the whole script or invoke a named function after module initialization.",
+      detail: "Function mode preserves globals and applies an independent VM instruction budget.",
       mode: "vm"
     },
     {
       label: "IL",
-      description: "Whole-file IL preferred; visibly falls back to VM until IL module initializers exist.",
+      description: "Typed IL module initializer for non-Core scripts; explicit VM fallback for Core host scripts.",
+      detail: "No budget by default; optional safe or exact IL instruction accounting.",
       mode: "il"
     }
   ].sort((left, right) => left.mode === defaultMode ? -1 : right.mode === defaultMode ? 1 : 0);
@@ -578,32 +585,87 @@ async function runFrogletFile() {
   });
   if (!selected) return;
 
-  let functionName = configuration.get("runner.ilFunction", "");
-  let ilArguments = [];
-  if (selected.mode === "il") {
-    functionName = await vscode.window.showInputBox({
-      title: "Strict IL Function (Optional)",
-      prompt: "Leave empty for whole-file IL-preferred execution with an explicit VM fallback.",
-      value: functionName
-    });
-    if (functionName === undefined) return;
-    if (functionName.trim()) {
-      ilArguments = configuration.get("runner.ilArguments", []);
-      const argumentText = await vscode.window.showInputBox({
-        title: "Strict IL Arguments",
-        prompt: "JSON array; each value becomes one repeatable --arg option for the selected function.",
-        value: JSON.stringify(ilArguments),
-        validateInput: (value) => {
-          try {
-            parseIlArguments(value);
-            return undefined;
-          } catch (error) {
-            return error.message;
-          }
+  const legacyIlFunction = selected.mode === "il" ? configuration.get("runner.ilFunction", "") : "";
+  let functionName = configuration.get("runner.function", "") || legacyIlFunction;
+  functionName = await vscode.window.showInputBox({
+    title: selected.mode === "vm" ? "VM Function (Optional)" : "Strict IL Function (Optional)",
+    prompt: selected.mode === "vm"
+      ? "Leave empty for the whole script. A function run initializes the module and preserves its globals."
+      : "Leave empty for whole-file execution: typed IL for non-Core scripts, explicit VM fallback for Core.",
+    value: functionName
+  });
+  if (functionName === undefined) return;
+
+  let functionArguments = [];
+  if (functionName.trim()) {
+    functionArguments = configuration.get("runner.arguments", []);
+    if (!functionArguments.length && selected.mode === "il") {
+      functionArguments = configuration.get("runner.ilArguments", []);
+    }
+    const argumentText = await vscode.window.showInputBox({
+      title: `${selected.mode === "vm" ? "VM" : "Strict IL"} Function Arguments`,
+      prompt: "JSON scalar array: String, Bool, numeric, or null. Objects, Lists, Maps, and ref values require C#.",
+      value: JSON.stringify(functionArguments),
+      validateInput: (value) => {
+        try {
+          parseFunctionArguments(value);
+          return undefined;
+        } catch (error) {
+          return error.message;
         }
+      }
+    });
+    if (argumentText === undefined) return;
+    functionArguments = parseFunctionArguments(argumentText);
+  }
+
+  let maxInstructions = configuration.get("runner.maxInstructions", 0);
+  let ilBudgetMode = "off";
+  if (selected.mode === "il") {
+    const configuredBudgetMode = configuration.get("runner.ilBudgetMode", "off");
+    const budgetModes = [
+      {
+        label: "Off",
+        description: "Recommended performance default",
+        detail: "Generates no IL counter, wrapper, or checks.",
+        mode: "off"
+      },
+      {
+        label: "Safe",
+        description: "Low overhead, approximate count",
+        detail: "Checks function entries and taken backward loop edges; protects loops and recursion.",
+        mode: "safe"
+      },
+      {
+        label: "Exact",
+        description: "Deterministic VM-equivalent count",
+        detail: "Counts every reachable Froglet opcode in basic-block batches with higher overhead.",
+        mode: "exact"
+      }
+    ].sort((left, right) =>
+      left.mode === configuredBudgetMode ? -1 : right.mode === configuredBudgetMode ? 1 : 0
+    );
+    const selectedBudget = await vscode.window.showQuickPick(budgetModes, {
+      title: "IL Instruction Budget",
+      placeHolder: "Off is recommended unless runaway-code protection or deterministic accounting is needed."
+    });
+    if (!selectedBudget) return;
+    ilBudgetMode = selectedBudget.mode;
+    if (ilBudgetMode === "off") {
+      maxInstructions = 0;
+    } else {
+      const limit = await vscode.window.showInputBox({
+        title: `${selectedBudget.label} IL Instruction Limit`,
+        prompt: ilBudgetMode === "safe"
+          ? "Positive approximate limit; resets for each root invocation."
+          : "Positive deterministic Froglet-opcode limit; resets for each root invocation.",
+        value: Number(maxInstructions) > 0 ? String(maxInstructions) : "",
+        validateInput: (value) => /^[1-9]\d*$/u.test(value.trim())
+          ? undefined
+          : "Enter a positive instruction count."
       });
-      if (argumentText === undefined) return;
-      ilArguments = parseIlArguments(argumentText);
+      if (limit === undefined) return;
+      maxInstructions = limit.trim();
     }
   }
 
@@ -612,17 +674,22 @@ async function runFrogletFile() {
     entryFile: document.uri.fsPath,
     mode: selected.mode,
     functionName,
-    arguments: ilArguments,
-    maxInstructions: configuration.get("runner.maxInstructions", 0),
+    arguments: functionArguments,
+    budgetMode: selected.mode === "il" && ilBudgetMode !== "off" ? ilBudgetMode : undefined,
+    maxInstructions,
     width: configuration.get("runner.width", 0),
     height: configuration.get("runner.height", 0),
     title: configuration.get("runner.title", "")
   });
-  const backendLabel = selected.mode === "vm"
-    ? "VM"
-    : functionName.trim() ? "IL strict function" : "IL preferred · VM fallback expected";
+  const backendLabel = backendStatus(selected.mode, functionName, ilBudgetMode, maxInstructions).label;
   const task = new vscode.Task(
-    { type: "froglet", mode: selected.mode, functionName: functionName.trim(), entryFile: document.uri.fsPath },
+    {
+      type: "froglet",
+      mode: selected.mode,
+      functionName: functionName.trim(),
+      budgetMode: ilBudgetMode,
+      entryFile: document.uri.fsPath
+    },
     workspaceFolder ?? vscode.TaskScope.Workspace,
     `Run ${path.basename(document.uri.fsPath)} (${backendLabel})`,
     "Froglet",

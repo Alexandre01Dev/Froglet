@@ -763,12 +763,14 @@ internal sealed class BytecodeCompiler
         if (returnStatement.Expression is null)
         {
             ValidateReturnType(FletTypeFacts.Null, returnStatement.Span);
+            _currentFunction.ObserveReturnType(FletTypeFacts.Void);
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), returnStatement.Span);
         }
         else
         {
             string expressionType = InferExpressionType(returnStatement.Expression);
             ValidateReturnType(expressionType, returnStatement.Expression.Span);
+            _currentFunction.ObserveReturnType(expressionType);
             CompileExpression(returnStatement.Expression);
         }
 
@@ -2752,6 +2754,33 @@ internal sealed class BytecodeCompiler
 
         public int NextLocalSlot { get; set; }
 
+        public string InferredReturnTypeName { get; private set; } = FletTypeFacts.Void;
+
+        public void ObserveReturnType(string typeName)
+        {
+            if (ReturnType is not null || typeName == FletTypeFacts.Null || typeName == FletTypeFacts.Void)
+                return;
+            if (InferredReturnTypeName == FletTypeFacts.Void)
+            {
+                InferredReturnTypeName = typeName;
+                return;
+            }
+            if (InferredReturnTypeName == typeName)
+                return;
+            if (FletTypeFacts.TryPromoteNumericTypes(
+                    InferredReturnTypeName,
+                    typeName,
+                    out FletNumericType? promotedType))
+            {
+                InferredReturnTypeName = FletTypeFacts.GetPromotedTypeName(
+                    InferredReturnTypeName,
+                    typeName,
+                    promotedType!);
+                return;
+            }
+            InferredReturnTypeName = FletTypeFacts.Any;
+        }
+
         public FletFunction ToFunction()
         {
             IEnumerable<FletParameterInfo> parameters = Parameters.Select(parameter => new FletParameterInfo(
@@ -2766,7 +2795,7 @@ internal sealed class BytecodeCompiler
                 EntryPoint,
                 parameters.ToArray(),
                 LocalCount,
-                ReturnType?.Name);
+                IsConstructor ? DeclaringClass!.Name : ReturnType?.Name ?? InferredReturnTypeName);
         }
 
         public FletEventHandler ToEventHandler() => new(

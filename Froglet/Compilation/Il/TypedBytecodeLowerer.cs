@@ -1,9 +1,13 @@
 using Froglet.Bytecode;
+using Froglet.Hosting;
 using Froglet.Runtime;
 
 namespace Froglet.Compilation.Il;
 
-internal sealed class TypedBytecodeLowerer(BytecodeModule module)
+internal sealed class TypedBytecodeLowerer(
+    BytecodeModule module,
+    FletHost? host = null,
+    IlValueType?[]? knownGlobalTypes = null)
 {
     public bool TryLower(FletFunction function, out TypedFunction? typedFunction, out string? failureReason)
     {
@@ -15,11 +19,14 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
         int endPoint = FindEndPoint(function);
         FlowState?[] states = new FlowState?[endPoint - function.EntryPoint];
         IlValueType?[] initialLocals = new IlValueType?[function.LocalCount];
+        IlValueType?[] initialGlobals = knownGlobalTypes is null
+            ? new IlValueType?[module.GlobalNames.Count]
+            : (IlValueType?[])knownGlobalTypes.Clone();
         for (int index = 0; index < parameterTypes.Length; index++)
             initialLocals[index] = parameterTypes[index];
 
         Queue<int> pending = new();
-        states[0] = new FlowState(initialLocals, []);
+        states[0] = new FlowState(initialLocals, initialGlobals, []);
         pending.Enqueue(function.EntryPoint);
 
         while (pending.Count > 0)
@@ -56,12 +63,15 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
         }
 
         IlValueType?[] localTypes = new IlValueType?[function.LocalCount];
+        IlValueType?[] globalTypes = (IlValueType?[])initialGlobals.Clone();
         foreach (FlowState? state in states)
         {
             if (state is null)
                 continue;
             for (int index = 0; index < state.Locals.Length; index++)
                 localTypes[index] ??= state.Locals[index];
+            for (int index = 0; index < state.Globals.Length; index++)
+                globalTypes[index] ??= state.Globals[index];
         }
 
         typedFunction = new TypedFunction(
@@ -70,6 +80,7 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
             parameterTypes,
             returnType,
             localTypes,
+            globalTypes,
             states);
         return true;
     }
@@ -92,18 +103,24 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
         for (int index = 0; index < function.Parameters.Count; index++)
         {
             FletParameterInfo parameter = function.Parameters[index];
-            if (parameter.IsReference)
+            if (parameter.TypeName is null)
             {
-                failureReason = $"Parameter '{parameter.Name}' uses ref, which is not supported by IL yet.";
-                return false;
+                parameterTypes[index] = IlValueType.Dynamic;
             }
-            if (!TryMapType(parameter.TypeName, out parameterTypes[index]))
+            else if (!TryMapType(parameter.TypeName, out parameterTypes[index]))
             {
                 failureReason =
                     $"Parameter '{parameter.Name}' must have an IL-supported explicit type, but found " +
                     $"'{parameter.TypeName ?? FletTypeFacts.Any}'.";
                 return false;
             }
+            if (parameterTypes[index].IsVoid)
+            {
+                failureReason = $"Parameter '{parameter.Name}' cannot use the Void type.";
+                return false;
+            }
+            if (parameter.IsReference)
+                parameterTypes[index] = IlValueType.FromReference(parameterTypes[index]);
         }
 
         if (!TryMapType(function.ReturnTypeName, out returnType))
@@ -140,6 +157,21 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
                     return false;
                 state.Stack.Add(localType);
                 break;
+            case OpCode.LoadGlobal:
+                if ((uint)instruction.Operand >= (uint)state.Globals.Length)
+                {
+                    failureReason = $"Function '{function.Name}' loads an invalid global slot.";
+                    return false;
+                }
+                if (state.Globals[instruction.Operand] is not IlValueType globalType)
+                {
+                    failureReason =
+                        $"Function '{function.Name}' reads global '{module.GlobalNames[instruction.Operand]}' " +
+                        "before its IL type is known.";
+                    return false;
+                }
+                state.Stack.Add(globalType);
+                break;
             case OpCode.StoreLocal:
                 if (!TryPop(function, instruction, state, out IlValueType storedType, out failureReason))
                     return false;
@@ -161,6 +193,87 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
                 }
                 state.Locals[instruction.Operand] = storedType;
                 break;
+            case OpCode.StoreGlobal:
+                if (!TryPop(function, instruction, state, out IlValueType storedGlobalType, out failureReason))
+                    return false;
+                if ((uint)instruction.Operand >= (uint)state.Globals.Length)
+                {
+                    failureReason = $"Function '{function.Name}' stores an invalid global slot.";
+                    return false;
+                }
+                if (state.Globals[instruction.Operand] is IlValueType existingGlobalType)
+                {
+                    if (!CanConvert(storedGlobalType, existingGlobalType))
+                    {
+                        failureReason =
+                            $"Global '{module.GlobalNames[instruction.Operand]}' cannot convert " +
+                            $"'{storedGlobalType.DisplayName}' to '{existingGlobalType.DisplayName}'.";
+                        return false;
+                    }
+                    storedGlobalType = existingGlobalType;
+                }
+                state.Globals[instruction.Operand] = storedGlobalType;
+                break;
+            case OpCode.CreateLocalReference:
+                if (!TryGetLocal(function, instruction, state, out IlValueType referencedLocal, out failureReason))
+                    return false;
+                state.Stack.Add(referencedLocal.IsReference
+                    ? referencedLocal
+                    : IlValueType.FromReference(referencedLocal));
+                break;
+            case OpCode.CreateGlobalReference:
+                if ((uint)instruction.Operand >= (uint)state.Globals.Length ||
+                    state.Globals[instruction.Operand] is not IlValueType referencedGlobal)
+                {
+                    failureReason = $"Function '{function.Name}' references a global with no known IL type.";
+                    return false;
+                }
+                state.Stack.Add(IlValueType.FromReference(referencedGlobal));
+                break;
+            case OpCode.CreateObjectFieldReference:
+                if (!TryPopDynamic(function, instruction, state, out IlValueType objectReference, out failureReason))
+                    return false;
+                state.Stack.Add(IlValueType.FromDynamicReference(GetObjectFieldType(instruction, objectReference)));
+                break;
+            case OpCode.CreateNativePropertyReference:
+                if (!TryPopDynamic(function, instruction, state, out IlValueType nativeReference, out failureReason))
+                    return false;
+                state.Stack.Add(IlValueType.FromDynamicReference(
+                    GetNativeMemberType(instruction, nativeReference, NativeMemberKind.Property)));
+                break;
+            case OpCode.CreateIndexReference:
+                if (!TryPop(function, instruction, state, out _, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out IlValueType indexedReference, out failureReason))
+                {
+                    return false;
+                }
+                state.Stack.Add(IlValueType.FromDynamicReference(GetIndexedType(indexedReference)));
+                break;
+            case OpCode.LoadReference:
+                if (!TryPop(function, instruction, state, out IlValueType loadedReference, out failureReason))
+                    return false;
+                if (!loadedReference.IsReference)
+                {
+                    failureReason = $"LoadReference expects a managed reference inside '{function.Name}'.";
+                    return false;
+                }
+                state.Stack.Add(loadedReference.ElementType);
+                break;
+            case OpCode.StoreReference:
+            case OpCode.StoreReferenceDiscard:
+                if (!TryPop(function, instruction, state, out IlValueType referenceValue, out failureReason) ||
+                    !TryPop(function, instruction, state, out IlValueType storedReference, out failureReason))
+                {
+                    return false;
+                }
+                if (!storedReference.IsReference || !CanConvert(referenceValue, storedReference.ElementType))
+                {
+                    failureReason = $"StoreReference received incompatible IL types inside '{function.Name}'.";
+                    return false;
+                }
+                if (instruction.OpCode == OpCode.StoreReference)
+                    state.Stack.Add(storedReference.ElementType);
+                break;
             case OpCode.CheckType:
                 if (!TryValidateTypeCheck(function, instruction, state, out failureReason))
                     return false;
@@ -179,6 +292,22 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
             case OpCode.Multiply:
             case OpCode.Divide:
             case OpCode.Remainder:
+                if (state.Stack.Count >= 2 &&
+                    (state.Stack[^2].IsDynamic || state.Stack[^1].IsDynamic))
+                {
+                    state.Stack.RemoveRange(state.Stack.Count - 2, 2);
+                    state.Stack.Add(IlValueType.Dynamic);
+                    break;
+                }
+                if (instruction.OpCode == OpCode.Add &&
+                    state.Stack.Count >= 2 &&
+                    state.Stack[^2].IsString &&
+                    state.Stack[^1].IsString)
+                {
+                    state.Stack.RemoveRange(state.Stack.Count - 2, 2);
+                    state.Stack.Add(IlValueType.String);
+                    break;
+                }
                 if (!TryPopNumericPair(
                         function,
                         instruction,
@@ -200,6 +329,11 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
             case OpCode.Negate:
                 if (!TryPop(function, instruction, state, out IlValueType negatedType, out failureReason))
                     return false;
+                if (negatedType.IsDynamic)
+                {
+                    state.Stack.Add(IlValueType.Dynamic);
+                    break;
+                }
                 if (!negatedType.IsNumeric || negatedType.NumericType!.IsUnsigned)
                 {
                     failureReason =
@@ -215,24 +349,27 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
                 {
                     return false;
                 }
-                if (equalityLeft != equalityRight &&
-                    !(equalityLeft.IsNumeric && equalityRight.IsNumeric &&
-                      TryPromoteNumeric(
-                          function,
-                          equalityLeft,
-                          equalityRight,
-                          out _,
-                          out failureReason)))
+                if (equalityLeft.IsVoid || equalityRight.IsVoid)
                 {
-                    failureReason = $"Equality operands use different IL types inside '{function.Name}'.";
+                    failureReason = $"Void values cannot be compared inside '{function.Name}'.";
                     return false;
                 }
+                if (equalityLeft.IsNumeric && equalityRight.IsNumeric &&
+                    !TryPromoteNumeric(function, equalityLeft, equalityRight, out _, out failureReason))
+                    return false;
                 state.Stack.Add(IlValueType.Boolean);
                 break;
             case OpCode.Less:
             case OpCode.LessOrEqual:
             case OpCode.Greater:
             case OpCode.GreaterOrEqual:
+                if (state.Stack.Count >= 2 &&
+                    (state.Stack[^2].IsDynamic || state.Stack[^1].IsDynamic))
+                {
+                    state.Stack.RemoveRange(state.Stack.Count - 2, 2);
+                    state.Stack.Add(IlValueType.Boolean);
+                    break;
+                }
                 if (!TryPopNumericPair(
                         function,
                         instruction,
@@ -253,13 +390,11 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
                 break;
             case OpCode.Not:
             case OpCode.ToBoolean:
-                if (!TryPopExpected(
-                        function,
-                        instruction,
-                        state,
-                        IlValueType.Boolean,
-                        out failureReason))
+                if (!TryPop(function, instruction, state, out IlValueType truthyType, out failureReason))
+                    return false;
+                if (truthyType.IsVoid)
                 {
+                    failureReason = $"Void cannot be converted to Bool inside '{function.Name}'.";
                     return false;
                 }
                 state.Stack.Add(IlValueType.Boolean);
@@ -270,18 +405,153 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
                 successors = [instruction.Operand];
                 return true;
             case OpCode.JumpIfFalse:
-                if (!TryPopExpected(
-                        function,
-                        instruction,
-                        state,
-                        IlValueType.Boolean,
-                        out failureReason) ||
+                if (!TryPop(function, instruction, state, out IlValueType conditionType, out failureReason) ||
+                    conditionType.IsVoid ||
                     !TryValidateTarget(function, instruction, endPoint, out failureReason))
                 {
+                    failureReason ??= $"Void cannot be used as a condition inside '{function.Name}'.";
                     return false;
                 }
                 successors = [instruction.Operand, instructionIndex + 1];
                 return true;
+            case OpCode.CallFlet:
+                if (!TryTransferFletCall(function, instruction, state, out failureReason))
+                    return false;
+                break;
+            case OpCode.CallNative:
+                if (!TryTransferNativeCall(function, instruction, state, out failureReason))
+                    return false;
+                break;
+            case OpCode.CreateObject:
+                if ((uint)instruction.Operand >= (uint)module.Classes.Count)
+                {
+                    failureReason = $"Function '{function.Name}' creates an invalid class id.";
+                    return false;
+                }
+                state.Stack.Add(IlValueType.FromDynamic(module.Classes[instruction.Operand].Name));
+                break;
+            case OpCode.GetObjectField:
+                if (!TryPopDynamic(function, instruction, state, out IlValueType objectValue, out failureReason))
+                    return false;
+                state.Stack.Add(GetObjectFieldType(instruction, objectValue));
+                break;
+            case OpCode.SetObjectField:
+            case OpCode.InitializeObjectField:
+                if (!TryPop(function, instruction, state, out IlValueType fieldValue, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out IlValueType fieldReceiver, out failureReason))
+                {
+                    return false;
+                }
+                IlValueType fieldType = GetObjectFieldType(instruction, fieldReceiver);
+                if (!CanConvert(fieldValue, fieldType))
+                {
+                    failureReason = $"Object field assignment cannot convert '{fieldValue.DisplayName}' to " +
+                        $"'{fieldType.DisplayName}' inside '{function.Name}'.";
+                    return false;
+                }
+                state.Stack.Add(fieldType);
+                break;
+            case OpCode.CreateList:
+                if (instruction.Operand < 0 || state.Stack.Count < instruction.Operand)
+                {
+                    failureReason = $"Function '{function.Name}' creates a List with invalid element metadata.";
+                    return false;
+                }
+                IlValueType listElementType = InferCommonDynamicType(
+                    state.Stack.Skip(state.Stack.Count - instruction.Operand));
+                state.Stack.RemoveRange(state.Stack.Count - instruction.Operand, instruction.Operand);
+                state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.MakeListType(listElementType.DisplayName)));
+                break;
+            case OpCode.CreateMap:
+                int mapValueCount = instruction.Operand * 2;
+                if (instruction.Operand < 0 || state.Stack.Count < mapValueCount)
+                {
+                    failureReason = $"Function '{function.Name}' creates a Map with invalid entry metadata.";
+                    return false;
+                }
+                state.Stack.RemoveRange(state.Stack.Count - mapValueCount, mapValueCount);
+                state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Map));
+                break;
+            case OpCode.GetIndex:
+                if (!TryPop(function, instruction, state, out _, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out IlValueType indexedType, out failureReason))
+                {
+                    return false;
+                }
+                state.Stack.Add(GetIndexedType(indexedType));
+                break;
+            case OpCode.SetIndex:
+                if (!TryPop(function, instruction, state, out IlValueType indexedValue, out failureReason) ||
+                    !TryPop(function, instruction, state, out _, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out IlValueType indexedReceiver, out failureReason))
+                {
+                    return false;
+                }
+                IlValueType indexedElement = GetIndexedType(indexedReceiver);
+                if (!CanConvert(indexedValue, indexedElement))
+                {
+                    failureReason = $"Indexed assignment cannot convert '{indexedValue.DisplayName}' to " +
+                        $"'{indexedElement.DisplayName}' inside '{function.Name}'.";
+                    return false;
+                }
+                state.Stack.Add(indexedElement);
+                break;
+            case OpCode.SliceList:
+                for (int index = 0; index < 3; index++)
+                {
+                    if (!TryPop(function, instruction, state, out _, out failureReason))
+                        return false;
+                }
+                if (!TryPopDynamic(function, instruction, state, out IlValueType slicedType, out failureReason))
+                    return false;
+                state.Stack.Add(slicedType);
+                break;
+            case OpCode.GetIterationVersion:
+                if (!TryPopDynamic(function, instruction, state, out _, out failureReason))
+                    return false;
+                state.Stack.Add(IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)));
+                break;
+            case OpCode.GetIterationCount:
+                if (!TryPop(function, instruction, state, out _, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out _, out failureReason))
+                {
+                    return false;
+                }
+                state.Stack.Add(IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)));
+                break;
+            case OpCode.GetIterationItem:
+                if (!TryPop(function, instruction, state, out _, out failureReason) ||
+                    !TryPop(function, instruction, state, out _, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out IlValueType iteratedType, out failureReason))
+                {
+                    return false;
+                }
+                state.Stack.Add(GetIndexedType(iteratedType));
+                break;
+            case OpCode.CheckRangeStep:
+                if (!TryPeek(function, instruction, state, out IlValueType rangeStep, out failureReason) ||
+                    (!rangeStep.IsNumeric && !rangeStep.IsDynamic))
+                {
+                    failureReason ??= $"Range step must be numeric inside '{function.Name}'.";
+                    return false;
+                }
+                break;
+            case OpCode.GetNativeProperty:
+                if (!TryPopDynamic(function, instruction, state, out IlValueType propertyReceiver, out failureReason))
+                    return false;
+                state.Stack.Add(GetNativeMemberType(instruction, propertyReceiver, NativeMemberKind.Property));
+                break;
+            case OpCode.CallNativeMethod:
+                if (instruction.Operand2 < 0 || state.Stack.Count < instruction.Operand2 + 1)
+                {
+                    failureReason = $"Native method call has invalid argument metadata inside '{function.Name}'.";
+                    return false;
+                }
+                state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
+                if (!TryPopDynamic(function, instruction, state, out IlValueType methodReceiver, out failureReason))
+                    return false;
+                state.Stack.Add(GetNativeMemberType(instruction, methodReceiver, NativeMemberKind.Method));
+                break;
             case OpCode.Return:
                 if (!TryPop(function, instruction, state, out IlValueType returnedType, out failureReason))
                     return false;
@@ -298,6 +568,18 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
                     return false;
                 }
                 return true;
+            case OpCode.Halt:
+                if (!returnType.IsVoid)
+                {
+                    failureReason = $"Only a Void module initializer may contain Halt in '{function.Name}'.";
+                    return false;
+                }
+                if (state.Stack.Count != 0)
+                {
+                    failureReason = $"Module initializer '{function.Name}' halts with extra IL stack values.";
+                    return false;
+                }
+                return true;
             default:
                 failureReason =
                     $"Opcode '{instruction.OpCode}' is not supported by the typed IL backend yet " +
@@ -311,6 +593,103 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
             return false;
         }
         successors = [instructionIndex + 1];
+        return true;
+    }
+
+    private bool TryTransferFletCall(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out string? failureReason)
+    {
+        failureReason = null;
+        if ((uint)instruction.Operand >= (uint)module.Functions.Count)
+        {
+            failureReason = $"Function '{caller.Name}' calls an invalid Froglet function id.";
+            return false;
+        }
+
+        FletFunction callee = module.Functions[instruction.Operand];
+        if (instruction.Operand2 != callee.ParameterCount || state.Stack.Count < callee.ParameterCount)
+        {
+            failureReason = $"Call to '{callee.Name}' has invalid argument metadata.";
+            return false;
+        }
+
+        for (int index = callee.ParameterCount - 1; index >= 0; index--)
+        {
+            FletParameterInfo parameter = callee.Parameters[index];
+            if (!TryMapType(parameter.TypeName, out IlValueType parameterType) || parameterType.IsVoid)
+            {
+                failureReason =
+                    $"Parameter '{parameter.Name}' of called function '{callee.Name}' has no concrete IL type.";
+                return false;
+            }
+            if (parameter.IsReference)
+                parameterType = IlValueType.FromReference(parameterType);
+
+            IlValueType argumentType = state.Stack[^1];
+            state.Stack.RemoveAt(state.Stack.Count - 1);
+            if ((parameter.IsReference && argumentType != parameterType &&
+                 (!argumentType.IsDynamicReference ||
+                  !CanConvert(argumentType.ElementType, parameterType.ElementType))) ||
+                (!parameter.IsReference && !CanConvert(argumentType, parameterType)))
+            {
+                failureReason =
+                    $"Call to '{callee.Name}' cannot convert '{argumentType.DisplayName}' to " +
+                    $"'{parameterType.DisplayName}'.";
+                return false;
+            }
+        }
+
+        if (!TryMapType(callee.ReturnTypeName, out IlValueType returnType))
+        {
+            failureReason = $"Called function '{callee.Name}' has no concrete IL return type.";
+            return false;
+        }
+        state.Stack.Add(returnType.IsVoid ? IlValueType.Null : returnType);
+        return true;
+    }
+
+    private bool TryTransferNativeCall(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out string? failureReason)
+    {
+        failureReason = null;
+        if (host is null)
+        {
+            failureReason = $"Function '{caller.Name}' requires a native host for IL compilation.";
+            return false;
+        }
+        NativeFunctionDescriptor descriptor;
+        try
+        {
+            descriptor = host.GetFunction(instruction.Operand);
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            failureReason = $"Function '{caller.Name}' calls an invalid native function id.";
+            return false;
+        }
+        if (instruction.Operand2 < descriptor.MinimumArguments ||
+            instruction.Operand2 > descriptor.MaximumArguments ||
+            state.Stack.Count < instruction.Operand2)
+        {
+            failureReason = $"Native call '{descriptor.QualifiedName}' has invalid argument metadata.";
+            return false;
+        }
+
+        state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
+        if (!TryMapType(descriptor.ReturnTypeName, out IlValueType returnType))
+        {
+            failureReason =
+                $"Native function '{descriptor.QualifiedName}' returns dynamic type " +
+                $"'{descriptor.ReturnTypeName ?? FletTypeFacts.Any}', which requires the general IL tier.";
+            return false;
+        }
+        state.Stack.Add(returnType.IsVoid ? IlValueType.Null : returnType);
         return true;
     }
 
@@ -338,10 +717,29 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
         }
         for (int index = 0; index < existing.Locals.Length; index++)
         {
-            if (existing.Locals[index] != incoming.Locals[index])
+            if (existing.Locals[index] is null && incoming.Locals[index] is IlValueType incomingLocal)
+            {
+                existing.Locals[index] = incomingLocal;
+                pending.Enqueue(instructionIndex);
+            }
+            else if (incoming.Locals[index] is not null && existing.Locals[index] != incoming.Locals[index])
             {
                 failureReason =
                     $"Control-flow paths disagree about local slot {index} in function '{function.Name}'.";
+                return false;
+            }
+        }
+        for (int index = 0; index < existing.Globals.Length; index++)
+        {
+            if (existing.Globals[index] is null && incoming.Globals[index] is IlValueType incomingGlobal)
+            {
+                existing.Globals[index] = incomingGlobal;
+                pending.Enqueue(instructionIndex);
+            }
+            else if (incoming.Globals[index] is not null && existing.Globals[index] != incoming.Globals[index])
+            {
+                failureReason =
+                    $"Control-flow paths disagree about global slot {index} in function '{function.Name}'.";
                 return false;
             }
         }
@@ -367,9 +765,12 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
             FletValueKind.Integer => IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)),
             FletValueKind.Float => IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Float)),
             FletValueKind.Bool => IlValueType.Boolean,
+            FletValueKind.String => IlValueType.String,
+            FletValueKind.Null => IlValueType.Null,
             _ => default
         };
-        if (value.Kind is FletValueKind.Integer or FletValueKind.Float or FletValueKind.Bool)
+        if (value.Kind is FletValueKind.Integer or FletValueKind.Float or FletValueKind.Bool or
+            FletValueKind.String or FletValueKind.Null)
             return true;
 
         failureReason = $"Constant kind '{value.Kind}' is not supported by the typed IL backend yet.";
@@ -399,6 +800,8 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
                 $"Runtime type check '{expectedName}' cannot be removed safely in function '{function.Name}'.";
             return false;
         }
+        if (expectedType.IsVoid)
+            expectedType = IlValueType.Null;
         state.Stack[^1] = expectedType;
         return true;
     }
@@ -444,6 +847,81 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
         failureReason =
             $"Opcode '{instruction.OpCode}' requires numeric operands inside function '{function.Name}'.";
         return false;
+    }
+
+    private static bool TryPopDynamic(
+        FletFunction function,
+        Instruction instruction,
+        FlowState state,
+        out IlValueType type,
+        out string? failureReason)
+    {
+        if (!TryPop(function, instruction, state, out type, out failureReason))
+            return false;
+        if (type.IsDynamic)
+            return true;
+        failureReason =
+            $"Opcode '{instruction.OpCode}' requires a dynamic Froglet value, found '{type.DisplayName}' " +
+            $"inside function '{function.Name}'.";
+        return false;
+    }
+
+    private IlValueType GetObjectFieldType(Instruction instruction, IlValueType receiverType)
+    {
+        if ((uint)instruction.Operand2 >= (uint)module.Classes.Count)
+            return IlValueType.Dynamic;
+        FletClass classDefinition = module.Classes[instruction.Operand2];
+        if ((uint)instruction.Operand >= (uint)classDefinition.Fields.Count)
+            return IlValueType.Dynamic;
+        string? fieldTypeName = classDefinition.Fields[instruction.Operand].TypeName;
+        return TryMapType(fieldTypeName, out IlValueType fieldType)
+            ? fieldType
+            : IlValueType.FromDynamic(fieldTypeName ?? FletTypeFacts.Any);
+    }
+
+    private IlValueType GetNativeMemberType(
+        Instruction instruction,
+        IlValueType receiverType,
+        NativeMemberKind kind)
+    {
+        if (host is null || (uint)instruction.Operand >= (uint)module.Constants.Count ||
+            module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return IlValueType.Dynamic;
+        }
+        string memberName = module.Constants[instruction.Operand].AsString();
+        IEnumerable<NativeMemberDescriptor> candidates = host.GetMemberCandidates(memberName)
+            .Where(candidate => candidate.Kind == kind);
+        if (receiverType.DynamicTypeName is string receiverName && receiverName != FletTypeFacts.Any)
+        {
+            candidates = candidates.Where(candidate =>
+                string.Equals(candidate.TypeName, FletTypeFacts.GetRuntimeTypeName(receiverName),
+                    StringComparison.Ordinal));
+        }
+        string?[] returnTypes = candidates.Select(candidate => candidate.ReturnTypeName).Distinct().ToArray();
+        return returnTypes.Length == 1 && TryMapType(returnTypes[0], out IlValueType returnType)
+            ? (returnType.IsVoid ? IlValueType.Null : returnType)
+            : IlValueType.Dynamic;
+    }
+
+    private static IlValueType GetIndexedType(IlValueType receiverType)
+    {
+        if (receiverType.DynamicTypeName is not null &&
+            FletTypeFacts.TryGetListElementType(receiverType.DynamicTypeName, out string elementTypeName) &&
+            TryMapType(elementTypeName, out IlValueType elementType))
+        {
+            return elementType;
+        }
+        return IlValueType.Dynamic;
+    }
+
+    private static IlValueType InferCommonDynamicType(IEnumerable<IlValueType> types)
+    {
+        IlValueType[] values = types.ToArray();
+        if (values.Length == 0)
+            return IlValueType.Dynamic;
+        IlValueType first = values[0];
+        return values.All(type => type == first) ? first : IlValueType.Dynamic;
     }
 
     private static bool TryPromoteNumeric(
@@ -564,10 +1042,31 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
             type = IlValueType.Boolean;
             return true;
         }
+        if (typeName == FletTypeFacts.String)
+        {
+            type = IlValueType.String;
+            return true;
+        }
+        if (typeName == FletTypeFacts.Null)
+        {
+            type = IlValueType.Null;
+            return true;
+        }
+        if (typeName == FletTypeFacts.Void)
+        {
+            type = IlValueType.Void;
+            return true;
+        }
         if (typeName is not null &&
             FletTypeFacts.TryGetNumericType(typeName, out FletNumericType? numericType))
         {
             type = IlValueType.FromNumeric(numericType!);
+            return true;
+        }
+
+        if (!string.IsNullOrWhiteSpace(typeName))
+        {
+            type = IlValueType.FromDynamic(typeName);
             return true;
         }
 
@@ -579,6 +1078,14 @@ internal sealed class TypedBytecodeLowerer(BytecodeModule module)
     {
         if (source == target)
             return true;
+        if (source.IsNull && target.IsVoid)
+            return true;
+        if (source.IsDynamic || target.IsDynamic)
+        {
+            if (!source.IsDynamic || !target.IsDynamic)
+                return true;
+            return true;
+        }
         if (!source.IsNumeric || !target.IsNumeric)
             return false;
         return FletTypeFacts.IsTypeAssignableTo(

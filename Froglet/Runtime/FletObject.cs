@@ -6,7 +6,7 @@ internal sealed class FletObject
 {
     private readonly FletValue[] _fields;
 
-    public FletObject(FletVirtualMachine owner, FletClass classDefinition, long identity)
+    public FletObject(IFletObjectRuntime owner, FletClass classDefinition, long identity)
     {
         Owner = owner;
         ClassDefinition = classDefinition;
@@ -16,7 +16,7 @@ internal sealed class FletObject
 
     public FletClass ClassDefinition { get; }
 
-    public FletVirtualMachine Owner { get; }
+    public IFletObjectRuntime Owner { get; }
 
     public long Identity { get; }
 

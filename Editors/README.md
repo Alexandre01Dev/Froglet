@@ -25,6 +25,11 @@ The shared class metadata also records the `Froglet.Sdk` `*Flet`/`Get*` naming c
 host-invoked real-time certification.
 
 Both installable plugins also expose the standalone Core runner without adding language metadata. Their run actions
-select VM or IL, support optional strict-function/repeatable arguments and window/instruction options, and pass
-console output through unchanged. Whole-file IL-preferred execution visibly falls back to VM until IL module
-initializers exist; strict function IL never falls back and still rejects Core/native/event code.
+select VM or IL, support an optional named function with repeatable scalar arguments, and pass console output through
+unchanged. VM function mode initializes the module, preserves globals, and gives initialization and invocation
+independent instruction budgets. Whole-file non-Core scripts select a typed .NET IL module initializer; Core host
+scripts use a visible VM fallback. Function mode rejects Core window projects in both backends. IL never claims to
+have a budget unless one is selected: off is the recommended native-performance default, safe provides approximate
+low-overhead loop/recursion protection, and exact provides deterministic VM-equivalent opcode accounting. All
+Froglet bytecode opcodes, including dynamic values, classes, collections, native members, and references, are
+IL-capable; remaining backend gaps are host integration, source-mapped diagnostics, caching, and AOT.

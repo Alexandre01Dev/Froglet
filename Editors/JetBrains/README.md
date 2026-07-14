@@ -36,9 +36,8 @@ Implemented editor features:
   visible only inside their declaring file;
 - conservative module diagnostics for invalid or nested imports/exports, missing/private symbols, duplicate exports,
   grouped/wildcard conflicts, empty groups, source cycles, and executable top-level code in imported modules;
-- undefined-call diagnostics with import quick fixes, known incompatible arithmetic errors, constant-assignment and
-  unsupported compound-assignment errors, and warnings when a numeric operation remains runtime-checked because an
-  operand is `Any`;
+- undefined-call diagnostics with import quick fixes, known incompatible arithmetic errors, and constant-assignment
+  errors; `Any` operands remain gradual and are diagnosed only when an incompatibility is statically provable;
 - class and `this` syntax with PSI declarations for classes and fields, class names in type completion, allocating
   constructor completion, typed/untyped `init` parameter signatures, constructor signature help, and field/method
   completion for `this`, explicitly typed values, and values inferred from a constructor call;
@@ -68,18 +67,27 @@ Implemented editor features:
   events, and class value-method hooks; **Alt+Insert** inside a class offers a field-aware `init`, `toString`, the
   required `equals`/`hashCode` pair (or a missing companion), or all missing value hooks together;
 - conservative `Add inferred type annotation` intentions for literal and `createSprite(...)` initializers.
-- **Run Froglet File...** in the Run/editor context menus, with a VM/IL mode selector, strict-IL function and
-  repeatable arguments, instruction/window options, and unchanged standalone-runner output in the Run console.
+- **Run Froglet File...** in the Run/editor context menus, with a VM/IL mode selector, an optional named function,
+  repeatable scalar arguments, VM instruction/window options, and unchanged runner output in the Run console.
 
 ## Run a Froglet file
 
 Open a physical `.flet` file and choose **Run > Run Froglet File...** or use the editor context menu. The dialog
 discovers `Core/Core.csproj` in the file or project parent directories. VM mode supports Core scenes and events.
-In IL mode, leave **Strict IL function** empty for whole-file IL-preferred execution. Until IL module initializers are
-implemented, the runner prominently selects and reports the VM fallback, then executes the complete script. Enter a
-function only for strict typed IL; arguments become available then, with one repeated `--arg` value per line. Strict
-function IL never falls back and still rejects Core/native calls and events. The action does not claim mixed VM/IL
-dispatch or a persistent IL artifact cache.
+Enter an optional **Function** in VM or IL mode; arguments become available then, with one scalar `--arg` value per
+line. VM function mode initializes the module, preserves globals, and applies the maximum-instruction budget
+independently to initialization and invocation. It reports `VM (function)`, invocation timing, instructions, and the
+result. Objects, Lists, Maps, and `ref` arguments require the public C# invocation API. Function mode rejects Core
+window projects in both backends.
+
+With no function, IL runs the whole file: non-Core scripts select the typed .NET IL module initializer, while Core
+host scripts use an explicit VM fallback. Strict function IL never falls back. The **IL instruction budget** selector
+defaults to **Off**, which generates no counter, wrapper, or checks and is recommended for performance. **Safe**
+checks function entries and taken backward loop edges with low approximate overhead; **Exact** deterministically
+counts reachable Froglet opcodes in basic-block batches with higher overhead. Both require a positive maximum,
+produce `FLET5001` when exceeded, reset for every root invocation, and leave the runner's budget/result lines
+unchanged. All 51 Froglet bytecode opcodes are IL-capable; remaining gaps are IL game-event dispatch/hot reload,
+source-mapped IL errors, persistent caching, and AOT emission.
 
 ## Build and test
 
@@ -113,9 +121,9 @@ The installable plugin archive is written under `Editors/JetBrains/build/distrib
 
 The plugin does not call the C# compiler for live diagnostics, and the Froglet compiler remains authoritative.
 The run action invokes the repository's standalone Core runner and therefore requires a discoverable
-`Core/Core.csproj` plus the `dotnet` executable. It streams the runner console output without interpreting timing or
-cache lines. Whole-file IL-preferred Core scripts visibly fall back to the Core VM/window path. Strict function IL
-remains limited to supported source-only functions.
+`Core/Core.csproj` plus the `dotnet` executable. It streams the runner console output without interpreting timing,
+instruction, result, or cache lines. Whole-file IL-preferred Core scripts visibly fall back to the Core VM/window
+path. Named VM/IL functions remain unavailable for Core window projects.
 For each physical `.flet` file, project auto-includes use the nearest `froglet.fletproj` in its directory or a parent;
 without one, only `std` is automatic. Because an IDE project does not currently declare which `.flet` file is the
 runtime entry file, source imports use a
@@ -131,8 +139,9 @@ are conservative rather than a replacement for compiler analysis.
 
 Classes follow the currently implemented subset: they are entry-module declarations with `var`/`const` fields,
 literal field defaults, methods, `this`, and at most one `init` constructor with typed or dynamic parameters.
-Constructors return `this` implicitly, accept bare `return`, allow `const` field initialization, and are invoked as
-`ClassName(arguments)` without `new`. Instances use identity behavior by default. Exact `toString(): String`,
+Constructors return `this` implicitly, carry the declaring class as their callable return type, accept bare `return`,
+allow `const` field initialization, and are invoked as `ClassName(arguments)` without `new`. Instances use identity
+behavior by default. Exact `toString(): String`,
 `equals(other: ClassName): Bool`, and `hashCode(): Int` hooks opt into display and value behavior; `equals` and
 `hashCode` must be declared together. The hooks drive printing, equality, List searches, and Map key hashing.
 There are no constructor overloads, inheritance, static members, imported/exported classes in source modules, or

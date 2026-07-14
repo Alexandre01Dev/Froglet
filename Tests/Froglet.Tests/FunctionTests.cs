@@ -10,6 +10,59 @@ namespace Froglet.Tests;
 public sealed class FunctionTests
 {
     [Fact]
+    public void InvokeFunction_ValidatesInitializationArgumentsAndTypes()
+    {
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create(
+            "fun add(left: Int, right: Int): Int { return left + right; }")
+            .Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+
+        FletExecutionResult beforeInitialization = vm.InvokeFunction(
+            "add",
+            [FletValue.FromInteger(20), FletValue.FromInteger(22)]);
+        Assert.Equal("FLET4001", beforeInitialization.Error?.Code);
+        Assert.True(vm.Execute().IsSuccess);
+
+        FletExecutionResult invocation = vm.InvokeFunction(
+            "add",
+            [FletValue.FromInteger(20), FletValue.FromInteger(22)]);
+        FletExecutionResult wrongArity = vm.InvokeFunction("add", [FletValue.FromInteger(20)]);
+        FletExecutionResult wrongType = vm.InvokeFunction(
+            "add",
+            [FletValue.FromString("twenty"), FletValue.FromInteger(22)]);
+        FletExecutionResult missing = vm.InvokeFunction("missing");
+
+        Assert.True(invocation.IsSuccess, invocation.Error?.ToString());
+        Assert.Equal(FletValue.FromInteger(42), invocation.Value);
+        Assert.Equal("FLET4010", wrongArity.Error?.Code);
+        Assert.Equal("FLET2005", wrongType.Error?.Code);
+        Assert.Equal("FLET4008", missing.Error?.Code);
+    }
+
+    [Fact]
+    public void InvokeFunction_EnforcesAnIndependentInstructionBudget()
+    {
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create(
+            "fun forever(): Void { while (true) { } }")
+            .Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+
+        FletExecutionResult invocation = vm.InvokeFunction(
+            "forever",
+            new FletExecutionOptions { InstructionBudget = 100 });
+
+        Assert.False(invocation.IsSuccess);
+        Assert.Equal("FLET5001", invocation.Error?.Code);
+        Assert.Equal(100, invocation.ExecutedInstructionCount);
+        Assert.True(vm.IsInitialized);
+    }
+
+    [Fact]
     public void Execute_FunctionUsesParametersLocalsAndReturnValue()
     {
         StringWriter output = new();

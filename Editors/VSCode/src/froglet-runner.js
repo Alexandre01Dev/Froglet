@@ -18,35 +18,47 @@ function buildRunnerArguments(options) {
     "--mode",
     options.mode
   ];
-  if (options.mode === "il") {
-    const functionName = options.functionName?.trim();
-    if (functionName) {
-      result.push("--function", functionName);
-      for (const argument of options.arguments ?? []) result.push("--arg", String(argument));
-    } else if ((options.arguments?.length ?? 0) > 0) {
-      throw new Error("IL arguments require a strict --function selection.");
-    }
+  const functionName = options.functionName?.trim();
+  if (functionName) {
+    result.push("--function", functionName);
+    for (const argument of options.arguments ?? []) result.push("--arg", String(argument));
+  } else if ((options.arguments?.length ?? 0) > 0) {
+    throw new Error("Function arguments require a --function selection.");
+  }
+  const budgetMode = options.budgetMode?.trim();
+  if (budgetMode && !["safe", "exact"].includes(budgetMode)) {
+    throw new Error("IL budget mode must be 'safe' or 'exact'.");
+  }
+  if (budgetMode && options.mode !== "il") {
+    throw new Error("--budget-mode is available only in IL mode.");
+  }
+  if (budgetMode && Number(options.maxInstructions ?? 0) <= 0) {
+    throw new Error("An IL safe/exact budget requires maximum instructions.");
   }
   appendOption(result, "--max-instructions", options.maxInstructions);
+  if (budgetMode) result.push("--budget-mode", budgetMode);
   appendOption(result, "--width", options.width);
   appendOption(result, "--height", options.height);
   appendOption(result, "--title", options.title);
   return result;
 }
 
-function parseIlArguments(text) {
+function parseFunctionArguments(text) {
   if (!text.trim()) return [];
   let parsed;
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error("IL arguments must be a JSON array of values.");
+    throw new Error("Function arguments must be a JSON array of scalar values.");
   }
-  if (!Array.isArray(parsed)) throw new Error("IL arguments must be a JSON array of values.");
-  if (parsed.some((value) => !["string", "number", "boolean"].includes(typeof value))) {
-    throw new Error("IL arguments must contain only String, Bool, or numeric values.");
+  if (!Array.isArray(parsed)) throw new Error("Function arguments must be a JSON array of scalar values.");
+  if (parsed.some((value) => value !== null && !["string", "number", "boolean"].includes(typeof value))) {
+    throw new Error(
+      "CLI arguments support only String, Bool, numeric, or null scalar values; " +
+      "not objects, Lists, Maps, or ref values."
+    );
   }
-  return parsed.map(String);
+  return parsed.map((value) => value === null ? "null" : String(value));
 }
 
 function resolveCoreProject(entryFile, workspaceRoot, existsSync) {
@@ -67,13 +79,60 @@ function resolveCoreProject(entryFile, workspaceRoot, existsSync) {
   return undefined;
 }
 
+function backendStatus(mode, functionName = "", budgetMode = "off", maxInstructions = 0) {
+  if (mode === "vm") {
+    if (functionName.trim()) {
+      return {
+        label: "VM (function)",
+        description: "VM function mode initializes the module, preserves its globals, then invokes the named " +
+          "function with an independent exact instruction budget. CLI arguments are scalars only; Core window " +
+          "projects are unsupported with --function."
+      };
+    }
+    return {
+      label: "VM",
+      description: "VM bytecode execution selected; a configured maximum uses exact instruction accounting."
+    };
+  }
+  if (functionName.trim()) {
+    return {
+      label: "IL strict function",
+      description: "Typed .NET IL selected. All Froglet bytecode opcodes are IL-capable; strict function mode " +
+        "never falls back. Core window projects are unsupported with --function. " +
+        ilBudgetDescription(budgetMode, maxInstructions)
+    };
+  }
+  return {
+    label: "IL preferred · backend reported by runner",
+    description: "The runner selects a typed .NET IL module initializer for non-Core scripts. Core host scripts " +
+      "use an explicit VM fallback, and the console reports the selected backend. " +
+      ilBudgetDescription(budgetMode, maxInstructions)
+  };
+}
+
+function ilBudgetDescription(budgetMode, maxInstructions) {
+  if (budgetMode === "safe") {
+    return "Safe IL budgeting checks function entries and taken backward edges with low overhead; its count is " +
+      "approximate and exceeding the limit produces FLET5001.";
+  }
+  if (budgetMode === "exact") {
+    return "Exact IL budgeting deterministically counts every reachable Froglet opcode in batches with higher " +
+      "overhead; exceeding the limit produces FLET5001.";
+  }
+  if (Number(maxInstructions ?? 0) > 0) {
+    return "The IL instruction limit enables safe budgeting by default with approximate low-overhead checks.";
+  }
+  return "No IL instruction budget is generated, which is the recommended performance default.";
+}
+
 function appendOption(argumentsList, option, value) {
   if (value === undefined || value === null || value === "" || value === 0) return;
   argumentsList.push(option, String(value));
 }
 
 module.exports = {
+  backendStatus,
   buildRunnerArguments,
-  parseIlArguments,
+  parseFunctionArguments,
   resolveCoreProject
 };

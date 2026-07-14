@@ -35,17 +35,7 @@ public final class FrogletTypeAnalyzer {
             String leftType = operandType(tokens, index - 1, symbols, source);
             String rightType = operandType(tokens, index + 1, symbols, source);
             if (leftType == null || rightType == null) continue;
-            if (leftType.equals("Any") || rightType.equals("Any")) {
-                Token dynamic = leftType.equals("Any") ? left : right;
-                issues.add(new Issue(
-                    "FLET-ANY001",
-                    dynamic.range(),
-                    "Operand '" + dynamic.text() + "' has type Any; operator '" + operator.text() +
-                        "' is checked only at runtime.",
-                    true
-                ));
-                continue;
-            }
+            if (leftType.equals("Any") || rightType.equals("Any")) continue;
 
             boolean valid = operator.text().equals("+")
                 ? bothNumeric(leftType, rightType) || leftType.equals("String") && rightType.equals("String")
@@ -73,12 +63,7 @@ public final class FrogletTypeAnalyzer {
             String operandType = operandType(tokens, index + 1, symbols, source);
             if (operandType == null) continue;
             if (operandType.equals("Any")) {
-                issues.add(new Issue(
-                    "FLET-ANY001",
-                    operand.range(),
-                    "Operand '" + operand.text() + "' has type Any; operator '-' is checked only at runtime.",
-                    true
-                ));
+                continue;
             } else if (FrogletNumericTypes.isUnsignedInteger(operandType)) {
                 issues.add(new Issue(
                     "FLET1224",

@@ -31,9 +31,48 @@ public final class FrogletRunnerCommandTest {
             root.resolve("Core/Core.csproj"),
             root.resolve("Examples/Froglet/main.flet"),
             new FrogletRunnerCommand.Options(
-                FrogletRunnerCommand.Mode.VM, "ignored", List.of("ignored"), "5000", "1280", "720", "Froglet Game"
+                FrogletRunnerCommand.Mode.VM,
+                "",
+                List.of(),
+                FrogletRunnerCommand.BudgetMode.OFF,
+                "5000",
+                "1280",
+                "720",
+                "Froglet Game"
             )
         ));
+    }
+
+    @Test
+    public void buildsVmFunctionCommandWithScalarArgumentsAndIndependentBudget() {
+        Path root = Path.of("/repo");
+        FrogletRunnerCommand.Options options = new FrogletRunnerCommand.Options(
+            FrogletRunnerCommand.Mode.VM,
+            "kernel",
+            List.of("250000", "true", "null", "hello"),
+            FrogletRunnerCommand.BudgetMode.OFF,
+            "8000",
+            "",
+            "",
+            ""
+        );
+
+        assertEquals(List.of(
+            "dotnet", "run", "--project", root.resolve("Core/Core.csproj").toString(), "--",
+            root.resolve("script.flet").toString(), "--mode", "vm", "--function", "kernel",
+            "--arg", "250000", "--arg", "true", "--arg", "null", "--arg", "hello",
+            "--max-instructions", "8000"
+        ), FrogletRunnerCommand.build(
+            root.resolve("Core/Core.csproj"),
+            root.resolve("script.flet"),
+            options
+        ));
+        FrogletRunnerCommand.BackendStatus status = FrogletRunnerCommand.backendStatus(options);
+        assertEquals("VM (function)", status.label());
+        assertTrue(status.description().contains("preserves its globals"));
+        assertTrue(status.description().contains("independent exact instruction budget"));
+        assertTrue(status.description().contains("scalars only"));
+        assertTrue(status.description().contains("Core window projects are unsupported"));
     }
 
     @Test
@@ -45,8 +84,33 @@ public final class FrogletRunnerCommandTest {
         ), FrogletRunnerCommand.build(
             root.resolve("Core/Core.csproj"),
             root.resolve("hello.flet"),
-            new FrogletRunnerCommand.Options(FrogletRunnerCommand.Mode.IL, "", List.of(), "", "", "", "")
+            new FrogletRunnerCommand.Options(
+                FrogletRunnerCommand.Mode.IL,
+                "",
+                List.of(),
+                FrogletRunnerCommand.BudgetMode.OFF,
+                "",
+                "",
+                "",
+                ""
+            )
         ));
+        FrogletRunnerCommand.BackendStatus status = FrogletRunnerCommand.backendStatus(
+            new FrogletRunnerCommand.Options(
+                FrogletRunnerCommand.Mode.IL,
+                "",
+                List.of(),
+                FrogletRunnerCommand.BudgetMode.OFF,
+                "",
+                "",
+                "",
+                ""
+            )
+        );
+        assertEquals("IL preferred · backend reported by runner", status.label());
+        assertTrue(status.description().contains("typed .NET IL module initializer for non-Core scripts"));
+        assertTrue(status.description().contains("Core host scripts use an explicit VM fallback"));
+        assertTrue(status.description().contains("recommended performance default"));
     }
 
     @Test
@@ -60,17 +124,131 @@ public final class FrogletRunnerCommandTest {
             root.resolve("Core/Core.csproj"),
             root.resolve("script.flet"),
             new FrogletRunnerCommand.Options(
-                FrogletRunnerCommand.Mode.IL, "kernel", List.of("42", "true", "hello world"), "", "", "", ""
+                FrogletRunnerCommand.Mode.IL,
+                "kernel",
+                List.of("42", "true", "hello world"),
+                FrogletRunnerCommand.BudgetMode.OFF,
+                "",
+                "",
+                "",
+                ""
             )
         ));
+        FrogletRunnerCommand.BackendStatus status = FrogletRunnerCommand.backendStatus(
+            new FrogletRunnerCommand.Options(
+                FrogletRunnerCommand.Mode.IL,
+                "kernel",
+                List.of("42"),
+                FrogletRunnerCommand.BudgetMode.OFF,
+                "",
+                "",
+                "",
+                ""
+            )
+        );
+        assertTrue(status.description().contains("All Froglet bytecode opcodes are IL-capable"));
+        assertTrue(status.description().contains("never falls back"));
     }
 
     @Test(expected = IllegalArgumentException.class)
-    public void rejectsIlArgumentsWithoutAStrictFunction() {
+    public void rejectsArgumentsWithoutAFunction() {
         FrogletRunnerCommand.build(
             Path.of("/repo/Core/Core.csproj"),
             Path.of("/repo/script.flet"),
-            new FrogletRunnerCommand.Options(FrogletRunnerCommand.Mode.IL, "", List.of("42"), "", "", "", "")
+            new FrogletRunnerCommand.Options(
+                FrogletRunnerCommand.Mode.VM,
+                "",
+                List.of("42"),
+                FrogletRunnerCommand.BudgetMode.OFF,
+                "",
+                "",
+                "",
+                ""
+            )
+        );
+    }
+
+    @Test
+    public void buildsSafeAndExactIlBudgets() {
+        Path core = Path.of("/repo/Core/Core.csproj");
+        Path script = Path.of("/repo/script.flet");
+        FrogletRunnerCommand.Options safe = new FrogletRunnerCommand.Options(
+            FrogletRunnerCommand.Mode.IL,
+            "kernel",
+            List.of("42"),
+            FrogletRunnerCommand.BudgetMode.SAFE,
+            "10000000",
+            "",
+            "",
+            ""
+        );
+        FrogletRunnerCommand.Options exact = new FrogletRunnerCommand.Options(
+            FrogletRunnerCommand.Mode.IL,
+            "kernel",
+            List.of("42"),
+            FrogletRunnerCommand.BudgetMode.EXACT,
+            "10000000",
+            "",
+            "",
+            ""
+        );
+        FrogletRunnerCommand.Options defaultSafe = new FrogletRunnerCommand.Options(
+            FrogletRunnerCommand.Mode.IL,
+            "kernel",
+            List.of("42"),
+            FrogletRunnerCommand.BudgetMode.OFF,
+            "10000000",
+            "",
+            "",
+            ""
+        );
+
+        assertTrue(FrogletRunnerCommand.build(core, script, safe).containsAll(
+            List.of("--max-instructions", "10000000", "--budget-mode", "safe")
+        ));
+        assertTrue(FrogletRunnerCommand.build(core, script, exact).containsAll(
+            List.of("--max-instructions", "10000000", "--budget-mode", "exact")
+        ));
+        assertTrue(FrogletRunnerCommand.build(core, script, defaultSafe).contains("--max-instructions"));
+        assertTrue(!FrogletRunnerCommand.build(core, script, defaultSafe).contains("--budget-mode"));
+        assertTrue(FrogletRunnerCommand.backendStatus(safe).description().contains("count is approximate"));
+        assertTrue(FrogletRunnerCommand.backendStatus(exact).description().contains("deterministically counts"));
+        assertTrue(FrogletRunnerCommand.backendStatus(defaultSafe).description().contains("safe budgeting by default"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsIlBudgetModeWithoutALimit() {
+        FrogletRunnerCommand.build(
+            Path.of("/repo/Core/Core.csproj"),
+            Path.of("/repo/script.flet"),
+            new FrogletRunnerCommand.Options(
+                FrogletRunnerCommand.Mode.IL,
+                "",
+                List.of(),
+                FrogletRunnerCommand.BudgetMode.SAFE,
+                "",
+                "",
+                "",
+                ""
+            )
+        );
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsIlBudgetModeInVm() {
+        FrogletRunnerCommand.build(
+            Path.of("/repo/Core/Core.csproj"),
+            Path.of("/repo/script.flet"),
+            new FrogletRunnerCommand.Options(
+                FrogletRunnerCommand.Mode.VM,
+                "",
+                List.of(),
+                FrogletRunnerCommand.BudgetMode.EXACT,
+                "5000",
+                "",
+                "",
+                ""
+            )
         );
     }
 

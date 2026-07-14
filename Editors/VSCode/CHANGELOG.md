@@ -2,8 +2,15 @@
 
 ## 0.9.0
 
-- Add a standalone Froglet run action with VM/IL selection, optional strict-IL function and repeatable arguments,
-  visible whole-file VM fallback, instruction/window settings, Core discovery, and unmodified runner output.
+- Add a standalone Froglet run action with VM/IL selection, optional named function and repeatable scalar arguments,
+  typed whole-file IL for non-Core scripts, visible Core-host fallback, instruction/window settings, Core discovery,
+  and unmodified runner output.
+- Align backend status with the complete 51-opcode IL emitter and keep unannotated `Any` parameters gradual without
+  speculative operator warnings; constructor calls continue to infer their declaring class.
+- Support `--function` and scalar `--arg` values in VM as well as IL, label VM function tasks explicitly, accept
+  `null`, and reject structured CLI values.
+- Add optional IL `safe`/`exact` instruction-budget UI and command validation while preserving no-budget as the
+  recommended performance default and VM accounting as exact.
 - Add `ref` parameters and call modifiers, local reference aliases, invariant type diagnostics, and writable native
   property metadata for `Sprite.x` and `Sprite.y`.
 - Highlight and parse compound assignment tokens for mutable variables/ref aliases, Froglet fields, writable native

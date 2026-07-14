@@ -42,9 +42,7 @@ public final class FrogletRunFileAction extends AnAction {
                 .withWorkDirectory(coreProject.getParent().getParent().toString());
             OSProcessHandler process = new OSProcessHandler(commandLine);
             FrogletRunnerCommand.Options options = dialog.options();
-            String backend = options.mode() == FrogletRunnerCommand.Mode.VM
-                ? "VM"
-                : options.functionName().isBlank() ? "IL preferred · VM fallback" : "IL strict function";
+            String backend = FrogletRunnerCommand.backendStatus(options).label();
             new RunContentExecutor(project, process)
                 .withTitle("Froglet " + backend + " · " + file.getName())
                 .withActivateToolWindow(true)

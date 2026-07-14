@@ -1,0 +1,18 @@
+
+    Int iterations = 10000000;
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        checksum += (index % 97) * 3;
+        index += 1;
+    }
+
+    Int number = 5;
+   // refTest(ref number);
+ //   print("Number after refTest:", number);
+
+
+
+//fun refTest(ref value: Int) {
+//    value = 10;
+//}

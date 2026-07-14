@@ -12,7 +12,6 @@ fun main(iterations: Int): Int {
     return checksum;
 }
 
-
 fun refTest(ref value: Int) {
     value = 10;
 }

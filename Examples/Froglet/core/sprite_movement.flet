@@ -11,7 +11,7 @@ on game.update(dt : Float) {
     ref var x = player.x;
     ref var y = player.y;
     
-
+    
     if (keyDown("LEFT")) {
         x = x - speed * dt;
     }

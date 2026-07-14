@@ -20,22 +20,25 @@ import javax.swing.event.DocumentEvent;
 
 final class FrogletRunDialog extends DialogWrapper {
     private final ComboBox<String> mode = new ComboBox<>(new String[]{"VM", "IL"});
+    private final ComboBox<String> ilBudgetMode = new ComboBox<>(new String[]{
+        "Off (recommended performance default)",
+        "Safe (low overhead, approximate)",
+        "Exact (deterministic, higher overhead)"
+    });
     private final JBTextField function = new JBTextField();
     private final JBTextArea arguments = new JBTextArea(4, 32);
     private final JBTextField maxInstructions = new JBTextField();
     private final JBTextField width = new JBTextField();
     private final JBTextField height = new JBTextField();
     private final JBTextField title = new JBTextField();
-    private final JBLabel ilNotice = new JBLabel(
-        "<html><b>Backend selected:</b> VM fallback " +
-            "(whole-file IL module initializers are not implemented yet).</html>"
-    );
+    private final JBLabel ilNotice = new JBLabel();
 
     FrogletRunDialog(Project project) {
         super(project);
         setTitle("Run Froglet File");
         arguments.setLineWrap(false);
         mode.addActionListener(event -> updateMode());
+        ilBudgetMode.addActionListener(event -> updateMode());
         function.getDocument().addDocumentListener(new DocumentAdapter() {
             @Override protected void textChanged(DocumentEvent event) {
                 updateMode();
@@ -49,14 +52,20 @@ final class FrogletRunDialog extends DialogWrapper {
         FrogletRunnerCommand.Mode selected = mode.getSelectedIndex() == 1
             ? FrogletRunnerCommand.Mode.IL
             : FrogletRunnerCommand.Mode.VM;
-        List<String> repeatedArguments = selected == FrogletRunnerCommand.Mode.IL && !function.getText().isBlank()
+        List<String> repeatedArguments = !function.getText().isBlank()
             ? arguments.getText().lines().map(String::strip).filter(value -> !value.isEmpty()).toList()
             : List.of();
+        FrogletRunnerCommand.BudgetMode selectedBudget = selected == FrogletRunnerCommand.Mode.IL
+            ? FrogletRunnerCommand.BudgetMode.values()[ilBudgetMode.getSelectedIndex()]
+            : FrogletRunnerCommand.BudgetMode.OFF;
         return new FrogletRunnerCommand.Options(
             selected,
             function.getText(),
             repeatedArguments,
-            maxInstructions.getText(),
+            selectedBudget,
+            selected == FrogletRunnerCommand.Mode.VM || selectedBudget != FrogletRunnerCommand.BudgetMode.OFF
+                ? maxInstructions.getText()
+                : "",
             width.getText(),
             height.getText(),
             title.getText()
@@ -68,8 +77,9 @@ final class FrogletRunDialog extends DialogWrapper {
         argumentPane.setPreferredSize(new Dimension(420, 90));
         JPanel panel = FormBuilder.createFormBuilder()
             .addLabeledComponent("Mode:", mode)
-            .addLabeledComponent("Strict IL function (optional):", function)
-            .addLabeledComponent("Strict IL arguments (one --arg per line):", argumentPane)
+            .addLabeledComponent("Function (optional, VM or IL):", function)
+            .addLabeledComponent("Scalar function arguments (one --arg per line):", argumentPane)
+            .addLabeledComponent("IL instruction budget:", ilBudgetMode)
             .addLabeledComponent("Maximum instructions:", maxInstructions)
             .addLabeledComponent("Window width:", width)
             .addLabeledComponent("Window height:", height)
@@ -80,7 +90,11 @@ final class FrogletRunDialog extends DialogWrapper {
     }
 
     @Override protected @Nullable ValidationInfo doValidate() {
-        ValidationInfo validation = positiveInteger(maxInstructions, "Maximum instructions");
+        boolean vm = mode.getSelectedIndex() == 0;
+        boolean budgetRequired = mode.getSelectedIndex() == 1 && ilBudgetMode.getSelectedIndex() != 0;
+        ValidationInfo validation = vm
+            ? positiveInteger(maxInstructions, "Maximum VM instructions")
+            : budgetRequired ? requiredPositiveInteger(maxInstructions, "Maximum IL instructions") : null;
         if (validation != null) return validation;
         validation = positiveInteger(width, "Window width");
         if (validation != null) return validation;
@@ -99,15 +113,40 @@ final class FrogletRunDialog extends DialogWrapper {
         return new ValidationInfo(label + " must be a positive integer or empty.", field);
     }
 
+    private static @Nullable ValidationInfo requiredPositiveInteger(JBTextField field, String label) {
+        if (field.getText().isBlank()) {
+            return new ValidationInfo(label + " is required for safe or exact budgeting.", field);
+        }
+        return positiveInteger(field, label);
+    }
+
     private void updateMode() {
         boolean il = mode.getSelectedIndex() == 1;
-        function.setEnabled(il);
-        boolean strictFunction = il && !function.getText().isBlank();
-        arguments.setEnabled(strictFunction);
-        ilNotice.setText(strictFunction
-            ? "<html><b>Backend selected:</b> typed .NET IL. Strict function mode never falls back.</html>"
-            : "<html><b>Backend selected:</b> VM fallback " +
-                "(whole-file IL module initializers are not implemented yet).</html>");
-        ilNotice.setVisible(il);
+        boolean ilBudgetEnabled = il && ilBudgetMode.getSelectedIndex() != 0;
+        boolean functionSelected = !function.getText().isBlank();
+        arguments.setEnabled(functionSelected);
+        ilBudgetMode.setEnabled(il);
+        maxInstructions.setEnabled(!il || ilBudgetEnabled);
+        maxInstructions.setToolTipText(il
+            ? ilBudgetEnabled
+                ? "Positive IL limit. Safe is approximate; exact matches VM instruction accounting."
+                : "No IL counter, wrapper, or checks are generated; recommended for performance."
+            : "Applied independently to VM module initialization and a selected VM function invocation.");
+        FrogletRunnerCommand.BudgetMode selectedBudget = il
+            ? FrogletRunnerCommand.BudgetMode.values()[ilBudgetMode.getSelectedIndex()]
+            : FrogletRunnerCommand.BudgetMode.OFF;
+        FrogletRunnerCommand.Options current = new FrogletRunnerCommand.Options(
+            il ? FrogletRunnerCommand.Mode.IL : FrogletRunnerCommand.Mode.VM,
+            function.getText(),
+            List.of(),
+            selectedBudget,
+            "",
+            "",
+            "",
+            ""
+        );
+        FrogletRunnerCommand.BackendStatus status = FrogletRunnerCommand.backendStatus(current);
+        ilNotice.setText("<html><b>Backend capability:</b> " + status.description() + "</html>");
+        ilNotice.setVisible(true);
     }
 }

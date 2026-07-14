@@ -159,14 +159,30 @@ test("generated project grammar and package register froglet.fletproj", () => {
   assert.match(JSON.stringify(grammar), /keyword\.declaration\.include/u);
 });
 
-test("package registers whole-file IL-preferred execution without a default function", () => {
+test("package registers optional VM/IL function execution without a default function", () => {
   const packageManifest = JSON.parse(readFileSync(path.join(extensionRoot, "package.json"), "utf8"));
 
   assert.ok(packageManifest.contributes.commands.some((entry) => entry.command === "froglet.runFile"));
-  assert.equal(packageManifest.contributes.configuration.properties["froglet.runner.ilFunction"].default, "");
+  assert.equal(packageManifest.contributes.configuration.properties["froglet.runner.function"].default, "");
   assert.match(
-    packageManifest.contributes.configuration.properties["froglet.runner.ilFunction"].description,
-    /whole-file IL-preferred execution with explicit VM fallback/u
+    packageManifest.contributes.configuration.properties["froglet.runner.function"].description,
+    /named function for VM or strict IL execution/u
+  );
+  assert.match(
+    packageManifest.contributes.configuration.properties["froglet.runner.maxInstructions"].description,
+    /In IL it is used only when safe or exact budgeting is selected/u
+  );
+  assert.deepEqual(
+    packageManifest.contributes.configuration.properties["froglet.runner.ilBudgetMode"].enum,
+    ["off", "safe", "exact"]
+  );
+  assert.equal(
+    packageManifest.contributes.configuration.properties["froglet.runner.ilBudgetMode"].default,
+    "off"
+  );
+  assert.equal(
+    packageManifest.contributes.configuration.properties["froglet.runner.ilFunction"].deprecationMessage,
+    "Use froglet.runner.function instead."
   );
 });
 

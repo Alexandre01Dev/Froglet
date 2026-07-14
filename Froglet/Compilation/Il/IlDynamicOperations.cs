@@ -1,0 +1,659 @@
+using System.Collections.Concurrent;
+using System.Reflection;
+using Froglet.Bytecode;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.Text;
+
+namespace Froglet.Compilation.Il;
+
+/// <summary>Runtime services used by generated IL for Froglet values that require dynamic identity.</summary>
+public static class IlDynamicOperations
+{
+    private static readonly ConcurrentDictionary<int, IlExecutionContext> Contexts = new();
+    private static int _nextContextId;
+
+    internal static IlContextLease Register(BytecodeModule module, FletHost? host)
+    {
+        int id = Interlocked.Increment(ref _nextContextId);
+        Contexts[id] = new IlExecutionContext(module, host);
+        return new IlContextLease(id);
+    }
+
+    internal static void AttachMethods(int contextId, Type generatedType)
+    {
+        Contexts[contextId].AttachMethods(generatedType);
+    }
+
+    public static FletValue BoxBoolean(bool value) => FletValue.FromBoolean(value);
+
+    public static FletValue BoxInt8(sbyte value) => FletValue.FromInteger(value);
+
+    public static FletValue BoxInt16(short value) => FletValue.FromInteger(value);
+
+    public static FletValue BoxInt32(int value) => FletValue.FromInteger(value);
+
+    public static FletValue BoxInt64(long value) => FletValue.FromInteger(value);
+
+    public static FletValue BoxUInt8(byte value) => FletValue.FromInteger(value);
+
+    public static FletValue BoxUInt16(ushort value) => FletValue.FromInteger(value);
+
+    public static FletValue BoxUInt32(uint value) => FletValue.FromInteger(value);
+
+    public static FletValue BoxUInt64(ulong value) => value <= long.MaxValue
+        ? FletValue.FromInteger((long)value)
+        : throw new OverflowException("A dynamic Froglet UInt64 value currently requires the Int64 range.");
+
+    public static FletValue BoxFloat32(float value) => FletValue.FromFloat(value);
+
+    public static FletValue BoxFloat64(double value) => FletValue.FromFloat(value);
+
+    public static FletValue BoxString(string? value) => value is null ? FletValue.Null : FletValue.FromString(value);
+
+    public static bool UnboxBoolean(FletValue value) => value.AsBoolean();
+
+    public static sbyte UnboxInt8(FletValue value) => checked((sbyte)value.AsInteger());
+
+    public static short UnboxInt16(FletValue value) => checked((short)value.AsInteger());
+
+    public static int UnboxInt32(FletValue value) => checked((int)value.AsInteger());
+
+    public static long UnboxInt64(FletValue value) => value.AsInteger();
+
+    public static byte UnboxUInt8(FletValue value) => checked((byte)value.AsInteger());
+
+    public static ushort UnboxUInt16(FletValue value) => checked((ushort)value.AsInteger());
+
+    public static uint UnboxUInt32(FletValue value) => checked((uint)value.AsInteger());
+
+    public static ulong UnboxUInt64(FletValue value) => checked((ulong)value.AsInteger());
+
+    public static float UnboxFloat32(FletValue value) => IlNumericConversions.ToFloat32Checked(value.AsFloat());
+
+    public static double UnboxFloat64(FletValue value) => value.AsFloat();
+
+    public static string? UnboxString(FletValue value) => value.Kind == FletValueKind.Null ? null : value.AsString();
+
+    public static bool IsTruthy(FletValue value) => value.IsTruthy();
+
+    public static bool Equals(FletValue left, FletValue right) => left.Equals(right);
+
+    public static FletValue Binary(int opCode, FletValue left, FletValue right)
+    {
+        OpCode operation = (OpCode)opCode;
+        if (operation == OpCode.Add && left.Kind == FletValueKind.String && right.Kind == FletValueKind.String)
+            return FletValue.FromString(left.AsString() + right.AsString());
+        if (!IsNumber(left) || !IsNumber(right))
+            throw new InvalidOperationException($"FLET2001: Operator '{operation}' requires numeric operands.");
+        if (operation is OpCode.Divide or OpCode.Remainder && right.AsFloat() == 0)
+            throw new DivideByZeroException("FLET2002: Division by zero.");
+        if (left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer)
+        {
+            long leftValue = left.AsInteger();
+            long rightValue = right.AsInteger();
+            return FletValue.FromInteger(operation switch
+            {
+                OpCode.Add => checked(leftValue + rightValue),
+                OpCode.Subtract => checked(leftValue - rightValue),
+                OpCode.Multiply => checked(leftValue * rightValue),
+                OpCode.Divide => checked(leftValue / rightValue),
+                OpCode.Remainder => leftValue % rightValue,
+                _ => throw new InvalidOperationException($"Unsupported dynamic operation '{operation}'.")
+            });
+        }
+        double leftFloat = left.AsFloat();
+        double rightFloat = right.AsFloat();
+        return FletValue.FromFloat(operation switch
+        {
+            OpCode.Add => leftFloat + rightFloat,
+            OpCode.Subtract => leftFloat - rightFloat,
+            OpCode.Multiply => leftFloat * rightFloat,
+            OpCode.Divide => leftFloat / rightFloat,
+            OpCode.Remainder => leftFloat % rightFloat,
+            _ => throw new InvalidOperationException($"Unsupported dynamic operation '{operation}'.")
+        });
+    }
+
+    public static FletValue Negate(FletValue value) => value.Kind switch
+    {
+        FletValueKind.Integer => FletValue.FromInteger(checked(-value.AsInteger())),
+        FletValueKind.Float => FletValue.FromFloat(-value.AsFloat()),
+        _ => throw new InvalidOperationException("FLET2001: Unary '-' requires a number.")
+    };
+
+    public static bool Compare(int opCode, FletValue left, FletValue right)
+    {
+        if (!IsNumber(left) || !IsNumber(right))
+            throw new InvalidOperationException("FLET2001: Comparison requires numeric operands.");
+        double leftValue = left.AsFloat();
+        double rightValue = right.AsFloat();
+        return (OpCode)opCode switch
+        {
+            OpCode.Less => leftValue < rightValue,
+            OpCode.LessOrEqual => leftValue <= rightValue,
+            OpCode.Greater => leftValue > rightValue,
+            OpCode.GreaterOrEqual => leftValue >= rightValue,
+            _ => throw new InvalidOperationException($"Unsupported comparison opcode '{opCode}'.")
+        };
+    }
+
+    public static FletValue CheckType(FletValue value, string expectedType)
+    {
+        if (!FletTypeFacts.IsValueAssignableTo(value, expectedType))
+        {
+            throw new InvalidOperationException(
+                $"FLET2005: Expected '{expectedType}', found '{FletTypeFacts.GetTypeName(value)}'.");
+        }
+        return value;
+    }
+
+    public static FletValue CreateObject(int contextId, int classId) => Contexts[contextId].CreateObject(classId);
+
+    public static FletValue GetObjectField(FletValue receiver, int fieldSlot, int classId) =>
+        GetObject(receiver, fieldSlot, classId).GetField(fieldSlot);
+
+    public static FletValue SetObjectField(
+        FletValue receiver,
+        FletValue value,
+        int fieldSlot,
+        int classId,
+        bool allowReadOnly)
+    {
+        FletObject target = GetObject(receiver, fieldSlot, classId);
+        FletField field = target.ClassDefinition.Fields[fieldSlot];
+        if (field.IsReadOnly && !allowReadOnly)
+            throw new InvalidOperationException($"FLET2402: Cannot assign to constant field '{field.Name}'.");
+        EnsureAssignable(value, field.TypeName, $"Field '{field.Name}'");
+        target.SetField(fieldSlot, value);
+        return value;
+    }
+
+    public static FletValue CreateObjectFieldReference(FletValue receiver, int fieldSlot, int classId)
+    {
+        FletObject target = GetObject(receiver, fieldSlot, classId);
+        FletField field = target.ClassDefinition.Fields[fieldSlot];
+        if (field.IsReadOnly)
+            throw new InvalidOperationException($"FLET2402: Cannot reference constant field '{field.Name}'.");
+        return FletValue.FromObjectFieldReference(target, fieldSlot);
+    }
+
+    public static FletValue CreateList(int contextId, FletValue[] values) =>
+        Contexts[contextId].CreateList(values);
+
+    public static FletValue CreateMap(int contextId, FletValue[] values) =>
+        Contexts[contextId].CreateMap(values);
+
+    public static FletValue GetIndex(FletValue receiver, FletValue index)
+    {
+        if (receiver.Kind == FletValueKind.List)
+            return receiver.AsList()[GetListIndex(index, receiver.AsList().Count)];
+        if (receiver.Kind == FletValueKind.Map && receiver.AsMap().TryGetValue(index, out FletValue value))
+            return value;
+        if (receiver.Kind == FletValueKind.Map)
+            throw new InvalidOperationException($"FLET2502: Map does not contain key '{index.ToDisplayString()}'.");
+        throw NotIndexable(receiver, "indexing");
+    }
+
+    public static FletValue SetIndex(FletValue receiver, FletValue index, FletValue value)
+    {
+        if (receiver.Kind == FletValueKind.List)
+        {
+            FletList list = receiver.AsList();
+            list[GetListIndex(index, list.Count)] = value;
+            return value;
+        }
+        if (receiver.Kind == FletValueKind.Map)
+        {
+            receiver.AsMap().Set(index, value);
+            return value;
+        }
+        throw NotIndexable(receiver, "indexed assignment");
+    }
+
+    public static FletValue SetIndexValues(FletValue[] values)
+    {
+        if (values.Length != 3)
+            throw new InvalidOperationException("SetIndex requires exactly three values.");
+        return SetIndex(values[0], values[1], values[2]);
+    }
+
+    public static FletValue CreateIndexReference(FletValue receiver, FletValue index)
+    {
+        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map)
+            throw NotIndexable(receiver, "indexed assignment");
+        return FletValue.FromIndexReference(receiver, index);
+    }
+
+    public static FletValue SliceList(
+        int contextId,
+        FletValue receiver,
+        FletValue startValue,
+        FletValue endValue,
+        FletValue stepValue)
+    {
+        if (receiver.Kind != FletValueKind.List)
+            throw NotIndexable(receiver, "slicing");
+        long? rawStart = GetSlicePart(startValue);
+        long? rawEnd = GetSlicePart(endValue);
+        long step = GetSlicePart(stepValue) ?? 1;
+        if (step == 0)
+            throw new InvalidOperationException("FLET2506: A List slice step cannot be zero.");
+
+        FletList source = receiver.AsList();
+        List<FletValue> values = [];
+        if (step > 0)
+        {
+            long start = NormalizeForward(rawStart, source.Count, 0);
+            long end = NormalizeForward(rawEnd, source.Count, source.Count);
+            for (long index = start; index < end;)
+            {
+                values.Add(source[(int)index]);
+                if (!TryAdvance(index, step, out long next))
+                    break;
+                index = next;
+            }
+        }
+        else
+        {
+            long start = NormalizeReverse(rawStart, source.Count, source.Count - 1L);
+            long end = NormalizeReverse(rawEnd, source.Count, -1);
+            for (long index = start; index > end;)
+            {
+                values.Add(source[(int)index]);
+                if (!TryAdvance(index, step, out long next))
+                    break;
+                index = next;
+            }
+        }
+        return Contexts[contextId].CreateList(values);
+    }
+
+    public static long GetIterationVersion(FletValue collection)
+    {
+        GetCollectionState(collection, out _, out int version);
+        return version;
+    }
+
+    public static long GetIterationCount(FletValue collection, long expectedVersion)
+    {
+        ValidateIterationVersion(collection, expectedVersion, out int count);
+        return count;
+    }
+
+    public static FletValue GetIterationItem(FletValue collection, long index, long expectedVersion)
+    {
+        ValidateIterationVersion(collection, expectedVersion, out int count);
+        int normalized = GetListIndex(FletValue.FromInteger(index), count);
+        return collection.Kind == FletValueKind.List
+            ? collection.AsList()[normalized]
+            : collection.AsMap().GetKeyAt(normalized);
+    }
+
+    public static long CheckRangeStep(long step)
+    {
+        if (step == 0)
+            throw new InvalidOperationException("FLET2505: A range step cannot be zero.");
+        return step;
+    }
+
+    public static FletValue GetNativeProperty(
+        int contextId,
+        FletValue receiver,
+        string memberName,
+        string filePath,
+        int spanStart,
+        int spanLength) =>
+        Contexts[contextId].InvokeNativeMember(
+            receiver, memberName, NativeMemberKind.Property, [], filePath, spanStart, spanLength);
+
+    public static FletValue CallNativeMethod(
+        int contextId,
+        FletValue receiver,
+        string memberName,
+        FletValue[] arguments,
+        string filePath,
+        int spanStart,
+        int spanLength) =>
+        Contexts[contextId].InvokeNativeMember(
+            receiver, memberName, NativeMemberKind.Method, arguments, filePath, spanStart, spanLength);
+
+    public static FletValue CreateNativePropertyReference(
+        int contextId,
+        FletValue receiver,
+        string memberName)
+    {
+        IlExecutionContext context = Contexts[contextId];
+        NativeMemberDescriptor member = context.ResolveNativeMember(receiver, memberName, NativeMemberKind.Property);
+        if (!member.IsWritable)
+            throw new InvalidOperationException(
+                $"FLET3004: Native property '{receiver.NativeTypeName}.{memberName}' is not writable.");
+        return FletValue.FromNativePropertyReference(receiver, member);
+    }
+
+    public static FletValue LoadReference(int contextId, FletValue reference) =>
+        Contexts[contextId].LoadReference(reference);
+
+    public static FletValue StoreReference(int contextId, FletValue reference, FletValue value)
+    {
+        Contexts[contextId].StoreReference(reference, value);
+        return value;
+    }
+
+    private static FletObject GetObject(FletValue receiver, int fieldSlot, int classId)
+    {
+        if (receiver.Kind != FletValueKind.Object)
+            throw new InvalidOperationException("FLET2401: Field access requires a Froglet object.");
+        FletObject value = receiver.AsObject();
+        if (value.ClassDefinition.Id != classId || (uint)fieldSlot >= (uint)value.ClassDefinition.Fields.Count)
+            throw new InvalidOperationException(
+                $"FLET2401: Invalid field access for class '{value.ClassDefinition.Name}'.");
+        return value;
+    }
+
+    private static void EnsureAssignable(FletValue value, string? typeName, string target)
+    {
+        if (typeName is not null && !FletTypeFacts.IsValueAssignableTo(value, typeName))
+        {
+            throw new InvalidOperationException(
+                $"FLET2403: {target} expects '{typeName}', but received '{FletTypeFacts.GetTypeName(value)}'.");
+        }
+    }
+
+    private static int GetListIndex(FletValue value, int count)
+    {
+        if (value.Kind == FletValueKind.Integer)
+        {
+            long candidate = value.AsInteger();
+            if (candidate < 0)
+                candidate += count;
+            if (candidate >= 0 && candidate < count)
+                return (int)candidate;
+        }
+        throw new InvalidOperationException("FLET2501: List index must be an Int within bounds.");
+    }
+
+    private static long? GetSlicePart(FletValue value) => value.Kind switch
+    {
+        FletValueKind.Null => null,
+        FletValueKind.Integer => value.AsInteger(),
+        _ => throw new InvalidOperationException("FLET2501: List slice bounds must be Int values.")
+    };
+
+    private static long NormalizeForward(long? value, int count, long fallback)
+    {
+        long index = value ?? fallback;
+        if (value.HasValue && index < 0)
+            index += count;
+        return Math.Clamp(index, 0, count);
+    }
+
+    private static long NormalizeReverse(long? value, int count, long fallback)
+    {
+        long index = value ?? fallback;
+        if (value.HasValue && index < 0)
+            index += count;
+        return Math.Clamp(index, -1, count - 1L);
+    }
+
+    private static bool TryAdvance(long index, long step, out long result)
+    {
+        try
+        {
+            result = checked(index + step);
+            return true;
+        }
+        catch (OverflowException)
+        {
+            result = 0;
+            return false;
+        }
+    }
+
+    private static void GetCollectionState(FletValue collection, out int count, out int version)
+    {
+        if (collection.Kind == FletValueKind.List)
+        {
+            count = collection.AsList().Count;
+            version = collection.AsList().Version;
+            return;
+        }
+        if (collection.Kind == FletValueKind.Map)
+        {
+            count = collection.AsMap().Count;
+            version = collection.AsMap().Version;
+            return;
+        }
+        throw new InvalidOperationException(
+            $"FLET2503: Type '{FletTypeFacts.GetTypeName(collection)}' is not iterable.");
+    }
+
+    private static void ValidateIterationVersion(FletValue collection, long expectedVersion, out int count)
+    {
+        GetCollectionState(collection, out count, out int version);
+        if (expectedVersion != version)
+        {
+            throw new InvalidOperationException(
+                "FLET2504: A collection cannot be modified while it is being iterated.");
+        }
+    }
+
+    private static InvalidOperationException NotIndexable(FletValue receiver, string operation) =>
+        new($"FLET2503: Type '{FletTypeFacts.GetTypeName(receiver)}' does not support {operation}.");
+
+    private static bool IsNumber(FletValue value) =>
+        value.Kind is FletValueKind.Integer or FletValueKind.Float;
+
+    private sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
+    {
+        private readonly Dictionary<int, WeakReference<MethodInfo>> _methods = [];
+        private long _nextIdentity = 1;
+
+        public void AttachMethods(Type generatedType)
+        {
+            foreach (MethodInfo method in generatedType.GetMethods(BindingFlags.Public | BindingFlags.Static))
+            {
+                string[] parts = method.Name.Split('_', 3);
+                if (parts.Length >= 2 && parts[0] == "Froglet" && int.TryParse(parts[1], out int id))
+                    _methods[id] = new WeakReference<MethodInfo>(method);
+            }
+        }
+
+        public FletValue CreateObject(int classId)
+        {
+            if ((uint)classId >= (uint)module.Classes.Count)
+                throw new InvalidOperationException($"FLET2401: Unknown class id '{classId}'.");
+            return FletValue.FromObject(new FletObject(this, module.Classes[classId], _nextIdentity++));
+        }
+
+        public FletValue CreateList(IEnumerable<FletValue> values) =>
+            FletValue.FromList(new FletList(_nextIdentity++, values));
+
+        public FletValue CreateMap(IReadOnlyList<FletValue> values)
+        {
+            List<KeyValuePair<FletValue, FletValue>> entries = new(values.Count / 2);
+            for (int index = 0; index < values.Count; index += 2)
+                entries.Add(new KeyValuePair<FletValue, FletValue>(values[index], values[index + 1]));
+            return FletValue.FromMap(new FletMap(_nextIdentity++, entries));
+        }
+
+        public NativeMemberDescriptor ResolveNativeMember(
+            FletValue receiver,
+            string memberName,
+            NativeMemberKind kind)
+        {
+            if (host is null)
+                throw new InvalidOperationException("FLET3004: Native member access requires a host.");
+            string typeName = FletTypeFacts.GetTypeName(receiver);
+            if (!host.TryResolveMember(typeName, memberName, out NativeMemberDescriptor? member) ||
+                member!.Kind != kind)
+            {
+                throw new InvalidOperationException(
+                    $"FLET3004: Type '{typeName}' has no {kind.ToString().ToLowerInvariant()} '{memberName}'.");
+            }
+            return member;
+        }
+
+        public FletValue InvokeNativeMember(
+            FletValue receiver,
+            string memberName,
+            NativeMemberKind kind,
+            IReadOnlyList<FletValue> arguments,
+            string filePath,
+            int spanStart,
+            int spanLength)
+        {
+            NativeMemberDescriptor member = ResolveNativeMember(receiver, memberName, kind);
+            if (arguments.Count < member.MinimumArguments || arguments.Count > member.MaximumArguments)
+                throw new InvalidOperationException($"FLET9015: '{member.QualifiedName}' received invalid arguments.");
+            FletValue[] values = new FletValue[arguments.Count + 1];
+            values[0] = receiver;
+            for (int index = 0; index < arguments.Count; index++)
+                values[index + 1] = arguments[index];
+            return InvokeNative(member.Implementation, member.QualifiedName, values, filePath, spanStart, spanLength);
+        }
+
+        public FletValue LoadReference(FletValue reference)
+        {
+            EnsureReference(reference);
+            return reference.ReferenceKind switch
+            {
+                FletReferenceKind.ObjectField => reference.ReferenceObject.GetField(reference.ReferenceSlot),
+                FletReferenceKind.Index => GetIndex(reference.ReferenceIndex.Receiver, reference.ReferenceIndex.Index),
+                FletReferenceKind.External => reference.ReferenceCell.Value,
+                FletReferenceKind.NativeProperty => InvokeNativeReference(reference, null),
+                _ => throw new InvalidOperationException("FLET2008: This ref target is not valid in generated IL.")
+            };
+        }
+
+        public void StoreReference(FletValue reference, FletValue value)
+        {
+            EnsureReference(reference);
+            switch (reference.ReferenceKind)
+            {
+                case FletReferenceKind.ObjectField:
+                    FletObject target = reference.ReferenceObject;
+                    FletField field = target.ClassDefinition.Fields[reference.ReferenceSlot];
+                    EnsureAssignable(value, field.TypeName, $"Field '{field.Name}'");
+                    target.SetField(reference.ReferenceSlot, value);
+                    return;
+                case FletReferenceKind.Index:
+                    SetIndex(reference.ReferenceIndex.Receiver, reference.ReferenceIndex.Index, value);
+                    return;
+                case FletReferenceKind.External:
+                    reference.ReferenceCell.Value = value;
+                    return;
+                case FletReferenceKind.NativeProperty:
+                    InvokeNativeReference(reference, value);
+                    return;
+                default:
+                    throw new InvalidOperationException("FLET2008: This ref target is not valid in generated IL.");
+            }
+        }
+
+        public bool AreObjectsEqual(FletObject left, FletObject right)
+        {
+            if (ReferenceEquals(left, right))
+                return true;
+            if (!ReferenceEquals(left.Owner, right.Owner) || left.ClassDefinition.Id != right.ClassDefinition.Id)
+                return false;
+            FletMethod? method = left.ClassDefinition.FindMethod("equals");
+            return method is not null && InvokeMethod(left, method, [FletValue.FromObject(right)]).AsBoolean();
+        }
+
+        public int GetObjectHashCode(FletObject value)
+        {
+            FletMethod? method = value.ClassDefinition.FindMethod("hashCode");
+            long hash = method is null ? value.Identity : InvokeMethod(value, method, []).AsInteger();
+            return unchecked((int)(hash ^ (hash >> 32)));
+        }
+
+        public string GetObjectDisplayString(FletObject value)
+        {
+            FletMethod? method = value.ClassDefinition.FindMethod("toString");
+            return method is null
+                ? $"<{value.ClassDefinition.Name} #{value.Identity}>"
+                : InvokeMethod(value, method, []).AsString();
+        }
+
+        private FletValue InvokeMethod(FletObject receiver, FletMethod method, IReadOnlyList<FletValue> arguments)
+        {
+            if (!_methods.TryGetValue(method.FunctionId, out WeakReference<MethodInfo>? targetReference) ||
+                !targetReference.TryGetTarget(out MethodInfo? target))
+                throw new InvalidOperationException($"FLET2404: Method '{method.Name}' was not generated.");
+            object?[] values = new object?[arguments.Count + 1];
+            values[0] = ConvertArgument(FletValue.FromObject(receiver), target.GetParameters()[0].ParameterType);
+            for (int index = 0; index < arguments.Count; index++)
+                values[index + 1] = ConvertArgument(arguments[index], target.GetParameters()[index + 1].ParameterType);
+            object? result = target.Invoke(null, values);
+            return result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);
+        }
+
+        private FletValue InvokeNativeReference(FletValue reference, FletValue? assignedValue)
+        {
+            NativeMemberDescriptor member = reference.ReferenceMember;
+            FletNativeFunction? implementation = assignedValue.HasValue ? member.Setter : member.Implementation;
+            if (implementation is null)
+                throw new InvalidOperationException(
+                    $"FLET3004: Native property '{member.QualifiedName}' is not writable.");
+            FletValue[] values = assignedValue.HasValue
+                ? [reference.ReferenceNativeReceiver, assignedValue.Value]
+                : [reference.ReferenceNativeReceiver];
+            return InvokeNative(implementation, member.QualifiedName, values, string.Empty, 0, 0);
+        }
+
+        private FletValue InvokeNative(
+            FletNativeFunction implementation,
+            string qualifiedName,
+            FletValue[] values,
+            string filePath,
+            int spanStart,
+            int spanLength)
+        {
+            FletCallContext callContext = new(host!, filePath, new TextSpan(spanStart, spanLength));
+            FletCallResult result;
+            try
+            {
+                result = implementation(ref callContext, values);
+            }
+            catch (Exception exception)
+            {
+                throw new InvalidOperationException(
+                    $"FLET3001: Native member '{qualifiedName}' failed: {exception.Message}", exception);
+            }
+            if (!result.IsSuccess)
+                throw new InvalidOperationException($"{result.Error!.Code}: {result.Error.Message}");
+            return result.Value;
+        }
+
+        private static object? ConvertArgument(FletValue value, Type type)
+        {
+            if (type == typeof(FletValue))
+                return value;
+            string typeName = FletTypeFacts.NumericTypes.FirstOrDefault(item => item.ClrType == type)?.CanonicalName ??
+                (type == typeof(bool) ? FletTypeFacts.Bool : FletTypeFacts.String);
+            return IlNativeCallOperations.ToClrValue(value, typeName);
+        }
+
+        private static void EnsureReference(FletValue reference)
+        {
+            if (reference.Kind != FletValueKind.Reference)
+                throw new InvalidOperationException("FLET2007: Expected a ref value.");
+        }
+    }
+
+    public sealed class IlContextLease
+    {
+        internal IlContextLease(int contextId)
+        {
+            ContextId = contextId;
+        }
+
+        internal int ContextId { get; }
+
+        ~IlContextLease()
+        {
+            Contexts.TryRemove(ContextId, out _);
+        }
+    }
+}
