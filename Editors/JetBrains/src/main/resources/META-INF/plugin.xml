@@ -105,6 +105,11 @@
             <className>com.frogengine.froglet.intentions.AddInferredTypeAnnotationIntention</className>
             <category>Froglet</category>
         </intentionAction>
+        <intentionAction>
+            <language>Froglet</language>
+            <className>com.frogengine.froglet.intentions.CreateMissingFrogletTypeIntention</className>
+            <category>Froglet declarations</category>
+        </intentionAction>
     </extensions>
     <actions>
         <action
@@ -112,6 +117,13 @@
             class="com.frogengine.froglet.generation.FrogletGenerateClassMemberAction"
             text="Froglet Class Member"
             description="Generate a Froglet constructor or value-method hook">
+            <add-to-group group-id="GenerateGroup" anchor="last"/>
+        </action>
+        <action
+            id="Froglet.GenerateDeclaration"
+            class="com.frogengine.froglet.generation.FrogletGenerateDeclarationAction"
+            text="Froglet Declaration"
+            description="Generate a top-level Froglet class, interface, abstract class, or function">
             <add-to-group group-id="GenerateGroup" anchor="last"/>
         </action>
         <action

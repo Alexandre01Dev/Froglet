@@ -36,4 +36,14 @@ public final class FrogletCompletionContributorTest {
         assertTrue(FrogletCompletionContributor.isSuperMemberPosition("return super.describe"));
         assertFalse(FrogletCompletionContributor.isSuperMemberPosition("super"));
     }
+
+    @Test
+    public void keepsDeclarationTemplatesInGenerateInsteadOfBasicCompletion() {
+        assertTrue(FrogletCompletionContributor.isDeclarationSnippet("class"));
+        assertTrue(FrogletCompletionContributor.isDeclarationSnippet("abstractclass"));
+        assertTrue(FrogletCompletionContributor.isDeclarationSnippet("interface"));
+        assertTrue(FrogletCompletionContributor.isDeclarationSnippet("fun"));
+        assertFalse(FrogletCompletionContributor.isDeclarationSnippet("for"));
+        assertFalse(FrogletCompletionContributor.isDeclarationSnippet("if"));
+    }
 }

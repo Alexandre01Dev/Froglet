@@ -48,6 +48,11 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             prefix.matches("(?s).*\\bsuper\\s*\\.\\s*$");
     }
 
+    static boolean isDeclarationSnippet(String label) {
+        return List.of("class", "abstractclass", "interface", "fun", "abstractfun",
+            "exportfun", "exportclass", "exportglobal", "init").contains(label);
+    }
+
     static String inheritanceTypePosition(String prefix) {
         if (prefix.matches(
             "(?s).*\\b(?:abstract\\s+)?class\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+extends\\s+" +
@@ -244,6 +249,12 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletFunctionDeclaration.class) == null &&
                 com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletConstructorDeclaration.class) == null;
             for (FrogletGeneratedSyntax.Snippet snippet : FrogletGeneratedSyntax.SNIPPETS) {
+                // Top-level declarations are deliberately generated through Alt+Insert. Keeping
+                // them out of ordinary completion prevents accepting a class/interface template
+                // when the user only intended to complete the keyword.
+                if (isDeclarationSnippet(snippet.label())) {
+                    continue;
+                }
                 boolean classOnly = List.of(
                     "init", "readonlyfield", "privatefield", "tostring", "equalshashcode",
                     "hashcodeequals", "valuehooks"
