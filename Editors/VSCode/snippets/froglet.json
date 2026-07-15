@@ -16,6 +16,33 @@
     ],
     "description": "Class declaration"
   },
+  "Value type declaration": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name}${2:: Interface} {",
+      "    ${3:Type} ${4:field} = ${5:value};",
+      "",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Value type declaration"
+  },
+  "Static class or struct function": {
+    "prefix": "staticfun",
+    "body": [
+      "static fun ${1:name}(${2:parameters}): ${3:Void} {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Static class or struct function"
+  },
+  "Static class or struct field": {
+    "prefix": "staticfield",
+    "body": [
+      "static ${1:Type} ${2:name} = ${0:value};"
+    ],
+    "description": "Static class or struct field"
+  },
   "Interface declaration": {
     "prefix": "interface",
     "body": [
@@ -50,6 +77,102 @@
       "const ${1:Type} ${2:name} = ${0:value};"
     ],
     "description": "Type-first constant declaration"
+  },
+  "Empty typed List construction": {
+    "prefix": "listempty",
+    "body": [
+      "List<${1:Type}>()"
+    ],
+    "description": "Empty typed List construction"
+  },
+  "Nullable fallback expression": {
+    "prefix": "coalesce",
+    "body": [
+      "${1:optional} ?? ${0:fallback}"
+    ],
+    "description": "Nullable fallback expression"
+  },
+  "Assign fallback to an optional variable when null": {
+    "prefix": "coalesceassign",
+    "body": [
+      "${1:optionalVariable} ??= ${0:fallback};"
+    ],
+    "description": "Assign fallback to an optional variable when null"
+  },
+  "Run an expression when the current scope exits": {
+    "prefix": "defer",
+    "body": [
+      "defer ${0:resource.dispose()};"
+    ],
+    "description": "Run an expression when the current scope exits"
+  },
+  "Scoped resource with automatic dispose() cleanup": {
+    "prefix": "using",
+    "body": [
+      "using ${1:Resource} ${2:resource} = ${3:Resource}() {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Scoped resource with automatic dispose() cleanup"
+  },
+  "Throw a Froglet error expression": {
+    "prefix": "throw",
+    "body": [
+      "throw ${0:\"message\"};"
+    ],
+    "description": "Throw a Froglet error expression"
+  },
+  "Rethrow the current caught Error": {
+    "prefix": "rethrow",
+    "body": [
+      "throw;"
+    ],
+    "description": "Rethrow the current caught Error"
+  },
+  "Catch a Froglet Error or custom Error subclass": {
+    "prefix": "trycatch",
+    "body": [
+      "try {",
+      "    ${1}",
+      "} catch (error: Error) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Catch a Froglet Error or custom Error subclass"
+  },
+  "Run cleanup after normal or exceptional completion": {
+    "prefix": "tryfinally",
+    "body": [
+      "try {",
+      "    ${1}",
+      "} finally {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Run cleanup after normal or exceptional completion"
+  },
+  "Test and bind a narrowed value": {
+    "prefix": "isbind",
+    "body": [
+      "if (${1:value} is ${2:Type} ${3:typedValue}) {",
+      "    ${0}",
+      "}"
+    ],
+    "description": "Test and bind a narrowed value"
+  },
+  "Safely access an optional receiver": {
+    "prefix": "safeaccess",
+    "body": [
+      "${1:value}?.${0:member}"
+    ],
+    "description": "Safely access an optional receiver"
+  },
+  "Require an optional value or throw a structured Error": {
+    "prefix": "require",
+    "body": [
+      "${1:value} ?? throw Error(\"${2:VALUE_REQUIRED}\", \"${0:value is required}\");"
+    ],
+    "description": "Require an optional value or throw a structured Error"
   },
   "Grouped import": {
     "prefix": "importgroup",

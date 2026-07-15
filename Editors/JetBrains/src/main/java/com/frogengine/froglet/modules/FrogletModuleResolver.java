@@ -419,7 +419,9 @@ public final class FrogletModuleResolver {
     public static boolean hasInvalidImportedTopLevel(@NotNull PsiFile file) {
         for (PsiElement child : file.getChildren()) {
             IElementType type = child.getNode() == null ? null : child.getNode().getElementType();
-            if (type == FrogletElementTypes.IMPORT_DECLARATION || type == FrogletElementTypes.EXCLUDE_DECLARATION ||
+            if (type == FrogletElementTypes.IMPORT_DECLARATION || type == FrogletElementTypes.INCLUDE_DECLARATION ||
+                type == FrogletElementTypes.USE_DECLARATION || type == FrogletElementTypes.ANNOTATION ||
+                type == FrogletElementTypes.EXCLUDE_DECLARATION ||
                 type == FrogletElementTypes.FUNCTION_DECLARATION ||
                 type == FrogletElementTypes.EXPORT_DECLARATION || type == FrogletTokenTypes.NEW_LINE ||
                 type == FrogletTokenTypes.SEMICOLON || type == FrogletTokenTypes.LINE_COMMENT ||

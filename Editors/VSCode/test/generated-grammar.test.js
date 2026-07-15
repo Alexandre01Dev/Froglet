@@ -70,7 +70,7 @@ test("generated grammar highlights initial classes and this", () => {
   assert.equal(grammarText.includes("\\b(?:new)\\b"), false);
 });
 
-test("generated grammar scopes supported type-first layouts without matching incomplete declarations", () => {
+test("generated grammar scopes initialized and defaultable nullable type-first layouts", () => {
   const grammar = JSON.parse(
     readFileSync(path.join(extensionRoot, "syntaxes/froglet.tmLanguage.json"), "utf8")
   );
@@ -78,12 +78,14 @@ test("generated grammar scopes supported type-first layouts without matching inc
   const unknownPattern = new RegExp(grammar.repository.typeFirstDeclaration.match, "u");
 
   for (const declaration of [
-    "Sprite player = value", "var Sprite enemy = value", "const Sprite main = value"
+    "Sprite player = value", "var Sprite enemy = value", "const Sprite main = value",
+    "Int score;", "Int? nullableScore;"
   ]) {
     assert.match(declaration, knownPattern);
   }
   assert.match("Mystery contract = value", unknownPattern);
-  for (const nonDeclaration of ["Sprite player;", "var player: Sprite = value", "Sprite(value)"]) {
+  assert.match("Mystery? contract;", unknownPattern);
+  for (const nonDeclaration of ["var player: Sprite = value", "Sprite(value)"]) {
     assert.equal(knownPattern.test(nonDeclaration), false);
     assert.equal(unknownPattern.test(nonDeclaration), false);
   }
@@ -192,6 +194,9 @@ test("generated completion metadata contains exact types, members, globals, and 
   const stringMembers = language.typeMembers
     .filter((member) => member.type === "String")
     .map((member) => member.name);
+  const errorMembers = language.typeMembers
+    .filter((member) => member.type === "Error")
+    .map((member) => member.name);
   const spriteMembers = language.typeMembers
     .filter((member) => member.type === "Sprite")
     .map((member) => member.name);
@@ -206,13 +211,16 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.deepEqual(typeNames,
     [
       "Any", "Null", "Bool", "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16",
-      "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "List", "Map", "Void",
+      "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Disposable", "List", "Map", "Void",
       "Sprite"
     ]);
   assert.deepEqual(stringMembers, [
     "length", "isEmpty", "contains", "startsWith", "endsWith", "indexOf",
     "substring", "replace", "trim", "toUpper", "toLower"
   ]);
+  assert.deepEqual(errorMembers, ["code", "message", "filePath"]);
+  assert.ok(language.eventSymbols.some((event) => event.name === "runtime.error" &&
+    event.signature === "runtime.error(error: Error)"));
   assert.deepEqual(spriteMembers, [
     "x", "y", "setPosition", "move", "setSize", "setColor", "setRotation", "setVisible", "destroy"
   ]);
@@ -235,12 +243,14 @@ test("generated completion metadata contains exact types, members, globals, and 
     "FLET1202", "FLET1204", "FLET1205", "FLET1206",
     "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219", "FLET1220", "FLET1221",
     "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226", "FLET1227",
-    "FLET1228", "FLET1229", "FLET1230", "FLET1231", "FLET1233", "FLET1234",
+    "FLET1228", "FLET1229", "FLET1230", "FLET1231", "FLET1233", "FLET1234", "FLET1235",
+    "FLET1237", "FLET1238", "FLET1240", "FLET1242", "FLET1243", "FLET1244", "FLET1245",
     "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305",
     "FLET1306", "FLET1307", "FLET1308", "FLET1309",
     "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",
     "FLET1411", "FLET1412", "FLET1413", "FLET1415", "FLET1416", "FLET1417", "FLET1418", "FLET1419",
     "FLET1420", "FLET1421", "FLET1422", "FLET1423", "FLET1424", "FLET1425", "FLET1426", "FLET1427", "FLET1428",
+    "FLET1430", "FLET1431", "FLET1432", "FLET1433", "FLET1434", "FLET1435",
     "FLET2001", "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2403", "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505",
     "FLET2506",
     "FLET3004", "FLET4005", "FLET4006", "FLET4007", "FLET5004"
@@ -256,7 +266,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.classes.constructorKeyword, "init");
   assert.equal(language.classes.constFieldInitialization, false);
   assert.equal(language.classes.readonlyFieldInitialization, true);
-  assert.deepEqual(language.classes.fieldModifiers, ["private", "readonly"]);
+  assert.deepEqual(language.classes.fieldModifiers, ["private", "readonly", "static"]);
+  assert.equal(language.classes.staticMembers, true);
   assert.equal(language.classes.privateFieldsInGeneratedWrappers, false);
   assert.deepEqual(language.classes.getterOnlyWrapperModifiers, ["const", "readonly"]);
   assert.equal(language.classes.inheritance, true);

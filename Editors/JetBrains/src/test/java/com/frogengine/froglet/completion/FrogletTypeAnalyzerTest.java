@@ -139,6 +139,67 @@ public final class FrogletTypeAnalyzerTest {
     }
 
     @Test
+    public void validatesNullCoalescingAndOptionalVariableAssignment() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            Int? optional = null;
+            Int required = 1;
+            ref alias = optional;
+            var value = optional ?? 42;
+            optional ??= 7;
+            required ?? 2;
+            alias ??= 3;
+            """);
+
+        assertTrue(issues.stream().anyMatch(issue -> issue.code().equals("FLET1215") &&
+            issue.message().contains("found 'Int'")));
+        assertTrue(issues.stream().anyMatch(issue -> issue.code().equals("FLET1107") &&
+            issue.message().contains("ordinary optional")));
+    }
+
+    @Test
+    public void requiresAnInitializerForUsingResources() {
+        var issues = FrogletTypeAnalyzer.analyze("using Resource resource { resource.dispose(); }");
+
+        assertTrue(issues.stream().anyMatch(issue -> issue.code().equals("FLET1234") &&
+            issue.message().contains("using declaration requires an initializer")));
+    }
+
+    @Test
+    public void validatesDisposableResourcesAndVersionTwelveSafeAccessRules() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            class Resource { }
+            class GoodResource : Disposable { fun dispose(): Void { } }
+            String? value = null;
+            var safe = value?.length;
+            value?.length = 1;
+            var invalidBinding = value is String text;
+            if (value is String text) { print(text); }
+            print(value.length);
+            using Resource resource = Resource() { }
+            """);
+
+        assertTrue(issues.stream().map(FrogletTypeAnalyzer.Issue::code).collect(java.util.stream.Collectors.toSet())
+            .containsAll(java.util.Set.of("FLET1242", "FLET1243", "FLET1244", "FLET1245")));
+    }
+
+    @Test
+    public void validatesCatchParametersAndRejectsDeferInsideTry() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            try {
+                defer print("cleanup");
+                throw "failed";
+            } catch (error: String) { throw; }
+            try { } catch (ref error: Error) { }
+            throw;
+            """);
+
+        assertEquals(
+            java.util.List.of("FLET1238", "FLET1237", "FLET1240", "FLET1239"),
+            issues.stream().map(FrogletTypeAnalyzer.Issue::code).toList()
+        );
+    }
+
+    @Test
     public void acceptsCompoundMembersIndexesAndIndexedReferenceAliases() {
         var issues = FrogletTypeAnalyzer.analyze("""
             class Counter { var value: Int = 0; }
@@ -203,5 +264,21 @@ public final class FrogletTypeAnalyzerTest {
             """);
 
         assertEquals(java.util.List.of(), issues);
+    }
+
+    @Test
+    public void acceptsTypedErrorCatchesAndReportsUnknownIsTypes() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            class SaveError extends Error { String savePath; }
+            Int? value = null;
+            Int required = value ?? throw Error("VALUE_REQUIRED", "value is required");
+            try { throw SaveError("saves/slot-1.json"); }
+            catch (error: SaveError) { var match = error is SaveError; }
+            catch (error: String) { }
+            var invalid = value is MissingError;
+            """);
+
+        assertEquals(java.util.List.of("FLET1238", "FLET1214"),
+            issues.stream().map(FrogletTypeAnalyzer.Issue::code).toList());
     }
 }

@@ -43,7 +43,7 @@ function getCompletionContext(source, caretOffset) {
 
 function inferReceiverType(source, caretOffset, symbols) {
   const tokens = tokenize(source.slice(0, caretOffset));
-  const dotIndex = tokens.findLastIndex((token) => token.text === ".");
+  const dotIndex = tokens.findLastIndex((token) => token.text === "." || token.text === "?.");
   return dotIndex <= 0 ? ANY : inferExpressionType(tokens, dotIndex - 1, symbols);
 }
 
@@ -121,7 +121,7 @@ function collectVisibleValues(tokens, functions, caretOffset) {
       break;
     }
 
-    if (token.text === "fun" || token.text === "on" || token.text === "init") {
+    if (token.text === "fun" || token.text === "on" || token.text === "init" || token.text === "catch") {
       const openParenthesis = findNext(tokens, index + 1, "(");
       if (openParenthesis >= 0) {
         pendingParameters = parseParameters(tokens, openParenthesis).values;
@@ -143,6 +143,50 @@ function collectVisibleValues(tokens, functions, caretOffset) {
         declaredType: isRange || isListType(collectionType),
         iterationVariable: true
       }];
+    }
+
+    if (["if", "while"].includes(token.text) && tokens[index + 1]?.text === "(") {
+      const close = findMatchingClose(tokens, index + 1, "(", ")");
+      const openBlock = close >= 0 && tokens[close + 1]?.text === "{" ? close + 1 : -1;
+      const isIndex = close >= 0 ? tokens.findIndex((candidate, candidateIndex) =>
+        candidateIndex > index + 1 && candidateIndex < close && candidate.text === "is") : -1;
+      if (openBlock >= 0 && isIndex >= 0 && isIdentifier(tokens[isIndex + 1]) && isIdentifier(tokens[isIndex + 2])) {
+        pendingParameters = [...pendingParameters, {
+          name: tokens[isIndex + 2].text,
+          typeName: tokens[isIndex + 1].text,
+          declaredType: true,
+          narrowedBinding: true
+        }];
+      } else if (openBlock >= 0 && isIdentifier(tokens[index + 2]) && tokens[index + 3]?.text === "!=" &&
+          tokens[index + 4]?.text === "null") {
+        const original = mergeScopes(scopes).get(tokens[index + 2].text);
+        if (original?.typeName?.endsWith("?")) {
+          pendingParameters = [...pendingParameters, { ...original, typeName: original.typeName.slice(0, -1) }];
+        }
+      }
+    }
+
+    if (token.text === "using") {
+      const declaration = parseVariable(tokens, index + 1);
+      const blockIndex = declaration ? findNext(tokens, declaration.nameIndex + 1, "{") : -1;
+      if (declaration && blockIndex >= 0) {
+        let typeName = declaration.typeName;
+        if ((!declaration.declaredType || declaration.typeName === "List") &&
+            tokens[declaration.initializerIndex]) {
+          typeName = inferInitializerType(tokens, declaration.initializerIndex, scopes, functions);
+        }
+        const name = tokens[declaration.nameIndex].text;
+        pendingParameters = [{
+          name,
+          typeName,
+          declaredType: declaration.declaredType,
+          readOnly: declaration.readOnly,
+          reference: declaration.reference,
+          usingResource: true
+        }];
+        index = blockIndex - 1;
+        continue;
+      }
     }
 
     if (token.text === "{") {
@@ -209,12 +253,16 @@ function parseVariable(tokens, index) {
   }
 
   const firstType = parseTypeReference(tokens, cursor);
-  if (firstType && isIdentifier(tokens[firstType.nextIndex]) && tokens[firstType.nextIndex + 1]?.text === "=") {
+  if (firstType && isIdentifier(tokens[firstType.nextIndex]) &&
+      declarationBoundary(tokens[firstType.nextIndex + 1])) {
+    const equalsIndex = tokens[firstType.nextIndex + 1]?.text === "="
+      ? firstType.nextIndex + 1
+      : -1;
     return {
       nameIndex: firstType.nextIndex,
       typeName: firstType.name,
       declaredType: true,
-      initializerIndex: firstType.nextIndex + 2,
+      initializerIndex: equalsIndex >= 0 ? equalsIndex + 1 : tokens.length,
       readOnly: modifier === "const",
       reference,
       layout: modifier ? `${modifier}-type-first` : "type-first"
@@ -249,6 +297,14 @@ function parseVariable(tokens, index) {
   };
 }
 
+function declarationBoundary(token) {
+  return !token || token.text === "=" || token.text === ";" || token.text === "}" ||
+    token.kind === "newline" || token.kind === "newLine" ||
+    token.kind === "identifier" && (/^[A-Z]/u.test(token.text) ||
+      ["fun", "on", "var", "const", "class", "abstract", "interface", "export", "import", "include", "use", "exclude"]
+        .includes(token.text));
+}
+
 function inferInitializerType(tokens, index, scopes, functions) {
   const end = initializerExpressionEnd(tokens, index);
   return inferExpressionRange(tokens, index, end, {
@@ -269,6 +325,20 @@ function inferExpressionRange(tokens, start, end, symbols) {
   while (tokens[start]?.text === "(" && matchingClose(tokens, start, "(", ")") === end - 1) {
     start++;
     end--;
+  }
+  const coalescing = findTopLevelCoalescingOperator(tokens, start, end);
+  if (coalescing >= 0) {
+    const left = inferExpressionRange(tokens, start, coalescing, symbols);
+    const right = inferExpressionRange(tokens, coalescing + 1, end, symbols);
+    if (left === "Any") return right === "Never" || right === "Any" ? ANY : right;
+    if (right === "Never") return left.endsWith("?") ? left.slice(0, -1) : left;
+    return left.endsWith("?") ? left.slice(0, -1) : ANY;
+  }
+  if (findTopLevelIsOperator(tokens, start, end) >= 0) {
+    return "Bool";
+  }
+  if (tokens[start]?.text === "throw") {
+    return "Never";
   }
   const binary = findTopLevelArithmeticOperator(tokens, start, end);
   if (binary >= 0) {
@@ -310,19 +380,25 @@ function inferExpressionRange(tokens, start, end, symbols) {
   }
   if (token.text === ")") {
     const openIndex = matchingOpenParenthesis(tokens, endIndex);
+    const constructedType = openIndex >= 0 ? parseTypeReference(tokens, start) : undefined;
+    if (constructedType && constructedType.nextIndex === openIndex && isListType(constructedType.name)) {
+      return constructedType.name;
+    }
     if (openIndex > 0 && isIdentifier(tokens[openIndex - 1])) {
       const targetName = tokens[openIndex - 1].text;
-      if (tokens[openIndex - 2]?.text === ".") {
+      if ([".", "?."].includes(tokens[openIndex - 2]?.text)) {
         const receiverType = inferExpressionRange(tokens, start, openIndex - 2, symbols);
-        return memberReturnType(receiverType, targetName);
+        const memberType = memberReturnType(receiverType, targetName);
+        return tokens[openIndex - 2].text === "?." ? nullableMemberType(memberType) : memberType;
       }
       return callableReturnType(targetName, symbols.functions);
     }
   }
   if (isIdentifier(token)) {
-    if (tokens[endIndex - 1]?.text === ".") {
+    if ([".", "?."].includes(tokens[endIndex - 1]?.text)) {
       const receiverType = inferExpressionRange(tokens, start, endIndex - 1, symbols);
-      return memberReturnType(receiverType, token.text);
+      const memberType = memberReturnType(receiverType, token.text);
+      return tokens[endIndex - 1].text === "?." ? nullableMemberType(memberType) : memberType;
     }
     return symbols.visibleValues.get(token.text)?.typeName ?? ANY;
   }
@@ -371,6 +447,28 @@ function findTopLevelArithmeticOperator(tokens, start, end) {
       }
     }
     if (candidate >= 0) return candidate;
+  }
+  return -1;
+}
+
+function findTopLevelCoalescingOperator(tokens, start, end) {
+  let depth = 0;
+  for (let index = start; index < end; index++) {
+    const text = tokens[index].text;
+    if (["(", "[", "{"].includes(text)) depth++;
+    else if ([")", "]", "}"].includes(text)) depth--;
+    else if (depth === 0 && text === "??") return index;
+  }
+  return -1;
+}
+
+function findTopLevelIsOperator(tokens, start, end) {
+  let depth = 0;
+  for (let index = start; index < end; index++) {
+    const text = tokens[index].text;
+    if (["(", "[", "{"].includes(text)) depth++;
+    else if ([")", "]", "}"].includes(text)) depth--;
+    else if (depth === 0 && text === "is") return index;
   }
   return -1;
 }
@@ -497,6 +595,10 @@ function memberReturnType(receiverType, memberName) {
     (member) => member.type === runtimeType(receiverType) && member.name === memberName
   );
   return member?.returnType === "T" ? listElementType(receiverType) : member?.returnType ?? ANY;
+}
+
+function nullableMemberType(typeName) {
+  return typeName === "Any" || typeName === "Void" || typeName.endsWith("?") ? typeName : `${typeName}?`;
 }
 
 function matchingOpenParenthesis(tokens, closeIndex) {
@@ -665,8 +767,9 @@ function tokenize(source) {
       tokens.push({ kind: "number", text: source.slice(start, position), start, end: position, closed: true });
       continue;
     }
+    const threeCharacters = source.slice(position, position + 3);
     const twoCharacters = source.slice(position, position + 2);
-    position += ["==", "!=", "<=", ">=", "&&", "||", "..", "+=", "-=", "*=", "/=", "%="].includes(
+    position += threeCharacters === "??=" ? 3 : ["==", "!=", "<=", ">=", "&&", "||", "??", "?.", "..", "+=", "-=", "*=", "/=", "%="].includes(
       twoCharacters
     ) ? 2 : 1;
     tokens.push({ kind: "punctuation", text: source.slice(start, position), start, end: position, closed: true });

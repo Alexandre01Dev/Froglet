@@ -11,6 +11,8 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     private readonly FletValue[] _globals;
     private readonly NativeMemberCacheEntry[] _nativeMemberCaches;
     private readonly HashSet<(long Identity, string Method)> _activeObjectHooks = [];
+    private readonly List<ExceptionHandler> _exceptionHandlers = [];
+    private readonly List<FletThrownError> _caughtErrors = [];
     private FletValue[] _stack;
     private CallFrame[] _callFrames;
     private int _stackPointer;
@@ -20,6 +22,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     private long _objectHandleGeneration = 1;
     private long _activeInstructionBudget;
     private long _executedInstructionCount;
+    private FletValue? _unhandledErrorValue;
     private bool _isInitialized;
     private int _executionState;
     private int _executionThreadId;
@@ -58,6 +61,8 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             _objectHandleGeneration++;
             _isInitialized = false;
             FletExecutionResult result = ExecuteInstructions(0, executionOptions, stopOnRootReturn: false);
+            if (!result.IsSuccess && result.Error is not null)
+                DispatchUnhandledError(result.Error, executionOptions, _unhandledErrorValue);
             _isInitialized = result.IsSuccess;
             return result;
         }
@@ -124,7 +129,13 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             if (error is not null)
                 return FletExecutionResult.Failure(error);
 
-            return ExecuteInstructions(entryPoint, executionOptions, stopOnRootReturn: true);
+            FletExecutionResult result = ExecuteInstructions(entryPoint, executionOptions, stopOnRootReturn: true);
+            if (!result.IsSuccess && result.Error is not null &&
+                !string.Equals(eventName, "runtime.error", StringComparison.Ordinal))
+            {
+                DispatchUnhandledError(result.Error, executionOptions, _unhandledErrorValue);
+            }
+            return result;
         }
         finally
         {
@@ -252,8 +263,10 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 executedInstructionCount = ++_executedInstructionCount;
                 FletRuntimeError? error;
 
-                switch (instruction.OpCode)
+                try
                 {
+                    switch (instruction.OpCode)
+                    {
                     case OpCode.LoadConstant:
                         Push(_module.Constants[instruction.Operand]);
                         break;
@@ -272,47 +285,55 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                     case OpCode.CreateLocalReference:
                         error = ExecuteCreateLocalReference(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.CreateGlobalReference:
                         error = ExecuteCreateGlobalReference(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.CreateObjectFieldReference:
                         error = ExecuteCreateObjectFieldReference(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.CreateNativePropertyReference:
                         error = ExecuteCreateNativePropertyReference(instructionPointer, instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.CreateIndexReference:
                         error = ExecuteCreateIndexReference(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.LoadReference:
                         error = ExecuteLoadReference(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.StoreReference:
                         error = ExecuteStoreReference(instruction, preserveValue: true);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.StoreReferenceDiscard:
                         error = ExecuteStoreReference(instruction, preserveValue: false);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.CheckType:
                         error = ExecuteTypeCheck(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.TypeIs:
+                        error = ExecuteTypeIs(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.CopyValue:
+                        Push(CopyValue(Pop()));
                         break;
                     case OpCode.Duplicate:
                         Push(PeekValue());
@@ -324,12 +345,12 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                     case OpCode.Remainder:
                         error = ExecuteBinary(instruction.OpCode, instruction.Span);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.Negate:
                         error = ExecuteNegate(instruction.Span);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.Not:
                         Push(FletValue.FromBoolean(!Pop().IsTruthy()));
@@ -344,7 +365,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                     case OpCode.GreaterOrEqual:
                         error = ExecuteComparison(instruction.OpCode, instruction.Span);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.ToBoolean:
                         Push(FletValue.FromBoolean(Pop().IsTruthy()));
@@ -359,106 +380,166 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                     case OpCode.CallFlet:
                         error = EnterFunction(instruction, instructionPointer, out int entryPoint);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         instructionPointer = entryPoint - 1;
                         break;
                     case OpCode.CallObjectMethod:
                         error = ExecuteObjectMethodCall(instruction, instructionPointer, out int objectEntryPoint);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         instructionPointer = objectEntryPoint - 1;
                         break;
                     case OpCode.CallNative:
                         error = ExecuteNativeCall(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.CreateObject:
                         error = ExecuteCreateObject(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.CreateError:
+                        error = ExecuteCreateError(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.GetObjectField:
                         error = ExecuteGetObjectField(instruction);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.SetObjectField:
                         error = ExecuteSetObjectField(instruction, allowReadOnly: false);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.InitializeObjectField:
                         error = ExecuteSetObjectField(instruction, allowReadOnly: true);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.CreateList:
                         error = ExecuteCreateList(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.CreateMap:
                         error = ExecuteCreateMap(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.GetIndex:
                         error = ExecuteGetIndex(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.SetIndex:
                         error = ExecuteSetIndex(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.SliceList:
                         error = ExecuteSliceList(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.GetIterationVersion:
                         error = ExecuteGetIterationVersion(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.GetIterationCount:
                         error = ExecuteGetIterationCount(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.GetIterationItem:
                         error = ExecuteGetIterationItem(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
                         break;
                     case OpCode.CheckRangeStep:
                         error = ExecuteCheckRangeStep(instruction);
                         if (error is not null)
                         {
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         }
+                        break;
+                    case OpCode.EnterTry:
+                        if ((uint)instruction.Operand2 >= (uint)_module.Constants.Count ||
+                            _module.Constants[instruction.Operand2].Kind != FletValueKind.String)
+                        {
+                            throw new FletVmErrorException(Error(
+                                "FLET9024",
+                                "ENTER_TRY contains an invalid catch type.",
+                                instruction.Span));
+                        }
+                        _exceptionHandlers.Add(new ExceptionHandler(
+                            instruction.Operand,
+                            _module.Constants[instruction.Operand2].AsString(),
+                            _callFramePointer,
+                            _stackPointer));
+                        break;
+                    case OpCode.LeaveTry:
+                        if (_exceptionHandlers.Count == 0)
+                        {
+                            return FletExecutionResult.Failure(Error(
+                                "FLET9024",
+                                "LEAVE_TRY was executed without an active handler.",
+                                instruction.Span), executedInstructionCount);
+                        }
+                        _exceptionHandlers.RemoveAt(_exceptionHandlers.Count - 1);
+                        break;
+                    case OpCode.LeaveCatch:
+                        if (_caughtErrors.Count == 0)
+                        {
+                            return FletExecutionResult.Failure(Error(
+                                "FLET9025",
+                                "LEAVE_CATCH was executed without an active caught error.",
+                                instruction.Span), executedInstructionCount);
+                        }
+                        _caughtErrors.RemoveAt(_caughtErrors.Count - 1);
+                        break;
+                    case OpCode.Throw:
+                        if (instruction.Operand == 1 && _caughtErrors.Count == 0)
+                        {
+                            return FletExecutionResult.Failure(Error(
+                                "FLET9026",
+                                "A bare throw was executed without an active caught error.",
+                                instruction.Span), executedInstructionCount);
+                        }
+                        FletThrownError thrown = instruction.Operand == 1
+                            ? _caughtErrors[^1]
+                            : CreateThrownError(Pop(), instruction.Span);
+                        if (instruction.Operand == 1)
+                            _caughtErrors.RemoveAt(_caughtErrors.Count - 1);
+                        if (!TryHandleThrownError(thrown, out int catchInstructionPointer))
+                        {
+                            _unhandledErrorValue = thrown.Value;
+                            return FletExecutionResult.Failure(thrown.RuntimeError, executedInstructionCount);
+                        }
+                        instructionPointer = catchInstructionPointer - 1;
                         break;
                     case OpCode.GetNativeProperty:
                         error = ExecuteNativeMember(
@@ -467,7 +548,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                             NativeMemberKind.Property,
                             0);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.CallNativeMethod:
                         error = ExecuteNativeMember(
@@ -476,12 +557,13 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                             NativeMemberKind.Method,
                             instruction.Operand2);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.Return:
+                        RemoveHandlersForCurrentFrame();
                         error = ReturnFromFunction(instruction, out int returnInstructionPointer);
                         if (error is not null)
-                            return FletExecutionResult.Failure(error, executedInstructionCount);
+                            throw new FletVmErrorException(error);
                         if (stopOnRootReturn &&
                             returnInstructionPointer == -1 &&
                             _callFramePointer == rootCallFrameDepth)
@@ -495,11 +577,22 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                         break;
                     case OpCode.Halt:
                         return FletExecutionResult.Success(FletValue.Null, executedInstructionCount);
-                    default:
-                        return FletExecutionResult.Failure(Error(
-                            "FLET9004",
-                            $"Unknown opcode '{instruction.OpCode}'.",
-                            instruction.Span), executedInstructionCount);
+                        default:
+                            return FletExecutionResult.Failure(Error(
+                                "FLET9004",
+                                $"Unknown opcode '{instruction.OpCode}'.",
+                                instruction.Span), executedInstructionCount);
+                    }
+                }
+                catch (FletVmErrorException exception)
+                {
+                    if (TryHandleThrownError(exception.Error, out int catchInstructionPointer))
+                    {
+                        instructionPointer = catchInstructionPointer - 1;
+                        continue;
+                    }
+
+                    return FletExecutionResult.Failure(exception.Error, executedInstructionCount);
                 }
             }
         }
@@ -526,8 +619,33 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         Array.Clear(_stack, 0, _stackPointer);
         _stackPointer = 0;
         _callFramePointer = 0;
+        _exceptionHandlers.Clear();
+        _caughtErrors.Clear();
+        _unhandledErrorValue = null;
         if (clearGlobals)
             Array.Clear(_globals);
+    }
+
+    private void DispatchUnhandledError(
+        FletRuntimeError error,
+        FletExecutionOptions options,
+        FletValue? errorValue = null)
+    {
+        FletEventHandler? handler = _module.EventHandlers.FirstOrDefault(candidate =>
+            string.Equals(candidate.EventName, "runtime.error", StringComparison.Ordinal));
+        if (handler is null || handler.ParameterCount != 1)
+            return;
+
+        ResetExecutionState(clearGlobals: false);
+        Push(errorValue ?? FletValue.FromError(error));
+        Instruction callInstruction = new(
+            OpCode.CallFlet,
+            handler.FunctionId,
+            1,
+            handler.Span,
+            handler.SourceIndex);
+        if (EnterFunction(callInstruction, -1, out int entryPoint) is null)
+            ExecuteInstructions(entryPoint, options, stopOnRootReturn: true);
     }
 
     private static FletExecutionOptions ValidateOptions(FletExecutionOptions? options)
@@ -677,7 +795,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
 
         FletMethod? method = left.ClassDefinition.FindMethod("equals");
         if (method is null)
-            return false;
+            return left.ClassDefinition.IsStruct && left.FieldValues.SequenceEqual(right.FieldValues);
 
         FletValue result = InvokeObjectHook(left, method, [FletValue.FromObject(right)]);
         return result.AsBoolean();
@@ -687,7 +805,14 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     {
         FletMethod? method = value.ClassDefinition.FindMethod("hashCode");
         if (method is null)
-            return StableIdentityHash(value.Identity);
+        {
+            if (!value.ClassDefinition.IsStruct)
+                return StableIdentityHash(value.Identity);
+            HashCode structuralHash = new();
+            foreach (FletValue field in value.FieldValues)
+                structuralHash.Add(field);
+            return structuralHash.ToHashCode();
+        }
 
         long hash = InvokeObjectHook(value, method, []).AsInteger();
         return unchecked((int)(hash ^ (hash >> 32)));
@@ -697,7 +822,9 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     {
         FletMethod? method = value.ClassDefinition.FindMethod("toString");
         return method is null
-            ? $"<{value.ClassDefinition.Name} #{value.Identity}>"
+            ? value.ClassDefinition.IsStruct
+                ? $"{value.ClassDefinition.Name}(" + string.Join(", ", value.FieldValues.Select(field => field.ToDisplayString())) + ")"
+                : $"<{value.ClassDefinition.Name} #{value.Identity}>"
             : InvokeObjectHook(value, method, []).AsString();
     }
 
@@ -706,6 +833,19 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     int IFletObjectRuntime.GetObjectHashCode(FletObject value) => GetObjectHashCode(value);
 
     string IFletObjectRuntime.GetObjectDisplayString(FletObject value) => GetObjectDisplayString(value);
+
+    FletValue IFletObjectRuntime.CreateDefaultList() =>
+        FletValue.FromList(new FletList(_nextObjectIdentity++, []));
+
+    FletValue IFletObjectRuntime.CreateDefaultMap() =>
+        FletValue.FromMap(new FletMap(_nextObjectIdentity++, []));
+
+    FletValue IFletObjectRuntime.CopyValue(FletValue value) => CopyValue(value);
+
+    private FletValue CopyValue(FletValue value) =>
+        value.Kind == FletValueKind.Object && value.AsObject().ClassDefinition.IsStruct
+            ? FletValue.FromObject(value.AsObject().Copy(_nextObjectIdentity++))
+            : value;
 
     private FletValue InvokeObjectHook(
         FletObject receiver,
@@ -963,6 +1103,19 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             instruction.Span);
     }
 
+    private FletRuntimeError? ExecuteTypeIs(Instruction instruction)
+    {
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return Error("FLET9028", "TYPE_IS contains an invalid type name.", instruction.Span);
+        }
+
+        string typeName = _module.Constants[instruction.Operand].AsString();
+        Push(FletValue.FromBoolean(FletTypeFacts.IsValueAssignableTo(Pop(), typeName)));
+        return null;
+    }
+
     private FletRuntimeError? ExecuteCreateObject(Instruction instruction)
     {
         if ((uint)instruction.Operand >= (uint)_module.Classes.Count)
@@ -974,6 +1127,35 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         if (classDefinition.IsAbstract)
             return Error("FLET2401", $"Abstract class '{classDefinition.Name}' cannot be instantiated.", instruction.Span);
         Push(FletValue.FromObject(new FletObject(this, classDefinition, _nextObjectIdentity++)));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteCreateError(Instruction instruction)
+    {
+        if (instruction.Operand is < 1 or > 2 || instruction.Operand > _stackPointer)
+            return Error("FLET9027", "Error construction has invalid argument metadata.", instruction.Span);
+
+        string message;
+        string code;
+        if (instruction.Operand == 1)
+        {
+            FletValue messageValue = Pop();
+            if (messageValue.Kind != FletValueKind.String)
+                return Error("FLET2005", "Error message must be a String.", instruction.Span);
+            code = "FLET4000";
+            message = messageValue.AsString();
+        }
+        else
+        {
+            FletValue messageValue = Pop();
+            FletValue codeValue = Pop();
+            if (messageValue.Kind != FletValueKind.String || codeValue.Kind != FletValueKind.String)
+                return Error("FLET2005", "Error code and message must be Strings.", instruction.Span);
+            code = codeValue.AsString();
+            message = messageValue.AsString();
+        }
+
+        Push(FletValue.FromError(Error(code, message, instruction.Span)));
         return null;
     }
 
@@ -1517,7 +1699,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         NativeMemberDescriptor? member = cache.Descriptor;
         if (member is null || !string.Equals(cache.TypeName, receiverType, StringComparison.Ordinal))
         {
-            _host.TryResolveMember(receiverType, memberName, out member);
+            TryResolveRuntimeMember(receiver, receiverType, memberName, out member);
             if (member is not null)
                 cache = new NativeMemberCacheEntry(receiverType, member);
         }
@@ -1531,6 +1713,25 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
 
         Push(FletValue.FromNativePropertyReference(receiver, member));
         return null;
+    }
+
+    private bool TryResolveRuntimeMember(
+        FletValue receiver,
+        string receiverType,
+        string memberName,
+        out NativeMemberDescriptor? member)
+    {
+        if (_host.TryResolveMember(receiverType, memberName, out member) && member is not null)
+            return true;
+        if (receiver.Kind != FletValueKind.Object)
+            return false;
+
+        foreach (string assignableType in receiver.AsObject().ClassDefinition.AssignableTypeNames)
+        {
+            if (_host.TryResolveMember(assignableType, memberName, out member) && member is not null)
+                return true;
+        }
+        return false;
     }
 
     private FletRuntimeError? ExecuteCreateIndexReference(Instruction instruction)
@@ -1735,6 +1936,18 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         string receiverType = FletTypeFacts.GetTypeName(receiver);
 
         string memberName = _module.Constants[instruction.Operand].AsString();
+        if (expectedKind == NativeMemberKind.Property && argumentCount == 0 &&
+            receiver.Kind == FletValueKind.Object &&
+            receiver.AsObject().ClassDefinition.IsAssignableTo(FletTypeFacts.Error) &&
+            receiver.AsObject().TryGetField(memberName, out FletValue errorField) &&
+            memberName is "code" or "message" or "filePath")
+        {
+            Array.Clear(_stack, receiverIndex, valueCount);
+            _stackPointer = receiverIndex;
+            Push(errorField);
+            return null;
+        }
+
         ref NativeMemberCacheEntry cache = ref _nativeMemberCaches[instructionPointer];
         NativeMemberDescriptor? member = cache.Descriptor;
         if (member is null || !string.Equals(cache.TypeName, receiverType, StringComparison.Ordinal))
@@ -1988,6 +2201,78 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             source.GetPosition(Math.Clamp(span.Start, 0, source.Length)));
     }
 
+    private FletThrownError CreateThrownError(FletValue value, TextSpan span)
+    {
+        if (value.Kind == FletValueKind.Error)
+            return new FletThrownError(value, value.AsError());
+
+        if (value.Kind == FletValueKind.Object &&
+            value.AsObject().ClassDefinition.IsAssignableTo(FletTypeFacts.Error))
+        {
+            FletObject errorObject = value.AsObject();
+            string code = ReadErrorString(errorObject, "code", errorObject.ClassDefinition.Name);
+            string message = ReadErrorString(errorObject, "message", errorObject.ClassDefinition.Name);
+            string filePath = ReadErrorString(errorObject, "filePath", CurrentSource.FilePath);
+            TextPosition position = CurrentSource.GetPosition(Math.Clamp(span.Start, 0, CurrentSource.Length));
+            return new FletThrownError(
+                value,
+                new FletRuntimeError(code, message, filePath, span, position));
+        }
+
+        FletRuntimeError runtimeError = Error("FLET4000", value.ToDisplayString(), span);
+        return new FletThrownError(FletValue.FromError(runtimeError), runtimeError);
+    }
+
+    private static string ReadErrorString(FletObject errorObject, string fieldName, string fallback) =>
+        errorObject.TryGetField(fieldName, out FletValue value) && value.Kind == FletValueKind.String &&
+        !string.IsNullOrEmpty(value.AsString())
+            ? value.AsString()
+            : fallback;
+
+    private bool TryHandleThrownError(FletRuntimeError error, out int catchInstructionPointer) =>
+        TryHandleThrownError(new FletThrownError(FletValue.FromError(error), error), out catchInstructionPointer);
+
+    private bool TryHandleThrownError(FletThrownError error, out int catchInstructionPointer)
+    {
+        catchInstructionPointer = 0;
+        ExceptionHandler? matchingHandler = null;
+        while (_exceptionHandlers.Count > 0)
+        {
+            ExceptionHandler candidate = _exceptionHandlers[^1];
+            _exceptionHandlers.RemoveAt(_exceptionHandlers.Count - 1);
+            if (!FletTypeFacts.IsValueAssignableTo(error.Value, candidate.CatchTypeName))
+                continue;
+            matchingHandler = candidate;
+            break;
+        }
+        if (matchingHandler is null)
+            return false;
+
+        ExceptionHandler handler = matchingHandler.Value;
+        while (_callFramePointer > handler.CallFrameDepth)
+        {
+            CallFrame frame = _callFrames[--_callFramePointer];
+            Array.Clear(_stack, frame.BasePointer, _stackPointer - frame.BasePointer);
+            _stackPointer = frame.BasePointer;
+        }
+
+        Array.Clear(_stack, handler.StackPointer, _stackPointer - handler.StackPointer);
+        _stackPointer = handler.StackPointer;
+        Push(error.Value);
+
+        _caughtErrors.Add(error);
+        catchInstructionPointer = handler.CatchInstructionPointer;
+        return true;
+    }
+
+    private void RemoveHandlersForCurrentFrame()
+    {
+        for (int index = _exceptionHandlers.Count - 1; index >= 0; index--)
+        {
+            if (_exceptionHandlers[index].CallFrameDepth == _callFramePointer)
+                _exceptionHandlers.RemoveAt(index);
+        }
+    }
     private static bool IsNumber(FletValue value) =>
         value.Kind is FletValueKind.Integer or FletValueKind.Float;
 
@@ -2015,6 +2300,19 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         int BasePointer,
         int LocalCount,
         int FunctionId);
+
+    private readonly record struct ExceptionHandler(
+        int CatchInstructionPointer,
+        string CatchTypeName,
+        int CallFrameDepth,
+        int StackPointer);
+
+    private readonly record struct FletThrownError(FletValue Value, FletRuntimeError RuntimeError);
+
+    private sealed class FletVmErrorException(FletRuntimeError error) : Exception
+    {
+        public FletRuntimeError Error { get; } = error;
+    }
 
     private readonly record struct NativeMemberCacheEntry(
         string? TypeName,

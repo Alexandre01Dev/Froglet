@@ -3,3 +3,5 @@ import game.math.isOdd;
 var value = 9;
 
 print(value, "is odd", isOdd(value));
+
+Int? number = 10;

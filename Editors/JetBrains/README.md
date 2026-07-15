@@ -46,6 +46,8 @@ Implemented editor features:
 - entry `export class` and typed exported-global PSI/index support for `Froglet.Sdk`, generated `*Flet`/`Get*`
   names in completion and hover, and bidirectional navigation when Rider exposes `FrogletBindings.g.cs` through
   its generated-source index;
+- `throw`, `try/catch`, the built-in `Error` type, and `runtime.error`; local catches handle explicit Froglet
+  throws plus VM/native runtime failures, while `runtime.error` observes only uncaught errors;
 - navigation, find usages, and rename for classes, fields, methods, constructor calls, type references, and direct
   member references where the receiver class can be determined;
 - conservative class diagnostics for duplicate classes/members, unsupported class members, non-literal field
@@ -115,12 +117,29 @@ node Editors/Language/generate.mjs
 
 The installable plugin archive is written under `Editors/JetBrains/build/distributions/`.
 
+## Extension architecture metadata
+
+The shared metadata models four permission levels: declarative manifests/imports, runtime plugins, C# compiler
+plugins, and explicitly authorized native plugins. `include module.path as alias` declares API availability, while
+`use vendor.feature` activates an installed and authorized feature manifest. `use` is declarative, never downloads
+anything, and does not grant native or compiler permission. Generic `@Name(args)` syntax is accepted by the base
+parser; annotation names and their targets/docs/diagnostics/generators/registrations must come from active manifests.
+No vendor annotation names are hard-coded and extension metadata cannot rewrite the Froglet grammar.
+
 ## Install in Rider or IntelliJ IDEA
 
 1. Open **Settings/Preferences > Plugins**.
 2. Select the gear menu and **Install Plugin from Disk...**.
 3. Choose the ZIP file from `Editors/JetBrains/build/distributions/` without extracting it.
 4. Restart the IDE when prompted, then open a `.flet`, `.fleti`, or `froglet.fletproj` file.
+
+## Nullable types and defaults
+
+Nullable type suffixes are parsed recursively (`Int?`, `List<Int?>`, and `List<Int?>?`). A nullable value defaults to
+`null`; numeric and Bool declarations default to zero/false, and List/Map declarations receive empty mutable values.
+Omitted initializers are accepted for defaultable declared types; untyped `var`, `const`, and non-defaultable
+non-nullable declarations are highlighted with the corresponding compiler diagnostic. `Any` remains non-nullable, so
+use `Any?` explicitly. `?.`, `??`, and `??=` are not implemented.
 
 ## Current limits
 

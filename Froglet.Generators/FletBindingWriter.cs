@@ -50,22 +50,25 @@ internal static class FletBindingWriter
         output.Append("public sealed class ").Append(className).AppendLine();
         output.AppendLine("{");
         output.AppendLine("    private readonly global::Froglet.Runtime.FletObjectHandle _handle;");
-        foreach (FletFieldContract field in declaration.Fields)
+        foreach (FletFieldContract field in declaration.Fields.Where(field => !field.IsStatic))
         {
             if (field.IsPrivate)
                 continue;
             output.Append("    private readonly global::Froglet.Runtime.FletFieldHandle ")
                 .Append(BackingName(field.Name)).AppendLine(";");
         }
-        foreach (FletMethodContract method in declaration.Methods)
+        foreach (FletMethodContract method in declaration.Methods.Where(method => !method.IsStatic))
         {
             output.Append("    private readonly global::Froglet.Runtime.FletMethodHandle ")
                 .Append(BackingName(method.Name)).AppendLine(";");
         }
 
-        int argumentCapacity = declaration.Methods.Count == 0
+        IReadOnlyList<FletMethodContract> instanceMethods = declaration.Methods
+            .Where(method => !method.IsStatic)
+            .ToArray();
+        int argumentCapacity = instanceMethods.Count == 0
             ? 0
-            : declaration.Methods.Max(method => method.Parameters.Count);
+            : instanceMethods.Max(method => method.Parameters.Count);
         output.AppendLine("    private readonly global::Froglet.Runtime.FletValue[] _argumentBuffer;");
         output.AppendLine();
         output.Append("    public ").Append(className)
@@ -82,14 +85,14 @@ internal static class FletBindingWriter
         output.AppendLine("        }");
         output.AppendLine();
         output.AppendLine("        _handle = handle;");
-        foreach (FletFieldContract field in declaration.Fields)
+        foreach (FletFieldContract field in declaration.Fields.Where(field => !field.IsStatic))
         {
             if (field.IsPrivate)
                 continue;
             output.Append("        ").Append(BackingName(field.Name)).Append(" = handle.GetField(\"")
                 .Append(Escape(field.Name)).AppendLine("\");");
         }
-        foreach (FletMethodContract method in declaration.Methods)
+        foreach (FletMethodContract method in instanceMethods)
         {
             output.Append("        ").Append(BackingName(method.Name)).Append(" = handle.GetMethod(\"")
                 .Append(Escape(method.Name)).AppendLine("\");");
@@ -107,14 +110,14 @@ internal static class FletBindingWriter
         output.AppendLine();
         output.AppendLine("    public global::Froglet.Runtime.FletObjectHandle Handle => _handle;");
 
-        foreach (FletFieldContract field in declaration.Fields)
+        foreach (FletFieldContract field in declaration.Fields.Where(field => !field.IsStatic))
         {
             if (field.IsPrivate)
                 continue;
             output.AppendLine();
             WriteProperty(output, field, classes);
         }
-        foreach (FletMethodContract method in declaration.Methods)
+        foreach (FletMethodContract method in instanceMethods)
         {
             output.AppendLine();
             WriteMethod(output, method, classes);

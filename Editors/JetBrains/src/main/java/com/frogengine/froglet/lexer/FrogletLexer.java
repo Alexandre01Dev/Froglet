@@ -183,6 +183,10 @@ public final class FrogletLexer extends LexerBase {
         String text = buffer.subSequence(tokenStart, tokenEnd).toString();
         if (text.equals("import")) {
             tokenType = FrogletTokenTypes.IMPORT_KEYWORD;
+        } else if (text.equals("include")) {
+            tokenType = FrogletTokenTypes.INCLUDE_KEYWORD;
+        } else if (text.equals("use")) {
+            tokenType = FrogletTokenTypes.USE_KEYWORD;
         } else if (text.equals("exclude")) {
             tokenType = FrogletTokenTypes.EXCLUDE_KEYWORD;
         } else if (text.equals("export")) {
@@ -229,6 +233,13 @@ public final class FrogletLexer extends LexerBase {
             tokenType = FrogletTokenTypes.DOT_DOT;
             return true;
         }
+        for (String operator : FrogletGeneratedSyntax.OPERATORS) {
+            if (startsWith(operator)) {
+                tokenEnd = tokenStart + operator.length();
+                tokenType = FrogletTokenTypes.OPERATOR;
+                return true;
+            }
+        }
         IElementType punctuationType = switch (current) {
             case '{' -> FrogletTokenTypes.LEFT_BRACE;
             case '}' -> FrogletTokenTypes.RIGHT_BRACE;
@@ -239,7 +250,9 @@ public final class FrogletLexer extends LexerBase {
             case ',' -> FrogletTokenTypes.COMMA;
             case '.' -> FrogletTokenTypes.DOT;
             case ':' -> FrogletTokenTypes.COLON;
+            case '?' -> FrogletTokenTypes.QUESTION;
             case ';' -> FrogletTokenTypes.SEMICOLON;
+            case '@' -> FrogletTokenTypes.ANNOTATION_PREFIX;
             default -> null;
         };
         if (punctuationType != null) {
@@ -248,13 +261,6 @@ public final class FrogletLexer extends LexerBase {
             return true;
         }
 
-        for (String operator : FrogletGeneratedSyntax.OPERATORS) {
-            if (startsWith(operator)) {
-                tokenEnd = tokenStart + operator.length();
-                tokenType = FrogletTokenTypes.OPERATOR;
-                return true;
-            }
-        }
         return false;
     }
 

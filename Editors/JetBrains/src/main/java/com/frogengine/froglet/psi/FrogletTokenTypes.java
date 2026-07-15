@@ -8,6 +8,8 @@ public final class FrogletTokenTypes {
     public static final IElementType IDENTIFIER = new FrogletTokenType("IDENTIFIER");
     public static final IElementType DECLARATION_KEYWORD = new FrogletTokenType("DECLARATION_KEYWORD");
     public static final IElementType IMPORT_KEYWORD = new FrogletTokenType("IMPORT_KEYWORD");
+    public static final IElementType INCLUDE_KEYWORD = new FrogletTokenType("INCLUDE_KEYWORD");
+    public static final IElementType USE_KEYWORD = new FrogletTokenType("USE_KEYWORD");
     public static final IElementType EXCLUDE_KEYWORD = new FrogletTokenType("EXCLUDE_KEYWORD");
     public static final IElementType EXPORT_KEYWORD = new FrogletTokenType("EXPORT_KEYWORD");
     public static final IElementType CLASS_KEYWORD = new FrogletTokenType("CLASS_KEYWORD");
@@ -40,7 +42,9 @@ public final class FrogletTokenTypes {
     public static final IElementType DOT = new FrogletTokenType("DOT");
     public static final IElementType DOT_DOT = new FrogletTokenType("DOT_DOT");
     public static final IElementType COLON = new FrogletTokenType("COLON");
+    public static final IElementType QUESTION = new FrogletTokenType("QUESTION");
     public static final IElementType SEMICOLON = new FrogletTokenType("SEMICOLON");
+    public static final IElementType ANNOTATION_PREFIX = new FrogletTokenType("ANNOTATION_PREFIX");
     public static final IElementType BAD_CHARACTER = TokenType.BAD_CHARACTER;
 
     public static final TokenSet COMMENTS = TokenSet.create(LINE_COMMENT, BLOCK_COMMENT);
@@ -49,6 +53,8 @@ public final class FrogletTokenTypes {
     public static final TokenSet KEYWORDS = TokenSet.create(
         DECLARATION_KEYWORD,
         IMPORT_KEYWORD,
+        INCLUDE_KEYWORD,
+        USE_KEYWORD,
         EXCLUDE_KEYWORD,
         EXPORT_KEYWORD,
         CLASS_KEYWORD,

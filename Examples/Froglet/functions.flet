@@ -11,7 +11,7 @@ fun isEven(value : Int): Bool {
         return true;
     }
 
-    return isOdd(value - 1.5);
+    return isOdd(value - 1);
 }
 
 fun isOdd(value : Int): Bool {

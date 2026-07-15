@@ -42,7 +42,7 @@ public final class FrogletSymbolScanner {
         List<Token> tokens = lex(source.subSequence(0, Math.min(caretOffset, source.length())));
         int dotIndex = -1;
         for (int index = tokens.size() - 1; index >= 0; index--) {
-            if (tokens.get(index).type() == FrogletTokenTypes.DOT) {
+            if (tokens.get(index).type() == FrogletTokenTypes.DOT || tokens.get(index).text().equals("?.")) {
                 dotIndex = index;
                 break;
             }
@@ -97,6 +97,7 @@ public final class FrogletSymbolScanner {
         scopes.push(new LinkedHashMap<>());
         List<ValueSymbol> pendingParameters = List.of();
         Map<Integer, ValueSymbol> loopBindings = new LinkedHashMap<>();
+        Map<Integer, ValueSymbol> usingBindings = new LinkedHashMap<>();
 
         for (int index = 0; index < tokens.size(); index++) {
             Token token = tokens.get(index);
@@ -104,7 +105,8 @@ public final class FrogletSymbolScanner {
                 break;
             }
 
-            if ((token.text().equals("fun") || token.text().equals("on") || token.text().equals("init")) &&
+            if ((token.text().equals("fun") || token.text().equals("on") || token.text().equals("init") ||
+                token.text().equals("catch")) &&
                 index + 1 < tokens.size()) {
                 int openParenthesis = findNext(tokens, index + 1, FrogletTokenTypes.LEFT_PARENTHESIS);
                 if (openParenthesis >= 0) {
@@ -128,6 +130,52 @@ public final class FrogletSymbolScanner {
                 }
             }
 
+            if ((token.text().equals("if") || token.text().equals("while")) && index + 1 < tokens.size() &&
+                tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+                int close = matchingClose(tokens, index + 1,
+                    FrogletTokenTypes.LEFT_PARENTHESIS, FrogletTokenTypes.RIGHT_PARENTHESIS);
+                int openBlock = close >= 0 && close + 1 < tokens.size() &&
+                    tokens.get(close + 1).type() == FrogletTokenTypes.LEFT_BRACE ? close + 1 : -1;
+                int isIndex = -1;
+                for (int cursor = index + 2; cursor >= index + 2 && cursor < close; cursor++) {
+                    if (tokens.get(cursor).text().equals("is")) { isIndex = cursor; break; }
+                }
+                if (openBlock >= 0 && isIndex >= 0 && isIdentifierAt(tokens, isIndex + 1) &&
+                    isIdentifierAt(tokens, isIndex + 2)) {
+                    List<ValueSymbol> narrowed = new ArrayList<>(pendingParameters);
+                    narrowed.add(new ValueSymbol(tokens.get(isIndex + 2).text(), tokens.get(isIndex + 1).text(), true, false));
+                    pendingParameters = narrowed;
+                } else if (openBlock >= 0 && isIdentifierAt(tokens, index + 2) && index + 4 < tokens.size() &&
+                    tokens.get(index + 3).text().equals("!=") && tokens.get(index + 4).text().equals("null")) {
+                    ValueSymbol original = visibleValues(scopes).get(tokens.get(index + 2).text());
+                    if (original != null && original.typeName().endsWith("?")) {
+                        List<ValueSymbol> narrowed = new ArrayList<>(pendingParameters);
+                        narrowed.add(new ValueSymbol(original.name(), original.typeName().substring(0,
+                            original.typeName().length() - 1), original.declaredType(), original.readOnly(),
+                            original.reference()));
+                        pendingParameters = narrowed;
+                    }
+                }
+            }
+
+            if (token.text().equals("using")) {
+                VariableParse declaration = parseVariable(tokens, index + 1, functions);
+                int block = declaration == null ? -1 : findNext(tokens, declaration.nameIndex() + 1,
+                    FrogletTokenTypes.LEFT_BRACE);
+                if (declaration != null && block >= 0) {
+                    String typeName = declaration.typeName();
+                    if ((!declaration.declaredType() || declaration.typeName().equals("List")) &&
+                        declaration.initializerIndex() < tokens.size()) {
+                        typeName = inferInitializerType(tokens, declaration.initializerIndex(), scopes, functions);
+                    }
+                    Token identifier = tokens.get(declaration.nameIndex());
+                    usingBindings.put(block, new ValueSymbol(identifier.text(), typeName,
+                        declaration.declaredType(), declaration.readOnly(), declaration.reference(), true));
+                    index = block - 1;
+                    continue;
+                }
+            }
+
             if (token.type() == FrogletTokenTypes.LEFT_BRACE) {
                 Map<String, ValueSymbol> scope = new LinkedHashMap<>();
                 for (ValueSymbol parameter : pendingParameters) {
@@ -136,6 +184,10 @@ public final class FrogletSymbolScanner {
                 ValueSymbol loopBinding = loopBindings.get(index);
                 if (loopBinding != null) {
                     scope.put(loopBinding.name(), loopBinding);
+                }
+                ValueSymbol usingBinding = usingBindings.get(index);
+                if (usingBinding != null) {
+                    scope.put(usingBinding.name(), usingBinding);
                 }
                 pendingParameters = List.of();
                 scopes.push(scope);
@@ -217,11 +269,14 @@ public final class FrogletSymbolScanner {
         }
 
         TypeParse firstType = parseTypeReference(tokens, cursor);
-        if (firstType != null && firstType.nextIndex() + 1 < tokens.size() &&
-            isIdentifier(tokens.get(firstType.nextIndex())) &&
-            tokens.get(firstType.nextIndex() + 1).text().equals("=")) {
+        if (firstType != null && isIdentifierAt(tokens, firstType.nextIndex) &&
+            declarationBoundary(tokens, firstType.nextIndex + 1)) {
+            int equalsIndex = firstType.nextIndex + 1 < tokens.size() &&
+                tokens.get(firstType.nextIndex + 1).text().equals("=")
+                ? firstType.nextIndex + 1 : -1;
             return new VariableParse(
-                firstType.nextIndex(), firstType.name(), true, readOnly, firstType.nextIndex() + 2, reference);
+                firstType.nextIndex(), firstType.name(), true, readOnly,
+                equalsIndex >= 0 ? equalsIndex + 1 : tokens.size(), reference);
         }
         if (!modifier && !reference) {
             return null;
@@ -282,6 +337,20 @@ public final class FrogletSymbolScanner {
             start++;
             end--;
         }
+        int coalescing = findTopLevelCoalescingOperator(tokens, start, end);
+        if (coalescing >= 0) {
+            String left = inferExpressionRange(tokens, start, coalescing, symbols);
+            String right = inferExpressionRange(tokens, coalescing + 1, end, symbols);
+            if (left.equals(ANY)) return right.equals("Never") || right.equals(ANY) ? ANY : right;
+            if (right.equals("Never")) return left.endsWith("?") ? left.substring(0, left.length() - 1) : left;
+            return left.endsWith("?") ? left.substring(0, left.length() - 1) : ANY;
+        }
+        if (findTopLevelIsOperator(tokens, start, end) >= 0) {
+            return "Bool";
+        }
+        if (tokens.get(start).text().equals("throw")) {
+            return "Never";
+        }
         int binary = findTopLevelArithmeticOperator(tokens, start, end);
         if (binary >= 0) {
             String left = inferExpressionRange(tokens, start, binary, symbols);
@@ -309,11 +378,18 @@ public final class FrogletSymbolScanner {
         }
         if (token.type() == FrogletTokenTypes.RIGHT_PARENTHESIS) {
             int openIndex = matchingOpenParenthesis(tokens, endIndex);
+            TypeParse constructedType = openIndex >= 0 ? parseTypeReference(tokens, start) : null;
+            if (constructedType != null && constructedType.nextIndex() == openIndex &&
+                isListType(constructedType.name())) {
+                return constructedType.name();
+            }
             if (openIndex > 0 && isIdentifier(tokens.get(openIndex - 1))) {
                 String targetName = tokens.get(openIndex - 1).text();
-                if (openIndex >= 3 && tokens.get(openIndex - 2).type() == FrogletTokenTypes.DOT) {
+                if (openIndex >= 3 && (tokens.get(openIndex - 2).type() == FrogletTokenTypes.DOT ||
+                    tokens.get(openIndex - 2).text().equals("?."))) {
                     String receiverType = inferExpressionRange(tokens, start, openIndex - 2, symbols);
-                    return memberReturnType(receiverType, targetName);
+                    String memberType = memberReturnType(receiverType, targetName);
+                    return tokens.get(openIndex - 2).text().equals("?.") ? nullableMemberType(memberType) : memberType;
                 }
                 return callableReturnType(targetName, symbols.functions());
             }
@@ -332,9 +408,11 @@ public final class FrogletSymbolScanner {
             }
         }
         if (isIdentifier(token)) {
-            if (endIndex >= 2 && tokens.get(endIndex - 1).type() == FrogletTokenTypes.DOT) {
+            if (endIndex >= 2 && (tokens.get(endIndex - 1).type() == FrogletTokenTypes.DOT ||
+                tokens.get(endIndex - 1).text().equals("?."))) {
                 String receiverType = inferExpressionRange(tokens, start, endIndex - 1, symbols);
-                return memberReturnType(receiverType, token.text());
+                String memberType = memberReturnType(receiverType, token.text());
+                return tokens.get(endIndex - 1).text().equals("?.") ? nullableMemberType(memberType) : memberType;
             }
             ValueSymbol value = symbols.visibleValues().get(token.text());
             return value == null ? ANY : value.typeName();
@@ -393,6 +471,32 @@ public final class FrogletSymbolScanner {
                     !isUnaryInRange(tokens, index, start)) candidate = index;
             }
             if (candidate >= 0) return candidate;
+        }
+        return -1;
+    }
+
+    private static int findTopLevelCoalescingOperator(List<Token> tokens, int start, int end) {
+        int depth = 0;
+        for (int index = start; index < end; index++) {
+            IElementType type = tokens.get(index).type();
+            if (type == FrogletTokenTypes.LEFT_PARENTHESIS || type == FrogletTokenTypes.LEFT_BRACKET ||
+                type == FrogletTokenTypes.LEFT_BRACE) depth++;
+            else if (type == FrogletTokenTypes.RIGHT_PARENTHESIS || type == FrogletTokenTypes.RIGHT_BRACKET ||
+                type == FrogletTokenTypes.RIGHT_BRACE) depth--;
+            else if (depth == 0 && tokens.get(index).text().equals("??")) return index;
+        }
+        return -1;
+    }
+
+    private static int findTopLevelIsOperator(List<Token> tokens, int start, int end) {
+        int depth = 0;
+        for (int index = start; index < end; index++) {
+            IElementType type = tokens.get(index).type();
+            if (type == FrogletTokenTypes.LEFT_PARENTHESIS || type == FrogletTokenTypes.LEFT_BRACKET ||
+                type == FrogletTokenTypes.LEFT_BRACE) depth++;
+            else if (type == FrogletTokenTypes.RIGHT_PARENTHESIS || type == FrogletTokenTypes.RIGHT_BRACKET ||
+                type == FrogletTokenTypes.RIGHT_BRACE) depth--;
+            else if (depth == 0 && tokens.get(index).text().equals("is")) return index;
         }
         return -1;
     }
@@ -486,6 +590,10 @@ public final class FrogletSymbolScanner {
         return ANY;
     }
 
+    private static String nullableMemberType(String typeName) {
+        return typeName.equals(ANY) || typeName.equals("Void") || typeName.endsWith("?") ? typeName : typeName + "?";
+    }
+
     private static String collectionItemType(
         List<Token> tokens,
         int start,
@@ -555,42 +663,72 @@ public final class FrogletSymbolScanner {
     }
 
     public static boolean isListType(String type) {
-        return type.equals("List") || type.startsWith("List<") && type.endsWith(">");
+        String base = withoutNullable(type);
+        return base.equals("List") || base.startsWith("List<") && base.endsWith(">");
     }
 
     public static String listElementType(String type) {
-        return type.startsWith("List<") && type.endsWith(">")
-            ? type.substring(5, type.length() - 1).strip()
+        String base = withoutNullable(type);
+        return base.startsWith("List<") && base.endsWith(">")
+            ? base.substring(5, base.length() - 1).strip()
             : ANY;
     }
 
     public static String runtimeType(String type) {
-        return isListType(type) ? "List" : type;
+        String base = withoutNullable(type);
+        return isListType(base) ? "List" : base;
     }
 
     private static TypeParse parseTypeReference(List<Token> tokens, int index) {
         if (index < 0 || index >= tokens.size() || !isIdentifier(tokens.get(index))) return null;
         StringBuilder name = new StringBuilder(tokens.get(index).text());
         int cursor = index + 1;
-        if (cursor >= tokens.size() || !tokens.get(cursor).text().equals("<")) {
-            return new TypeParse(name.toString(), cursor);
+        boolean nestedInvalid = false;
+        if (cursor < tokens.size() && tokens.get(cursor).text().equals("<")) {
+            name.append('<');
+            cursor++;
+            boolean first = true;
+            while (cursor < tokens.size() && !tokens.get(cursor).text().equals(">")) {
+                TypeParse argument = parseTypeReference(tokens, cursor);
+                if (argument == null) return null;
+                if (!first) name.append(", ");
+                name.append(argument.name());
+                nestedInvalid |= argument.invalid();
+                cursor = argument.nextIndex();
+                first = false;
+                if (cursor < tokens.size() && tokens.get(cursor).type() == FrogletTokenTypes.COMMA) cursor++;
+                else break;
+            }
+            if (cursor >= tokens.size() || !tokens.get(cursor).text().equals(">")) return null;
+            name.append('>');
+            cursor++;
         }
-        name.append('<');
-        cursor++;
-        boolean first = true;
-        while (cursor < tokens.size() && !tokens.get(cursor).text().equals(">")) {
-            TypeParse argument = parseTypeReference(tokens, cursor);
-            if (argument == null) return null;
-            if (!first) name.append(", ");
-            name.append(argument.name());
-            cursor = argument.nextIndex();
-            first = false;
-            if (cursor < tokens.size() && tokens.get(cursor).type() == FrogletTokenTypes.COMMA) cursor++;
-            else break;
+        boolean nullable = false;
+        if (cursor < tokens.size() && tokens.get(cursor).type() == FrogletTokenTypes.QUESTION) {
+            nullable = true;
+            name.append('?');
+            cursor++;
+            if (cursor < tokens.size() && tokens.get(cursor).type() == FrogletTokenTypes.QUESTION) {
+                name.append('?');
+                cursor++;
+            }
         }
-        if (cursor >= tokens.size() || !tokens.get(cursor).text().equals(">")) return null;
-        name.append('>');
-        return new TypeParse(name.toString(), cursor + 1);
+        String parsedName = name.toString();
+        boolean invalid = nestedInvalid || parsedName.endsWith("??") || parsedName.equals("Null?") ||
+            parsedName.equals("Void?") || parsedName.equals("var?");
+        return new TypeParse(parsedName, cursor, invalid);
+    }
+
+    private static String withoutNullable(String type) {
+        return type != null && type.endsWith("?") ? type.substring(0, type.length() - 1) : type;
+    }
+
+    private static boolean isIdentifierAt(List<Token> tokens, int index) {
+        return index >= 0 && index < tokens.size() && isIdentifier(tokens.get(index));
+    }
+
+    private static boolean declarationBoundary(List<Token> tokens, int index) {
+        return index >= tokens.size() || Set.of("=", ";", "}").contains(tokens.get(index).text());
     }
 
     private static boolean isListLiteralOpen(List<Token> tokens, int index) {
@@ -700,17 +838,22 @@ public final class FrogletSymbolScanner {
         String typeName,
         boolean declaredType,
         boolean readOnly,
-        boolean reference
+        boolean reference,
+        boolean usingResource
     ) {
         public ValueSymbol(String name, String typeName, boolean declaredType, boolean readOnly) {
-            this(name, typeName, declaredType, readOnly, false);
+            this(name, typeName, declaredType, readOnly, false, false);
+        }
+
+        public ValueSymbol(String name, String typeName, boolean declaredType, boolean readOnly, boolean reference) {
+            this(name, typeName, declaredType, readOnly, reference, false);
         }
     }
 
     private record ParameterParse(List<ValueSymbol> values, int closeParenthesisIndex) {
     }
 
-    private record TypeParse(String name, int nextIndex) {
+    private record TypeParse(String name, int nextIndex, boolean invalid) {
     }
 
     private record Token(IElementType type, String text, int start, int end) {

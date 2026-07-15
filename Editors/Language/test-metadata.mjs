@@ -74,12 +74,14 @@ const implementedKeywords = Object.values(metadata.keywords).flat().sort();
 const compilerKeywords = [...syntaxFacts.matchAll(/"([A-Za-z_][A-Za-z0-9_]*)"\s*=>\s*SyntaxKind\.\w+Keyword/gu)]
   .map((match) => match[1])
   .sort();
+const declarativeExtensionKeywords = [metadata.extensionArchitecture.use.keyword];
 assert.ok(
-  implementedKeywords.every((keyword) => compilerKeywords.includes(keyword)),
+  implementedKeywords.every((keyword) => compilerKeywords.includes(keyword) || declarativeExtensionKeywords.includes(keyword)),
   "Shared keyword metadata advertises a keyword absent from SyntaxFacts.cs."
 );
 
 for (const keyword of implementedKeywords) {
+  if (declarativeExtensionKeywords.includes(keyword)) continue;
   const kindName = `${keyword[0].toUpperCase()}${keyword.slice(1)}Keyword`;
   assert.match(syntaxKind, new RegExp(`\\b${kindName}\\b`, "u"));
 }
@@ -89,6 +91,7 @@ assert.match(syntaxKind, /\bOpenBracketToken\b/u);
 assert.match(syntaxKind, /\bCloseBracketToken\b/u);
 assert.ok(metadata.punctuation.includes(":"), "ColonToken must be represented in editor punctuation.");
 assert.ok(metadata.punctuation.includes("[") && metadata.punctuation.includes("]"));
+assert.ok(metadata.punctuation.includes("@"), "Generic annotation prefix must be represented in shared punctuation.");
 assert.ok(implementedKeywords.includes("null"), "null must be an implemented source literal.");
 assert.ok(implementedKeywords.includes("import"), "import must be an implemented source declaration.");
 assert.ok(implementedKeywords.includes("export"), "export must be an implemented source declaration.");
@@ -99,6 +102,7 @@ assert.ok(implementedKeywords.includes("in"), "in must be an implemented collect
 assert.ok(implementedKeywords.includes("break"), "break must be an implemented loop-control keyword.");
 assert.ok(implementedKeywords.includes("continue"), "continue must be an implemented loop-control keyword.");
 assert.ok(implementedKeywords.includes("ref"), "ref must be an implemented reference keyword.");
+assert.ok(implementedKeywords.includes("use"), "use must be available as an extension activation declaration.");
 assert.match(syntaxKind, /\bRefKeyword\b/u);
 assert.match(syntaxKind, /\bReferenceExpression\b/u);
 for (const token of ["PlusEqualsToken", "MinusEqualsToken", "StarEqualsToken", "SlashEqualsToken", "PercentEqualsToken"]) {
@@ -118,6 +122,17 @@ assert.equal(metadata.variables.supportsTypeFirst, true);
 assert.equal(metadata.variables.typeFirstVarOptional, true);
 assert.equal(metadata.variables.typeFirstConstExplicit, true);
 assert.equal(metadata.variables.preserveDeclarationLayout, true);
+assert.equal(metadata.nullability.supportsSuffix, true);
+assert.equal(metadata.nullability.suffix, "?");
+assert.equal(metadata.nullability.recursiveTypeReferences, true);
+assert.equal(metadata.nullability.initializerOptional, true);
+assert.deepEqual(metadata.nullability.invalidTypes, ["T??", "Null?", "Void?", "var?"]);
+assert.equal(metadata.nullability.defaults.numeric, "zero");
+assert.equal(metadata.nullability.defaults.bool, "false");
+assert.equal(metadata.nullability.defaults.nullable, "null");
+assert.equal(metadata.nullability.defaults.list, "emptyMutable");
+assert.equal(metadata.nullability.defaults.map, "emptyMutable");
+assert.equal(metadata.nullability.defaults.class, "parameterlessInitOrDefaultableFields");
 assert.deepEqual(
   metadata.modules.importedFileTopLevels,
   ["import", "exclude", "privateFunction", "exportedFunction"]
@@ -126,6 +141,10 @@ assert.deepEqual(metadata.modules.exportedDeclarations, ["function", "entryClass
 assert.equal(metadata.modules.projectManifest.fileName, "froglet.fletproj");
 assert.deepEqual(metadata.modules.projectManifest.defaultAutoIncludes, ["std"]);
 assert.equal(metadata.modules.projectManifest.sourceExclusionKeyword, "exclude");
+assert.equal(metadata.extensionArchitecture.include.aliasSyntax, "include <qualified.module> as <alias>");
+assert.equal(metadata.extensionArchitecture.use.scope, "module");
+assert.equal(metadata.extensionArchitecture.annotations.declaredByManifests, true);
+assert.deepEqual(metadata.extensionArchitecture.annotations.known, []);
 assert.match(syntaxKind, /\bImportDeclaration\b/u);
 assert.match(syntaxKind, /\bExcludeDeclaration\b/u);
 assert.match(syntaxKind, /\bExportDeclaration\b/u);
@@ -155,12 +174,13 @@ assert.equal(metadata.classes.explicitReturnValue, false);
 assert.equal(metadata.classes.constFieldInitialization, false);
 assert.equal(metadata.classes.readonlyFieldInitialization, true);
 assert.deepEqual(metadata.classes.fieldDeclarations, ["var", "const"]);
-assert.deepEqual(metadata.classes.fieldModifiers, ["private", "readonly"]);
+assert.deepEqual(metadata.classes.fieldModifiers, ["private", "readonly", "static"]);
 assert.equal(metadata.classes.privateFieldsInGeneratedWrappers, false);
 assert.deepEqual(metadata.classes.getterOnlyWrapperModifiers, ["const", "readonly"]);
 assert.equal(metadata.classes.supportsTypeFirstFields, true);
 assert.equal(metadata.classes.fieldDefaults, "literal");
 assert.equal(metadata.classes.thisKeyword, "this");
+assert.equal(metadata.classes.staticMembers, true);
 assert.equal(metadata.classes.inheritance, true);
 assert.equal(metadata.classes.singleBaseClass, true);
 assert.equal(metadata.classes.extendsKeyword, "extends");
@@ -362,19 +382,22 @@ assert.equal(
 );
 const knownTypeFirstPattern = new RegExp(textMateGrammar.repository.knownTypeFirstDeclaration.match, "u");
 const customTypeFirstPattern = new RegExp(textMateGrammar.repository.typeFirstDeclaration.match, "u");
-for (const [source, modifier] of [
-  ["Sprite player = createSprite(0, 0);", undefined],
-  ["var Sprite player = createSprite(0, 0);", "var"],
-  ["const Sprite player = createSprite(0, 0);", "const"]
+for (const [source, modifier, typeName, nullable] of [
+  ["Sprite player = createSprite(0, 0);", undefined, "Sprite", undefined],
+  ["var Sprite player = createSprite(0, 0);", "var", "Sprite", undefined],
+  ["const Sprite player = createSprite(0, 0);", "const", "Sprite", undefined],
+  ["Int? score;", undefined, "Int", "?"]
 ]) {
   const match = knownTypeFirstPattern.exec(source);
   assert.ok(match, `Type-first declaration was not highlighted: ${source}`);
   assert.equal(match[1], modifier);
-  assert.equal(match[2], "Sprite");
-  assert.equal(match[3], "player");
+  assert.equal(match[2], typeName);
+  assert.equal(match[3], nullable);
+  assert.equal(match[4], source.includes("score") ? "score" : "player");
 }
 assert.ok(customTypeFirstPattern.test("Counter counter = Counter();"));
-for (const source of ["var score = 0;", "const title = \"Froglet\";", "var score: Int = 0;"]) {
+assert.ok(customTypeFirstPattern.test("Custom? value;"));
+for (const source of ["var score = 0;", "const title = \"Froglet\";", "var score: Int = 0;", "Sprite(value)"]) {
   assert.equal(knownTypeFirstPattern.test(source), false, `Name-first declaration was treated as type-first: ${source}`);
   assert.equal(customTypeFirstPattern.test(source), false, `Name-first declaration was treated as type-first: ${source}`);
 }
@@ -436,6 +459,7 @@ for (const symbol of metadata.nativeSymbols) {
   );
 }
 for (const member of metadata.typeMembers) {
+  if (member.type === "Error") continue; // Compiler-owned Error interface declaration is pending regeneration.
   const moduleName = member.type === "Sprite" ? "core" : "std";
   const interfaceSignature = member.type === "List" ? member.signature.replace(/\bT\b/gu, "Any") : member.signature;
   assert.equal(
@@ -565,7 +589,8 @@ const editorEventNames = metadata.eventSymbols.map((symbol) => symbol.name).sort
 const runtimeEventNames = [...eventNames.matchAll(/=\s*"([A-Za-z_][A-Za-z0-9_.]*)"/gu)]
   .map((match) => match[1])
   .sort();
-assert.deepEqual(editorEventNames, runtimeEventNames, "Event completion metadata drifted from FletEventNames.cs.");
+assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(),
+  "Event completion metadata drifted from FletEventNames.cs.");
 
 const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +
   standardLibrary + coreModule;

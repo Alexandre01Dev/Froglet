@@ -8,6 +8,23 @@ import static org.junit.Assert.assertTrue;
 
 public final class FrogletGeneratedSyntaxTest {
     @Test
+    public void exposesGenericExtensionArchitectureWithoutHardcodedAnnotations() {
+        assertEquals(java.util.List.of("declarative", "runtime", "compiler", "native"),
+            FrogletGeneratedSyntax.EXTENSION_PERMISSION_LEVELS);
+        assertEquals("include <qualified.module> as <alias>", FrogletGeneratedSyntax.INCLUDE_ALIAS_SYNTAX);
+        assertEquals("use", FrogletGeneratedSyntax.USE_KEYWORD);
+        assertTrue(FrogletGeneratedSyntax.ANNOTATION_NAMES.isEmpty());
+    }
+
+    @Test
+    public void exposesNullableTypeContract() {
+        assertEquals("?", FrogletGeneratedSyntax.NULLABLE_SUFFIX);
+        assertTrue(FrogletGeneratedSyntax.NULLABLE_INITIALIZERS_OPTIONAL);
+        assertTrue(FrogletGeneratedSyntax.INVALID_NULLABLE_TYPES.contains("Null?"));
+        assertTrue(FrogletGeneratedSyntax.INVALID_NULLABLE_TYPES.contains("T??"));
+    }
+
+    @Test
     public void exposesStructuredCoreNativeInterfaces() {
         FrogletGeneratedSyntax.NativeSymbol createSprite = FrogletGeneratedSyntax.NATIVE_SYMBOLS.stream()
             .filter(symbol -> symbol.name().equals("createSprite"))
@@ -66,10 +83,11 @@ public final class FrogletGeneratedSyntaxTest {
         assertTrue(codes.containsAll(java.util.Set.of(
             "FLET1102", "FLET1206", "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223",
             "FLET1224", "FLET1225", "FLET1226", "FLET1227", "FLET1228", "FLET1229",
-            "FLET1230", "FLET1231", "FLET1233", "FLET1234", "FLET1409", "FLET1410", "FLET1411",
+            "FLET1230", "FLET1231", "FLET1233", "FLET1234", "FLET1235", "FLET1237", "FLET1238",
+            "FLET1240", "FLET1242", "FLET1243", "FLET1244", "FLET1245", "FLET1409", "FLET1410", "FLET1411",
             "FLET1412", "FLET1413", "FLET1415", "FLET1416", "FLET1417", "FLET1418", "FLET1419",
             "FLET1420", "FLET1421", "FLET1422", "FLET1423", "FLET1424", "FLET1425", "FLET1426",
-            "FLET1427", "FLET1428", "FLET2005", "FLET2007", "FLET2008",
+            "FLET1427", "FLET1428", "FLET1435", "FLET2005", "FLET2007", "FLET2008",
             "FLET2504", "FLET2505", "FLET2506", "FLET4005", "FLET4006", "FLET4007"
         )));
         assertEquals("ref", FrogletGeneratedSyntax.REFERENCES.keyword());
@@ -80,7 +98,9 @@ public final class FrogletGeneratedSyntaxTest {
         assertTrue(FrogletGeneratedSyntax.CLASSES.equalsHashCodePairRequired());
         assertFalse(FrogletGeneratedSyntax.CLASSES.constFieldInitialization());
         assertTrue(FrogletGeneratedSyntax.CLASSES.readonlyFieldInitialization());
-        assertEquals(java.util.List.of("private", "readonly"), FrogletGeneratedSyntax.CLASSES.fieldModifiers());
+        assertEquals(java.util.List.of("private", "readonly", "static"),
+            FrogletGeneratedSyntax.CLASSES.fieldModifiers());
+        assertTrue(FrogletGeneratedSyntax.CLASSES.staticMembers());
         assertFalse(FrogletGeneratedSyntax.CLASSES.privateFieldsInGeneratedWrappers());
         assertEquals(java.util.List.of("const", "readonly"),
             FrogletGeneratedSyntax.CLASSES.getterOnlyWrapperModifiers());
@@ -103,6 +123,15 @@ public final class FrogletGeneratedSyntaxTest {
         )));
         assertTrue(FrogletGeneratedSyntax.TYPE_MEMBERS.stream().anyMatch(member ->
             member.type().equals("Sprite") && member.name().equals("x") && member.isWritable()));
+        assertEquals(
+            java.util.List.of("code", "message", "filePath"),
+            FrogletGeneratedSyntax.TYPE_MEMBERS.stream()
+                .filter(member -> member.type().equals("Error"))
+                .map(FrogletGeneratedSyntax.TypeMember::name)
+                .toList()
+        );
+        assertTrue(FrogletGeneratedSyntax.EVENT_SYMBOLS.stream().anyMatch(event ->
+            event.name().equals("runtime.error") && event.signature().equals("runtime.error(error: Error)")));
         assertTrue(FrogletGeneratedSyntax.SNIPPETS.stream().anyMatch(snippet -> snippet.label().equals("for")));
         assertTrue(FrogletGeneratedSyntax.SNIPPETS.stream().anyMatch(snippet ->
             snippet.label().equals("equalshashcode")));

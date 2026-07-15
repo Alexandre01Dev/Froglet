@@ -19,7 +19,9 @@
     "strings",
     "brackets",
     "modules",
+    "extensionArchitecture",
     "variables",
+    "nullability",
     "references",
     "classes",
     "collections",
@@ -36,7 +38,7 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 11
+      "const": 13
     },
     "languageVersion": {
       "type": "string"
@@ -104,8 +106,14 @@
     "modules": {
       "$ref": "#/$defs/moduleSystem"
     },
+    "extensionArchitecture": {
+      "$ref": "#/$defs/extensionArchitecture"
+    },
     "variables": {
       "$ref": "#/$defs/variableDeclarations"
+    },
+    "nullability": {
+      "$ref": "#/$defs/nullabilitySystem"
     },
     "references": {
       "$ref": "#/$defs/referenceSystem"
@@ -326,6 +334,88 @@
         }
       }
     },
+    "extensionArchitecture": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["permissionLevels", "include", "use", "annotations", "pluginPermissions"],
+      "properties": {
+        "permissionLevels": {
+          "type": "array",
+          "minItems": 4,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "description"],
+            "properties": {
+              "id": { "enum": ["declarative", "runtime", "compiler", "native"] },
+              "label": { "type": "string", "minLength": 1 },
+              "description": { "type": "string", "minLength": 1 },
+              "requiresExplicitAuthorization": { "type": "boolean" }
+            }
+          }
+        },
+        "include": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["keyword", "resolves", "supportsAliases", "aliasSyntax", "aliasScope"],
+          "properties": {
+            "keyword": { "const": "include" },
+            "resolves": { "const": "moduleAndApiAvailability" },
+            "supportsAliases": { "const": true },
+            "aliasSyntax": { "const": "include <qualified.module> as <alias>" },
+            "aliasScope": { "const": "module" },
+            "qualifiedNames": { "$ref": "#/$defs/stringArray" }
+          }
+        },
+        "use": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["keyword", "scope", "activates", "supportsQualifiedFeatures", "manifestFields"],
+          "properties": {
+            "keyword": { "const": "use" },
+            "scope": { "const": "module" },
+            "activates": { "$ref": "#/$defs/stringArray" },
+            "supportsQualifiedFeatures": { "const": true },
+            "manifestFields": { "$ref": "#/$defs/stringArray" }
+          }
+        },
+        "annotations": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["prefix", "requireUse", "declaredByManifests", "known"],
+          "properties": {
+            "prefix": { "const": "@" },
+            "requireUse": { "const": true },
+            "declaredByManifests": { "const": true },
+            "known": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["name", "feature", "summary"],
+                "properties": {
+                  "name": { "$ref": "#/$defs/identifier" },
+                  "feature": { "type": "string", "minLength": 1 },
+                  "summary": { "type": "string", "minLength": 1 }
+                }
+              },
+              "minItems": 0
+            }
+          }
+        },
+        "pluginPermissions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["runtime", "compiler", "native", "grammarRewrite"],
+          "properties": {
+            "runtime": { "const": "runtimePlugin" },
+            "compiler": { "const": "csharpCompilerPlugin" },
+            "native": { "const": "authorizedNativePlugin" },
+            "grammarRewrite": { "const": "forbidden" }
+          }
+        }
+      }
+    },
     "variableDeclarations": {
       "type": "object",
       "additionalProperties": false,
@@ -342,6 +432,52 @@
         "typeFirstVarOptional": { "const": true },
         "typeFirstConstExplicit": { "const": true },
         "preserveDeclarationLayout": { "const": true }
+      }
+    },
+    "nullabilitySystem": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "supportsSuffix",
+        "suffix",
+        "recursiveTypeReferences",
+        "canonicalNames",
+        "invalidTypes",
+        "initializerOptional",
+        "defaults",
+        "untypedDeclarationRequiresInitializer",
+        "constRequiresInitializer",
+        "refRequiresInitializer",
+        "safeMemberAccess",
+        "safeMemberResult",
+        "nonNullFlowNarrowing"
+      ],
+      "properties": {
+        "supportsSuffix": { "const": true },
+        "suffix": { "const": "?" },
+        "recursiveTypeReferences": { "const": true },
+        "canonicalNames": { "const": true },
+        "invalidTypes": { "const": ["T??", "Null?", "Void?", "var?"] },
+        "initializerOptional": { "const": true },
+        "defaults": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["numeric", "bool", "nullable", "list", "map", "class"],
+          "properties": {
+            "numeric": { "const": "zero" },
+            "bool": { "const": "false" },
+            "nullable": { "const": "null" },
+            "list": { "const": "emptyMutable" },
+            "map": { "const": "emptyMutable" },
+            "class": { "const": "parameterlessInitOrDefaultableFields" }
+          }
+        },
+        "untypedDeclarationRequiresInitializer": { "const": true },
+        "constRequiresInitializer": { "const": true },
+        "refRequiresInitializer": { "const": true },
+        "safeMemberAccess": { "const": "?." },
+        "safeMemberResult": { "const": "nullable" },
+        "nonNullFlowNarrowing": { "const": ["ifNotEqualNull", "whileNotEqualNull"] }
       }
     },
     "classSystem": {
@@ -466,7 +602,8 @@
         "fieldModifiers": {
           "const": [
             "private",
-            "readonly"
+            "readonly",
+            "static"
           ]
         },
         "privateFieldsInGeneratedWrappers": {
@@ -491,7 +628,7 @@
           "const": "this"
         },
         "staticMembers": {
-          "const": false
+          "const": true
         },
         "inheritance": {
           "const": true

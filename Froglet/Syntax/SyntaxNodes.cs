@@ -101,7 +101,7 @@ public sealed class ExportDeclarationSyntax(
 
 public sealed class ClassDeclarationSyntax(
     SyntaxToken? abstractKeyword,
-    SyntaxToken classKeyword,
+    SyntaxToken declarationKeyword,
     SyntaxToken identifier,
     SyntaxToken? extendsKeyword,
     TypeReferenceSyntax? baseType,
@@ -118,7 +118,9 @@ public sealed class ClassDeclarationSyntax(
 
     public bool IsAbstract => AbstractKeyword is not null;
 
-    public SyntaxToken ClassKeyword { get; } = classKeyword;
+    public SyntaxToken ClassKeyword { get; } = declarationKeyword;
+
+    public bool IsStruct => ClassKeyword.Kind == SyntaxKind.StructKeyword;
 
     public SyntaxToken Identifier { get; } = identifier;
 
@@ -192,11 +194,12 @@ public sealed class VariableDeclarationSyntax(
     SyntaxToken identifier,
     SyntaxToken? colonToken,
     TypeReferenceSyntax? type,
-    SyntaxToken equalsToken,
-    ExpressionSyntax initializer,
+    SyntaxToken? equalsToken,
+    ExpressionSyntax? initializer,
     SyntaxToken? refKeyword = null,
     SyntaxToken? privateKeyword = null,
-    SyntaxToken? readonlyKeyword = null) : StatementSyntax
+    SyntaxToken? readonlyKeyword = null,
+    SyntaxToken? staticKeyword = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.VariableDeclaration;
 
@@ -214,6 +217,10 @@ public sealed class VariableDeclarationSyntax(
 
     public bool IsReadonly => ReadonlyKeyword is not null;
 
+    public SyntaxToken? StaticKeyword { get; } = staticKeyword;
+
+    public bool IsStatic => StaticKeyword is not null;
+
     public SyntaxToken Identifier { get; } = identifier;
 
     public SyntaxToken? ColonToken { get; } = colonToken;
@@ -222,9 +229,11 @@ public sealed class VariableDeclarationSyntax(
 
     public bool IsTypeFirst => Type is not null && ColonToken is null;
 
-    public SyntaxToken EqualsToken { get; } = equalsToken;
+    public SyntaxToken? EqualsToken { get; } = equalsToken;
 
-    public ExpressionSyntax Initializer { get; } = initializer;
+    public ExpressionSyntax? Initializer { get; } = initializer;
+
+    public bool HasInitializer => Initializer is not null;
 
     public override TextSpan Span => TextSpan.FromBounds(
         RefKeyword?.Span.Start ??
@@ -233,7 +242,7 @@ public sealed class VariableDeclarationSyntax(
         Keyword?.Span.Start ??
         Type?.Span.Start ??
         Identifier.Span.Start,
-        Initializer.Span.End);
+        Initializer?.Span.End ?? Type?.Span.End ?? Identifier.Span.End);
 }
 
 public sealed class BlockStatementSyntax(
@@ -338,6 +347,138 @@ public sealed class ContinueStatementSyntax(SyntaxToken continueKeyword) : State
     public override TextSpan Span => ContinueKeyword.Span;
 }
 
+public sealed class DeferStatementSyntax(
+    SyntaxToken deferKeyword,
+    ExpressionSyntax expression) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.DeferStatement;
+
+    public SyntaxToken DeferKeyword { get; } = deferKeyword;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public override TextSpan Span => TextSpan.FromBounds(DeferKeyword.Span.Start, Expression.Span.End);
+}
+
+public sealed class UsingStatementSyntax(
+    SyntaxToken usingKeyword,
+    VariableDeclarationSyntax declaration,
+    BlockStatementSyntax body) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.UsingStatement;
+
+    public SyntaxToken UsingKeyword { get; } = usingKeyword;
+
+    public VariableDeclarationSyntax Declaration { get; } = declaration;
+
+    public BlockStatementSyntax Body { get; } = body;
+
+    public override TextSpan Span => TextSpan.FromBounds(UsingKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class TryStatementSyntax(
+    SyntaxToken tryKeyword,
+    BlockStatementSyntax tryBody,
+    IReadOnlyList<CatchClauseSyntax> catchClauses,
+    FinallyClauseSyntax? finallyClause) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.TryStatement;
+
+    public SyntaxToken TryKeyword { get; } = tryKeyword;
+
+    public BlockStatementSyntax TryBody { get; } = tryBody;
+
+    public IReadOnlyList<CatchClauseSyntax> CatchClauses { get; } = catchClauses;
+
+    public FinallyClauseSyntax? FinallyClause { get; } = finallyClause;
+
+    public override TextSpan Span => TextSpan.FromBounds(
+        TryKeyword.Span.Start,
+        FinallyClause?.Span.End ?? CatchClauses[^1].Span.End);
+}
+
+public sealed class CatchClauseSyntax(
+    SyntaxToken catchKeyword,
+    SyntaxToken openParenthesisToken,
+    ParameterSyntax errorParameter,
+    SyntaxToken closeParenthesisToken,
+    BlockStatementSyntax body) : SyntaxNode
+{
+    public override SyntaxKind Kind => SyntaxKind.CatchClause;
+
+    public SyntaxToken CatchKeyword { get; } = catchKeyword;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public ParameterSyntax ErrorParameter { get; } = errorParameter;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public BlockStatementSyntax Body { get; } = body;
+
+    public override TextSpan Span => TextSpan.FromBounds(CatchKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class FinallyClauseSyntax(
+    SyntaxToken finallyKeyword,
+    BlockStatementSyntax body) : SyntaxNode
+{
+    public override SyntaxKind Kind => SyntaxKind.FinallyClause;
+
+    public SyntaxToken FinallyKeyword { get; } = finallyKeyword;
+
+    public BlockStatementSyntax Body { get; } = body;
+
+    public override TextSpan Span => TextSpan.FromBounds(FinallyKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class ThrowStatementSyntax(
+    SyntaxToken throwKeyword,
+    ExpressionSyntax? expression) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ThrowStatement;
+
+    public SyntaxToken ThrowKeyword { get; } = throwKeyword;
+
+    public ExpressionSyntax? Expression { get; } = expression;
+
+    public override TextSpan Span => TextSpan.FromBounds(ThrowKeyword.Span.Start, Expression?.Span.End ?? ThrowKeyword.Span.End);
+}
+
+public sealed class ThrowExpressionSyntax(
+    SyntaxToken throwKeyword,
+    ExpressionSyntax expression) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.ThrowExpression;
+
+    public SyntaxToken ThrowKeyword { get; } = throwKeyword;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public override TextSpan Span => TextSpan.FromBounds(ThrowKeyword.Span.Start, Expression.Span.End);
+}
+
+public sealed class IsExpressionSyntax(
+    ExpressionSyntax expression,
+    SyntaxToken isKeyword,
+    TypeReferenceSyntax type,
+    SyntaxToken? bindingIdentifier = null) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.IsExpression;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public SyntaxToken IsKeyword { get; } = isKeyword;
+
+    public TypeReferenceSyntax Type { get; } = type;
+
+    public SyntaxToken? BindingIdentifier { get; } = bindingIdentifier;
+
+    public override TextSpan Span => TextSpan.FromBounds(
+        Expression.Span.Start,
+        BindingIdentifier?.Span.End ?? Type.Span.End);
+}
+
 public sealed class RangeExpressionSyntax(
     ExpressionSyntax start,
     SyntaxToken dotDotToken,
@@ -365,7 +506,8 @@ public sealed class TypeReferenceSyntax(
     SyntaxToken? lessToken = null,
     IReadOnlyList<TypeReferenceSyntax>? typeArguments = null,
     IReadOnlyList<SyntaxToken>? commaTokens = null,
-    SyntaxToken? greaterToken = null) : SyntaxNode
+    SyntaxToken? greaterToken = null,
+    SyntaxToken? questionToken = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.TypeReference;
 
@@ -379,15 +521,20 @@ public sealed class TypeReferenceSyntax(
 
     public SyntaxToken? GreaterToken { get; } = greaterToken;
 
+    public SyntaxToken? QuestionToken { get; } = questionToken;
+
+    public bool IsNullable => QuestionToken is not null;
+
     public string BaseName => NameToken.Text;
 
-    public string Name => TypeArguments.Count == 0
+    public string Name => (TypeArguments.Count == 0
         ? BaseName
-        : $"{BaseName}<{string.Join(", ", TypeArguments.Select(argument => argument.Name))}>";
+        : $"{BaseName}<{string.Join(", ", TypeArguments.Select(argument => argument.Name))}>") +
+        (IsNullable ? "?" : string.Empty);
 
-    public override TextSpan Span => GreaterToken is null
-        ? NameToken.Span
-        : TextSpan.FromBounds(NameToken.Span.Start, GreaterToken.Span.End);
+    public override TextSpan Span => TextSpan.FromBounds(
+        NameToken.Span.Start,
+        QuestionToken?.Span.End ?? GreaterToken?.Span.End ?? NameToken.Span.End);
 }
 
 public sealed class ParameterSyntax(
@@ -416,6 +563,7 @@ public sealed class ParameterSyntax(
 public sealed class FunctionDeclarationSyntax(
     SyntaxToken? overrideKeyword,
     SyntaxToken? abstractKeyword,
+    SyntaxToken? staticKeyword,
     SyntaxToken funKeyword,
     SyntaxToken identifier,
     SyntaxToken openParenthesisToken,
@@ -434,6 +582,10 @@ public sealed class FunctionDeclarationSyntax(
     public SyntaxToken? AbstractKeyword { get; } = abstractKeyword;
 
     public bool IsAbstract => AbstractKeyword is not null;
+
+    public SyntaxToken? StaticKeyword { get; } = staticKeyword;
+
+    public bool IsStatic => StaticKeyword is not null;
 
     public SyntaxToken FunKeyword { get; } = funKeyword;
 
@@ -454,7 +606,7 @@ public sealed class FunctionDeclarationSyntax(
     public bool HasBody => Body is not null;
 
     public override TextSpan Span => TextSpan.FromBounds(
-        OverrideKeyword?.Span.Start ?? AbstractKeyword?.Span.Start ?? FunKeyword.Span.Start,
+        OverrideKeyword?.Span.Start ?? AbstractKeyword?.Span.Start ?? StaticKeyword?.Span.Start ?? FunKeyword.Span.Start,
         Body?.Span.End ?? ReturnType?.Span.End ?? CloseParenthesisToken.Span.End);
 }
 
@@ -669,6 +821,8 @@ public sealed class MemberAccessExpressionSyntax(
 
     public SyntaxToken DotToken { get; } = dotToken;
 
+    public bool IsSafe => DotToken.Kind == SyntaxKind.QuestionDotToken;
+
     public SyntaxToken NameToken { get; } = nameToken;
 
     public override TextSpan Span => TextSpan.FromBounds(Receiver.Span.Start, NameToken.Span.End);
@@ -741,6 +895,25 @@ public sealed class CallExpressionSyntax(
     public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
 
     public override TextSpan Span => TextSpan.FromBounds(Target.Span.Start, CloseParenthesisToken.Span.End);
+}
+
+public sealed class GenericConstructionExpressionSyntax(
+    TypeReferenceSyntax type,
+    SyntaxToken openParenthesisToken,
+    IReadOnlyList<ExpressionSyntax> arguments,
+    SyntaxToken closeParenthesisToken) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.GenericConstructionExpression;
+
+    public TypeReferenceSyntax Type { get; } = type;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public IReadOnlyList<ExpressionSyntax> Arguments { get; } = arguments;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(Type.Span.Start, CloseParenthesisToken.Span.End);
 }
 
 public sealed class ListExpressionSyntax(

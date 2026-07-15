@@ -11,5 +11,6 @@ public enum FletValueKind : byte
     Object,
     List,
     Map,
+    Error,
     Reference
 }

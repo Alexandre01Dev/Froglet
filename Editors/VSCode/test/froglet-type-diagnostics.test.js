@@ -10,6 +10,19 @@ test("dynamic numeric operands remain gradual without speculative diagnostics", 
   assert.deepEqual(diagnostics, []);
 });
 
+test("nullable and required-initializer diagnostics mirror the compiler contract", () => {
+  const diagnostics = collectTypeDiagnostics(`
+    String title;
+    var value;
+    Int? maybe;
+    List<Int?>? values;
+    Null? invalid;
+    Int?? invalidTwice;
+  `, "main.flet");
+  assert.deepEqual(diagnostics.map((entry) => entry.code).sort(),
+    ["FLET1234", "FLET1234", "FLET1235", "FLET1235"]);
+});
+
 test("known invalid numeric operands receive FLET1224 while valid arithmetic stays clean", () => {
   const invalid = collectTypeDiagnostics(
     "fun next(value: Int): Int { return value - true; }",
@@ -121,6 +134,85 @@ test("mutable and ref-alias compound assignments are implemented", () => {
   const diagnostics = collectTypeDiagnostics("var speed = 1; speed += 5;", "main.flet");
 
   assert.deepEqual(diagnostics, []);
+});
+
+test("null coalescing requires optional values and ordinary optional variable targets", () => {
+  const diagnostics = collectTypeDiagnostics(`
+    Int? optional = null;
+    Int? another = null;
+    Int required = 1;
+    ref alias = optional;
+    var value = optional ?? 42;
+    optional ??= 7;
+    required ?? 2;
+    another ?? "wrong";
+    alias ??= 3;
+  `, "main.flet");
+
+  assert.equal(diagnostics.some((entry) => entry.code === "FLET1215" && entry.message.includes("found 'Int'")), true);
+  assert.equal(diagnostics.some((entry) => entry.code === "FLET1215" && entry.message.includes("found 'String'")), true);
+  assert.equal(diagnostics.some((entry) => entry.code === "FLET1107" && entry.message.includes("ordinary optional")), true);
+});
+
+test("using requires a resource initializer", () => {
+  const diagnostics = collectTypeDiagnostics("using Resource resource { resource.dispose(); }", "main.flet");
+
+  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1234"]);
+  assert.match(diagnostics[0].message, /using declaration requires an initializer/u);
+});
+
+test("catch parameters use Error and defer is rejected inside try", () => {
+  const diagnostics = collectTypeDiagnostics(`
+    try {
+      defer print("cleanup");
+      throw "failed";
+    } catch (error: String) { throw; }
+    try { } catch (ref error: Error) { }
+    throw;
+  `, "main.flet");
+
+  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1238", "FLET1237", "FLET1240", "FLET1239"]);
+});
+
+test("custom Error catches, is expressions, and throw expressions follow the compiler contract", () => {
+  const source = `
+    class SaveError extends Error { String savePath; }
+    Int? value = null;
+    Int required = value ?? throw Error("VALUE_REQUIRED", "value is required");
+    try { throw SaveError("saves/slot-1.json"); }
+    catch (error: SaveError) { var same = error is SaveError; print(error.savePath); }
+    catch (error: String) { }
+    var missing = value is MissingError;
+  `;
+  const diagnostics = collectTypeDiagnostics(source, "main.flet", new Map(), [
+    { name: "SaveError", baseType: "Error", bodyStart: source.indexOf("{") + 1, bodyEnd: source.indexOf("}") }
+  ]);
+
+  assert.deepEqual(diagnostics.map((entry) => entry.code), ["FLET1238", "FLET1214"]);
+});
+
+test("is bindings, safe access, and Disposable diagnostics follow version 0.12", () => {
+  const source = `
+    class Resource { }
+    class GoodResource : Disposable { fun dispose(): Void { } }
+    String? value = null;
+    var safe = value?.length;
+    value?.length = 1;
+    var invalidBinding = value is String text;
+    if (value is String text) { print(text); }
+    print(value.length);
+    using Resource resource = Resource() { }
+  `;
+  const diagnostics = collectTypeDiagnostics(source, "main.flet", new Map(), [
+    { name: "Resource", interfaceTypes: [] },
+    { name: "GoodResource", interfaceTypes: ["Disposable"] }
+  ]);
+  const codes = diagnostics.map((entry) => entry.code);
+
+  assert.ok(codes.includes("FLET1242"));
+  assert.ok(codes.includes("FLET1243"));
+  assert.ok(codes.includes("FLET1244"));
+  assert.ok(codes.includes("FLET1245"));
 });
 
 test("ref diagnostics cover aliases, explicit calls, and invariance", () => {

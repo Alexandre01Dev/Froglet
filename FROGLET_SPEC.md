@@ -964,6 +964,11 @@ generated ref argument uses one `FletReferenceCell` and copies its final value b
 does not yet certify an arbitrary exported method as real-time safe: host-callable real-time validation and explicit
 method safety metadata remain required before generated methods may be advertised as certified frame-loop APIs.
 
+An `export struct` also produces a generated handle proxy class. It intentionally does not produce a CLR value type,
+because copying such a wrapper would otherwise appear to copy the Froglet value while retaining the same runtime
+handle. Static Froglet members are omitted from instance wrappers until the runtime exposes a dedicated static host
+contract.
+
 Entry-module classes support mutable `var` fields, read-only `const` fields, methods, `this`, member assignment, and
 one typed `init` constructor. Construction uses `ClassName(arguments)` without `new` and returns the new instance
 implicitly. Constructor parameters follow ordinary function type rules. A constructor may use bare `return` for an
@@ -1008,6 +1013,9 @@ FLET1231 invalid or read-only ref target
 FLET1233 missing or unexpected ref argument modifier
 FLET1409 invalid class value-method signature
 FLET1410 equals and hashCode are not declared together
+FLET1436 struct is abstract or extends a base class
+FLET1437 static method is abstract or uses override
+FLET1438 missing or invalid type-qualified static member
 FLET2007 runtime expected or unexpected ref value
 FLET2008 stale runtime ref target
 FLET4005 invalid or stale C# object handle
@@ -1019,16 +1027,21 @@ FLET4007 C# attempted to invoke a VM that is already executing
 
 ```ebnf
 program         = separators, { declaration, separators } ;
-declaration     = importDecl | excludeDecl | exportDecl | classDecl | variableDecl | functionDecl | statement ;
+declaration     = importDecl | excludeDecl | exportDecl | classDecl | structDecl |
+                  variableDecl | functionDecl | statement ;
 
 importDecl      = "import", modulePath, ".", importSelection ;
 excludeDecl     = "exclude", modulePath ;
 modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
 importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;
-exportDecl      = "export", (functionDecl | classDecl | variableDecl) ;
-classDecl       = "class", IDENTIFIER, "{", separators,
+exportDecl      = "export", (functionDecl | classDecl | structDecl | variableDecl) ;
+classDecl       = ["abstract"], "class", IDENTIFIER,
+                  ["extends", typeRef], [":", typeRef, {",", typeRef}], "{", separators,
                   {classMember, separators}, "}" ;
-classMember     = variableDecl | constructorDecl | functionDecl ;
+structDecl      = "struct", IDENTIFIER, [":", typeRef, {",", typeRef}], "{", separators,
+                  {classMember, separators}, "}" ;
+classMember     = {"private" | "readonly" | "static"}, variableDecl |
+                  constructorDecl | {"abstract" | "override" | "static"}, functionDecl ;
 constructorDecl = "init", "(", [parameters], ")", block ;
 
 variableDecl    = referenceVariableDecl | inferredVariableDecl | typeFirstVariableDecl ;
@@ -1118,11 +1131,21 @@ literal         = INTEGER | FLOAT | UNIT_NUMBER | STRING | "true" | "false" | "n
 separators      = {NEWLINE | ";"} ;
 ```
 
+### 16.1 Struct and Static Semantics
+
+`struct` uses value-copy semantics at declarations, assignments, non-`ref` arguments and returns, object fields,
+and collection storage. A `ref` boundary aliases the original storage instead. Struct equality, hashing, and display
+are structural by default; explicit value hooks replace those defaults. Structs may implement interfaces but may
+not use `abstract` or `extends`.
+
+`static` fields and methods belong to a class or struct and are accessed as `Type.member`. Static storage is scoped
+to one Froglet runtime, not process-global C# state. Static methods have no `this`, are not inherited, and cannot be
+abstract or override an instance method. VM and dynamic IL execution follow the same rules.
+
 ## 17. Out of Scope for Froglet 0.1
 
-- inheritance, interfaces, and constructor overloads;
+- constructor overloads;
 - packages, import aliases, and re-exports;
-- catchable `try/catch` exceptions;
 - complete coroutines and `async`/`await`;
 - generators and `yield`;
 - operator overloading;
@@ -1158,9 +1181,9 @@ Froglet 0.1 is functional when it can:
 
 ## 19. Open Questions for Froglet 0.2
 
-- inheritance, records, and constructor overloading semantics;
+- records and constructor overloading semantics;
 - exported variables and module initialization order;
-- structural equality and hashing for immutable records;
+- dedicated immutable-record syntax;
 - deep immutability of constants;
 - hot reload behavior for existing functions and objects;
 - thresholds and platforms for optional hot-function IL compilation.

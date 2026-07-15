@@ -69,6 +69,24 @@ for (item in integers) { item }
   assert.equal(inferTypeAt(source, sliceEnd, scanSymbols(source, sliceEnd)), "List<Int>");
 });
 
+test("generic List construction returns its element contract and validates arity/allocation", () => {
+  const source = `
+var nullableValues = List<Int?>();
+var invalidArguments = List<String>("frog");
+List();
+on game.update(dt) { var forbidden = List<Int>(); }
+nullableValues.
+`;
+  const symbols = scanSymbols(source, source.length);
+  const diagnostics = collectCollectionDiagnostics(source, "/virtual/main.flet", options);
+
+  assert.equal(symbols.visibleValues.get("nullableValues").typeName, "List<Int?>");
+  assert.equal(inferReceiverType(source, source.length, symbols), "List<Int?>");
+  assert.ok(diagnostics.some((entry) => entry.code === "FLET1205"));
+  assert.equal(diagnostics.filter((entry) => entry.code === "FLET1225").length, 1);
+  assert.ok(diagnostics.some((entry) => entry.code === "FLET5004"));
+});
+
 test("typed List diagnostics cover generic shapes, mutation, slice bounds, zero step, and real-time allocation", () => {
   const source = `
 Map<String> unsupported = {};

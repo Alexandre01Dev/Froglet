@@ -25,15 +25,19 @@ internal sealed class FletClassContract
 {
     public FletClassContract(
         string name,
+        bool isStruct,
         IReadOnlyList<FletFieldContract> fields,
         IReadOnlyList<FletMethodContract> methods)
     {
         Name = name;
+        IsStruct = isStruct;
         Fields = fields;
         Methods = methods;
     }
 
     public string Name { get; }
+
+    public bool IsStruct { get; }
 
     public IReadOnlyList<FletFieldContract> Fields { get; }
 
@@ -42,13 +46,20 @@ internal sealed class FletClassContract
 
 internal sealed class FletFieldContract
 {
-    public FletFieldContract(string name, string typeName, bool isConst, bool isReadOnly, bool isPrivate)
+    public FletFieldContract(
+        string name,
+        string typeName,
+        bool isConst,
+        bool isReadOnly,
+        bool isPrivate,
+        bool isStatic)
     {
         Name = name;
         TypeName = typeName;
         IsConst = isConst;
         IsReadOnly = isReadOnly;
         IsPrivate = isPrivate;
+        IsStatic = isStatic;
     }
 
     public string Name { get; }
@@ -60,6 +71,8 @@ internal sealed class FletFieldContract
     public bool IsReadOnly { get; }
 
     public bool IsPrivate { get; }
+
+    public bool IsStatic { get; }
 }
 
 internal sealed class FletMethodContract
@@ -67,11 +80,13 @@ internal sealed class FletMethodContract
     public FletMethodContract(
         string name,
         IReadOnlyList<FletParameterContract> parameters,
-        string returnTypeName)
+        string returnTypeName,
+        bool isStatic)
     {
         Name = name;
         Parameters = parameters;
         ReturnTypeName = returnTypeName;
+        IsStatic = isStatic;
     }
 
     public string Name { get; }
@@ -79,6 +94,8 @@ internal sealed class FletMethodContract
     public IReadOnlyList<FletParameterContract> Parameters { get; }
 
     public string ReturnTypeName { get; }
+
+    public bool IsStatic { get; }
 }
 
 internal sealed class FletParameterContract

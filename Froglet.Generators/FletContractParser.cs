@@ -49,9 +49,9 @@ internal static class FletContractParser
                 }
 
                 SkipNewLines();
-                if (Current.Text == "class")
+                if (Current.Text == "class" || Current.Text == "struct")
                 {
-                    FletClassContract? declaration = ParseClass();
+                    FletClassContract? declaration = ParseClass(Current.Text == "struct");
                     if (declaration is not null)
                         classes.Add(declaration);
                 }
@@ -66,7 +66,7 @@ internal static class FletContractParser
             return new FletFileContract(path, classes, globals);
         }
 
-        private FletClassContract? ParseClass()
+        private FletClassContract? ParseClass(bool isStruct)
         {
             Next();
             if (Current.Kind != FletTokenKind.Identifier)
@@ -100,9 +100,10 @@ internal static class FletContractParser
                     Next();
                     continue;
                 }
+                bool isStatic = Match("static");
                 if (Current.Text == "fun")
                 {
-                    FletMethodContract? method = ParseMethod();
+                    FletMethodContract? method = ParseMethod(isStatic);
                     if (method is not null)
                         methods.Add(method);
                     continue;
@@ -113,17 +114,17 @@ internal static class FletContractParser
                     continue;
                 }
 
-                FletFieldContract? field = ParseField();
+                FletFieldContract? field = ParseField(isStatic);
                 if (field is not null)
                     fields.Add(field);
                 else
                     Next();
             }
 
-            return new FletClassContract(name, fields, methods);
+            return new FletClassContract(name, isStruct, fields, methods);
         }
 
-        private FletFieldContract? ParseField()
+        private FletFieldContract? ParseField(bool isStatic)
         {
             int start = _position;
             bool isPrivate = false;
@@ -186,10 +187,10 @@ internal static class FletContractParser
             }
 
             SkipToMemberBoundary();
-            return new FletFieldContract(name, typeName, isConst, isReadOnly, isPrivate);
+            return new FletFieldContract(name, typeName, isConst, isReadOnly, isPrivate, isStatic);
         }
 
-        private FletMethodContract? ParseMethod()
+        private FletMethodContract? ParseMethod(bool isStatic)
         {
             Next();
             if (Current.Kind != FletTokenKind.Identifier)
@@ -220,7 +221,7 @@ internal static class FletContractParser
             SkipNewLines();
             string returnType = Match(":") ? ReadTypeName() : "Any";
             SkipMember();
-            return new FletMethodContract(name, parameters, returnType);
+            return new FletMethodContract(name, parameters, returnType, isStatic);
         }
 
         private FletGlobalContract? ParseGlobal()

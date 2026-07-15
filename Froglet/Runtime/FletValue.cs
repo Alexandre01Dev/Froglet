@@ -68,6 +68,9 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal static FletValue FromMap(FletMap value) =>
         new(FletValueKind.Map, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
 
+    internal static FletValue FromError(FletRuntimeError value) =>
+        new(FletValueKind.Error, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
+
     internal static FletValue FromLocalReference(int stackIndex) =>
         new(FletValueKind.Reference, integer: stackIndex, referenceKind: FletReferenceKind.Local);
 
@@ -152,6 +155,10 @@ public readonly struct FletValue : IEquatable<FletValue>
         ? (FletMap)_collection!
         : throw new InvalidOperationException($"Expected Map, found {Kind}.");
 
+    public FletRuntimeError AsError() => Kind == FletValueKind.Error
+        ? (FletRuntimeError)_collection!
+        : throw new InvalidOperationException($"Expected Error, found {Kind}.");
+
     internal FletReferenceKind ReferenceKind => Kind == FletValueKind.Reference
         ? _referenceKind
         : throw new InvalidOperationException($"Expected Reference, found {Kind}.");
@@ -198,6 +205,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.Object => _object!.Owner.GetObjectDisplayString(_object),
         FletValueKind.List => FormatList(AsList(), visited),
         FletValueKind.Map => FormatMap(AsMap(), visited),
+        FletValueKind.Error => $"Error({AsError().Code}): {AsError().Message}",
         FletValueKind.Reference => "<ref>",
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
     };
@@ -217,6 +225,7 @@ public readonly struct FletValue : IEquatable<FletValue>
                     _integer == other._integer && string.Equals(_string, other._string, StringComparison.Ordinal),
                 FletValueKind.Object => _object!.Owner.AreObjectsEqual(_object, other._object!),
                 FletValueKind.List or FletValueKind.Map => ReferenceEquals(_collection, other._collection),
+                FletValueKind.Error => Equals(_collection, other._collection),
                 FletValueKind.Reference => ReferenceEquals(_object, other._object) &&
                     ReferenceEquals(_collection, other._collection) &&
                     ReferenceEquals(_referenceMember, other._referenceMember) &&
@@ -246,6 +255,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Object => _object!.Owner.GetObjectHashCode(_object),
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
+            FletValueKind.Error => _collection!.GetHashCode(),
             FletValueKind.Reference => HashCode.Combine(
                 Kind,
                 _referenceKind,

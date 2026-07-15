@@ -249,6 +249,27 @@ public final class FrogletSymbolScannerTest {
     }
 
     @Test
+    public void infersTheElementContractOfGenericEmptyListConstruction() {
+        String source = "var values = List<Int?>();\nvalues.";
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, source.length());
+
+        assertEquals("List<Int?>", symbols.visibleValues().get("values").typeName());
+        assertEquals("List<Int?>", FrogletSymbolScanner.inferReceiverType(source, source.length(), symbols));
+    }
+
+    @Test
+    public void scopesUsingResourcesToTheirCleanupBlock() {
+        String source = "using Resource resource = Resource() { resource. }\nresource";
+        int insideCaret = source.indexOf("resource. }") + "resource.".length();
+        FrogletSymbolScanner.Symbols inside = FrogletSymbolScanner.scan(source, insideCaret);
+        FrogletSymbolScanner.Symbols outside = FrogletSymbolScanner.scan(source, source.length());
+
+        assertEquals("Resource", inside.visibleValues().get("resource").typeName());
+        assertTrue(inside.visibleValues().get("resource").usingResource());
+        assertFalse(outside.visibleValues().containsKey("resource"));
+    }
+
+    @Test
     public void scopesCollectionIterationItemsToTheirLoopBodies() {
         String source = """
             List inventory = ["key"];
@@ -363,5 +384,18 @@ public final class FrogletSymbolScannerTest {
         assertEquals("Int", symbols.visibleValues().get("indexed").typeName());
         assertEquals("List<Int>", symbols.visibleValues().get("sliced").typeName());
         assertEquals("Int", symbols.visibleValues().get("item").typeName());
+    }
+
+    @Test
+    public void scopesTypedCatchParametersAndInfersIsAndThrowExpressions() {
+        String source = "try { } catch (error: SaveError) { var match = error is SaveError; marker }";
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, source.indexOf("marker"));
+        String throwing = "throw Error(\"CODE\", \"message\")";
+
+        assertEquals("SaveError", symbols.visibleValues().get("error").typeName());
+        assertEquals("Bool", symbols.visibleValues().get("match").typeName());
+        assertEquals("Never", FrogletSymbolScanner.inferTypeAt(
+            throwing, throwing.length(), FrogletSymbolScanner.scan(throwing, throwing.length())
+        ));
     }
 }

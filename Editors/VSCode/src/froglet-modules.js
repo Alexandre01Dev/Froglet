@@ -7,9 +7,18 @@ const { tokenize } = require("./froglet-symbols");
 const IDENTIFIER = /^[\p{L}_][\p{L}\p{Nd}_]*$/u;
 const KEYWORDS = new Set([...Object.values(language.keywords).flat(), "class", "this"]);
 
-function createModuleIndex(files, rootPath, nativeSymbols = language.nativeSymbols, projectManifest = undefined) {
+function createModuleIndex(
+  files,
+  rootPath,
+  nativeSymbols = language.nativeSymbols,
+  projectManifest = undefined,
+  featureManifests = projectManifest?.featureManifests ?? []
+) {
   const normalizedRoot = normalizePath(rootPath);
-  const modules = files.map((file) => parseModule(file.source, file.path, normalizedRoot));
+  const manifestRegistry = new Map((featureManifests ?? [])
+    .filter((manifest) => manifest && manifest.authorized !== false && typeof manifest.feature === "string")
+    .map((manifest) => [manifest.feature, manifest]));
+  const modules = files.map((file) => parseModule(file.source, file.path, normalizedRoot, manifestRegistry));
   const modulesByPath = new Map(modules.map((module) => [module.path, module]));
   const modulesByName = new Map(modules.map((module) => [module.moduleName, module]));
   const nativeByPath = new Map();
@@ -28,11 +37,14 @@ function createModuleIndex(files, rootPath, nativeSymbols = language.nativeSymbo
   return index;
 }
 
-function parseModule(source, filePath, rootPath) {
+function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
   const normalizedPath = normalizePath(filePath);
   const tokens = tokenize(source).filter((token) => token.kind !== "comment");
   const functions = [];
   const imports = [];
+  const includes = [];
+  const uses = [];
+  const annotations = [];
   const classes = [];
   const globals = [];
   const syntaxIssues = [];
@@ -52,6 +64,30 @@ function parseModule(source, filePath, rootPath) {
       imports.push(parsed.value);
       index = parsed.nextIndex;
       continue;
+    }
+    if (token.text === "include") {
+      const parsed = parseExtensionDeclaration(tokens, index, "include");
+      includes.push(parsed.value);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "use") {
+      const parsed = parseExtensionDeclaration(tokens, index, "use");
+      uses.push(parsed.value);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "@") {
+      const annotation = tokens[index + 1];
+      if (annotation?.kind === "identifier") {
+        annotations.push({ name: annotation.text, start: token.start, end: annotation.end });
+        index += 2;
+        if (tokens[index]?.text === "(") {
+          const close = matchingCloseParenthesis(tokens, index);
+          index = close >= 0 ? close + 1 : index + 1;
+        }
+        continue;
+      }
     }
     if (token.text === "exclude") {
       const parsed = parseModulePathDeclaration(tokens, index);
@@ -152,6 +188,11 @@ function parseModule(source, filePath, rootPath) {
   const moduleName = relativePath.endsWith(extension)
     ? relativePath.slice(0, -extension.length).replaceAll("/", ".")
     : relativePath.replaceAll("/", ".");
+  const activeManifests = uses.map((use) => manifestRegistry.get(use.moduleName)).filter(Boolean);
+  const activeAnnotationNames = new Set(activeManifests.flatMap((manifest) =>
+    (manifest.annotations ?? []).map((annotation) => typeof annotation === "string" ? annotation : annotation.name)
+  ).filter(Boolean));
+  const inactiveAnnotations = annotations.filter((annotation) => !activeAnnotationNames.has(annotation.name));
   return {
     path: normalizedPath,
     moduleName,
@@ -163,7 +204,56 @@ function parseModule(source, filePath, rootPath) {
     globals,
     syntaxIssues,
     executableTokens,
-    exclusions
+    exclusions,
+    includes,
+    uses,
+    annotations,
+    includeAliases: new Map(includes.filter((include) => include.alias)
+      .map((include) => [include.alias, include.moduleName])),
+    activeManifests,
+    inactiveAnnotations
+  };
+}
+
+function parseFeatureManifest(value) {
+  if (!value || typeof value !== "object" || typeof value.feature !== "string") return undefined;
+  return {
+    feature: value.feature,
+    authorized: value.authorized !== false,
+    annotations: Array.isArray(value.annotations) ? value.annotations : [],
+    syntaxExtensions: Array.isArray(value.syntaxExtensions) ? value.syntaxExtensions : [],
+    diagnostics: Array.isArray(value.diagnostics) ? value.diagnostics : [],
+    generators: Array.isArray(value.generators) ? value.generators : [],
+    editorMetadata: value.editorMetadata ?? {},
+    registrations: Array.isArray(value.registrations) ? value.registrations : []
+  };
+}
+
+function parseExtensionDeclaration(tokens, startIndex, kind) {
+  const keyword = tokens[startIndex];
+  const segments = [];
+  let cursor = startIndex + 1;
+  while (tokens[cursor]?.kind === "identifier") {
+    segments.push(tokens[cursor++]);
+    if (tokens[cursor]?.text !== ".") break;
+    cursor++;
+  }
+  let alias;
+  if (kind === "include" && tokens[cursor]?.text === "as" && tokens[cursor + 1]?.kind === "identifier") {
+    alias = tokens[cursor + 1].text;
+    cursor += 2;
+  }
+  if (tokens[cursor]?.text === ";") cursor++;
+  return {
+    value: {
+      kind,
+      moduleName: segments.map((segment) => segment.text).join("."),
+      segments,
+      alias,
+      start: keyword.start,
+      end: (alias ? tokens[cursor - 1] : segments.at(-1))?.end ?? keyword.end
+    },
+    nextIndex: Math.max(cursor, startIndex + 1)
   };
 }
 
@@ -437,6 +527,20 @@ function parseClass(tokens, classIndex, exported, isAbstract = false) {
     issues.push(issue("FLET1106", token, "A class body can contain only fields and methods."));
     cursor = skipClassMember(tokens, cursor, endIndex);
   }
+  if (baseType === "Error" && constructors.length === 0) {
+    const parameters = fields.map((field) => ({ name: field.name, typeName: field.typeName, isReference: false }));
+    constructors.push({
+      name: nameToken.text,
+      keywordStart: nameToken.start,
+      keywordEnd: nameToken.end,
+      parameters,
+      signature: `${nameToken.text}(${parameters.map((parameter) =>
+        `${parameter.name}: ${parameter.typeName}`).join(", ")}): ${nameToken.text}`,
+      bodyStart: nameToken.end,
+      bodyEnd: nameToken.end,
+      implicit: true
+    });
+  }
   return {
     value: {
       name: nameToken.text,
@@ -570,21 +674,24 @@ function parseGlobalDeclaration(tokens, startIndex, exported) {
 
   let nameToken = first;
   let typeName = "Any";
-  if (tokens[cursor + 1]?.kind === "identifier" && tokens[cursor + 2]?.text === "=") {
-    typeName = first.text;
-    nameToken = tokens[cursor + 1];
-    cursor += 2;
+  const firstType = parseTypeName(tokens, cursor);
+  if (firstType.nextIndex > cursor && tokens[firstType.nextIndex]?.kind === "identifier" &&
+      declarationBoundary(tokens[firstType.nextIndex + 1])) {
+    typeName = firstType.name;
+    nameToken = tokens[firstType.nextIndex];
+    cursor = firstType.nextIndex + 1;
   } else {
     cursor++;
     if (tokens[cursor]?.text === ":" && tokens[cursor + 1]?.kind === "identifier") {
-      typeName = tokens[cursor + 1].text;
-      cursor += 2;
+      const typeReference = parseTypeName(tokens, cursor + 1);
+      typeName = typeReference.name;
+      cursor = typeReference.nextIndex;
     }
   }
   if (typeName === "Any") {
     issues.push(issue("FLET1305", nameToken, "Exported globals must have an explicit type."));
   }
-  const nextIndex = skipTopLevelStatement(tokens, cursor);
+  const nextIndex = tokens[cursor]?.text === "=" ? skipTopLevelStatement(tokens, cursor) : cursor;
   return {
     value: {
       name: nameToken.text,
@@ -674,13 +781,18 @@ function parseTypeName(tokens, startIndex) {
   if (first?.kind !== "identifier") return { name: "Any", nextIndex: startIndex };
   let cursor = startIndex + 1;
   let name = first.text;
-  if (tokens[cursor]?.text !== "<") return { name, nextIndex: cursor };
-  let depth = 0;
-  while (cursor < tokens.length) {
-    const token = tokens[cursor++];
-    name += token.text;
-    if (token.text === "<") depth++;
-    if (token.text === ">" && --depth === 0) break;
+  if (tokens[cursor]?.text === "<") {
+    let depth = 0;
+    while (cursor < tokens.length) {
+      const token = tokens[cursor++];
+      name += token.text;
+      if (token.text === "<") depth++;
+      if (token.text === ">" && --depth === 0) break;
+    }
+  }
+  if (tokens[cursor]?.text === "?") {
+    name += "?";
+    cursor++;
   }
   return { name, nextIndex: cursor };
 }
@@ -698,9 +810,10 @@ function parseClassField(tokens, startIndex, classEndIndex) {
   }
   const modifier = ["var", "const"].includes(tokens[cursor]?.text) ? tokens[cursor++] : undefined;
   const firstIdentifier = tokens[cursor];
-  const typeFirst = firstIdentifier?.kind === "identifier" &&
-    tokens[cursor + 1]?.kind === "identifier" && tokens[cursor + 2]?.text === "=";
-  const nameToken = typeFirst ? tokens[cursor + 1] : firstIdentifier;
+  const firstType = parseTypeName(tokens, cursor);
+  const typeFirst = firstType.nextIndex > cursor && tokens[firstType.nextIndex]?.kind === "identifier" &&
+    fieldDeclarationBoundary(tokens[firstType.nextIndex + 1]);
+  const nameToken = typeFirst ? tokens[firstType.nextIndex] : firstIdentifier;
   if (nameToken?.kind !== "identifier") {
     return {
       value: undefined,
@@ -708,16 +821,18 @@ function parseClassField(tokens, startIndex, classEndIndex) {
       nextIndex: skipClassMember(tokens, startIndex + 1, classEndIndex)
     };
   }
-  cursor += typeFirst ? 2 : 1;
-  let typeName = typeFirst ? firstIdentifier.text : "Any";
+  cursor = typeFirst ? firstType.nextIndex + 1 : cursor + 1;
+  let typeName = typeFirst ? firstType.name : "Any";
   let annotatedNameFirst = false;
   if (!typeFirst && tokens[cursor]?.text === ":" && tokens[cursor + 1]?.kind === "identifier") {
-    typeName = tokens[cursor + 1].text;
+    const typeReference = parseTypeName(tokens, cursor + 1);
+    typeName = typeReference.name;
     annotatedNameFirst = true;
-    cursor += 2;
+    cursor = typeReference.nextIndex;
   }
   const equalsToken = tokens[cursor];
-  if (equalsToken?.text === "=") {
+  const hasInitializer = equalsToken?.text === "=";
+  if (hasInitializer) {
     cursor++;
   }
   const initializerStart = cursor;
@@ -729,8 +844,8 @@ function parseClassField(tokens, startIndex, classEndIndex) {
     }
     cursor++;
   }
-  const initializerTokens = tokens.slice(initializerStart, cursor);
-  if (initializerTokens.length !== 1 || !isLiteralToken(initializerTokens[0])) {
+  const initializerTokens = hasInitializer ? tokens.slice(initializerStart, cursor) : [];
+  if (hasInitializer && (initializerTokens.length !== 1 || !isLiteralToken(initializerTokens[0]))) {
     const token = initializerTokens[0] ?? equalsToken ?? nameToken;
     issues.push(issue("FLET1405", token, "Class field defaults must be literals."));
   }
@@ -771,8 +886,21 @@ function parseClassField(tokens, startIndex, classEndIndex) {
 }
 
 function isTypeFirstFieldStart(tokens, index) {
-  return tokens[index]?.kind === "identifier" && tokens[index + 1]?.kind === "identifier" &&
-    tokens[index + 2]?.text === "=";
+  const type = parseTypeName(tokens, index);
+  return type.nextIndex > index && tokens[type.nextIndex]?.kind === "identifier" &&
+    fieldDeclarationBoundary(tokens[type.nextIndex + 1]);
+}
+
+function fieldDeclarationBoundary(token) {
+  return !token || token.text === "=" || token.text === ";" || token.text === "}" ||
+    token.kind === "identifier" && /^[A-Z]/u.test(token.text);
+}
+
+function declarationBoundary(token) {
+  return !token || token.text === "=" || token.text === ";" || token.text === "}" ||
+    token.kind === "identifier" && (/^[A-Z]/u.test(token.text) ||
+      ["fun", "on", "var", "const", "class", "abstract", "interface", "export", "import", "include", "use", "exclude"]
+        .includes(token.text));
 }
 
 function skipClassMember(tokens, start, end) {
@@ -817,8 +945,8 @@ function collectNestedModuleDeclarations(tokens, issues) {
       if (scopes.length > 1) {
         scopes.pop();
       }
-    } else if (scopes.length > 1 && ["import", "exclude", "export"].includes(token.text)) {
-      issues.push(issue("FLET1309", token, "Import, exclude, and export declarations must be at module scope."));
+    } else if (scopes.length > 1 && ["import", "include", "use", "exclude", "export"].includes(token.text)) {
+      issues.push(issue("FLET1309", token, "Import, include, use, exclude, and export declarations must be at module scope."));
     } else if (scopes.length > 1 && ["class", "interface"].includes(token.text)) {
       issues.push(issue("FLET1401", token, "Classes and interfaces are only allowed at module scope."));
     } else if (token.text === "init" && scopes.at(-1) !== "class") {
@@ -860,7 +988,9 @@ function resolveTypeHierarchies(module) {
     let baseClass;
     if (definition.baseType) {
       const resolved = types.get(definition.baseType);
-      if (!resolved) {
+      if (definition.baseType === "Error") {
+        // Error is a compiler-provided extensible base class, not a source declaration.
+      } else if (!resolved) {
         definition.hierarchyIssues.push(issue("FLET1421", definition.baseTypeToken,
           `Unknown base class '${definition.baseType}'.`));
       } else if (resolved.isInterface) {
@@ -876,7 +1006,9 @@ function resolveTypeHierarchies(module) {
       const name = definition.interfaceTypes[index];
       const token = definition.interfaceTypeTokens[index];
       const resolved = types.get(name);
-      if (!resolved) {
+      if (name === "Disposable") {
+        // Disposable is a compiler-provided contract rather than a source interface declaration.
+      } else if (!resolved) {
         definition.hierarchyIssues.push(issue("FLET1423", token, `Unknown interface '${name}'.`));
       } else if (!resolved.isInterface) {
         definition.hierarchyIssues.push(issue("FLET1424", token, `Type '${name}' is not an interface.`));
@@ -972,6 +1104,7 @@ function collectClassDiagnostics(module, diagnostics) {
           `Class '${classDefinition.name}' already has a constructor.`));
       }
     }
+    collectRequiredFieldInitializationDiagnostics(module, classDefinition, diagnostics);
     if (!classDefinition.isInterface) {
       collectClassValueMethodDiagnostics(module, classDefinition, diagnostics);
     }
@@ -1100,6 +1233,50 @@ function collectClassDiagnostics(module, diagnostics) {
   }
 }
 
+function collectRequiredFieldInitializationDiagnostics(module, classDefinition, diagnostics) {
+  if (classDefinition.isInterface) return;
+  if (classDefinition.baseType === "Error" && classDefinition.constructor?.implicit) return;
+  const constructor = classDefinition.constructor;
+  for (const field of classDefinition.fields) {
+    if (field.initializerStart !== undefined || isDefaultableFieldType(field.typeName, module, new Set())) {
+      continue;
+    }
+    if (constructor && constructorAssignsField(module.source, constructor, field.name)) {
+      continue;
+    }
+    diagnostics.push(diagnostic(module.path, "FLET1234", field.nameStart, field.nameEnd,
+      `Field '${classDefinition.name}.${field.name}' requires an initializer or assignment through this.${field.name} in init().`));
+  }
+}
+
+function isDefaultableFieldType(typeName, module, visiting) {
+  if (!typeName || typeName.endsWith("?")) return true;
+  const base = typeName.replace(/<.*>$/u, "");
+  if (["Bool", "List", "Map"].includes(base) || isNumericTypeName(base)) return true;
+  const target = module.classes.find((candidate) => candidate.name === base);
+  if (!target || target.isInterface || target.isAbstract || visiting.has(base)) return false;
+  if (target.constructor?.parameters.length) return false;
+  const next = new Set(visiting);
+  next.add(base);
+  return target.fields.every((field) => field.initializerStart !== undefined ||
+    constructorAssignsField(module.source, target.constructor, field.name) ||
+    isDefaultableFieldType(field.typeName, module, next));
+}
+
+function isNumericTypeName(typeName) {
+  return language.types.some((type) => type.name === typeName && type.category === "numeric");
+}
+
+function constructorAssignsField(source, constructor, fieldName) {
+  if (!constructor) return false;
+  const body = source.slice(constructor.bodyStart, constructor.bodyEnd);
+  return new RegExp(`\\bthis\\s*\\.\\s*${escapeRegularExpression(fieldName)}\\s*=`, "u").test(body);
+}
+
+function escapeRegularExpression(value) {
+  return value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
 function collectClassValueMethodDiagnostics(module, classDefinition, diagnostics) {
   const valueMethods = new Map(classDefinition.methods
     .filter((method) => ["toString", "equals", "hashCode"].includes(method.name))
@@ -1222,7 +1399,18 @@ function isObjectTypeAssignable(module, actualType, expectedType) {
   if (actualType === expectedType) return true;
   const actual = module.classes.find((candidate) => candidate.name === actualType);
   const expected = module.classes.find((candidate) => candidate.name === expectedType);
-  if (!actual || !expected) return false;
+  if (!actual) return false;
+  if (expectedType === "Error") {
+    const visited = new Set();
+    let current = actual;
+    while (current && !visited.has(current)) {
+      if (current.baseType === "Error") return true;
+      visited.add(current);
+      current = current.baseClass;
+    }
+    return false;
+  }
+  if (!expected) return false;
   const visited = new Set();
   const pending = [actual];
   while (pending.length) {
@@ -1241,6 +1429,21 @@ function collectModuleDiagnostics(index) {
 
   for (const module of index.modules) {
     diagnostics.push(...module.syntaxIssues.map((entry) => ({ ...entry, path: module.path })));
+    diagnostics.push(...module.inactiveAnnotations.map((annotation) => diagnostic(
+      module.path,
+      "EXTENSION_ANNOTATION_INACTIVE",
+      annotation.start,
+      annotation.end,
+      `Annotation '@${annotation.name}' is not declared by an active authorized feature manifest.`
+    )));
+    for (const classDefinition of module.classes) {
+      if (classDefinition.isAbstract || !classDefinition.interfaceTypes.includes("Disposable")) continue;
+      const dispose = classDefinition.resolvedMethods.find((method) => method.name === "dispose");
+      if (!dispose || dispose.parameters.length !== 0) {
+        diagnostics.push(diagnostic(module.path, "FLET1435", classDefinition.nameStart, classDefinition.nameEnd,
+          `Disposable class '${classDefinition.name}' must implement dispose() with no parameters.`));
+      }
+    }
     for (let tokenIndex = 0; tokenIndex + 2 < module.tokens.length; tokenIndex++) {
       if (module.tokens[tokenIndex].text !== "super" || module.tokens[tokenIndex + 1].text !== "." ||
           module.tokens[tokenIndex + 2].kind !== "identifier") {
@@ -1712,6 +1915,21 @@ function resolveSymbolAt(index, modulePath, offset) {
   if (local) {
     return target(module, local);
   }
+  const include = module.includes.find((declaration) => declaration.alias === token.text);
+  if (include) {
+    const moduleName = include.moduleName.split(".", 1)[0];
+    const nativeModule = index.interfaceIndex?.modulesByName?.get(moduleName);
+    if (nativeModule) {
+      return {
+        kind: "module",
+        name: include.moduleName,
+        path: nativeModule.path,
+        start: 0,
+        end: 0,
+        source: nativeModule.source
+      };
+    }
+  }
   for (const importDeclaration of module.imports) {
     const resolution = expandImport(index, importDeclaration);
     const imported = resolution.symbols?.find((entry) =>
@@ -1972,7 +2190,11 @@ function getClassMembers(index, modulePath, className, offset) {
   if (!classDefinition) {
     return [];
   }
+  const inheritedErrorMembers = inheritsError(classDefinition)
+    ? language.typeMembers.filter((member) => member.type === "Error")
+    : [];
   return [
+    ...inheritedErrorMembers,
     ...classDefinition.resolvedFields.filter((field) => {
       const declaringClass = module.classes.find((candidate) => candidate.name === field.declaringClass);
       const insideFieldClass = Number.isInteger(offset) && declaringClass?.bodyStart <= offset &&
@@ -2008,6 +2230,17 @@ function getClassMembers(index, modulePath, className, offset) {
       documentation: classMethodDocumentation(className, method.name, method.declaringClass)
     }))
   ];
+}
+
+function inheritsError(classDefinition) {
+  const visited = new Set();
+  let current = classDefinition;
+  while (current && !visited.has(current)) {
+    if (current.baseType === "Error") return true;
+    visited.add(current);
+    current = current.baseClass;
+  }
+  return false;
 }
 
 function isOffsetInsideType(module, typeName, offset) {
@@ -2239,6 +2472,7 @@ module.exports = {
   getImportCompletions,
   getImportedSymbols,
   parseProjectManifest,
+  parseFeatureManifest,
   parseModule,
   renameSymbol,
   resolveImport,

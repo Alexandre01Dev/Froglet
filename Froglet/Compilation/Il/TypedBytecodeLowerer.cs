@@ -47,6 +47,22 @@ internal sealed class TypedBytecodeLowerer(
                 return false;
             }
 
+            if (instruction.OpCode == OpCode.EnterTry)
+            {
+                FlowState catchState = state.Clone();
+                catchState.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Error));
+                if (!TryMergeState(
+                        function,
+                        instruction.Operand,
+                        catchState,
+                        states,
+                        pending,
+                        out failureReason))
+                {
+                    return false;
+                }
+            }
+
             foreach (int successor in successors)
             {
                 if (!TryMergeState(
@@ -278,6 +294,44 @@ internal sealed class TypedBytecodeLowerer(
                 if (!TryValidateTypeCheck(function, instruction, state, out failureReason))
                     return false;
                 break;
+            case OpCode.TypeIs:
+                if (!TryPop(function, instruction, state, out IlValueType testedType, out failureReason))
+                    return false;
+                if (testedType.IsVoid ||
+                    (uint)instruction.Operand >= (uint)module.Constants.Count ||
+                    module.Constants[instruction.Operand].Kind != FletValueKind.String)
+                {
+                    failureReason = $"Function '{function.Name}' contains an invalid runtime type test.";
+                    return false;
+                }
+                state.Stack.Add(IlValueType.Boolean);
+                break;
+            case OpCode.CopyValue:
+                if (!TryPop(function, instruction, state, out IlValueType copiedType, out failureReason) ||
+                    copiedType.IsVoid)
+                {
+                    failureReason ??= $"Function '{function.Name}' cannot copy a Void value.";
+                    return false;
+                }
+                state.Stack.Add(copiedType);
+                break;
+            case OpCode.CreateError:
+                if (instruction.Operand is < 1 or > 2 || state.Stack.Count < instruction.Operand)
+                {
+                    failureReason = $"Function '{function.Name}' constructs Error with invalid arguments.";
+                    return false;
+                }
+                for (int index = 0; index < instruction.Operand; index++)
+                {
+                    if (!TryPop(function, instruction, state, out IlValueType errorArgument, out failureReason) ||
+                        (!errorArgument.IsString && !errorArgument.IsDynamic))
+                    {
+                        failureReason ??= $"Error arguments must be String inside '{function.Name}'.";
+                        return false;
+                    }
+                }
+                state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Error));
+                break;
             case OpCode.Duplicate:
                 if (!TryPeek(function, instruction, state, out IlValueType duplicateType, out failureReason))
                     return false;
@@ -413,6 +467,26 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 }
                 successors = [instruction.Operand, instructionIndex + 1];
+                return true;
+            case OpCode.EnterTry:
+                if (!TryValidateTarget(function, instruction, endPoint, out failureReason))
+                    return false;
+                successors = [instructionIndex + 1];
+                return true;
+            case OpCode.LeaveTry:
+            case OpCode.LeaveCatch:
+                break;
+            case OpCode.Throw:
+                if (instruction.Operand == 0 &&
+                    !TryPop(function, instruction, state, out _, out failureReason))
+                {
+                    return false;
+                }
+                if (state.Stack.Count != 0)
+                {
+                    failureReason = $"Throw leaves extra values on the IL stack inside '{function.Name}'.";
+                    return false;
+                }
                 return true;
             case OpCode.CallFlet:
                 if (!TryTransferFletCall(function, instruction, state, out failureReason))

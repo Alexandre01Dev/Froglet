@@ -1,5 +1,6 @@
 using Froglet.Bytecode;
 using Froglet.Compilation;
+using Froglet.Compilation.Il;
 using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
@@ -35,6 +36,118 @@ public sealed class TypeAnnotationTests
         Assert.True(speed.IsTypeFirst);
         Assert.False(score.IsTypeFirst);
         Assert.NotNull(score.ColonToken);
+    }
+
+    [Fact]
+    public void Parse_PreservesNullableTypesAndDeclarationsWithoutInitializers()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("""
+            Int score;
+            Int? missing;
+            List<Int?>? values;
+            """);
+
+        Assert.Empty(tree.Diagnostics);
+        VariableDeclarationSyntax score = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[0]);
+        VariableDeclarationSyntax missing = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[1]);
+        VariableDeclarationSyntax values = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[2]);
+        Assert.Null(score.Initializer);
+        Assert.Equal("Int", score.Type?.Name);
+        Assert.True(missing.Type?.IsNullable);
+        Assert.Equal("Int?", missing.Type?.Name);
+        Assert.Equal("List<Int?>?", values.Type?.Name);
+    }
+
+    [Fact]
+    public void CompileAndExecute_InitializesSafeDefaultsAndKeepsObjectCollectionsIndependent()
+    {
+        const string source = """
+            class Inventory {
+                var items: List<Int> = [];
+            }
+
+            class Profile {
+                var name: String;
+
+                init() {
+                    this.name = "frog";
+                }
+            }
+
+            Int score;
+            Float speed;
+            Bool enabled;
+            Int? missing;
+            List<Int> values;
+            Inventory first;
+            Inventory second;
+            Profile profile;
+            first.items.add(10);
+            print(score, speed, enabled, missing == null, values.length, first.items.length, second.items.length, profile.name);
+            """;
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(source, "defaults.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.Equal($"0 0 false true 0 1 0 frog{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void Compile_RejectsUnsafeImplicitDefaultsAndImplicitNullForAny()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            String title;
+            var unknown;
+            const Int maximum;
+            Any value = null;
+            class Player {
+                var name: String;
+                init(name: String) { this.name = name; }
+            }
+            Player player;
+            """).Compile(CreateHost());
+
+        Assert.Equal(5, compilation.Diagnostics.Count(diagnostic => diagnostic.Code is "FLET1234" or "FLET1215"));
+    }
+
+    [Fact]
+    public void CompileAndExecute_SupportsNullCoalescingAndNullCoalescingAssignment()
+    {
+        const string source = """
+            Int? missing;
+            Int fallback = missing ?? 7;
+            missing ??= 11;
+            missing ??= 99;
+            Int assigned = missing ?? 0;
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "coalescing.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("fallback", out FletValue fallback));
+        Assert.True(vm.TryGetGlobal("assigned", out FletValue assigned));
+        Assert.Equal(FletValue.FromInteger(7), fallback);
+        Assert.Equal(FletValue.FromInteger(11), assigned);
+    }
+
+    [Fact]
+    public void Compile_RejectsNullCoalescingForNonOptionalVariables()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Int value = 1;
+            value ??= 2;
+            Int fallback = value ?? 3;
+            """).Compile(CreateHost());
+
+        Assert.Equal(2, compilation.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1236"));
     }
 
     [Fact]

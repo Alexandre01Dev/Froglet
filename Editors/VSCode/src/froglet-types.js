@@ -21,34 +21,61 @@ function parseTypeReference(tokens, index) {
   if (tokens[index]?.kind !== "identifier") return undefined;
   let name = tokens[index].text;
   let cursor = index + 1;
-  if (tokens[cursor]?.text !== "<") return { name, nextIndex: cursor };
-  name += "<";
-  cursor++;
-  let first = true;
-  while (cursor < tokens.length && tokens[cursor].text !== ">") {
-    const argument = parseTypeReference(tokens, cursor);
-    if (!argument) return undefined;
-    if (!first) name += ", ";
-    name += argument.name;
-    cursor = argument.nextIndex;
-    first = false;
-    if (tokens[cursor]?.text === ",") cursor++;
-    else break;
+  let nestedInvalid = false;
+  if (tokens[cursor]?.text === "<") {
+    name += "<";
+    cursor++;
+    let first = true;
+    while (cursor < tokens.length && tokens[cursor].text !== ">") {
+      const argument = parseTypeReference(tokens, cursor);
+      if (!argument) return undefined;
+      nestedInvalid ||= argument.invalid === true;
+      if (!first) name += ", ";
+      name += argument.name;
+      cursor = argument.nextIndex;
+      first = false;
+      if (tokens[cursor]?.text === ",") cursor++;
+      else break;
+    }
+    if (tokens[cursor]?.text !== ">") return undefined;
+    name += ">";
+    cursor++;
   }
-  if (tokens[cursor]?.text !== ">") return undefined;
-  return { name: `${name}>`, nextIndex: cursor + 1 };
+  let invalid = false;
+  if (tokens[cursor]?.text === "?") {
+    name += "?";
+    cursor++;
+    invalid = true;
+    if (tokens[cursor]?.text === "?") {
+      name += "?";
+      cursor++;
+    }
+  }
+  return {
+    name,
+    nextIndex: cursor,
+    invalid: nestedInvalid || (invalid &&
+      (name.endsWith("??") || name === "Null?" || name === "Void?" || name === "var?"))
+  };
+}
+
+function withoutNullable(typeName) {
+  return typeof typeName === "string" && typeName.endsWith("?") ? typeName.slice(0, -1) : typeName;
 }
 
 function isListType(typeName) {
-  return typeName === "List" || /^List<.+>$/u.test(typeName);
+  const base = withoutNullable(typeName);
+  return base === "List" || /^List<.+>$/u.test(base);
 }
 
 function listElementType(typeName) {
-  return /^List<(.+)>$/u.exec(typeName)?.[1].trim() ?? ANY;
+  const base = withoutNullable(typeName);
+  return /^List<(.+)>$/u.exec(base)?.[1].trim() ?? ANY;
 }
 
 function runtimeType(typeName) {
-  return isListType(typeName) ? "List" : typeName;
+  const base = withoutNullable(typeName);
+  return isListType(base) ? "List" : base;
 }
 
 function commonListElementType(left, right) {
@@ -173,5 +200,6 @@ module.exports = {
   numericRangeDescription,
   parseTypeReference,
   promoteNumericTypes,
-  runtimeType
+  runtimeType,
+  withoutNullable
 };

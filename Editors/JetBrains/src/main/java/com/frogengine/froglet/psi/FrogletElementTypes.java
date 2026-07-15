@@ -7,6 +7,9 @@ public final class FrogletElementTypes {
     public static final IElementType TYPE_REFERENCE = new FrogletElementType("TYPE_REFERENCE");
     public static final IElementType FUNCTION_DECLARATION = new FrogletElementType("FUNCTION_DECLARATION");
     public static final IElementType IMPORT_DECLARATION = new FrogletElementType("IMPORT_DECLARATION");
+    public static final IElementType INCLUDE_DECLARATION = new FrogletElementType("INCLUDE_DECLARATION");
+    public static final IElementType USE_DECLARATION = new FrogletElementType("USE_DECLARATION");
+    public static final IElementType ANNOTATION = new FrogletElementType("ANNOTATION");
     public static final IElementType EXCLUDE_DECLARATION = new FrogletElementType("EXCLUDE_DECLARATION");
     public static final IElementType EXPORT_DECLARATION = new FrogletElementType("EXPORT_DECLARATION");
     public static final IElementType CLASS_DECLARATION = new FrogletElementType("CLASS_DECLARATION");
@@ -26,6 +29,12 @@ public final class FrogletElementTypes {
     public static final IElementType RANGE_STEP_KEYWORD = new FrogletElementType("RANGE_STEP_KEYWORD");
     public static final IElementType BREAK_STATEMENT = new FrogletElementType("BREAK_STATEMENT");
     public static final IElementType CONTINUE_STATEMENT = new FrogletElementType("CONTINUE_STATEMENT");
+    public static final IElementType DEFER_STATEMENT = new FrogletElementType("DEFER_STATEMENT");
+    public static final IElementType USING_STATEMENT = new FrogletElementType("USING_STATEMENT");
+    public static final IElementType THROW_STATEMENT = new FrogletElementType("THROW_STATEMENT");
+    public static final IElementType TRY_STATEMENT = new FrogletElementType("TRY_STATEMENT");
+    public static final IElementType CATCH_CLAUSE = new FrogletElementType("CATCH_CLAUSE");
+    public static final IElementType FINALLY_CLAUSE = new FrogletElementType("FINALLY_CLAUSE");
     public static final IElementType PARAMETER = new FrogletElementType("PARAMETER");
     public static final IElementType REFERENCE_EXPRESSION = new FrogletElementType("REFERENCE_EXPRESSION");
     public static final IElementType SUPER_EXPRESSION = new FrogletElementType("SUPER_EXPRESSION");

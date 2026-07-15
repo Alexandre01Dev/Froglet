@@ -23,6 +23,7 @@ function collectCollectionDiagnostics(source, filePath, options = {}) {
     language.typeMembers.find((member) => member.type === type && member.name === name));
 
   collectGenericTypeDiagnostics(filePath, tokens, diagnostics);
+  collectGenericListConstructionDiagnostics(source, filePath, tokens, diagnostics, callables);
   collectLoopControlDiagnostics(filePath, tokens, diagnostics);
 
   for (let index = 0; index < tokens.length; index++) {
@@ -135,7 +136,33 @@ function isTypeReferenceContext(tokens, baseIndex) {
   const previous = tokens[baseIndex - 1]?.text;
   if (previous === ":" || previous === "var" || previous === "const") return true;
   const close = matchingAngleClose(tokens, baseIndex + 1);
-  return close >= 0 && tokens[close + 1]?.kind === "identifier" && tokens[close + 2]?.text === "=";
+  return close >= 0 && (
+    tokens[close + 1]?.kind === "identifier" && ["=", ";", undefined].includes(tokens[close + 2]?.text) ||
+    tokens[close + 1]?.text === "("
+  );
+}
+
+function collectGenericListConstructionDiagnostics(source, filePath, tokens, diagnostics, callables) {
+  for (let index = 0; index < tokens.length; index++) {
+    const type = parseTypeReference(tokens, index);
+    if (!type || type.nextIndex <= index || tokens[type.nextIndex]?.text !== "(") continue;
+    const close = matchingClose(tokens, type.nextIndex, "(", ")");
+    if (close < 0) continue;
+    if (type.name === "List") {
+      diagnostics.push(diagnostic(filePath, "FLET1225", tokens[index].start, tokens[close].end,
+        "List construction requires exactly one element type: List<T>()."));
+    } else if (isListType(type.name)) {
+      if (close !== type.nextIndex + 1) {
+        diagnostics.push(diagnostic(filePath, "FLET1205", tokens[index].start, tokens[close].end,
+          "List<T>() does not accept constructor arguments."));
+      }
+      if (scanSymbols(source, tokens[index].start, callables).realTimeContext) {
+        diagnostics.push(diagnostic(filePath, "FLET5004", tokens[index].start, tokens[close].end,
+          "List<T>() allocates and is not allowed in a real-time callback."));
+      }
+    }
+    index = close;
+  }
 }
 
 function matchingAngleClose(tokens, openIndex) {

@@ -52,6 +52,7 @@ public final class FrogletLexerTest {
         int exportKeywords = 0;
         int forKeywords = 0;
         int inKeywords = 0;
+        int nullableSuffixes = 0;
         while (lexer.getTokenType() != null) {
             if (lexer.getTokenType() == FrogletTokenTypes.IDENTIFIER) {
                 identifiers.add(lexer.getTokenText());
@@ -63,6 +64,8 @@ public final class FrogletLexerTest {
                 forKeywords++;
             } else if (lexer.getTokenType() == FrogletTokenTypes.IN_KEYWORD) {
                 inKeywords++;
+            } else if (lexer.getTokenType() == FrogletTokenTypes.QUESTION) {
+                nullableSuffixes++;
             } else if (lexer.getTokenType() == TokenType.BAD_CHARACTER) {
                 badCharacters++;
             }
@@ -75,7 +78,28 @@ public final class FrogletLexerTest {
         assertEquals(1, exportKeywords);
         assertEquals(1, forKeywords);
         assertEquals(1, inKeywords);
-        assertEquals(1, badCharacters);
+        assertEquals(1, nullableSuffixes);
+        assertEquals(0, badCharacters);
+    }
+
+    @Test
+    public void lexesNullableGenericTypeSuffixes() {
+        List<IElementType> tokens = tokenTypes("List<Int?>? values; Int? count;");
+        assertEquals(3, tokens.stream().filter(type -> type == FrogletTokenTypes.QUESTION).count());
+        assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
+    }
+
+    @Test
+    public void lexesNullCoalescingOperatorsAsSingleOperators() {
+        Lexer lexer = new FrogletLexer();
+        lexer.start("optional ?? fallback; optional ??= fallback;");
+        List<String> operators = new ArrayList<>();
+        while (lexer.getTokenType() != null) {
+            if (lexer.getTokenType() == FrogletTokenTypes.OPERATOR) operators.add(lexer.getTokenText());
+            lexer.advance();
+        }
+
+        assertEquals(List.of("??", "??="), operators);
     }
 
     @Test
@@ -153,6 +177,16 @@ public final class FrogletLexerTest {
         List<IElementType> tokens = tokenTypes("exclude core;");
 
         assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.EXCLUDE_KEYWORD).count());
+        assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
+    }
+
+    @Test
+    public void lexesExtensionIncludeUseAndAnnotationPrefix() {
+        List<IElementType> tokens = tokenTypes("include core.window as window; use vendor.feature; @Replicated");
+
+        assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.INCLUDE_KEYWORD).count());
+        assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.USE_KEYWORD).count());
+        assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.ANNOTATION_PREFIX).count());
         assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
     }
 

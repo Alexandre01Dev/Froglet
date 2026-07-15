@@ -88,6 +88,7 @@ public final class FrogletSyntaxHighlighter extends SyntaxHighlighterBase {
     @Override
     public TextAttributesKey @NotNull [] getTokenHighlights(IElementType tokenType) {
         if (tokenType == FrogletTokenTypes.DECLARATION_KEYWORD || tokenType == FrogletTokenTypes.IMPORT_KEYWORD ||
+            tokenType == FrogletTokenTypes.INCLUDE_KEYWORD || tokenType == FrogletTokenTypes.USE_KEYWORD ||
             tokenType == FrogletTokenTypes.EXCLUDE_KEYWORD ||
             tokenType == FrogletTokenTypes.EXPORT_KEYWORD || tokenType == FrogletTokenTypes.CONTROL_KEYWORD ||
             tokenType == FrogletTokenTypes.INTERFACE_KEYWORD || tokenType == FrogletTokenTypes.FOR_KEYWORD ||
@@ -132,7 +133,8 @@ public final class FrogletSyntaxHighlighter extends SyntaxHighlighterBase {
         }
         if (tokenType == FrogletTokenTypes.COMMA || tokenType == FrogletTokenTypes.DOT ||
             tokenType == FrogletTokenTypes.COLON ||
-            tokenType == FrogletTokenTypes.SEMICOLON) {
+            tokenType == FrogletTokenTypes.SEMICOLON || tokenType == FrogletTokenTypes.QUESTION ||
+            tokenType == FrogletTokenTypes.ANNOTATION_PREFIX) {
             return PUNCTUATION_KEYS;
         }
         if (tokenType == TokenType.BAD_CHARACTER) {

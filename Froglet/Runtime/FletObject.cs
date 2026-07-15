@@ -11,7 +11,7 @@ internal sealed class FletObject
         Owner = owner;
         ClassDefinition = classDefinition;
         Identity = identity;
-        _fields = classDefinition.Fields.Select(field => field.DefaultValue).ToArray();
+        _fields = classDefinition.Fields.Select(CreateFieldDefault).ToArray();
     }
 
     public FletClass ClassDefinition { get; }
@@ -20,10 +20,41 @@ internal sealed class FletObject
 
     public long Identity { get; }
 
+    private FletValue CreateFieldDefault(FletField field) => field.DefaultKind switch
+    {
+        FletFieldDefaultKind.EmptyList => Owner.CreateDefaultList(),
+        FletFieldDefaultKind.EmptyMap => Owner.CreateDefaultMap(),
+        _ => field.DefaultValue
+    };
+
     public FletValue GetField(int slot) => _fields[slot];
+
+    public bool TryGetField(string name, out FletValue value)
+    {
+        for (int index = 0; index < ClassDefinition.Fields.Count; index++)
+        {
+            if (!string.Equals(ClassDefinition.Fields[index].Name, name, StringComparison.Ordinal))
+                continue;
+            value = _fields[index];
+            return true;
+        }
+
+        value = FletValue.Null;
+        return false;
+    }
 
     public void SetField(int slot, FletValue value)
     {
         _fields[slot] = value;
     }
+
+    public FletObject Copy(long identity)
+    {
+        FletObject copy = new(Owner, ClassDefinition, identity);
+        for (int index = 0; index < _fields.Length; index++)
+            copy._fields[index] = Owner.CopyValue(_fields[index]);
+        return copy;
+    }
+
+    public IEnumerable<FletValue> FieldValues => _fields;
 }

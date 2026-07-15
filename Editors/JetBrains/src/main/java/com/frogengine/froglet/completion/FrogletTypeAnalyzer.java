@@ -1,5 +1,6 @@
 package com.frogengine.froglet.completion;
 
+import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
 import com.frogengine.froglet.lexer.FrogletLexer;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
 import com.intellij.openapi.util.TextRange;
@@ -19,7 +20,14 @@ public final class FrogletTypeAnalyzer {
 
     public static @NotNull List<Issue> analyze(@NotNull CharSequence source) {
         List<Token> tokens = lex(source);
-        List<Issue> issues = new ArrayList<>(assignmentIssues(tokens, source));
+        List<Issue> issues = new ArrayList<>(nullableAndInitializerIssues(tokens));
+        issues.addAll(nullCoalescingIssues(tokens, source));
+        issues.addAll(usingIssues(tokens));
+        issues.addAll(errorHandlingIssues(tokens));
+        issues.addAll(isExpressionIssues(tokens));
+        issues.addAll(safeMemberIssues(tokens, source));
+        issues.addAll(deferInTryIssues(tokens));
+        issues.addAll(assignmentIssues(tokens, source));
         issues.addAll(numericLiteralRangeIssues(tokens));
         issues.addAll(referenceIssues(tokens, source));
         for (int index = 1; index + 1 < tokens.size(); index++) {
@@ -83,6 +91,126 @@ public final class FrogletTypeAnalyzer {
         return List.copyOf(issues);
     }
 
+    private static List<Issue> nullableAndInitializerIssues(List<Token> tokens) {
+        List<Issue> issues = new ArrayList<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            Token token = tokens.get(index);
+            if (token.type() != FrogletTokenTypes.QUESTION) continue;
+            Token previous = index == 0 ? null : tokens.get(index - 1);
+            Token next = index + 1 < tokens.size() ? tokens.get(index + 1) : null;
+            if (next != null && next.type() == FrogletTokenTypes.QUESTION ||
+                previous != null && Set.of("Null", "Void", "var").contains(previous.text())) {
+                int end = next != null && next.type() == FrogletTokenTypes.QUESTION ? next.end() : token.end();
+                issues.add(new Issue(
+                    "FLET1235",
+                    new TextRange(previous == null ? token.start() : previous.start(), end),
+                    "This nullable type is invalid. Use one nullable suffix and do not make Null, Void, or var nullable.",
+                    false
+                ));
+            }
+        }
+        for (int index = 1; index + 1 < tokens.size(); index++) {
+            Token operator = tokens.get(index);
+            if (!operator.text().equals("??") || !isIdentifier(tokens.get(index - 1)) ||
+                !isIdentifier(tokens.get(index + 1))) continue;
+            String beforeType = index >= 2 ? tokens.get(index - 2).text() : null;
+            if (index != 1 && !Set.of(";", "{", "}", "var", "const").contains(beforeType)) continue;
+            issues.add(new Issue("FLET1235", new TextRange(tokens.get(index - 1).start(), operator.end()),
+                "A type can have only one nullable suffix.", false));
+        }
+        for (int index = 0; index < tokens.size(); index++) {
+            Token keyword = tokens.get(index);
+            if (keyword.text().equals("var") || keyword.text().equals("const")) {
+                Token name = tokenAt(tokens, index + 1);
+                if (name == null || !isIdentifier(name)) continue;
+                if (keyword.text().equals("const")) {
+                    boolean hasInitializer = false;
+                    int probe = index + 1;
+                    while (probe < tokens.size() &&
+                        !Set.of(";", "}").contains(tokens.get(probe).text()) &&
+                        tokens.get(probe).type() != FrogletTokenTypes.NEW_LINE) {
+                        if (tokens.get(probe).text().equals("=")) {
+                            hasInitializer = true;
+                            break;
+                        }
+                        probe++;
+                    }
+                    if (!hasInitializer) {
+                        issues.add(new Issue("FLET1234", new TextRange(keyword.start(), name.end()),
+                            "A const declaration requires an initializer.", false));
+                    }
+                    continue;
+                }
+                int cursor = index + 2;
+                if (tokenAt(tokens, cursor) != null && tokens.get(cursor).type() == FrogletTokenTypes.COLON) {
+                    cursor = skipType(tokens, cursor + 1);
+                }
+                Token following = tokenAt(tokens, cursor);
+                boolean boundary = following == null || Set.of(";", "}").contains(following.text()) ||
+                    following.type() == FrogletTokenTypes.NEW_LINE;
+                if (boundary && index + 2 == cursor) {
+                    issues.add(new Issue(
+                        "FLET1234",
+                        new TextRange(keyword.start(), name.end()),
+                        "An untyped var declaration requires an initializer or an explicit type.",
+                        false
+                    ));
+                }
+            }
+        }
+        for (int index = 0; index + 2 < tokens.size(); index++) {
+            Token type = tokens.get(index);
+            if (!isIdentifier(type) || !Set.of("String", "Any", "Sprite", "Null", "Void").contains(type.text())) continue;
+            Token name = tokens.get(index + 1);
+            Token following = tokens.get(index + 2);
+            if (isIdentifier(name) && (following.type() == FrogletTokenTypes.NEW_LINE ||
+                Set.of(";", "}").contains(following.text())) && !isDirectClassField(tokens, index)) {
+                issues.add(new Issue(
+                    "FLET1234",
+                    name.range(),
+                    "Type '" + type.text() + "' requires an initializer.",
+                    false
+                ));
+            }
+        }
+        return issues;
+    }
+
+    private static boolean isDirectClassField(List<Token> tokens, int index) {
+        int depth = 0;
+        for (int cursor = index - 1; cursor >= 0; cursor--) {
+            IElementType type = tokens.get(cursor).type();
+            if (type == FrogletTokenTypes.RIGHT_BRACE) depth++;
+            else if (type == FrogletTokenTypes.LEFT_BRACE) {
+                if (depth-- > 0) continue;
+                for (int header = Math.max(0, cursor - 5); header + 1 < cursor; header++) {
+                    if (tokens.get(header).text().equals("class") && isIdentifier(tokens.get(header + 1))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+        }
+        return false;
+    }
+
+    private static int skipType(List<Token> tokens, int index) {
+        int cursor = index;
+        int angleDepth = 0;
+        while (cursor < tokens.size()) {
+            String text = tokens.get(cursor).text();
+            if (text.equals("<")) angleDepth++;
+            else if (text.equals(">")) angleDepth--;
+            else if (angleDepth == 0 && (tokens.get(cursor).type() == FrogletTokenTypes.QUESTION ||
+                tokens.get(cursor).type() == FrogletTokenTypes.IDENTIFIER && cursor > index)) {
+                break;
+            }
+            if (angleDepth == 0 && (text.equals("=") || text.equals(";") || text.equals("}"))) break;
+            cursor++;
+        }
+        return cursor;
+    }
+
     private static List<Issue> numericLiteralRangeIssues(List<Token> tokens) {
         List<Issue> issues = new ArrayList<>();
         for (int equalsIndex = 1; equalsIndex + 1 < tokens.size(); equalsIndex++) {
@@ -130,7 +258,7 @@ public final class FrogletTypeAnalyzer {
         Set<Integer> declarationOffsets = constantDeclarationOffsets(tokens);
         for (int index = 1; index < tokens.size(); index++) {
             Token operator = tokens.get(index);
-            boolean compound = Set.of("+=", "-=", "*=", "/=", "%=").contains(operator.text());
+            boolean compound = Set.of("+=", "-=", "*=", "/=", "%=", "??=").contains(operator.text());
             boolean direct = operator.text().equals("=");
             if (!compound && !direct) continue;
             Token name = tokens.get(index - 1);
@@ -147,6 +275,258 @@ public final class FrogletTypeAnalyzer {
             }
         }
         return issues;
+    }
+
+    private static List<Issue> nullCoalescingIssues(List<Token> tokens, CharSequence source) {
+        List<Issue> issues = new ArrayList<>();
+        for (int index = 1; index + 1 < tokens.size(); index++) {
+            Token operator = tokens.get(index);
+            if (!operator.text().equals("??") && !operator.text().equals("??=")) continue;
+            FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, operator.start());
+            Token left = tokens.get(index - 1);
+            Token right = tokens.get(index + 1);
+            String leftType = operandType(tokens, index - 1, symbols, source);
+            String rightType = operandType(tokens, index + 1, symbols, source);
+            boolean optional = leftType != null && (leftType.equals("Any") || leftType.endsWith("?"));
+            if (!optional) {
+                issues.add(new Issue("FLET1215", new TextRange(left.start(), left.end()),
+                    "Operator '" + operator.text() + "' requires an optional or Any value, but found '" +
+                        (leftType == null ? "Any" : leftType) + "'.", false));
+                continue;
+            }
+            String expected = leftType.equals("Any") ? "Any" : leftType.substring(0, leftType.length() - 1);
+            if (rightType != null && !coalescingAssignable(rightType, expected)) {
+                issues.add(new Issue("FLET1215", new TextRange(right.start(), right.end()),
+                    "Fallback for '" + operator.text() + "' expects '" + expected + "', but found '" +
+                        rightType + "'.", false));
+            }
+            FrogletSymbolScanner.ValueSymbol value = symbols.visibleValues().get(left.text());
+            if (operator.text().equals("??=") && (!isIdentifier(left) ||
+                index >= 2 && tokens.get(index - 2).type() == FrogletTokenTypes.DOT ||
+                value != null && (value.reference() || value.readOnly()))) {
+                issues.add(new Issue("FLET1107", left.range(),
+                    "The ??= operator is supported only for ordinary optional variables.", false));
+            }
+        }
+        return issues;
+    }
+
+    private static List<Issue> usingIssues(List<Token> tokens) {
+        List<Issue> issues = new ArrayList<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            if (!tokens.get(index).text().equals("using")) continue;
+            Token declaredType = tokenAt(tokens, index + 1);
+            int cursor = index + 1;
+            while (cursor < tokens.size() && !Set.of("=", "{", ";", "}").contains(tokens.get(cursor).text())) {
+                cursor++;
+            }
+            if (cursor >= tokens.size() || !tokens.get(cursor).text().equals("=")) {
+                Token target = tokenAt(tokens, index + 1);
+                issues.add(new Issue("FLET1234", target == null ? tokens.get(index).range() : target.range(),
+                    "A using declaration requires an initializer.", false));
+            }
+            if (declaredType != null && isIdentifier(declaredType) && isDeclaredClass(tokens, declaredType.text()) &&
+                !implementsDisposable(tokens, declaredType.text())) {
+                issues.add(new Issue("FLET1243", declaredType.range(),
+                    "A using resource must implement Disposable.", false));
+            }
+        }
+        return issues;
+    }
+
+    private static boolean isDeclaredClass(List<Token> tokens, String typeName) {
+        return tokens.stream().anyMatch(token -> token.text().equals("class")) &&
+            java.util.stream.IntStream.range(0, tokens.size() - 1).anyMatch(index ->
+                tokens.get(index).text().equals("class") && tokens.get(index + 1).text().equals(typeName)
+            );
+    }
+
+    private static boolean implementsDisposable(List<Token> tokens, String typeName) {
+        java.util.Map<String, String> bases = new java.util.HashMap<>();
+        java.util.Set<String> disposable = new java.util.HashSet<>();
+        for (int index = 0; index + 1 < tokens.size(); index++) {
+            if (!tokens.get(index).text().equals("class") || !isIdentifier(tokens.get(index + 1))) continue;
+            String name = tokens.get(index + 1).text();
+            for (int cursor = index + 2; cursor < tokens.size() && !tokens.get(cursor).text().equals("{"); cursor++) {
+                if (tokens.get(cursor).text().equals("extends") && isIdentifier(tokenAt(tokens, cursor + 1))) {
+                    bases.put(name, tokens.get(cursor + 1).text());
+                }
+                if (tokens.get(cursor).text().equals("Disposable")) disposable.add(name);
+            }
+        }
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        String current = typeName;
+        while (current != null && visited.add(current)) {
+            if (disposable.contains(current)) return true;
+            current = bases.get(current);
+        }
+        return false;
+    }
+
+    private static List<Issue> errorHandlingIssues(List<Token> tokens) {
+        List<Issue> issues = new ArrayList<>();
+        Set<Integer> catchBlocks = catchBlockOpens(tokens);
+        List<Boolean> scopes = new ArrayList<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            Token token = tokens.get(index);
+            if (token.type() == FrogletTokenTypes.RIGHT_BRACE && !scopes.isEmpty()) scopes.removeLast();
+            if (token.type() == FrogletTokenTypes.LEFT_BRACE) scopes.add(catchBlocks.contains(index));
+            if (token.text().equals("throw")) {
+                Token expression = tokenAt(tokens, index + 1);
+                if ((expression == null || expression.text().equals(";") || expression.text().equals("}")) &&
+                    !scopes.contains(true)) {
+                    issues.add(new Issue("FLET1240", token.range(),
+                        "Bare throw is allowed only inside a catch block.", false));
+                }
+            }
+            if (!token.text().equals("catch")) continue;
+            Token open = tokenAt(tokens, index + 1);
+            boolean reference = tokenAt(tokens, index + 2) != null && tokenAt(tokens, index + 2).text().equals("ref");
+            int parameterIndex = reference ? index + 3 : index + 2;
+            Token parameter = tokenAt(tokens, parameterIndex);
+            Token colon = tokenAt(tokens, parameterIndex + 1);
+            Token type = tokenAt(tokens, parameterIndex + 2);
+            Token close = tokenAt(tokens, parameterIndex + 3);
+            if (reference) {
+                Token ref = tokenAt(tokens, index + 2);
+                issues.add(new Issue("FLET1237", ref.range(), "A catch parameter cannot use ref.", false));
+            }
+            boolean valid = open != null && open.type() == FrogletTokenTypes.LEFT_PARENTHESIS &&
+                isIdentifier(parameter) && colon != null && colon.type() == FrogletTokenTypes.COLON &&
+                type != null && isErrorType(tokens, type.text()) && close != null &&
+                close.type() == FrogletTokenTypes.RIGHT_PARENTHESIS;
+            if (!valid && !reference) {
+                issues.add(new Issue("FLET1238", new TextRange(token.start(), close == null ? token.end() : close.end()),
+                    "A catch parameter must have type Error or an Error subclass.", false));
+            }
+        }
+        return issues;
+    }
+
+    private static boolean isErrorType(List<Token> tokens, String typeName) {
+        if (typeName.equals("Error")) return true;
+        java.util.Map<String, String> bases = new java.util.HashMap<>();
+        for (int index = 0; index + 3 < tokens.size(); index++) {
+            if (tokens.get(index).text().equals("class") && isIdentifier(tokens.get(index + 1)) &&
+                tokens.get(index + 2).text().equals("extends") && isIdentifier(tokens.get(index + 3))) {
+                bases.put(tokens.get(index + 1).text(), tokens.get(index + 3).text());
+            }
+        }
+        java.util.Set<String> visited = new java.util.HashSet<>();
+        String current = typeName;
+        while (current != null && visited.add(current)) {
+            current = bases.get(current);
+            if ("Error".equals(current)) return true;
+        }
+        return false;
+    }
+
+    private static List<Issue> isExpressionIssues(List<Token> tokens) {
+        Set<String> knownTypes = new java.util.HashSet<>(FrogletGeneratedSyntax.TYPE_NAMES);
+        for (int index = 0; index + 1 < tokens.size(); index++) {
+            if ((tokens.get(index).text().equals("class") || tokens.get(index).text().equals("interface")) &&
+                isIdentifier(tokens.get(index + 1))) {
+                knownTypes.add(tokens.get(index + 1).text());
+            }
+        }
+        List<Issue> issues = new ArrayList<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            if (!tokens.get(index).text().equals("is")) continue;
+            Token type = tokenAt(tokens, index + 1);
+            if (type == null || !isIdentifier(type) || !knownTypes.contains(type.text())) {
+                issues.add(new Issue("FLET1214", type == null ? tokens.get(index).range() : type.range(),
+                    "Unknown annotation type.", false));
+            }
+            Token binding = tokenAt(tokens, index + 2);
+            if (binding != null && isIdentifier(binding) && !isDirectConditionBinding(tokens, index)) {
+                issues.add(new Issue("FLET1242", binding.range(),
+                    "An is binding is only available as a direct if or while condition.", false));
+            }
+        }
+        return issues;
+    }
+
+    private static boolean isDirectConditionBinding(List<Token> tokens, int isIndex) {
+        for (int cursor = isIndex - 1; cursor >= 1; cursor--) {
+            if (tokens.get(cursor).type() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+                return Set.of("if", "while").contains(tokens.get(cursor - 1).text());
+            }
+        }
+        return false;
+    }
+
+    private static List<Issue> safeMemberIssues(List<Token> tokens, CharSequence source) {
+        List<Issue> issues = new ArrayList<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            Token token = tokens.get(index);
+            if (token.text().equals("?.")) {
+                boolean assignment = false;
+                for (int cursor = index + 1; cursor < tokens.size() &&
+                    !Set.of(";", "}").contains(tokens.get(cursor).text()); cursor++) {
+                    assignment |= Set.of("=", "+=", "-=", "*=", "/=", "%=").contains(tokens.get(cursor).text());
+                }
+                if (assignment) issues.add(new Issue("FLET1244", token.range(),
+                    "A safe member access cannot be assigned or used as a ref target.", false));
+                continue;
+            }
+            if (token.type() != FrogletTokenTypes.DOT || index == 0 || !isIdentifier(tokens.get(index - 1))) continue;
+            Token receiver = tokens.get(index - 1);
+            FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, receiver.start());
+            FrogletSymbolScanner.ValueSymbol value = symbols.visibleValues().get(receiver.text());
+            if (value != null && value.typeName().endsWith("?") && !source.subSequence(0, receiver.start())
+                .toString().matches("(?s).*\\b(?:if|while)\\s*\\(\\s*" + java.util.regex.Pattern.quote(receiver.text()) +
+                    "\\s*!=\\s*null\\s*\\)\\s*\\{[^}]*$")) {
+                issues.add(new Issue("FLET1245", receiver.range(),
+                    "Optional member access requires ?. or a non-null flow check.", false));
+            }
+        }
+        return issues;
+    }
+
+    private static Set<Integer> catchBlockOpens(List<Token> tokens) {
+        Set<Integer> opens = new java.util.HashSet<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            if (!tokens.get(index).text().equals("catch")) continue;
+            int depth = 0;
+            for (int cursor = index + 1; cursor < tokens.size(); cursor++) {
+                Token token = tokens.get(cursor);
+                if (token.type() == FrogletTokenTypes.LEFT_PARENTHESIS) depth++;
+                else if (token.type() == FrogletTokenTypes.RIGHT_PARENTHESIS) depth--;
+                else if (token.type() == FrogletTokenTypes.LEFT_BRACE && depth == 0) {
+                    opens.add(cursor);
+                    break;
+                } else if ((token.type() == FrogletTokenTypes.SEMICOLON ||
+                    token.type() == FrogletTokenTypes.RIGHT_BRACE) && depth == 0) break;
+            }
+        }
+        return opens;
+    }
+
+    private static List<Issue> deferInTryIssues(List<Token> tokens) {
+        List<Issue> issues = new ArrayList<>();
+        Set<Integer> tryBlocks = new java.util.HashSet<>();
+        List<Boolean> scopes = new ArrayList<>();
+        for (int index = 0; index < tokens.size(); index++) {
+            if (tokens.get(index).text().equals("try") && index + 1 < tokens.size() &&
+                tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_BRACE) {
+                tryBlocks.add(index + 1);
+            }
+            if (tokens.get(index).type() == FrogletTokenTypes.LEFT_BRACE) scopes.add(tryBlocks.contains(index));
+            if (tokens.get(index).text().equals("defer") && scopes.contains(true)) {
+                issues.add(new Issue("FLET1239", tokens.get(index).range(),
+                    "defer is not supported inside try until exception cleanup lowering is implemented.", false));
+            }
+            if (tokens.get(index).type() == FrogletTokenTypes.RIGHT_BRACE && !scopes.isEmpty()) {
+                scopes.removeLast();
+            }
+        }
+        return issues;
+    }
+
+    private static boolean coalescingAssignable(String actual, String expected) {
+        if (actual.equals("Any") || expected.equals("Any") || actual.equals(expected)) return true;
+        if (expected.equals("Number")) return FrogletNumericTypes.isNumeric(actual);
+        return expected.equals("Float") && FrogletNumericTypes.isNumeric(actual) && !actual.equals("Number");
     }
 
     private static List<Issue> referenceIssues(List<Token> tokens, CharSequence source) {

@@ -18,8 +18,39 @@ const {
   getAutoImportCandidates,
   renameSymbol,
   parseProjectManifest,
+  parseFeatureManifest,
+  parseModule,
   resolveSymbolAt
 } = require("../src/froglet-modules");
+
+test("source extension declarations preserve include aliases, use activations, and annotations", () => {
+  const module = parseModule(
+    "include core.window as window;\nuse vendor.feature\n@Replicated(7)\nfun start(): Void { }",
+    "/virtual/extensions/main.flet",
+    "/virtual/extensions"
+  );
+  assert.deepEqual(module.includes.map((entry) => [entry.moduleName, entry.alias]), [["core.window", "window"]]);
+  assert.deepEqual(module.uses.map((entry) => entry.moduleName), ["vendor.feature"]);
+  assert.deepEqual(module.annotations.map((entry) => entry.name), ["Replicated"]);
+  assert.equal(module.includeAliases.get("window"), "core.window");
+});
+
+test("annotations are resolved only from authorized active feature manifests", () => {
+  const root = path.resolve("/virtual/extensions-registry");
+  const feature = parseFeatureManifest({
+    feature: "vendor.feature",
+    authorized: true,
+    annotations: [{ name: "Replicated", summary: "metadata" }]
+  });
+  const index = createModuleIndex([{
+    path: path.join(root, "main.flet"),
+    source: "use vendor.feature; @Replicated\n@Missing\n"
+  }], root, undefined, undefined, [feature]);
+  const module = index.modules[0];
+  assert.equal(module.activeManifests.length, 1);
+  assert.deepEqual(module.inactiveAnnotations.map((entry) => entry.name), ["Missing"]);
+  assert.ok(index.diagnostics.some((entry) => entry.code === "EXTENSION_ANNOTATION_INACTIVE"));
+});
 
 const fixtureRoot = path.resolve(__dirname, "fixtures/modules");
 
@@ -714,6 +745,28 @@ var wrong = Player(42);
   for (const code of ["FLET1205", "FLET1216", "FLET1402", "FLET1404", "FLET1407", "FLET1408"]) {
     assert.ok(codes.includes(code), `Expected ${code}.`);
   }
+});
+
+test("default construction requires defaultable fields or a parameterless initializing constructor", () => {
+  const root = path.resolve("/virtual/froglet-defaultable-classes");
+  const source = `
+class MissingField { var name: String; }
+class Profile { var name: String; init() { this.name = "frog"; } }
+class Inventory { List<String> items; init(firstItem: String) {} }
+MissingField missing;
+Profile profile;
+Inventory inventory;
+Inventory? optionalInventory;
+`;
+  const index = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root);
+  const typeDiagnostics = require("../src/froglet-type-diagnostics").collectTypeDiagnostics(
+    source, path.join(root, "main.flet"), new Map(), index.modules[0].classes
+  );
+
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1234" && entry.message.includes("MissingField.name")));
+  assert.equal(index.diagnostics.some((entry) => entry.message.includes("Profile.name")), false);
+  assert.ok(typeDiagnostics.some((entry) => entry.code === "FLET1234" && entry.message.includes("Inventory")));
+  assert.equal(typeDiagnostics.some((entry) => entry.message.includes("optionalInventory")), false);
 });
 
 test("const is immutable while readonly is writable inside its declaring class", () => {

@@ -70,6 +70,192 @@ public sealed class IlCompilationTests
     }
 
     [Fact]
+    public void CompileFunction_ExecutesRuntimeTypeTestsWithoutVmFallback()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            "fun isInteger(value: Any): Bool { return value is Int; }",
+            "isInteger");
+        Func<FletValue, bool> isInteger = function.CreateDelegate<Func<FletValue, bool>>();
+
+        Assert.True(isInteger(FletValue.FromInteger(42)));
+        Assert.False(isInteger(FletValue.FromString("42")));
+    }
+
+    [Fact]
+    public void CompileFunction_ExecutesTryCatchAndThrowAsNativeIl()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            """
+            fun recover(value: Int): Int {
+                try {
+                    if (value < 0) {
+                        throw Error("NEGATIVE", "value must be positive");
+                    }
+                    return value * 2;
+                }
+                catch (error: Error) {
+                    return 7;
+                }
+            }
+            """,
+            "recover");
+        Func<long, long> recover = function.CreateDelegate<Func<long, long>>();
+
+        Assert.Equal(10, recover(5));
+        Assert.Equal(7, recover(-1));
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_CatchesDynamicRuntimeFailuresAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(
+            """
+            try {
+                Any zero = 0;
+                print(10 / zero);
+            }
+            catch (error: Error) {
+                print(error.code);
+            }
+            """,
+            "il-errors.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"FLET2002{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_ExecutesMultipleCatchesAndFinallyAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class SaveError extends Error {
+                String savePath;
+            }
+
+            String trace = "";
+
+            fun run(mode: Int): Int {
+                try {
+                    trace += "T";
+                    if (mode == 1) {
+                        throw SaveError("slot.flet");
+                    }
+                    if (mode == 2) {
+                        throw Error("OTHER", "other failure");
+                    }
+                    return 10;
+                }
+                catch (error: SaveError) {
+                    trace += "S";
+                    return 20;
+                }
+                catch (error: Error) {
+                    trace += "E";
+                    return 30;
+                }
+                finally {
+                    trace += "F";
+                }
+            }
+
+            print(run(0), run(1), run(2), trace);
+            """, "il-finally.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"10 20 30 TFTSFTEF{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_ExecutesTypeTestBindingsAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class SaveError extends Error {
+                String savePath;
+            }
+
+            fun describe(error: Error): String {
+                if (error is SaveError saveError) {
+                    return saveError.savePath;
+                }
+                return error.code;
+            }
+
+            print(describe(SaveError("slot-3.json")));
+            print(describe(Error("NETWORK", "offline")));
+            """, "il-is-binding.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"slot-3.json{Environment.NewLine}NETWORK{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_ExecutesSafeMemberAccessAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class Player {
+                String name = "frog";
+
+                fun label(): String {
+                    return this.name + " player";
+                }
+            }
+
+            Player? player;
+            print(player?.name ?? "Unknown");
+            print(player?.label() ?? "No player");
+            player = Player();
+            print(player?.name ?? "Unknown");
+            print(player?.label() ?? "No player");
+            if (player != null) {
+                print(player.name, player.label());
+            }
+            """, "il-safe-access.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal(
+            $"Unknown{Environment.NewLine}No player{Environment.NewLine}" +
+            $"frog{Environment.NewLine}frog player{Environment.NewLine}" +
+            $"frog frog player{Environment.NewLine}",
+            output.ToString());
+    }
+
+    [Fact]
     public void CompileFunction_PreservesCheckedIntegerOverflow()
     {
         FletIlCompiledFunction function = CompileFunction(
@@ -400,6 +586,75 @@ public sealed class IlCompilationTests
         Action initialize = ilCompilation.Function!.CreateDelegate<Action>();
 
         initialize();
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_ExecutesNullableAndDefaultCollectionInitializers()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class Inventory {
+                var items: List<Int>;
+
+                init() {
+                    this.items = List<Int>();
+                }
+            }
+
+            class Profile {
+                var name: String;
+
+                init() {
+                    this.name = "frog";
+                }
+            }
+
+            Int score;
+            Int? missing;
+            List<Int> values;
+            Inventory first;
+            Inventory second;
+            Profile profile;
+            values.add(score + 2);
+            first.items.add(values[0]);
+            print(missing == null, values[0], first.items.length, second.items.length, profile.name);
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"true 2 1 0 frog{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_ExecutesNullCoalescingAssignment()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Int? value;
+            value ??= 7;
+            value ??= 9;
+            print(value ?? 0);
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"7{Environment.NewLine}", output.ToString());
     }
 
     [Fact]
@@ -947,6 +1202,129 @@ public sealed class IlCompilationTests
         Assert.Equal(45, sum(10));
 
         Assert.Equal(firstCount, function.ExecutedInstructionCount);
+    }
+
+    [Fact]
+    public void CompileFunction_SupportsDeferWithoutVmFallback()
+    {
+        FletIlCompiledFunction function = CompileFunction(
+            """
+            fun cleanup(): Int {
+                return 1;
+            }
+
+            fun work(): Int {
+                defer cleanup();
+                return 7;
+            }
+            """,
+            "work");
+
+        Assert.Equal(7, function.CreateDelegate<Func<long>>()());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_UnwindsDeferAndUsingAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            class Resource : Disposable {
+                fun dispose(): Int {
+                    print("disposed");
+                    return 0;
+                }
+            }
+
+            try {
+                defer print("outer cleanup");
+                using Resource resource = Resource() {
+                    defer print("inner cleanup");
+                    throw Error("FAILED", "operation failed");
+                }
+            }
+            catch (error: Error) {
+                print("caught", error.code);
+            }
+            """, "il-exception-cleanup.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal(
+            $"inner cleanup{Environment.NewLine}disposed{Environment.NewLine}" +
+            $"outer cleanup{Environment.NewLine}caught FAILED{Environment.NewLine}",
+            output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_ExecutesNullCoalescingThrowAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Int? available = 7;
+            Int required = available ?? throw Error("VALUE_REQUIRED", "value is required");
+            print(required);
+
+            Int? missing;
+            try {
+                missing ?? throw Error("VALUE_REQUIRED", "value is required");
+            }
+            catch (error: Error) {
+                print(error.code);
+            }
+            """, "il-coalescing-throw.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"7{Environment.NewLine}VALUE_REQUIRED{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleInitializer_ExecutesStructCopiesAndStaticMembersAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            struct Point {
+                Int x = 0;
+                fun add(value: Int): Void { this.x += value; }
+            }
+            class Sequence {
+                static Int value = 0;
+                static fun next(): Int {
+                    Sequence.value += 1;
+                    return Sequence.value;
+                }
+            }
+            Point left;
+            left.add(4);
+            Point right = left;
+            right.add(3);
+            print(left.x, right.x, left == right, Sequence.next(), Sequence.next());
+            """, "il-struct-static.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"4 7 false 1 2{Environment.NewLine}", output.ToString());
     }
 
     private static FletIlCompiledFunction CompileFunction(

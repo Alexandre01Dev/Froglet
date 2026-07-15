@@ -5,6 +5,7 @@ const test = require("node:test");
 const {
   getCompletionContext,
   inferReceiverType,
+  inferTypeAt,
   inferUnambiguousAnnotation,
   scanSymbols,
   tokenize
@@ -33,6 +34,24 @@ test("scanner removes values after leaving a block", () => {
 
   assert.equal(symbols.visibleValues.has("hidden"), false);
   assert.equal(symbols.visibleValues.get("visible").typeName, "Int");
+});
+
+test("scanner infers the non-null type of null coalescing", () => {
+  const source = "Int? optional = null; var value = optional ?? 42; value";
+  const symbols = scanSymbols(source, source.length);
+
+  assert.equal(symbols.visibleValues.get("value").typeName, "Int");
+  assert.equal(inferTypeAt(source, source.lastIndexOf("value") + "value".length, symbols), "Int");
+});
+
+test("using resources are scoped to their block and retain their declared type", () => {
+  const source = `using Resource resource = Resource() { resource. }\nresource`;
+  const inside = scanSymbols(source, source.indexOf("resource. ") + "resource.".length);
+  const outside = scanSymbols(source, source.length);
+
+  assert.equal(inside.visibleValues.get("resource").typeName, "Resource");
+  assert.equal(inside.visibleValues.get("resource").usingResource, true);
+  assert.equal(outside.visibleValues.has("resource"), false);
 });
 
 test("scanner excludes unsupported nested functions", () => {
@@ -120,6 +139,19 @@ pri
   assert.equal(symbols.visibleValues.get("inferred").typeName, "Sprite");
 });
 
+test("scanner preserves nullable type-first declarations without initializers", () => {
+  const source = `
+List<Int?>? values;
+var title: String?;
+Int count;
+pri
+`;
+  const symbols = scanSymbols(source, source.lastIndexOf("pri") + 3);
+  assert.equal(symbols.visibleValues.get("values").typeName, "List<Int?>?");
+  assert.equal(symbols.visibleValues.get("title").typeName, "String?");
+  assert.equal(symbols.visibleValues.get("count").typeName, "Int");
+});
+
 test("scanner preserves concrete numeric types and applies compiler arithmetic promotion", () => {
   const source = `
 Int8 small = 1;
@@ -192,6 +224,26 @@ test("scanner preserves imported source return types for member completion", () 
   const symbols = scanSymbols(source, source.length, imports);
 
   assert.equal(inferReceiverType(source, source.length, symbols), "String");
+});
+
+test("scanner infers Bool for is and scopes typed catch parameters", () => {
+  const source = "try { } catch (error: SaveError) { var match = error is SaveError; error. marker }";
+  const offset = source.indexOf("marker");
+  const symbols = scanSymbols(source, offset);
+
+  assert.equal(symbols.visibleValues.get("error")?.typeName, "SaveError");
+  assert.equal(symbols.visibleValues.get("match")?.typeName, "Bool");
+  assert.equal(inferReceiverType(source, offset, symbols), "SaveError");
+  const throwing = "throw Error(\"CODE\", \"message\")";
+  assert.equal(inferTypeAt(throwing, throwing.length, scanSymbols(throwing, throwing.length)), "Never");
+});
+
+test("scanner narrows is bindings and non-null conditional values", () => {
+  const bindings = "if (value is String text) { marker }";
+  const nullable = "String? value = null; if (value != null) { marker }";
+
+  assert.equal(scanSymbols(bindings, bindings.indexOf("marker")).visibleValues.get("text")?.typeName, "String");
+  assert.equal(scanSymbols(nullable, nullable.indexOf("marker")).visibleValues.get("value")?.typeName, "String");
 });
 
 test("real-time context follows nested update blocks but not game.start", () => {

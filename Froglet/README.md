@@ -16,7 +16,7 @@ registering `IFletModule` implementations with `FletHostBuilder`.
 - forward calls, recursion, mutual recursion, local slots, and implicit `null` returns;
 - source modules with private-by-default functions, `export fun`, and dotted imports;
 - single, grouped, and wildcard imports for source and C# native functions;
-- entry-module classes with typed constructors, fields, methods, `this`, stable identity, and field type contracts;
+- entry-module classes, interfaces, structs, inheritance, static members, and typed object contracts;
 - `on game.start()`, `on game.update(dt)`, and `on game.fixedUpdate(step)` event handlers;
 - direct calls to pre-registered C# native functions;
 - immutable String values with properties and methods;
@@ -218,7 +218,57 @@ class Player extends Entity {
 }
 ```
 
-Constructor overloads, static members, records, and automatic structural equality are not implemented yet.
+Constructor overloads and records are not implemented yet.
+
+## Structs and static members
+
+`struct` declares a value type. Assignments, ordinary parameters, returns, fields, and collection storage copy its
+value. Use `ref` explicitly when a function must mutate the caller's value:
+
+```flet
+struct Vec2 {
+    Float x = 0.0;
+    Float y = 0.0;
+
+    fun translate(dx: Float, dy: Float): Void {
+        this.x += dx;
+        this.y += dy;
+    }
+}
+
+fun translateOriginal(ref value: Vec2): Void {
+    value.translate(1.0, 2.0);
+}
+
+Vec2 first;
+Vec2 copy = first;
+translateOriginal(ref first);
+```
+
+Structs may implement interfaces with `: Interface1, Interface2`, but they cannot be abstract or extend a class.
+Their default equality, hash, and display are structural, so an unchanged struct is a safe `Map` key. Explicit
+`toString`, `equals`, and `hashCode` hooks may replace those defaults.
+
+Classes and structs may own static fields and methods. Static members are qualified by their declaring type, have
+one storage location per Froglet runtime, and are not inherited or dynamically dispatched:
+
+```flet
+class Counter {
+    private static Int value = 0;
+
+    static fun next(): Int {
+        Counter.value += 1;
+        return Counter.value;
+    }
+}
+
+print(Counter.next());
+```
+
+A static method has no `this` and cannot be `abstract` or `override`. Generated C# bindings recognize
+`export struct` but intentionally use a handle proxy class so a C# wrapper copy cannot pretend to clone a Froglet
+value. Static members are currently Froglet-side only and are omitted from generated instance wrappers until a
+dedicated per-runtime static host API is added.
 
 Classes use identity equality, identity hashing, and `<Class #id>` display by default. A class may opt into value
 semantics with three Java/Haxe-style methods:

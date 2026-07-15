@@ -24,6 +24,9 @@ public static class FletTypeFacts
     public const string List = "List";
     public const string Map = "Map";
     public const string Void = "Void";
+    public const string Error = "Error";
+    public const string Disposable = "Disposable";
+    public const string Never = "Never";
 
     private static readonly FletNumericType Int8Type = new(
         Int8, typeof(sbyte), 8, true, true, sbyte.MinValue, sbyte.MaxValue);
@@ -70,9 +73,21 @@ public static class FletTypeFacts
             Float32Type, Float64Type];
 
     /// <summary>Returns whether a name identifies a built-in Froglet type.</summary>
-    public static bool IsBuiltIn(string typeName) => typeName is
-        Any or Null or Bool or Number or String or List or Map or Void ||
-        TryGetNumericType(typeName, out _) || TryGetListElementType(typeName, out _);
+    public static bool IsBuiltIn(string typeName)
+    {
+        string nonNullableTypeName = GetNonNullableTypeName(typeName);
+        return nonNullableTypeName is Any or Null or Bool or Number or String or List or Map or Void or Error or
+            Disposable ||
+            TryGetNumericType(nonNullableTypeName, out _) || TryGetListElementType(nonNullableTypeName, out _);
+    }
+
+    /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
+    public static bool IsNullableType(string typeName) =>
+        typeName.Length > 1 && typeName.EndsWith("?", StringComparison.Ordinal);
+
+    /// <summary>Removes a single nullable suffix from a canonical Froglet type name.</summary>
+    public static string GetNonNullableTypeName(string typeName) =>
+        IsNullableType(typeName) ? typeName[..^1] : typeName;
 
     /// <summary>Returns whether a type is part of Froglet's numeric hierarchy.</summary>
     public static bool IsNumericType(string typeName) =>
@@ -150,17 +165,18 @@ public static class FletTypeFacts
 
     /// <summary>Returns whether a type is a raw or typed Froglet List.</summary>
     public static bool IsListType(string typeName) =>
-        typeName == List || TryGetListElementType(typeName, out _);
+        GetNonNullableTypeName(typeName) == List || TryGetListElementType(typeName, out _);
 
     /// <summary>Reads the element type from a canonical List type name.</summary>
     public static bool TryGetListElementType(string typeName, out string elementTypeName)
     {
         const string prefix = "List<";
-        if (typeName.StartsWith(prefix, StringComparison.Ordinal) &&
-            typeName.EndsWith('>') &&
-            typeName.Length > prefix.Length + 1)
+        string nonNullableTypeName = GetNonNullableTypeName(typeName);
+        if (nonNullableTypeName.StartsWith(prefix, StringComparison.Ordinal) &&
+            nonNullableTypeName.EndsWith('>') &&
+            nonNullableTypeName.Length > prefix.Length + 1)
         {
-            elementTypeName = typeName[prefix.Length..^1].Trim();
+            elementTypeName = nonNullableTypeName[prefix.Length..^1].Trim();
             return elementTypeName.Length > 0;
         }
 
@@ -169,7 +185,11 @@ public static class FletTypeFacts
     }
 
     /// <summary>Gets the non-generic runtime type used for native member lookup.</summary>
-    public static string GetRuntimeTypeName(string typeName) => IsListType(typeName) ? List : typeName;
+    public static string GetRuntimeTypeName(string typeName)
+    {
+        string nonNullableTypeName = GetNonNullableTypeName(typeName);
+        return IsListType(nonNullableTypeName) ? List : nonNullableTypeName;
+    }
 
     /// <summary>Gets the canonical runtime type name for a Froglet value.</summary>
     public static string GetTypeName(FletValue value) => value.Kind switch
@@ -183,6 +203,7 @@ public static class FletTypeFacts
         FletValueKind.Object => value.ObjectTypeName,
         FletValueKind.List => List,
         FletValueKind.Map => Map,
+        FletValueKind.Error => Error,
         FletValueKind.Reference => "Ref",
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
@@ -190,8 +211,13 @@ public static class FletTypeFacts
     /// <summary>Checks whether a runtime value satisfies a type contract.</summary>
     public static bool IsValueAssignableTo(FletValue value, string targetTypeName)
     {
+        if (IsNullableType(targetTypeName))
+        {
+            return value.Kind == FletValueKind.Null ||
+                IsValueAssignableTo(value, GetNonNullableTypeName(targetTypeName));
+        }
         if (targetTypeName == Any)
-            return true;
+            return value.Kind != FletValueKind.Null;
         if (targetTypeName == Number)
             return value.Kind is FletValueKind.Integer or FletValueKind.Float;
         if (TryGetNumericType(targetTypeName, out FletNumericType? targetNumericType))
@@ -212,8 +238,22 @@ public static class FletTypeFacts
     /// <summary>Checks gradual assignability between canonical type names.</summary>
     public static bool IsTypeAssignableTo(string sourceTypeName, string targetTypeName)
     {
-        if (sourceTypeName == Any || targetTypeName == Any || sourceTypeName == targetTypeName)
+        if (sourceTypeName == targetTypeName)
             return true;
+        if (sourceTypeName == Never)
+            return true;
+        if (IsNullableType(targetTypeName))
+        {
+            string targetValueType = GetNonNullableTypeName(targetTypeName);
+            return sourceTypeName == Null ||
+                IsTypeAssignableTo(GetNonNullableTypeName(sourceTypeName), targetValueType);
+        }
+        if (IsNullableType(sourceTypeName))
+            return false;
+        if (sourceTypeName == Any)
+            return true;
+        if (targetTypeName == Any)
+            return sourceTypeName != Null;
         if (IsListType(sourceTypeName) && targetTypeName == List)
             return true;
         if (sourceTypeName == List && IsListType(targetTypeName))

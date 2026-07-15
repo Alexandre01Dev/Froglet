@@ -103,7 +103,7 @@ if (hasDrift) {
 }
 
 function validateMetadata(value) {
-  assert.equal(value.schemaVersion, 11, "Unsupported metadata schema version.");
+  assert.equal(value.schemaVersion, 13, "Unsupported metadata schema version.");
   assert.equal(value.id, "froglet");
   assert.deepEqual(value.extensions, [".flet"]);
 
@@ -118,12 +118,15 @@ function validateMetadata(value) {
   assert.ok(value.keywords.declaration.includes("export"), "export must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("exclude"), "exclude must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("class"), "class must be an implemented declaration keyword.");
+  assert.ok(value.keywords.declaration.includes("struct"), "struct must be an implemented declaration keyword.");
+  assert.ok(value.keywords.declaration.includes("static"), "static must be an implemented member modifier.");
   assert.ok(value.keywords.declaration.includes("init"), "init must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("ref"), "ref must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("abstract"), "abstract must be implemented.");
   assert.ok(value.keywords.declaration.includes("interface"), "interface must be implemented.");
   assert.ok(value.keywords.declaration.includes("extends"), "extends must be implemented.");
   assert.ok(value.keywords.declaration.includes("override"), "override must be implemented.");
+  assert.ok(value.keywords.declaration.includes("use"), "use must be an extension activation declaration keyword.");
   assert.ok(value.keywords.control.includes("for"), "for must be an implemented control keyword.");
   assert.ok(value.keywords.control.includes("in"), "in must be an implemented control keyword.");
   assert.ok(!implementedKeywords.includes("step") && !value.futureKeywords.includes("step"),
@@ -132,6 +135,7 @@ function validateMetadata(value) {
   assert.ok(value.punctuation.includes(":"), "Colon punctuation is required for type annotations.");
   assert.ok(value.punctuation.includes("[") && value.punctuation.includes("]"),
     "Collection punctuation requires square brackets.");
+  assert.ok(value.punctuation.includes("@"), "Annotation prefix punctuation is required.");
 
   assert.equal(value.modules.sourceExtension, ".flet");
   assert.equal(value.modules.resolutionBase, "entryDirectory");
@@ -152,6 +156,22 @@ function validateMetadata(value) {
   assert.equal(value.modules.projectManifest.existingManifestReplacesDefault, true);
   assert.equal(value.modules.projectManifest.sourceExclusionKeyword, "exclude");
 
+  assert.deepEqual(value.extensionArchitecture.permissionLevels.map((level) => level.id),
+    ["declarative", "runtime", "compiler", "native"]);
+  assert.equal(value.extensionArchitecture.include.keyword, "include");
+  assert.equal(value.extensionArchitecture.include.resolves, "moduleAndApiAvailability");
+  assert.equal(value.extensionArchitecture.include.supportsAliases, true);
+  assert.equal(value.extensionArchitecture.include.aliasSyntax, "include <qualified.module> as <alias>");
+  assert.equal(value.extensionArchitecture.use.keyword, "use");
+  assert.equal(value.extensionArchitecture.use.scope, "module");
+  assert.ok(value.extensionArchitecture.use.activates.includes("annotations"));
+  assert.ok(value.extensionArchitecture.use.manifestFields.includes("generators"));
+  assert.equal(value.extensionArchitecture.annotations.prefix, "@");
+  assert.equal(value.extensionArchitecture.annotations.requireUse, true);
+  assert.equal(value.extensionArchitecture.annotations.declaredByManifests, true);
+  assert.deepEqual(value.extensionArchitecture.annotations.known, []);
+  assert.equal(value.extensionArchitecture.pluginPermissions.grammarRewrite, "forbidden");
+
   assert.equal(value.interfaces.extension, ".fleti");
   assert.equal(value.interfaces.readOnlyDeclarations, true);
   assert.deepEqual(value.interfaces.keywords, ["module", "native", "fun", "type", "property"]);
@@ -167,6 +187,12 @@ function validateMetadata(value) {
   assert.equal(value.variables.typeFirstVarOptional, true);
   assert.equal(value.variables.typeFirstConstExplicit, true);
   assert.equal(value.variables.preserveDeclarationLayout, true);
+  assert.equal(value.nullability.supportsSuffix, true);
+  assert.equal(value.nullability.suffix, "?");
+  assert.deepEqual(value.nullability.invalidTypes, ["T??", "Null?", "Void?", "var?"]);
+  assert.equal(value.nullability.initializerOptional, true);
+  assert.equal(value.nullability.defaults.numeric, "zero");
+  assert.equal(value.nullability.defaults.class, "parameterlessInitOrDefaultableFields");
   assert.equal(value.references.keyword, "ref");
   assert.equal(value.references.parameterModifier, true);
   assert.equal(value.references.callSiteModifier, true);
@@ -202,14 +228,14 @@ function validateMetadata(value) {
   assert.equal(value.classes.constFieldInitialization, false);
   assert.equal(value.classes.readonlyFieldInitialization, true);
   assert.deepEqual(value.classes.fieldDeclarations, ["var", "const"]);
-  assert.deepEqual(value.classes.fieldModifiers, ["private", "readonly"]);
+  assert.deepEqual(value.classes.fieldModifiers, ["private", "readonly", "static"]);
   assert.equal(value.classes.privateFieldsInGeneratedWrappers, false);
   assert.deepEqual(value.classes.getterOnlyWrapperModifiers, ["const", "readonly"]);
   assert.equal(value.classes.supportsTypeFirstFields, true);
   assert.equal(value.classes.fieldDefaults, "literal");
   assert.equal(value.classes.methods, true);
   assert.equal(value.classes.thisKeyword, "this");
-  assert.equal(value.classes.staticMembers, false);
+  assert.equal(value.classes.staticMembers, true);
   assert.equal(value.classes.inheritance, true);
   assert.equal(value.classes.singleBaseClass, true);
   assert.equal(value.classes.extendsKeyword, "extends");
@@ -307,7 +333,7 @@ function validateMetadata(value) {
   assert.deepEqual(
     typeNames.filter((name) => name !== "Sprite").sort(),
     [
-      "Any", "Bool", "Byte", "Float", "Float32", "Float64", "Int", "Int16", "Int32", "Int64", "Int8",
+      "Any", "Bool", "Byte", "Disposable", "Error", "Float", "Float32", "Float64", "Int", "Int16", "Int32", "Int64", "Int8",
       "List", "Map", "Null", "Number", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
     ],
     "Canonical built-in types must match Froglet."
@@ -422,6 +448,12 @@ function enrichNativeMemberMetadata(value, sources) {
   }
   value.typeMembers = value.typeMembers.map((member) => {
     const descriptor = descriptors.get(`${member.type}.${member.name}`);
+    // Error is a compiler-owned built-in in this update. Its generated std.fleti declaration
+    // has not reached the shared interface artifact yet, so preserve the editor contract here.
+    if (!descriptor && member.type === "Error") {
+      return { ...member, parameters: [], isVariadic: false, isWritable: false, module: "std",
+        interfaceFileName: "std.fleti" };
+    }
     assert.ok(descriptor, `Missing .fleti declaration for ${member.type}.${member.name}.`);
     const merged = {
       ...member,
@@ -577,6 +609,14 @@ function generateJava(value) {
     `            ${javaString(value.modules.projectManifest.sourceExclusionKeyword)}\n` +
     `        )\n` +
     `    );\n` +
+    `    public static final List<String> EXTENSION_PERMISSION_LEVELS = ${javaList(
+      value.extensionArchitecture.permissionLevels.map((level) => level.id))};\n` +
+    `    public static final String INCLUDE_ALIAS_SYNTAX = ${javaString(
+      value.extensionArchitecture.include.aliasSyntax)};\n` +
+    `    public static final String USE_KEYWORD = ${javaString(value.extensionArchitecture.use.keyword)};\n` +
+    `    public static final String ANNOTATION_PREFIX = ${javaString(value.extensionArchitecture.annotations.prefix)};\n` +
+    `    public static final List<String> ANNOTATION_NAMES = ${javaList(
+      value.extensionArchitecture.annotations.known.map((entry) => entry.name))};\n` +
     `    public static final ClassSystem CLASSES = new ClassSystem(\n` +
     `        ${value.classes.entryModuleOnly},\n` +
     `        ${value.classes.importable},\n` +
@@ -651,6 +691,9 @@ function generateJava(value) {
     `        ${value.references.directWritableNativePropertyAssignment},\n` +
     `        ${javaString(value.references.generatedCSharpModifier)}\n` +
     `    );\n` +
+    `    public static final String NULLABLE_SUFFIX = ${javaString(value.nullability.suffix)};\n` +
+    `    public static final List<String> INVALID_NULLABLE_TYPES = ${javaList(value.nullability.invalidTypes)};\n` +
+    `    public static final boolean NULLABLE_INITIALIZERS_OPTIONAL = ${value.nullability.initializerOptional};\n` +
     `    public static final CollectionSystem COLLECTIONS = new CollectionSystem(\n` +
     `        ${javaString(value.collections.listType)},\n` +
     `        ${javaString(value.collections.mapType)},\n` +
@@ -1026,6 +1069,8 @@ function generateTextMateGrammar(value) {
   const operators = regexAlternation([...new Set(Object.values(value.operators).flat())]);
   const nativeSymbolNames = regexAlternation(value.nativeSymbols.map((symbol) => symbol.name));
   const typeNames = regexAlternation(value.types.map((type) => type.name));
+  const nullableSuffix = value.nullability?.supportsSuffix ? "(\\?)?" : "";
+  const typeFirstTerminator = "(?=\\s*(?:=|;|$))";
 
   return {
     $schema: "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
@@ -1039,6 +1084,7 @@ function generateTextMateGrammar(value) {
       { include: "#forStatement" },
       { include: "#mapLiteral" },
       { include: "#importDeclaration" },
+      { include: "#extensionDeclaration" },
       { include: "#interfaceDeclaration" },
       { include: "#classDeclaration" },
       { include: "#constructorDeclaration" },
@@ -1070,9 +1116,12 @@ function generateTextMateGrammar(value) {
           "1": { name: "support.type.froglet" },
           "3": { name: "punctuation.definition.generic.begin.froglet" }
         },
-        end: "(>)",
+        end: `(>)${nullableSuffix}`,
         endCaptures: {
-          "1": { name: "punctuation.definition.generic.end.froglet" }
+          "1": { name: "punctuation.definition.generic.end.froglet" },
+          ...(value.nullability?.supportsSuffix
+            ? { "2": { name: "punctuation.definition.nullable.froglet" } }
+            : {})
         },
         patterns: [
           { include: "#genericTypeReference" },
@@ -1172,8 +1221,28 @@ function generateTextMateGrammar(value) {
           { name: "punctuation.accessor.dot.froglet", match: "\\." }
         ]
       },
+      extensionDeclaration: {
+        patterns: [
+          {
+            name: "keyword.declaration.extension.froglet",
+            match: "\\b(?:include|use)\\b"
+          },
+          {
+            name: "entity.name.namespace.extension.froglet",
+            match: "(?<=\\b(?:include|use)\\s+)[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*"
+          },
+          {
+            name: "keyword.operator.extension.froglet",
+            match: "\\bas\\b"
+          },
+          {
+            name: "entity.name.annotation.froglet",
+            match: "@[A-Za-z_][A-Za-z0-9_]*"
+          }
+        ]
+      },
       classDeclaration: {
-        begin: "\\b(?:(abstract)(\\s+))?(class)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        begin: "\\b(?:(abstract)(\\s+))?(class|struct)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
         beginCaptures: {
           "1": { name: "storage.modifier.abstract.froglet" },
           "3": { name: "keyword.declaration.class.froglet" },
@@ -1231,35 +1300,47 @@ function generateTextMateGrammar(value) {
         end: "(?=\\()"
       },
       knownTypeFirstDeclaration: {
-        match: `\\b(?:(var|const)\\s+)?(${typeNames})\\s+` +
-          "([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+        match: `\\b(?:(var|const)\\s+)?(${typeNames})${nullableSuffix}\\s+` +
+          `([\\p{L}_][\\p{L}\\p{Nd}_]*)${typeFirstTerminator}`,
         captures: {
           "1": { name: "storage.modifier.froglet" },
           "2": { name: "support.type.froglet" },
-          "3": { name: "variable.other.definition.froglet" }
+          ...(value.nullability?.supportsSuffix
+            ? { "3": { name: "punctuation.definition.nullable.froglet" },
+              "4": { name: "variable.other.definition.froglet" } }
+            : { "3": { name: "variable.other.definition.froglet" } })
         }
       },
       typeFirstDeclaration: {
-        match: "\\b(?:(var|const)\\s+)?((?!(?:var|const)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+" +
-          "([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+        match: "\\b(?:(var|const)\\s+)?((?!(?:var|const)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)" +
+          `${nullableSuffix}\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)${typeFirstTerminator}`,
         captures: {
           "1": { name: "storage.modifier.froglet" },
           "2": { name: "entity.name.type.froglet" },
-          "3": { name: "variable.other.definition.froglet" }
+          ...(value.nullability?.supportsSuffix
+            ? { "3": { name: "punctuation.definition.nullable.froglet" },
+              "4": { name: "variable.other.definition.froglet" } }
+            : { "3": { name: "variable.other.definition.froglet" } })
         }
       },
       knownTypeReference: {
-        match: `(:)(\\s*)(${typeNames})\\b`,
+        match: `(:)(\\s*)(${typeNames})\\b${nullableSuffix}`,
         captures: {
           "1": { name: "punctuation.separator.type.froglet" },
-          "3": { name: "support.type.froglet" }
+          "3": { name: "support.type.froglet" },
+          ...(value.nullability?.supportsSuffix
+            ? { "4": { name: "punctuation.definition.nullable.froglet" } }
+            : {})
         }
       },
       typeReference: {
-        match: "(:)(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+        match: `(:)(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)${nullableSuffix}`,
         captures: {
           "1": { name: "punctuation.separator.type.froglet" },
-          "3": { name: "entity.name.type.froglet" }
+          "3": { name: "entity.name.type.froglet" },
+          ...(value.nullability?.supportsSuffix
+            ? { "4": { name: "punctuation.definition.nullable.froglet" } }
+            : {})
         }
       }
     }
@@ -1385,11 +1466,13 @@ function generateProjectTextMateGrammar(value) {
     patterns: [
       { name: "comment.line.number-sign.froglet.project", begin: "#", end: "$" },
       {
-        match: `^\\s*(${manifest.declarationKeyword})(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(;?)`,
+        match: `^\\s*(${manifest.declarationKeyword})(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(?:\\s+(as)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*))?(;?)`,
         captures: {
           "1": { name: "keyword.declaration.include.froglet.project" },
           "3": { name: "entity.name.namespace.froglet.project" },
-          "4": { name: "punctuation.terminator.statement.froglet.project" }
+          "4": { name: "keyword.operator.alias.froglet.project" },
+          "5": { name: "entity.name.namespace.alias.froglet.project" },
+          "6": { name: "punctuation.terminator.statement.froglet.project" }
         }
       },
       { name: "invalid.illegal.froglet.project", match: "\\S+" }
@@ -1401,6 +1484,8 @@ function generateJavaScript(value) {
   const generated = {
     keywords: value.keywords,
     modules: value.modules,
+    extensionArchitecture: value.extensionArchitecture,
+    nullability: value.nullability,
     interfaces: value.interfaces,
     variables: value.variables,
     references: value.references,

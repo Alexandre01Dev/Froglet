@@ -129,6 +129,41 @@ public final class FrogletEntryFileParsingTest {
     }
 
     @Test
+    public void tryCatchFinallyAndThrowParseAsStatementsWithoutErrors() {
+        String source = """
+            on runtime.error(error: Error) {
+                print(error.code, error.message, error.filePath);
+            }
+
+            Int? value = null;
+            Int required = value ?? throw Error("VALUE_REQUIRED", "value is required");
+            if (value is Int number) { print(number); }
+            print(value?.toString());
+
+            fun load(): Void {
+                try {
+                    throw "not available";
+                } catch (error: Error) {
+                    print(error.message);
+                } catch (error: SaveError) {
+                    throw;
+                } finally {
+                    print("finished");
+                }
+            }
+            """.stripTrailing();
+        RecordingBuilder recording = new RecordingBuilder(source);
+
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+
+        assertTrue(recording.errors().toString(), recording.errors().isEmpty());
+        assertTrue(recording.completedTypes().contains(com.frogengine.froglet.psi.FrogletElementTypes.TRY_STATEMENT));
+        assertTrue(recording.completedTypes().contains(com.frogengine.froglet.psi.FrogletElementTypes.CATCH_CLAUSE));
+        assertTrue(recording.completedTypes().contains(com.frogengine.froglet.psi.FrogletElementTypes.FINALLY_CLAUSE));
+        assertTrue(recording.completedTypes().contains(com.frogengine.froglet.psi.FrogletElementTypes.THROW_STATEMENT));
+    }
+
+    @Test
     public void reportsInvalidAbstractAndInterfaceMethodBodies() {
         String source = """
             class Bad {

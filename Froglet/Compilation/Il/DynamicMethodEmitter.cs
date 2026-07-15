@@ -181,6 +181,12 @@ internal sealed class DynamicMethodEmitter(
         if (options.BudgetMode == FletIlBudgetMode.Safe)
             EmitBudgetConsumption(il, budgetField!, 1);
 
+        ExceptionRegion[] exceptionRegions = FindExceptionRegions(function);
+        LocalBuilder? protectedReturn = exceptionRegions.Length > 0 && !function.ReturnType.IsVoid
+            ? il.DeclareLocal(function.ReturnType.ClrType)
+            : null;
+        Label protectedReturnTarget = il.DefineLabel();
+
         int entryPoint = function.Function.EntryPoint;
         Label?[] labels = new Label?[function.States.Length];
         for (int index = 0; index < function.States.Length; index++)
@@ -191,9 +197,28 @@ internal sealed class DynamicMethodEmitter(
 
         for (int instructionIndex = entryPoint; instructionIndex < function.EndPoint; instructionIndex++)
         {
+            foreach (ExceptionRegion region in exceptionRegions
+                         .Where(region => region.End == instructionIndex)
+                         .OrderByDescending(region => region.Start))
+            {
+                il.EndExceptionBlock();
+            }
+
             FlowState? state = function.States[instructionIndex - entryPoint];
             if (state is null)
                 continue;
+
+            foreach (ExceptionRegion region in exceptionRegions
+                         .Where(region => region.Start == instructionIndex)
+                         .OrderBy(region => region.End))
+            {
+                il.BeginExceptionBlock();
+            }
+            if (exceptionRegions.Any(region => region.CatchStart == instructionIndex))
+            {
+                il.BeginCatchBlock(typeof(Exception));
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetExceptionValue)));
+            }
 
             il.MarkLabel(labels[instructionIndex - entryPoint]!.Value);
             if (exactBlockCosts.TryGetValue(instructionIndex, out int blockCost))
@@ -219,7 +244,30 @@ internal sealed class DynamicMethodEmitter(
                 hostField,
                 contextField,
                 budgetField,
-                globalFields);
+                globalFields,
+                exceptionRegions,
+                protectedReturn,
+                protectedReturnTarget);
+        }
+
+        foreach (ExceptionRegion region in exceptionRegions
+                     .Where(region => region.End == function.EndPoint)
+                     .OrderByDescending(region => region.Start))
+        {
+            il.EndExceptionBlock();
+        }
+        if (exceptionRegions.Length > 0)
+        {
+            il.MarkLabel(protectedReturnTarget);
+            if (function.ReturnType.IsVoid)
+            {
+                il.Emit(OpCodes.Ret);
+            }
+            else
+            {
+                il.Emit(OpCodes.Ldloc, protectedReturn!);
+                il.Emit(OpCodes.Ret);
+            }
         }
     }
 
@@ -238,7 +286,10 @@ internal sealed class DynamicMethodEmitter(
         FieldBuilder? hostField,
         FieldBuilder contextField,
         FieldBuilder? budgetField,
-        FieldBuilder?[] globalFields)
+        FieldBuilder?[] globalFields,
+        IReadOnlyList<ExceptionRegion> exceptionRegions,
+        LocalBuilder? protectedReturn,
+        Label protectedReturnTarget)
     {
         switch (instruction.OpCode)
         {
@@ -317,6 +368,22 @@ internal sealed class DynamicMethodEmitter(
             case FletOpCode.CheckType:
                 EmitTypeCheckConversion(il, instruction, state);
                 break;
+            case FletOpCode.TypeIs:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsType)));
+                break;
+            case FletOpCode.CopyValue:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                EmitSwapTwo(il, typeof(FletValue), typeof(int));
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CopyValue)));
+                EmitConversion(il, IlValueType.Dynamic, state.Stack[^1]);
+                break;
+            case FletOpCode.CreateError:
+                EmitDynamicArray(il, state, instruction.Operand);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateError)));
+                break;
             case FletOpCode.Duplicate:
                 il.Emit(OpCodes.Dup);
                 break;
@@ -369,7 +436,11 @@ internal sealed class DynamicMethodEmitter(
                 EmitTruthiness(il, state.Stack[^1]);
                 break;
             case FletOpCode.Jump:
-                il.Emit(OpCodes.Br, GetLabel(instruction.Operand, entryPoint, labels));
+                il.Emit(
+                    RequiresLeave(instructionIndex, instruction.Operand, exceptionRegions)
+                        ? OpCodes.Leave
+                        : OpCodes.Br,
+                    GetLabel(instruction.Operand, entryPoint, labels));
                 break;
             case FletOpCode.JumpIfFalse:
                 EmitTruthiness(il, state.Stack[^1]);
@@ -459,6 +530,28 @@ internal sealed class DynamicMethodEmitter(
                     EmitConversion(il, IntType(), state.Stack[^1]);
                 }
                 break;
+            case FletOpCode.EnterTry:
+            case FletOpCode.LeaveTry:
+                break;
+            case FletOpCode.LeaveCatch:
+                ExceptionRegion catchRegion = exceptionRegions
+                    .Where(region => instructionIndex >= region.CatchStart && instructionIndex < region.End)
+                    .OrderByDescending(region => region.Start)
+                    .First();
+                il.Emit(OpCodes.Leave, GetLabel(catchRegion.End, entryPoint, labels));
+                break;
+            case FletOpCode.Throw:
+                if (instruction.Operand == 1)
+                {
+                    il.Emit(OpCodes.Rethrow);
+                }
+                else
+                {
+                    EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateThrownException)));
+                    il.Emit(OpCodes.Throw);
+                }
+                break;
             case FletOpCode.GetNativeProperty:
                 EmitNativeProperty(il, instruction, contextField);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
@@ -468,11 +561,27 @@ internal sealed class DynamicMethodEmitter(
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.Return:
-                if (function.ReturnType.IsVoid)
-                    il.Emit(OpCodes.Pop);
+                if (IsProtected(instructionIndex, exceptionRegions))
+                {
+                    if (function.ReturnType.IsVoid)
+                    {
+                        il.Emit(OpCodes.Pop);
+                    }
+                    else
+                    {
+                        EmitConversion(il, state.Stack[^1], function.ReturnType);
+                        il.Emit(OpCodes.Stloc, protectedReturn!);
+                    }
+                    il.Emit(OpCodes.Leave, protectedReturnTarget);
+                }
                 else
-                    EmitConversion(il, state.Stack[^1], function.ReturnType);
-                il.Emit(OpCodes.Ret);
+                {
+                    if (function.ReturnType.IsVoid)
+                        il.Emit(OpCodes.Pop);
+                    else
+                        EmitConversion(il, state.Stack[^1], function.ReturnType);
+                    il.Emit(OpCodes.Ret);
+                }
                 break;
             case FletOpCode.Halt:
                 il.Emit(OpCodes.Ret);
@@ -482,6 +591,38 @@ internal sealed class DynamicMethodEmitter(
                     $"Typed IL lowering accepted unsupported opcode '{instruction.OpCode}'.");
         }
     }
+
+    private ExceptionRegion[] FindExceptionRegions(TypedFunction function)
+    {
+        List<ExceptionRegion> regions = [];
+        for (int index = function.Function.EntryPoint; index < function.EndPoint; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode != FletOpCode.EnterTry)
+                continue;
+            int catchStart = instruction.Operand;
+            if (catchStart <= index || catchStart > function.EndPoint ||
+                module.Instructions[catchStart - 1].OpCode != FletOpCode.Jump)
+            {
+                throw new InvalidOperationException("ENTER_TRY does not describe a structured exception region.");
+            }
+            int end = module.Instructions[catchStart - 1].Operand;
+            regions.Add(new ExceptionRegion(index, catchStart, end, catchStart - 1));
+        }
+        return regions.ToArray();
+    }
+
+    private static bool IsProtected(int instructionIndex, IReadOnlyList<ExceptionRegion> regions) =>
+        regions.Any(region => instructionIndex > region.Start && instructionIndex < region.End);
+
+    private static bool RequiresLeave(
+        int source,
+        int target,
+        IReadOnlyList<ExceptionRegion> regions) =>
+        regions.Any(region => source > region.Start && source < region.End &&
+            (target <= region.Start || target >= region.End));
+
+    private readonly record struct ExceptionRegion(int Start, int CatchStart, int End, int TryExitJump);
 
     private static void EmitFletCall(
         ILGenerator il,

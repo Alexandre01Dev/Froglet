@@ -20,6 +20,10 @@ public static class GeneratedBindingsCompileTest
         uint unsigned = numericBox.Unsigned;
         FletInvocationResult<double> scaled = numericBox.Scale(2.5f);
         byte channel = runtime.GetChannel();
+        CoordinatesFlet coordinates = runtime.GetCoordinates();
+        double x = coordinates.X;
+        StaticApiFlet staticApi = runtime.GetStaticApi();
+        FletInvocationResult<long> instanceValue = staticApi.InstanceValue();
 
         _ = damage;
         _ = move;
@@ -28,5 +32,7 @@ public static class GeneratedBindingsCompileTest
         _ = unsigned;
         _ = scaled;
         _ = channel;
+        _ = x;
+        _ = instanceValue;
     }
 }

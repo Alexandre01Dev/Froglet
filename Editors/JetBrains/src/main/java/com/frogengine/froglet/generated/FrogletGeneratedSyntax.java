@@ -15,22 +15,32 @@ public final class FrogletGeneratedSyntax {
         "import",
         "init",
         "interface",
+        "static",
+        "struct",
+        "use",
         "on",
         "override",
         "private",
         "readonly",
         "ref",
         "extends",
+        "using",
         "var"
     );
     public static final Set<String> CONTROL_KEYWORDS = Set.of(
         "break",
         "continue",
+        "catch",
+        "defer",
         "else",
+        "finally",
         "for",
         "if",
         "in",
+        "is",
         "return",
+        "throw",
+        "try",
         "while"
     );
     public static final Set<String> CONTEXT_KEYWORDS = Set.of("super", "this");
@@ -45,20 +55,30 @@ public final class FrogletGeneratedSyntax {
         "import",
         "init",
         "interface",
+        "static",
+        "struct",
+        "use",
         "on",
         "override",
         "private",
         "readonly",
         "ref",
         "extends",
+        "using",
         "var",
         "break",
         "continue",
+        "catch",
+        "defer",
         "else",
+        "finally",
         "for",
         "if",
         "in",
+        "is",
         "return",
+        "throw",
+        "try",
         "while",
         "super",
         "this",
@@ -67,8 +87,11 @@ public final class FrogletGeneratedSyntax {
         "true"
     );
     public static final List<String> OPERATORS = List.of(
+        "??=",
         "-=",
         "!=",
+        "??",
+        "?.",
         "..",
         "*=",
         "/=",
@@ -108,6 +131,8 @@ public final class FrogletGeneratedSyntax {
         "Float64",
         "Number",
         "String",
+        "Error",
+        "Disposable",
         "List",
         "Map",
         "Void",
@@ -169,6 +194,11 @@ public final class FrogletGeneratedSyntax {
             "exclude"
         )
     );
+    public static final List<String> EXTENSION_PERMISSION_LEVELS = List.of("declarative", "runtime", "compiler", "native");
+    public static final String INCLUDE_ALIAS_SYNTAX = "include <qualified.module> as <alias>";
+    public static final String USE_KEYWORD = "use";
+    public static final String ANNOTATION_PREFIX = "@";
+    public static final List<String> ANNOTATION_NAMES = List.of();
     public static final ClassSystem CLASSES = new ClassSystem(
         true,
         false,
@@ -194,14 +224,14 @@ public final class FrogletGeneratedSyntax {
         false,
         true,
         List.of("var", "const"),
-        List.of("private", "readonly"),
+        List.of("private", "readonly", "static"),
         false,
         List.of("const", "readonly"),
         true,
         "literal",
         true,
         "this",
-        false,
+        true,
         true,
         true,
         "extends",
@@ -261,6 +291,9 @@ public final class FrogletGeneratedSyntax {
         true,
         "ref"
     );
+    public static final String NULLABLE_SUFFIX = "?";
+    public static final List<String> INVALID_NULLABLE_TYPES = List.of("T??", "Null?", "Void?", "var?");
+    public static final boolean NULLABLE_INITIALIZERS_OPTIONAL = true;
     public static final CollectionSystem COLLECTIONS = new CollectionSystem(
         "List",
         "Map",
@@ -344,6 +377,8 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("Float64", "builtin", "64-bit floating-point value; canonical representation of Float."),
         new TypeInfo("Number", "builtin", "Gradual numeric value accepting every concrete integer and floating-point type."),
         new TypeInfo("String", "builtin", "Immutable UTF-16 String value."),
+        new TypeInfo("Error", "builtin", "Extensible Froglet error base type exposed to catch blocks and runtime.error handlers. User classes may extend Error."),
+        new TypeInfo("Disposable", "builtin", "Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks."),
         new TypeInfo("List", "builtin", "Mutable identity-based ordered collection."),
         new TypeInfo("Map", "builtin", "Mutable identity-based insertion-ordered map."),
         new TypeInfo("Void", "builtin", "Function returns null and has no useful result."),
@@ -603,10 +638,62 @@ public final class FrogletGeneratedSyntax {
             List.of(new Parameter("step", "Float", false)),
             true,
             "Runs for each fixed-step game update."
+        ),
+        new EventSymbol(
+            "runtime.error",
+            "runtime.error(error: Error)",
+            List.of(new Parameter("error", "Error", false)),
+            false,
+            "Observes an uncaught Froglet or VM error without suppressing the original failure."
         )
     );
 
     public static final List<TypeMember> TYPE_MEMBERS = List.of(
+        new TypeMember(
+            "Error",
+            "code",
+            "property",
+            "code: String",
+            "String",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Stable Froglet error code, such as FLET4000 for a thrown String."
+        ),
+        new TypeMember(
+            "Error",
+            "message",
+            "property",
+            "message: String",
+            "String",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Human-readable Froglet error message."
+        ),
+        new TypeMember(
+            "Error",
+            "filePath",
+            "property",
+            "filePath: String",
+            "String",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Source file path associated with the error."
+        ),
         new TypeMember(
             "String",
             "length",
@@ -1168,6 +1255,14 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1231", "Invalid, constant, or read-only ref target."),
         new DiagnosticInfo("FLET1233", "Missing or unexpected ref argument modifier."),
         new DiagnosticInfo("FLET1234", "Numeric literal is outside the declared type range."),
+        new DiagnosticInfo("FLET1235", "Invalid nullable type suffix or nullable type shape."),
+        new DiagnosticInfo("FLET1237", "A catch parameter cannot use ref."),
+        new DiagnosticInfo("FLET1238", "A catch parameter must have type Error or an Error subclass."),
+        new DiagnosticInfo("FLET1240", "Bare throw is allowed only inside a catch block."),
+        new DiagnosticInfo("FLET1242", "An is binding is only available as a direct if or while condition."),
+        new DiagnosticInfo("FLET1243", "A using resource must implement Disposable."),
+        new DiagnosticInfo("FLET1244", "A safe member access cannot be assigned or used as a ref target."),
+        new DiagnosticInfo("FLET1245", "Optional member access requires ?. or a non-null flow check."),
         new DiagnosticInfo("FLET1301", "Invalid source import or source import without an entry file path."),
         new DiagnosticInfo("FLET1302", "Imported source module cannot be read."),
         new DiagnosticInfo("FLET1303", "Source import cycle."),
@@ -1208,6 +1303,10 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1432", "The override modifier is only valid on class methods."),
         new DiagnosticInfo("FLET1433", "An abstract inherited method cannot be called through super."),
         new DiagnosticInfo("FLET1434", "No inherited method is available through super."),
+        new DiagnosticInfo("FLET1435", "A concrete Disposable class must implement dispose() with no parameters."),
+        new DiagnosticInfo("FLET1436", "A struct cannot be abstract or extend a base class."),
+        new DiagnosticInfo("FLET1437", "A static method cannot be abstract or override an instance method."),
+        new DiagnosticInfo("FLET1438", "A type does not expose the requested static member."),
         new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),
@@ -1237,10 +1336,25 @@ public final class FrogletGeneratedSyntax {
 
     public static final List<Snippet> SNIPPETS = List.of(
         new Snippet("class", "Class declaration", "class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    init(${5:parameters}) {\n        ${6}\n    }\n\n    fun ${7:method}(${8:parameters}): ${9:Void} {\n        ${0}\n    }\n}"),
+        new Snippet("struct", "Value type declaration", "struct ${1:Name}${2:: Interface} {\n    ${3:Type} ${4:field} = ${5:value};\n\n    ${0}\n}"),
+        new Snippet("staticfun", "Static class or struct function", "static fun ${1:name}(${2:parameters}): ${3:Void} {\n    ${0}\n}"),
+        new Snippet("staticfield", "Static class or struct field", "static ${1:Type} ${2:name} = ${0:value};"),
         new Snippet("interface", "Interface declaration", "interface ${1:Name}${2:: BaseInterface} {\n    fun ${3:method}(${4:parameters}): ${5:Void}\n    ${0}\n}"),
         new Snippet("abstractclass", "Abstract class declaration", "abstract class ${1:Name}${2: extends BaseClass}${3:: Interface} {\n    abstract fun ${4:method}(${5:parameters}): ${6:Void}\n\n    ${0}\n}"),
         new Snippet("typevar", "Type-first variable declaration", "${1:Type} ${2:name} = ${0:value};"),
         new Snippet("typeconst", "Type-first constant declaration", "const ${1:Type} ${2:name} = ${0:value};"),
+        new Snippet("listempty", "Empty typed List construction", "List<${1:Type}>()"),
+        new Snippet("coalesce", "Nullable fallback expression", "${1:optional} ?? ${0:fallback}"),
+        new Snippet("coalesceassign", "Assign fallback to an optional variable when null", "${1:optionalVariable} ??= ${0:fallback};"),
+        new Snippet("defer", "Run an expression when the current scope exits", "defer ${0:resource.dispose()};"),
+        new Snippet("using", "Scoped resource with automatic dispose() cleanup", "using ${1:Resource} ${2:resource} = ${3:Resource}() {\n    ${0}\n}"),
+        new Snippet("throw", "Throw a Froglet error expression", "throw ${0:\"message\"};"),
+        new Snippet("rethrow", "Rethrow the current caught Error", "throw;"),
+        new Snippet("trycatch", "Catch a Froglet Error or custom Error subclass", "try {\n    ${1}\n} catch (error: Error) {\n    ${0}\n}"),
+        new Snippet("tryfinally", "Run cleanup after normal or exceptional completion", "try {\n    ${1}\n} finally {\n    ${0}\n}"),
+        new Snippet("isbind", "Test and bind a narrowed value", "if (${1:value} is ${2:Type} ${3:typedValue}) {\n    ${0}\n}"),
+        new Snippet("safeaccess", "Safely access an optional receiver", "${1:value}?.${0:member}"),
+        new Snippet("require", "Require an optional value or throw a structured Error", "${1:value} ?? throw Error(\"${2:VALUE_REQUIRED}\", \"${0:value is required}\");"),
         new Snippet("importgroup", "Grouped import", "import ${1:module}.{${2:symbols}};"),
         new Snippet("importall", "Wildcard import", "import ${1:module}.*;"),
         new Snippet("import", "Import exported function", "import ${1:module}.${0:symbol};"),

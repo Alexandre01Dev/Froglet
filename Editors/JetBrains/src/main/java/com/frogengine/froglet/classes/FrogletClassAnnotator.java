@@ -8,6 +8,7 @@ import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
 import com.frogengine.froglet.psi.FrogletSuperExpression;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
+import com.frogengine.froglet.completion.FrogletNumericTypes;
 import com.frogengine.froglet.highlighting.FrogletSyntaxHighlighter;
 import com.intellij.lang.annotation.AnnotationHolder;
 import com.intellij.lang.annotation.Annotator;
@@ -78,8 +79,19 @@ public final class FrogletClassAnnotator implements Annotator {
                 }
                 validateConstructorReturns(holder, constructor);
             }
+            validateRequiredFieldInitialization(holder, declaration, constructors, file);
             validateValueMethods(holder, declaration, className);
             validateClassMethodBodies(holder, declaration);
+            if (!declaration.isAbstract() && declaration.getInterfaceNames().contains("Disposable")) {
+                boolean disposable = FrogletClassSupport.members(declaration).stream()
+                    .filter(FrogletFunctionDeclaration.class::isInstance)
+                    .map(FrogletFunctionDeclaration.class::cast)
+                    .anyMatch(method -> "dispose".equals(method.getName()) && method.getParameters().isEmpty());
+                if (!disposable) {
+                    error(holder, declaration.getNameIdentifier() == null ? declaration : declaration.getNameIdentifier(),
+                        "FLET1435 Disposable class must implement dispose() with no parameters.");
+                }
+            }
             validateMemberAccesses(holder, declaration, file);
             validateSuperCalls(holder, declaration, file);
             for (FrogletConstructorCallScanner.Call call :
@@ -96,7 +108,9 @@ public final class FrogletClassAnnotator implements Annotator {
                 validateConstructorCall(
                     holder,
                     className,
-                    constructors.isEmpty() ? java.util.List.of() : constructors.getFirst().getParameters(),
+                    constructors.isEmpty() && "Error".equals(declaration.getBaseClassName())
+                        ? implicitErrorConstructorParameters(declaration)
+                        : constructors.isEmpty() ? java.util.List.of() : constructors.getFirst().getParameters(),
                     call
                 );
             }
@@ -108,6 +122,17 @@ public final class FrogletClassAnnotator implements Annotator {
             }
         }
         validateTypeHierarchies(holder, file);
+    }
+
+    private static java.util.List<FrogletConstructorDeclaration.Parameter> implicitErrorConstructorParameters(
+        FrogletClassDeclaration declaration
+    ) {
+        return FrogletClassSupport.members(declaration).stream()
+            .filter(FrogletFieldDeclaration.class::isInstance)
+            .map(FrogletFieldDeclaration.class::cast)
+            .filter(field -> field.getName() != null)
+            .map(field -> new FrogletConstructorDeclaration.Parameter(field.getName(), field.getTypeName()))
+            .toList();
     }
 
     private static void validateInterfaceMethods(
@@ -165,7 +190,7 @@ public final class FrogletClassAnnotator implements Annotator {
                 if (FrogletClassSupport.findInterface(file, baseName) != null) {
                     error(holder, headerTypeElement(declaration, baseName),
                         "FLET1422 Interface '" + baseName + "' cannot be extended as a class.");
-                } else if (FrogletClassSupport.findClass(file, baseName) == null) {
+                } else if (!baseName.equals("Error") && FrogletClassSupport.findClass(file, baseName) == null) {
                     error(holder, headerTypeElement(declaration, baseName),
                         "FLET1421 Unknown base class '" + baseName + "'.");
                 }
@@ -175,7 +200,7 @@ public final class FrogletClassAnnotator implements Annotator {
                 if (FrogletClassSupport.findClass(file, interfaceName) != null) {
                     error(holder, headerTypeElement(declaration, interfaceName),
                         "FLET1424 Type '" + interfaceName + "' is not an interface.");
-                } else if (FrogletClassSupport.findInterface(file, interfaceName) == null) {
+                } else if (!interfaceName.equals("Disposable") && FrogletClassSupport.findInterface(file, interfaceName) == null) {
                     error(holder, headerTypeElement(declaration, interfaceName),
                         "FLET1423 Unknown interface '" + interfaceName + "'.");
                 }
@@ -503,6 +528,49 @@ public final class FrogletClassAnnotator implements Annotator {
                 error(holder, field, "FLET1405 Field defaults must be literals.");
             }
         }
+    }
+
+    private static void validateRequiredFieldInitialization(
+        AnnotationHolder holder,
+        FrogletClassDeclaration declaration,
+        java.util.List<FrogletConstructorDeclaration> constructors,
+        FrogletFile file
+    ) {
+        if (constructors.isEmpty() && "Error".equals(declaration.getBaseClassName())) return;
+        FrogletConstructorDeclaration constructor = constructors.isEmpty() ? null : constructors.getFirst();
+        for (PsiElement member : FrogletClassSupport.members(declaration)) {
+            if (!(member instanceof FrogletFieldDeclaration field) || field.getNameIdentifier() == null) continue;
+            if (field.getText().contains("=") || isDefaultableFieldType(field.getTypeName(), file, new HashSet<>()) ||
+                constructorAssignsField(constructor, field.getName())) {
+                continue;
+            }
+            error(holder, field.getNameIdentifier(), "FLET1234 Field '" + declaration.getName() + "." +
+                field.getName() + "' requires an initializer or assignment through this." + field.getName() +
+                " in init().");
+        }
+    }
+
+    private static boolean isDefaultableFieldType(String type, FrogletFile file, Set<String> visiting) {
+        if (type.endsWith("?")) return true;
+        String base = type.replaceFirst("<.*>$", "");
+        if (base.equals("Bool") || base.equals("List") || base.equals("Map") ||
+            FrogletNumericTypes.isNumeric(base)) return true;
+        FrogletClassDeclaration declaration = FrogletClassSupport.findClass(file, base);
+        if (declaration == null || declaration.isAbstract() || !visiting.add(base)) return false;
+        FrogletConstructorDeclaration constructor = FrogletClassSupport.constructor(declaration);
+        if (constructor != null && !constructor.getParameters().isEmpty()) return false;
+        return FrogletClassSupport.members(declaration).stream()
+            .filter(FrogletFieldDeclaration.class::isInstance)
+            .map(FrogletFieldDeclaration.class::cast)
+            .allMatch(field -> field.getText().contains("=") ||
+                constructorAssignsField(constructor, field.getName()) ||
+                isDefaultableFieldType(field.getTypeName(), file, new HashSet<>(visiting)));
+    }
+
+    private static boolean constructorAssignsField(FrogletConstructorDeclaration constructor, String fieldName) {
+        if (constructor == null || fieldName == null) return false;
+        Pattern assignment = Pattern.compile("\\bthis\\s*\\.\\s*" + Pattern.quote(fieldName) + "\\s*=");
+        return assignment.matcher(constructor.getText()).find();
     }
 
     private static void validateConstructorReturns(

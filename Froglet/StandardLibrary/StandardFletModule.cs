@@ -36,6 +36,7 @@ public sealed class StandardFletModule : IFletModule
         RegisterStringMembers(module);
         RegisterListMembers(module);
         RegisterMapMembers(module);
+        RegisterErrorMembers(module);
     }
 
     private static void RegisterStringMembers(FletModuleBuilder module)
@@ -122,6 +123,16 @@ public sealed class StandardFletModule : IFletModule
             Method("Removes every entry from this Map.", FletTypeFacts.Void));
     }
 
+    private static void RegisterErrorMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.Error, "code", ErrorCode, true, false,
+            Property("Stable Froglet error code.", FletTypeFacts.String));
+        module.NativeProperty(FletTypeFacts.Error, "message", ErrorMessage, true, false,
+            Property("Human-readable error message.", FletTypeFacts.String));
+        module.NativeProperty(FletTypeFacts.Error, "filePath", ErrorFilePath, true, false,
+            Property("Source file where the error originated.", FletTypeFacts.String));
+    }
+
     private FletCallResult Print(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
     {
         for (int index = 0; index < arguments.Length; index++)
@@ -133,6 +144,43 @@ public sealed class StandardFletModule : IFletModule
 
         _output.WriteLine();
         return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult ErrorCode(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) => ReadErrorProperty(arguments[0], "code");
+
+    private static FletCallResult ErrorMessage(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) => ReadErrorProperty(arguments[0], "message");
+
+    private static FletCallResult ErrorFilePath(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) => ReadErrorProperty(arguments[0], "filePath");
+
+    private static FletCallResult ReadErrorProperty(FletValue value, string propertyName)
+    {
+        if (value.Kind == FletValueKind.Error)
+        {
+            FletRuntimeError error = value.AsError();
+            string result = propertyName switch
+            {
+                "code" => error.Code,
+                "message" => error.Message,
+                _ => error.FilePath
+            };
+            return FletCallResult.Success(FletValue.FromString(result));
+        }
+
+        if (value.Kind == FletValueKind.Object &&
+            value.AsObject().ClassDefinition.IsAssignableTo(FletTypeFacts.Error) &&
+            value.AsObject().TryGetField(propertyName, out FletValue fieldValue) &&
+            fieldValue.Kind == FletValueKind.String)
+        {
+            return FletCallResult.Success(fieldValue);
+        }
+
+        return FletCallResult.Failure("FLET3002", $"Error.{propertyName} requires an Error receiver.");
     }
 
     private static FletCallResult ListLength(

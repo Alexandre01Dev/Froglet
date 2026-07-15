@@ -39,3 +39,25 @@ export class NumericBox {
 
 export NumericBox numericBox = NumericBox();
 export UInt8 channel = 255;
+
+export struct Coordinates {
+    Float x = 0.0;
+    Float y = 0.0;
+}
+
+export Coordinates coordinates = Coordinates();
+
+export class StaticApi {
+    private static Int calls = 0;
+
+    static fun next(): Int {
+        StaticApi.calls += 1;
+        return StaticApi.calls;
+    }
+
+    fun instanceValue(): Int {
+        return 42;
+    }
+}
+
+export StaticApi staticApi = StaticApi();

@@ -7,7 +7,10 @@ const {
   isNumericAssignable,
   isUnsignedIntegerType,
   numericLiteralFits,
-  promoteNumericTypes
+  parseTypeReference,
+  promoteNumericTypes,
+  runtimeType,
+  listElementType
 } = require("../src/froglet-types");
 
 test("numeric aliases and assignment compatibility mirror Froglet type facts", () => {
@@ -34,4 +37,20 @@ test("literal range checks retain full UInt64 precision", () => {
   assert.equal(numericLiteralFits("-129", "Int8"), false);
   assert.equal(numericLiteralFits("18446744073709551615", "UInt64"), true);
   assert.equal(numericLiteralFits("18446744073709551616", "UInt64"), false);
+});
+
+test("nullable type references remain recursive and preserve list element nullability", () => {
+  const tokens = [
+    { kind: "identifier", text: "List" }, { kind: "punctuation", text: "<" },
+    { kind: "identifier", text: "Int" }, { kind: "punctuation", text: "?" },
+    { kind: "punctuation", text: ">" }, { kind: "punctuation", text: "?" }
+  ];
+  const parsed = parseTypeReference(tokens, 0);
+  assert.equal(parsed.name, "List<Int?>?");
+  assert.equal(parsed.invalid, false);
+  assert.equal(runtimeType(parsed.name), "List");
+  assert.equal(listElementType(parsed.name), "Int?");
+  assert.equal(parseTypeReference([
+    { kind: "identifier", text: "Null" }, { kind: "punctuation", text: "?" }
+  ], 0).invalid, true);
 });

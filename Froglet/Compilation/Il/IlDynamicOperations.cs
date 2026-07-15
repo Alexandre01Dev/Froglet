@@ -152,6 +152,41 @@ public static class IlDynamicOperations
         return value;
     }
 
+    public static bool IsType(FletValue value, string expectedType) =>
+        FletTypeFacts.IsValueAssignableTo(value, expectedType);
+
+    public static FletValue CopyValue(int contextId, FletValue value) => Contexts[contextId].CopyValue(value);
+
+    public static FletValue CreateError(FletValue[] arguments)
+    {
+        if (arguments.Length is < 1 or > 2)
+            throw new InvalidOperationException("FLET9027: Error construction requires one or two arguments.");
+
+        string code = arguments.Length == 2
+            ? RequireErrorString(arguments[0], "code")
+            : "FLET4000";
+        string message = RequireErrorString(arguments[^1], "message");
+        return FletValue.FromError(CreateRuntimeError(code, message));
+    }
+
+    public static Exception CreateThrownException(FletValue value) => new FletIlThrownException(value);
+
+    public static FletValue GetExceptionValue(Exception exception)
+    {
+        if (exception is FletIlThrownException thrown)
+            return thrown.Value;
+
+        string code = exception switch
+        {
+            DivideByZeroException => "FLET2002",
+            OverflowException => "FLET2003",
+            FletIlInstructionBudgetExceededException => "FLET5001",
+            _ => TryReadErrorCode(exception.Message, out string parsedCode) ? parsedCode : "FLET4000"
+        };
+        string message = StripErrorCode(exception.Message, code);
+        return FletValue.FromError(CreateRuntimeError(code, message));
+    }
+
     public static FletValue CreateObject(int contextId, int classId) => Contexts[contextId].CreateObject(classId);
 
     public static FletValue GetObjectField(FletValue receiver, int fieldSlot, int classId) =>
@@ -472,6 +507,48 @@ public static class IlDynamicOperations
     private static bool IsNumber(FletValue value) =>
         value.Kind is FletValueKind.Integer or FletValueKind.Float;
 
+    private static string RequireErrorString(FletValue value, string argumentName)
+    {
+        if (value.Kind != FletValueKind.String)
+            throw new InvalidOperationException($"FLET2005: Error {argumentName} must be a String.");
+        return value.AsString();
+    }
+
+    private static FletRuntimeError CreateRuntimeError(string code, string message) =>
+        new(code, message, "<generated-il>", new TextSpan(0, 0), new TextPosition(1, 1));
+
+    private static bool TryReadErrorCode(string message, out string code)
+    {
+        int separator = message.IndexOf(':');
+        if (separator > 0)
+        {
+            string candidate = message[..separator].Trim();
+            if (candidate.StartsWith("FLET", StringComparison.Ordinal) &&
+                candidate.Length > 4 &&
+                candidate[4..].All(char.IsDigit))
+            {
+                code = candidate;
+                return true;
+            }
+        }
+
+        code = string.Empty;
+        return false;
+    }
+
+    private static string StripErrorCode(string message, string code)
+    {
+        string prefix = code + ":";
+        return message.StartsWith(prefix, StringComparison.Ordinal)
+            ? message[prefix.Length..].TrimStart()
+            : message;
+    }
+
+    private sealed class FletIlThrownException(FletValue value) : Exception
+    {
+        public FletValue Value { get; } = value;
+    }
+
     private sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
     {
         private readonly Dictionary<int, WeakReference<MethodInfo>> _methods = [];
@@ -509,6 +586,15 @@ public static class IlDynamicOperations
                 entries.Add(new KeyValuePair<FletValue, FletValue>(values[index], values[index + 1]));
             return FletValue.FromMap(new FletMap(_nextIdentity++, entries));
         }
+
+        public FletValue CreateDefaultList() => FletValue.FromList(new FletList(_nextIdentity++, []));
+
+        public FletValue CreateDefaultMap() => FletValue.FromMap(new FletMap(_nextIdentity++, []));
+
+        public FletValue CopyValue(FletValue value) =>
+            value.Kind == FletValueKind.Object && value.AsObject().ClassDefinition.IsStruct
+                ? FletValue.FromObject(value.AsObject().Copy(_nextIdentity++))
+                : value;
 
         public NativeMemberDescriptor ResolveNativeMember(
             FletValue receiver,
@@ -591,21 +677,34 @@ public static class IlDynamicOperations
             if (!ReferenceEquals(left.Owner, right.Owner) || left.ClassDefinition.Id != right.ClassDefinition.Id)
                 return false;
             FletMethod? method = left.ClassDefinition.FindMethod("equals");
-            return method is not null && InvokeMethod(left, method, [FletValue.FromObject(right)]).AsBoolean();
+            return method is not null
+                ? InvokeMethod(left, method, [FletValue.FromObject(right)]).AsBoolean()
+                : left.ClassDefinition.IsStruct && left.FieldValues.SequenceEqual(right.FieldValues);
         }
 
         public int GetObjectHashCode(FletObject value)
         {
             FletMethod? method = value.ClassDefinition.FindMethod("hashCode");
-            long hash = method is null ? value.Identity : InvokeMethod(value, method, []).AsInteger();
-            return unchecked((int)(hash ^ (hash >> 32)));
+            if (method is not null)
+            {
+                long hash = InvokeMethod(value, method, []).AsInteger();
+                return unchecked((int)(hash ^ (hash >> 32)));
+            }
+            if (!value.ClassDefinition.IsStruct)
+                return unchecked((int)(value.Identity ^ (value.Identity >> 32)));
+            HashCode structuralHash = new();
+            foreach (FletValue field in value.FieldValues)
+                structuralHash.Add(field);
+            return structuralHash.ToHashCode();
         }
 
         public string GetObjectDisplayString(FletObject value)
         {
             FletMethod? method = value.ClassDefinition.FindMethod("toString");
             return method is null
-                ? $"<{value.ClassDefinition.Name} #{value.Identity}>"
+                ? value.ClassDefinition.IsStruct
+                    ? $"{value.ClassDefinition.Name}(" + string.Join(", ", value.FieldValues.Select(field => field.ToDisplayString())) + ")"
+                    : $"<{value.ClassDefinition.Name} #{value.Identity}>"
                 : InvokeMethod(value, method, []).AsString();
         }
 

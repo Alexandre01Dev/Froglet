@@ -25,6 +25,9 @@
       "include": "#importDeclaration"
     },
     {
+      "include": "#extensionDeclaration"
+    },
+    {
       "include": "#interfaceDeclaration"
     },
     {
@@ -53,11 +56,11 @@
     },
     {
       "name": "keyword.declaration.froglet",
-      "match": "\\b(?:interface|abstract|override|readonly|exclude|extends|private|export|import|class|const|init|fun|ref|var|on)\\b"
+      "match": "\\b(?:interface|abstract|override|readonly|exclude|extends|private|export|import|static|struct|class|const|using|init|fun|ref|use|var|on)\\b"
     },
     {
       "name": "keyword.control.froglet",
-      "match": "\\b(?:continue|return|break|while|else|for|if|in)\\b"
+      "match": "\\b(?:continue|finally|return|break|catch|defer|throw|while|else|for|try|if|in|is)\\b"
     },
     {
       "name": "variable.language.this.froglet",
@@ -73,7 +76,7 @@
     },
     {
       "name": "keyword.operator.froglet",
-      "match": "-=|!=|\\.\\.|\\*=|/=|&&|%=|\\+=|<=|==|>=|\\|\\||-|!|\\*|/|%|\\+|<|=|>"
+      "match": "\\?\\?=|-=|!=|\\?\\?|\\?\\.|\\.\\.|\\*=|/=|&&|%=|\\+=|<=|==|>=|\\|\\||-|!|\\*|/|%|\\+|<|=|>"
     },
     {
       "name": "punctuation.separator.froglet",
@@ -107,10 +110,13 @@
           "name": "punctuation.definition.generic.begin.froglet"
         }
       },
-      "end": "(>)",
+      "end": "(>)(\\?)?",
       "endCaptures": {
         "1": {
           "name": "punctuation.definition.generic.end.froglet"
+        },
+        "2": {
+          "name": "punctuation.definition.nullable.froglet"
         }
       },
       "patterns": [
@@ -119,7 +125,7 @@
         },
         {
           "name": "support.type.froglet",
-          "match": "\\b(?:Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
+          "match": "\\b(?:Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
         },
         {
           "name": "entity.name.type.froglet",
@@ -281,8 +287,28 @@
         }
       ]
     },
+    "extensionDeclaration": {
+      "patterns": [
+        {
+          "name": "keyword.declaration.extension.froglet",
+          "match": "\\b(?:include|use)\\b"
+        },
+        {
+          "name": "entity.name.namespace.extension.froglet",
+          "match": "(?<=\\b(?:include|use)\\s+)[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*"
+        },
+        {
+          "name": "keyword.operator.extension.froglet",
+          "match": "\\bas\\b"
+        },
+        {
+          "name": "entity.name.annotation.froglet",
+          "match": "@[A-Za-z_][A-Za-z0-9_]*"
+        }
+      ]
+    },
     "classDeclaration": {
-      "begin": "\\b(?:(abstract)(\\s+))?(class)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "begin": "\\b(?:(abstract)(\\s+))?(class|struct)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
       "beginCaptures": {
         "1": {
           "name": "storage.modifier.abstract.froglet"
@@ -370,7 +396,7 @@
       "end": "(?=\\()"
     },
     "knownTypeFirstDeclaration": {
-      "match": "\\b(?:(var|const)\\s+)?(Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+      "match": "\\b(?:(var|const)\\s+)?(Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)(\\?)?\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:=|;|$))",
       "captures": {
         "1": {
           "name": "storage.modifier.froglet"
@@ -379,12 +405,15 @@
           "name": "support.type.froglet"
         },
         "3": {
+          "name": "punctuation.definition.nullable.froglet"
+        },
+        "4": {
           "name": "variable.other.definition.froglet"
         }
       }
     },
     "typeFirstDeclaration": {
-      "match": "\\b(?:(var|const)\\s+)?((?!(?:var|const)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*=)",
+      "match": "\\b(?:(var|const)\\s+)?((?!(?:var|const)\\b)[\\p{L}_][\\p{L}\\p{Nd}_]*)(\\?)?\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:=|;|$))",
       "captures": {
         "1": {
           "name": "storage.modifier.froglet"
@@ -393,29 +422,38 @@
           "name": "entity.name.type.froglet"
         },
         "3": {
+          "name": "punctuation.definition.nullable.froglet"
+        },
+        "4": {
           "name": "variable.other.definition.froglet"
         }
       }
     },
     "knownTypeReference": {
-      "match": "(:)(\\s*)(Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b",
+      "match": "(:)(\\s*)(Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b(\\?)?",
       "captures": {
         "1": {
           "name": "punctuation.separator.type.froglet"
         },
         "3": {
           "name": "support.type.froglet"
+        },
+        "4": {
+          "name": "punctuation.definition.nullable.froglet"
         }
       }
     },
     "typeReference": {
-      "match": "(:)(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)",
+      "match": "(:)(\\s*)([\\p{L}_][\\p{L}\\p{Nd}_]*)(\\?)?",
       "captures": {
         "1": {
           "name": "punctuation.separator.type.froglet"
         },
         "3": {
           "name": "entity.name.type.froglet"
+        },
+        "4": {
+          "name": "punctuation.definition.nullable.froglet"
         }
       }
     }

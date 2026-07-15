@@ -68,6 +68,46 @@ function activate(context) {
 
         const beforeCaret = source.slice(0, offset);
         const linePrefix = document.lineAt(position.line).text.slice(0, position.character);
+        const includeMatch = /^\s*include\s+([\p{L}\p{Nd}_.]*)(?:\s+as\s+[\p{L}\p{Nd}_]*)?$/u.exec(linePrefix);
+        if (includeMatch) {
+          const moduleIndex = await loadModuleIndex(document, context);
+          const partial = includeMatch[1];
+          const candidates = [...new Set([
+            ...moduleIndex.interfaceIndex.modulesByName.keys(),
+            ...moduleIndex.interfaceIndex.allFunctions().map((symbol) => `${symbol.module}.${symbol.name}`)
+          ])]
+            .filter((moduleName) => moduleName.startsWith(partial));
+          return candidates.map((moduleName) => completion(
+            moduleName,
+            vscode.CompletionItemKind.Module,
+            `${moduleName}.fleti · declarative include · ${language.extensionArchitecture.include.aliasSyntax}`
+          ));
+        }
+        const useMatch = /^\s*use\s+([\p{L}\p{Nd}_.]*)$/u.exec(linePrefix);
+        if (useMatch) {
+          const partial = useMatch[1];
+          const features = language.extensionArchitecture.include.qualifiedNames
+            .filter((feature) => feature.startsWith(partial));
+          return features.map((feature) => completion(
+            feature,
+            vscode.CompletionItemKind.Module,
+            `use activation · ${language.extensionArchitecture.use.activates.join(", ")}`
+          ));
+        }
+        const annotationMatch = /(?:^|\s)@([\p{L}\p{Nd}_]*)$/u.exec(linePrefix);
+        if (annotationMatch) {
+          return language.extensionArchitecture.annotations.known
+            .filter((entry) => entry.name.startsWith(annotationMatch[1])).map((entry) => {
+            const item = completion(
+              entry.name,
+              vscode.CompletionItemKind.Keyword,
+              `@${entry.name} · ${entry.feature} · declared by an authorized manifest`,
+              entry.summary
+            );
+            item.insertText = entry.name;
+            return item;
+          });
+        }
         const importMatch = /^\s*import\s+([\p{L}\p{Nd}_.{},*\s]*)$/u.exec(linePrefix);
         if (importMatch) {
           const moduleIndex = await loadModuleIndex(document, context);
@@ -119,6 +159,13 @@ function activate(context) {
             `${type.kind} type${type.module ? ` · ${type.module}.fleti · globally available` : ""}`,
             type.documentation
           ));
+          if (isNullableSuffixPosition(beforeCaret)) {
+            typeCompletions.push(completion(
+              "?",
+              vscode.CompletionItemKind.Operator,
+              "nullable type suffix · defaults to null"
+            ));
+          }
           if (isDefiniteTypeCompletionPosition(beforeCaret)) {
             return typeCompletions;
           }
@@ -164,7 +211,8 @@ function activate(context) {
             });
           }
         }
-        if (/\.\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) || /\.\s*$/u.test(beforeCaret)) {
+        if (/(?:\.|\?\.)\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) ||
+            /(?:\.|\?\.)\s*$/u.test(beforeCaret)) {
           const superAccess = classContext?.insideMethod === true &&
             (/\bsuper\.\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) ||
               /\bsuper\.\s*$/u.test(beforeCaret));
@@ -175,6 +223,12 @@ function activate(context) {
             ...moduleIndex.interfaceIndex.getMembers(memberReceiverType),
             ...getClassMembers(moduleIndex, document.uri.fsPath, memberReceiverType, offset)
           ].filter((member) => !superAccess || member.kind === "method");
+          const receiverMatch = /([\p{L}_][\p{L}\p{Nd}_]*)\s*(?:\.|\?\.)\s*[\p{L}\p{Nd}_]*$/u.exec(beforeCaret);
+          if (receiverMatch && symbols.visibleValues.get(receiverMatch[1])?.usingResource &&
+              !members.some((member) => member.name === "dispose")) {
+            members.push({ name: "dispose", kind: "method", signature: "dispose(): Void",
+              documentation: "Automatically called when this using scope exits." });
+          }
           return members
             .map((member) => {
               if (!isListType(receiverType)) return member;
@@ -190,6 +244,9 @@ function activate(context) {
           for (const [group, keywords] of Object.entries(language.keywords)) {
             for (const keyword of keywords) {
               if (keyword === "else" && !afterClosingBrace) {
+                continue;
+              }
+              if (keyword === "defer" && insideTryBlock(source, offset)) {
                 continue;
               }
               if (keyword === "this" && !classContext?.insideCallable) {
@@ -319,6 +376,8 @@ function activate(context) {
             }
           }
           for (const snippet of language.snippets) {
+            if (snippet.label === "defer" && insideTryBlock(source, offset)) continue;
+            if (snippet.label === "rethrow" && !insideCatchBlock(source, offset)) continue;
             const insertText = contextualSnippetText(snippet, classContext, afterClosingBrace);
             if (insertText === undefined) continue;
             const item = completion(snippet.label, vscode.CompletionItemKind.Snippet, snippet.detail);
@@ -605,6 +664,10 @@ function activate(context) {
   }
 }
 
+function isNullableSuffixPosition(prefix) {
+  return /(?:^|:|\b(?:var|const)\s+)[\p{L}_][\p{L}\p{Nd}_]*(?:<[^>]*>)?$/u.test(prefix);
+}
+
 async function runFrogletFile() {
   const editor = vscode.window.activeTextEditor;
   const document = editor?.document;
@@ -812,6 +875,14 @@ function contextualSnippetText(snippet, classContext, afterClosingBrace) {
   if (classOnly && classContext.classDefinition.isInterface) return undefined;
   if (!classOnly) return snippet.insertText;
   return generatedClassSnippet(snippet.label, classContext.classDefinition);
+}
+
+function insideTryBlock(source, offset) {
+  return /\btry\s*\{[^}]*$/su.test(source.slice(0, offset));
+}
+
+function insideCatchBlock(source, offset) {
+  return /\bcatch\s*\([^)]*\)\s*\{[^}]*$/su.test(source.slice(0, offset));
 }
 
 function generatedClassSnippet(label, classDefinition) {
@@ -1074,7 +1145,8 @@ async function publishModuleDiagnostics(document, collection, context, state) {
     typeDiagnostics.push(...collectTypeDiagnostics(
       module.source,
       module.path,
-      new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)])
+      new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]),
+      module.classes
     ));
   }
   for (const entry of [...moduleIndex.diagnostics, ...collectionDiagnostics, ...typeDiagnostics]) {

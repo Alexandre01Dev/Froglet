@@ -236,6 +236,94 @@ public sealed class ClassTests
     }
 
     [Fact]
+    public void Compile_RequiresEveryNonDefaultFieldToBeInitializedByConstructors()
+    {
+        FletCompilationResult missingConstructor = FletCompilation.Create("""
+            class Missing {
+                var name: String;
+            }
+            """).Compile(CreateHost());
+        FletCompilationResult missingBranch = FletCompilation.Create("""
+            class Conditional {
+                var name: String;
+
+                init(name: String) {
+                    if (name == "") {
+                        this.name = name;
+                    }
+                }
+            }
+            """).Compile(CreateHost());
+
+        Assert.Contains(missingConstructor.Diagnostics, diagnostic => diagnostic.Code == "FLET1433");
+        Assert.Contains(missingBranch.Diagnostics, diagnostic => diagnostic.Code == "FLET1433");
+    }
+
+    [Fact]
+    public void CompileAndExecute_AcceptsRequiredFieldsInitializedOnEveryConstructorPath()
+    {
+        const string source = """
+            class Inventory {
+                List<String> items;
+
+                init(firstItem: String) {
+                    this.items = List<String>();
+                    this.items.add(firstItem);
+                }
+            }
+
+            class Profile {
+                var name: String;
+
+                init(name: String) {
+                    if (name == "") {
+                        this.name = "anonymous";
+                        return;
+                    }
+                    this.name = name;
+                }
+            }
+
+            Inventory inventory = Inventory("potion");
+            Profile profile = Profile("");
+            var item = inventory.items[0];
+            var name = profile.name;
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "constructor-fields.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("item", out FletValue item));
+        Assert.True(vm.TryGetGlobal("name", out FletValue name));
+        Assert.Equal(FletValue.FromString("potion"), item);
+        Assert.Equal(FletValue.FromString("anonymous"), name);
+    }
+
+    [Fact]
+    public void Compile_RequiresArgumentsWhenAClassDeclaresOnlyParameterizedInit()
+    {
+        const string classSource = """
+            class Inventory {
+                List<String> items;
+
+                init(firstItem: String) {
+                    this.items = List<String>();
+                    this.items.add(firstItem);
+                }
+            }
+            """;
+        FletCompilationResult missingArgument = FletCompilation.Create(classSource + "\nInventory inventory;")
+            .Compile(CreateHost());
+        FletCompilationResult nullableInventory = FletCompilation.Create(classSource + "\nInventory? inventory;")
+            .Compile(CreateHost());
+
+        Assert.Contains(missingArgument.Diagnostics, diagnostic => diagnostic.Code == "FLET1234");
+        Assert.True(nullableInventory.IsSuccess, FormatDiagnostics(nullableInventory));
+    }
+
+    [Fact]
     public void CompileAndExecute_DispatchesMethodsAcrossAbstractClassesAndInterfaces()
     {
         const string source = """
@@ -541,6 +629,29 @@ public sealed class ClassTests
 
         Assert.Contains(constantMutation.Diagnostics, diagnostic => diagnostic.Code == "FLET1404");
         Assert.Contains(nonLiteralDefault.Diagnostics, diagnostic => diagnostic.Code == "FLET1405");
+    }
+
+    [Fact]
+    public void Compile_RejectsInvalidStructInheritanceAndStaticMemberUsage()
+    {
+        FletCompilationResult invalidStruct = FletCompilation.Create("""
+            class Entity {}
+            abstract struct Invalid extends Entity {}
+            """).Compile(CreateHost());
+        FletCompilationResult invalidStaticMethod = FletCompilation.Create("""
+            class Base { fun run(): Void {} }
+            class Invalid extends Base {
+                static override fun run(): Void {}
+            }
+            """).Compile(CreateHost());
+        FletCompilationResult missingStaticMember = FletCompilation.Create("""
+            class Counter { Int value = 0; }
+            Int value = Counter.value;
+            """).Compile(CreateHost());
+
+        Assert.Contains(invalidStruct.Diagnostics, diagnostic => diagnostic.Code == "FLET1436");
+        Assert.Contains(invalidStaticMethod.Diagnostics, diagnostic => diagnostic.Code == "FLET1437");
+        Assert.Contains(missingStaticMember.Diagnostics, diagnostic => diagnostic.Code == "FLET1438");
     }
 
     [Fact]

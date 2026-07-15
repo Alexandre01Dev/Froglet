@@ -1,7 +1,7 @@
 {
   "$schema": "./froglet-language.schema.json",
-  "schemaVersion": 11,
-  "languageVersion": "0.10-implemented",
+  "schemaVersion": 13,
+  "languageVersion": "0.13-implemented",
   "id": "froglet",
   "displayName": "Froglet",
   "extensions": [
@@ -12,28 +12,38 @@
         "abstract",
         "class",
       "const",
-      "exclude",
-      "export",
-      "fun",
-      "import",
-      "init",
-      "interface",
+        "exclude",
+        "export",
+        "fun",
+        "import",
+        "init",
+        "interface",
+        "static",
+        "struct",
+        "use",
         "on",
         "override",
         "private",
       "readonly",
       "ref",
-      "extends",
+        "extends",
+      "using",
       "var"
     ],
     "control": [
       "break",
       "continue",
+      "catch",
+      "defer",
       "else",
+      "finally",
       "for",
       "if",
       "in",
+      "is",
       "return",
+      "throw",
+      "try",
       "while"
     ],
     "context": [
@@ -52,17 +62,11 @@
     "at",
     "await",
     "budget",
-    "catch",
-    "defer",
     "enum",
     "every",
-    "finally",
     "match",
     "public",
-    "static",
     "task",
-    "throw",
-    "try",
     "wait",
     "when",
     "yield"
@@ -74,7 +78,8 @@
       "-=",
       "*=",
       "/=",
-      "%="
+      "%=",
+      "??="
     ],
     "unary": [
       "!",
@@ -94,7 +99,9 @@
       "==",
       ">",
       ">=",
-      "||"
+      "||",
+      "??",
+      "?."
     ],
     "range": [
       ".."
@@ -110,7 +117,8 @@
     ".",
     ";",
     "{",
-    "}"
+    "}",
+    "@"
   ],
   "comments": {
     "line": "//",
@@ -175,6 +183,58 @@
       "sourceExclusionKeyword": "exclude"
     }
   },
+  "extensionArchitecture": {
+    "permissionLevels": [
+      {
+        "id": "declarative",
+        "label": "Declarative manifests/imports",
+        "description": "include and use declarations resolve APIs and activate approved metadata."
+      },
+      {
+        "id": "runtime",
+        "label": "Runtime plugins",
+        "description": "Runtime feature registrations activated by a use declaration."
+      },
+      {
+        "id": "compiler",
+        "label": "C# compiler plugins",
+        "description": "C#-first compiler integrations that consume manifest metadata."
+      },
+      {
+        "id": "native",
+        "label": "Authorized native plugins",
+        "description": "Explicitly authorized native registrations exposed through interfaces.",
+        "requiresExplicitAuthorization": true
+      }
+    ],
+    "include": {
+      "keyword": "include",
+      "resolves": "moduleAndApiAvailability",
+      "supportsAliases": true,
+      "aliasSyntax": "include <qualified.module> as <alias>",
+      "aliasScope": "module",
+      "qualifiedNames": []
+    },
+    "use": {
+      "keyword": "use",
+      "scope": "module",
+      "activates": ["featureManifest", "annotations", "syntaxExtensions", "editorMetadata", "approvedRegistrations"],
+      "supportsQualifiedFeatures": true,
+      "manifestFields": ["annotations", "syntaxExtensions", "diagnostics", "generators", "editorMetadata", "registrations", "nullability", "defaultConstructors", "startupEntryPoints"]
+    },
+    "annotations": {
+      "prefix": "@",
+      "requireUse": true,
+      "declaredByManifests": true,
+      "known": []
+    },
+    "pluginPermissions": {
+      "runtime": "runtimePlugin",
+      "compiler": "csharpCompilerPlugin",
+      "native": "authorizedNativePlugin",
+      "grammarRewrite": "forbidden"
+    }
+  },
   "interfaces": {
     "extension": ".fleti",
     "readOnlyDeclarations": true,
@@ -204,6 +264,28 @@
     "typeFirstVarOptional": true,
     "typeFirstConstExplicit": true,
     "preserveDeclarationLayout": true
+  },
+  "nullability": {
+    "supportsSuffix": true,
+    "suffix": "?",
+    "recursiveTypeReferences": true,
+    "canonicalNames": true,
+    "invalidTypes": ["T??", "Null?", "Void?", "var?"],
+    "initializerOptional": true,
+    "defaults": {
+      "numeric": "zero",
+      "bool": "false",
+      "nullable": "null",
+      "list": "emptyMutable",
+      "map": "emptyMutable",
+      "class": "parameterlessInitOrDefaultableFields"
+    },
+    "untypedDeclarationRequiresInitializer": true,
+    "constRequiresInitializer": true,
+    "refRequiresInitializer": true,
+    "safeMemberAccess": "?.",
+    "safeMemberResult": "nullable",
+    "nonNullFlowNarrowing": ["ifNotEqualNull", "whileNotEqualNull"]
   },
   "references": {
     "keyword": "ref",
@@ -250,7 +332,8 @@
     ],
     "fieldModifiers": [
       "private",
-      "readonly"
+      "readonly",
+      "static"
     ],
     "privateFieldsInGeneratedWrappers": false,
     "getterOnlyWrapperModifiers": [
@@ -261,7 +344,7 @@
     "fieldDefaults": "literal",
     "methods": true,
     "thisKeyword": "this",
-    "staticMembers": false,
+    "staticMembers": true,
     "inheritance": true,
     "singleBaseClass": true,
     "extendsKeyword": "extends",
@@ -651,6 +734,18 @@
       ],
       "realTime": true,
       "documentation": "Runs for each fixed-step game update."
+    },
+    {
+      "name": "runtime.error",
+      "signature": "runtime.error(error: Error)",
+      "parameters": [
+        {
+          "name": "error",
+          "type": "Error"
+        }
+      ],
+      "realTime": false,
+      "documentation": "Observes an uncaught Froglet or VM error without suppressing the original failure."
     }
   ],
   "types": [
@@ -745,6 +840,16 @@
       "documentation": "Immutable UTF-16 String value."
     },
     {
+      "name": "Error",
+      "kind": "builtin",
+      "documentation": "Extensible Froglet error base type exposed to catch blocks and runtime.error handlers. User classes may extend Error."
+    },
+    {
+      "name": "Disposable",
+      "kind": "builtin",
+      "documentation": "Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks."
+    },
+    {
       "name": "List",
       "kind": "builtin",
       "documentation": "Mutable identity-based ordered collection."
@@ -766,6 +871,36 @@
     }
   ],
   "typeMembers": [
+    {
+      "type": "Error",
+      "name": "code",
+      "kind": "property",
+      "signature": "code: String",
+      "returnType": "String",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Stable Froglet error code, such as FLET4000 for a thrown String."
+    },
+    {
+      "type": "Error",
+      "name": "message",
+      "kind": "property",
+      "signature": "message: String",
+      "returnType": "String",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Human-readable Froglet error message."
+    },
+    {
+      "type": "Error",
+      "name": "filePath",
+      "kind": "property",
+      "signature": "filePath: String",
+      "returnType": "String",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Source file path associated with the error."
+    },
     {
       "type": "String",
       "name": "length",
@@ -1203,6 +1338,38 @@
       "summary": "Numeric literal is outside the declared type range."
     },
     {
+      "code": "FLET1235",
+      "summary": "Invalid nullable type suffix or nullable type shape."
+    },
+    {
+      "code": "FLET1237",
+      "summary": "A catch parameter cannot use ref."
+    },
+    {
+      "code": "FLET1238",
+      "summary": "A catch parameter must have type Error or an Error subclass."
+    },
+    {
+      "code": "FLET1240",
+      "summary": "Bare throw is allowed only inside a catch block."
+    },
+    {
+      "code": "FLET1242",
+      "summary": "An is binding is only available as a direct if or while condition."
+    },
+    {
+      "code": "FLET1243",
+      "summary": "A using resource must implement Disposable."
+    },
+    {
+      "code": "FLET1244",
+      "summary": "A safe member access cannot be assigned or used as a ref target."
+    },
+    {
+      "code": "FLET1245",
+      "summary": "Optional member access requires ?. or a non-null flow check."
+    },
+    {
       "code": "FLET1301",
       "summary": "Invalid source import or source import without an entry file path."
     },
@@ -1363,6 +1530,22 @@
       "summary": "No inherited method is available through super."
     },
     {
+      "code": "FLET1435",
+      "summary": "A concrete Disposable class must implement dispose() with no parameters."
+    },
+    {
+      "code": "FLET1436",
+      "summary": "A struct cannot be abstract or extend a base class."
+    },
+    {
+      "code": "FLET1437",
+      "summary": "A static method cannot be abstract or override an instance method."
+    },
+    {
+      "code": "FLET1438",
+      "summary": "A type does not expose the requested static member."
+    },
+    {
       "code": "FLET1501",
       "summary": "Invalid froglet.fletproj declaration or native module name."
     },
@@ -1470,6 +1653,21 @@
       "insertText": "class ${1:Name} {\n    var ${2:field}: ${3:Any} = ${4:null};\n\n    init(${5:parameters}) {\n        ${6}\n    }\n\n    fun ${7:method}(${8:parameters}): ${9:Void} {\n        ${0}\n    }\n}"
     },
     {
+      "label": "struct",
+      "detail": "Value type declaration",
+      "insertText": "struct ${1:Name}${2:: Interface} {\n    ${3:Type} ${4:field} = ${5:value};\n\n    ${0}\n}"
+    },
+    {
+      "label": "staticfun",
+      "detail": "Static class or struct function",
+      "insertText": "static fun ${1:name}(${2:parameters}): ${3:Void} {\n    ${0}\n}"
+    },
+    {
+      "label": "staticfield",
+      "detail": "Static class or struct field",
+      "insertText": "static ${1:Type} ${2:name} = ${0:value};"
+    },
+    {
       "label": "interface",
       "detail": "Interface declaration",
       "insertText": "interface ${1:Name}${2:: BaseInterface} {\n    fun ${3:method}(${4:parameters}): ${5:Void}\n    ${0}\n}"
@@ -1488,6 +1686,66 @@
       "label": "typeconst",
       "detail": "Type-first constant declaration",
       "insertText": "const ${1:Type} ${2:name} = ${0:value};"
+    },
+    {
+      "label": "listempty",
+      "detail": "Empty typed List construction",
+      "insertText": "List<${1:Type}>()"
+    },
+    {
+      "label": "coalesce",
+      "detail": "Nullable fallback expression",
+      "insertText": "${1:optional} ?? ${0:fallback}"
+    },
+    {
+      "label": "coalesceassign",
+      "detail": "Assign fallback to an optional variable when null",
+      "insertText": "${1:optionalVariable} ??= ${0:fallback};"
+    },
+    {
+      "label": "defer",
+      "detail": "Run an expression when the current scope exits",
+      "insertText": "defer ${0:resource.dispose()};"
+    },
+    {
+      "label": "using",
+      "detail": "Scoped resource with automatic dispose() cleanup",
+      "insertText": "using ${1:Resource} ${2:resource} = ${3:Resource}() {\n    ${0}\n}"
+    },
+    {
+      "label": "throw",
+      "detail": "Throw a Froglet error expression",
+      "insertText": "throw ${0:\"message\"};"
+    },
+    {
+      "label": "rethrow",
+      "detail": "Rethrow the current caught Error",
+      "insertText": "throw;"
+    },
+    {
+      "label": "trycatch",
+      "detail": "Catch a Froglet Error or custom Error subclass",
+      "insertText": "try {\n    ${1}\n} catch (error: Error) {\n    ${0}\n}"
+    },
+    {
+      "label": "tryfinally",
+      "detail": "Run cleanup after normal or exceptional completion",
+      "insertText": "try {\n    ${1}\n} finally {\n    ${0}\n}"
+    },
+    {
+      "label": "isbind",
+      "detail": "Test and bind a narrowed value",
+      "insertText": "if (${1:value} is ${2:Type} ${3:typedValue}) {\n    ${0}\n}"
+    },
+    {
+      "label": "safeaccess",
+      "detail": "Safely access an optional receiver",
+      "insertText": "${1:value}?.${0:member}"
+    },
+    {
+      "label": "require",
+      "detail": "Require an optional value or throw a structured Error",
+      "insertText": "${1:value} ?? throw Error(\"${2:VALUE_REQUIRED}\", \"${0:value is required}\");"
     },
     {
       "label": "importgroup",

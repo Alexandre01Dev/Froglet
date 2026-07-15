@@ -12,7 +12,7 @@
       "end": "$"
     },
     {
-      "match": "^\\s*(include)(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(;?)",
+      "match": "^\\s*(include)(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(?:\\s+(as)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*))?(;?)",
       "captures": {
         "1": {
           "name": "keyword.declaration.include.froglet.project"
@@ -21,6 +21,12 @@
           "name": "entity.name.namespace.froglet.project"
         },
         "4": {
+          "name": "keyword.operator.alias.froglet.project"
+        },
+        "5": {
+          "name": "entity.name.namespace.alias.froglet.project"
+        },
+        "6": {
           "name": "punctuation.terminator.statement.froglet.project"
         }
       }

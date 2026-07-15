@@ -41,6 +41,8 @@ Features include:
 - entry `export class` and typed exported-global indexing for `Froglet.Sdk`, with generated `*Flet`/`Get*` names in
   completion and navigation to a physical `FrogletBindings.g.cs` when generated files are emitted to disk;
 - suppression of completion inside comments and strings;
+- `throw`, `try/catch`, the built-in `Error` type, and `runtime.error`; local catches handle explicit Froglet
+  throws plus VM/native runtime failures, while `runtime.error` observes only uncaught errors;
 - physical `.fleti` parsing and preferred navigation for native functions, types, properties, and methods, with
   generated descriptor fallback when declarations are unavailable;
 - List/Map literal inference, native member hover/signature help, and conservative collection diagnostics;
@@ -183,6 +185,14 @@ host-invoked methods as certified real-time.
 Source modules still do not import or export class/interface declarations. Multiple base classes, static members,
 constructor overloads, and interface constructors are not supported.
 
+## Nullable types and defaults
+
+Nullable type suffixes are parsed recursively (`Int?`, `List<Int?>`, and `List<Int?>?`). A nullable value defaults to
+`null`; numeric and Bool declarations default to zero/false, and List/Map declarations receive empty mutable values.
+The editor accepts omitted initializers where the declared type is defaultable, while flagging untyped `var`, `const`,
+and non-defaultable non-nullable declarations. `Any` remains non-nullable, so use `Any?` explicitly. `?.`, `??`, and
+`??=` are not implemented.
+
 ## Build and test
 
 The extension has no runtime or test dependencies beyond Node.js and VS Code:
@@ -197,6 +207,15 @@ npm run check
 Package a VSIX with `npm run package`. That command downloads or uses `@vscode/vsce`; normal development and tests
 do not require it. Press F5 from a VS Code workspace opened at `Editors/VSCode` to run an Extension Development Host.
 
+## Extension architecture metadata
+
+The shared metadata models four permission levels: declarative manifests/imports, runtime plugins, C# compiler
+plugins, and explicitly authorized native plugins. Source `include module.path as alias` declarations describe API
+availability; `use vendor.feature` activates an already installed and authorized feature manifest. `use` is not a
+runtime call and never downloads or grants native/compiler permission. Generic `@Name(args)` syntax is parsed, but
+annotation names, targets, docs, diagnostics, generators, syntax extensions, and registrations come only from active
+manifests. The editor does not hard-code vendor annotation names or rewrite the Froglet grammar.
+
 ## Install in Visual Studio Code
 
 1. Open the Extensions view.
@@ -209,7 +228,7 @@ The equivalent command-line installation is `code --install-extension path/to/fr
 ## Current limits
 
 Completion uses lightweight document and workspace scanners rather than compiler semantic data. They understand
-annotations, lexical blocks, top-level functions, event/function/loop parameters, collection literals, supported
+generic annotations, lexical blocks, top-level functions, event/function/loop parameters, collection literals, supported
 member chains, grouped/wildcard imports, exported functions, and initial entry-module classes. Module navigation
 indexes `.flet` files below the configured entry
 directory and hides private functions from other files. Rename supports direct function calls, imports, exports, and
@@ -220,7 +239,9 @@ inheritance, static members, constructor overloads,
 `new`, and file/module rename. Untyped values remain `Any`, and member completion stays conservative. Casts, type
 guards, typed Maps, user-defined generics, and String interpolation are intentionally excluded. Read-only native
 properties reject assignment; writable native properties support direct, compound, and `ref` assignment.
-Online package/download declarations are not defined and are not suggested.
+Online package/download declarations are not defined and are not suggested. A source annotation without an active
+authorized manifest is reported as `EXTENSION_ANNOTATION_INACTIVE`; feature manifests are supplied by the package
+registry rather than guessed from annotation spelling.
 The run action requires a discoverable `Core/Core.csproj` and `dotnet`. Whole-file Core IL-preferred execution uses
 the visible Core VM fallback; named functions are unavailable for Core window projects in both VM and IL. VM always
 uses exact instruction accounting; IL uses no budget unless safe or exact is selected.

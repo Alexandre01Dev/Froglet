@@ -39,6 +39,7 @@ public final class FrogletCollectionAnnotator implements Annotator {
             error(holder, issue.range(), issue.code() + " " + issue.message());
         }
         List<Token> tokens = lex(file.getText());
+        validateGenericListConstruction(holder, file, tokens);
         for (int index = 0; index + 2 < tokens.size(); index++) {
             Token receiver = tokens.get(index);
             if (isIdentifier(receiver.type()) && tokens.get(index + 1).type() == FrogletTokenTypes.DOT &&
@@ -88,6 +89,39 @@ public final class FrogletCollectionAnnotator implements Annotator {
         if (!type.contains("<")) return;
         if (!validGenericType(type)) {
             error(holder, range, "FLET1225 Only List<T> with one type argument is implemented.");
+        }
+    }
+
+    private static void validateGenericListConstruction(
+        AnnotationHolder holder,
+        FrogletFile file,
+        List<Token> tokens
+    ) {
+        for (int index = 0; index < tokens.size(); index++) {
+            if (!tokens.get(index).text().equals("List")) continue;
+            if (index + 1 < tokens.size() && tokens.get(index + 1).type() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+                int close = matchingParenthesis(tokens, index + 1);
+                if (close >= 0) {
+                    error(holder, new TextRange(tokens.get(index).start(), tokens.get(close).end()),
+                        "FLET1225 List construction requires exactly one element type: List<T>().");
+                }
+                continue;
+            }
+            if (index + 1 >= tokens.size() || !tokens.get(index + 1).text().equals("<")) continue;
+            int genericClose = matchingAngle(tokens, index + 1);
+            if (genericClose < 0 || genericClose + 1 >= tokens.size() ||
+                tokens.get(genericClose + 1).type() != FrogletTokenTypes.LEFT_PARENTHESIS) continue;
+            int callClose = matchingParenthesis(tokens, genericClose + 1);
+            if (callClose < 0) continue;
+            if (callClose != genericClose + 2) {
+                error(holder, new TextRange(tokens.get(index).start(), tokens.get(callClose).end()),
+                    "FLET1205 List<T>() does not accept constructor arguments.");
+            }
+            if (FrogletSymbolScanner.scan(file.getText(), tokens.get(index).start()).realTimeContext()) {
+                error(holder, new TextRange(tokens.get(index).start(), tokens.get(callClose).end()),
+                    "FLET5004 List<T>() allocates and is not allowed in a real-time callback.");
+            }
+            index = callClose;
         }
     }
 
@@ -213,6 +247,15 @@ public final class FrogletCollectionAnnotator implements Annotator {
         for (int index = open; index < tokens.size(); index++) {
             if (tokens.get(index).type() == FrogletTokenTypes.LEFT_PARENTHESIS) depth++;
             else if (tokens.get(index).type() == FrogletTokenTypes.RIGHT_PARENTHESIS && --depth == 0) return index;
+        }
+        return -1;
+    }
+
+    private static int matchingAngle(List<Token> tokens, int open) {
+        int depth = 0;
+        for (int index = open; index < tokens.size(); index++) {
+            if (tokens.get(index).text().equals("<")) depth++;
+            else if (tokens.get(index).text().equals(">") && --depth == 0) return index;
         }
         return -1;
     }

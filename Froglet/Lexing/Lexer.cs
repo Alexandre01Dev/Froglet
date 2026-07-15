@@ -180,6 +180,18 @@ public sealed class Lexer
         SyntaxKind kind;
         switch (Current)
         {
+            case '?' when Peek(1) == '?' && Peek(2) == '=':
+                kind = SyntaxKind.QuestionQuestionEqualsToken;
+                _position += 3;
+                break;
+            case '?' when Peek(1) == '?':
+                kind = SyntaxKind.QuestionQuestionToken;
+                _position += 2;
+                break;
+            case '?' when Peek(1) == '.':
+                kind = SyntaxKind.QuestionDotToken;
+                _position += 2;
+                break;
             case '+' when Peek(1) == '=':
                 kind = SyntaxKind.PlusEqualsToken;
                 _position += 2;
@@ -237,6 +249,7 @@ public sealed class Lexer
                     '/' => SyntaxKind.SlashToken,
                     '%' => SyntaxKind.PercentToken,
                     '!' => SyntaxKind.BangToken,
+                    '?' => SyntaxKind.QuestionToken,
                     '=' => SyntaxKind.EqualsToken,
                     '<' => SyntaxKind.LessToken,
                     '>' => SyntaxKind.GreaterToken,
