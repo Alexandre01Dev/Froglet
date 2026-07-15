@@ -28,7 +28,7 @@ public readonly struct FletFieldHandle
     public FletValue GetValue()
     {
         _owner.EnsureValid();
-        return _owner.Value.GetField(_slot);
+        return _owner.VirtualMachine.CopyBoundaryValue(_owner.Value.GetField(_slot));
     }
 
     public void SetValue(FletValue value)
@@ -45,7 +45,7 @@ public readonly struct FletFieldHandle
                 nameof(value));
         }
 
-        _owner.Value.SetField(_slot, value);
+        _owner.Value.SetField(_slot, _owner.VirtualMachine.CopyBoundaryValue(value));
     }
 
     public FletObjectHandle GetObject()

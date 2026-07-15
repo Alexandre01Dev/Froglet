@@ -762,8 +762,14 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         {
             ResetExecutionState(clearGlobals: false);
             Push(FletValue.FromObject(owner.Value));
+            FletFunction function = _module.Functions[method.FunctionId];
             for (int index = 0; index < arguments.Length; index++)
-                Push(arguments[index]);
+            {
+                FletValue argument = function.Parameters[index].IsReference
+                    ? arguments[index]
+                    : CopyValue(arguments[index]);
+                Push(argument);
+            }
 
             Instruction callInstruction = new(
                 OpCode.CallFlet,
@@ -841,6 +847,8 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         FletValue.FromMap(new FletMap(_nextObjectIdentity++, []));
 
     FletValue IFletObjectRuntime.CopyValue(FletValue value) => CopyValue(value);
+
+    internal FletValue CopyBoundaryValue(FletValue value) => CopyValue(value);
 
     private FletValue CopyValue(FletValue value) =>
         value.Kind == FletValueKind.Object && value.AsObject().ClassDefinition.IsStruct

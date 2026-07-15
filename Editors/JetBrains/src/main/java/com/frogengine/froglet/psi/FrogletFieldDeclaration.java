@@ -43,6 +43,8 @@ public final class FrogletFieldDeclaration extends ASTWrapperPsiElement implemen
 
     public boolean isPrivate() { return hasModifier("private"); }
 
+    public boolean isStatic() { return hasModifier("static"); }
+
     public boolean isExternallyWritable() { return !isConstant() && !isReadonly() && !isPrivate(); }
 
     public boolean isWritableInsideClass() { return !isConstant(); }

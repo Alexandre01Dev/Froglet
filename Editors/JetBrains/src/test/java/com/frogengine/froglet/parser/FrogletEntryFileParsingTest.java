@@ -129,6 +129,27 @@ public final class FrogletEntryFileParsingTest {
     }
 
     @Test
+    public void structsAndStaticMembersParseAsTypeDeclarations() {
+        String source = """
+            struct Counter : Named {
+                static var value: Int = 0;
+                var amount: Int = 1;
+                static fun next(): Int { return Counter.value; }
+                fun copy(): Counter { return this; }
+            }
+            Counter current = Counter();
+            Counter.next();
+            current.copy();
+            """.stripTrailing();
+        RecordingBuilder recording = new RecordingBuilder(source);
+
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+
+        assertTrue(recording.errors().toString(), recording.errors().isEmpty());
+        assertTrue(recording.completedTypes().contains(com.frogengine.froglet.psi.FrogletElementTypes.STRUCT_DECLARATION));
+    }
+
+    @Test
     public void tryCatchFinallyAndThrowParseAsStatementsWithoutErrors() {
         String source = """
             on runtime.error(error: Error) {

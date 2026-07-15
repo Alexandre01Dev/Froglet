@@ -283,7 +283,7 @@ internal sealed class BytecodeCompiler
         string? inferredTypeName = isKnownReferenceType
             ? inferredExpressionType
             : null;
-        EmitCopyIfStruct(typeName ?? inferredTypeName ?? inferredExpressionType, variable.Span);
+        EmitCopyIfStruct(SelectCopyType(typeName ?? inferredTypeName, inferredExpressionType), variable.Span);
         if (_currentFunction is not null)
         {
             int localSlot = _currentFunction.NextLocalSlot++;
@@ -1371,7 +1371,7 @@ internal sealed class BytecodeCompiler
                 string sourceType = CompileVariableInitializer(field);
                 if (field.Type is not null)
                     EmitTypeCheck(field.Type, field.Identifier.Span);
-                EmitCopyIfStruct(field.Type?.Name ?? sourceType, field.Span);
+                EmitCopyIfStruct(SelectCopyType(field.Type?.Name, sourceType), field.Span);
                 Emit(OpCode.StoreGlobal, fieldBuilder.GlobalSlot, field.Span);
             }
             return;
@@ -1537,7 +1537,9 @@ internal sealed class BytecodeCompiler
             ValidateReturnType(expressionType, returnStatement.Expression.Span);
             _currentFunction.ObserveReturnType(expressionType);
             CompileExpression(returnStatement.Expression);
-            EmitCopyIfStruct(_currentFunction.ReturnType?.Name ?? expressionType, returnStatement.Expression.Span);
+            EmitCopyIfStruct(
+                SelectCopyType(_currentFunction.ReturnType?.Name, expressionType),
+                returnStatement.Expression.Span);
         }
 
         EmitDeferredScopes(0);
@@ -2014,6 +2016,7 @@ internal sealed class BytecodeCompiler
         EmitLoad(index, forStatement.Identifier.Span);
         EmitLoad(version, forStatement.Collection.Span);
         Emit(OpCode.GetIterationItem, forStatement.Identifier.Span);
+        EmitCopyIfStruct(itemType, forStatement.Identifier.Span);
         EmitStore(item, forStatement.Identifier.Span);
         CompileBlockStatement(forStatement.Body);
         _scopes.RemoveAt(_scopes.Count - 1);
@@ -2293,7 +2296,7 @@ internal sealed class BytecodeCompiler
         {
             EmitTypeCheck(symbol.TypeName!, assignment.IdentifierToken.Span);
         }
-        EmitCopyIfStruct(symbol.TypeName ?? assignedType, assignment.Span);
+        EmitCopyIfStruct(SelectCopyType(symbol.TypeName, assignedType), assignment.Span);
 
         if (symbol.IsReference)
         {
@@ -2351,7 +2354,7 @@ internal sealed class BytecodeCompiler
         {
             EmitTypeCheck(targetType, assignment.IdentifierToken.Span);
         }
-        EmitCopyIfStruct(targetType ?? assignedType, assignment.Span);
+        EmitCopyIfStruct(SelectCopyType(targetType, assignedType), assignment.Span);
         if (valueRequired)
             Emit(OpCode.Duplicate, assignment.Span);
         EmitStore(symbol, assignment.Span);
@@ -2539,7 +2542,7 @@ internal sealed class BytecodeCompiler
             expression.Span);
         if (RequiresNumericRuntimeTypeCheck(assignedType, targetType))
             EmitTypeCheck(targetType!, expression.Span);
-        EmitCopyIfStruct(targetType ?? assignedType, expression.Span);
+        EmitCopyIfStruct(SelectCopyType(targetType, assignedType), expression.Span);
         Emit(
             valueRequired ? OpCode.StoreReference : OpCode.StoreReferenceDiscard,
             TextSpan.FromBounds(target.Span.Start, expression.Span.End));
@@ -3847,7 +3850,7 @@ internal sealed class BytecodeCompiler
         }
 
         CompileExpression(argument);
-        EmitCopyIfStruct(targetType ?? InferExpressionType(argument), argument.Span);
+        EmitCopyIfStruct(SelectCopyType(targetType, InferExpressionType(argument)), argument.Span);
     }
 
     private void ValidateNativeFunctionArguments(
@@ -4393,8 +4396,18 @@ internal sealed class BytecodeCompiler
         if (typeName is null)
             return;
         string concreteType = FletTypeFacts.GetNonNullableTypeName(typeName);
-        if (TryResolveClass(concreteType, out ClassBuilder? classBuilder) && classBuilder?.IsStruct == true)
+        if (concreteType == FletTypeFacts.Any ||
+            TryResolveClass(concreteType, out ClassBuilder? classBuilder) && classBuilder?.IsStruct == true)
+        {
             Emit(OpCode.CopyValue, span);
+        }
+    }
+
+    private static string? SelectCopyType(string? targetType, string? sourceType)
+    {
+        if (targetType is null || FletTypeFacts.GetNonNullableTypeName(targetType) == FletTypeFacts.Any)
+            return sourceType;
+        return targetType;
     }
 
     private bool TryResolveFunction(string name, out FunctionBuilder? function) =>

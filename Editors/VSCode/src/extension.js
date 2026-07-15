@@ -219,11 +219,14 @@ function activate(context) {
           const superClass = superAccess && classContext?.classDefinition?.baseType;
           const receiverType = superClass ?? inferReceiverType(source, offset, symbols);
           const memberReceiverType = runtimeType(receiverType);
+          const receiverMatch = /([\p{L}_][\p{L}\p{Nd}_]*)\s*(?:\.|\?\.)\s*[\p{L}\p{Nd}_]*$/u.exec(beforeCaret);
+          const staticReceiver = Boolean(receiverMatch &&
+            moduleIndex.modulesByPath.get(document.uri.fsPath)?.classes.some((candidate) =>
+              candidate.name === receiverMatch[1]));
           const members = [
             ...moduleIndex.interfaceIndex.getMembers(memberReceiverType),
-            ...getClassMembers(moduleIndex, document.uri.fsPath, memberReceiverType, offset)
+            ...getClassMembers(moduleIndex, document.uri.fsPath, memberReceiverType, offset, staticReceiver)
           ].filter((member) => !superAccess || member.kind === "method");
-          const receiverMatch = /([\p{L}_][\p{L}\p{Nd}_]*)\s*(?:\.|\?\.)\s*[\p{L}\p{Nd}_]*$/u.exec(beforeCaret);
           if (receiverMatch && symbols.visibleValues.get(receiverMatch[1])?.usingResource &&
               !members.some((member) => member.name === "dispose")) {
             members.push({ name: "dispose", kind: "method", signature: "dispose(): Void",

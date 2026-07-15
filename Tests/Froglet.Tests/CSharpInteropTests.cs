@@ -81,6 +81,48 @@ public sealed class CSharpInteropTests
         Assert.False(second.IsValid);
     }
 
+    [Fact]
+    public void ObjectHandles_PreserveStructCopiesAcrossCSharpBoundaries()
+    {
+        const string source = """
+            export struct Point {
+                Int x = 0;
+                fun add(value: Int): Void { this.x += value; }
+            }
+            export class Holder {
+                Point point;
+                init(value: Point) { this.point = value; }
+                fun inspect(value: Point): Void { value.add(10); }
+            }
+
+            export Point source = Point();
+            source.add(2);
+            export Holder holder = Holder(source);
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+
+        FletObjectHandle sourceHandle = vm.GetExportedObject("source");
+        FletObjectHandle holder = vm.GetExportedObject("holder");
+        FletFieldHandle holderPoint = holder.GetField("point");
+        FletValue[] inspectArguments = [sourceHandle.ToValue()];
+
+        Assert.True(holder.GetMethod("inspect").Invoke(inspectArguments).IsSuccess);
+        Assert.Equal(2, sourceHandle.GetField("x").GetValue().AsInteger());
+
+        FletObjectHandle fieldCopy = holderPoint.GetObject();
+        Assert.True(fieldCopy.GetMethod("add").Invoke([FletValue.FromInteger(5)]).IsSuccess);
+        Assert.Equal(2, holderPoint.GetObject().GetField("x").GetValue().AsInteger());
+
+        holderPoint.SetValue(sourceHandle.ToValue());
+        Assert.True(sourceHandle.GetMethod("add").Invoke([FletValue.FromInteger(3)]).IsSuccess);
+        Assert.Equal(5, sourceHandle.GetField("x").GetValue().AsInteger());
+        Assert.Equal(2, holderPoint.GetObject().GetField("x").GetValue().AsInteger());
+    }
+
     private static FletHost CreateHost() => new FletHostBuilder()
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
         .Build();

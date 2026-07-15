@@ -1314,8 +1314,11 @@ public sealed class IlCompilationTests
             Point left;
             left.add(4);
             Point right = left;
+            Any boxed = left;
             right.add(3);
-            print(left.x, right.x, left == right, Sequence.next(), Sequence.next());
+            left.add(1);
+            Point unboxed = boxed;
+            print(left.x, right.x, unboxed.x, left == right, Sequence.next(), Sequence.next());
             """, "il-struct-static.flet").Compile(host);
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
         FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
@@ -1324,7 +1327,7 @@ public sealed class IlCompilationTests
 
         ilCompilation.Function!.Invoke();
 
-        Assert.Equal($"4 7 false 1 2{Environment.NewLine}", output.ToString());
+        Assert.Equal($"5 7 4 false 1 2{Environment.NewLine}", output.ToString());
     }
 
     private static FletIlCompiledFunction CompileFunction(

@@ -947,3 +947,51 @@ export fun make(): Int { return 1; }
   assert.equal(moduleDiagnostics.filter((entry) => entry.code === "FLET1305").length, 2);
   assert.equal(moduleDiagnostics.some((entry) => entry.code === "FLET1307"), false);
 });
+
+test("structs index as value types and static members resolve only through type receivers", () => {
+  const root = path.resolve("/virtual/froglet-struct-static");
+  const modulePath = path.join(root, "main.flet");
+  const source = `
+struct Counter : Named {
+  static var value: Int = 0;
+  var amount: Int = 1;
+  static fun next(): Int { return Counter.value; }
+  fun copy(): Counter { return this; }
+}
+Counter current = Counter();
+Counter.next();
+Counter.copy();
+current.copy();
+current.next();
+`;
+  const index = createModuleIndex([{ path: modulePath, source }], root);
+  const type = getClassSymbols(index, modulePath).get("Counter");
+  const staticMembers = getClassMembers(index, modulePath, "Counter", 0, true).map((member) => member.name);
+  const instanceMembers = getClassMembers(index, modulePath, "Counter", 0, false).map((member) => member.name);
+
+  assert.equal(type.kind, "struct");
+  assert.equal(type.isStruct, true);
+  assert.ok(staticMembers.includes("value"));
+  assert.ok(staticMembers.includes("next"));
+  assert.ok(instanceMembers.includes("amount"));
+  assert.ok(instanceMembers.includes("copy"));
+  assert.ok(!instanceMembers.includes("next"));
+  assert.ok(!staticMembers.includes("copy"));
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1438"));
+});
+
+test("struct inheritance restrictions and static modifier restrictions are diagnosed", () => {
+  const root = path.resolve("/virtual/froglet-struct-static-errors");
+  const source = `
+abstract struct Bad extends Base { }
+class Base { }
+class Counter {
+  abstract static fun invalid(): Int;
+  override static fun alsoInvalid(): Int { return 1; }
+}
+`;
+  const index = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root);
+  const codes = index.diagnostics.map((entry) => entry.code);
+  assert.ok(codes.includes("FLET1436"));
+  assert.ok(codes.includes("FLET1437"));
+});

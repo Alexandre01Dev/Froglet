@@ -50,6 +50,10 @@ public final class FrogletClassAnnotator implements Annotator {
         for (FrogletClassDeclaration declaration : FrogletClassSupport.classes(file)) {
             String className = declaration.getName();
             if (className == null) continue;
+            if (declaration.isStruct() && (declaration.isAbstract() || declaration.getBaseClassName() != null)) {
+                error(holder, declaration.getNameIdentifier() == null ? declaration : declaration.getNameIdentifier(),
+                    "FLET1436 A struct cannot be abstract or extend a base class.");
+            }
             if (!classNames.add(className) && declaration.getNameIdentifier() != null) {
                 error(
                     holder,
@@ -65,6 +69,10 @@ public final class FrogletClassAnnotator implements Annotator {
                 }
                 if (member instanceof FrogletFieldDeclaration field) {
                     validateField(holder, field);
+                }
+                if (member instanceof FrogletFunctionDeclaration method && method.isStatic() &&
+                    (method.isAbstract() || method.isOverride())) {
+                    error(holder, method, "FLET1437 A static method cannot be abstract or override an instance method.");
                 }
             }
             java.util.List<FrogletConstructorDeclaration> constructors =
@@ -122,6 +130,25 @@ public final class FrogletClassAnnotator implements Annotator {
             }
         }
         validateTypeHierarchies(holder, file);
+        validateStaticMemberAccesses(holder, file);
+    }
+
+    private static void validateStaticMemberAccesses(AnnotationHolder holder, FrogletFile file) {
+        Pattern pattern = Pattern.compile("\\b([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\.\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*)");
+        Matcher matcher = pattern.matcher(file.getText());
+        while (matcher.find()) {
+            FrogletClassDeclaration declaration = FrogletClassSupport.findClass(file, matcher.group(1));
+            if (declaration == null) continue;
+            PsiElement member = FrogletClassSupport.findMemberIncludingInherited(file, declaration.getName(), matcher.group(2));
+            if (!(member instanceof FrogletFieldDeclaration field && field.isStatic()) &&
+                !(member instanceof FrogletFunctionDeclaration method && method.isStatic())) {
+                holder.newAnnotation(HighlightSeverity.ERROR,
+                        "FLET1438 Type '" + declaration.getName() + "' does not expose static member '" +
+                            matcher.group(2) + "'.")
+                    .range(new TextRange(matcher.start(2), matcher.end(2)))
+                    .create();
+            }
+        }
     }
 
     private static java.util.List<FrogletConstructorDeclaration.Parameter> implicitErrorConstructorParameters(

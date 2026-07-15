@@ -87,7 +87,8 @@ public final class FrogletGeneratedSyntaxTest {
             "FLET1240", "FLET1242", "FLET1243", "FLET1244", "FLET1245", "FLET1409", "FLET1410", "FLET1411",
             "FLET1412", "FLET1413", "FLET1415", "FLET1416", "FLET1417", "FLET1418", "FLET1419",
             "FLET1420", "FLET1421", "FLET1422", "FLET1423", "FLET1424", "FLET1425", "FLET1426",
-            "FLET1427", "FLET1428", "FLET1435", "FLET2005", "FLET2007", "FLET2008",
+            "FLET1427", "FLET1428", "FLET1435", "FLET1436", "FLET1437", "FLET1438",
+            "FLET2005", "FLET2007", "FLET2008",
             "FLET2504", "FLET2505", "FLET2506", "FLET4005", "FLET4006", "FLET4007"
         )));
         assertEquals("ref", FrogletGeneratedSyntax.REFERENCES.keyword());

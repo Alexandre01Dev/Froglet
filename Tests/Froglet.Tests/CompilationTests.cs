@@ -52,6 +52,7 @@ public sealed class CompilationTests
             OpCode.Add,
             OpCode.StoreGlobal,
             OpCode.LoadGlobal,
+            OpCode.CopyValue,
             OpCode.CallNative,
             OpCode.Pop,
             OpCode.Halt
@@ -825,10 +826,18 @@ public sealed class CompilationTests
             Point original;
             original.move(1, 1);
             Point copy = original;
+            Any boxed = original;
             Map saved = {(original): "saved"};
+            List<Point> points = [copy];
+            for (point in points) { point.move(20, 20); }
+            for (key in saved) {
+                if (key is Point pointKey) { pointKey.move(30, 30); }
+            }
             original.move(5, 5);
             moveCopy(original);
-            print(original.x, original.y, copy.x, copy.y, saved[copy]);
+            Point boxedCopy = boxed;
+            Point stored = points[0];
+            print(original.x, original.y, copy.x, copy.y, boxedCopy.x, boxedCopy.y, stored.x, stored.y, saved[copy]);
             moveRef(ref original);
             print(original.x, original.y, original == copy, copy == Point());
             print(Sequence.next(), Sequence.next());
@@ -839,7 +848,7 @@ public sealed class CompilationTests
 
         Assert.True(execution.IsSuccess, execution.Error?.ToString());
         Assert.Equal(
-            $"6 6 1 1 saved{Environment.NewLine}8 9 false false{Environment.NewLine}1 2{Environment.NewLine}",
+            $"6 6 1 1 1 1 1 1 saved{Environment.NewLine}8 9 false false{Environment.NewLine}1 2{Environment.NewLine}",
             output.ToString());
     }
 

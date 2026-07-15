@@ -104,10 +104,11 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
         index = parsed.nextIndex;
         continue;
       }
-      if (tokens[index + 1]?.text === "class" ||
-          tokens[index + 1]?.text === "abstract" && tokens[index + 2]?.text === "class") {
+      if (["class", "struct"].includes(tokens[index + 1]?.text) ||
+          tokens[index + 1]?.text === "abstract" && ["class", "struct"].includes(tokens[index + 2]?.text)) {
         const classIndex = tokens[index + 1].text === "abstract" ? index + 2 : index + 1;
-        const parsed = parseClass(tokens, classIndex, true, tokens[index + 1].text === "abstract");
+        const parsed = parseClass(tokens, classIndex, true, tokens[index + 1].text === "abstract",
+          tokens[classIndex].text === "struct");
         if (parsed.value) {
           classes.push(parsed.value);
         }
@@ -144,8 +145,8 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
         continue;
       }
     }
-    if (token.text === "abstract" && tokens[index + 1]?.text === "class") {
-      const parsed = parseClass(tokens, index + 1, false, true);
+    if (token.text === "abstract" && ["class", "struct"].includes(tokens[index + 1]?.text)) {
+      const parsed = parseClass(tokens, index + 1, false, true, tokens[index + 1].text === "struct");
       if (parsed.value) {
         classes.push(parsed.value);
       }
@@ -154,8 +155,8 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
       index = parsed.nextIndex;
       continue;
     }
-    if (token.text === "class") {
-      const parsed = parseClass(tokens, index, false, false);
+    if (["class", "struct"].includes(token.text)) {
+      const parsed = parseClass(tokens, index, false, false, token.text === "struct");
       if (parsed.value) {
         classes.push(parsed.value);
       }
@@ -390,23 +391,26 @@ function parseMethodModifiers(tokens, startIndex) {
   let cursor = startIndex;
   let isAbstract = false;
   let isOverride = false;
+  let isStatic = false;
   let overrideToken;
-  while (["abstract", "override"].includes(tokens[cursor]?.text)) {
+  while (["abstract", "override", "static"].includes(tokens[cursor]?.text)) {
     if (tokens[cursor].text === "abstract") {
       isAbstract = true;
-    } else {
+    } else if (tokens[cursor].text === "override") {
       isOverride = true;
       overrideToken ??= tokens[cursor];
+    } else {
+      isStatic = true;
     }
     cursor++;
   }
   return tokens[cursor]?.text === "fun"
-    ? { funIndex: cursor, isAbstract, isOverride, overrideToken }
+    ? { funIndex: cursor, isAbstract, isOverride, isStatic, overrideToken }
     : undefined;
 }
 
 function parseFunction(tokens, funIndex, exported, declarationStart, isAbstract = false, isOverride = false,
-  overrideToken = undefined) {
+  overrideToken = undefined, isStatic = false) {
   const nameToken = tokens[funIndex + 1];
   const openIndex = funIndex + 2;
   if (nameToken?.kind !== "identifier" || tokens[openIndex]?.text !== "(") {
@@ -437,6 +441,7 @@ function parseFunction(tokens, funIndex, exported, declarationStart, isAbstract 
       isAbstract,
       explicitlyAbstract: isAbstract,
       isOverride,
+      isStatic,
       overrideToken,
       hasBody: openBraceIndex >= 0,
       parameters,
@@ -449,7 +454,7 @@ function parseFunction(tokens, funIndex, exported, declarationStart, isAbstract 
   };
 }
 
-function parseClass(tokens, classIndex, exported, isAbstract = false) {
+function parseClass(tokens, classIndex, exported, isAbstract = false, isStruct = false) {
   const issues = [];
   const keyword = tokens[classIndex];
   const nameToken = tokens[classIndex + 1];
@@ -483,6 +488,10 @@ function parseClass(tokens, classIndex, exported, isAbstract = false) {
       nextIndex: skipTopLevelStatement(tokens, classIndex + 1)
     };
   }
+  if (isStruct && (isAbstract || baseType)) {
+    issues.push(issue("FLET1436", baseTypeToken ?? keyword,
+      "A struct cannot be abstract or extend a base class."));
+  }
   const closeBraceIndex = matchingCloseBrace(tokens, openBraceIndex);
   const endIndex = closeBraceIndex >= 0 ? closeBraceIndex : tokens.length;
   const fields = [];
@@ -495,7 +504,8 @@ function parseClass(tokens, classIndex, exported, isAbstract = false) {
       cursor++;
       continue;
     }
-    if (["var", "const", "private", "readonly"].includes(token.text) ||
+    if ((["var", "const", "private", "readonly", "static"].includes(token.text) &&
+        !(token.text === "static" && ["fun", "abstract", "override"].includes(tokens[cursor + 1]?.text))) ||
         isTypeFirstFieldStart(tokens, cursor)) {
       const parsed = parseClassField(tokens, cursor, endIndex);
       if (parsed.value) {
@@ -508,9 +518,13 @@ function parseClass(tokens, classIndex, exported, isAbstract = false) {
     const methodDeclaration = parseMethodModifiers(tokens, cursor);
     if (methodDeclaration) {
       const parsed = parseFunction(tokens, methodDeclaration.funIndex, false, token.start,
-        methodDeclaration.isAbstract, methodDeclaration.isOverride, methodDeclaration.overrideToken);
+        methodDeclaration.isAbstract, methodDeclaration.isOverride, methodDeclaration.overrideToken,
+        methodDeclaration.isStatic);
       if (parsed.value) {
         methods.push({ ...parsed.value, declaringClass: nameToken.text });
+        if (parsed.value.isStatic && (parsed.value.isAbstract || parsed.value.isOverride)) {
+          issues.push(issue("FLET1437", token, "A static method cannot be abstract or override an instance method."));
+        }
       }
       cursor = Math.min(parsed.nextIndex, endIndex);
       continue;
@@ -544,7 +558,8 @@ function parseClass(tokens, classIndex, exported, isAbstract = false) {
   return {
     value: {
       name: nameToken.text,
-      kind: "class",
+      kind: isStruct ? "struct" : "class",
+      isStruct,
       isInterface: false,
       isAbstract,
       baseType,
@@ -803,9 +818,11 @@ function parseClassField(tokens, startIndex, classEndIndex) {
   let cursor = startIndex;
   let privateToken;
   let readonlyToken;
-  while (["private", "readonly"].includes(tokens[cursor]?.text)) {
+  let staticToken;
+  while (["private", "readonly", "static"].includes(tokens[cursor]?.text)) {
     if (tokens[cursor].text === "private") privateToken ??= tokens[cursor];
     if (tokens[cursor].text === "readonly") readonlyToken ??= tokens[cursor];
+    if (tokens[cursor].text === "static") staticToken ??= tokens[cursor];
     cursor++;
   }
   const modifier = ["var", "const"].includes(tokens[cursor]?.text) ? tokens[cursor++] : undefined;
@@ -838,7 +855,7 @@ function parseClassField(tokens, startIndex, classEndIndex) {
   const initializerStart = cursor;
   while (cursor < classEndIndex && tokens[cursor].text !== ";") {
     if (cursor > initializerStart &&
-        (["var", "const", "private", "readonly", "fun", "init"].includes(tokens[cursor].text) ||
+        (["var", "const", "private", "readonly", "static", "fun", "init"].includes(tokens[cursor].text) ||
         isTypeFirstFieldStart(tokens, cursor))) {
       break;
     }
@@ -858,6 +875,7 @@ function parseClassField(tokens, startIndex, classEndIndex) {
   const isConstant = modifier?.text === "const";
   const isReadonly = Boolean(readonlyToken);
   const isPrivate = Boolean(privateToken);
+  const isStatic = Boolean(staticToken);
   if (isConstant && isReadonly) {
     issues.push(issue("FLET1413", readonlyToken, `Field '${nameToken.text}' cannot be both const and readonly.`));
   }
@@ -872,11 +890,12 @@ function parseClassField(tokens, startIndex, classEndIndex) {
       isConstant,
       isReadonly,
       isPrivate,
+      isStatic,
       readOnly: isConstant || isReadonly,
       declarationLayout: typeFirst
         ? modifier ? `${modifier.text}-type-first` : "type-first"
         : annotatedNameFirst ? "name-first-annotated" : "name-first",
-      signature: `${signatureModifiers ? `${signatureModifiers} ` : ""}${nameToken.text}: ${typeName}`,
+      signature: `${isStatic ? "static " : ""}${signatureModifiers ? `${signatureModifiers} ` : ""}${nameToken.text}: ${typeName}`,
       initializerStart: initializerTokens[0]?.start,
       initializerEnd: initializerTokens.at(-1)?.end
     },
@@ -1090,6 +1109,10 @@ function collectClassDiagnostics(module, diagnostics) {
     }
     classNames.add(classDefinition.name);
     diagnostics.push(...classDefinition.hierarchyIssues.map((entry) => ({ ...entry, path: module.path })));
+    if (classDefinition.isStruct && (classDefinition.isAbstract || classDefinition.baseType)) {
+      diagnostics.push(diagnostic(module.path, "FLET1436", classDefinition.nameStart, classDefinition.nameEnd,
+        "A struct cannot be abstract or extend a base class."));
+    }
     const memberNames = new Set();
     for (const member of [...classDefinition.fields, ...classDefinition.methods]) {
       if (memberNames.has(member.name)) {
@@ -1109,6 +1132,10 @@ function collectClassDiagnostics(module, diagnostics) {
       collectClassValueMethodDiagnostics(module, classDefinition, diagnostics);
     }
     for (const method of classDefinition.declaredMethods) {
+      if (method.isStatic && (method.isAbstract || method.isOverride)) {
+        diagnostics.push(diagnostic(module.path, "FLET1437", method.declarationStart, method.nameEnd,
+          "A static method cannot be abstract or override an instance method."));
+      }
       if (method.explicitlyAbstract && method.hasBody) {
         diagnostics.push(diagnostic(module.path, "FLET1415", method.declarationStart, method.bodyEnd,
           `Abstract method '${classDefinition.name}.${method.name}' cannot declare a body.`));
@@ -1423,6 +1450,25 @@ function isObjectTypeAssignable(module, actualType, expectedType) {
   return false;
 }
 
+function collectStaticMemberDiagnostics(module, diagnostics) {
+  const types = new Map(module.classes.map((definition) => [definition.name, definition]));
+  for (let index = 0; index + 2 < module.tokens.length; index++) {
+    const receiver = module.tokens[index];
+    if (receiver.kind !== "identifier" || module.tokens[index + 1].text !== "." ||
+        module.tokens[index + 2].kind !== "identifier") continue;
+    const definition = types.get(receiver.text) ?? inferReceiverClass(module, index);
+    if (!definition) continue;
+    const memberToken = module.tokens[index + 2];
+    const member = [...definition.resolvedFields, ...definition.resolvedMethods]
+      .find((candidate) => candidate.name === memberToken.text);
+    const typeQualified = types.has(receiver.text);
+    if (typeQualified && (!member || !member.isStatic) || !typeQualified && member?.isStatic) {
+      diagnostics.push(diagnostic(module.path, "FLET1438", memberToken.start, memberToken.end,
+        `Type '${definition.name}' does not expose static member '${memberToken.text}'.`));
+    }
+  }
+}
+
 function collectModuleDiagnostics(index) {
   const diagnostics = [];
   const importedModulePaths = new Set();
@@ -1539,6 +1585,7 @@ function collectModuleDiagnostics(index) {
       }
     }
     collectClassDiagnostics(module, diagnostics);
+    collectStaticMemberDiagnostics(module, diagnostics);
     collectUndefinedCallDiagnostics(index, module, diagnostics);
   }
 
@@ -2149,6 +2196,7 @@ function getClassSymbols(index, modulePath) {
     return [classDefinition.name, {
       name: classDefinition.name,
       kind: classDefinition.kind,
+      isStruct: Boolean(classDefinition.isStruct),
       isInterface: classDefinition.isInterface,
       isAbstract: classDefinition.isAbstract,
       isInstantiable: !classDefinition.isInterface && !classDefinition.isAbstract,
@@ -2193,9 +2241,10 @@ function getClassMembers(index, modulePath, className, offset) {
   const inheritedErrorMembers = inheritsError(classDefinition)
     ? language.typeMembers.filter((member) => member.type === "Error")
     : [];
+  const staticAccess = arguments.length > 4 && arguments[4] === true;
   return [
     ...inheritedErrorMembers,
-    ...classDefinition.resolvedFields.filter((field) => {
+    ...classDefinition.resolvedFields.filter((field) => Boolean(field.isStatic) === staticAccess).filter((field) => {
       const declaringClass = module.classes.find((candidate) => candidate.name === field.declaringClass);
       const insideFieldClass = Number.isInteger(offset) && declaringClass?.bodyStart <= offset &&
         offset <= declaringClass?.bodyEnd;
@@ -2214,7 +2263,7 @@ function getClassMembers(index, modulePath, className, offset) {
       mayAllocate: false,
       documentation: classFieldDocumentation(className, field, isOffsetInsideType(module, field.declaringClass, offset))
     })),
-    ...classDefinition.resolvedMethods.map((method) => ({
+    ...classDefinition.resolvedMethods.filter((method) => Boolean(method.isStatic) === staticAccess).map((method) => ({
       type: className,
       name: method.name,
       kind: "method",
@@ -2226,6 +2275,7 @@ function getClassMembers(index, modulePath, className, offset) {
       isAbstract: method.isAbstract,
       declaringClass: method.declaringClass,
       isOverride: method.isOverride,
+      isStatic: method.isStatic,
       isInherited: method.declaringClass !== className,
       documentation: classMethodDocumentation(className, method.name, method.declaringClass)
     }))
@@ -2324,6 +2374,8 @@ function inferReceiverClass(module, receiverIndex) {
   if (token.kind !== "identifier") {
     return undefined;
   }
+  const namedType = module.classes.find((candidate) => candidate.name === token.text);
+  if (namedType) return namedType;
   for (let index = receiverIndex - 1; index >= 0; index--) {
     if (module.tokens[index].text !== token.text) {
       continue;

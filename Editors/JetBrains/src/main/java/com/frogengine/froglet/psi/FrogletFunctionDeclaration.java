@@ -89,6 +89,10 @@ public final class FrogletFunctionDeclaration extends ASTWrapperPsiElement imple
         return hasModifier("override");
     }
 
+    public boolean isStatic() {
+        return hasModifier("static");
+    }
+
     public boolean hasModifier(@NotNull String modifier) {
         String header = getText();
         int body = header.indexOf('{');

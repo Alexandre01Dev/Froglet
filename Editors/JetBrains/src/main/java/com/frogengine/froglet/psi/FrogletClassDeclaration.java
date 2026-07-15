@@ -27,7 +27,12 @@ public final class FrogletClassDeclaration extends ASTWrapperPsiElement implemen
     }
 
     public boolean isAbstract() {
-        return getText().stripLeading().startsWith("abstract class ");
+        return getText().stripLeading().startsWith("abstract class ") ||
+            getText().stripLeading().startsWith("abstract struct ");
+    }
+
+    public boolean isStruct() {
+        return getText().stripLeading().matches("(?:export\\s+)?(?:abstract\\s+)?struct\\s+.*");
     }
 
     public @Nullable String getBaseClassName() {
@@ -58,7 +63,7 @@ public final class FrogletClassDeclaration extends ASTWrapperPsiElement implemen
     @Override public @Nullable PsiElement getNameIdentifier() {
         boolean afterKeyword = false;
         for (PsiElement child = getFirstChild(); child != null; child = child.getNextSibling()) {
-            if (!afterKeyword) { afterKeyword = child.textMatches("class"); continue; }
+            if (!afterKeyword) { afterKeyword = child.textMatches("class") || child.textMatches("struct"); continue; }
             if (child.getNode() != null && (child.getNode().getElementType() == FrogletTokenTypes.IDENTIFIER ||
                 child.getNode().getElementType() == FrogletTokenTypes.TYPE_NAME)) return child;
         }

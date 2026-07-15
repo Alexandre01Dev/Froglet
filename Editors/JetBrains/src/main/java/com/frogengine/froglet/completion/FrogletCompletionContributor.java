@@ -207,12 +207,17 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 if (receiverType.equals("Any") && prefix.matches("(?s).*\\bthis\\s*\\.[\\p{L}\\p{Nd}_]*$")) {
                     receiverType = enclosing == null || enclosing.getName() == null ? "Any" : enclosing.getName();
                 }
+                Matcher qualifiedReceiver = Pattern.compile("(?s).*\\b([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\.\\s*[\\p{L}\\p{Nd}_]*$")
+                    .matcher(prefix);
+                boolean typeQualifiedReceiver = qualifiedReceiver.matches() &&
+                    FrogletClassSupport.findType(parameters.getOriginalFile(), qualifiedReceiver.group(1)) != null;
                 addMembers(
                     result,
                     receiverType,
                     symbols.realTimeContext(),
                     parameters.getOriginalFile(),
-                    enclosing
+                    enclosing,
+                    typeQualifiedReceiver
                 );
                 Matcher usingResource = Pattern.compile("(?s).*\\b([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\.\\s*[\\p{L}\\p{Nd}_]*$")
                     .matcher(prefix);
@@ -709,7 +714,8 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             String receiverType,
             boolean realTimeContext,
             PsiFile file,
-            FrogletClassDeclaration enclosingClass
+            FrogletClassDeclaration enclosingClass,
+            boolean typeQualifiedReceiver
         ) {
             if (receiverType.equals("Any")) {
                 return;
@@ -741,6 +747,7 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 boolean insideDeclaringClass = declaration == enclosingClass;
                 for (PsiElement member : FrogletClassSupport.membersIncludingInherited(file, receiverType)) {
                     if (member instanceof FrogletFieldDeclaration field && field.getName() != null) {
+                        if (field.isStatic() != typeQualifiedReceiver) continue;
                         FrogletClassDeclaration fieldClass =
                             com.intellij.psi.util.PsiTreeUtil.getParentOfType(field, FrogletClassDeclaration.class);
                         boolean insideFieldClass = fieldClass == enclosingClass;
@@ -748,6 +755,7 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                         result.addElement(LookupElementBuilder.create(field.getName())
                             .withTypeText(fieldCompletionDetail(field, insideFieldClass), true));
                     } else if (member instanceof FrogletFunctionDeclaration method && method.getName() != null) {
+                        if (method.isStatic() != typeQualifiedReceiver) continue;
                         FrogletClassDeclaration declaringClass =
                             com.intellij.psi.util.PsiTreeUtil.getParentOfType(method, FrogletClassDeclaration.class);
                         boolean inherited = declaringClass != null && declaringClass != enclosingClass;
@@ -761,6 +769,7 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 }
             }
         }
+
 
         private static boolean isErrorSubclass(PsiFile file, String typeName) {
             java.util.Set<String> visited = new java.util.HashSet<>();

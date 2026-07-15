@@ -46,7 +46,8 @@ public final class FrogletParser implements PsiParser {
                     builder.error("FLET1309 Export declarations are only allowed at module scope.");
                 }
                 parseExport(builder);
-            } else if (isText(builder, "abstract") && lookAheadText(builder, 1, "class")) {
+            } else if (isText(builder, "abstract") && (lookAheadText(builder, 1, "class") ||
+                lookAheadText(builder, 1, "struct"))) {
                 parseClass(builder, moduleScope);
             } else if (isText(builder, "interface")) {
                 parseInterface(builder, moduleScope);
@@ -54,7 +55,8 @@ public final class FrogletParser implements PsiParser {
                 parseFunction(builder, FunctionContext.ORDINARY);
             } else if (isText(builder, "on")) {
                 parseEvent(builder);
-            } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD || isText(builder, "class")) {
+            } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD || isText(builder, "class") ||
+                isText(builder, "struct")) {
                 parseClass(builder, moduleScope);
             } else if (builder.getTokenType() == FrogletTokenTypes.INIT_KEYWORD) {
                 parseConstructor(builder, false);
@@ -459,14 +461,16 @@ public final class FrogletParser implements PsiParser {
         }
         boolean abstractClass = isText(builder, "abstract");
         if (abstractClass) builder.advanceLexer();
-        if (isText(builder, "class")) builder.advanceLexer();
-        else builder.error("Expected 'class' after 'abstract'.");
+        boolean struct = isText(builder, "struct");
+        if (isText(builder, "class") || struct) builder.advanceLexer();
+        else builder.error("Expected 'class' or 'struct' after modifiers.");
         if (isIdentifier(builder.getTokenType())) {
             builder.advanceLexer();
         } else {
             builder.error("Expected a class name.");
         }
         if (isText(builder, "extends")) {
+            if (struct) builder.error("FLET1436 A struct cannot be abstract or extend a base class.");
             builder.advanceLexer();
             parseTypeReference(builder);
         }
@@ -484,7 +488,8 @@ public final class FrogletParser implements PsiParser {
             if (isFunctionDeclarationStart(builder)) {
                 parseFunction(
                     builder,
-                    abstractClass ? FunctionContext.ABSTRACT_CLASS : FunctionContext.CONCRETE_CLASS
+                    struct ? FunctionContext.STRUCT : abstractClass ? FunctionContext.ABSTRACT_CLASS :
+                        FunctionContext.CONCRETE_CLASS
                 );
             } else if (builder.getTokenType() == FrogletTokenTypes.INIT_KEYWORD) {
                 parseConstructor(builder, true);
@@ -501,7 +506,8 @@ public final class FrogletParser implements PsiParser {
         if (builder.getTokenType() == FrogletTokenTypes.RIGHT_BRACE) {
             builder.advanceLexer();
         }
-        marker.done(FrogletElementTypes.CLASS_DECLARATION);
+        if (struct && abstractClass) builder.error("FLET1436 A struct cannot be abstract or extend a base class.");
+        marker.done(struct ? FrogletElementTypes.STRUCT_DECLARATION : FrogletElementTypes.CLASS_DECLARATION);
     }
 
     private void parseInterface(PsiBuilder builder, boolean moduleScope) {
@@ -713,8 +719,9 @@ public final class FrogletParser implements PsiParser {
         builder.advanceLexer();
         if (isFunctionDeclarationStart(builder)) {
             parseFunction(builder, FunctionContext.ORDINARY);
-        } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD ||
-            isText(builder, "abstract") && lookAheadText(builder, 1, "class")) {
+        } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD || isText(builder, "struct") ||
+            isText(builder, "abstract") && (lookAheadText(builder, 1, "class") ||
+                lookAheadText(builder, 1, "struct"))) {
             parseClass(builder, true);
         } else if (isVariableDeclarationStart(builder)) {
             parseVariable(builder, FrogletElementTypes.VARIABLE_DECLARATION);
@@ -735,9 +742,11 @@ public final class FrogletParser implements PsiParser {
         boolean overrideMethod = false;
         // Both modifiers are order-independent: abstract override fun ... and
         // override abstract fun ... are equivalent in Froglet.
-        while (isText(builder, "abstract") || isText(builder, "override")) {
+        boolean staticMethod = false;
+        while (isText(builder, "abstract") || isText(builder, "override") || isText(builder, "static")) {
             if (isText(builder, "abstract")) abstractMethod = true;
             if (isText(builder, "override")) overrideMethod = true;
+            if (isText(builder, "static")) staticMethod = true;
             builder.advanceLexer();
         }
         if (!isText(builder, "fun")) {
@@ -777,8 +786,13 @@ public final class FrogletParser implements PsiParser {
         if (!abstractMethod && !hasBody && context != FunctionContext.INTERFACE) {
             builder.error("FLET1417 A non-abstract function or method requires a body.");
         }
-        if (abstractMethod && context != FunctionContext.ABSTRACT_CLASS && context != FunctionContext.INTERFACE) {
+        if (abstractMethod && context == FunctionContext.STRUCT) {
+            builder.error("FLET1436 A struct cannot be abstract or extend a base class.");
+        } else if (abstractMethod && context != FunctionContext.ABSTRACT_CLASS && context != FunctionContext.INTERFACE) {
             builder.error("FLET1418 Abstract methods are allowed only in abstract classes or interfaces.");
+        }
+        if (staticMethod && (abstractMethod || overrideMethod)) {
+            builder.error("FLET1437 A static method cannot be abstract or override an instance method.");
         }
         if (overrideMethod && context == FunctionContext.INTERFACE) {
             builder.error("FLET1431 An interface method cannot use the override modifier.");
@@ -1005,7 +1019,8 @@ public final class FrogletParser implements PsiParser {
     }
 
     private static boolean isClassFieldDeclarationStart(PsiBuilder builder) {
-        return isText(builder, "private") || isText(builder, "readonly") || isVariableDeclarationStart(builder);
+        return isText(builder, "private") || isText(builder, "readonly") || isText(builder, "static") ||
+            isVariableDeclarationStart(builder);
     }
 
     private static boolean isDeclarationBoundary(PsiBuilder builder) {
@@ -1017,7 +1032,7 @@ public final class FrogletParser implements PsiParser {
     private static boolean isFunctionDeclarationStart(PsiBuilder builder) {
         PsiBuilder.Marker probe = builder.mark();
         boolean foundModifier = false;
-        while (isText(builder, "abstract") || isText(builder, "override")) {
+        while (isText(builder, "abstract") || isText(builder, "override") || isText(builder, "static")) {
             foundModifier = true;
             builder.advanceLexer();
         }
@@ -1036,6 +1051,7 @@ public final class FrogletParser implements PsiParser {
         ORDINARY,
         CONCRETE_CLASS,
         ABSTRACT_CLASS,
+        STRUCT,
         INTERFACE
     }
 }
