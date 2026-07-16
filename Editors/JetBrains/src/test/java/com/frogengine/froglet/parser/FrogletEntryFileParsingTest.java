@@ -42,6 +42,21 @@ public final class FrogletEntryFileParsingTest {
     }
 
     @Test
+    public void exportedSourceTypesAndQualifiedTypeReferencesParseWithoutErrors() {
+        RecordingBuilder recording = new RecordingBuilder("""
+            import models.Player;
+            import models.{Inventory};
+            include models as model;
+            models.Player direct;
+            List<model.Inventory> values = [];
+            class Child extends models.Entity : model.Named { }
+            if (direct is models.Player) { print(direct); }
+            """);
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+        assertTrue(recording.errors().toString(), recording.errors().isEmpty());
+    }
+
+    @Test
     public void functionsAndExecutableTopLevelCallsParseWithoutErrors() {
         String source = """
             fun factorial(value: Int): Int {

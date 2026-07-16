@@ -1,5 +1,6 @@
 using System.Text;
 using Froglet.Diagnostics;
+using Froglet.Hosting;
 using Froglet.Text;
 
 namespace Froglet.ProjectSystem;
@@ -29,6 +30,8 @@ internal static class FletProjectManifestLoader
         DiagnosticBag diagnostics = new();
         List<FletAutoInclude> includes = [];
         HashSet<string> includedModules = new(StringComparer.Ordinal);
+        List<FletProjectFeatureAuthorization> features = [];
+        HashSet<string> authorizedFeatures = new(StringComparer.Ordinal);
         FletProjectStartup? startup = null;
         int lineStart = 0;
 
@@ -38,7 +41,16 @@ internal static class FletProjectManifestLoader
             if (lineEnd < 0)
                 lineEnd = text.Length;
 
-            ParseLine(source, lineStart, lineEnd, includes, includedModules, ref startup, diagnostics);
+            ParseLine(
+                source,
+                lineStart,
+                lineEnd,
+                includes,
+                includedModules,
+                features,
+                authorizedFeatures,
+                ref startup,
+                diagnostics);
             if (lineEnd == text.Length)
                 break;
 
@@ -50,7 +62,7 @@ internal static class FletProjectManifestLoader
         if (diagnostics.Count > 0)
             return new FletProjectManifestResult(null, diagnostics.ToArray());
 
-        FletProjectManifest manifest = new(filePath, includes, startup);
+        FletProjectManifest manifest = new(filePath, includes, features, startup);
         return new FletProjectManifestResult(manifest, Array.Empty<Diagnostic>());
     }
 
@@ -80,6 +92,8 @@ internal static class FletProjectManifestLoader
         int lineEnd,
         List<FletAutoInclude> includes,
         HashSet<string> includedModules,
+        List<FletProjectFeatureAuthorization> features,
+        HashSet<string> authorizedFeatures,
         ref FletProjectStartup? startup,
         DiagnosticBag diagnostics)
     {
@@ -104,11 +118,17 @@ internal static class FletProjectManifestLoader
             return;
         }
 
+        if (string.Equals(parts[0], "feature", StringComparison.Ordinal))
+        {
+            ParseFeature(parts, source, span, features, authorizedFeatures, diagnostics);
+            return;
+        }
+
         if (parts.Length != 2 || !string.Equals(parts[0], "include", StringComparison.Ordinal))
         {
             diagnostics.Report(
                 "FLET1501",
-                "Expected 'include <module>' or a 'startup' declaration in the Froglet project manifest.",
+                "Expected an 'include', 'feature', or 'startup' declaration in the Froglet project manifest.",
                 source,
                 span);
             return;
@@ -137,6 +157,57 @@ internal static class FletProjectManifestLoader
             source,
             new TextSpan(lineStart + Math.Max(0, moduleOffset), moduleName.Length)));
     }
+
+    private static void ParseFeature(
+        IReadOnlyList<string> parts,
+        SourceText source,
+        TextSpan span,
+        List<FletProjectFeatureAuthorization> features,
+        HashSet<string> authorizedFeatures,
+        DiagnosticBag diagnostics)
+    {
+        if (parts.Count < 2 || !IsQualifiedName(parts[1]))
+        {
+            ReportInvalidFeature(source, span, diagnostics);
+            return;
+        }
+
+        string featureName = parts[1];
+        if (!authorizedFeatures.Add(featureName))
+        {
+            diagnostics.Report(
+                "FLET1508",
+                $"Feature '{featureName}' is already authorized by this project.",
+                source,
+                span);
+            return;
+        }
+
+        FletFeaturePermission permissions = FletFeaturePermission.Declarative;
+        for (int index = 2; index < parts.Count; index++)
+        {
+            if (!FletFeaturePermissionFacts.TryParse(parts[index], out FletFeaturePermission permission))
+            {
+                ReportInvalidFeature(source, span, diagnostics);
+                return;
+            }
+            permissions |= permission;
+        }
+
+        int featureOffset = source.GetText(span).IndexOf(featureName, StringComparison.Ordinal);
+        features.Add(new FletProjectFeatureAuthorization(
+            featureName,
+            permissions,
+            source,
+            new TextSpan(span.Start + Math.Max(0, featureOffset), featureName.Length)));
+    }
+
+    private static void ReportInvalidFeature(SourceText source, TextSpan span, DiagnosticBag diagnostics) =>
+        diagnostics.Report(
+            "FLET1507",
+            "Expected 'feature <qualified-name> [declarative] [runtime] [compiler] [native]'.",
+            source,
+            span);
 
     private static void ParseStartup(
         IReadOnlyList<string> parts,

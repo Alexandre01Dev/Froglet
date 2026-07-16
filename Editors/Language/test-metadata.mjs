@@ -621,7 +621,7 @@ for (const diagnostic of metadata.diagnostics) {
   );
 }
 
-for (let number = 1301; number <= 1309; number++) {
+for (let number = 1301; number <= 1310; number++) {
   assert.ok(metadata.diagnostics.some((diagnostic) => diagnostic.code === `FLET${number}`));
 }
 for (const code of [
@@ -629,7 +629,8 @@ for (const code of [
   "FLET1102", "FLET1105", "FLET1106", "FLET1107",
   "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",
   "FLET1411", "FLET1412", "FLET1413",
-  "FLET1501", "FLET1502", "FLET1503", "FLET1504",
+  "FLET1501", "FLET1502", "FLET1503", "FLET1504", "FLET1505", "FLET1506", "FLET1507", "FLET1508",
+  "FLET1601", "FLET1602", "FLET1603", "FLET1604", "FLET1605", "FLET1606",
   "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226",
   "FLET1227",
   "FLET2401", "FLET2402", "FLET2403",

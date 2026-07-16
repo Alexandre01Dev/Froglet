@@ -28,6 +28,7 @@ public static class SyntaxFacts
         "emit" => SyntaxKind.EmitKeyword,
         "import" => SyntaxKind.ImportKeyword,
         "include" => SyntaxKind.IncludeKeyword,
+        "use" => SyntaxKind.UseKeyword,
         "as" => SyntaxKind.AsKeyword,
         "exclude" => SyntaxKind.ExcludeKeyword,
         "export" => SyntaxKind.ExportKeyword,

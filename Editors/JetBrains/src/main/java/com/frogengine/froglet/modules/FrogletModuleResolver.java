@@ -2,6 +2,7 @@ package com.frogengine.froglet.modules;
 
 import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
 import com.frogengine.froglet.classes.FrogletClassSupport;
+import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.interfaces.FrogletInterfaceSupport;
 import com.frogengine.froglet.project.FrogletProjectManifestSupport;
 import com.frogengine.froglet.lexer.FrogletLexer;
@@ -289,6 +290,149 @@ public final class FrogletModuleResolver {
         return functions;
     }
 
+    /** Returns exported source classes, structs, and interfaces from a module.
+     * Native module type imports are intentionally not included here. */
+    public static @NotNull List<PsiElement> exportedTypes(@NotNull PsiFile file) {
+        List<PsiElement> result = new ArrayList<>();
+        for (FrogletClassDeclaration declaration : FrogletClassSupport.classes(file)) {
+            if (declaration.isExported() && declaration.getName() != null) result.add(declaration);
+        }
+        for (com.frogengine.froglet.psi.FrogletInterfaceDeclaration declaration :
+            FrogletClassSupport.interfaces(file)) {
+            if (declaration.isExported() && declaration.getName() != null) result.add(declaration);
+        }
+        return List.copyOf(result);
+    }
+
+    /** Resolves a source type by its complete qualified path or local import name. */
+    public static @Nullable PsiElement resolveType(
+        @NotNull PsiFile context,
+        @NotNull String qualifiedName
+    ) {
+        String name = qualifiedName.strip();
+        while (name.endsWith("?") || name.endsWith(">")) {
+            if (name.endsWith("?")) name = name.substring(0, name.length() - 1).strip();
+            else break;
+        }
+        int generic = name.indexOf('<');
+        if (generic >= 0) name = name.substring(0, generic).strip();
+        PsiElement local = FrogletClassSupport.findType(context, name);
+        if (local != null) return local;
+        PsiElement imported = resolveImportedType(context, name);
+        if (imported != null) return imported;
+        int separator = name.lastIndexOf('.');
+        if (separator > 0) {
+            String receiver = name.substring(0, separator);
+            String member = name.substring(separator + 1);
+            PsiElement aliasType = resolveAliasType(context, receiver, member);
+            if (aliasType != null) return aliasType;
+            ModuleLocation location = resolveModule(context, List.of(receiver.split("\\.")));
+            if (location != null) {
+                PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+                if (moduleFile != null) return findExportedType(moduleFile, member);
+            }
+        }
+        return null;
+    }
+
+    public static @Nullable PsiElement resolveImportedType(
+        @NotNull PsiFile context,
+        @NotNull String localName
+    ) {
+        for (ImportSpec spec : imports(context)) {
+            ModuleLocation location = resolveModule(context, spec.moduleSegments());
+            if (location == null) continue;
+            PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+            if (moduleFile == null) continue;
+            if (spec.wildcard() || spec.importedNames().contains(localName)) {
+                PsiElement declaration = findExportedType(moduleFile, localName);
+                if (declaration != null) return declaration;
+            }
+        }
+        for (IncludeSpec include : includes(context)) {
+            if (include.alias() != null) continue;
+            ModuleLocation location = resolveModule(context, include.moduleSegments());
+            if (location == null) continue;
+            PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+            PsiElement declaration = moduleFile == null ? null : findExportedType(moduleFile, localName);
+            if (declaration != null) return declaration;
+        }
+        return null;
+    }
+
+    public static @Nullable PsiElement resolveAliasType(
+        @NotNull PsiFile context,
+        @NotNull String alias,
+        @NotNull String member
+    ) {
+        IncludeSpec include = resolveIncludeAlias(context, alias);
+        if (include == null) return null;
+        ModuleLocation location = resolveModule(context, include.moduleSegments());
+        if (location == null) return null;
+        PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+        return moduleFile == null ? null : findExportedType(moduleFile, member);
+    }
+
+    public static @NotNull List<SourceTypeCandidate> sourceTypeCandidates(@NotNull PsiFile context) {
+        Map<String, SourceTypeCandidate> result = new LinkedHashMap<>();
+        for (VirtualFile root : candidateRoots(context)) {
+            collectSourceTypes(context, root, root, result, new HashSet<>());
+        }
+        for (ImportSpec spec : imports(context)) {
+            ModuleLocation location = resolveModule(context, spec.moduleSegments());
+            if (location == null) continue;
+            PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+            if (moduleFile == null) continue;
+            for (PsiElement declaration : exportedTypes(moduleFile)) {
+                String name = declaration instanceof com.intellij.psi.PsiNamedElement named ? named.getName() : null;
+                if (name != null && (spec.wildcard() || spec.importedNames().contains(name))) {
+                    result.putIfAbsent(name, new SourceTypeCandidate(name,
+                        String.join(".", spec.moduleSegments()) + "." + name, declaration));
+                }
+            }
+        }
+        return List.copyOf(result.values());
+    }
+
+    private static @Nullable PsiElement findExportedType(PsiFile file, String name) {
+        for (PsiElement declaration : exportedTypes(file)) {
+            if (declaration instanceof com.intellij.psi.PsiNamedElement named && name.equals(named.getName())) {
+                return declaration;
+            }
+        }
+        return null;
+    }
+
+    private static void collectSourceTypes(
+        PsiFile context,
+        VirtualFile root,
+        VirtualFile current,
+        Map<String, SourceTypeCandidate> result,
+        Set<String> visited
+    ) {
+        if (!visited.add(current.getPath())) return;
+        for (VirtualFile child : current.getChildren()) {
+            if (child.isDirectory()) {
+                if (!child.getName().startsWith(".") && !Set.of("bin", "obj", "build", "node_modules")
+                    .contains(child.getName())) collectSourceTypes(context, root, child, result, visited);
+                continue;
+            }
+            if (!child.getName().endsWith(FrogletGeneratedSyntax.MODULES.sourceExtension()) ||
+                child.equals(context.getVirtualFile())) continue;
+            PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(child);
+            if (moduleFile == null) continue;
+            String relative = VfsUtilCore.getRelativePath(child, root, '.');
+            if (relative == null) continue;
+            String module = relative.substring(0,
+                relative.length() - FrogletGeneratedSyntax.MODULES.sourceExtension().length());
+            for (PsiElement declaration : exportedTypes(moduleFile)) {
+                if (!(declaration instanceof com.intellij.psi.PsiNamedElement named) || named.getName() == null) continue;
+                String qualified = module + "." + named.getName();
+                result.putIfAbsent(named.getName(), new SourceTypeCandidate(named.getName(), qualified, declaration));
+            }
+        }
+    }
+
     public static @NotNull ImportResolution resolveImport(@NotNull PsiFile context, @NotNull ImportSpec spec) {
         String qualifiedName = spec.qualifiedName();
         if (FrogletGeneratedSyntax.NATIVE_IMPORT_PATHS.contains(qualifiedName)) {
@@ -315,6 +459,8 @@ public final class FrogletModuleResolver {
                 ? new ImportResolution(ResolutionKind.SOURCE_EXPORTED, moduleFile, function)
                 : new ImportResolution(ResolutionKind.SOURCE_PRIVATE, moduleFile, function);
         }
+        PsiElement type = findExportedType(moduleFile, importedName);
+        if (type != null) return new ImportResolution(ResolutionKind.SOURCE_EXPORTED, moduleFile, null);
         return new ImportResolution(ResolutionKind.MISSING_SYMBOL, moduleFile, null);
     }
 
@@ -332,7 +478,8 @@ public final class FrogletModuleResolver {
                 if (name.equals(symbol.name())) {
                     if (symbol.resolution().kind() == ResolutionKind.SOURCE_EXPORTED)
                         return symbol.resolution().function() != null ? symbol.resolution().function() :
-                            resolveImportedEvent(context, name);
+                            (resolveImportedEvent(context, name) != null ? resolveImportedEvent(context, name) :
+                                resolveImportedType(context, name));
                     if (symbol.resolution().kind() == ResolutionKind.NATIVE)
                         return FrogletInterfaceSupport.findFunction(
                             context.getProject(), String.join(".", spec.moduleSegments()), name);
@@ -373,6 +520,8 @@ public final class FrogletModuleResolver {
     public static @Nullable PsiElement resolveImportedElement(@NotNull PsiFile context, @NotNull String localName) {
         FrogletFunctionDeclaration source = resolveImportedCall(context, localName);
         if (source != null) return source;
+        PsiElement sourceType = resolveImportedType(context, localName);
+        if (sourceType != null) return sourceType;
         for (ImportSpec spec : imports(context)) {
             for (ResolvedSymbol symbol : resolveSymbols(context, spec)) {
                 if (localName.equals(symbol.name()) && symbol.resolution().kind() == ResolutionKind.NATIVE) {
@@ -454,6 +603,8 @@ public final class FrogletModuleResolver {
                 return function;
             }
         }
+        PsiElement type = findExportedType(moduleFile, member);
+        if (type != null) return type;
         String source = moduleFile.getText();
         java.util.regex.Matcher event = java.util.regex.Pattern.compile(
             "(?m)\\bexport\\s+event\\s+" + java.util.regex.Pattern.quote(member) + "\\s*\\("
@@ -487,6 +638,12 @@ public final class FrogletModuleResolver {
             result.add(new ResolvedSymbol(function.getName(), new ImportResolution(
                 ResolutionKind.SOURCE_EXPORTED, moduleFile, function)));
         }
+        for (PsiElement type : exportedTypes(moduleFile)) {
+            if (type instanceof com.intellij.psi.PsiNamedElement named && named.getName() != null) {
+                result.add(new ResolvedSymbol(named.getName(), new ImportResolution(
+                    ResolutionKind.SOURCE_EXPORTED, moduleFile, null)));
+            }
+        }
         java.util.regex.Matcher events = java.util.regex.Pattern.compile(
             "(?m)\\bexport\\s+event\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\("
         ).matcher(moduleFile.getText());
@@ -496,6 +653,16 @@ public final class FrogletModuleResolver {
                 ResolutionKind.SOURCE_EXPORTED, moduleFile, null)));
         }
         return result;
+    }
+
+    public static @NotNull List<PsiElement> exportedTypesForInclude(
+        @NotNull PsiFile context,
+        @NotNull IncludeSpec include
+    ) {
+        ModuleLocation location = resolveModule(context, include.moduleSegments());
+        if (location == null) return List.of();
+        PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+        return moduleFile == null ? List.of() : exportedTypes(moduleFile);
     }
 
     public static @Nullable PsiElement resolveImportedEvent(@NotNull PsiFile context, @NotNull String localName) {
@@ -568,15 +735,22 @@ public final class FrogletModuleResolver {
             "(?m)\\bexport\\s+event\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\("
         ).matcher(moduleFile.getText());
         while (eventMatcher.find()) exportedEvents.add(eventMatcher.group(1));
+        Map<String, PsiElement> exportedTypes = new LinkedHashMap<>();
+        for (PsiElement type : exportedTypes(moduleFile)) {
+            if (type instanceof com.intellij.psi.PsiNamedElement named && named.getName() != null) {
+                exportedTypes.put(named.getName(), type);
+            }
+        }
         List<String> names = spec.wildcard()
             ? java.util.stream.Stream.concat(
                 exportedFunctions(moduleFile).stream().map(FrogletFunctionDeclaration::getName),
-                exportedEvents.stream()).toList()
+                java.util.stream.Stream.concat(exportedEvents.stream(), exportedTypes.keySet().stream())).toList()
             : spec.importedNames();
         for (String name : names) {
             FrogletFunctionDeclaration function = all.get(name);
             ResolutionKind kind = function == null
-                ? (exportedEvents.contains(name) ? ResolutionKind.SOURCE_EXPORTED : ResolutionKind.MISSING_SYMBOL)
+                ? (exportedEvents.contains(name) || exportedTypes.containsKey(name)
+                    ? ResolutionKind.SOURCE_EXPORTED : ResolutionKind.MISSING_SYMBOL)
                 : function.isExported() ? ResolutionKind.SOURCE_EXPORTED : ResolutionKind.SOURCE_PRIVATE;
             results.add(new ResolvedSymbol(name, new ImportResolution(kind, moduleFile, function)));
         }
@@ -615,6 +789,12 @@ public final class FrogletModuleResolver {
                             candidates.putIfAbsent(name, new CompletionCandidate(name, function.getSignature()));
                         }
                     }
+                    for (PsiElement type : exportedTypes(psiFile)) {
+                        if (type instanceof com.intellij.psi.PsiNamedElement named && named.getName() != null) {
+                            candidates.putIfAbsent(named.getName(), new CompletionCandidate(
+                                named.getName(), "exported source type"));
+                        }
+                    }
                 }
             }
         }
@@ -633,6 +813,9 @@ public final class FrogletModuleResolver {
                 type == FrogletElementTypes.EXCLUDE_DECLARATION ||
                 type == FrogletElementTypes.FUNCTION_DECLARATION ||
                 type == FrogletElementTypes.EVENT_DECLARATION ||
+                type == FrogletElementTypes.CLASS_DECLARATION ||
+                type == FrogletElementTypes.STRUCT_DECLARATION ||
+                type == FrogletElementTypes.INTERFACE_DECLARATION ||
                 type == FrogletElementTypes.EXPORT_DECLARATION || type == FrogletTokenTypes.NEW_LINE ||
                 type == FrogletTokenTypes.SEMICOLON || type == FrogletTokenTypes.LINE_COMMENT ||
                 type == FrogletTokenTypes.BLOCK_COMMENT || type == TokenType.WHITE_SPACE) {
@@ -901,6 +1084,9 @@ public final class FrogletModuleResolver {
     }
 
     public record AutoImportEdit(int offset, String text) {
+    }
+
+    public record SourceTypeCandidate(String name, String qualifiedName, PsiElement declaration) {
     }
 
     public record ResolvedSymbol(String name, ImportResolution resolution) {

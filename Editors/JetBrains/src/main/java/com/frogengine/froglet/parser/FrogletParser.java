@@ -734,6 +734,8 @@ public final class FrogletParser implements PsiParser {
             parseFunction(builder, FunctionContext.ORDINARY);
         } else if (isText(builder, "event")) {
             parseEventContract(builder, true);
+        } else if (isText(builder, "interface")) {
+            parseInterface(builder, true);
         } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD || isText(builder, "struct") ||
             isText(builder, "abstract") && (lookAheadText(builder, 1, "class") ||
                 lookAheadText(builder, 1, "struct"))) {
@@ -928,6 +930,17 @@ public final class FrogletParser implements PsiParser {
         String baseName = builder.getTokenText();
         if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
         else builder.error("Expected a type name.");
+        // Qualified source types (for example models.Player) are represented by
+        // one TYPE_REFERENCE node. Keep the dots in the node so navigation and
+        // diagnostics can resolve the complete name instead of only its leaf.
+        while (builder.getTokenType() == FrogletTokenTypes.DOT) {
+            builder.advanceLexer();
+            if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+            else {
+                builder.error("Expected a type name after '.'.");
+                break;
+            }
+        }
         if (isOperator(builder, "<")) {
             builder.advanceLexer();
             while (!builder.eof() && !isOperator(builder, ">")) {
@@ -969,6 +982,11 @@ public final class FrogletParser implements PsiParser {
     private static boolean consumeTypeReferenceProbe(PsiBuilder builder) {
         if (!isIdentifier(builder.getTokenType())) return false;
         builder.advanceLexer();
+        while (builder.getTokenType() == FrogletTokenTypes.DOT) {
+            builder.advanceLexer();
+            if (!isIdentifier(builder.getTokenType())) return false;
+            builder.advanceLexer();
+        }
         if (builder.getTokenType() == FrogletTokenTypes.QUESTION) builder.advanceLexer();
         if (!isOperator(builder, "<")) return true;
         builder.advanceLexer();

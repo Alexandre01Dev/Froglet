@@ -92,8 +92,8 @@ fun isEven(value: Int): Bool {
 
 Native functions use the same syntax, such as `import core.createSprite;`. Imports are resolved and linked during
 compilation, so source and native calls keep their direct numeric bytecode targets with no path lookup in the game
-loop. Imported source modules currently contain imports, auto-include exclusions, and function declarations; event
-handlers and executable top-level state remain in the entry module.
+loop. Imported source modules may contain imports, includes, exclusions, functions, event contracts, classes,
+structs, and interfaces; event handlers and executable top-level state remain in the entry module.
 
 Grouped and wildcard imports work for both source and native modules:
 
@@ -105,34 +105,44 @@ import core.*;
 A wildcard imports only public/exported symbols. Any duplicate local name is a compilation error rather than an
 implicit override.
 
-`include` makes a complete source or native module available. Without an alias its public functions and events are
-added to the current scope; with `as`, they remain qualified:
+`include` makes a complete source or native module available. Without an alias its public functions, events, and
+source types are added to the current scope; with `as`, they remain qualified:
 
 ```flet
 include game.math as math;
 include combat.events as combat;
+include models.player as models;
 include std as standard;
 
 Int total = math.add(20, 22);
 on combat.damaged(amount) {
     standard.print("damage", amount);
 }
+
+models.Player player = models.Player("frog");
 ```
 
 Source include paths map to `.flet` files exactly like import paths. Native include names match modules registered by
 the C# host. Aliases are compile-time namespaces, add no runtime lookup, and cannot collide with another imported or
 locally declared symbol.
 
+Source classes, structs, and interfaces are private unless exported. Direct, grouped, wildcard, and aliased imports
+all preserve the original runtime type identity. Qualified type names work in annotations, nullable and generic type
+arguments, constructors, inheritance declarations, `is` checks, and static member access. As an initial identity
+safety rule, one module cannot import two distinct source types that share the same declared name, even under
+different aliases (`FLET1310`).
+
 ### Project Manifest and Startup
 
 A Froglet project may place a `froglet.fletproj` file beside an entry file or in any parent directory. The nearest
 manifest is used. Its line-oriented format lists native modules whose public functions are available without
-explicit imports and may select one startup entry:
+explicit imports, authorizes installed feature manifests, and may select one startup entry:
 
 ```text
 # froglet.fletproj
 include std
 include core
+feature core.ecs runtime
 startup Scripts/Game.flet root
 ```
 
@@ -152,6 +162,29 @@ values are converted from the selected function or event parameter types.
 Semicolons are optional and `#` starts a comment. When no manifest exists, Froglet behaves as if the project
 contained `include std`. When a manifest exists, its list replaces that default, so include `std` explicitly when
 the project needs it. Every listed module must be registered by the C# host before compilation.
+
+Feature permissions are independent and explicit:
+
+```text
+feature acme.annotations
+feature acme.assets runtime
+feature acme.codegen compiler
+feature acme.platform declarative runtime native
+```
+
+`declarative` is granted automatically by every `feature` declaration. A source module activates an authorized
+feature with `use`:
+
+```flet
+include core;
+use core.ecs;
+```
+
+The C# host installs manifests with `FletHostBuilder.AddFeature(...)`. A manifest is versioned, declares its required
+permissions, required `include` modules, and incompatible features. `use` performs no runtime work and cannot grant
+permissions or download code. In-memory compilations treat explicit host registration as authorization because the
+embedding application is the project boundary. `FletCompilationResult.Features` exposes the immutable active
+registry. JSON/package loading, annotation schemas, and syntax lowering are not implemented yet.
 
 An individual source file can remove one project auto-include:
 

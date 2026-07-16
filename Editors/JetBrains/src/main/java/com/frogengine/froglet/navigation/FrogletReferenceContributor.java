@@ -89,10 +89,17 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             }
             return isCallTarget(element) || isMemberName(element) ||
                 FrogletClassSupport.findType(file, element.getText()) != null ||
+                isTypeReferenceElement(element) ||
                 findVariable(file, element.getText(), offset) != null ||
                 findForBinding(element, element.getText()) != null
                 ? new PsiReference[]{new FrogletSymbolReference(element, null, -1)}
                 : PsiReference.EMPTY_ARRAY;
+        }
+
+        private static boolean isTypeReferenceElement(PsiElement element) {
+            return element.getParent() != null && element.getParent().getNode() != null &&
+                element.getParent().getNode().getElementType() ==
+                    com.frogengine.froglet.psi.FrogletElementTypes.TYPE_REFERENCE;
         }
 
         private static @Nullable FrogletForBinding findForBinding(PsiElement element, String name) {
@@ -189,6 +196,9 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             if (getElement().getParent() != null && getElement().getParent().getNode() != null &&
                 getElement().getParent().getNode().getElementType() ==
                     com.frogengine.froglet.psi.FrogletElementTypes.TYPE_REFERENCE) {
+                String typeText = getElement().getParent().getText().strip();
+                PsiElement resolvedType = FrogletModuleResolver.resolveType(file, typeText);
+                if (resolvedType != null) return resolvedType;
                 PsiElement localType = FrogletClassSupport.findType(file, name);
                 return localType == null ? FrogletInterfaceSupport.findType(file.getProject(), name) : localType;
             }
@@ -260,7 +270,8 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             int end = dot;
             int start = end - 1;
             while (start >= 0 &&
-                (Character.isLetterOrDigit(source.charAt(start)) || source.charAt(start) == '_')) {
+                (Character.isLetterOrDigit(source.charAt(start)) || source.charAt(start) == '_' ||
+                    source.charAt(start) == '.')) {
                 start--;
             }
             String receiver = source.substring(start + 1, end);
@@ -283,9 +294,12 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
                 }
                 return null;
             } else {
-                PsiElement qualifiedType = FrogletClassSupport.findType(file, receiver);
+                PsiElement qualifiedType = FrogletModuleResolver.resolveType(file, receiver);
                 if (qualifiedType instanceof FrogletClassDeclaration declaration) {
-                    PsiElement member = FrogletClassSupport.findMemberIncludingInherited(file, declaration.getName(), element.getText());
+                    PsiFile declarationFile = declaration.getContainingFile();
+                    PsiElement member = FrogletClassSupport.findMemberIncludingInherited(
+                        declarationFile == null ? file : declarationFile,
+                        declaration.getName(), element.getText());
                     if (member instanceof FrogletFieldDeclaration field && field.isStatic() ||
                         member instanceof FrogletFunctionDeclaration method && method.isStatic()) return member;
                     return null;

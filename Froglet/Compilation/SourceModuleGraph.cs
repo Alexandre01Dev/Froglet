@@ -13,12 +13,14 @@ internal sealed class SourceModuleGraph
         SourceModule entry,
         IReadOnlyList<SourceModule> modules,
         IReadOnlyList<SourceText> sources,
-        bool enforceAutoIncludes)
+        bool enforceAutoIncludes,
+        FletFeatureRegistry features)
     {
         Entry = entry;
         Modules = modules;
         Sources = sources;
         EnforceAutoIncludes = enforceAutoIncludes;
+        Features = features;
     }
 
     public SourceModule Entry { get; }
@@ -28,6 +30,8 @@ internal sealed class SourceModuleGraph
     public IReadOnlyList<SourceText> Sources { get; }
 
     public bool EnforceAutoIncludes { get; }
+
+    public FletFeatureRegistry Features { get; }
 }
 
 internal sealed class SourceModule
@@ -52,6 +56,8 @@ internal sealed class SourceModule
     public HashSet<string> ModuleAliases { get; } = new(StringComparer.Ordinal);
 
     public HashSet<string> ExcludedAutoIncludes { get; } = new(StringComparer.Ordinal);
+
+    public Dictionary<string, FletFeatureManifest> ActiveFeatures { get; } = new(StringComparer.Ordinal);
 }
 
 internal sealed record ResolvedModuleImport(
@@ -84,6 +90,7 @@ internal sealed class SourceModuleGraphBuilder
     private readonly Dictionary<string, VisitState> _visitStates = new(StringComparer.Ordinal);
     private readonly List<SourceModule> _dependencyOrder = [];
     private readonly List<SourceText> _sources = [];
+    private readonly Dictionary<string, FletFeatureManifest> _activeFeatures = new(StringComparer.Ordinal);
 
     private SourceModuleGraphBuilder(
         SyntaxTree entryTree,
@@ -106,6 +113,7 @@ internal sealed class SourceModuleGraphBuilder
     {
         SourceModuleGraphBuilder builder = new(entryTree, host, projectSettings);
         builder.ValidateAutoIncludes();
+        builder.ValidateFeatureAuthorizations();
         if (builder._diagnostics.Count > 0)
             return new SourceModuleGraphResult(null, builder._diagnostics.ToArray());
 
@@ -117,7 +125,8 @@ internal sealed class SourceModuleGraphBuilder
             entry,
             builder._dependencyOrder,
             builder._sources,
-            projectSettings.EnforceAutoIncludes);
+            projectSettings.EnforceAutoIncludes,
+            new FletFeatureRegistry(builder._activeFeatures.Values));
         return new SourceModuleGraphResult(graph, Array.Empty<Diagnostic>());
     }
 
@@ -151,6 +160,8 @@ internal sealed class SourceModuleGraphBuilder
                 {
                     FunctionDeclarationSyntax function => function.Identifier.Text,
                     EventContractDeclarationSyntax eventContract => eventContract.Identifier.Text,
+                    ClassDeclarationSyntax classDeclaration => classDeclaration.Identifier.Text,
+                    InterfaceDeclarationSyntax interfaceDeclaration => interfaceDeclaration.Identifier.Text,
                     _ => null
                 };
                 if (exportName is not null)
@@ -166,16 +177,15 @@ internal sealed class SourceModuleGraphBuilder
                     continue;
                 }
 
-                if (module.IsEntry &&
-                    export.Declaration is ClassDeclarationSyntax or VariableDeclarationSyntax)
+                if (module.IsEntry && export.Declaration is VariableDeclarationSyntax)
                 {
                     continue;
                 }
 
                 Report(
                     "FLET1305",
-                    "Only functions and event contracts can be exported between source modules; " +
-                    "classes and variables can be exported from the entry module for C# interop.",
+                    "Only functions, event contracts, classes, structs, and interfaces can be exported " +
+                    "between source modules; variables can be exported from the entry module for C# interop.",
                     module,
                     export.Span);
                 continue;
@@ -184,9 +194,12 @@ internal sealed class SourceModuleGraphBuilder
             if (!module.IsEntry &&
                 statement is not ImportDeclarationSyntax and
                 not IncludeDeclarationSyntax and
+                not UseDeclarationSyntax and
                 not ExcludeDeclarationSyntax and
                 not FunctionDeclarationSyntax and
-                not EventContractDeclarationSyntax)
+                not EventContractDeclarationSyntax and
+                not ClassDeclarationSyntax and
+                not InterfaceDeclarationSyntax)
             {
                 string message = statement is EventDeclarationSyntax
                     ? "Event declarations are only allowed in the entry module."
@@ -217,6 +230,7 @@ internal sealed class SourceModuleGraphBuilder
         }
 
         ResolveAutoIncludes(module, importedNames);
+        ResolveFeatures(module);
 
         _visitStates[key] = VisitState.Visited;
         _dependencyOrder.Add(module);
@@ -554,6 +568,109 @@ internal sealed class SourceModuleGraphBuilder
                 $"Auto-included native module '{include.ModuleName}' is not registered by the host.",
                 include.Source,
                 include.Span);
+        }
+    }
+
+    private void ValidateFeatureAuthorizations()
+    {
+        foreach (FletProjectFeatureAuthorization authorization in _projectSettings.AuthorizedFeatures)
+        {
+            if (_host.TryGetFeatureManifest(authorization.Name, out _))
+                continue;
+
+            _diagnostics.Report(
+                "FLET1601",
+                $"Feature manifest '{authorization.Name}' is not installed in this host.",
+                authorization.Source,
+                authorization.Span);
+        }
+    }
+
+    private void ResolveFeatures(SourceModule module)
+    {
+        HashSet<string> availableModules = module.SyntaxTree.Root.Statements
+            .OfType<IncludeDeclarationSyntax>()
+            .Select(include => include.ModuleQualifiedName)
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (FletAutoInclude include in _projectSettings.AutoIncludes)
+        {
+            if (!module.ExcludedAutoIncludes.Contains(include.ModuleName))
+                availableModules.Add(include.ModuleName);
+        }
+
+        foreach (UseDeclarationSyntax use in module.SyntaxTree.Root.Statements.OfType<UseDeclarationSyntax>())
+        {
+            string featureName = use.FeatureQualifiedName;
+            if (module.ActiveFeatures.ContainsKey(featureName))
+            {
+                Report("FLET1606", $"Feature '{featureName}' is already active in this module.", module, use.Span);
+                continue;
+            }
+
+            if (!_host.TryGetFeatureManifest(featureName, out FletFeatureManifest? manifest) || manifest is null)
+            {
+                Report(
+                    "FLET1601",
+                    $"Feature manifest '{featureName}' is not installed in this host.",
+                    module,
+                    use.Span);
+                continue;
+            }
+
+            FletProjectFeatureAuthorization? authorization = _projectSettings.AuthorizedFeatures
+                .FirstOrDefault(candidate => string.Equals(candidate.Name, featureName, StringComparison.Ordinal));
+            if (!_projectSettings.AuthorizeRegisteredFeatures && authorization is null)
+            {
+                Report(
+                    "FLET1602",
+                    $"Feature '{featureName}' is installed but not authorized by froglet.fletproj.",
+                    module,
+                    use.Span);
+                continue;
+            }
+
+            FletFeaturePermission grantedPermissions = _projectSettings.AuthorizeRegisteredFeatures
+                ? manifest.Permissions
+                : authorization!.Permissions;
+            FletFeaturePermission missingPermissions = manifest.Permissions & ~grantedPermissions;
+            if (missingPermissions != FletFeaturePermission.None)
+            {
+                Report(
+                    "FLET1603",
+                    $"Feature '{featureName}' requires project permission(s): " +
+                    $"{FletFeaturePermissionFacts.Format(missingPermissions)}.",
+                    module,
+                    use.Span);
+                continue;
+            }
+
+            string? missingModule = manifest.RequiredModules.FirstOrDefault(
+                required => !availableModules.Contains(required));
+            if (missingModule is not null)
+            {
+                Report(
+                    "FLET1604",
+                    $"Feature '{featureName}' requires 'include {missingModule}'.",
+                    module,
+                    use.Span);
+                continue;
+            }
+
+            FletFeatureManifest? incompatible = module.ActiveFeatures.Values.FirstOrDefault(active =>
+                manifest.IncompatibleFeatures.Contains(active.Name, StringComparer.Ordinal) ||
+                active.IncompatibleFeatures.Contains(manifest.Name, StringComparer.Ordinal));
+            if (incompatible is not null)
+            {
+                Report(
+                    "FLET1605",
+                    $"Feature '{featureName}' is incompatible with active feature '{incompatible.Name}'.",
+                    module,
+                    use.Span);
+                continue;
+            }
+
+            module.ActiveFeatures.Add(featureName, manifest);
+            _activeFeatures.TryAdd(featureName, manifest);
         }
     }
 

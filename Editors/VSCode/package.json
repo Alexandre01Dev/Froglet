@@ -44,7 +44,7 @@
           "type": "string",
           "default": "",
           "scope": "resource",
-          "description": "Path to the Froglet entry .flet file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the nearest parent containing main.flet or froglet.fletproj is used."
+          "description": "Path to the Froglet entry .flet or froglet.fletproj file, relative to the workspace folder. Source imports are resolved from its directory. When empty, the nearest parent containing main.flet or froglet.fletproj is used."
         },
         "froglet.interfacePaths": {
           "type": "array",
@@ -68,12 +68,24 @@
           "scope": "resource",
           "description": "Optional named function for VM or strict IL execution. Empty runs the whole file. Function mode is unsupported for Core window projects."
         },
+        "froglet.runner.root": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional --root override when running a froglet.fletproj. The path is relative to the manifest and is mutually exclusive with function and event overrides."
+        },
+        "froglet.runner.event": {
+          "type": "string",
+          "default": "",
+          "scope": "resource",
+          "description": "Optional qualified --event override when running a froglet.fletproj. It is mutually exclusive with root and function overrides; repeatable --arg values are supported."
+        },
         "froglet.runner.arguments": {
           "type": "array",
           "items": { "type": ["string", "number", "boolean", "null"] },
           "default": [],
           "scope": "resource",
-          "description": "Default repeatable VM/IL function --arg scalar values. Objects, Lists, Maps, and ref values require the C# API."
+          "description": "Default repeatable VM/IL function or event --arg scalar values. Objects, Lists, Maps, and ref values require the C# API."
         },
         "froglet.runner.ilFunction": {
           "type": "string",
@@ -134,7 +146,7 @@
     "commands": [
       {
         "command": "froglet.runFile",
-        "title": "Run Froglet File...",
+        "title": "Run Froglet File or Project...",
         "category": "Froglet",
         "icon": "$(run)"
       }
@@ -143,14 +155,14 @@
       "editor/title": [
         {
           "command": "froglet.runFile",
-          "when": "editorLangId == froglet",
+          "when": "editorLangId == froglet || editorLangId == froglet-project",
           "group": "navigation"
         }
       ],
       "editor/context": [
         {
           "command": "froglet.runFile",
-          "when": "editorLangId == froglet",
+          "when": "editorLangId == froglet || editorLangId == froglet-project",
           "group": "run@1"
         }
       ]

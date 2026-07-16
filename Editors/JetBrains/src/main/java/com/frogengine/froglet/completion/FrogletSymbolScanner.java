@@ -792,6 +792,11 @@ public final class FrogletSymbolScanner {
         StringBuilder name = new StringBuilder(tokens.get(index).text());
         int cursor = index + 1;
         boolean nestedInvalid = false;
+        while (cursor + 1 < tokens.size() && tokens.get(cursor).type() == FrogletTokenTypes.DOT &&
+            isIdentifier(tokens.get(cursor + 1))) {
+            name.append('.').append(tokens.get(cursor + 1).text());
+            cursor += 2;
+        }
         if (cursor < tokens.size() && tokens.get(cursor).text().equals("<")) {
             name.append('<');
             cursor++;

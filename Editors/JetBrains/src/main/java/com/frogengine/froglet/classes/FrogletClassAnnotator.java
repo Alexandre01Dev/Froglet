@@ -8,6 +8,7 @@ import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
 import com.frogengine.froglet.psi.FrogletInterfaceDeclaration;
 import com.frogengine.froglet.psi.FrogletSuperExpression;
 import com.frogengine.froglet.psi.FrogletVariableDeclaration;
+import com.frogengine.froglet.modules.FrogletModuleResolver;
 import com.frogengine.froglet.completion.FrogletNumericTypes;
 import com.frogengine.froglet.highlighting.FrogletSyntaxHighlighter;
 import com.intellij.lang.annotation.AnnotationHolder;
@@ -214,20 +215,22 @@ public final class FrogletClassAnnotator implements Annotator {
             String baseName = declaration.getBaseClassName();
             if (baseName != null) {
                 typeHighlight(holder, headerTypeElement(declaration, baseName));
-                if (FrogletClassSupport.findInterface(file, baseName) != null) {
+                PsiElement baseType = FrogletModuleResolver.resolveType(file, baseName);
+                if (baseType instanceof FrogletInterfaceDeclaration) {
                     error(holder, headerTypeElement(declaration, baseName),
                         "FLET1422 Interface '" + baseName + "' cannot be extended as a class.");
-                } else if (!baseName.equals("Error") && FrogletClassSupport.findClass(file, baseName) == null) {
+                } else if (!baseName.equals("Error") && !(baseType instanceof FrogletClassDeclaration)) {
                     error(holder, headerTypeElement(declaration, baseName),
                         "FLET1421 Unknown base class '" + baseName + "'.");
                 }
             }
             for (String interfaceName : declaration.getInterfaceNames()) {
                 typeHighlight(holder, headerTypeElement(declaration, interfaceName));
-                if (FrogletClassSupport.findClass(file, interfaceName) != null) {
+                PsiElement interfaceType = FrogletModuleResolver.resolveType(file, interfaceName);
+                if (interfaceType instanceof FrogletClassDeclaration) {
                     error(holder, headerTypeElement(declaration, interfaceName),
                         "FLET1424 Type '" + interfaceName + "' is not an interface.");
-                } else if (!interfaceName.equals("Disposable") && FrogletClassSupport.findInterface(file, interfaceName) == null) {
+                } else if (!interfaceName.equals("Disposable") && !(interfaceType instanceof FrogletInterfaceDeclaration)) {
                     error(holder, headerTypeElement(declaration, interfaceName),
                         "FLET1423 Unknown interface '" + interfaceName + "'.");
                 }
@@ -244,10 +247,11 @@ public final class FrogletClassAnnotator implements Annotator {
             if (name == null) continue;
             for (String baseName : declaration.getBaseInterfaceNames()) {
                 typeHighlight(holder, headerTypeElement(declaration, baseName));
-                if (FrogletClassSupport.findClass(file, baseName) != null) {
+                PsiElement baseType = FrogletModuleResolver.resolveType(file, baseName);
+                if (baseType instanceof FrogletClassDeclaration) {
                     error(holder, headerTypeElement(declaration, baseName),
                         "FLET1424 Type '" + baseName + "' is not an interface.");
-                } else if (FrogletClassSupport.findInterface(file, baseName) == null) {
+                } else if (!(baseType instanceof FrogletInterfaceDeclaration)) {
                     error(holder, headerTypeElement(declaration, baseName),
                         "FLET1423 Unknown interface '" + baseName + "'.");
                 }

@@ -154,15 +154,21 @@ function parameterLabel(parameter, symbol, index) {
 }
 
 function isTypeCompletionPosition(prefix) {
-  return isDefiniteTypeCompletionPosition(prefix) ||
-    /(?:^|[\n;{}])\s*(?:(?:var|const)\s+)?[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix);
+  if (isDefiniteTypeCompletionPosition(prefix)) return true;
+  if (/(?:^|[\n;{}])\s*(?:(?:var|const)\s+)?[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix)) return true;
+  const qualified = /(?:^|[\n;{}])\s*(?:(?:var|const)\s+)?([\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*)$/u.exec(prefix);
+  if (!qualified) return false;
+  const leaf = qualified[1].split(".").at(-1) ?? "";
+  return /^[\p{Lu}_]/u.test(leaf);
 }
 
 function isDefiniteTypeCompletionPosition(prefix) {
-  return /:\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix) || /:\s*$/u.test(prefix) ||
-    /\bis\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix) || /\bis\s*$/u.test(prefix) ||
-    /\b(?:abstract\s+)?class\s+[\p{L}_][\p{L}\p{Nd}_]*\s+extends\s+[\p{L}\p{Nd}_]*$/u.test(prefix) ||
-    /\b(?:abstract\s+class|class|interface)\s+[\p{L}_][\p{L}\p{Nd}_]*(?:\s+extends\s+[\p{L}_][\p{L}\p{Nd}_]*)?\s*:\s*(?:[\p{L}_][\p{L}\p{Nd}_]*\s*,\s*)*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(prefix) ||
+  const qualifiedType = "[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*";
+  const qualifiedTypePrefix = `${qualifiedType}(?:\\.)?`;
+  return new RegExp(`:\\s*${qualifiedTypePrefix}$`, "u").test(prefix) || /:\s*$/u.test(prefix) ||
+    new RegExp(`\\bis\\s*${qualifiedTypePrefix}$`, "u").test(prefix) || /\bis\s*$/u.test(prefix) ||
+    new RegExp(`\\b(?:abstract\\s+)?class\\s+${qualifiedType}\\s+extends\\s*(?:${qualifiedTypePrefix})?$`, "u").test(prefix) ||
+    new RegExp(`\\b(?:abstract\\s+class|class|interface)\\s+${qualifiedType}(?:\\s+extends\\s+${qualifiedType})?\\s*:\\s*(?:${qualifiedType}\\s*,\\s*)*(?:${qualifiedTypePrefix})?$`, "u").test(prefix) ||
     insideListTypeArgument(prefix);
 }
 

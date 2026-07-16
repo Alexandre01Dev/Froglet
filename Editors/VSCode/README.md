@@ -50,25 +50,29 @@ Features include:
 - `ref` parameters, explicit call-site modifiers, local aliases, writable native-property and List/Map index targets,
   invariant type checks, and all compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) on mutable bindings, fields,
   native properties, and indexes.
-- a **Run Froglet File...** editor action with a VM/IL selector, an optional named function, repeatable scalar
+- a **Run Froglet File or Project...** editor action with a VM/IL selector, manifest startup target overrides,
+  an optional named function/event, repeatable scalar
   arguments, VM instruction/window settings, and unchanged runner output in a dedicated task terminal.
 
-## Run a Froglet file
+## Run a Froglet file or project
 
-Open a physical `.flet` file and select the run icon, **Froglet: Run Froglet File...** from the Command Palette, or
-the editor context-menu action. The extension discovers `Core/Core.csproj` in the file or workspace parents. Select
-VM for bytecode/Core scenes. In either backend, enter an optional named function and a JSON scalar array such as
+Open a physical `.flet` or `froglet.fletproj` file and select the run icon, **Froglet: Run Froglet File or Project...**
+from the Command Palette, or the editor context-menu action. The extension discovers `Core/Core.csproj` in the file or
+workspace parents. Select VM for bytecode/Core scenes. For a project manifest, choose one mutually exclusive startup
+override: a relative root `.flet` path, a function identifier, or a qualified event name. The manifest's `startup`
+declaration is used when no override is selected. Function and event targets accept a JSON scalar array such as
 `[42, true, "hello world", null]`; every value becomes one `--arg` option. VM function mode initializes the module,
 preserves globals, and applies an independent instruction budget to initialization and invocation. Objects, Lists,
 Maps, and `ref` arguments require `FletVirtualMachine.InvokeFunction()` from C#. Function mode rejects Core window
-projects in both backends.
+projects in both backends. The `froglet.runner.root`, `froglet.runner.function`, and `froglet.runner.event` settings
+are mutually exclusive and map directly to the CLI overrides.
 
 With no function, IL executes the whole file through one shared typed .NET IL module containing the initializer and
 event handlers. Supported Core window scripts use IL dispatch for `game.start`, `game.update`, and
 `game.fixedUpdate`, preserving globals, collections, and objects across callbacks; unsupported mixed VM/IL cases are
 reported explicitly rather than silently rewritten.
 
-Advanced defaults are available under `froglet.runner.*` for the initial mode, function/arguments, instruction
+Advanced defaults are available under `froglet.runner.*` for the initial mode, root/function/event targets and arguments, instruction
 limit, IL budget mode, window width/height, and title. The old `ilFunction`/`ilArguments` settings remain as deprecated
 compatibility aliases. The task invokes `dotnet` directly and does not rewrite the runner's backend, timing,
 instruction count, result, or cache output. Strict function IL never falls back. All 51 Froglet bytecode opcodes are
@@ -99,7 +103,7 @@ When the setting is empty, the extension searches upward from the current file f
 marker exists, it uses the workspace folder, or the file's directory for a loose file. Native paths from shared
 metadata take precedence over source module paths with the same qualified name.
 
-## Project auto-includes
+## Project auto-includes and startup
 
 For a physical entry file, the extension discovers the nearest `froglet.fletproj` in its directory or a parent. The
 manifest is line-oriented, accepts `#` comments and optional semicolons, and currently supports only registered native
@@ -108,10 +112,15 @@ modules:
 ```text
 include std
 include core;
+startup Scripts/Game.flet function main
 ```
 
 An existing manifest replaces the default list; without one, only `std` is automatic. In a `.flet` source,
 `exclude core;` removes that automatic module for that file. An explicit import still works after exclusion.
+There may be at most one startup declaration. Its `.flet` path is manifest-relative and cannot contain `.`/`..` or
+escape the project. Valid targets are `root`, `function <identifier>`, and `event <qualified-name>`; malformed or
+duplicate declarations produce FLET1505/FLET1506. Completion and Ctrl+Click resolve paths, functions, source events,
+and native events from the workspace/interface registry.
 
 ## Native interface declarations
 

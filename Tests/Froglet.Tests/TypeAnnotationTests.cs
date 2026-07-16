@@ -422,7 +422,7 @@ public sealed class TypeAnnotationTests
     public void Compile_ReportsUnknownTypes()
     {
         FletCompilationResult compilation = FletCompilation
-            .Create("fun use(value: Missing): Missing { return value; }")
+            .Create("fun identity(value: Missing): Missing { return value; }")
             .Compile(CreateHost());
 
         Assert.Equal(2, compilation.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1214"));

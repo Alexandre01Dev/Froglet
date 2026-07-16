@@ -1972,6 +1972,10 @@ module.exports = {
       "summary": "Import or export is outside module scope."
     },
     {
+      "code": "FLET1310",
+      "summary": "Distinct imported source types share the same declared name."
+    },
+    {
       "code": "FLET1401",
       "summary": "Invalid class placement or class member."
     },

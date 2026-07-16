@@ -1,4 +1,5 @@
 using Froglet.Diagnostics;
+using Froglet.Hosting;
 using Froglet.Text;
 
 namespace Froglet.ProjectSystem;
@@ -10,17 +11,21 @@ public sealed class FletProjectManifest
     internal FletProjectManifest(
         string filePath,
         IReadOnlyList<FletAutoInclude> autoIncludes,
+        IReadOnlyList<FletProjectFeatureAuthorization> authorizedFeatures,
         FletProjectStartup? startup)
     {
         FilePath = filePath;
         AutoIncludes = autoIncludes.Select(include => include.ModuleName).ToArray();
         Includes = autoIncludes;
+        AuthorizedFeatures = authorizedFeatures;
         Startup = startup;
     }
 
     public string FilePath { get; }
 
     public IReadOnlyList<string> AutoIncludes { get; }
+
+    public IReadOnlyList<FletProjectFeatureAuthorization> AuthorizedFeatures { get; }
 
     public FletProjectStartup? Startup { get; }
 
@@ -73,3 +78,26 @@ internal sealed record FletAutoInclude(
     string ModuleName,
     SourceText Source,
     TextSpan Span);
+
+public sealed class FletProjectFeatureAuthorization
+{
+    internal FletProjectFeatureAuthorization(
+        string name,
+        FletFeaturePermission permissions,
+        SourceText source,
+        TextSpan span)
+    {
+        Name = name;
+        Permissions = permissions;
+        Source = source;
+        Span = span;
+    }
+
+    public string Name { get; }
+
+    public FletFeaturePermission Permissions { get; }
+
+    internal SourceText Source { get; }
+
+    internal TextSpan Span { get; }
+}

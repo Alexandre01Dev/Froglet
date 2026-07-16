@@ -188,6 +188,12 @@ test("package registers optional VM/IL function execution without a default func
     packageManifest.contributes.configuration.properties["froglet.runner.ilFunction"].deprecationMessage,
     "Use froglet.runner.function instead."
   );
+  assert.equal(packageManifest.contributes.configuration.properties["froglet.runner.root"].default, "");
+  assert.equal(packageManifest.contributes.configuration.properties["froglet.runner.event"].default, "");
+  assert.match(
+    packageManifest.contributes.configuration.properties["froglet.runner.event"].description,
+    /mutually exclusive with root and function/u
+  );
 });
 
 test("generated completion metadata contains exact types, members, globals, and diagnostics", () => {

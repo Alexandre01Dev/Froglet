@@ -81,6 +81,12 @@ public final class FrogletProjectReferenceContributor extends PsiReferenceContri
                                 Matcher event = Pattern.compile("(?m)^\\s*event\\s+" + Pattern.quote(targetName) + "\\b")
                                     .matcher(text);
                                 if (event.find()) return targetPsi.findElementAt(event.start());
+                                for (String module : FrogletInterfaceSupport.registeredModules(
+                                    element.getProject()).keySet()) {
+                                    var nativeEvent = FrogletInterfaceSupport.findEvent(
+                                        element.getProject(), module, targetName);
+                                    if (nativeEvent != null) return nativeEvent;
+                                }
                             }
                             return null;
                         }

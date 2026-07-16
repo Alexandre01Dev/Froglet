@@ -1,4 +1,5 @@
 using Froglet.Compilation;
+using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
@@ -10,6 +11,17 @@ namespace Froglet.Tests;
 
 public sealed class ProjectManifestTests
 {
+    [Fact]
+    public void Parse_ExposesQualifiedFeatureUses()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("use core.ecs;");
+
+        Assert.Empty(tree.Diagnostics);
+        UseDeclarationSyntax use = Assert.IsType<UseDeclarationSyntax>(tree.Root.Statements[0]);
+        Assert.Equal("core.ecs", use.FeatureQualifiedName);
+        Assert.Equal(["core", "ecs"], use.PathSegments.Select(segment => segment.Text));
+    }
+
     [Fact]
     public void Parse_ExposesAutoIncludesAndSourceExclusions()
     {
@@ -24,6 +36,45 @@ public sealed class ProjectManifestTests
         Assert.Equal(["std", "core"], manifest.Manifest!.AutoIncludes);
         ExcludeDeclarationSyntax exclude = Assert.IsType<ExcludeDeclarationSyntax>(tree.Root.Statements[0]);
         Assert.Equal("core", exclude.ModuleQualifiedName);
+    }
+
+    [Fact]
+    public void Parse_ExposesFeatureAuthorizationsAndPermissions()
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("feature core.ecs runtime compiler");
+
+        Assert.True(result.IsSuccess, FormatDiagnostics(result.Diagnostics));
+        FletProjectFeatureAuthorization feature = Assert.Single(result.Manifest!.AuthorizedFeatures);
+        Assert.Equal("core.ecs", feature.Name);
+        Assert.Equal(
+            FletFeaturePermission.Declarative |
+            FletFeaturePermission.Runtime |
+            FletFeaturePermission.Compiler,
+            feature.Permissions);
+    }
+
+    [Theory]
+    [InlineData("feature")]
+    [InlineData("feature core-ecs")]
+    [InlineData("feature core.ecs arbitrary")]
+    public void Parse_ReportsInvalidFeatureAuthorization(string declaration)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse(declaration);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("FLET1507", Assert.Single(result.Diagnostics).Code);
+    }
+
+    [Fact]
+    public void Parse_ReportsDuplicateFeatureAuthorization()
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("""
+            feature core.ecs
+            feature core.ecs runtime
+            """);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("FLET1508", Assert.Single(result.Diagnostics).Code);
     }
 
     [Theory]
@@ -174,6 +225,146 @@ public sealed class ProjectManifestTests
         Assert.Equal("FLET1504", Assert.Single(missing.Diagnostics).Code);
     }
 
+    [Fact]
+    public void Compile_ActivatesAuthorizedFeatureWithRequiredModule()
+    {
+        using TemporaryProject project = new();
+        project.Write(FletProjectManifest.DefaultFileName, """
+            include tools
+            feature test.ecs runtime
+            """);
+        string entryPath = project.Write("main.flet", """
+            use test.ecs;
+            Int result = doubleValue(21);
+            """);
+        FletHost host = CreateFeatureHost(
+            new FletFeatureManifest(
+                "test.ecs",
+                new Version(1, 0, 0),
+                FletApiVersion.V1,
+                FletFeaturePermission.Declarative | FletFeaturePermission.Runtime,
+                requiredModules: ["tools"]));
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation.Diagnostics));
+        FletFeatureManifest activeFeature = Assert.Single(compilation.Features.Features);
+        Assert.Equal("test.ecs", activeFeature.Name);
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(42), result);
+    }
+
+    [Fact]
+    public void Compile_EmbeddedHostRegistrationAuthorizesFeature()
+    {
+        FletHost host = CreateFeatureHost(CreateFeature("test.embedded"));
+
+        FletCompilationResult compilation = FletCompilation.Create("use test.embedded; Int value = 1;").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation.Diagnostics));
+    }
+
+    [Fact]
+    public void Compile_ReportsFeatureUseOutsideModuleScope()
+    {
+        FletHost host = CreateFeatureHost(CreateFeature("test.embedded"));
+
+        FletCompilationResult compilation = FletCompilation.Create("""
+            fun activate(): Void {
+                use test.embedded;
+            }
+            """).Compile(host);
+
+        Assert.Equal("FLET1309", Assert.Single(compilation.Diagnostics).Code);
+    }
+
+    [Fact]
+    public void Compile_ReportsFeatureThatIsNotInstalled()
+    {
+        using TemporaryProject project = new();
+        project.Write(FletProjectManifest.DefaultFileName, "feature missing.feature");
+        string entryPath = project.Write("main.flet", "use missing.feature;");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateHost());
+
+        Assert.Equal("FLET1601", Assert.Single(compilation.Diagnostics).Code);
+    }
+
+    [Fact]
+    public void Compile_ReportsFeatureThatIsNotAuthorized()
+    {
+        using TemporaryProject project = new();
+        project.Write(FletProjectManifest.DefaultFileName, "include tools");
+        string entryPath = project.Write("main.flet", "use test.ecs;");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateFeatureHost(CreateFeature("test.ecs")));
+
+        Assert.Equal("FLET1602", Assert.Single(compilation.Diagnostics).Code);
+    }
+
+    [Fact]
+    public void Compile_ReportsMissingFeaturePermission()
+    {
+        using TemporaryProject project = new();
+        project.Write(FletProjectManifest.DefaultFileName, "feature test.codegen");
+        string entryPath = project.Write("main.flet", "use test.codegen;");
+        FletFeatureManifest feature = new(
+            "test.codegen",
+            new Version(1, 0, 0),
+            FletApiVersion.V1,
+            FletFeaturePermission.Declarative | FletFeaturePermission.Compiler);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateFeatureHost(feature));
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
+        Assert.Equal("FLET1603", diagnostic.Code);
+        Assert.Contains("compiler", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Compile_ReportsMissingFeatureModuleDependency()
+    {
+        using TemporaryProject project = new();
+        project.Write(FletProjectManifest.DefaultFileName, "feature test.ecs runtime");
+        string entryPath = project.Write("main.flet", "use test.ecs;");
+        FletFeatureManifest feature = new(
+            "test.ecs",
+            new Version(1, 0, 0),
+            FletApiVersion.V1,
+            FletFeaturePermission.Declarative | FletFeaturePermission.Runtime,
+            requiredModules: ["tools"]);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateFeatureHost(feature));
+
+        Assert.Equal("FLET1604", Assert.Single(compilation.Diagnostics).Code);
+    }
+
+    [Fact]
+    public void Compile_ReportsIncompatibleAndDuplicateFeatureUses()
+    {
+        FletFeatureManifest first = new(
+            "test.first",
+            new Version(1, 0, 0),
+            FletApiVersion.V1,
+            incompatibleFeatures: ["test.second"]);
+        FletFeatureManifest second = CreateFeature("test.second");
+        FletHost host = new FletHostBuilder().AddFeature(first).AddFeature(second).Build();
+
+        FletCompilationResult incompatible = FletCompilation.Create("""
+            use test.first;
+            use test.second;
+            """).Compile(host);
+        FletCompilationResult duplicate = FletCompilation.Create("""
+            use test.first;
+            use test.first;
+            """).Compile(host);
+
+        Assert.Equal("FLET1605", Assert.Single(incompatible.Diagnostics).Code);
+        Assert.Equal("FLET1606", Assert.Single(duplicate.Diagnostics).Code);
+    }
+
     private static FletCompilationResult CompileFile(string filePath, FletHost host) =>
         FletCompilation.Create(File.ReadAllText(filePath), filePath).Compile(host);
 
@@ -181,6 +372,16 @@ public sealed class ProjectManifestTests
         .AddModule(new StandardFletModule(output ?? TextWriter.Null))
         .AddModule(new ToolsModule())
         .Build();
+
+    private static FletHost CreateFeatureHost(FletFeatureManifest feature) => new FletHostBuilder()
+        .AddModule(new ToolsModule())
+        .AddFeature(feature)
+        .Build();
+
+    private static FletFeatureManifest CreateFeature(string name) => new(
+        name,
+        new Version(1, 0, 0),
+        FletApiVersion.V1);
 
     private static string FormatDiagnostics(IEnumerable<Froglet.Diagnostics.Diagnostic> diagnostics) =>
         string.Join(Environment.NewLine, diagnostics.Select(diagnostic => diagnostic.ToString()));

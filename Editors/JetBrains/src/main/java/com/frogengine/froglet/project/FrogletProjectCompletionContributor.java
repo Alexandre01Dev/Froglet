@@ -57,7 +57,7 @@ public final class FrogletProjectCompletionContributor extends CompletionContrib
         String path = declaration.group(1);
         String kind = declaration.group(2);
         String targetPrefix = declaration.group(3);
-        if (path == null) {
+        if (path == null || path.isBlank()) {
             // A startup declaration always starts with a safe relative .flet path.
             addStartupFiles(parameters, "", result);
             return true;

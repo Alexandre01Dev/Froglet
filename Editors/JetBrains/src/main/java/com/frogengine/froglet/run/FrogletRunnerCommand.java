@@ -31,6 +31,9 @@ public final class FrogletRunnerCommand {
             throw new IllegalArgumentException("Use only one of --root, --function, or --event.");
         }
         if (options.root()) {
+            if (!options.arguments().isEmpty()) {
+                throw new IllegalArgumentException("Arguments require a function or event startup target.");
+            }
             command.add("--root");
         } else if (!options.functionName().isBlank()) {
             command.addAll(List.of("--function", options.functionName().strip()));

@@ -262,11 +262,11 @@ test("project manifests parse one safe startup declaration and reject duplicates
 
   const invalid = parseProjectManifest(
     "startup ../Game.flet root\nstartup /tmp/Game.flet root\nstartup Scripts/Game.txt root\n" +
-    "startup Scripts/Game.flet function bad-name\nstartup Scripts/Game.flet event scored\n",
+    "startup Scripts/Game.flet function bad-name\nstartup Scripts/Game.flet event scored\nstartup\n",
     "/virtual/froglet.fletproj",
     new Set()
   );
-  assert.equal(invalid.diagnostics.filter((entry) => entry.code === "FLET1505").length, 5);
+  assert.equal(invalid.diagnostics.filter((entry) => entry.code === "FLET1505").length, 6);
 });
 
 test("startup validation resolves source functions/events and reports missing targets", () => {
@@ -1008,19 +1008,19 @@ on game.start() {
   assert.ok(diagnostics.every((entry) => entry.message.includes("constant field 'value'")));
 });
 
-test("classes in imported source modules remain entry-only", () => {
+test("classes in imported source modules are source-visible when exported", () => {
   const root = path.resolve("/virtual/froglet-imported-class");
   const index = createModuleIndex([
-    { path: path.join(root, "main.flet"), source: "import game.model.make;" },
+    { path: path.join(root, "main.flet"), source: "import game.model.Model;" },
     {
       path: path.join(root, "game/model.flet"),
-      source: "class Model { var id: Int = 0; } export fun make(): Int { return 1; }"
+      source: "export class Model { var id: Int = 0; } export fun make(): Int { return 1; }"
     }
   ], root);
 
-  assert.ok(index.diagnostics.some((entry) =>
-    entry.code === "FLET1307" && entry.path.endsWith("game/model.flet")
-  ));
+  assert.equal(index.diagnostics.some((entry) => entry.path.endsWith("game/model.flet") &&
+    ["FLET1305", "FLET1307"].includes(entry.code)), false);
+  assert.equal(getImportedSymbols(index, path.join(root, "main.flet")).get("Model")?.kind, "class");
 });
 
 test("entry exported classes and typed globals expose C# binding names", () => {
@@ -1054,7 +1054,7 @@ export const gameTitle: String = "Froglet";
   assert.equal(resolveSymbolAt(index, modulePath, source.indexOf("player =") + 1).generatedName, "GetPlayer");
 });
 
-test("imported modules reject exported classes and globals but retain exported functions", () => {
+test("imported modules allow exported classes but still reject exported globals", () => {
   const root = path.resolve("/virtual/froglet-imported-csharp-exports");
   const index = createModuleIndex([
     { path: path.join(root, "main.flet"), source: "import game.player.make;" },
@@ -1069,8 +1069,57 @@ export fun make(): Int { return 1; }
   ], root);
   const moduleDiagnostics = index.diagnostics.filter((entry) => entry.path.endsWith("game/player.flet"));
 
-  assert.equal(moduleDiagnostics.filter((entry) => entry.code === "FLET1305").length, 2);
+  assert.equal(moduleDiagnostics.filter((entry) => entry.code === "FLET1305").length, 1);
   assert.equal(moduleDiagnostics.some((entry) => entry.code === "FLET1307"), false);
+});
+
+test("source type imports support direct, grouped, wildcard, and aliased include forms", () => {
+  const root = path.resolve("/virtual/froglet-source-type-imports");
+  const mainPath = path.join(root, "main.flet");
+  const index = createModuleIndex([
+    { path: mainPath, source: `
+import models.Player;
+import models.{Named};
+import models.*;
+include models as models;
+models.Player player = models.Player();
+` },
+    { path: path.join(root, "models.flet"), source: `
+export interface Named { fun name(): String }
+export class Player : Named { fun name(): String { return "frog"; } }
+` }
+  ], root);
+  const imported = getImportedSymbols(index, mainPath);
+  assert.equal(imported.get("Player")?.kind, "class");
+  assert.equal(imported.get("Named")?.kind, "interface");
+  assert.ok(index.diagnostics.every((entry) => entry.code !== "FLET1305"));
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1308" || entry.code === "FLET1310") === false);
+  assert.equal(resolveSymbolAt(index, mainPath, index.modulesByPath.get(mainPath).source.indexOf("models.Player") + 8)?.name, "Player");
+});
+
+test("distinct source types with the same declared name report FLET1310, including aliases", () => {
+  const root = path.resolve("/virtual/froglet-source-type-collision");
+  const index = createModuleIndex([
+    { path: path.join(root, "main.flet"), source: "include one as first;\ninclude two as second;\n" },
+    { path: path.join(root, "one.flet"), source: "export class Player { }" },
+    { path: path.join(root, "two.flet"), source: "export struct Player { }" }
+  ], root);
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1310"));
+});
+
+test("exported source type definitions navigate and reference imported qualified spellings", () => {
+  const root = path.resolve("/virtual/froglet-source-type-references");
+  const typePath = path.join(root, "models.flet");
+  const mainPath = path.join(root, "main.flet");
+  const typeSource = "export class Player { }";
+  const mainSource = "import models.Player;\nmodels.Player player = models.Player();";
+  const index = createModuleIndex([
+    { path: mainPath, source: mainSource },
+    { path: typePath, source: typeSource }
+  ], root);
+  const target = resolveSymbolAt(index, mainPath, mainSource.lastIndexOf("Player") + 1);
+  assert.equal(target?.path, typePath);
+  assert.equal(findReferences(index, target).filter((entry) => entry.path === mainPath).length, 2);
 });
 
 test("structs index as value types and static members resolve only through type receivers", () => {

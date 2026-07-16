@@ -3,11 +3,19 @@ namespace Froglet.Hosting;
 public sealed class FletHostBuilder
 {
     private readonly List<ModuleRegistration> _modules = [];
+    private readonly List<FletFeatureManifest> _features = [];
 
     public FletHostBuilder AddModule(IFletModule module, bool exposeGlobally = false)
     {
         ArgumentNullException.ThrowIfNull(module);
         _modules.Add(new ModuleRegistration(module, exposeGlobally));
+        return this;
+    }
+
+    public FletHostBuilder AddFeature(FletFeatureManifest manifest)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        _features.Add(manifest);
         return this;
     }
 
@@ -21,6 +29,13 @@ public sealed class FletHostBuilder
         HashSet<string> moduleNames = new(StringComparer.Ordinal);
         List<FletModuleInfo> moduleInfos = [];
         Dictionary<string, NativeEventDescriptor> eventsByName = new(StringComparer.Ordinal);
+        Dictionary<string, FletFeatureManifest> features = new(StringComparer.Ordinal);
+
+        foreach (FletFeatureManifest feature in _features)
+        {
+            if (!features.TryAdd(feature.Name, feature))
+                throw new InvalidOperationException($"Feature manifest '{feature.Name}' is already registered.");
+        }
 
         foreach (ModuleRegistration registration in _modules)
         {
@@ -105,7 +120,8 @@ public sealed class FletHostBuilder
             memberArrays,
             nativeTypeNames,
             eventsByName,
-            moduleInfos);
+            moduleInfos,
+            features);
     }
 
     private static void AddFunctionName(

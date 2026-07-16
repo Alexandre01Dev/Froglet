@@ -62,6 +62,165 @@ public sealed class ModuleTests
     }
 
     [Fact]
+    public void Parse_ExposesQualifiedTypeReferences()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("models.Player player = models.Player();");
+
+        Assert.Empty(tree.Diagnostics);
+        VariableDeclarationSyntax variable = Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[0]);
+        Assert.Equal("models.Player", variable.Type?.Name);
+        Assert.Equal(["models", "Player"], variable.Type?.PathSegments.Select(token => token.Text));
+    }
+
+    [Fact]
+    public void CompileModuleIl_MatchesVmForQualifiedSourceTypes()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include models.player as models;
+
+            models.Player player = models.Player("frog");
+            models.Point first = models.Point();
+            first.x = 4;
+            models.Point second = first;
+            second.x = 9;
+            export String label = player.label();
+            export Int created = models.Player.totalCreated();
+            export Int originalPoint = first.x;
+            """);
+        project.Write("models/player.flet", """
+            export interface Named {
+                fun label(): String;
+            }
+
+            export class Player : Named {
+                String name;
+                private static Int created = 0;
+
+                init(name: String) {
+                    this.name = name;
+                    Player.created += 1;
+                }
+
+                fun label(): String {
+                    return this.name + " player";
+                }
+
+                static fun totalCreated(): Int {
+                    return Player.created;
+                }
+            }
+
+            export struct Point {
+                Int x = 0;
+            }
+            """);
+
+        FletHost vmHost = CreateStandardHost();
+        FletCompilationResult vmCompilation = CompileFile(entryPath, vmHost);
+        Assert.True(vmCompilation.IsSuccess, FormatDiagnostics(vmCompilation));
+        using FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("label", out FletValue label));
+        Assert.True(vm.TryGetGlobal("created", out FletValue created));
+        Assert.True(vm.TryGetGlobal("originalPoint", out FletValue originalPoint));
+        Assert.Equal(FletValue.FromString("frog player"), label);
+        Assert.Equal(FletValue.FromInteger(1), created);
+        Assert.Equal(FletValue.FromInteger(4), originalPoint);
+
+        FletHost ilHost = CreateStandardHost();
+        FletCompilationResult ilSource = CompileFile(entryPath, ilHost);
+        Assert.True(ilSource.IsSuccess, FormatDiagnostics(ilSource));
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(ilSource.Module!, ilHost).CompileModule();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        using FletIlCompiledModule ilModule = ilCompilation.Module!;
+        ilModule.Initialize();
+        Assert.True(ilModule.TryGetExportedValue("label", out FletValue ilLabel));
+        Assert.True(ilModule.TryGetExportedValue("created", out FletValue ilCreated));
+        Assert.True(ilModule.TryGetExportedValue("originalPoint", out FletValue ilOriginalPoint));
+        Assert.Equal(label, ilLabel);
+        Assert.Equal(created, ilCreated);
+        Assert.Equal(originalPoint, ilOriginalPoint);
+    }
+
+    [Fact]
+    public void CompileAndExecute_ResolvesTransitiveImportedBaseTypes()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.player as game;
+            game.Player player = game.Player();
+            Int result = player.value();
+            """);
+        project.Write("game/entity.flet", """
+            export class Entity {
+                fun value(): Int { return 42; }
+            }
+            """);
+        project.Write("game/player.flet", """
+            import game.entity.Entity;
+            export class Player extends Entity {
+            }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, CreateStandardHost());
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(42), result);
+    }
+
+    [Fact]
+    public void Compile_RejectsDistinctImportedTypesWithTheSameDeclaredName()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.first as first;
+            include game.second as second;
+            """);
+        project.Write("game/first.flet", "export class Player { }");
+        project.Write("game/second.flet", "export class Player { }");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Diagnostic diagnostic = Assert.Single(compilation.Diagnostics, candidate => candidate.Code == "FLET1310");
+        Assert.Contains("same name", diagnostic.Message, StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("import models.player.Player;")]
+    [InlineData("import models.player.{Player};")]
+    [InlineData("import models.player.*;")]
+    [InlineData("include models.player;")]
+    public void CompileAndExecute_ImportsExportedSourceTypes(string declaration)
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", $"""
+            {declaration}
+            Player player = Player(42);
+            Int result = player.value;
+            """);
+        project.Write("models/player.flet", """
+            export class Player {
+                Int value;
+                init(value: Int) {
+                    this.value = value;
+                }
+            }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, CreateStandardHost());
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(42), result);
+    }
+
+    [Fact]
     public void CompileAndExecute_UsesQualifiedSourceModuleFunctions()
     {
         using TemporaryModuleProject project = new();

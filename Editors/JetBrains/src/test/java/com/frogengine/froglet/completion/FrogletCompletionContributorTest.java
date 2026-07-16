@@ -28,6 +28,9 @@ public final class FrogletCompletionContributorTest {
         assertTrue(FrogletCompletionContributor.inheritanceTypePosition("class Frog extends Ent").equals("base"));
         assertTrue(FrogletCompletionContributor.inheritanceTypePosition("class Frog : Named, Upd")
             .equals("interface"));
+        assertTrue(FrogletCompletionContributor.isDefiniteTypePosition("var frog: models.Player"));
+        assertTrue(FrogletCompletionContributor.inheritanceTypePosition("class Frog extends models.Entity")
+            .equals("base"));
     }
 
     @Test

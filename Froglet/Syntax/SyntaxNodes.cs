@@ -13,6 +13,26 @@ public abstract class StatementSyntax : SyntaxNode;
 
 public abstract class ExpressionSyntax : SyntaxNode;
 
+public sealed class UseDeclarationSyntax(
+    SyntaxToken useKeyword,
+    IReadOnlyList<SyntaxToken> pathSegments,
+    IReadOnlyList<SyntaxToken> dotTokens) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.UseDeclaration;
+
+    public SyntaxToken UseKeyword { get; } = useKeyword;
+
+    public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments;
+
+    public IReadOnlyList<SyntaxToken> DotTokens { get; } = dotTokens;
+
+    public string FeatureQualifiedName => string.Join('.', PathSegments.Select(segment => segment.Text));
+
+    public override TextSpan Span => TextSpan.FromBounds(
+        UseKeyword.Span.Start,
+        PathSegments.Count == 0 ? UseKeyword.Span.End : PathSegments[^1].Span.End);
+}
+
 public sealed class IncludeDeclarationSyntax(
     SyntaxToken includeKeyword,
     IReadOnlyList<SyntaxToken> pathSegments,
@@ -535,11 +555,17 @@ public sealed class TypeReferenceSyntax(
     IReadOnlyList<TypeReferenceSyntax>? typeArguments = null,
     IReadOnlyList<SyntaxToken>? commaTokens = null,
     SyntaxToken? greaterToken = null,
-    SyntaxToken? questionToken = null) : SyntaxNode
+    SyntaxToken? questionToken = null,
+    IReadOnlyList<SyntaxToken>? pathSegments = null,
+    IReadOnlyList<SyntaxToken>? dotTokens = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.TypeReference;
 
     public SyntaxToken NameToken { get; } = nameToken;
+
+    public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments ?? [nameToken];
+
+    public IReadOnlyList<SyntaxToken> DotTokens { get; } = dotTokens ?? [];
 
     public SyntaxToken? LessToken { get; } = lessToken;
 
@@ -553,7 +579,7 @@ public sealed class TypeReferenceSyntax(
 
     public bool IsNullable => QuestionToken is not null;
 
-    public string BaseName => NameToken.Text;
+    public string BaseName => string.Join('.', PathSegments.Select(segment => segment.Text));
 
     public string Name => (TypeArguments.Count == 0
         ? BaseName
@@ -562,7 +588,7 @@ public sealed class TypeReferenceSyntax(
 
     public override TextSpan Span => TextSpan.FromBounds(
         NameToken.Span.Start,
-        QuestionToken?.Span.End ?? GreaterToken?.Span.End ?? NameToken.Span.End);
+        QuestionToken?.Span.End ?? GreaterToken?.Span.End ?? PathSegments[^1].Span.End);
 }
 
 public sealed class ParameterSyntax(

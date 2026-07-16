@@ -9,6 +9,7 @@ public sealed class FletHost
     private readonly IReadOnlySet<string> _nativeTypeNames;
     private readonly IReadOnlyDictionary<string, FletModuleInfo> _modules;
     private readonly IReadOnlyDictionary<string, NativeEventDescriptor> _eventsByName;
+    private readonly IReadOnlyDictionary<string, FletFeatureManifest> _features;
 
     internal FletHost(
         IReadOnlyDictionary<string, NativeFunctionDescriptor> functionsByName,
@@ -17,7 +18,8 @@ public sealed class FletHost
         IReadOnlyDictionary<string, NativeMemberDescriptor[]> membersByName,
         IReadOnlySet<string> nativeTypeNames,
         IReadOnlyDictionary<string, NativeEventDescriptor> eventsByName,
-        IReadOnlyList<FletModuleInfo> modules)
+        IReadOnlyList<FletModuleInfo> modules,
+        IReadOnlyDictionary<string, FletFeatureManifest> features)
     {
         _functionsByName = functionsByName;
         _functionsById = functionsById;
@@ -26,6 +28,7 @@ public sealed class FletHost
         _nativeTypeNames = nativeTypeNames;
         _eventsByName = eventsByName;
         _modules = modules.ToDictionary(module => module.Name, StringComparer.Ordinal);
+        _features = features;
     }
 
     public bool TryResolveFunction(string name, out NativeFunctionDescriptor? descriptor) =>
@@ -76,6 +79,13 @@ public sealed class FletHost
 
     public bool TryResolveEvent(string name, out NativeEventDescriptor? descriptor) =>
         _eventsByName.TryGetValue(name, out descriptor);
+
+    public bool TryGetFeatureManifest(string name, out FletFeatureManifest? manifest) =>
+        _features.TryGetValue(name, out manifest);
+
+    public IReadOnlyList<FletFeatureManifest> Features => _features.Values
+        .OrderBy(feature => feature.Name, StringComparer.Ordinal)
+        .ToArray();
 
     /// <summary>Gets the native events registered by a module.</summary>
     public IReadOnlyList<NativeEventDescriptor> GetEventsForModule(string moduleName) =>

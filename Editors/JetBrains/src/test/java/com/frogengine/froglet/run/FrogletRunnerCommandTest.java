@@ -116,6 +116,42 @@ public final class FrogletRunnerCommandTest {
     }
 
     @Test
+    public void acceptsProjectManifestAndStartupOverrides() {
+        Path root = Path.of("/repo");
+        Path manifest = root.resolve("froglet.fletproj");
+        FrogletRunnerCommand.Options projectStartup = new FrogletRunnerCommand.Options(
+            FrogletRunnerCommand.Mode.VM, "", "", false, List.of(),
+            FrogletRunnerCommand.BudgetMode.OFF, "", "", "", "");
+        assertEquals(List.of(
+            "dotnet", "run", "--project", root.resolve("Core/Core.csproj").toString(), "--",
+            manifest.toString(), "--mode", "vm"
+        ), FrogletRunnerCommand.build(root.resolve("Core/Core.csproj"), manifest, projectStartup));
+
+        FrogletRunnerCommand.Options event = new FrogletRunnerCommand.Options(
+            FrogletRunnerCommand.Mode.VM, "", "game.start", false, List.of("42"),
+            FrogletRunnerCommand.BudgetMode.OFF, "", "", "", "");
+        assertTrue(FrogletRunnerCommand.build(root.resolve("Core/Core.csproj"), manifest, event)
+            .containsAll(List.of("--event", "game.start", "--arg", "42")));
+
+        FrogletRunnerCommand.Options rootOverride = new FrogletRunnerCommand.Options(
+            FrogletRunnerCommand.Mode.VM, "", "", true, List.of(),
+            FrogletRunnerCommand.BudgetMode.OFF, "", "", "", "");
+        assertTrue(FrogletRunnerCommand.build(root.resolve("Core/Core.csproj"), manifest, rootOverride)
+            .contains("--root"));
+    }
+
+    @Test(expected = IllegalArgumentException.class)
+    public void rejectsConflictingStartupOverrides() {
+        FrogletRunnerCommand.build(
+            Path.of("/repo/Core/Core.csproj"),
+            Path.of("/repo/froglet.fletproj"),
+            new FrogletRunnerCommand.Options(
+                FrogletRunnerCommand.Mode.VM, "main", "game.start", true, List.of(),
+                FrogletRunnerCommand.BudgetMode.OFF, "", "", "", "")
+        );
+    }
+
+    @Test
     public void buildsStrictIlCommandWithFunctionAndRepeatableArguments() {
         Path root = Path.of("/repo");
         assertEquals(List.of(

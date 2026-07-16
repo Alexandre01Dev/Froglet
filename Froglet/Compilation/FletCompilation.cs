@@ -46,7 +46,7 @@ public sealed class FletCompilation
 
         SourceModuleGraphResult graphResult = SourceModuleGraphBuilder.Build(SyntaxTree, host, projectSettings);
         if (!graphResult.IsSuccess)
-            return new FletCompilationResult(null, graphResult.Diagnostics);
+            return new FletCompilationResult(null, graphResult.Diagnostics, graphResult.Graph?.Features);
 
         BytecodeCompiler compiler = new(graphResult.Graph!, host);
         return compiler.Compile();

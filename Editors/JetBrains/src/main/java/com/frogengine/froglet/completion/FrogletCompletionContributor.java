@@ -38,8 +38,9 @@ import java.util.regex.Pattern;
 
 public final class FrogletCompletionContributor extends CompletionContributor {
     static boolean isDefiniteTypePosition(String prefix) {
-        return prefix.matches("(?s).*:\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*$") ||
-            prefix.matches("(?s).*:\\s*$") || prefix.matches("(?s).*\\bis\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*$") ||
+        String qualified = "[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*";
+        return prefix.matches("(?s).*:\\s*" + qualified + "(?:\\.)?$") ||
+            prefix.matches("(?s).*:\\s*$") || prefix.matches("(?s).*\\bis\\s*[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*\\.?$") ||
             prefix.matches("(?s).*\\bis\\s*$") || inheritanceTypePosition(prefix) != null ||
             insideListTypeArgument(prefix);
     }
@@ -59,6 +60,13 @@ public final class FrogletCompletionContributor extends CompletionContributor {
     }
 
     static String inheritanceTypePosition(String prefix) {
+        String qualified = "[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*";
+        if (prefix.matches("(?s).*\\b(?:abstract\\s+)?class\\s+" + qualified + "\\s+extends\\s+" + qualified + "$") ||
+            prefix.matches("(?s).*\\b(?:abstract\\s+)?class\\s+" + qualified + "\\s+extends\\s*$")) return "base";
+        if (prefix.matches("(?s).*\\b(?:(?:abstract\\s+)?class|interface)\\s+" + qualified +
+            "(?:\\s+extends\\s+" + qualified + ")?\\s*:\\s*(?:" + qualified + "\\s*,\\s*)*" + qualified + "$") ||
+            prefix.matches("(?s).*\\b(?:(?:abstract\\s+)?class|interface)\\s+" + qualified +
+                "(?:\\s+extends\\s+" + qualified + ")?\\s*:\\s*(?:" + qualified + "\\s*,\\s*)*$")) return "interface";
         if (prefix.matches(
             "(?s).*\\b(?:abstract\\s+)?class\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+extends\\s+" +
                 "[\\p{L}_][\\p{L}\\p{Nd}_]*$"
@@ -188,7 +196,12 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 addNativeModules(result);
             } else if (definiteTypePosition) {
                 String inheritancePosition = inheritanceTypePosition(prefix);
-                if (inheritancePosition == null) addTypes(result, parameters.getOriginalFile());
+                if (inheritancePosition == null) {
+                    Matcher qualifiedType = Pattern.compile("(?s).*:\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)\\.$")
+                        .matcher(prefix);
+                    if (qualifiedType.matches()) addQualifiedTypes(result, parameters.getOriginalFile(), qualifiedType.group(1));
+                    else addTypes(result, parameters.getOriginalFile());
+                }
                 else addInheritanceTypes(result, parameters.getOriginalFile(), inheritancePosition.equals("base"));
                 if (isNullableSuffixPosition(prefix)) {
                     result.addElement(LookupElementBuilder.create("?")
@@ -219,10 +232,10 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 if (receiverType.equals("Any") && prefix.matches("(?s).*\\bthis\\s*\\.[\\p{L}\\p{Nd}_]*$")) {
                     receiverType = enclosing == null || enclosing.getName() == null ? "Any" : enclosing.getName();
                 }
-                Matcher qualifiedReceiver = Pattern.compile("(?s).*\\b([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\.\\s*[\\p{L}\\p{Nd}_]*$")
+                Matcher qualifiedReceiver = Pattern.compile("(?s).*\\b([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)\\s*\\.\\s*[\\p{L}\\p{Nd}_]*$")
                     .matcher(prefix);
                 boolean typeQualifiedReceiver = qualifiedReceiver.matches() &&
-                    FrogletClassSupport.findType(parameters.getOriginalFile(), qualifiedReceiver.group(1)) != null;
+                    FrogletModuleResolver.resolveType(parameters.getOriginalFile(), qualifiedReceiver.group(1)) != null;
                 if (typeQualifiedReceiver) receiverType = qualifiedReceiver.group(1);
                 addMembers(
                     result,
@@ -557,10 +570,35 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                         .withTypeText("interface", true));
                 }
             }
+            for (FrogletModuleResolver.SourceTypeCandidate candidate :
+                FrogletModuleResolver.sourceTypeCandidates(file)) {
+                if (FrogletClassSupport.findType(file, candidate.name()) != null) continue;
+                LookupElementBuilder element = LookupElementBuilder.create(candidate.name())
+                    .withTypeText(candidate.qualifiedName() + " · exported source type", true);
+                result.addElement(withAutoImport(element, candidate.qualifiedName()));
+            }
             for (String collectionType : List.of("List", "Map")) {
                 if (!FrogletGeneratedSyntax.TYPE_NAMES.contains(collectionType)) {
                     result.addElement(LookupElementBuilder.create(collectionType)
                         .withTypeText("builtin collection type", true));
+                }
+            }
+        }
+
+        private static void addQualifiedTypes(CompletionResultSet result, PsiFile file, String modulePath) {
+            List<String> segments = Arrays.asList(modulePath.split("\\."));
+            for (FrogletModuleResolver.CompletionCandidate candidate :
+                FrogletModuleResolver.completionCandidates(file, segments)) {
+                result.addElement(LookupElementBuilder.create(candidate.lookup())
+                    .withTypeText(candidate.detail(), true));
+            }
+            FrogletModuleResolver.IncludeSpec alias = FrogletModuleResolver.resolveIncludeAlias(file, modulePath);
+            if (alias != null) {
+                for (PsiElement type : FrogletModuleResolver.exportedTypesForInclude(file, alias)) {
+                    if (type instanceof com.intellij.psi.PsiNamedElement named && named.getName() != null) {
+                        result.addElement(LookupElementBuilder.create(named.getName())
+                            .withTypeText(alias.moduleName() + " · exported source type", true));
+                    }
                 }
             }
         }
@@ -737,6 +775,12 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                         .withTailText(function.getSignature().substring(function.getName().length()), true)
                         .withTypeText(include.moduleName() + " · source export", true));
                 } else {
+                    PsiElement sourceType = FrogletModuleResolver.resolveAliasType(file, alias, symbol.name());
+                    if (sourceType instanceof com.intellij.psi.PsiNamedElement named && named.getName() != null) {
+                        result.addElement(LookupElementBuilder.create(named.getName())
+                            .withTypeText(include.moduleName() + " · exported source type", true));
+                        continue;
+                    }
                     PsiElement sourceEvent = FrogletModuleResolver.resolveAliasEvent(file, alias, symbol.name());
                     if (sourceEvent != null) {
                         String sourceText = sourceEvent.getContainingFile().getText();
@@ -843,12 +887,16 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 result.addElement(element);
             }
             addCollectionMembers(result, runtimeReceiverType, realTimeContext);
-            PsiElement typeDeclaration = FrogletClassSupport.findType(file, receiverType);
+            PsiElement typeDeclaration = FrogletModuleResolver.resolveType(file, receiverType);
             if (typeDeclaration != null) {
                 FrogletClassDeclaration declaration = typeDeclaration instanceof FrogletClassDeclaration value
                     ? value : null;
                 boolean insideDeclaringClass = declaration == enclosingClass;
-                for (PsiElement member : FrogletClassSupport.membersIncludingInherited(file, receiverType)) {
+                PsiFile declarationFile = typeDeclaration.getContainingFile();
+                String declarationName = typeDeclaration instanceof com.intellij.psi.PsiNamedElement named &&
+                    named.getName() != null ? named.getName() : receiverType;
+                for (PsiElement member : FrogletClassSupport.membersIncludingInherited(
+                    declarationFile == null ? file : declarationFile, declarationName)) {
                     if (member instanceof FrogletFieldDeclaration field && field.getName() != null) {
                         if (field.isStatic() != typeQualifiedReceiver) continue;
                         FrogletClassDeclaration fieldClass =

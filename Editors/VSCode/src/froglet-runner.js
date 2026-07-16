@@ -26,6 +26,9 @@ function buildRunnerArguments(options) {
     throw new Error("Runner startup overrides --root, --function, and --event are mutually exclusive.");
   }
   if (rootFile) {
+    if ((options.arguments?.length ?? 0) > 0) {
+      throw new Error("Startup arguments require a --function or --event selection.");
+    }
     result.push("--root", rootFile);
   } else if (functionName) {
     result.push("--function", functionName);
@@ -90,8 +93,15 @@ function resolveCoreProject(entryFile, workspaceRoot, existsSync) {
   return undefined;
 }
 
-function backendStatus(mode, functionName = "", budgetMode = "off", maxInstructions = 0) {
+function backendStatus(mode, functionName = "", budgetMode = "off", maxInstructions = 0, eventName = "") {
   if (mode === "vm") {
+    if (eventName.trim()) {
+      return {
+        label: "VM (event)",
+        description: "VM event mode initializes the module, preserves its globals, then dispatches the named " +
+          "event with scalar CLI arguments. Core window projects remain unsupported with explicit startup overrides."
+      };
+    }
     if (functionName.trim()) {
       return {
         label: "VM (function)",
@@ -103,6 +113,13 @@ function backendStatus(mode, functionName = "", budgetMode = "off", maxInstructi
     return {
       label: "VM",
       description: "VM bytecode execution selected; a configured maximum uses exact instruction accounting."
+    };
+  }
+  if (eventName.trim()) {
+    return {
+      label: "IL (event)",
+      description: "Typed .NET IL event dispatch selected. The runner reports the selected backend and preserves " +
+        "globals across the shared module initializer and event handlers. " + ilBudgetDescription(budgetMode, maxInstructions)
     };
   }
   if (functionName.trim()) {

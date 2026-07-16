@@ -321,7 +321,7 @@
             "fileName", "declarationKeyword", "commentPrefix", "optionalSemicolon", "discovery",
             "defaultAutoIncludes", "existingManifestReplacesDefault", "sourceExclusionKeyword",
             "startupKeyword", "startupTargets", "startupFileExtension", "startupPathPolicy",
-            "maxStartupDeclarations", "runnerOverrides"
+            "maxStartupDeclarations", "runnerOverrides", "featureKeyword", "featurePermissions"
           ],
           "properties": {
             "fileName": { "const": "froglet.fletproj" },
@@ -337,7 +337,9 @@
             "startupFileExtension": { "const": ".flet" },
             "startupPathPolicy": { "const": "manifestRelativeSafe" },
             "maxStartupDeclarations": { "const": 1 },
-            "runnerOverrides": { "const": ["root", "function", "event"] }
+            "runnerOverrides": { "const": ["root", "function", "event"] },
+            "featureKeyword": { "const": "feature" },
+            "featurePermissions": { "const": ["declarative", "runtime", "compiler", "native"] }
           }
         }
       }

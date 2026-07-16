@@ -916,7 +916,7 @@ The final path segment is the local symbol name. For a source import, the preced
 relative to the entry directory. `game.math.isOdd` therefore loads `game/math.flet`. For a native import, the whole
 path resolves against a C# module registration such as `core.createSprite`.
 
-Source functions are private by default. Only an explicitly exported function can cross a file boundary:
+Source functions and types are private by default. Only an explicitly exported declaration can cross a file boundary:
 
 ```flet
 export fun isOdd(value: Int): Bool {
@@ -926,19 +926,27 @@ export fun isOdd(value: Int): Bool {
 fun privateHelper(): Int {
     return 42;
 }
+
+export class Player {
+    String name = "frog";
+}
 ```
 
 Imports and exports are allowed only at module scope. The compiler resolves the complete graph, rejects cycles and
 missing or private symbols, and emits one linked bytecode module. Calls use function or native descriptor IDs, so
 imports add no dynamic lookup to the frame loop. Every instruction retains its source-file index for diagnostics.
 
-Grouped imports name several symbols between braces. Wildcard imports expose every exported source function or every
-registered native function in a module. Expansion happens during compilation, and conflicting local names produce
-`FLET1308` instead of silently shadowing one another.
+Grouped imports name several symbols between braces. Wildcard imports expose every exported source function, event
+contract, class, struct, or interface, or every registered native function in a module. Expansion happens during
+compilation, and conflicting local names produce `FLET1308` instead of silently shadowing one another.
 
-In this milestone, imported source files may contain imports, includes, auto-include exclusions, private functions,
-exported functions, and event contracts. Executable top-level statements and event handlers belong to the entry
-file. Re-exports, exported variables, online package dependencies, and imported classes are future work.
+Imported source files may contain imports, includes, auto-include exclusions, functions, event contracts, classes,
+structs, and interfaces. Type references may be qualified (`models.Player`) and retain the defining class ID in both
+VM and typed IL. Constructors, static members, inheritance, nullable/generic annotations, and `is` checks resolve
+through the same linked type. Distinct imported types with the same declared name are currently rejected with
+`FLET1310`, even when aliases differ, to prevent name-based runtime ambiguity. Executable top-level statements and
+event handlers belong to the entry file. Re-exports, exported variables from dependencies, online package
+dependencies, and native module type imports remain future work.
 
 ### 15.1 Project Manifest, Auto-Includes, and Startup
 
@@ -949,11 +957,12 @@ The manifest is line-oriented:
 # Native modules made visible in every source module.
 include std
 include core;
+feature core.ecs runtime
 startup Scripts/Game.flet function main
 ```
 
-Each non-empty declaration is an include or one startup declaration, with an optional trailing semicolon. `#` begins
-a comment. Startup has one of these forms:
+Each non-empty declaration is an include, a feature authorization, or one startup declaration, with an optional
+trailing semicolon. `#` begins a comment. Startup has one of these forms:
 
 ```ebnf
 startup = "startup", relativeFletPath,
@@ -965,6 +974,24 @@ only module initialization, `function` invokes a named function after initializa
 handlers for the named event after initialization. Duplicate includes, duplicate startup entries, and unknown
 declarations are errors. A manifest supplies the complete auto-include list. If no manifest exists, the effective
 list is exactly `std`. A module listed by the manifest must also be registered in the C# `FletHost`.
+
+A feature authorization and its source activation have these forms:
+
+```ebnf
+featureAuthorization = "feature", qualifiedName,
+                       {"declarative" | "runtime" | "compiler" | "native"} ;
+useDeclaration = "use", qualifiedName ;
+```
+
+Every feature authorization grants `declarative`; the other independent permission flags must be written explicitly.
+The C# host installs versioned `FletFeatureManifest` values. A source module activates one with `use`. Activation fails
+when the manifest is unknown, unauthorized, requests an ungranted permission, lacks a required `include`, conflicts
+with another active feature, or is activated twice. `use` is legal only at module scope, emits no bytecode, and cannot
+download or execute an unregistered plugin. Embedded source trusts manifests explicitly registered by its host.
+
+`FletCompilationResult.Features` exposes the immutable union of successfully activated manifests. The current
+milestone establishes activation and permission metadata only; JSON package loading, annotation schemas, controlled
+parse shapes, and lowering are specified for later milestones.
 
 The standalone runner accepts either a `.flet` or `.fletproj` input. A direct `.flet` remains an explicit entry and
 does not inherit the manifest startup selection. A `.fletproj` requires `startup`; `--root`, `--function`, and
@@ -1006,8 +1033,9 @@ export Player player = Player();
 ```
 
 Function exports retain their source-module meaning. Exported entry classes and globals form the C# host contract;
-they are not yet importable as source classes or variables. `BytecodeModule.ExportedGlobals` records each exported
-name, global slot, and type, while `FletClass.IsExported` marks generated class contracts.
+exported classes, structs, and interfaces are also importable by source modules, while exported globals remain an
+entry-only C# contract. `BytecodeModule.ExportedGlobals` records each exported name, global slot, and type, while
+`FletClass.IsExported` marks generated class contracts.
 
 `FletVirtualMachine` and `FletIlCompiledModule` implement `IFletRuntimeExports`; the Core VM and IL script runtimes
 forward the same contract. C# obtains an exported object through
@@ -1070,15 +1098,24 @@ FLET1301 invalid source import or missing entry path
 FLET1302 imported module cannot be read
 FLET1303 import cycle
 FLET1304 duplicate export
-FLET1305 unsupported export from an imported source module
+FLET1305 unsupported variable export from an imported source module
 FLET1306 missing or private imported symbol
 FLET1307 executable code or event in an imported module
 FLET1308 duplicate or conflicting imported name
-FLET1309 import, export, or auto-include exclusion outside module scope
+FLET1309 import, include, use, export, or auto-include exclusion outside module scope
+FLET1310 distinct imported source types share the same declared name
 FLET1501 invalid project-manifest declaration or module name
 FLET1502 duplicate project auto-include
 FLET1503 project manifest cannot be read
 FLET1504 auto-included native module is not registered by the host
+FLET1507 invalid feature authorization in froglet.fletproj
+FLET1508 duplicate feature authorization in froglet.fletproj
+FLET1601 feature manifest is not installed
+FLET1602 feature is not authorized by froglet.fletproj
+FLET1603 feature requires an ungranted permission
+FLET1604 feature requires a missing include module
+FLET1605 incompatible features are active together
+FLET1606 duplicate feature activation in one source module
 FLET1228 invalid ref alias scope or const ref alias
 FLET1229 ref event parameter
 FLET1230 invariant ref type mismatch

@@ -27,17 +27,20 @@ Completed or largely in place:
 - Project startup and entry-point configuration with VM/IL runner parity
 - Value-semantic `struct` declarations in the VM and dynamic IL backend
 - Per-runtime `static` fields and methods on classes and structs
+- Direct, grouped, wildcard, and aliased source type imports with VM/IL parity
+- Versioned C# feature manifests, project permission flags, `use` activation, dependency/conflict validation, and an
+  immutable compilation feature registry
 
 Not complete yet:
 
 - True AOT backend
 - Mature object/type-system rules
 - Nullable type rules and default initialization semantics
-- Qualified type/class imports and broader package alias rules
+- Broader package alias rules and native module type imports
 - Standard library metadata and module/package metadata model
 - Removal of engine-specific events and APIs from the standalone Froglet language/runtime contract
-- Official runtime/compiler/native extension API
-- Syntax extension manifests and lowering pipeline
+- Runtime/compiler/native executable plugin interfaces beyond feature permission metadata
+- JSON/package feature-manifest loading, annotation schemas, controlled parser hooks, and the lowering pipeline
 - Language server architecture
 - Final diagnostics pass
 - Full spec hardening
@@ -599,6 +602,11 @@ changes before backend compilation. Every extension category is consumed through
 
 #### Phase 5.1: Activation and Registry
 
+Status: Foundation implemented. C# hosts can register versioned feature manifests; `froglet.fletproj` authorizes
+independent permission flags; source modules activate manifests with `use`; required includes, incompatibilities,
+unknown manifests, permissions, and duplicates are validated. The immutable active registry is exposed through
+`FletCompilationResult.Features`. JSON/package discovery and extension-specific registry entries remain pending.
+
 Goals:
 
 - Extend the project/module metadata model so a project can authorize and activate named feature bundles
@@ -1099,10 +1107,9 @@ fallback for these constructs. Equivalent exception-region emission remains requ
 Immediate priority order:
 
 1. Continue strengthening IL support
-2. Extend qualified includes to exported types/classes
-3. Build the metadata and permission model for modules, plugins, annotations, and `use ...` manifests
-4. Start the true AOT design and execution pipeline on the stabilized type/metadata model
-5. Only then implement syntax extensions such as ECS sugar
+2. Build the metadata and permission model for modules, plugins, annotations, and `use ...` manifests
+3. Start the true AOT design and execution pipeline on the stabilized type/metadata model
+4. Only then implement syntax extensions such as ECS sugar
 
 ## Maintenance Rule
 

@@ -1296,6 +1296,7 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1307", "Imported module contains an event or executable top-level statement."),
         new DiagnosticInfo("FLET1308", "Duplicate or conflicting local import name."),
         new DiagnosticInfo("FLET1309", "Import or export is outside module scope."),
+        new DiagnosticInfo("FLET1310", "Distinct imported source types share the same declared name."),
         new DiagnosticInfo("FLET1401", "Invalid class placement or class member."),
         new DiagnosticInfo("FLET1402", "Duplicate class or class member."),
         new DiagnosticInfo("FLET1403", "Missing field or method, or unknown class receiver for field assignment."),

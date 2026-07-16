@@ -39,8 +39,21 @@ public final class FrogletInterfaceDeclaration extends ASTWrapperPsiElement impl
         return FrogletTypeDeclarationSupport.headerTypeNames(this, false);
     }
 
+    public boolean isExported() {
+        PsiElement parent = getParent();
+        return parent != null && parent.getNode() != null &&
+            parent.getNode().getElementType() == FrogletElementTypes.EXPORT_DECLARATION;
+    }
+
     public boolean isAtModuleScope() {
-        return getParent() instanceof FrogletFile;
+        return getParent() instanceof FrogletFile || parentExportedAtModuleScope();
+    }
+
+    private boolean parentExportedAtModuleScope() {
+        PsiElement parent = getParent();
+        return parent != null && parent.getNode() != null &&
+            parent.getNode().getElementType() == FrogletElementTypes.EXPORT_DECLARATION &&
+            parent.getParent() instanceof FrogletFile;
     }
 
     @Override public PsiElement setName(@NotNull String name) throws IncorrectOperationException {

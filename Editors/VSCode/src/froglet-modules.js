@@ -32,7 +32,7 @@ function createModuleIndex(
   const index = { rootPath: normalizedRoot, modules, modulesByPath, modulesByName, nativeByPath, autoIncludes,
     projectManifest, interfaceIndex };
   for (const module of modules) {
-    resolveTypeHierarchies(module);
+    resolveTypeHierarchies(module, index);
   }
   index.diagnostics = [...collectModuleDiagnostics(index), ...(projectManifest?.diagnostics ?? [])];
   return index;
@@ -135,8 +135,15 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
         index = parsed.nextIndex;
         continue;
       }
-      if (["class", "struct"].includes(tokens[index + 1]?.text) ||
+      if (["class", "struct", "interface"].includes(tokens[index + 1]?.text) ||
           tokens[index + 1]?.text === "abstract" && ["class", "struct"].includes(tokens[index + 2]?.text)) {
+        if (tokens[index + 1].text === "interface") {
+          const parsed = parseInterface(tokens, index + 1, true);
+          if (parsed.value) classes.push(parsed.value);
+          syntaxIssues.push(...parsed.issues);
+          index = parsed.nextIndex;
+          continue;
+        }
         const classIndex = tokens[index + 1].text === "abstract" ? index + 2 : index + 1;
         const parsed = parseClass(tokens, classIndex, true, tokens[index + 1].text === "abstract",
           tokens[classIndex].text === "struct");
@@ -182,7 +189,6 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
         classes.push(parsed.value);
       }
       syntaxIssues.push(...parsed.issues);
-      executableTokens.push(token);
       index = parsed.nextIndex;
       continue;
     }
@@ -192,17 +198,15 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
         classes.push(parsed.value);
       }
       syntaxIssues.push(...parsed.issues);
-      executableTokens.push(token);
       index = parsed.nextIndex;
       continue;
     }
     if (token.text === "interface") {
-      const parsed = parseInterface(tokens, index);
+      const parsed = parseInterface(tokens, index, false);
       if (parsed.value) {
         classes.push(parsed.value);
       }
       syntaxIssues.push(...parsed.issues);
-      executableTokens.push(token);
       index = parsed.nextIndex;
       continue;
     }
@@ -333,6 +337,15 @@ function includedModuleSymbols(index, moduleName) {
       symbols.push({ name: event.name, symbol: event, kind: "source-event", module: moduleName,
         qualifiedName: `${moduleName}.${event.name}`, sourceModule });
     }
+    for (const type of (sourceModule.classes ?? []).filter((candidate) => candidate.exported)) {
+      const parameters = type.constructor?.parameters ?? [];
+      symbols.push({ name: type.name, symbol: {
+        ...type,
+        returnType: type.name,
+        signature: `${type.name}(${parameters.map((parameter) => `${parameter.name}: ${parameter.typeName}`).join(", ")}): ${type.name}`
+      }, kind: type.kind ?? "class", module: moduleName,
+        qualifiedName: `${moduleName}.${type.name}`, sourceModule });
+    }
   }
   const unique = new Map();
   for (const entry of symbols) {
@@ -420,8 +433,10 @@ function parseProjectManifest(source, filePath, registeredModules = new Set(), s
               `Auto-included native module '${match[1]}' is not registered.`));
           }
         }
-      } else if (startupMatch) {
-        const startupValue = parseStartupDeclaration(startupMatch, filePath, source, offset, line.length);
+      } else if (startupMatch || /^startup\b/u.test(code)) {
+        const startupValue = startupMatch
+          ? parseStartupDeclaration(startupMatch, filePath, source, offset, line.length)
+          : undefined;
         if (!startupValue) {
           diagnostics.push(manifestDiagnostic(filePath, source, "FLET1505", offset, line.length,
             "Invalid project startup declaration or unsafe startup file path."));
@@ -830,17 +845,19 @@ function parseClass(tokens, classIndex, exported, isAbstract = false, isStruct =
   const interfaceTypeTokens = [];
   if (tokens[cursor]?.text === "extends") {
     baseTypeToken = tokens[cursor + 1];
-    if (baseTypeToken?.kind === "identifier") {
-      baseType = baseTypeToken.text;
-      cursor += 2;
+    const parsedBase = parseTypeName(tokens, cursor + 1);
+    if (parsedBase.nextIndex > cursor + 1) {
+      baseType = parsedBase.name;
+      cursor = parsedBase.nextIndex;
     }
   }
   if (tokens[cursor]?.text === ":") {
     cursor++;
     while (tokens[cursor]?.kind === "identifier") {
-      interfaceTypes.push(tokens[cursor].text);
+      const parsedInterface = parseTypeName(tokens, cursor);
+      interfaceTypes.push(parsedInterface.name);
       interfaceTypeTokens.push(tokens[cursor]);
-      cursor++;
+      cursor = parsedInterface.nextIndex;
       if (tokens[cursor]?.text !== ",") break;
       cursor++;
     }
@@ -947,7 +964,7 @@ function parseClass(tokens, classIndex, exported, isAbstract = false, isStruct =
   };
 }
 
-function parseInterface(tokens, interfaceIndex) {
+function parseInterface(tokens, interfaceIndex, exported = false) {
   const issues = [];
   const keyword = tokens[interfaceIndex];
   const nameToken = tokens[interfaceIndex + 1];
@@ -1028,7 +1045,7 @@ function parseInterface(tokens, interfaceIndex) {
       methods,
       constructors,
       constructor: undefined,
-      exported: false,
+      exported,
       generatedMethodsRealTimeCertified: false
     },
     issues,
@@ -1158,13 +1175,30 @@ function parseTypeName(tokens, startIndex) {
   if (first?.kind !== "identifier") return { name: "Any", nextIndex: startIndex };
   let cursor = startIndex + 1;
   let name = first.text;
+  while (tokens[cursor]?.text === "." && tokens[cursor + 1]?.kind === "identifier") {
+    name += `.${tokens[cursor + 1].text}`;
+    cursor += 2;
+  }
   if (tokens[cursor]?.text === "<") {
-    let depth = 0;
-    while (cursor < tokens.length) {
-      const token = tokens[cursor++];
-      name += token.text;
-      if (token.text === "<") depth++;
-      if (token.text === ">" && --depth === 0) break;
+    name += "<";
+    cursor++;
+    let firstArgument = true;
+    while (cursor < tokens.length && tokens[cursor].text !== ">") {
+      const argument = parseTypeName(tokens, cursor);
+      if (argument.nextIndex <= cursor) break;
+      if (!firstArgument) name += ", ";
+      name += argument.name;
+      firstArgument = false;
+      cursor = argument.nextIndex;
+      if (tokens[cursor]?.text === ",") {
+        cursor++;
+      } else {
+        break;
+      }
+    }
+    if (tokens[cursor]?.text === ">") {
+      name += ">";
+      cursor++;
     }
   }
   if (tokens[cursor]?.text === "?") {
@@ -1376,7 +1410,32 @@ function isTypeDeclarationOpenBrace(tokens, openIndex) {
   return undefined;
 }
 
-function resolveTypeHierarchies(module) {
+function isSourceTypeSymbol(symbol) {
+  return Boolean(symbol && ["class", "struct", "interface"].includes(symbol.kind));
+}
+
+function resolveTypeDefinition(index, module, typeName) {
+  if (!typeName || !module) return undefined;
+  const local = module.classes.find((candidate) => candidate.name === typeName);
+  if (local) return { module, definition: local };
+  const imported = getImportedSymbols(index, module.path).get(typeName);
+  if (imported && isSourceTypeSymbol(imported)) {
+    const owner = index.modulesByPath.get(normalizePath(imported.sourcePath ?? ""));
+    const importedLeaf = imported.name?.split(".").at(-1) ?? imported.name;
+    const definition = owner?.classes.find((candidate) => candidate.name === importedLeaf);
+    if (definition) return { module: owner, definition };
+  }
+  const alias = getIncludedSymbols(index, module.path).aliases.find((entry) =>
+    entry.qualifiedName === typeName && isSourceTypeSymbol(entry.symbol));
+  if (alias) {
+    const owner = alias.sourceModule ?? index.modulesByPath.get(normalizePath(alias.symbol.sourcePath ?? ""));
+    const definition = owner?.classes.find((candidate) => candidate.name === alias.name);
+    if (definition) return { module: owner, definition };
+  }
+  return undefined;
+}
+
+function resolveTypeHierarchies(module, index) {
   const types = new Map();
   for (const definition of module.classes) {
     definition.declaredFields = definition.fields;
@@ -1398,7 +1457,8 @@ function resolveTypeHierarchies(module) {
     visiting.add(definition);
     let baseClass;
     if (definition.baseType) {
-      const resolved = types.get(definition.baseType);
+      const resolvedReference = resolveTypeDefinition(index, module, definition.baseType);
+      const resolved = resolvedReference?.definition ?? types.get(definition.baseType);
       if (definition.baseType === "Error") {
         // Error is a compiler-provided extensible base class, not a source declaration.
       } else if (!resolved) {
@@ -1413,10 +1473,11 @@ function resolveTypeHierarchies(module) {
       }
     }
     const interfaces = [];
-    for (let index = 0; index < definition.interfaceTypes.length; index++) {
-      const name = definition.interfaceTypes[index];
-      const token = definition.interfaceTypeTokens[index];
-      const resolved = types.get(name);
+    for (let interfaceIndex = 0; interfaceIndex < definition.interfaceTypes.length; interfaceIndex++) {
+      const name = definition.interfaceTypes[interfaceIndex];
+      const token = definition.interfaceTypeTokens[interfaceIndex];
+      const resolvedReference = resolveTypeDefinition(index, module, name);
+      const resolved = resolvedReference?.definition ?? types.get(name);
       if (name === "Disposable") {
         // Disposable is a compiler-provided contract rather than a source interface declaration.
       } else if (!resolved) {
@@ -1933,6 +1994,28 @@ function collectModuleDiagnostics(index) {
     }
     const importedNames = new Set();
     const includeAliases = new Set();
+    const sourceTypesByName = new Map();
+    const reportedSourceTypeCollisions = new Set();
+    const recordSourceTypes = (entries, sourceModule, declaration) => {
+      for (const entry of entries ?? []) {
+        const symbol = entry.symbol ?? entry;
+        if (!isSourceTypeSymbol(symbol)) continue;
+        const name = symbol.name ?? entry.name;
+        const owner = sourceModule ?? entry.sourceModule;
+        const identity = `${owner?.path ?? owner?.moduleName ?? ""}:${name}`;
+        const existing = sourceTypesByName.get(name);
+        if (existing && existing.identity !== identity) {
+          const collisionKey = `${name}:${identity}`;
+          if (!reportedSourceTypeCollisions.has(collisionKey)) {
+            diagnostics.push(diagnostic(module.path, "FLET1310", declaration.start, declaration.end,
+              `Source type '${name}' conflicts with another imported source type of the same declared name.`));
+            reportedSourceTypeCollisions.add(collisionKey);
+          }
+        } else if (!existing) {
+          sourceTypesByName.set(name, { identity });
+        }
+      }
+    };
     for (const include of module.includes ?? []) {
       const resolution = expandInclude(index, include);
       if (resolution.kind === "missingModule") {
@@ -1947,7 +2030,13 @@ function collectModuleDiagnostics(index) {
         }
         includeAliases.add(include.alias);
         importedNames.add(include.alias);
+        if (resolution.kind === "source") {
+          recordSourceTypes(resolution.symbols, resolution.module, include);
+        }
         continue;
+      }
+      if (resolution.kind === "source") {
+        recordSourceTypes(resolution.symbols, resolution.module, include);
       }
       for (const imported of resolution.symbols ?? []) {
         if (importedNames.has(imported.name) || localNames.has(imported.name)) {
@@ -1995,7 +2084,11 @@ function collectModuleDiagnostics(index) {
           `Module '${importDeclaration.moduleName}' does not export '${missingName}'.`));
       }
       for (const imported of resolution.symbols ?? []) {
-        if (importedNames.has(imported.name) || localNames.has(imported.name)) {
+        if (resolution.kind === "source") {
+          recordSourceTypes([imported], resolution.module, importDeclaration);
+        }
+        const isSourceType = resolution.kind === "source" && isSourceTypeSymbol(imported.symbol);
+        if (localNames.has(imported.name) || importedNames.has(imported.name) && !isSourceType) {
           diagnostics.push(diagnostic(module.path, "FLET1308", importDeclaration.start, importDeclaration.end,
             `Imported name '${imported.name}' conflicts with another module-scope name.`));
         }
@@ -2024,7 +2117,6 @@ function collectModuleDiagnostics(index) {
   for (const modulePath of importedModulePaths) {
     const module = index.modulesByPath.get(modulePath);
     for (const declaration of [
-      ...(module?.classes ?? []).filter((candidate) => candidate.exported),
       ...(module?.globals ?? []).filter((candidate) => candidate.exported)
     ]) {
       diagnostics.push(diagnostic(
@@ -2356,13 +2448,15 @@ function expandImport(index, importDeclaration) {
   }
   const requested = importDeclaration.isWildcard
     ? [...module.functions.filter((fn) => fn.exported).map((fn) => fn.name),
-      ...(module.events ?? []).filter((event) => event.exported).map((event) => event.name)]
+      ...(module.events ?? []).filter((event) => event.exported).map((event) => event.name),
+      ...module.classes.filter((type) => type.exported).map((type) => type.name)]
     : importDeclaration.selections.map((selection) => selection.text);
   const symbols = [];
   const missing = [];
   for (const name of requested) {
     const symbol = module.functions.find((fn) => fn.exported && fn.name === name) ??
-      (module.events ?? []).find((event) => event.exported && event.name === name);
+      (module.events ?? []).find((event) => event.exported && event.name === name) ??
+      module.classes.find((type) => type.exported && type.name === name);
     if (symbol) {
       symbols.push({ name, symbol, token: importDeclaration.selections.find((token) => token.text === name) });
     } else {
@@ -2421,6 +2515,15 @@ function getImportCompletions(index, prefix) {
         qualifiedName: `${module.moduleName}.${event.name}`,
         kind: "source-event",
         signature: event.signature
+      });
+    }
+    for (const type of (module.classes ?? []).filter((candidate) => candidate.exported)) {
+      candidates.push({
+        ...type,
+        name: type.name,
+        qualifiedName: `${module.moduleName}.${type.name}`,
+        kind: type.kind ?? "class",
+        signature: `${type.name}(...): ${type.name}`
       });
     }
   }
@@ -2482,7 +2585,11 @@ function importableSymbols(index, moduleName) {
   if (events.length) return events;
   return (index.modulesByName.get(moduleName)?.functions ?? [])
     .filter((fn) => fn.exported)
-    .map((fn) => ({ name: fn.name, kind: "source", signature: fn.signature }));
+    .map((fn) => ({ name: fn.name, kind: "source", signature: fn.signature }))
+    .concat((index.modulesByName.get(moduleName)?.classes ?? [])
+      .filter((type) => type.exported)
+      .map((type) => ({ ...type, name: type.name, kind: type.kind ?? "class",
+        signature: `${type.name}(...): ${type.name}` })));
 }
 
 function completionPriority(kind) {
@@ -2509,6 +2616,11 @@ function getImportedSymbols(index, modulePath) {
       ...entry.symbol,
       module: entry.module,
       sourcePath: entry.sourceModule?.path,
+      returnType: isSourceTypeSymbol(entry.symbol) ? entry.name : entry.symbol.returnType,
+      signature: isSourceTypeSymbol(entry.symbol)
+        ? `${entry.name}(${(entry.symbol.constructor?.parameters ?? []).map((parameter) =>
+          `${parameter.name}: ${parameter.typeName}`).join(", ")}): ${entry.name}`
+        : entry.symbol.signature,
       included: true,
       qualifiedName: entry.qualifiedName
     });
@@ -2520,12 +2632,67 @@ function getImportedSymbols(index, modulePath) {
         symbols.set(imported.name, {
           ...imported.symbol,
           module: resolution.module.moduleName,
-          sourcePath: resolution.module.path
+          sourcePath: resolution.module.path,
+          returnType: isSourceTypeSymbol(imported.symbol) ? imported.name : imported.symbol.returnType,
+          signature: isSourceTypeSymbol(imported.symbol)
+            ? `${imported.name}(${(imported.symbol.constructor?.parameters ?? []).map((parameter) =>
+              `${parameter.name}: ${parameter.typeName}`).join(", ")}): ${imported.name}`
+            : imported.symbol.signature
         });
       } else if (resolution.kind === "native") {
         symbols.set(imported.name, imported.symbol);
       }
     }
+  }
+  return symbols;
+}
+
+/**
+ * Return source type declarations visible to a module. Keys are the spelling
+ * accepted in type references: local/imported names are simple names, while
+ * aliased includes retain their qualified alias (for example `models.Player`).
+ */
+function getVisibleTypeSymbols(index, modulePath) {
+  const module = index.modulesByPath.get(normalizePath(modulePath));
+  const symbols = new Map();
+  for (const definition of module?.classes ?? []) {
+    symbols.set(definition.name, {
+      ...definition,
+      name: definition.name,
+      typeName: definition.name,
+      sourcePath: module.path,
+      sourceModule: module,
+      kind: definition.kind ?? (definition.isInterface ? "interface" : "class")
+    });
+  }
+  const imported = getImportedSymbols(index, modulePath);
+  for (const [name, symbol] of imported) {
+    if (!isSourceTypeSymbol(symbol) || symbols.has(name)) continue;
+    const owner = index.modulesByPath.get(normalizePath(symbol.sourcePath ?? ""));
+    const descriptor = {
+      ...symbol,
+      name,
+      typeName: name,
+      sourceModule: owner,
+      kind: symbol.kind ?? "class"
+    };
+    symbols.set(name, descriptor);
+    if (symbol.module && symbol.module.includes(".")) {
+      symbols.set(`${symbol.module}.${name}`, { ...descriptor,
+        name: `${symbol.module}.${name}`, typeName: `${symbol.module}.${name}` });
+    }
+  }
+  for (const entry of includedSymbolsForModule(index, modulePath).aliases) {
+    if (!isSourceTypeSymbol(entry.symbol)) continue;
+    symbols.set(entry.qualifiedName, {
+      ...entry.symbol,
+      name: entry.qualifiedName,
+      typeName: entry.qualifiedName,
+      sourceModule: entry.sourceModule,
+      sourcePath: entry.sourceModule?.path,
+      kind: entry.kind ?? entry.symbol.kind ?? "class",
+      alias: entry.alias
+    });
   }
   return symbols;
 }
@@ -2666,6 +2833,15 @@ function resolveSymbolAt(index, modulePath, offset) {
   if (classDefinition) {
     return classTarget(module, classDefinition);
   }
+  const qualifiedType = collectQualifiedName(module.tokens, tokenIndex);
+  const visibleTypes = getVisibleTypeSymbols(index, module.path);
+  const importedType = visibleTypes.get(qualifiedType) ?? visibleTypes.get(token.text);
+  if (importedType?.sourceModule && isClassReference(module.tokens, token) ||
+      importedType?.sourceModule && module.tokens[tokenIndex - 1]?.text === ".") {
+    const owner = importedType.sourceModule;
+    const definition = owner.classes.find((candidate) => candidate.name === (importedType.name?.split(".").at(-1) ?? token.text));
+    if (definition) return classTarget(owner, definition);
+  }
   const global = module.globals.find((candidate) => candidate.nameStart === token.start) ??
     module.globals.find((candidate) => candidate.name === token.text);
   if (global) {
@@ -2715,7 +2891,8 @@ function resolveSymbolAt(index, modulePath, offset) {
   for (const importDeclaration of module.imports) {
     const resolution = expandImport(index, importDeclaration);
     const imported = resolution.symbols?.find((entry) =>
-      entry.token?.start === token.start || entry.name === token.text && isDirectCall(module.tokens, token)
+      entry.token?.start === token.start || entry.name === token.text &&
+        (isDirectCall(module.tokens, token) || isClassReference(module.tokens, token))
     );
     if (resolution.kind === "source" && imported) {
       return target(resolution.module, imported.symbol);
@@ -2784,7 +2961,7 @@ function eventTarget(module, event) {
 function findReferences(index, symbolTarget, includeDeclaration = true) {
   const definitionModule = index.modulesByPath.get(normalizePath(symbolTarget.path));
   if (["class", "interface"].includes(symbolTarget.kind)) {
-    return findClassReferences(definitionModule, symbolTarget, includeDeclaration);
+    return findClassReferences(index, definitionModule, symbolTarget, includeDeclaration);
   }
   if (symbolTarget.kind === "global") {
     return findGlobalReferences(definitionModule, symbolTarget, includeDeclaration);
@@ -2890,7 +3067,7 @@ function renameSymbol(index, symbolTarget, newName) {
   return findReferences(index, symbolTarget, true).map((entry) => ({ ...entry, newText: newName }));
 }
 
-function findClassReferences(module, symbolTarget, includeDeclaration) {
+function findClassReferences(index, module, symbolTarget, includeDeclaration) {
   const classDefinition = module?.classes.find((candidate) => candidate.name === symbolTarget.name);
   if (!module || !classDefinition) {
     return [];
@@ -2903,6 +3080,22 @@ function findClassReferences(module, symbolTarget, includeDeclaration) {
     if (token.text === classDefinition.name && token.start !== classDefinition.nameStart &&
         isClassReference(module.tokens, token)) {
       references.push(reference(module.path, token.start, token.end));
+    }
+  }
+  if (classDefinition.exported) {
+    for (const consumer of index.modules) {
+      if (consumer.path === module.path) continue;
+      const visibleTypes = getVisibleTypeSymbols(index, consumer.path);
+      for (const token of consumer.tokens) {
+        if (token.text !== classDefinition.name || token.start === classDefinition.nameStart ||
+            !isClassReference(consumer.tokens, token)) continue;
+        const tokenIndex = consumer.tokens.indexOf(token);
+        const qualified = collectQualifiedName(consumer.tokens, tokenIndex);
+        const visible = visibleTypes.get(qualified) ?? visibleTypes.get(token.text);
+        if (visible?.sourcePath === module.path) {
+          references.push(reference(consumer.path, token.start, token.end));
+        }
+      }
     }
   }
   return deduplicateReferences(references);
@@ -3059,8 +3252,10 @@ function getExportedGlobals(index, modulePath) {
 
 function getClassMembers(index, modulePath, className, offset) {
   const module = index.modulesByPath.get(normalizePath(modulePath));
-  const classDefinition = module?.classes.find((candidate) => candidate.name === className);
-  if (!classDefinition) {
+  const resolvedType = resolveTypeDefinition(index, module, className);
+  const ownerModule = resolvedType?.module ?? module;
+  const classDefinition = resolvedType?.definition;
+  if (!classDefinition || !ownerModule) {
     return [];
   }
   const inheritedErrorMembers = inheritsError(classDefinition)
@@ -3070,7 +3265,7 @@ function getClassMembers(index, modulePath, className, offset) {
   return [
     ...inheritedErrorMembers,
     ...classDefinition.resolvedFields.filter((field) => Boolean(field.isStatic) === staticAccess).filter((field) => {
-      const declaringClass = module.classes.find((candidate) => candidate.name === field.declaringClass);
+      const declaringClass = ownerModule.classes.find((candidate) => candidate.name === field.declaringClass);
       const insideFieldClass = Number.isInteger(offset) && declaringClass?.bodyStart <= offset &&
         offset <= declaringClass?.bodyEnd;
       return !field.isPrivate || insideFieldClass;
@@ -3080,13 +3275,13 @@ function getClassMembers(index, modulePath, className, offset) {
       kind: "property",
       signature: field.signature,
       returnType: field.typeName,
-      readOnly: field.isConstant || field.isReadonly && !isOffsetInsideType(module, field.declaringClass, offset),
+      readOnly: field.isConstant || field.isReadonly && !isOffsetInsideType(ownerModule, field.declaringClass, offset),
       isPrivate: field.isPrivate,
       isReadonly: field.isReadonly,
       isConstant: field.isConstant,
       realTimeSafe: true,
       mayAllocate: false,
-      documentation: classFieldDocumentation(className, field, isOffsetInsideType(module, field.declaringClass, offset))
+      documentation: classFieldDocumentation(className, field, isOffsetInsideType(ownerModule, field.declaringClass, offset))
     })),
     ...classDefinition.resolvedMethods.filter((method) => Boolean(method.isStatic) === staticAccess).map((method) => ({
       type: className,
@@ -3231,7 +3426,7 @@ function inferReceiverClass(module, receiverIndex) {
 function isClassReference(tokens, token) {
   const index = tokens.indexOf(token);
   return [":", "extends", ","].includes(tokens[index - 1]?.text) || tokens[index + 1]?.text === "(" ||
-    tokens[index + 1]?.kind === "identifier" && tokens[index + 2]?.text === "=";
+    tokens[index + 1]?.kind === "identifier" && ["=", ";"].includes(tokens[index + 2]?.text);
 }
 
 function reference(filePath, start, end) {
@@ -3344,6 +3539,7 @@ module.exports = {
   getClassContext,
   getClassMembers,
   getClassSymbols,
+  getVisibleTypeSymbols,
   getExportedGlobals,
   getAutoImportCandidates,
   getAvailableEvents,

@@ -29,6 +29,7 @@ const {
   getClassContext,
   getClassMembers,
   getClassSymbols,
+  getVisibleTypeSymbols,
   getExportedGlobals,
   getAutoImportCandidates,
   getAvailableEvents,
@@ -141,12 +142,17 @@ function activate(context) {
               ? vscode.CompletionItemKind.Module
               : ["native-event", "source-event"].includes(candidate.kind)
                 ? vscode.CompletionItemKind.Event
+                : ["class", "struct", "interface"].includes(candidate.kind)
+                  ? candidate.kind === "interface" ? vscode.CompletionItemKind.Interface
+                    : candidate.kind === "struct" ? vscode.CompletionItemKind.Struct : vscode.CompletionItemKind.Class
                 : vscode.CompletionItemKind.Function;
             const item = completion(
               candidate.label,
               kind,
               candidate.signature ?? candidate.qualifiedName,
-              candidate.kind === "source"
+              ["class", "struct", "interface"].includes(candidate.kind)
+                ? `Exported Froglet ${candidate.kind} type.`
+                : candidate.kind === "source"
                 ? "Exported Froglet source function."
                 : candidate.kind === "native"
                   ? completionDocumentation(candidate.documentation, candidate)
@@ -171,7 +177,7 @@ function activate(context) {
         if (typeCompletionPosition) {
           const moduleIndex = await loadModuleIndex(document, context);
           const inheritanceKind = inheritanceTypeCompletionKind(beforeCaret);
-          const classTypes = [...getClassSymbols(moduleIndex, document.uri.fsPath).values()]
+          const classTypes = [...getVisibleTypeSymbols(moduleIndex, document.uri.fsPath).values()]
             .filter((classSymbol) => inheritanceKind === "base" ? !classSymbol.isInterface :
               inheritanceKind === "interface" ? classSymbol.isInterface : true)
             .map((classSymbol) => ({
@@ -281,10 +287,12 @@ function activate(context) {
           const receiverType = superClass ?? inferReceiverType(source, offset, symbols);
           const memberReceiverType = runtimeType(receiverType);
           const receiverMatch = /([\p{L}_][\p{L}\p{Nd}_]*)\s*(?:\.|\?\.)\s*[\p{L}\p{Nd}_]*$/u.exec(beforeCaret);
-          const staticReceiver = Boolean(receiverMatch &&
+          const visibleTypeSymbols = getVisibleTypeSymbols(moduleIndex, document.uri.fsPath);
+          const qualifiedReceiverMatch = /([\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*)\s*(?:\.|\?\.)\s*[\p{L}\p{Nd}_]*$/u.exec(beforeCaret);
+          const staticReceiver = Boolean(qualifiedReceiverMatch && visibleTypeSymbols.has(qualifiedReceiverMatch[1])) || Boolean(receiverMatch &&
             moduleIndex.modulesByPath.get(document.uri.fsPath)?.classes.some((candidate) =>
               candidate.name === receiverMatch[1]));
-          if (staticReceiver) receiverType = receiverMatch[1];
+          if (staticReceiver) receiverType = qualifiedReceiverMatch?.[1] ?? receiverMatch[1];
           const genericMembers = genericTypeMembers(receiverType);
           const genericNames = new Set(genericMembers.map((member) => member.name));
           const members = [
@@ -528,6 +536,7 @@ function activate(context) {
             getQualifiedMember: (qualifiedName) => getIncludedSymbols(analysis.moduleIndex, document.uri.fsPath)
               .aliases.find((entry) => entry.qualifiedName === qualifiedName)?.symbol,
             getType: (name) => analysis.moduleIndex.interfaceIndex.getType(name) ??
+              getVisibleTypeSymbols(analysis.moduleIndex, document.uri.fsPath).get(name) ??
               analysis.classSymbols.get(name)
           }
         );
@@ -874,8 +883,9 @@ async function resolveStartupTargetDefinition(startupFile, startup, document, co
 async function runFrogletFile() {
   const editor = vscode.window.activeTextEditor;
   const document = editor?.document;
-  if (!document || document.languageId !== "froglet" || document.uri.scheme !== "file") {
-    await vscode.window.showErrorMessage("Open a physical .flet file before running Froglet.");
+  const isProjectManifest = document?.languageId === "froglet-project";
+  if (!document || (!isProjectManifest && document.languageId !== "froglet") || document.uri.scheme !== "file") {
+    await vscode.window.showErrorMessage("Open a physical .flet or froglet.fletproj file before running Froglet.");
     return;
   }
   if (document.isDirty && !await document.save()) return;
@@ -915,23 +925,91 @@ async function runFrogletFile() {
 
   const legacyIlFunction = selected.mode === "il" ? configuration.get("runner.ilFunction", "") : "";
   let functionName = configuration.get("runner.function", "") || legacyIlFunction;
-  functionName = await vscode.window.showInputBox({
-    title: selected.mode === "vm" ? "VM Function (Optional)" : "Strict IL Function (Optional)",
-    prompt: selected.mode === "vm"
-      ? "Leave empty for the whole script. A function run initializes the module and preserves its globals."
-      : "Leave empty for whole-file execution through the shared IL module and Core event dispatch.",
-    value: functionName
-  });
-  if (functionName === undefined) return;
+  let eventName = "";
+  let rootFile = "";
+  if (isProjectManifest) {
+    const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
+    const registered = new Set(interfaces.modulesByName.keys());
+    for (const symbol of interfaces.allFunctions()) registered.add(symbol.module);
+    const manifest = parseProjectManifest(document.getText(), document.uri.fsPath, registered);
+    const startup = manifest.startup;
+    const configuredRoot = configuration.get("runner.root", "").trim();
+    const configuredEvent = configuration.get("runner.event", "").trim();
+    const configuredFunction = configuration.get("runner.function", "").trim();
+    if ([configuredRoot, configuredEvent, configuredFunction].filter(Boolean).length > 1) {
+      await vscode.window.showErrorMessage("Froglet startup overrides --root, --function, and --event are mutually exclusive.");
+      return;
+    }
+    const startupChoices = [
+      {
+        label: "Root file",
+        description: startup?.targetKind === "root" ? `${startup.path} · manifest startup` :
+          "Execute the manifest startup file as a whole module.",
+        kind: "root",
+        value: configuredRoot || (startup?.targetKind === "root" ? startup.path : "")
+      },
+      {
+        label: "Function",
+        description: configuredFunction ? `${configuredFunction} · configured override` :
+          startup?.targetKind === "function" ? `${startup.path} · ${startup.targetName}` :
+          "Invoke a function from the manifest startup file.",
+        kind: "function",
+        value: startup
+      },
+      {
+        label: "Event",
+        description: configuredEvent ? `${configuredEvent} · configured override` :
+          startup?.targetKind === "event" ? `${startup.path} · ${startup.targetName}` :
+          "Dispatch an event contract from the manifest startup file.",
+        kind: "event",
+        value: startup
+      }
+    ];
+    const startupSelection = await vscode.window.showQuickPick(startupChoices, {
+      title: "Froglet Startup Target",
+      placeHolder: "Choose the mutually exclusive root, function, or event override."
+    });
+    if (!startupSelection) return;
+    if (startupSelection.kind === "root") {
+      rootFile = startupSelection.value;
+      functionName = "";
+    } else if (startupSelection.kind === "function") {
+      const configured = configuredFunction || (startup?.targetKind === "function" ? startup.targetName : functionName);
+      functionName = await vscode.window.showInputBox({
+        title: "Startup Function",
+        prompt: "One function identifier from the startup .flet file.",
+        value: configured ?? ""
+      });
+      if (functionName === undefined) return;
+    } else {
+      const configured = configuredEvent || (startup?.targetKind === "event" ? startup.targetName : "");
+      eventName = await vscode.window.showInputBox({
+        title: "Startup Event",
+        prompt: "Qualified event name (for example game.start).",
+        value: configured
+      });
+      if (eventName === undefined) return;
+      functionName = "";
+    }
+  } else {
+    functionName = await vscode.window.showInputBox({
+      title: selected.mode === "vm" ? "VM Function (Optional)" : "Strict IL Function (Optional)",
+      prompt: selected.mode === "vm"
+        ? "Leave empty for the whole script. A function run initializes the module and preserves its globals."
+        : "Leave empty for whole-file execution through the shared IL module and Core event dispatch.",
+      value: functionName
+    });
+    if (functionName === undefined) return;
+  }
 
   let functionArguments = [];
-  if (functionName.trim()) {
+  if (functionName.trim() || eventName.trim()) {
     functionArguments = configuration.get("runner.arguments", []);
     if (!functionArguments.length && selected.mode === "il") {
       functionArguments = configuration.get("runner.ilArguments", []);
     }
     const argumentText = await vscode.window.showInputBox({
-      title: `${selected.mode === "vm" ? "VM" : "Strict IL"} Function Arguments`,
+      title: `${selected.mode === "vm" ? "VM" : "Strict IL"} Startup Arguments`,
       prompt: "JSON scalar array: String, Bool, numeric, or null. Objects, Lists, Maps, and ref values require C#.",
       value: JSON.stringify(functionArguments),
       validateInput: (value) => {
@@ -1002,6 +1080,8 @@ async function runFrogletFile() {
     entryFile: document.uri.fsPath,
     mode: selected.mode,
     functionName,
+    eventName,
+    rootFile,
     arguments: functionArguments,
     budgetMode: selected.mode === "il" && ilBudgetMode !== "off" ? ilBudgetMode : undefined,
     maxInstructions,
@@ -1009,12 +1089,14 @@ async function runFrogletFile() {
     height: configuration.get("runner.height", 0),
     title: configuration.get("runner.title", "")
   });
-  const backendLabel = backendStatus(selected.mode, functionName, ilBudgetMode, maxInstructions).label;
+  const backendLabel = backendStatus(selected.mode, functionName, ilBudgetMode, maxInstructions, eventName).label;
   const task = new vscode.Task(
     {
       type: "froglet",
       mode: selected.mode,
       functionName: functionName.trim(),
+      eventName: eventName.trim(),
+      rootFile,
       budgetMode: ilBudgetMode,
       entryFile: document.uri.fsPath
     },
@@ -1039,11 +1121,12 @@ function isAssignmentOperatorPosition(linePrefix) {
 }
 
 function inheritanceTypeCompletionKind(prefix) {
-  if (/\b(?:abstract\s+)?class\s+[\p{L}_][\p{L}\p{Nd}_]*\s+extends\s+[\p{L}\p{Nd}_]*$/u
+  const qualified = "[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*";
+  if (new RegExp(`\\b(?:abstract\\s+)?class\\s+${qualified}\\s+extends\\s+${qualified}$`, "u")
     .test(prefix)) {
     return "base";
   }
-  if (/\b(?:abstract\s+class|class|interface)\s+[\p{L}_][\p{L}\p{Nd}_]*(?:\s+extends\s+[\p{L}_][\p{L}\p{Nd}_]*)?\s*:\s*(?:[\p{L}_][\p{L}\p{Nd}_]*\s*,\s*)*[\p{L}\p{Nd}_]*$/u
+  if (new RegExp(`\\b(?:abstract\\s+class|class|interface)\\s+${qualified}(?:\\s+extends\\s+${qualified})?\\s*:\\s*(?:${qualified}\\s*,\\s*)*${qualified}$`, "u")
     .test(prefix)) {
     return "interface";
   }
@@ -1222,7 +1305,20 @@ async function discoverProjectManifest(entryDirectory, interfaceIndex) {
     const manifestPath = path.join(directory, language.modules.projectManifest.fileName);
     try {
       const source = await fs.readFile(manifestPath, "utf8");
-      return parseProjectManifest(source, manifestPath, registered);
+      const projectFiles = await fs.readdir(directory, { recursive: true, withFileTypes: true });
+      const files = [];
+      for (const entry of projectFiles) {
+        if (!entry.isFile() || !entry.name.toLowerCase().endsWith(".flet")) continue;
+        const parentDirectory = entry.parentPath ?? entry.path ?? directory;
+        const relative = path.relative(directory, parentDirectory);
+        const sourcePath = path.join(directory, relative, entry.name);
+        try {
+          files.push({ path: sourcePath, source: await fs.readFile(sourcePath, "utf8") });
+        } catch {
+          // The manifest itself remains useful even when one source file disappears during a refresh.
+        }
+      }
+      return parseProjectManifest(source, manifestPath, registered, { files, interfaceIndex });
     } catch (error) {
       if (error?.code !== "ENOENT") {
         return {

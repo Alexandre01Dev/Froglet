@@ -17,6 +17,8 @@ import com.intellij.psi.util.PsiTreeUtil;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -83,6 +85,7 @@ public final class FrogletModuleAnnotator implements Annotator {
 
         FrogletModuleResolver.ImportSpec firstSourceImport = null;
         Set<String> explicitImportedNames = new HashSet<>();
+        Map<String, com.intellij.psi.PsiFile> importedSourceTypes = new LinkedHashMap<>();
         for (FrogletModuleResolver.ImportSpec spec : FrogletModuleResolver.imports(file)) {
             if (spec.braceDepth() > 0) {
                 error(holder, spec, "FLET1309 Import declarations are only allowed at module scope.");
@@ -108,6 +111,18 @@ public final class FrogletModuleAnnotator implements Annotator {
                     // Exact native paths take precedence over source-module lookup.
                 }
                 case SOURCE_EXPORTED -> {
+                    if (resolution.moduleFile() != null &&
+                        FrogletModuleResolver.exportedTypes(resolution.moduleFile()).stream().anyMatch(type ->
+                            type instanceof com.intellij.psi.PsiNamedElement named &&
+                                symbol.name().equals(named.getName()))) {
+                        com.intellij.psi.PsiFile previous = importedSourceTypes.putIfAbsent(
+                            symbol.name(), resolution.moduleFile());
+                        if (previous != null && previous != resolution.moduleFile()) {
+                            error(holder, spec,
+                                "FLET1310 Imported source type '" + symbol.name() +
+                                    "' conflicts with a distinct source type from another module.");
+                        }
+                    }
                     if (firstSourceImport == null) {
                         firstSourceImport = spec;
                     }
@@ -116,12 +131,12 @@ public final class FrogletModuleAnnotator implements Annotator {
                         error(holder, spec, "FLET1307 Imported modules may contain only imports and functions.");
                     }
                     if (resolution.moduleFile() != null &&
-                        FrogletModuleResolver.hasEntryInteropExports(resolution.moduleFile())) {
+                        !FrogletClassSupport.exportedGlobals(resolution.moduleFile()).isEmpty()) {
                         error(
                             holder,
                             spec,
-                            "FLET1305 Imported source modules can export only functions; " +
-                                "classes and globals are entry-only C# contracts."
+                            "FLET1305 Imported source modules can export functions, classes, structs, and interfaces; " +
+                                "exported globals remain entry-only."
                         );
                     }
                 }
@@ -164,6 +179,22 @@ public final class FrogletModuleAnnotator implements Annotator {
                 if (includeAliases.contains(symbol.name()) || !localNames.add(symbol.name())) {
                     error(holder, include,
                         "FLET1308 Included name '" + symbol.name() + "' conflicts with another name.");
+                }
+            }
+        }
+
+        // Source types are identified by their declared name. Importing two
+        // distinct declarations is ambiguous even when they came through
+        // different module aliases (FLET1310).
+        for (FrogletModuleResolver.IncludeSpec include : FrogletModuleResolver.includes(file)) {
+            for (PsiElement type : FrogletModuleResolver.exportedTypesForInclude(file, include)) {
+                if (!(type instanceof com.intellij.psi.PsiNamedElement named) || named.getName() == null) continue;
+                com.intellij.psi.PsiFile moduleFile = type.getContainingFile();
+                com.intellij.psi.PsiFile previous = importedSourceTypes.putIfAbsent(named.getName(), moduleFile);
+                if (previous != null && previous != moduleFile) {
+                    error(holder, include,
+                        "FLET1310 Imported source type '" + named.getName() +
+                            "' conflicts with a distinct source type from another module.");
                 }
             }
         }

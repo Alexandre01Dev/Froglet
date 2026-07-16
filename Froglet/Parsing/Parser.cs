@@ -66,6 +66,9 @@ internal sealed class Parser
         if (Current.Kind == SyntaxKind.IncludeKeyword)
             return ParseIncludeDeclaration();
 
+        if (Current.Kind == SyntaxKind.UseKeyword)
+            return ParseUseDeclaration();
+
         if (Current.Kind == SyntaxKind.ExcludeKeyword)
             return ParseExcludeDeclaration();
 
@@ -193,6 +196,20 @@ internal sealed class Parser
         }
 
         return new IncludeDeclarationSyntax(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
+    }
+
+    private UseDeclarationSyntax ParseUseDeclaration()
+    {
+        SyntaxToken useKeyword = MatchToken(SyntaxKind.UseKeyword);
+        List<SyntaxToken> pathSegments = [MatchToken(SyntaxKind.IdentifierToken)];
+        List<SyntaxToken> dotTokens = [];
+        while (Current.Kind == SyntaxKind.DotToken)
+        {
+            dotTokens.Add(NextToken());
+            pathSegments.Add(MatchToken(SyntaxKind.IdentifierToken));
+        }
+
+        return new UseDeclarationSyntax(useKeyword, pathSegments, dotTokens);
     }
 
     private ExcludeDeclarationSyntax ParseExcludeDeclaration()
@@ -938,6 +955,11 @@ internal sealed class Parser
             return 0;
 
         int length = 1;
+        while (Peek(offset + length).Kind == SyntaxKind.DotToken &&
+               Peek(offset + length + 1).Kind == SyntaxKind.IdentifierToken)
+        {
+            length += 2;
+        }
         if (Peek(offset + length).Kind != SyntaxKind.LessToken)
             return Peek(offset + length).Kind == SyntaxKind.QuestionToken ? length + 1 : length;
 
@@ -973,11 +995,22 @@ internal sealed class Parser
     private TypeReferenceSyntax ParseTypeReference()
     {
         SyntaxToken nameToken = MatchToken(SyntaxKind.IdentifierToken);
+        List<SyntaxToken> pathSegments = [nameToken];
+        List<SyntaxToken> dotTokens = [];
+        while (Current.Kind == SyntaxKind.DotToken)
+        {
+            dotTokens.Add(NextToken());
+            pathSegments.Add(MatchToken(SyntaxKind.IdentifierToken));
+        }
         if (Current.Kind != SyntaxKind.LessToken)
         {
             SyntaxToken? nullableToken = Current.Kind == SyntaxKind.QuestionToken ? NextToken() : null;
             ReportDuplicateNullableSuffix(nullableToken);
-            return new TypeReferenceSyntax(nameToken, questionToken: nullableToken);
+            return new TypeReferenceSyntax(
+                nameToken,
+                questionToken: nullableToken,
+                pathSegments: pathSegments,
+                dotTokens: dotTokens);
         }
 
         SyntaxToken lessToken = NextToken();
@@ -994,7 +1027,15 @@ internal sealed class Parser
         SyntaxToken greaterToken = MatchToken(SyntaxKind.GreaterToken);
         SyntaxToken? questionToken = Current.Kind == SyntaxKind.QuestionToken ? NextToken() : null;
         ReportDuplicateNullableSuffix(questionToken);
-        return new TypeReferenceSyntax(nameToken, lessToken, arguments, commaTokens, greaterToken, questionToken);
+        return new TypeReferenceSyntax(
+            nameToken,
+            lessToken,
+            arguments,
+            commaTokens,
+            greaterToken,
+            questionToken,
+            pathSegments,
+            dotTokens);
     }
 
     private void ReportDuplicateNullableSuffix(SyntaxToken? nullableToken)

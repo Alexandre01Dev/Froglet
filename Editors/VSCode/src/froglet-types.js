@@ -21,6 +21,10 @@ function parseTypeReference(tokens, index) {
   if (tokens[index]?.kind !== "identifier") return undefined;
   let name = tokens[index].text;
   let cursor = index + 1;
+  while (tokens[cursor]?.text === "." && tokens[cursor + 1]?.kind === "identifier") {
+    name += `.${tokens[cursor + 1].text}`;
+    cursor += 2;
+  }
   let nestedInvalid = false;
   if (tokens[cursor]?.text === "<") {
     name += "<";

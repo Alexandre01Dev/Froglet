@@ -163,6 +163,9 @@ function validateMetadata(value) {
   assert.equal(value.modules.projectManifest.startupPathPolicy, "manifestRelativeSafe");
   assert.equal(value.modules.projectManifest.maxStartupDeclarations, 1);
   assert.deepEqual(value.modules.projectManifest.runnerOverrides, ["root", "function", "event"]);
+  assert.equal(value.modules.projectManifest.featureKeyword, "feature");
+  assert.deepEqual(value.modules.projectManifest.featurePermissions,
+    ["declarative", "runtime", "compiler", "native"]);
 
   assert.deepEqual(value.extensionArchitecture.permissionLevels.map((level) => level.id),
     ["declarative", "runtime", "compiler", "native"]);
@@ -380,11 +383,12 @@ function validateMetadata(value) {
     "FLET1205", "FLET1206", "FLET1214", "FLET1215", "FLET1216", "FLET1217", "FLET1218", "FLET1219",
     "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226", "FLET1227",
     "FLET1228", "FLET1229", "FLET1230", "FLET1231", "FLET1233",
-    "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305", "FLET1306", "FLET1307", "FLET1308", "FLET1309",
+    "FLET1301", "FLET1302", "FLET1303", "FLET1304", "FLET1305", "FLET1306", "FLET1307", "FLET1308", "FLET1309", "FLET1310",
     "FLET1401", "FLET1402", "FLET1403", "FLET1404", "FLET1405", "FLET1407", "FLET1408", "FLET1409", "FLET1410",
     "FLET1411", "FLET1412", "FLET1413", "FLET1415", "FLET1416", "FLET1417", "FLET1418", "FLET1419",
     "FLET1420", "FLET1421", "FLET1422", "FLET1423", "FLET1424", "FLET1425", "FLET1426", "FLET1427", "FLET1428",
-    "FLET1501", "FLET1502", "FLET1503", "FLET1504",
+    "FLET1501", "FLET1502", "FLET1503", "FLET1504", "FLET1505", "FLET1506", "FLET1507", "FLET1508",
+    "FLET1601", "FLET1602", "FLET1603", "FLET1604", "FLET1605", "FLET1606",
     "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2401", "FLET2402", "FLET2403",
     "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003", "FLET3004",
     "FLET4005", "FLET4006", "FLET4007"
@@ -620,7 +624,9 @@ function generateJava(value) {
     `            ${javaString(value.modules.projectManifest.startupFileExtension)},\n` +
     `            ${javaString(value.modules.projectManifest.startupPathPolicy)},\n` +
     `            ${value.modules.projectManifest.maxStartupDeclarations},\n` +
-    `            ${javaList(value.modules.projectManifest.runnerOverrides)}\n` +
+    `            ${javaList(value.modules.projectManifest.runnerOverrides)},\n` +
+    `            ${javaString(value.modules.projectManifest.featureKeyword)},\n` +
+    `            ${javaList(value.modules.projectManifest.featurePermissions)}\n` +
     `        )\n` +
     `    );\n` +
     `    public static final List<String> EXTENSION_PERMISSION_LEVELS = ${javaList(
@@ -911,7 +917,9 @@ function generateJava(value) {
     `        String startupFileExtension,\n` +
     `        String startupPathPolicy,\n` +
     `        int maxStartupDeclarations,\n` +
-    `        List<String> runnerOverrides\n` +
+    `        List<String> runnerOverrides,\n` +
+    `        String featureKeyword,\n` +
+    `        List<String> featurePermissions\n` +
     `    ) {\n` +
     `    }\n` +
     `\n    public record ClassSystem(\n` +
@@ -1513,6 +1521,15 @@ function generateProjectTextMateGrammar(value) {
           "4": { name: "keyword.control.startup-target.froglet.project" },
           "5": { name: "entity.name.function-or-event.froglet.project" },
           "6": { name: "punctuation.terminator.statement.froglet.project" }
+        }
+      },
+      {
+        match: `^\\s*(${manifest.featureKeyword})(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(?:\\s+((?:${manifest.featurePermissions.join("|")})(?:\\s+(?:${manifest.featurePermissions.join("|")}))*))?(;?)`,
+        captures: {
+          "1": { name: "keyword.declaration.feature.froglet.project" },
+          "3": { name: "entity.name.namespace.feature.froglet.project" },
+          "4": { name: "storage.modifier.permission.froglet.project" },
+          "5": { name: "punctuation.terminator.statement.froglet.project" }
         }
       },
       { name: "invalid.illegal.froglet.project", match: "\\S+" }
