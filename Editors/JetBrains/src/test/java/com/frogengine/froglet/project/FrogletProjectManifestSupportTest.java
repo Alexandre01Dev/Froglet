@@ -51,4 +51,22 @@ public final class FrogletProjectManifestSupportTest {
         assertEquals(java.util.List.of("FLET1505", "FLET1506"),
             result.issues().stream().map(FrogletProjectManifestSupport.Issue::code).toList());
     }
+
+    @Test
+    public void parsesFeatureAuthorizationsAndReportsDuplicates() {
+        FrogletProjectManifestSupport.Result result = FrogletProjectManifestSupport.parse("""
+            feature acme.annotations
+            feature acme.assets runtime native
+            feature acme.annotations compiler
+            feature broken unsupported
+            """, null);
+
+        assertEquals(java.util.List.of("FLET1508", "FLET1507"),
+            result.issues().stream().map(FrogletProjectManifestSupport.Issue::code).toList());
+        assertEquals(java.util.List.of("acme.annotations", "acme.assets"),
+            result.featureAuthorizations().stream()
+                .map(FrogletProjectManifestSupport.FeatureAuthorization::feature).toList());
+        assertEquals(java.util.List.of("declarative", "runtime", "native"),
+            result.featureAuthorizations().get(1).permissions());
+    }
 }

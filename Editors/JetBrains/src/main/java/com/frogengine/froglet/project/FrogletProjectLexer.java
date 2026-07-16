@@ -48,11 +48,13 @@ public final class FrogletProjectLexer extends LexerBase {
             String word = buffer.subSequence(start, tokenEnd).toString();
             type = switch (word) {
                 case "include" -> FrogletProjectTokenTypes.INCLUDE;
+                case "feature" -> FrogletProjectTokenTypes.FEATURE;
                 case "startup" -> FrogletProjectTokenTypes.STARTUP;
                 case "root" -> FrogletProjectTokenTypes.ROOT;
                 case "function" -> FrogletProjectTokenTypes.FUNCTION;
                 case "event" -> FrogletProjectTokenTypes.EVENT;
                 case "as" -> FrogletProjectTokenTypes.AS;
+                case "declarative", "runtime", "compiler", "native" -> FrogletProjectTokenTypes.PERMISSION;
                 default -> FrogletProjectTokenTypes.IDENTIFIER;
             };
         } else {

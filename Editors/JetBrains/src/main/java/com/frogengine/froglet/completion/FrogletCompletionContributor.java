@@ -189,7 +189,7 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             } else if (includeAliasMatcher.matches()) {
                 addIncludeAlias(result, includeAliasMatcher.group(1), includeAliasMatcher.group(2));
             } else if (useMatcher.matches()) {
-                addUseFeatures(result, useMatcher.group(1));
+                addUseFeatures(parameters.getOriginalFile(), result, useMatcher.group(1));
             } else if (annotationMatcher.matches()) {
                 addAnnotations(result, annotationMatcher.group(1));
             } else if (exclusionPath) {
@@ -319,8 +319,8 @@ public final class FrogletCompletionContributor extends CompletionContributor {
             }
         }
 
-        private static void addUseFeatures(CompletionResultSet result, String partial) {
-            for (String feature : List.<String>of()) {
+        private static void addUseFeatures(PsiFile file, CompletionResultSet result, String partial) {
+            for (String feature : com.frogengine.froglet.project.FrogletFeatureManifestSupport.authorizedFeatures(file)) {
                 if (!feature.startsWith(partial)) continue;
                 result.addElement(LookupElementBuilder.create(feature)
                     .withTypeText("use activation · " + FrogletGeneratedSyntax.USE_KEYWORD, true));

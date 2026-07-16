@@ -99,6 +99,13 @@ module.exports = {
         "root",
         "function",
         "event"
+      ],
+      "featureKeyword": "feature",
+      "featurePermissions": [
+        "declarative",
+        "runtime",
+        "compiler",
+        "native"
       ]
     }
   },
@@ -2138,6 +2145,38 @@ module.exports = {
     {
       "code": "FLET1506",
       "summary": "Duplicate project startup declaration."
+    },
+    {
+      "code": "FLET1507",
+      "summary": "Invalid project feature authorization declaration."
+    },
+    {
+      "code": "FLET1508",
+      "summary": "Duplicate project feature authorization."
+    },
+    {
+      "code": "FLET1601",
+      "summary": "The requested feature manifest is not installed."
+    },
+    {
+      "code": "FLET1602",
+      "summary": "The requested feature is not authorized by the project."
+    },
+    {
+      "code": "FLET1603",
+      "summary": "The requested feature requires an ungranted permission."
+    },
+    {
+      "code": "FLET1604",
+      "summary": "The requested feature requires a missing include module."
+    },
+    {
+      "code": "FLET1605",
+      "summary": "The requested feature is incompatible with another active feature."
+    },
+    {
+      "code": "FLET1606",
+      "summary": "The feature is used more than once in this source module."
     },
     {
       "code": "FLET2001",

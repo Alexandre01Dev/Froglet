@@ -52,6 +52,23 @@
       }
     },
     {
+      "match": "^\\s*(feature)(\\s+)([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(?:\\s+((?:declarative|runtime|compiler|native)(?:\\s+(?:declarative|runtime|compiler|native))*))?(;?)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.feature.froglet.project"
+        },
+        "3": {
+          "name": "entity.name.namespace.feature.froglet.project"
+        },
+        "4": {
+          "name": "storage.modifier.permission.froglet.project"
+        },
+        "5": {
+          "name": "punctuation.terminator.statement.froglet.project"
+        }
+      }
+    },
+    {
       "name": "invalid.illegal.froglet.project",
       "match": "\\S+"
     }

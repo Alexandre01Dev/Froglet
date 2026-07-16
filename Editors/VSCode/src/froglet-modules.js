@@ -19,7 +19,7 @@ function createModuleIndex(
   const manifestRegistry = new Map((featureManifests ?? [])
     .filter((manifest) => manifest && manifest.authorized !== false && typeof manifest.feature === "string")
     .map((manifest) => [manifest.feature, manifest]));
-  const modules = files.map((file) => parseModule(file.source, file.path, normalizedRoot, manifestRegistry));
+  const modules = files.map((file) => parseModule(file.source, file.path, normalizedRoot, manifestRegistry, projectManifest));
   const modulesByPath = new Map(modules.map((module) => [module.path, module]));
   const modulesByName = new Map(modules.map((module) => [module.moduleName, module]));
   const nativeByPath = new Map();
@@ -34,11 +34,16 @@ function createModuleIndex(
   for (const module of modules) {
     resolveTypeHierarchies(module, index);
   }
+  // Resolve once more so a module parsed before its imported base/interface
+  // observes the imported declaration's completed field and method hierarchy.
+  for (const module of modules) {
+    resolveTypeHierarchies(module, index);
+  }
   index.diagnostics = [...collectModuleDiagnostics(index), ...(projectManifest?.diagnostics ?? [])];
   return index;
 }
 
-function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
+function parseModule(source, filePath, rootPath, manifestRegistry = new Map(), projectManifest = undefined) {
   const normalizedPath = normalizePath(filePath);
   const tokens = tokenize(source).filter((token) => token.kind !== "comment");
   const functions = [];
@@ -229,7 +234,9 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
     event.source = source;
     event.moduleName = moduleName;
   }
-  const activeManifests = uses.map((use) => manifestRegistry.get(use.moduleName)).filter(Boolean);
+  const featureIssues = validateFeatureUses(uses, manifestRegistry, projectManifest, moduleName, filePath, source);
+  const activeManifests = uses.map((use) => manifestRegistry.get(use.moduleName))
+    .filter((manifest) => manifest && !featureIssues.some((entry) => entry.feature === manifest.feature));
   const activeAnnotationNames = new Set(activeManifests.flatMap((manifest) =>
     (manifest.annotations ?? []).map((annotation) => typeof annotation === "string" ? annotation : annotation.name)
   ).filter(Boolean));
@@ -255,7 +262,8 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
     includeAliases: new Map(includes.filter((include) => include.alias)
       .map((include) => [include.alias, include.moduleName])),
     activeManifests,
-    inactiveAnnotations
+    inactiveAnnotations,
+    featureIssues
   };
 }
 
@@ -264,6 +272,13 @@ function parseFeatureManifest(value) {
   return {
     feature: value.feature,
     authorized: value.authorized !== false,
+    version: typeof value.version === "string" ? value.version : "",
+    apiVersion: typeof value.apiVersion === "string" ? value.apiVersion : "",
+    permissions: Array.isArray(value.permissions) ? value.permissions : [],
+    requiredIncludes: Array.isArray(value.requiredIncludes)
+      ? value.requiredIncludes : Array.isArray(value.requiredIncludeModules) ? value.requiredIncludeModules : [],
+    incompatibleFeatures: Array.isArray(value.incompatibleFeatures) ? value.incompatibleFeatures : [],
+    documentation: typeof value.documentation === "string" ? value.documentation : "",
     annotations: Array.isArray(value.annotations) ? value.annotations : [],
     syntaxExtensions: Array.isArray(value.syntaxExtensions) ? value.syntaxExtensions : [],
     diagnostics: Array.isArray(value.diagnostics) ? value.diagnostics : [],
@@ -271,6 +286,60 @@ function parseFeatureManifest(value) {
     editorMetadata: value.editorMetadata ?? {},
     registrations: Array.isArray(value.registrations) ? value.registrations : []
   };
+}
+
+function validateFeatureUses(uses, registry, projectManifest, moduleName, filePath, source) {
+  const issues = [];
+  const authorizations = new Map((projectManifest?.featureAuthorizations ?? [])
+    .map((entry) => [entry.feature, entry]));
+  const seen = new Set();
+  const active = [];
+  for (const use of uses) {
+    if (seen.has(use.moduleName)) {
+      issues.push({ ...diagnostic(filePath, "FLET1606", use.start, use.end,
+        "Feature '" + use.moduleName + "' is used more than once in this source module."), feature: use.moduleName });
+      continue;
+    }
+    seen.add(use.moduleName);
+    const manifest = registry.get(use.moduleName);
+    if (!manifest) {
+      issues.push({ ...diagnostic(filePath, "FLET1601", use.start, use.end,
+        "Feature '" + use.moduleName + "' is not installed."), feature: use.moduleName });
+      continue;
+    }
+    const authorization = authorizations.get(use.moduleName);
+    if (!authorization) {
+      issues.push({ ...diagnostic(filePath, "FLET1602", use.start, use.end,
+        "Feature '" + use.moduleName + "' is not authorized by froglet.fletproj."), feature: use.moduleName });
+      continue;
+    }
+    const requested = new Set(authorization.permissions ?? ["declarative"]);
+    const required = (manifest.permissions ?? []).filter((permission) => permission !== "declarative");
+    const missingPermission = required.find((permission) => !requested.has(permission));
+    if (missingPermission) {
+      issues.push({ ...diagnostic(filePath, "FLET1603", use.start, use.end,
+        "Feature '" + use.moduleName + "' requires permission '" + missingPermission + "'."), feature: use.moduleName });
+      continue;
+    }
+    const includes = new Set(projectManifest?.autoIncludes ?? []);
+    const missingInclude = (manifest.requiredIncludes ?? []).find((include) =>
+      !includes.has(include) && !source.includes("include " + include));
+    if (missingInclude) {
+      issues.push({ ...diagnostic(filePath, "FLET1604", use.start, use.end,
+        "Feature '" + use.moduleName + "' requires include '" + missingInclude + "'."), feature: use.moduleName });
+      continue;
+    }
+    const incompatible = active.find((other) =>
+      (manifest.incompatibleFeatures ?? []).includes(other.feature) ||
+      (other.incompatibleFeatures ?? []).includes(manifest.feature));
+    if (incompatible) {
+      issues.push({ ...diagnostic(filePath, "FLET1605", use.start, use.end,
+        "Feature '" + use.moduleName + "' is incompatible with '" + incompatible.feature + "'."), feature: use.moduleName });
+      continue;
+    }
+    active.push(manifest);
+  }
+  return issues;
 }
 
 function parseExtensionDeclaration(tokens, startIndex, kind) {
@@ -411,8 +480,10 @@ function parseModulePathDeclaration(tokens, startIndex) {
 
 function parseProjectManifest(source, filePath, registeredModules = new Set(), startupTargets = undefined) {
   const autoIncludes = [];
+  const featureAuthorizations = [];
   const diagnostics = [];
   const seen = new Set();
+  const seenFeatures = new Set();
   let startup;
   let offset = 0;
   for (const rawLine of source.split(/(?<=\n)/u)) {
@@ -421,6 +492,7 @@ function parseProjectManifest(source, filePath, registeredModules = new Set(), s
     if (code) {
       const match = /^include\s+([\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*)\s*;?$/u.exec(code);
       const startupMatch = /^startup\s+([^\s;]+)\s+(root|function|event)(?:\s+([^\s;]+))?\s*;?$/u.exec(code);
+      const featureMatch = /^feature\s+([\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*)(?:\s+([\p{L}_][\p{L}\p{Nd}_]*(?:\s+[\p{L}_][\p{L}\p{Nd}_]*)*))?\s*;?$/u.exec(code);
       if (match) {
         if (seen.has(match[1])) {
           diagnostics.push(manifestDiagnostic(filePath, source, "FLET1502", offset, line.length,
@@ -432,6 +504,20 @@ function parseProjectManifest(source, filePath, registeredModules = new Set(), s
             diagnostics.push(manifestDiagnostic(filePath, source, "FLET1504", offset, line.length,
               `Auto-included native module '${match[1]}' is not registered.`));
           }
+        }
+      } else if (featureMatch || /^feature\b/u.test(code)) {
+        const permissions = featureMatch ? (featureMatch[2] ?? "").split(/\s+/u).filter(Boolean) : [];
+        const allowed = new Set(["declarative", "runtime", "compiler", "native"]);
+        if (!featureMatch || permissions.some((permission) => !allowed.has(permission)) ||
+            new Set(permissions).size !== permissions.length) {
+          diagnostics.push(manifestDiagnostic(filePath, source, "FLET1507", offset, line.length,
+            "Invalid project feature authorization declaration."));
+        } else if (seenFeatures.has(featureMatch[1])) {
+          diagnostics.push(manifestDiagnostic(filePath, source, "FLET1508", offset, line.length,
+            "Duplicate project feature authorization '" + featureMatch[1] + "'."));
+        } else {
+          seenFeatures.add(featureMatch[1]);
+          featureAuthorizations.push({ feature: featureMatch[1], permissions: ["declarative", ...permissions] });
         }
       } else if (startupMatch || /^startup\b/u.test(code)) {
         const startupValue = startupMatch
@@ -453,7 +539,7 @@ function parseProjectManifest(source, filePath, registeredModules = new Set(), s
     }
     offset += rawLine.length;
   }
-  const manifest = { path: normalizePath(filePath), source, autoIncludes, startup, diagnostics };
+  const manifest = { path: normalizePath(filePath), source, autoIncludes, featureAuthorizations, startup, diagnostics };
   if (startupTargets) {
     diagnostics.push(...validateStartupTarget(manifest, startupTargets));
   }
@@ -1418,7 +1504,9 @@ function resolveTypeDefinition(index, module, typeName) {
   if (!typeName || !module) return undefined;
   const local = module.classes.find((candidate) => candidate.name === typeName);
   if (local) return { module, definition: local };
-  const imported = getImportedSymbols(index, module.path).get(typeName);
+  const importedSymbols = getImportedSymbols(index, module.path);
+  const imported = importedSymbols.get(typeName) ?? [...importedSymbols.values()].find((candidate) =>
+    isSourceTypeSymbol(candidate) && `${candidate.module}.${candidate.name}` === typeName);
   if (imported && isSourceTypeSymbol(imported)) {
     const owner = index.modulesByPath.get(normalizePath(imported.sourcePath ?? ""));
     const importedLeaf = imported.name?.split(".").at(-1) ?? imported.name;
@@ -1447,6 +1535,12 @@ function resolveTypeHierarchies(module, index) {
 
   function visit(definition, visiting = new Set()) {
     if (definition.hierarchyResolved) return;
+    if (!definition.declaredFields) {
+      definition.declaredFields = definition.fields ?? [];
+      definition.declaredMethods = definition.methods ?? [];
+      definition.hierarchyIssues = [];
+      definition.hierarchyResolved = false;
+    }
     if (visiting.has(definition)) {
       const token = definition.baseTypeToken ?? definition.interfaceTypeTokens?.[0] ??
         { start: definition.nameStart, end: definition.nameEnd };
@@ -1924,6 +2018,7 @@ function collectModuleDiagnostics(index) {
 
   for (const module of index.modules) {
     diagnostics.push(...module.syntaxIssues.map((entry) => ({ ...entry, path: module.path })));
+    diagnostics.push(...(module.featureIssues ?? []));
     diagnostics.push(...module.inactiveAnnotations.map((annotation) => diagnostic(
       module.path,
       "EXTENSION_ANNOTATION_INACTIVE",
@@ -2677,7 +2772,7 @@ function getVisibleTypeSymbols(index, modulePath) {
       kind: symbol.kind ?? "class"
     };
     symbols.set(name, descriptor);
-    if (symbol.module && symbol.module.includes(".")) {
+    if (symbol.module) {
       symbols.set(`${symbol.module}.${name}`, { ...descriptor,
         name: `${symbol.module}.${name}`, typeName: `${symbol.module}.${name}` });
     }
@@ -2856,6 +2951,19 @@ function resolveSymbolAt(index, modulePath, offset) {
   }
   if (module.tokens[tokenIndex - 1]?.text === ".") {
     const receiverToken = module.tokens[tokenIndex - 2];
+    const qualifiedReceiver = receiverToken ? collectQualifiedName(module.tokens, tokenIndex - 2) : "";
+    const qualifiedType = getVisibleTypeSymbols(index, module.path).get(qualifiedReceiver);
+    if (qualifiedType?.sourceModule) {
+      const member = getClassMembers(index, module.path, qualifiedReceiver, token.start, true)
+        .find((candidate) => candidate.name === token.text);
+      if (member) {
+        const owner = qualifiedType.sourceModule;
+        const definition = owner.classes.find((candidate) => candidate.name === (qualifiedType.name?.split(".").at(-1) ?? receiverToken.text));
+        const declaration = definition && [...definition.resolvedFields, ...definition.resolvedMethods]
+          .find((candidate) => candidate.name === token.text);
+        if (definition && declaration) return memberTarget(owner, definition, declaration);
+      }
+    }
     const receiverClass = inferReceiverClass(module, tokenIndex - 2);
     const typeQualified = Boolean(receiverToken && module.classes.some((candidate) =>
       candidate.name === receiverToken.text));

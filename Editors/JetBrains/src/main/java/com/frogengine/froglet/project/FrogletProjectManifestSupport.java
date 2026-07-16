@@ -27,6 +27,9 @@ public final class FrogletProjectManifestSupport {
     private static final Pattern STARTUP = Pattern.compile(
         "^startup\\s+(\\S+)\\s+(root|function|event)(?:\\s+(\\S+))?\\s*;?$"
     );
+    private static final Pattern FEATURE = Pattern.compile(
+        "^feature\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)(?:\\s+((?:declarative|runtime|compiler|native)(?:\\s+(?:declarative|runtime|compiler|native))*))?\\s*;?$"
+    );
     private static final Pattern IDENTIFIER = Pattern.compile("[\\p{L}_][\\p{L}\\p{Nd}_]*");
     private static final Pattern QUALIFIED_NAME = Pattern.compile(
         "[\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*"
@@ -46,7 +49,8 @@ public final class FrogletProjectManifestSupport {
             null,
             FrogletGeneratedSyntax.MODULES.projectManifest().defaultAutoIncludes(),
             List.of(),
-            null
+            null,
+            List.of()
         );
     }
 
@@ -73,6 +77,8 @@ public final class FrogletProjectManifestSupport {
         @NotNull Set<String> registeredModules
     ) {
         Set<String> includes = new LinkedHashSet<>();
+        Set<String> featureNames = new LinkedHashSet<>();
+        List<FeatureAuthorization> featureAuthorizations = new ArrayList<>();
         List<Issue> issues = new ArrayList<>();
         Startup startup = null;
         int offset = 0;
@@ -82,7 +88,33 @@ public final class FrogletProjectManifestSupport {
             if (!code.isEmpty()) {
                 Matcher matcher = INCLUDE.matcher(code);
                 Matcher startupMatcher = STARTUP.matcher(code);
-                if (code.startsWith("startup")) {
+                Matcher featureMatcher = FEATURE.matcher(code);
+                if (featureMatcher.matches() || code.startsWith("feature")) {
+                    if (!featureMatcher.matches()) {
+                        issues.add(new Issue("FLET1507", offset, Math.max(1, line.length()),
+                            "Invalid project feature authorization declaration."));
+                    } else if (!featureNames.add(featureMatcher.group(1))) {
+                        issues.add(new Issue("FLET1508", offset, Math.max(1, line.length()),
+                            "Duplicate project feature authorization '" + featureMatcher.group(1) + "'."));
+                    } else {
+                        List<String> rawPermissions = featureMatcher.group(2) == null
+                            ? List.of()
+                            : java.util.Arrays.stream(featureMatcher.group(2).split("\\s+")).toList();
+                        if (new java.util.HashSet<>(rawPermissions).size() != rawPermissions.size()) {
+                            issues.add(new Issue("FLET1507", offset, Math.max(1, line.length()),
+                                "Invalid project feature authorization declaration."));
+                            offset += rawLine.length();
+                            continue;
+                        }
+                        List<String> permissions = featureMatcher.group(2) == null
+                            ? List.of("declarative")
+                            : java.util.stream.Stream.concat(
+                                java.util.stream.Stream.of("declarative"),
+                                rawPermissions.stream()
+                            ).distinct().toList();
+                        featureAuthorizations.add(new FeatureAuthorization(featureMatcher.group(1), permissions));
+                    }
+                } else if (code.startsWith("startup")) {
                     if (startup != null) {
                         issues.add(new Issue("FLET1506", offset, Math.max(1, line.length()),
                             "Only one project startup declaration is allowed."));
@@ -114,7 +146,7 @@ public final class FrogletProjectManifestSupport {
             }
             offset += rawLine.length();
         }
-        return new Result(file, List.copyOf(includes), List.copyOf(issues), startup);
+        return new Result(file, List.copyOf(includes), List.copyOf(issues), startup, List.copyOf(featureAuthorizations));
     }
 
     private static @NotNull Result read(VirtualFile file, Project project) {
@@ -124,7 +156,7 @@ public final class FrogletProjectManifestSupport {
         } catch (IOException exception) {
             return new Result(file, List.of(), List.of(new Issue(
                 "FLET1503", 0, 1, "Project manifest cannot be read."
-            )), null);
+            )), null, List.of());
         }
     }
 
@@ -155,7 +187,8 @@ public final class FrogletProjectManifestSupport {
         @Nullable VirtualFile file,
         List<String> autoIncludes,
         List<Issue> issues,
-        @Nullable Startup startup
+        @Nullable Startup startup,
+        List<FeatureAuthorization> featureAuthorizations
     ) {
     }
 
@@ -163,6 +196,9 @@ public final class FrogletProjectManifestSupport {
         public boolean isRoot() { return "root".equals(targetKind); }
         public boolean isFunction() { return "function".equals(targetKind); }
         public boolean isEvent() { return "event".equals(targetKind); }
+    }
+
+    public record FeatureAuthorization(String feature, List<String> permissions) {
     }
 
     public record Issue(String code, int offset, int length, String message) {

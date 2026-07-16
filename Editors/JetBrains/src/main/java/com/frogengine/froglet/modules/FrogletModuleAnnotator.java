@@ -22,12 +22,26 @@ import java.util.Map;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class FrogletModuleAnnotator implements Annotator {
     @Override
     public void annotate(@NotNull PsiElement element, @NotNull AnnotationHolder holder) {
         if (!(element instanceof FrogletFile file) || file.getVirtualFile() == null) {
             return;
+        }
+
+        Matcher useMatcher = Pattern.compile("(?m)^\\s*use\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)")
+            .matcher(file.getText());
+        Set<String> usedFeatures = new HashSet<>();
+        while (useMatcher.find()) {
+            if (!usedFeatures.add(useMatcher.group(1))) {
+                holder.newAnnotation(HighlightSeverity.ERROR,
+                        "FLET1606 Feature '" + useMatcher.group(1) + "' is used more than once in this source module.")
+                    .range(new com.intellij.openapi.util.TextRange(useMatcher.start(1), useMatcher.end(1)))
+                    .create();
+            }
         }
 
         Set<String> localNames = new HashSet<>();

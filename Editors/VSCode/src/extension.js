@@ -37,6 +37,7 @@ const {
   getImportCompletions,
   getImportedSymbols,
   parseProjectManifest,
+  parseFeatureManifest,
   parseModule,
   validateStartupTarget,
   renameSymbol,
@@ -112,8 +113,11 @@ function activate(context) {
         const useMatch = /^\s*use\s+([\p{L}\p{Nd}_.]*)$/u.exec(linePrefix);
         if (useMatch) {
           const partial = useMatch[1];
-          const features = language.extensionArchitecture.include.qualifiedNames
-            .filter((feature) => feature.startsWith(partial));
+          const configured = vscode.workspace.getConfiguration("froglet").get("featureManifests", []);
+          const features = [...new Set([
+            ...language.extensionArchitecture.include.qualifiedNames,
+            ...(Array.isArray(configured) ? configured : []).map((entry) => entry?.feature)
+          ])].filter((feature) => typeof feature === "string" && feature.startsWith(partial));
           return features.map((feature) => completion(
             feature,
             vscode.CompletionItemKind.Module,
@@ -670,6 +674,21 @@ function activate(context) {
         const prefix = document.lineAt(position.line).text.slice(0, position.character);
         const startup = await startupCompletionItems(document, prefix, context);
         if (startup) return startup;
+        const feature = /^\s*feature(?:\s+([\p{L}_][\p{L}\p{Nd}_.]*))?(?:\s+([\p{L}\p{Nd}_\s]*))?$/u.exec(prefix);
+        if (feature) {
+          const configured = vscode.workspace.getConfiguration("froglet").get("featureManifests", []);
+          const names = (Array.isArray(configured) ? configured : [])
+            .map((entry) => entry && entry.feature).filter((name) => typeof name === "string");
+          if (!feature[1] || !/\s$/u.test(prefix)) {
+            return names.filter((name) => name.startsWith(feature[1] ?? ""))
+              .map((name) => completion(name, vscode.CompletionItemKind.Module, "Installed Froglet feature manifest"));
+          }
+          const selected = configured.find((entry) => entry?.feature === feature[1]);
+          const permissions = ["declarative", "runtime", "compiler", "native"];
+          return permissions.filter((permission) => !(selected?.permissions ?? []).includes(permission))
+            .map((permission) => completion(permission, vscode.CompletionItemKind.Keyword,
+              "Feature authorization permission"));
+        }
         if (!/^\s*include\s+[\p{L}\p{Nd}_.]*$/u.test(prefix)) return [];
         const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
         return [...interfaces.modulesByName.keys()].map((moduleName) => completion(
@@ -1318,7 +1337,11 @@ async function discoverProjectManifest(entryDirectory, interfaceIndex) {
           // The manifest itself remains useful even when one source file disappears during a refresh.
         }
       }
-      return parseProjectManifest(source, manifestPath, registered, { files, interfaceIndex });
+      const manifest = parseProjectManifest(source, manifestPath, registered, { files, interfaceIndex });
+      const configured = vscode.workspace.getConfiguration("froglet").get("featureManifests", []);
+      manifest.featureManifests = (Array.isArray(configured) ? configured : [])
+        .map(parseFeatureManifest).filter(Boolean);
+      return manifest;
     } catch (error) {
       if (error?.code !== "ENOENT") {
         return {
@@ -1340,7 +1363,12 @@ async function discoverProjectManifest(entryDirectory, interfaceIndex) {
     if (parent === directory) break;
     directory = parent;
   }
-  return { autoIncludes: language.modules.projectManifest.defaultAutoIncludes, diagnostics: [] };
+  return {
+    autoIncludes: language.modules.projectManifest.defaultAutoIncludes,
+    featureAuthorizations: [],
+    featureManifests: [],
+    diagnostics: []
+  };
 }
 
 async function publishProjectDiagnostics(document, collection, context) {

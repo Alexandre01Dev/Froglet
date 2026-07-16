@@ -55,6 +55,15 @@
           "scope": "resource",
           "description": "Additional .fleti declaration files. Relative paths are resolved from the workspace folder and take precedence over discovered or packaged interfaces."
         },
+        "froglet.featureManifests": {
+          "type": "array",
+          "items": {
+            "type": "object"
+          },
+          "default": [],
+          "scope": "resource",
+          "description": "Installed Froglet feature manifests supplied by the host or package. JSON discovery is not automatic; each entry must provide a feature name and optional permissions, requiredIncludes, incompatibleFeatures, and editor metadata."
+        },
         "froglet.runner.defaultMode": {
           "type": "string",
           "enum": ["vm", "il"],

@@ -35,6 +35,7 @@ public final class FrogletProjectCompletionContributor extends CompletionContrib
                     int line = document.getLineNumber(offset);
                     String prefix = document.getText().substring(document.getLineStartOffset(line), offset);
                     if (completeStartup(parameters, prefix, result)) return;
+                    if (completeFeature(parameters, prefix, result)) return;
                     if (!prefix.matches("\\s*include\\s+[\\p{L}\\p{Nd}_.]*")) return;
                     for (var module : FrogletInterfaceSupport.registeredModules(
                         parameters.getOriginalFile().getProject()).entrySet()) {
@@ -44,6 +45,33 @@ public final class FrogletProjectCompletionContributor extends CompletionContrib
                 }
             }
         );
+    }
+
+    private static boolean completeFeature(
+        @NotNull CompletionParameters parameters,
+        @NotNull String prefix,
+        @NotNull CompletionResultSet result
+    ) {
+        Matcher matcher = Pattern.compile("^\\s*feature(?:\\s+([\\p{L}_][\\p{L}\\p{Nd}_.]*))?(?:\\s+([\\p{L}\\p{Nd}_ ]*))?$")
+            .matcher(prefix);
+        if (!matcher.matches()) return false;
+        String name = matcher.group(1);
+        if (name == null || !prefix.matches(".*\\s+$")) {
+            // Installed manifests are supplied by the host; the IDE can still
+            // offer the names configured in project-level feature metadata.
+            for (String candidate : FrogletFeatureManifestSupport.installedFeatures(parameters.getOriginalFile().getProject())) {
+                if (candidate.startsWith(name == null ? "" : name)) {
+                    result.addElement(LookupElementBuilder.create(candidate)
+                        .withTypeText("installed Froglet feature", true));
+                }
+            }
+            return true;
+        }
+        for (String permission : new String[]{"declarative", "runtime", "compiler", "native"}) {
+            result.addElement(LookupElementBuilder.create(permission)
+                .withTypeText("feature authorization permission", true));
+        }
+        return true;
     }
 
     private static boolean completeStartup(

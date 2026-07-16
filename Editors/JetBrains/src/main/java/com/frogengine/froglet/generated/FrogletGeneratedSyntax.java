@@ -206,7 +206,9 @@ public final class FrogletGeneratedSyntax {
             ".flet",
             "manifestRelativeSafe",
             1,
-            List.of("root", "function", "event")
+            List.of("root", "function", "event"),
+            "feature",
+            List.of("declarative", "runtime", "compiler", "native")
         )
     );
     public static final List<String> EXTENSION_PERMISSION_LEVELS = List.of("declarative", "runtime", "compiler", "native");
@@ -1338,6 +1340,14 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1504", "Auto-included native module is not registered by the host."),
         new DiagnosticInfo("FLET1505", "Invalid project startup declaration or unsafe startup file path."),
         new DiagnosticInfo("FLET1506", "Duplicate project startup declaration."),
+        new DiagnosticInfo("FLET1507", "Invalid project feature authorization declaration."),
+        new DiagnosticInfo("FLET1508", "Duplicate project feature authorization."),
+        new DiagnosticInfo("FLET1601", "The requested feature manifest is not installed."),
+        new DiagnosticInfo("FLET1602", "The requested feature is not authorized by the project."),
+        new DiagnosticInfo("FLET1603", "The requested feature requires an ungranted permission."),
+        new DiagnosticInfo("FLET1604", "The requested feature requires a missing include module."),
+        new DiagnosticInfo("FLET1605", "The requested feature is incompatible with another active feature."),
+        new DiagnosticInfo("FLET1606", "The feature is used more than once in this source module."),
         new DiagnosticInfo("FLET2001", "Runtime operator operand type mismatch."),
         new DiagnosticInfo("FLET2005", "Runtime annotated variable or parameter type mismatch."),
         new DiagnosticInfo("FLET2006", "Runtime annotated return type mismatch."),
@@ -1510,7 +1520,9 @@ public final class FrogletGeneratedSyntax {
         String startupFileExtension,
         String startupPathPolicy,
         int maxStartupDeclarations,
-        List<String> runnerOverrides
+        List<String> runnerOverrides,
+        String featureKeyword,
+        List<String> featurePermissions
     ) {
     }
 

@@ -129,7 +129,10 @@ test("annotations are resolved only from authorized active feature manifests", (
   const index = createModuleIndex([{
     path: path.join(root, "main.flet"),
     source: "use vendor.feature; @Replicated\n@Missing\n"
-  }], root, undefined, undefined, [feature]);
+  }], root, undefined, {
+    autoIncludes: [],
+    featureAuthorizations: [{ feature: "vendor.feature", permissions: ["declarative"] }]
+  }, [feature]);
   const module = index.modules[0];
   assert.equal(module.activeManifests.length, 1);
   assert.deepEqual(module.inactiveAnnotations.map((entry) => entry.name), ["Missing"]);
@@ -245,6 +248,47 @@ test("project manifests replace default std and report duplicate or unknown incl
 
   assert.deepEqual(manifest.autoIncludes, ["core", "missing"]);
   assert.deepEqual(manifest.diagnostics.map((entry) => entry.code), ["FLET1502", "FLET1504"]);
+});
+
+test("project manifests authorize feature bundles and reject malformed or duplicate declarations", () => {
+  const parsed = parseProjectManifest(
+    "feature acme.annotations\nfeature acme.assets runtime native\nfeature acme.annotations compiler\nfeature bad-name nope\n",
+    "/virtual/froglet.fletproj",
+    new Set(["std"])
+  );
+  assert.deepEqual(parsed.featureAuthorizations, [
+    { feature: "acme.annotations", permissions: ["declarative"] },
+    { feature: "acme.assets", permissions: ["declarative", "runtime", "native"] }
+  ]);
+  assert.deepEqual(parsed.diagnostics.map((entry) => entry.code), ["FLET1508", "FLET1507"]);
+});
+
+test("use diagnostics distinguish unavailable, unauthorized, permission, and duplicate features", () => {
+  const root = path.resolve("/virtual/features");
+  const manifests = [
+    parseFeatureManifest({ feature: "acme.runtime", permissions: ["runtime"] }),
+    parseFeatureManifest({ feature: "acme.first", incompatibleFeatures: ["acme.second"] }),
+    parseFeatureManifest({ feature: "acme.second" })
+  ];
+  const project = {
+    autoIncludes: ["std"],
+    featureAuthorizations: [
+      { feature: "acme.runtime", permissions: ["declarative"] },
+      { feature: "acme.first", permissions: ["declarative"] },
+      { feature: "acme.second", permissions: ["declarative"] }
+    ],
+    featureManifests: manifests,
+    diagnostics: []
+  };
+  const index = createModuleIndex([{
+    path: path.join(root, "main.flet"),
+    source: "use acme.runtime\nuse acme.first\nuse acme.second\nuse acme.missing\nuse acme.second\n"
+  }], root, undefined, project);
+  const codes = index.diagnostics.filter((entry) => entry.path.endsWith("main.flet")).map((entry) => entry.code);
+  assert.ok(codes.includes("FLET1603"));
+  assert.ok(codes.includes("FLET1605"));
+  assert.ok(codes.includes("FLET1601"));
+  assert.ok(codes.includes("FLET1606"));
 });
 
 test("project manifests parse one safe startup declaration and reject duplicates or unsafe targets", () => {
@@ -1120,6 +1164,19 @@ test("exported source type definitions navigate and reference imported qualified
   const target = resolveSymbolAt(index, mainPath, mainSource.lastIndexOf("Player") + 1);
   assert.equal(target?.path, typePath);
   assert.equal(findReferences(index, target).filter((entry) => entry.path === mainPath).length, 2);
+});
+
+test("qualified imported source types participate in inheritance hierarchies", () => {
+  const root = path.resolve("/virtual/froglet-source-type-hierarchy");
+  const index = createModuleIndex([
+    { path: path.join(root, "main.flet"), source: "import models.Base;\nclass Derived extends models.Base {}" },
+    { path: path.join(root, "models.flet"), source: "export class Base { var id: Int = 0; fun ping(): Int { return 1; } }" }
+  ], root);
+  const derived = index.modulesByName.get("main").classes.find((entry) => entry.name === "Derived");
+  assert.equal(derived.baseClass?.name, "Base");
+  assert.deepEqual(derived.resolvedFields.map((field) => field.name), ["id"]);
+  assert.ok(derived.resolvedMethods.some((method) => method.name === "ping"));
+  assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1421"), false);
 });
 
 test("structs index as value types and static members resolve only through type receivers", () => {

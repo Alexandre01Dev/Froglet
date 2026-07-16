@@ -224,6 +224,8 @@ availability; `use vendor.feature` activates an already installed and authorized
 runtime call and never downloads or grants native/compiler permission. Generic `@Name(args)` syntax is parsed, but
 annotation names, targets, docs, diagnostics, generators, syntax extensions, and registrations come only from active
 manifests. The editor does not hard-code vendor annotation names or rewrite the Froglet grammar.
+For editor-side completion and validation, installed manifests can be supplied through the
+froglet.featureManifests setting; the extension does not discover JSON manifests automatically.
 
 ## Install in Visual Studio Code
 
