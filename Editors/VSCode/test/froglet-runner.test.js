@@ -93,6 +93,22 @@ test("function arguments require an explicit function in either backend", () => 
   }), /require a --function/u);
 });
 
+test("project startup overrides emit mutually exclusive root, function, and event options", () => {
+  const common = {
+    coreProject: "/repo/Core/Core.csproj",
+    entryFile: "/repo/froglet.fletproj",
+    mode: "vm"
+  };
+  assert.deepEqual(buildRunnerArguments({ ...common, rootFile: "Scripts/Game.flet" }).slice(-2),
+    ["--root", "Scripts/Game.flet"]);
+  assert.deepEqual(buildRunnerArguments({ ...common, eventName: "game.start", arguments: ["1"] }).slice(-4),
+    ["--event", "game.start", "--arg", "1"]);
+  assert.throws(() => buildRunnerArguments({ ...common, rootFile: "Scripts/Game.flet", functionName: "main" }),
+    /mutually exclusive/u);
+  assert.throws(() => buildRunnerArguments({ ...common, arguments: ["1"] }),
+    /--function or --event/u);
+});
+
 test("VM and IL function input accepts CLI scalars and rejects structured values", () => {
   assert.deepEqual(
     parseFunctionArguments('[42, true, "hello world", null]'),

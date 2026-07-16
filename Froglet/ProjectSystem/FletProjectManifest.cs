@@ -9,16 +9,20 @@ public sealed class FletProjectManifest
 
     internal FletProjectManifest(
         string filePath,
-        IReadOnlyList<FletAutoInclude> autoIncludes)
+        IReadOnlyList<FletAutoInclude> autoIncludes,
+        FletProjectStartup? startup)
     {
         FilePath = filePath;
         AutoIncludes = autoIncludes.Select(include => include.ModuleName).ToArray();
         Includes = autoIncludes;
+        Startup = startup;
     }
 
     public string FilePath { get; }
 
     public IReadOnlyList<string> AutoIncludes { get; }
+
+    public FletProjectStartup? Startup { get; }
 
     internal IReadOnlyList<FletAutoInclude> Includes { get; }
 
@@ -35,6 +39,18 @@ public sealed class FletProjectManifest
         return FletProjectManifestLoader.Parse(text, filePath);
     }
 }
+
+public enum FletProjectStartupKind
+{
+    Root,
+    Function,
+    Event
+}
+
+public sealed record FletProjectStartup(
+    string FilePath,
+    FletProjectStartupKind Kind,
+    string? Target);
 
 public sealed class FletProjectManifestResult
 {

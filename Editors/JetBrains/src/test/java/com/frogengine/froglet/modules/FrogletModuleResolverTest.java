@@ -69,6 +69,22 @@ public final class FrogletModuleResolverTest {
     }
 
     @Test
+    public void parsesGlobalAndAliasedIncludesWithoutTreatingAliasAsAPathSegment() {
+        List<FrogletModuleResolver.IncludeSpec> includes = FrogletModuleResolver.parseIncludes("""
+            include game.math;
+            include game.math as math;
+            include std as standard
+            """);
+
+        assertEquals(3, includes.size());
+        assertEquals("game.math", includes.get(0).moduleName());
+        assertNull(includes.get(0).alias());
+        assertEquals("math", includes.get(1).alias());
+        assertEquals(List.of("game", "math"), includes.get(1).moduleSegments());
+        assertEquals("standard", includes.get(2).alias());
+    }
+
+    @Test
     public void createsOneExactAutoImportWhileKeepingStdGlobal() {
         String source = "import game.math.isOdd;\n\ncreateSpr";
         FrogletModuleResolver.AutoImportEdit edit = FrogletModuleResolver.autoImportEdit(

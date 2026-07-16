@@ -40,6 +40,9 @@ public sealed class FletIlCompiledFunction
     /// <summary>Gets the budgeted instruction count for the current or most recent invocation.</summary>
     public long ExecutedInstructionCount => _instructionBudget?.ExecutedInstructions ?? 0;
 
+    /// <summary>Gets the configured instruction limit, or null for uninstrumented IL.</summary>
+    public long? InstructionBudgetLimit => _instructionBudget?.Limit;
+
     /// <summary>
     /// Invokes the compiled method through the tooling boundary. Runtime hot paths should create a typed delegate.
     /// </summary>
@@ -57,13 +60,16 @@ public sealed class FletIlCompiledFunction
         for (int index = 0; index < arguments.Length; index++)
         {
             object? argument = arguments[index];
-            if ((argument is null && _parameterTypes[index].IsValueType) ||
-                (argument is not null && argument.GetType() != _parameterTypes[index]))
+            Type expectedType = _parameterTypes[index].IsByRef
+                ? _parameterTypes[index].GetElementType()!
+                : _parameterTypes[index];
+            if ((argument is null && expectedType.IsValueType) ||
+                (argument is not null && argument.GetType() != expectedType))
             {
                 string actualType = argument?.GetType().Name ?? "null";
                 throw new ArgumentException(
                     $"Argument {index + 1} of Froglet function '{Name}' must be " +
-                    $"'{_parameterTypes[index].Name}', not '{actualType}'.",
+                    $"'{expectedType.Name}', not '{actualType}'.",
                     nameof(arguments));
             }
         }
@@ -84,9 +90,42 @@ public sealed class FletIlCompiledFunction
         }
 
         object?[] converted = new object?[arguments.Length];
+        FletReferenceCell?[] references = new FletReferenceCell?[arguments.Length];
         for (int index = 0; index < arguments.Length; index++)
-            converted[index] = ConvertFletValue(arguments[index], _parameterTypes[index]);
-        return Invoke(converted);
+        {
+            Type parameterType = _parameterTypes[index];
+            if (!parameterType.IsByRef)
+            {
+                converted[index] = ConvertFletValue(arguments[index], parameterType);
+                continue;
+            }
+
+            FletValue reference = arguments[index];
+            if (reference.Kind != FletValueKind.Reference || reference.ReferenceKind != FletReferenceKind.External)
+            {
+                throw new ArgumentException(
+                    $"Argument {index + 1} of Froglet function '{Name}' requires an external ref value.",
+                    nameof(arguments));
+            }
+            FletReferenceCell cell = reference.ReferenceCell;
+            references[index] = cell;
+            converted[index] = ConvertFletValue(cell.Value, parameterType.GetElementType()!);
+        }
+
+        try
+        {
+            return Invoke(converted);
+        }
+        finally
+        {
+            for (int index = 0; index < references.Length; index++)
+            {
+                if (references[index] is not FletReferenceCell cell)
+                    continue;
+                object? value = converted[index];
+                cell.Value = value is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(value);
+            }
+        }
     }
 
     public TDelegate CreateDelegate<TDelegate>() where TDelegate : Delegate
@@ -105,7 +144,7 @@ public sealed class FletIlCompiledFunction
         return _method.CreateDelegate<TDelegate>();
     }
 
-    private static object? ConvertFletValue(FletValue value, Type targetType)
+    internal static object? ConvertFletValue(FletValue value, Type targetType)
     {
         if (targetType == typeof(FletValue))
             return value;

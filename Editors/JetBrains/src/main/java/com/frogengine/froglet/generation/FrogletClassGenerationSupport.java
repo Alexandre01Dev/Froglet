@@ -19,12 +19,14 @@ public final class FrogletClassGenerationSupport {
             .filter(FrogletFieldDeclaration.class::isInstance)
             .map(FrogletFieldDeclaration.class::cast)
             .filter(field -> !field.isConstant())
+            .filter(field -> !field.isStatic())
             .filter(field -> field.getName() != null)
             .map(field -> new Field(field.getName(), field.getTypeName()))
             .toList();
         List<String> methods = FrogletClassSupport.members(declaration).stream()
             .filter(FrogletFunctionDeclaration.class::isInstance)
             .map(FrogletFunctionDeclaration.class::cast)
+            .filter(method -> !method.isStatic())
             .map(FrogletFunctionDeclaration::getName)
             .toList();
         List<Candidate> result = new ArrayList<>(candidates(

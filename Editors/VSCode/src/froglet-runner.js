@@ -18,12 +18,23 @@ function buildRunnerArguments(options) {
     "--mode",
     options.mode
   ];
+  const rootFile = options.rootFile?.trim();
   const functionName = options.functionName?.trim();
-  if (functionName) {
+  const eventName = options.eventName?.trim();
+  const selectedOverrides = [rootFile, functionName, eventName].filter(Boolean);
+  if (selectedOverrides.length > 1) {
+    throw new Error("Runner startup overrides --root, --function, and --event are mutually exclusive.");
+  }
+  if (rootFile) {
+    result.push("--root", rootFile);
+  } else if (functionName) {
     result.push("--function", functionName);
     for (const argument of options.arguments ?? []) result.push("--arg", String(argument));
+  } else if (eventName) {
+    result.push("--event", eventName);
+    for (const argument of options.arguments ?? []) result.push("--arg", String(argument));
   } else if ((options.arguments?.length ?? 0) > 0) {
-    throw new Error("Function arguments require a --function selection.");
+    throw new Error("Startup arguments require a --function or --event selection.");
   }
   const budgetMode = options.budgetMode?.trim();
   if (budgetMode && !["safe", "exact"].includes(budgetMode)) {

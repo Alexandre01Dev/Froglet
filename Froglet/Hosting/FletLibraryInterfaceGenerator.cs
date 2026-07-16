@@ -32,6 +32,13 @@ public static class FletLibraryInterfaceGenerator
             builder.AppendLine($"native fun {GetFunctionSignature(function)};");
         }
 
+        foreach (NativeEventDescriptor nativeEvent in host.GetEventsForModule(moduleName))
+        {
+            builder.AppendLine();
+            AppendEventDocumentation(builder, nativeEvent);
+            builder.AppendLine($"native event {nativeEvent.Signature};");
+        }
+
         IEnumerable<IGrouping<string, NativeMemberDescriptor>> memberGroups = host.GetMembersForModule(moduleName)
             .GroupBy(member => member.TypeName, StringComparer.Ordinal);
         foreach (IGrouping<string, NativeMemberDescriptor> group in memberGroups)
@@ -98,6 +105,27 @@ public static class FletLibraryInterfaceGenerator
             .Append(realTimeSafe ? "safe" : "unsafe")
             .Append(". Allocation: ")
             .AppendLine(mayAllocate ? "possible." : "none.");
+    }
+
+    private static void AppendEventDocumentation(StringBuilder builder, NativeEventDescriptor nativeEvent)
+    {
+        foreach (string line in nativeEvent.Summary.ReplaceLineEndings("\n").Split('\n'))
+            builder.Append("/// ").AppendLine(line);
+        foreach (FletNativeParameterInfo parameter in nativeEvent.Parameters)
+        {
+            if (!string.IsNullOrWhiteSpace(parameter.Description))
+            {
+                builder.Append("/// @param ")
+                    .Append(parameter.Name)
+                    .Append(' ')
+                    .AppendLine(parameter.Description);
+            }
+        }
+        builder.Append("/// Real-time: ")
+            .Append(nativeEvent.IsRealTime ? "yes" : "no")
+            .Append(". Allocation during delivery: ")
+            .AppendLine(nativeEvent.MayAllocate ? "possible." : "none.");
+        builder.Append("/// Emitter: ").Append(nativeEvent.Emitter).AppendLine(".");
     }
 
     private static string GetFunctionSignature(NativeFunctionDescriptor function) =>

@@ -21,14 +21,16 @@ internal sealed class DynamicMethodEmitter(
         FletIlCompiledModule module = EmitModule(
             functions,
             rootFunctionId,
-            new Dictionary<string, int>(StringComparer.Ordinal));
+            new Dictionary<string, List<int>>(StringComparer.Ordinal),
+            new HashSet<int> { rootFunctionId });
         return module.GetFunction(rootFunctionId);
     }
 
     public FletIlCompiledModule EmitModule(
         IReadOnlyDictionary<int, TypedFunction> functions,
         int initializerFunctionId,
-        IReadOnlyDictionary<string, int> eventFunctionIds)
+        IReadOnlyDictionary<string, List<int>> eventFunctionIds,
+        IReadOnlySet<int>? hostFunctionIds = null)
     {
         if (!functions.TryGetValue(initializerFunctionId, out TypedFunction? initializer))
             throw new ArgumentException("The generated module has no initializer function.", nameof(functions));
@@ -96,9 +98,9 @@ internal sealed class DynamicMethodEmitter(
                 globalFields);
 
         HashSet<int> entryFunctionIds = [initializerFunctionId];
-        foreach (int functionId in eventFunctionIds.Values)
-            entryFunctionIds.Add(functionId);
-
+        entryFunctionIds.UnionWith(eventFunctionIds.Values.SelectMany(functionIds => functionIds));
+        if (hostFunctionIds is not null)
+            entryFunctionIds.UnionWith(hostFunctionIds);
         Dictionary<int, MethodBuilder> entryMethods = [];
         foreach (int functionId in entryFunctionIds)
         {
@@ -139,11 +141,26 @@ internal sealed class DynamicMethodEmitter(
                 instructionBudget);
         }
 
-        Dictionary<string, FletIlCompiledFunction> compiledEvents = new(StringComparer.Ordinal);
-        foreach ((string eventName, int functionId) in eventFunctionIds)
-            compiledEvents.Add(eventName, compiledFunctions[functionId]);
+        Dictionary<string, IReadOnlyList<FletIlCompiledFunction>> compiledEvents = new(StringComparer.Ordinal);
+        foreach ((string eventName, List<int> functionIds) in eventFunctionIds)
+        {
+            compiledEvents.Add(
+                eventName,
+                functionIds.Select(functionId => compiledFunctions[functionId]).ToArray());
+        }
 
-        return new FletIlCompiledModule(compiledFunctions[initializerFunctionId], compiledEvents, compiledFunctions);
+        FieldInfo?[] compiledGlobalFields = globalFields
+            .Select(field => field is null
+                ? null
+                : generatedType.GetField(field.Name, BindingFlags.NonPublic | BindingFlags.Static))
+            .ToArray();
+        return new FletIlCompiledModule(
+            module,
+            compiledFunctions[initializerFunctionId],
+            compiledEvents,
+            compiledFunctions,
+            compiledGlobalFields,
+            contextLease);
     }
 
     private static FletIlCompiledFunction CreateCompiledFunction(
@@ -945,6 +962,8 @@ internal sealed class DynamicMethodEmitter(
         string expectedName = module.Constants[instruction.Operand].AsString();
         if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expectedType))
             throw new InvalidOperationException($"Typed IL accepted unsupported type check '{expectedName}'.");
+        if (expectedType.IsVoid)
+            expectedType = IlValueType.Null;
         if (state.Stack[^1].IsDynamic)
         {
             il.Emit(OpCodes.Ldstr, expectedName);

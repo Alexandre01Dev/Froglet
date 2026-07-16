@@ -26,6 +26,50 @@ public sealed class ProjectManifestTests
         Assert.Equal("core", exclude.ModuleQualifiedName);
     }
 
+    [Theory]
+    [InlineData("startup Scripts/Game.flet root", FletProjectStartupKind.Root, null)]
+    [InlineData("startup Scripts/Game.flet function main", FletProjectStartupKind.Function, "main")]
+    [InlineData("startup Scripts/Game.flet event game.start", FletProjectStartupKind.Event, "game.start")]
+    public void Parse_ExposesProjectStartup(
+        string declaration,
+        FletProjectStartupKind expectedKind,
+        string? expectedTarget)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse(declaration);
+
+        Assert.True(result.IsSuccess, FormatDiagnostics(result.Diagnostics));
+        FletProjectStartup startup = Assert.IsType<FletProjectStartup>(result.Manifest!.Startup);
+        Assert.Equal("Scripts/Game.flet", startup.FilePath);
+        Assert.Equal(expectedKind, startup.Kind);
+        Assert.Equal(expectedTarget, startup.Target);
+    }
+
+    [Theory]
+    [InlineData("startup ../Game.flet root")]
+    [InlineData("startup Scripts/Game.txt root")]
+    [InlineData("startup Scripts/Game.flet function")]
+    [InlineData("startup Scripts/Game.flet root main")]
+    [InlineData("startup Scripts/Game.flet event game-start")]
+    public void Parse_ReportsInvalidProjectStartup(string declaration)
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse(declaration);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("FLET1505", Assert.Single(result.Diagnostics).Code);
+    }
+
+    [Fact]
+    public void Parse_ReportsDuplicateProjectStartup()
+    {
+        FletProjectManifestResult result = FletProjectManifest.Parse("""
+            startup Scripts/Game.flet root
+            startup Scripts/Other.flet root
+            """);
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal("FLET1506", Assert.Single(result.Diagnostics).Code);
+    }
+
     [Fact]
     public void Compile_DefaultsToStandardLibraryWithoutAManifest()
     {

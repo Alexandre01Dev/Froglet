@@ -38,7 +38,7 @@
       "type": "string"
     },
     "schemaVersion": {
-      "const": 13
+      "const": 14
     },
     "languageVersion": {
       "type": "string"
@@ -300,7 +300,7 @@
           ]
         },
         "supportsAliases": {
-          "const": false
+          "const": true
         },
         "supportsGroupedImports": {
           "const": true
@@ -312,14 +312,16 @@
           "const": false
         },
         "supportsQualifiedCalls": {
-          "const": false
+          "const": true
         },
         "projectManifest": {
           "type": "object",
           "additionalProperties": false,
           "required": [
             "fileName", "declarationKeyword", "commentPrefix", "optionalSemicolon", "discovery",
-            "defaultAutoIncludes", "existingManifestReplacesDefault", "sourceExclusionKeyword"
+            "defaultAutoIncludes", "existingManifestReplacesDefault", "sourceExclusionKeyword",
+            "startupKeyword", "startupTargets", "startupFileExtension", "startupPathPolicy",
+            "maxStartupDeclarations", "runnerOverrides"
           ],
           "properties": {
             "fileName": { "const": "froglet.fletproj" },
@@ -329,7 +331,13 @@
             "discovery": { "const": "nearestParent" },
             "defaultAutoIncludes": { "const": ["std"] },
             "existingManifestReplacesDefault": { "const": true },
-            "sourceExclusionKeyword": { "const": "exclude" }
+            "sourceExclusionKeyword": { "const": "exclude" },
+            "startupKeyword": { "const": "startup" },
+            "startupTargets": { "const": ["root", "function", "event"] },
+            "startupFileExtension": { "const": ".flet" },
+            "startupPathPolicy": { "const": "manifestRelativeSafe" },
+            "maxStartupDeclarations": { "const": 1 },
+            "runnerOverrides": { "const": ["root", "function", "event"] }
           }
         }
       }
@@ -450,7 +458,8 @@
         "refRequiresInitializer",
         "safeMemberAccess",
         "safeMemberResult",
-        "nonNullFlowNarrowing"
+        "nonNullFlowNarrowing",
+        "explicitOptional"
       ],
       "properties": {
         "supportsSuffix": { "const": true },
@@ -477,7 +486,29 @@
         "refRequiresInitializer": { "const": true },
         "safeMemberAccess": { "const": "?." },
         "safeMemberResult": { "const": "nullable" },
-        "nonNullFlowNarrowing": { "const": ["ifNotEqualNull", "whileNotEqualNull"] }
+        "nonNullFlowNarrowing": { "const": ["ifNotEqualNull", "whileNotEqualNull"] },
+        "explicitOptional": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "typeName",
+            "representation",
+            "compatibleSuffix",
+            "default",
+            "constructors",
+            "members",
+            "invalidValueTypes"
+          ],
+          "properties": {
+            "typeName": { "const": "Optional" },
+            "representation": { "const": "nullableValue" },
+            "compatibleSuffix": { "const": "T?" },
+            "default": { "const": "null" },
+            "constructors": { "const": ["Optional<T>()", "Optional<T>(value)"] },
+            "members": { "const": ["hasValue", "value", "orElse"] },
+            "invalidValueTypes": { "const": ["T?", "Optional<T>", "Null", "Void", "Never"] }
+          }
+        }
       }
     },
     "classSystem": {
@@ -715,6 +746,9 @@
         "listType",
         "mapType",
         "genericTypes",
+        "genericArity",
+        "mutableVariance",
+        "rawTypes",
         "recursiveTypeReferences",
         "listElementInference",
         "mixedIntFloatElementType",
@@ -776,7 +810,18 @@
       "properties": {
         "listType": { "const": "List" },
         "mapType": { "const": "Map" },
-        "genericTypes": { "const": ["List"] },
+        "genericTypes": { "const": ["List", "Map"] },
+        "genericArity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["List", "Map"],
+          "properties": {
+            "List": { "const": 1 },
+            "Map": { "const": 2 }
+          }
+        },
+        "mutableVariance": { "const": "invariant" },
+        "rawTypes": { "const": "gradual" },
         "recursiveTypeReferences": { "const": true },
         "listElementInference": { "const": true },
         "mixedIntFloatElementType": { "const": "Float" },

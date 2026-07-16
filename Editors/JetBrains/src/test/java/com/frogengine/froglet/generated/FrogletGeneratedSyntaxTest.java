@@ -57,7 +57,7 @@ public final class FrogletGeneratedSyntaxTest {
         assertEquals("add(value: T): Void", add.signature());
         assertEquals("removeAt(index: Int): T", removeAt.signature());
         assertTrue(FrogletGeneratedSyntax.COLLECTIONS.iteration());
-        assertEquals(java.util.List.of("List"), FrogletGeneratedSyntax.COLLECTIONS.genericTypes());
+        assertEquals(java.util.List.of("List", "Map"), FrogletGeneratedSyntax.COLLECTIONS.genericTypes());
         assertTrue(FrogletGeneratedSyntax.COLLECTIONS.recursiveTypeReferences());
         assertTrue(FrogletGeneratedSyntax.COLLECTIONS.listElementInference());
         assertTrue(FrogletGeneratedSyntax.COLLECTIONS.negativeIndexes());

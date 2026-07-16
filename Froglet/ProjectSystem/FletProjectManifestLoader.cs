@@ -29,6 +29,7 @@ internal static class FletProjectManifestLoader
         DiagnosticBag diagnostics = new();
         List<FletAutoInclude> includes = [];
         HashSet<string> includedModules = new(StringComparer.Ordinal);
+        FletProjectStartup? startup = null;
         int lineStart = 0;
 
         while (lineStart <= text.Length)
@@ -37,7 +38,7 @@ internal static class FletProjectManifestLoader
             if (lineEnd < 0)
                 lineEnd = text.Length;
 
-            ParseLine(source, lineStart, lineEnd, includes, includedModules, diagnostics);
+            ParseLine(source, lineStart, lineEnd, includes, includedModules, ref startup, diagnostics);
             if (lineEnd == text.Length)
                 break;
 
@@ -49,7 +50,7 @@ internal static class FletProjectManifestLoader
         if (diagnostics.Count > 0)
             return new FletProjectManifestResult(null, diagnostics.ToArray());
 
-        FletProjectManifest manifest = new(filePath, includes);
+        FletProjectManifest manifest = new(filePath, includes, startup);
         return new FletProjectManifestResult(manifest, Array.Empty<Diagnostic>());
     }
 
@@ -79,6 +80,7 @@ internal static class FletProjectManifestLoader
         int lineEnd,
         List<FletAutoInclude> includes,
         HashSet<string> includedModules,
+        ref FletProjectStartup? startup,
         DiagnosticBag diagnostics)
     {
         string line = source.GetText(TextSpan.FromBounds(lineStart, lineEnd));
@@ -96,11 +98,17 @@ internal static class FletProjectManifestLoader
             (char[]?)null,
             StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
         TextSpan span = new(lineStart, Math.Max(1, lineEnd - lineStart));
+        if (string.Equals(parts[0], "startup", StringComparison.Ordinal))
+        {
+            ParseStartup(parts, source, span, ref startup, diagnostics);
+            return;
+        }
+
         if (parts.Length != 2 || !string.Equals(parts[0], "include", StringComparison.Ordinal))
         {
             diagnostics.Report(
                 "FLET1501",
-                "Expected 'include <module>' in the Froglet project manifest.",
+                "Expected 'include <module>' or a 'startup' declaration in the Froglet project manifest.",
                 source,
                 span);
             return;
@@ -128,6 +136,89 @@ internal static class FletProjectManifestLoader
             moduleName,
             source,
             new TextSpan(lineStart + Math.Max(0, moduleOffset), moduleName.Length)));
+    }
+
+    private static void ParseStartup(
+        IReadOnlyList<string> parts,
+        SourceText source,
+        TextSpan span,
+        ref FletProjectStartup? startup,
+        DiagnosticBag diagnostics)
+    {
+        if (startup is not null)
+        {
+            diagnostics.Report("FLET1506", "The project already declares a startup entry.", source, span);
+            return;
+        }
+
+        if (parts.Count < 3 || parts.Count > 4)
+        {
+            ReportInvalidStartup(source, span, diagnostics);
+            return;
+        }
+
+        FletProjectStartupKind? parsedKind = parts[2] switch
+        {
+            "root" => FletProjectStartupKind.Root,
+            "function" => FletProjectStartupKind.Function,
+            "event" => FletProjectStartupKind.Event,
+            _ => null
+        };
+        if (parsedKind is null)
+        {
+            ReportInvalidStartup(source, span, diagnostics);
+            return;
+        }
+        FletProjectStartupKind kind = parsedKind.Value;
+
+        string filePath = parts[1];
+        if (!IsSafeRelativeFletPath(filePath))
+        {
+            diagnostics.Report(
+                "FLET1505",
+                $"Startup file '{filePath}' must be a relative .flet path inside the project.",
+                source,
+                span);
+            return;
+        }
+
+        string? target = parts.Count == 4 ? parts[3] : null;
+        bool validTarget = kind switch
+        {
+            FletProjectStartupKind.Root => target is null,
+            FletProjectStartupKind.Function => target is not null && IsIdentifier(target),
+            FletProjectStartupKind.Event => target is not null && IsQualifiedName(target),
+            _ => false
+        };
+        if (!validTarget)
+        {
+            ReportInvalidStartup(source, span, diagnostics);
+            return;
+        }
+
+        startup = new FletProjectStartup(filePath, kind, target);
+    }
+
+    private static void ReportInvalidStartup(SourceText source, TextSpan span, DiagnosticBag diagnostics) =>
+        diagnostics.Report(
+            "FLET1505",
+            "Expected 'startup <file.flet> root', 'startup <file.flet> function <name>', " +
+            "or 'startup <file.flet> event <qualified-name>'.",
+            source,
+            span);
+
+    private static bool IsSafeRelativeFletPath(string value)
+    {
+        if (value.Length == 0 || value.Contains(':') || Path.IsPathRooted(value) ||
+            !string.Equals(Path.GetExtension(value), ".flet", StringComparison.OrdinalIgnoreCase))
+        {
+            return false;
+        }
+
+        string[] segments = value.Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries);
+        return segments.Length > 0 &&
+            segments.All(segment => segment is not "." and not ".." &&
+                segment.IndexOfAny(Path.GetInvalidFileNameChars()) < 0);
     }
 
     private static bool IsQualifiedName(string value)

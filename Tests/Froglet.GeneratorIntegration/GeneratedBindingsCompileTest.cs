@@ -24,6 +24,12 @@ public static class GeneratedBindingsCompileTest
         double x = coordinates.X;
         StaticApiFlet staticApi = runtime.GetStaticApi();
         FletInvocationResult<long> instanceValue = staticApi.InstanceValue();
+        StaticApiFletType staticApiType = runtime.GetStaticApiType();
+        long visible = staticApiType.Visible;
+        staticApiType.Visible = visible;
+        CoordinatesFlet origin = staticApiType.Origin;
+        staticApiType.Origin = origin;
+        FletInvocationResult<long> next = staticApiType.Next();
 
         _ = damage;
         _ = move;
@@ -34,5 +40,7 @@ public static class GeneratedBindingsCompileTest
         _ = channel;
         _ = x;
         _ = instanceValue;
+        _ = next;
+        _ = origin;
     }
 }

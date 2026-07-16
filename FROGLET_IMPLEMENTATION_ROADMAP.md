@@ -23,7 +23,8 @@ Completed or largely in place:
 - Shared IL module artifacts for initialization and event handlers
 - IL coverage for collections, slices, iteration, native calls, and runtime callbacks
 - VM/IL parity tests for collections, loops, native members, and event state
-- Project manifest auto-includes via `froglet.proj`
+- Project manifest auto-includes via `froglet.fletproj`
+- Project startup and entry-point configuration with VM/IL runner parity
 - Value-semantic `struct` declarations in the VM and dynamic IL backend
 - Per-runtime `static` fields and methods on classes and structs
 
@@ -32,9 +33,9 @@ Not complete yet:
 - True AOT backend
 - Mature object/type-system rules
 - Nullable type rules and default initialization semantics
-- Explicit module aliases and import collision rules
-- Project startup and entry-point configuration
+- Qualified type/class imports and broader package alias rules
 - Standard library metadata and module/package metadata model
+- Removal of engine-specific events and APIs from the standalone Froglet language/runtime contract
 - Official runtime/compiler/native extension API
 - Syntax extension manifests and lowering pipeline
 - Language server architecture
@@ -50,6 +51,20 @@ New advanced features should lower to the standard Froglet AST so that:
 - IL stays generic
 - AOT stays generic
 - editor tooling shares the same source of truth
+
+Every public library or module feature must also have a source-visible contract:
+
+- a feature implemented in C# or native code must expose a generated or maintained `.fleti` declaration using
+  `native` declarations
+- a feature implemented in Froglet must expose its public declarations from readable `.flet` source using `export`
+- manifests may select and combine these contracts, but they must not be the only place where callable functions,
+  types, members, events, or annotations are described
+- the compiler, language server, JetBrains plugin, and VS Code extension must consume the same declarations rather
+  than maintaining hidden editor-only symbol lists
+- Ctrl+Click must lead to the `.flet` implementation when source is available, or to the `.fleti` native interface
+  when the implementation cannot be shown
+- intrinsic language syntax and operators are the only exception; they belong to the language specification and
+  shared machine-readable syntax metadata rather than a library interface
 
 ## Phase Plan
 
@@ -126,14 +141,25 @@ Initial implementation completed:
 - `static` fields and methods are addressed through the declaring type and use one storage location per Froglet runtime
 - Static methods have no `this`, are not dynamically dispatched, and cannot be abstract or override instance methods
 - VM and native dynamic IL have parity coverage for struct copies, `ref`, structural map keys, and static state
-- The C# source generator recognizes `export struct` and emits a safe runtime-handle proxy; static members are not
-  exposed as instance members
+- The C# source generator recognizes `export struct` and emits a safe runtime-handle proxy
+- Exported types expose per-runtime `FletTypeHandle`, `FletStaticFieldHandle`, and `FletStaticMethodHandle` contracts
+- Generated C# bindings expose static members through a separate `TypeNameFletType` facade without requiring an instance
+- Static struct fields and non-ref method arguments preserve value copies across the VM/C# boundary
+- VM and generated IL implement the same backend-neutral `IFletRuntimeExports` handles and generated bindings
+- Whole-file IL roots exported object/static methods even when they are not reachable from Froglet source
+- Generated IL supports C# `ref` write-back, handle invalidation, struct copies, and explicit context disposal
+- `Optional<T>` is implemented as an allocation-free explicit view of `T?`, with construction, `hasValue`, `value`,
+  and `orElse`
+- `Map<K, V>` supports default/explicit construction, typed access and mutation, nullable `get`, and typed key
+  iteration
+- Mutable `List<T>` and `Map<K, V>` are invariant; raw collection types remain gradual compatibility forms
+- Constructor definite assignment follows `try`, ordered catches, `finally`, returns, and throws
+- Direct `try` declarations are promoted only when every catch definitely returns or throws
+- VM and native dynamic IL parity covers explicit Optional values and typed Maps
 
 Still required in this phase:
 
-- Extend constructor definite-assignment analysis beyond fields, branches, returns, and conservative loop handling
-- Explicit `Optional<T>` and the remaining generic collection rules
-- A dedicated C# host API for accessing exported static fields and methods by runtime
+- Implement the same typed export contract for persistent true AOT artifacts
 
 Goals:
 
@@ -215,12 +241,223 @@ Goals:
 
 - Define richer metadata for standard modules and engine modules
 - Support module-provided API docs, signatures, comments, and editor data
+- Remove hard-coded engine event names and real-time policies from the Froglet compiler and runtime
+- Make engine events, functions, native types, and feature rules available only through enabled modules
+- Add native static methods and properties to built-in and module-provided types
+- Provide navigable native type declarations for every primitive type without introducing runtime wrapper objects
 - Extend `froglet.proj` so projects can enable named feature manifests
 - Introduce first-party manifest loading for Core-driven features
 - Support compile-time module aliases with `include ... as ...`
 - Define the difference between module inclusion, global member exposure, and feature activation with `use`
 - Define project startup configuration: root execution, a named function, an event, or a specific file
 - Allow CLI startup options to override project defaults deterministically
+
+#### Native primitive types and static APIs
+
+Primitive types remain specialized runtime values rather than heap-allocated wrapper classes. Their native type
+declarations are metadata and callable API surfaces only; they must not introduce boxing, object allocation, or
+virtual dispatch for ordinary primitive operations.
+
+The native registration model should gain an explicit static-member distinction:
+
+- add `IsStatic` to native member descriptors and pending registrations
+- add `FletModuleBuilder.NativeStaticMethod(...)` and `NativeStaticProperty(...)`
+- keep instance and static members in separate lookup spaces
+- resolve native static members through a type receiver such as `Int.parse(...)`
+- reject static members through values and instance members through type receivers
+- preserve direct native calls in VM, dynamic IL, and true AOT without creating primitive wrapper objects
+
+Library interface files should expose the same distinction with declarations such as:
+
+```flet
+native type Int {
+    native static fun parse(text: String, radix?: Int): Int;
+    native static fun tryParse(text: String, radix?: Int): Int?;
+    native static property minValue: Int;
+    native static property maxValue: Int;
+}
+```
+
+Initial standard-library coverage should include:
+
+- `Int.parse` and `Int.tryParse`, with an optional radix
+- equivalent parsing APIs for exact integer types (`Int8` through `UInt64` and `Byte`)
+- `Float.parse`, `Float.tryParse`, and equivalents for `Float32` and `Float64`
+- `Bool.parse` and `Bool.tryParse`
+- documented numeric limits and relevant constants such as `minValue`, `maxValue`, `infinity`, and `nan`
+- navigable native declarations for `Bool`, every numeric type, `String`, `List`, `Map`, `Optional`, and other
+  standard built-ins, even when a type initially has no callable members
+
+`parse` should return the requested non-nullable type and throw a structured format or range error when conversion
+fails. `tryParse` should return `T?` and use `null` for invalid or out-of-range input without throwing. Parsing rules
+must be culture-invariant and documented consistently across VM, IL, AOT, generated interfaces, and editor tooling.
+
+The shared metadata and both editor plugins must support completion, hover, signature help, diagnostics, and
+Ctrl+Click navigation for native static members. The standard module owns built-in primitive members initially;
+third-party modules should not silently add or replace members on built-in types because import-order-dependent
+extension conflicts would make code unpredictable.
+
+#### Standalone language and module-owned engine APIs
+
+Froglet must remain a standalone language. The compiler, VM, IL backend, AOT backend, CLI, and type system must work
+without Core or any game-engine module. The language owns only general mechanisms such as declarations, functions,
+classes, values, control flow, `on` handler syntax, event compilation/dispatch, and structured runtime errors. It must
+not intrinsically own game-loop, window, input, rendering, ECS, asset, physics, or editor concepts.
+
+Engine-specific contracts currently recognized by the Froglet layer must be migrated out of it. In particular:
+
+- move `game.start`, `game.update`, and `game.fixedUpdate` ownership from Froglet hosting constants to a Core module
+  or Core feature manifest
+- remove direct `FletEventNames.GameUpdate` / `GameFixedUpdate` checks from compiler real-time analysis
+- let event metadata declare parameter types, documentation, delivery phase, real-time status, allocation policy, and
+  optional scheduling information
+- let Core dispatch its own registered events through the backend-neutral Froglet event mechanism
+- keep `runtime.error` as a language/runtime lifecycle contract unless it is later generalized behind an always
+  available runtime manifest
+- move every engine-specific function and native type behind its owning module, including window, input, sprite,
+  rendering, ECS, physics, audio, assets, and scene APIs
+- audit shared editor metadata so engine symbols are not globally available when their module or feature is disabled
+
+The module registration model should support event descriptors alongside native functions and members, for example:
+
+```csharp
+module.Event(
+    "game.update",
+    parameters: [new FletEventParameterInfo("dt", "Float")],
+    realTime: true,
+    mayAllocate: false,
+    summary: "Runs once per rendered frame.");
+```
+
+The exact C# API may change, but event semantics must come from registered module metadata rather than string checks
+inside the compiler. The same descriptor must drive compile-time validation, VM/IL/AOT dispatch, real-time
+diagnostics, generated `.fleti` declarations, and editor tooling.
+
+Expected availability rules:
+
+- a plain Froglet file can run arithmetic, functions, classes, collections, and root code with no engine dependency
+- the standard library may remain the default library selected by project policy, but it is not an engine dependency
+- `include core` or a more focused include such as `include core.game` makes the corresponding Core APIs available
+- `on game.update(dt: Float)` is valid only when the owning Core module/feature is enabled
+- disabling or omitting Core removes its events and APIs from completion and produces a clear unavailable-module
+  diagnostic instead of silently accepting an engine-specific global symbol
+- third-party C# modules may register their own typed event namespaces without changing Froglet source code
+- local/user-defined event contracts should use a standard language declaration or project metadata mechanism rather
+  than relying on undeclared magic names
+
+#### Source-visible event contracts
+
+Froglet needs three separate standard constructs:
+
+- `event` declares a typed event contract
+- `on` declares a handler for a visible event contract
+- `emit` dispatches a Froglet-implemented event
+
+A Froglet module should be able to declare and implement an event entirely in `.flet`:
+
+```flet
+module combat
+
+export event damaged(target: Entity, amount: Int)
+
+fun applyDamage(target: Entity, amount: Int): Void {
+    emit damaged(target, amount)
+}
+```
+
+Consumers resolve the declaration through a normal include and may omit repeated parameter types in the handler
+because the event contract supplies them:
+
+```flet
+include combat as combat
+
+on combat.damaged(target, amount) {
+    print(target, "lost", amount)
+}
+```
+
+Explicit handler annotations may be accepted, but they must exactly match the declared event signature. Event
+parameters cannot use `ref`, and an event has no return value. A `struct` or class can be used as the single payload
+when a domain event needs a named reusable data shape:
+
+```flet
+export struct DamageEvent {
+    Entity target
+    Int amount
+}
+
+export event damaged(event: DamageEvent)
+```
+
+C#-implemented or engine-emitted events must appear in the owning module's `.fleti` interface:
+
+```flet
+module core.game
+
+/// Runs once per rendered frame.
+/// Real-time: yes. Emitter: native host.
+native event game.update(dt: Float)
+```
+
+`native event` means the host owns emission, so ordinary Froglet code may subscribe with `on` but may not call
+`emit game.update(...)`. A normal `.flet` `event` is emitted by its declaring Froglet module. If public third-party
+emission is needed later, it must use an explicit capability or modifier rather than making every exported event
+implicitly writable.
+
+Required compiler and runtime semantics:
+
+- event contracts are non-executable declarations and are valid in imported library modules
+- handlers and emitters resolve by symbol identity, not by undeclared strings
+- a duplicate contract is an error, while multiple handlers are supported and run in deterministic registration
+  order
+- `emit` is synchronous and returns `Void`; asynchronous queues or scheduled delivery require a separate explicit API
+- event argument count and types are checked at compile time and again at dynamic/native boundaries
+- a real-time event descriptor makes its handlers real-time callbacks without hard-coded event-name checks
+- emitting a real-time event validates the transitive handler path against its allocation and blocking policy
+- VM, IL, and AOT use the same backend-neutral event descriptor and dispatch contract
+- existing host invocation APIs remain generic and invoke a resolved event descriptor rather than defining its meaning
+
+Required interface and tooling semantics:
+
+- `.fleti` generation emits every registered native event with parameters, documentation, emitter ownership,
+  real-time policy, and delivery metadata
+- `.flet` exports expose event declarations through normal module indexing
+- completion after `on`, `emit`, and a module alias comes from visible event declarations
+- hover and signature help show the event payload and delivery policy
+- Ctrl+Click navigates to the `.flet` event declaration or `.fleti` native event declaration
+- rename and find-usages include declarations, handlers, emit sites, and qualified imports
+- unavailable module events produce a compiler/LSP diagnostic instead of an editor-only warning
+
+Migration work must preserve the generic event artifact already shared by VM and IL. Only event ownership and policy
+move to modules; backends continue to compile and invoke event handlers without knowing what `game` means. Tests and
+examples must be split between standalone Froglet coverage and Core-enabled coverage so accidental coupling cannot
+return.
+
+Delivered in the first event-contract implementation:
+
+- `event`, `on`, and `emit` syntax with typed contracts and inferred handler parameter types
+- exported/imported source event contracts, including grouped and wildcard symbol infrastructure
+- native event descriptors registered by `FletModuleBuilder.NativeEvent`
+- generated `.fleti` native event declarations with documentation, emitter, allocation, and real-time policy
+- Core ownership of `game.start`, `game.update`, and `game.fixedUpdate`; the standalone hosting constants were removed
+- real-time validation driven by native event metadata instead of hard-coded event names
+- compile-time diagnostics `FLET1260` through `FLET1267` for event contracts, usage, and emitter ownership
+- VM and typed IL parity for synchronous source event emission
+- deterministic multiple-handler dispatch in source order for both VM and typed IL
+- one-time `emit` argument evaluation regardless of handler count
+- source/native `include module [as alias]` for globally exposed or qualified functions and events
+- source event identity preserved across aliases so declaring-module emission reaches qualified handlers
+- standalone and Core-specific tests split so Core events cannot become implicit language globals again
+- line-oriented project startup entries for root, named-function, and event execution
+- direct `.fletproj` execution with deterministic `--root`, `--function`, and `--event` CLI overrides
+- typed startup arguments and matching VM/IL initialization and dispatch semantics
+
+Remaining event work:
+
+- preserve ordered multiple-handler dispatch when the future AOT artifact emitter is added
+- expose module-scoped event availability through generated editor metadata and both plugins
+- add rename/find-usages across declarations, handlers, emit sites, imports, and `.fleti` files
+- carry optional scheduling and delivery metadata once the scheduler syntax is implemented
 
 Expected direction:
 
@@ -229,20 +466,17 @@ Expected direction:
 - `include core.window` exposes its public members directly, with strict collision diagnostics
 - `use core.ecs` enables exactly the metadata, syntax, diagnostics, and runtime registrations declared by that manifest
 
-Expected startup configuration:
+Implemented startup configuration:
 
-```json
-{
-  "startup": {
-    "file": "Scripts/Game.flet",
-    "kind": "root"
-  }
-}
+```text
+startup Scripts/Game.flet root
+startup Scripts/Game.flet function main
+startup Scripts/Game.flet event game.start
 ```
 
-Supported startup kinds should include `root`, `function`, and engine-specific event/scene entry points. A
-function entry must name the function and may declare typed arguments. A Core scene should initialize the module
-once, then dispatch its declared game events through the selected backend.
+Supported startup kinds are `root`, `function`, and `event`. Function and event arguments are supplied with repeated
+`--arg` options and converted from declared types. Core scenes continue to initialize once and let the engine own
+their continuous event lifecycle; one-shot `--function` and `--event` execution currently targets non-Core modules.
 
 Exit criteria:
 
@@ -615,6 +849,10 @@ Suggested later ECS batch:
 5. optional query filters or view helpers
 6. optional scheduling/dependency annotations
 
+ECS event sugar must lower to the standard `event` / `on` / `emit` model from phase 4. It must not create an
+editor-only event registry or a Core-specific backend path. The ECS manifest may generate event contracts and payload
+types, but those generated declarations must remain navigable and source-mapped to the manifest or originating code.
+
 Suggested semantic rules for ECS sugar:
 
 - `component` is a type declaration
@@ -861,11 +1099,10 @@ fallback for these constructs. Equivalent exception-region emission remains requ
 Immediate priority order:
 
 1. Continue strengthening IL support
-2. Finish nullable flow, constructor analysis, generic collections, and static C# host interop
-3. Build module aliases and project startup configuration
-4. Build the metadata and permission model for modules, plugins, annotations, and `use ...` manifests
-5. Start the true AOT design and execution pipeline on the stabilized type/metadata model
-6. Only then implement syntax extensions such as ECS sugar
+2. Extend qualified includes to exported types/classes
+3. Build the metadata and permission model for modules, plugins, annotations, and `use ...` manifests
+4. Start the true AOT design and execution pipeline on the stabilized type/metadata model
+5. Only then implement syntax extensions such as ECS sugar
 
 ## Maintenance Rule
 

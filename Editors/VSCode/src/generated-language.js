@@ -10,9 +10,11 @@ module.exports = {
       "exclude",
       "export",
       "fun",
+      "include",
       "import",
       "init",
       "interface",
+      "event",
       "static",
       "struct",
       "use",
@@ -23,7 +25,8 @@ module.exports = {
       "ref",
       "extends",
       "using",
-      "var"
+      "var",
+      "as"
     ],
     "control": [
       "break",
@@ -38,6 +41,7 @@ module.exports = {
       "is",
       "return",
       "throw",
+      "emit",
       "try",
       "while"
     ],
@@ -66,11 +70,11 @@ module.exports = {
       "privateFunction",
       "exportedFunction"
     ],
-    "supportsAliases": false,
+    "supportsAliases": true,
     "supportsGroupedImports": true,
     "supportsWildcards": true,
     "supportsReExports": false,
-    "supportsQualifiedCalls": false,
+    "supportsQualifiedCalls": true,
     "projectManifest": {
       "fileName": "froglet.fletproj",
       "declarationKeyword": "include",
@@ -81,7 +85,21 @@ module.exports = {
         "std"
       ],
       "existingManifestReplacesDefault": true,
-      "sourceExclusionKeyword": "exclude"
+      "sourceExclusionKeyword": "exclude",
+      "startupKeyword": "startup",
+      "startupTargets": [
+        "root",
+        "function",
+        "event"
+      ],
+      "startupFileExtension": ".flet",
+      "startupPathPolicy": "manifestRelativeSafe",
+      "maxStartupDeclarations": 1,
+      "runnerOverrides": [
+        "root",
+        "function",
+        "event"
+      ]
     }
   },
   "extensionArchitecture": {
@@ -180,7 +198,29 @@ module.exports = {
     "nonNullFlowNarrowing": [
       "ifNotEqualNull",
       "whileNotEqualNull"
-    ]
+    ],
+    "explicitOptional": {
+      "typeName": "Optional",
+      "representation": "nullableValue",
+      "compatibleSuffix": "T?",
+      "default": "null",
+      "constructors": [
+        "Optional<T>()",
+        "Optional<T>(value)"
+      ],
+      "members": [
+        "hasValue",
+        "value",
+        "orElse"
+      ],
+      "invalidValueTypes": [
+        "T?",
+        "Optional<T>",
+        "Null",
+        "Void",
+        "Never"
+      ]
+    }
   },
   "interfaces": {
     "extension": ".fleti",
@@ -322,8 +362,15 @@ module.exports = {
     "listType": "List",
     "mapType": "Map",
     "genericTypes": [
-      "List"
+      "List",
+      "Map"
     ],
+    "genericArity": {
+      "List": 1,
+      "Map": 2
+    },
+    "mutableVariance": "invariant",
+    "rawTypes": "gradual",
     "recursiveTypeReferences": true,
     "listElementInference": true,
     "mixedIntFloatElementType": "Float",
@@ -937,6 +984,11 @@ module.exports = {
       "name": "Map",
       "kind": "builtin",
       "documentation": "Mutable identity-based insertion-ordered map."
+    },
+    {
+      "name": "Optional",
+      "kind": "builtin",
+      "documentation": "Allocation-free explicit view of T? with hasValue, value, and orElse presence operations."
     },
     {
       "name": "Void",
@@ -1852,6 +1904,38 @@ module.exports = {
       "summary": "Optional member access requires ?. or a non-null flow check."
     },
     {
+      "code": "FLET1260",
+      "summary": "Duplicate event contract."
+    },
+    {
+      "code": "FLET1261",
+      "summary": "Event contract parameters require types."
+    },
+    {
+      "code": "FLET1262",
+      "summary": "Event is not available in this module."
+    },
+    {
+      "code": "FLET1263",
+      "summary": "Event parameter or argument count mismatch."
+    },
+    {
+      "code": "FLET1264",
+      "summary": "Event handler parameter type mismatch."
+    },
+    {
+      "code": "FLET1265",
+      "summary": "Native events cannot be emitted by Froglet."
+    },
+    {
+      "code": "FLET1266",
+      "summary": "Event handlers cannot return a value."
+    },
+    {
+      "code": "FLET1267",
+      "summary": "An imported source event can only be emitted by its declaring module."
+    },
+    {
       "code": "FLET1301",
       "summary": "Invalid source import or source import without an entry file path."
     },
@@ -2042,6 +2126,14 @@ module.exports = {
     {
       "code": "FLET1504",
       "summary": "Auto-included native module is not registered by the host."
+    },
+    {
+      "code": "FLET1505",
+      "summary": "Invalid project startup declaration or unsafe startup file path."
+    },
+    {
+      "code": "FLET1506",
+      "summary": "Duplicate project startup declaration."
     },
     {
       "code": "FLET2001",

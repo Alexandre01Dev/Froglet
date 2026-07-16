@@ -32,6 +32,26 @@
       }
     },
     {
+      "match": "^\\s*(startup)(\\s+)([^\\s;]+)(?:\\s+(root|function|event)(?:\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)))?(;?)",
+      "captures": {
+        "1": {
+          "name": "keyword.declaration.startup.froglet.project"
+        },
+        "3": {
+          "name": "string.unquoted.path.froglet.project"
+        },
+        "4": {
+          "name": "keyword.control.startup-target.froglet.project"
+        },
+        "5": {
+          "name": "entity.name.function-or-event.froglet.project"
+        },
+        "6": {
+          "name": "punctuation.terminator.statement.froglet.project"
+        }
+      }
+    },
+    {
       "name": "invalid.illegal.froglet.project",
       "match": "\\S+"
     }

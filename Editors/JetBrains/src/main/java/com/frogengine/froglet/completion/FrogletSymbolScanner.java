@@ -33,7 +33,8 @@ public final class FrogletSymbolScanner {
         List<Token> tokens = lex(source);
         Map<String, FunctionSymbol> functions = collectFunctions(tokens);
         importedFunctions.forEach(functions::putIfAbsent);
-        Map<String, ValueSymbol> visibleValues = collectVisibleValues(tokens, functions, caretOffset);
+        Map<String, List<ValueSymbol>> eventContracts = collectEventContracts(tokens);
+        Map<String, ValueSymbol> visibleValues = collectVisibleValues(tokens, functions, caretOffset, eventContracts);
         boolean realTimeContext = isRealTimeContext(tokens, caretOffset);
         return new Symbols(functions, visibleValues, realTimeContext);
     }
@@ -88,10 +89,30 @@ public final class FrogletSymbolScanner {
         return functions;
     }
 
+    private static Map<String, List<ValueSymbol>> collectEventContracts(List<Token> tokens) {
+        Map<String, List<ValueSymbol>> contracts = new LinkedHashMap<>();
+        for (int index = 0; index + 2 < tokens.size(); index++) {
+            if (!tokens.get(index).text().equals("event") || !isIdentifier(tokens.get(index + 1)) ||
+                tokens.get(index + 2).type() != FrogletTokenTypes.LEFT_PARENTHESIS) continue;
+            ParameterParse parameters = parseParameters(tokens, index + 2);
+            contracts.putIfAbsent(tokens.get(index + 1).text(), parameters.values());
+        }
+        return contracts;
+    }
+
+    private static String qualifiedName(List<Token> tokens, int start, int openParenthesis) {
+        List<String> parts = new ArrayList<>();
+        for (int index = start; index < openParenthesis; index++) {
+            if (isIdentifier(tokens.get(index))) parts.add(tokens.get(index).text());
+        }
+        return String.join(".", parts);
+    }
+
     private static Map<String, ValueSymbol> collectVisibleValues(
         List<Token> tokens,
         Map<String, FunctionSymbol> functions,
-        int caretOffset
+        int caretOffset,
+        Map<String, List<ValueSymbol>> eventContracts
     ) {
         Deque<Map<String, ValueSymbol>> scopes = new ArrayDeque<>();
         scopes.push(new LinkedHashMap<>());
@@ -111,6 +132,24 @@ public final class FrogletSymbolScanner {
                 int openParenthesis = findNext(tokens, index + 1, FrogletTokenTypes.LEFT_PARENTHESIS);
                 if (openParenthesis >= 0) {
                     pendingParameters = parseParameters(tokens, openParenthesis).values();
+                    if (token.text().equals("on")) {
+                        String eventName = qualifiedName(tokens, index + 1, openParenthesis);
+                        List<ValueSymbol> contract = eventContracts.get(eventName);
+                        if (contract == null && eventName.contains(".")) {
+                            contract = eventContracts.get(eventName.substring(eventName.lastIndexOf('.') + 1));
+                        }
+                        if (contract != null) {
+                            List<ValueSymbol> inferred = new ArrayList<>();
+                            for (int parameterIndex = 0; parameterIndex < pendingParameters.size(); parameterIndex++) {
+                                ValueSymbol parameter = pendingParameters.get(parameterIndex);
+                                ValueSymbol expected = parameterIndex < contract.size() ? contract.get(parameterIndex) : null;
+                                inferred.add(expected == null || !parameter.declaredType() ?
+                                    new ValueSymbol(parameter.name(), expected == null ? parameter.typeName() : expected.typeName(),
+                                        expected != null || parameter.declaredType(), parameter.readOnly(), parameter.reference()) : parameter);
+                            }
+                            pendingParameters = inferred;
+                        }
+                    }
                 }
             }
 
@@ -380,7 +419,8 @@ public final class FrogletSymbolScanner {
             int openIndex = matchingOpenParenthesis(tokens, endIndex);
             TypeParse constructedType = openIndex >= 0 ? parseTypeReference(tokens, start) : null;
             if (constructedType != null && constructedType.nextIndex() == openIndex &&
-                isListType(constructedType.name())) {
+                (isListType(constructedType.name()) || isMapType(constructedType.name()) ||
+                    isOptionalType(constructedType.name()))) {
                 return constructedType.name();
             }
             if (openIndex > 0 && isIdentifier(tokens.get(openIndex - 1))) {
@@ -404,7 +444,8 @@ public final class FrogletSymbolScanner {
                 String receiverType = inferExpressionRange(tokens, start, openIndex, symbols);
                 return containsTopLevel(tokens, openIndex + 1, endIndex, FrogletTokenTypes.COLON)
                     ? isListType(receiverType) ? receiverType : ANY
-                    : listElementType(receiverType);
+                    : isListType(receiverType) ? listElementType(receiverType)
+                        : isMapType(receiverType) ? mapValueType(receiverType) : ANY;
             }
         }
         if (isIdentifier(token)) {
@@ -584,8 +625,21 @@ public final class FrogletSymbolScanner {
         String runtimeType = runtimeType(receiverType);
         for (FrogletGeneratedSyntax.TypeMember member : FrogletGeneratedSyntax.TYPE_MEMBERS) {
             if (member.type().equals(runtimeType) && member.name().equals(memberName)) {
-                return member.returnType().equals("T") ? listElementType(receiverType) : member.returnType();
+                return substituteGeneric(member.returnType(), receiverType);
             }
+        }
+        if (isOptionalType(receiverType)) {
+            String valueType = optionalValueType(receiverType);
+            if (memberName.equals("hasValue")) return "Bool";
+            if (memberName.equals("value") || memberName.equals("orElse")) return valueType;
+        }
+        if (isMapType(receiverType)) {
+            if (memberName.equals("length")) return "Int";
+            if (memberName.equals("containsKey")) return "Bool";
+            if (memberName.equals("get")) return mapValueType(receiverType) + "?";
+            if (memberName.equals("set")) return mapValueType(receiverType);
+            if (memberName.equals("remove")) return "Bool";
+            if (memberName.equals("clear")) return "Void";
         }
         return ANY;
     }
@@ -612,7 +666,9 @@ public final class FrogletSymbolScanner {
         } else {
             collectionType = ANY;
         }
-        return isListType(collectionType) ? listElementType(collectionType) : ANY;
+        if (isListType(collectionType)) return listElementType(collectionType);
+        if (isMapType(collectionType)) return mapKeyType(collectionType);
+        return ANY;
     }
 
     private static Map<String, ValueSymbol> visibleValues(Deque<Map<String, ValueSymbol>> scopes) {
@@ -667,6 +723,58 @@ public final class FrogletSymbolScanner {
         return base.equals("List") || base.startsWith("List<") && base.endsWith(">");
     }
 
+    public static boolean isMapType(String type) {
+        String base = withoutNullable(type);
+        return base.equals("Map") || base.startsWith("Map<") && base.endsWith(">");
+    }
+
+    public static String mapKeyType(String type) {
+        return genericArguments(type).stream().findFirst().orElse(ANY);
+    }
+
+    public static String mapValueType(String type) {
+        List<String> arguments = genericArguments(type);
+        return arguments.size() > 1 ? arguments.get(1) : ANY;
+    }
+
+    public static boolean isOptionalType(String type) {
+        String base = withoutNullable(type);
+        return base.startsWith("Optional<") && base.endsWith(">");
+    }
+
+    public static String optionalValueType(String type) {
+        return genericArguments(type).stream().findFirst().orElse(ANY);
+    }
+
+    private static String substituteGeneric(String value, String receiverType) {
+        String result = value;
+        if (isListType(receiverType)) result = result.replace("T", listElementType(receiverType));
+        if (isMapType(receiverType)) result = result.replace("K", mapKeyType(receiverType)).replace("V", mapValueType(receiverType));
+        if (isOptionalType(receiverType)) result = result.replace("T", optionalValueType(receiverType));
+        return result;
+    }
+
+    private static List<String> genericArguments(String type) {
+        String base = withoutNullable(type);
+        int open = base.indexOf('<');
+        if (open < 0 || !base.endsWith(">")) return List.of();
+        String inner = base.substring(open + 1, base.length() - 1);
+        List<String> result = new ArrayList<>();
+        int depth = 0;
+        int start = 0;
+        for (int index = 0; index < inner.length(); index++) {
+            char current = inner.charAt(index);
+            if (current == '<') depth++;
+            else if (current == '>') depth--;
+            else if (current == ',' && depth == 0) {
+                result.add(inner.substring(start, index).strip());
+                start = index + 1;
+            }
+        }
+        if (!inner.isBlank()) result.add(inner.substring(start).strip());
+        return result;
+    }
+
     public static String listElementType(String type) {
         String base = withoutNullable(type);
         return base.startsWith("List<") && base.endsWith(">")
@@ -676,7 +784,7 @@ public final class FrogletSymbolScanner {
 
     public static String runtimeType(String type) {
         String base = withoutNullable(type);
-        return isListType(base) ? "List" : base;
+        return isListType(base) ? "List" : isMapType(base) ? "Map" : isOptionalType(base) ? "Optional" : base;
     }
 
     private static TypeParse parseTypeReference(List<Token> tokens, int index) {

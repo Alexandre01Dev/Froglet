@@ -25,4 +25,30 @@ public final class FrogletProjectManifestSupportTest {
     public void recognizesQualifiedPerFileExclusions() {
         assertTrue(FrogletProjectManifestSupport.isExcluded("exclude vendor.audio;", "vendor.audio"));
     }
+
+    @Test
+    public void parsesOneStartupTargetAndAcceptsAllTargetShapes() {
+        FrogletProjectManifestSupport.Result result = FrogletProjectManifestSupport.parse("""
+            include std
+            startup Scripts/Game.flet function main
+            """, null);
+
+        assertTrue(result.issues().isEmpty());
+        assertTrue(result.startup() != null);
+        assertEquals("Scripts/Game.flet", result.startup().relativePath());
+        assertEquals("function", result.startup().targetKind());
+        assertEquals("main", result.startup().target());
+    }
+
+    @Test
+    public void reportsDuplicateAndInvalidStartupDeclarations() {
+        FrogletProjectManifestSupport.Result result = FrogletProjectManifestSupport.parse("""
+            startup ../Escape.flet event game.start
+            startup Scripts/Game.flet root
+            startup Scripts/Game.flet event game.start
+            """, null);
+
+        assertEquals(java.util.List.of("FLET1505", "FLET1506"),
+            result.issues().stream().map(FrogletProjectManifestSupport.Issue::code).toList());
+    }
 }

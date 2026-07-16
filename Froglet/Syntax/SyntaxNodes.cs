@@ -13,6 +13,34 @@ public abstract class StatementSyntax : SyntaxNode;
 
 public abstract class ExpressionSyntax : SyntaxNode;
 
+public sealed class IncludeDeclarationSyntax(
+    SyntaxToken includeKeyword,
+    IReadOnlyList<SyntaxToken> pathSegments,
+    IReadOnlyList<SyntaxToken> dotTokens,
+    SyntaxToken? asKeyword = null,
+    SyntaxToken? alias = null) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.IncludeDeclaration;
+
+    public SyntaxToken IncludeKeyword { get; } = includeKeyword;
+
+    public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments;
+
+    public IReadOnlyList<SyntaxToken> DotTokens { get; } = dotTokens;
+
+    public SyntaxToken? AsKeyword { get; } = asKeyword;
+
+    public SyntaxToken? Alias { get; } = alias;
+
+    public string ModuleQualifiedName => string.Join('.', PathSegments.Select(segment => segment.Text));
+
+    public bool IsAliased => Alias is not null;
+
+    public override TextSpan Span => TextSpan.FromBounds(
+        IncludeKeyword.Span.Start,
+        (Alias ?? PathSegments[^1]).Span.End);
+}
+
 public sealed class ImportDeclarationSyntax(
     SyntaxToken importKeyword,
     IReadOnlyList<SyntaxToken> pathSegments,
@@ -666,6 +694,52 @@ public sealed class EventDeclarationSyntax(
     public string EventName => string.Join('.', PathSegments.Select(segment => segment.Text));
 
     public override TextSpan Span => TextSpan.FromBounds(OnKeyword.Span.Start, Body.Span.End);
+}
+
+public sealed class EventContractDeclarationSyntax(
+    SyntaxToken eventKeyword,
+    SyntaxToken identifier,
+    SyntaxToken openParenthesisToken,
+    IReadOnlyList<ParameterSyntax> parameters,
+    SyntaxToken closeParenthesisToken) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.EventContractDeclaration;
+
+    public SyntaxToken EventKeyword { get; } = eventKeyword;
+
+    public SyntaxToken Identifier { get; } = identifier;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public IReadOnlyList<ParameterSyntax> Parameters { get; } = parameters;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public override TextSpan Span => TextSpan.FromBounds(EventKeyword.Span.Start, CloseParenthesisToken.Span.End);
+}
+
+public sealed class EmitStatementSyntax(
+    SyntaxToken emitKeyword,
+    IReadOnlyList<SyntaxToken> pathSegments,
+    SyntaxToken openParenthesisToken,
+    IReadOnlyList<ExpressionSyntax> arguments,
+    SyntaxToken closeParenthesisToken) : StatementSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.EmitStatement;
+
+    public SyntaxToken EmitKeyword { get; } = emitKeyword;
+
+    public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments;
+
+    public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
+
+    public IReadOnlyList<ExpressionSyntax> Arguments { get; } = arguments;
+
+    public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
+
+    public string EventName => string.Join('.', PathSegments.Select(segment => segment.Text));
+
+    public override TextSpan Span => TextSpan.FromBounds(EmitKeyword.Span.Start, CloseParenthesisToken.Span.End);
 }
 
 public sealed class ExpressionStatementSyntax(ExpressionSyntax expression) : StatementSyntax

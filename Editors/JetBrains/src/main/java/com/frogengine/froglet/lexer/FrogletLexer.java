@@ -185,6 +185,8 @@ public final class FrogletLexer extends LexerBase {
             tokenType = FrogletTokenTypes.IMPORT_KEYWORD;
         } else if (text.equals("include")) {
             tokenType = FrogletTokenTypes.INCLUDE_KEYWORD;
+        } else if (text.equals("as")) {
+            tokenType = FrogletTokenTypes.AS_KEYWORD;
         } else if (text.equals("use")) {
             tokenType = FrogletTokenTypes.USE_KEYWORD;
         } else if (text.equals("exclude")) {

@@ -154,6 +154,21 @@ test("null coalescing requires optional values and ordinary optional variable ta
   assert.equal(diagnostics.some((entry) => entry.code === "FLET1107" && entry.message.includes("ordinary optional")), true);
 });
 
+test("Optional values participate in coalescing with their non-null contract", () => {
+  const valid = collectTypeDiagnostics(`
+    Optional<Int> maybe = Optional<Int>();
+    Int value = maybe ?? 4;
+    Int fallback = maybe.orElse(5);
+  `, "main.flet");
+  assert.deepEqual(valid, []);
+
+  const invalid = collectTypeDiagnostics(`
+    Optional<Int> maybe = Optional<Int>();
+    Int value = maybe ?? "wrong";
+  `, "main.flet");
+  assert.equal(invalid.some((entry) => entry.code === "FLET1215"), true);
+});
+
 test("using requires a resource initializer", () => {
   const diagnostics = collectTypeDiagnostics("using Resource resource { resource.dispose(); }", "main.flet");
 

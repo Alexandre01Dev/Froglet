@@ -79,6 +79,69 @@ public sealed class CollectionTests
     }
 
     [Fact]
+    public void CompileAndExecute_InfersAndEnforcesTypedMaps()
+    {
+        const string source = """
+            Map<String, Int> scores = {frog: 4, toad: 7};
+            scores.set("newt", 9);
+            Int frog = scores["frog"];
+            Int? missing = scores.get("missing");
+            Int fallback = scores.get("missing", 11);
+            String firstKey = "";
+            for (key in scores) {
+                firstKey = key;
+                break;
+            }
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "typed-map.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        AssertGlobal(vm, "frog", FletValue.FromInteger(4));
+        AssertGlobal(vm, "missing", FletValue.Null);
+        AssertGlobal(vm, "fallback", FletValue.FromInteger(11));
+        AssertGlobal(vm, "firstKey", FletValue.FromString("frog"));
+    }
+
+    [Fact]
+    public void Compile_EnforcesInvariantMutableCollectionsAndTypedMapOperations()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            List<Int> integers = [1, 2];
+            List<Any> values = integers;
+            Map<String, Int> scores = {frog: 4};
+            Map<Any, Any> dynamicScores = scores;
+            scores[1] = 2;
+            scores["toad"] = "wrong";
+            scores.set(false, 3);
+            scores.set("newt", "wrong");
+            """).Compile(CreateHost());
+
+        Assert.Equal(6, compilation.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1215"));
+    }
+
+    [Fact]
+    public void CompileAndExecute_DefaultConstructsTypedMaps()
+    {
+        const string source = """
+            Map<String, Int> scores;
+            Map<String, Int> explicitScores = Map<String, Int>();
+            scores["frog"] = 3;
+            explicitScores.set("toad", 4);
+            Int total = scores["frog"] + explicitScores["toad"];
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "map-defaults.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        AssertGlobal(vm, "total", FletValue.FromInteger(7));
+    }
+
+    [Fact]
     public void Compile_PropagatesListElementTypesThroughForAndRemoveAt()
     {
         FletCompilationResult compilation = FletCompilation.Create("""
@@ -430,6 +493,7 @@ public sealed class CollectionTests
 
     private static FletHost CreateHost() => new FletHostBuilder()
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .AddModule(new TestGameFletModule())
         .Build();
 
     private static void AssertGlobal(FletVirtualMachine vm, string name, FletValue expected)

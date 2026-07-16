@@ -3,8 +3,14 @@
 const language = require("./generated-language");
 const {
   commonListElementType,
+  instantiateGenericMember,
   isListType,
+  isMapType,
+  isOptionalType,
   listElementType,
+  mapKeyType,
+  mapValueType,
+  optionalValueType,
   parseTypeReference,
   promoteNumericTypes,
   runtimeType
@@ -12,7 +18,7 @@ const {
 
 const ANY = "Any";
 
-function scanSymbols(source, caretOffset, importedFunctions = new Map()) {
+function scanSymbols(source, caretOffset, importedFunctions = new Map(), eventContracts = new Map()) {
   const tokens = tokenize(source);
   const functions = collectFunctions(tokens);
   for (const [name, importedFunction] of importedFunctions) {
@@ -20,7 +26,7 @@ function scanSymbols(source, caretOffset, importedFunctions = new Map()) {
       functions.set(name, importedFunction);
     }
   }
-  const visibleValues = collectVisibleValues(tokens, functions, caretOffset);
+  const visibleValues = collectVisibleValues(tokens, functions, caretOffset, eventContracts);
   const realTimeContext = isRealTimeContext(tokens, caretOffset);
   return { functions, visibleValues, realTimeContext };
 }
@@ -110,7 +116,7 @@ function collectFunctions(tokens) {
   return functions;
 }
 
-function collectVisibleValues(tokens, functions, caretOffset) {
+function collectVisibleValues(tokens, functions, caretOffset, eventContracts = new Map()) {
   const scopes = [new Map()];
   const scopeKinds = ["module"];
   let pendingParameters = [];
@@ -125,6 +131,18 @@ function collectVisibleValues(tokens, functions, caretOffset) {
       const openParenthesis = findNext(tokens, index + 1, "(");
       if (openParenthesis >= 0) {
         pendingParameters = parseParameters(tokens, openParenthesis).values;
+        if (token.text === "on") {
+          const eventName = qualifiedNameBeforeParenthesis(tokens, index + 1, openParenthesis);
+          const contract = eventContracts.get(eventName) ?? eventContracts.get(eventName.split(".").at(-1));
+          if (contract) {
+            pendingParameters = pendingParameters.map((parameter, parameterIndex) => ({
+              ...parameter,
+              typeName: parameter.declaredType ? parameter.typeName :
+                contract.parameters?.[parameterIndex]?.typeName ?? contract.parameters?.[parameterIndex]?.type ?? ANY,
+              declaredType: parameter.declaredType || Boolean(contract.parameters?.[parameterIndex])
+            }));
+          }
+        }
       }
     }
 
@@ -139,8 +157,9 @@ function collectVisibleValues(tokens, functions, caretOffset) {
         : inferCollectionExpressionType(tokens, index + 4, closeParenthesis, scopes, functions);
       pendingParameters = [{
         name: tokens[index + 2].text,
-        typeName: isRange ? "Int" : isListType(collectionType) ? listElementType(collectionType) : ANY,
-        declaredType: isRange || isListType(collectionType),
+        typeName: isRange ? "Int" : isListType(collectionType) ? listElementType(collectionType) :
+          isMapType(collectionType) ? mapKeyType(collectionType) : ANY,
+        declaredType: isRange || isListType(collectionType) || isMapType(collectionType),
         iterationVariable: true
       }];
     }
@@ -241,6 +260,24 @@ function collectVisibleValues(tokens, functions, caretOffset) {
     }
   }
   return visibleValues;
+}
+
+function qualifiedNameBeforeParenthesis(tokens, startIndex, openParenthesis) {
+  const names = [];
+  for (let index = startIndex; index < openParenthesis; index++) {
+    if (isIdentifier(tokens[index])) names.push(tokens[index].text);
+  }
+  return names.join(".");
+}
+
+function collectQualifiedName(tokens, tokenIndex) {
+  const parts = [tokens[tokenIndex]?.text];
+  let cursor = tokenIndex - 1;
+  while (cursor >= 0 && tokens[cursor].text === "." && tokens[cursor - 1]?.kind === "identifier") {
+    parts.unshift(tokens[cursor - 1].text);
+    cursor -= 2;
+  }
+  return parts.filter(Boolean).join(".");
 }
 
 function parseVariable(tokens, index) {
@@ -370,7 +407,8 @@ function inferExpressionRange(tokens, start, end, symbols) {
       const receiverType = inferExpressionRange(tokens, start, openIndex, symbols);
       return hasTopLevelToken(tokens, openIndex + 1, endIndex, ":")
         ? isListType(receiverType) ? receiverType : ANY
-        : listElementType(receiverType);
+        : isListType(receiverType) ? listElementType(receiverType)
+          : isMapType(receiverType) ? mapValueType(receiverType) : ANY;
     }
     return ANY;
   }
@@ -381,12 +419,16 @@ function inferExpressionRange(tokens, start, end, symbols) {
   if (token.text === ")") {
     const openIndex = matchingOpenParenthesis(tokens, endIndex);
     const constructedType = openIndex >= 0 ? parseTypeReference(tokens, start) : undefined;
-    if (constructedType && constructedType.nextIndex === openIndex && isListType(constructedType.name)) {
+    if (constructedType && constructedType.nextIndex === openIndex &&
+        (isListType(constructedType.name) || isMapType(constructedType.name) || isOptionalType(constructedType.name))) {
       return constructedType.name;
     }
     if (openIndex > 0 && isIdentifier(tokens[openIndex - 1])) {
       const targetName = tokens[openIndex - 1].text;
       if ([".", "?."].includes(tokens[openIndex - 2]?.text)) {
+        const qualifiedName = collectQualifiedName(tokens, openIndex - 1);
+        const qualifiedReturn = callableReturnType(qualifiedName, symbols.functions);
+        if (qualifiedReturn !== ANY) return qualifiedReturn;
         const receiverType = inferExpressionRange(tokens, start, openIndex - 2, symbols);
         const memberType = memberReturnType(receiverType, targetName);
         return tokens[openIndex - 2].text === "?." ? nullableMemberType(memberType) : memberType;
@@ -403,6 +445,17 @@ function inferExpressionRange(tokens, start, end, symbols) {
     return symbols.visibleValues.get(token.text)?.typeName ?? ANY;
   }
   return ANY;
+}
+
+function collectQualifiedName(tokens, tokenIndex) {
+  const parts = [tokens[tokenIndex]?.text];
+  let cursor = tokenIndex - 1;
+  while (cursor >= 0 && [".", "?\."].includes(tokens[cursor]?.text) &&
+      isIdentifier(tokens[cursor - 1])) {
+    parts.unshift(tokens[cursor - 1].text);
+    cursor -= 2;
+  }
+  return parts.filter(Boolean).join(".");
 }
 
 function initializerExpressionEnd(tokens, start) {
@@ -594,7 +647,21 @@ function memberReturnType(receiverType, memberName) {
   const member = language.typeMembers.find(
     (member) => member.type === runtimeType(receiverType) && member.name === memberName
   );
-  return member?.returnType === "T" ? listElementType(receiverType) : member?.returnType ?? ANY;
+  if (member) return instantiateGenericMember(member, receiverType).returnType ?? ANY;
+  if (isOptionalType(receiverType)) {
+    const valueType = optionalValueType(receiverType);
+    if (memberName === "hasValue") return "Bool";
+    if (memberName === "value" || memberName === "orElse") return valueType;
+  }
+  if (isMapType(receiverType)) {
+    if (memberName === "length") return "Int";
+    if (memberName === "containsKey") return "Bool";
+    if (memberName === "get") return `${mapValueType(receiverType)}?`;
+    if (memberName === "set") return mapValueType(receiverType);
+    if (memberName === "remove") return "Bool";
+    if (memberName === "clear") return "Void";
+  }
+  return ANY;
 }
 
 function nullableMemberType(typeName) {

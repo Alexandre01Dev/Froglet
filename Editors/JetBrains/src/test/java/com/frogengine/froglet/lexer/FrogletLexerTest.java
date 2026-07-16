@@ -34,6 +34,14 @@ public final class FrogletLexerTest {
     }
 
     @Test
+    public void lexesEventAndEmitAsImplementedKeywords() {
+        List<IElementType> tokens = tokenTypes("event scored(points: Int); on scored(points) { emit scored(points); }");
+        assertTrue(tokens.contains(FrogletTokenTypes.DECLARATION_KEYWORD));
+        assertTrue(tokens.contains(FrogletTokenTypes.CONTROL_KEYWORD));
+        assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
+    }
+
+    @Test
     public void keepsCommentsAndNewLinesDistinct() {
         List<IElementType> tokens = tokenTypes("// first\n/* second */\nprint();");
 
@@ -187,6 +195,15 @@ public final class FrogletLexerTest {
         assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.INCLUDE_KEYWORD).count());
         assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.USE_KEYWORD).count());
         assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.ANNOTATION_PREFIX).count());
+        assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
+    }
+
+    @Test
+    public void lexesIncludeAliasKeyword() {
+        List<IElementType> tokens = tokenTypes("include game.math as math; math.add(1, 2);");
+
+        assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.INCLUDE_KEYWORD).count());
+        assertEquals(1, tokens.stream().filter(type -> type == FrogletTokenTypes.AS_KEYWORD).count());
         assertFalse(tokens.contains(TokenType.BAD_CHARACTER));
     }
 

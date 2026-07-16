@@ -103,7 +103,7 @@ if (hasDrift) {
 }
 
 function validateMetadata(value) {
-  assert.equal(value.schemaVersion, 13, "Unsupported metadata schema version.");
+  assert.equal(value.schemaVersion, 14, "Unsupported metadata schema version.");
   assert.equal(value.id, "froglet");
   assert.deepEqual(value.extensions, [".flet"]);
 
@@ -115,6 +115,8 @@ function validateMetadata(value) {
   }
   assert.ok(value.keywords.literals.includes("null"), "null must be an implemented literal keyword.");
   assert.ok(value.keywords.declaration.includes("import"), "import must be an implemented declaration keyword.");
+  assert.ok(value.keywords.declaration.includes("include"), "include must be an implemented declaration keyword.");
+  assert.ok(value.keywords.declaration.includes("as"), "as must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("export"), "export must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("exclude"), "exclude must be an implemented declaration keyword.");
   assert.ok(value.keywords.declaration.includes("class"), "class must be an implemented declaration keyword.");
@@ -145,16 +147,22 @@ function validateMetadata(value) {
     value.modules.importedFileTopLevels,
     ["import", "exclude", "privateFunction", "exportedFunction"]
   );
-  assert.equal(value.modules.supportsAliases, false);
+  assert.equal(value.modules.supportsAliases, true);
   assert.equal(value.modules.supportsGroupedImports, true);
   assert.equal(value.modules.supportsWildcards, true);
   assert.equal(value.modules.supportsReExports, false);
-  assert.equal(value.modules.supportsQualifiedCalls, false);
+  assert.equal(value.modules.supportsQualifiedCalls, true);
   assert.equal(value.modules.projectManifest.fileName, "froglet.fletproj");
   assert.equal(value.modules.projectManifest.declarationKeyword, "include");
   assert.deepEqual(value.modules.projectManifest.defaultAutoIncludes, ["std"]);
   assert.equal(value.modules.projectManifest.existingManifestReplacesDefault, true);
   assert.equal(value.modules.projectManifest.sourceExclusionKeyword, "exclude");
+  assert.equal(value.modules.projectManifest.startupKeyword, "startup");
+  assert.deepEqual(value.modules.projectManifest.startupTargets, ["root", "function", "event"]);
+  assert.equal(value.modules.projectManifest.startupFileExtension, ".flet");
+  assert.equal(value.modules.projectManifest.startupPathPolicy, "manifestRelativeSafe");
+  assert.equal(value.modules.projectManifest.maxStartupDeclarations, 1);
+  assert.deepEqual(value.modules.projectManifest.runnerOverrides, ["root", "function", "event"]);
 
   assert.deepEqual(value.extensionArchitecture.permissionLevels.map((level) => level.id),
     ["declarative", "runtime", "compiler", "native"]);
@@ -265,7 +273,7 @@ function validateMetadata(value) {
 
   assert.equal(value.collections.listType, "List");
   assert.equal(value.collections.mapType, "Map");
-  assert.deepEqual(value.collections.genericTypes, ["List"]);
+  assert.deepEqual(value.collections.genericTypes, ["List", "Map"]);
   assert.equal(value.collections.recursiveTypeReferences, true);
   assert.equal(value.collections.listElementInference, true);
   assert.equal(value.collections.mixedIntFloatElementType, "Float");
@@ -334,7 +342,7 @@ function validateMetadata(value) {
     typeNames.filter((name) => name !== "Sprite").sort(),
     [
       "Any", "Bool", "Byte", "Disposable", "Error", "Float", "Float32", "Float64", "Int", "Int16", "Int32", "Int64", "Int8",
-      "List", "Map", "Null", "Number", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
+      "List", "Map", "Null", "Number", "Optional", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
     ],
     "Canonical built-in types must match Froglet."
   );
@@ -606,7 +614,13 @@ function generateJava(value) {
     `            ${javaString(value.modules.projectManifest.discovery)},\n` +
     `            ${javaList(value.modules.projectManifest.defaultAutoIncludes)},\n` +
     `            ${value.modules.projectManifest.existingManifestReplacesDefault},\n` +
-    `            ${javaString(value.modules.projectManifest.sourceExclusionKeyword)}\n` +
+    `            ${javaString(value.modules.projectManifest.sourceExclusionKeyword)},\n` +
+    `            ${javaString(value.modules.projectManifest.startupKeyword)},\n` +
+    `            ${javaList(value.modules.projectManifest.startupTargets)},\n` +
+    `            ${javaString(value.modules.projectManifest.startupFileExtension)},\n` +
+    `            ${javaString(value.modules.projectManifest.startupPathPolicy)},\n` +
+    `            ${value.modules.projectManifest.maxStartupDeclarations},\n` +
+    `            ${javaList(value.modules.projectManifest.runnerOverrides)}\n` +
     `        )\n` +
     `    );\n` +
     `    public static final List<String> EXTENSION_PERMISSION_LEVELS = ${javaList(
@@ -891,7 +905,13 @@ function generateJava(value) {
     `        String discovery,\n` +
     `        List<String> defaultAutoIncludes,\n` +
     `        boolean existingManifestReplacesDefault,\n` +
-    `        String sourceExclusionKeyword\n` +
+    `        String sourceExclusionKeyword,\n` +
+    `        String startupKeyword,\n` +
+    `        List<String> startupTargets,\n` +
+    `        String startupFileExtension,\n` +
+    `        String startupPathPolicy,\n` +
+    `        int maxStartupDeclarations,\n` +
+    `        List<String> runnerOverrides\n` +
     `    ) {\n` +
     `    }\n` +
     `\n    public record ClassSystem(\n` +
@@ -1361,11 +1381,12 @@ function generateInterfaceTextMateGrammar(value) {
       { include: "#moduleDeclaration" },
       { include: "#nativeTypeDeclaration" },
       { include: "#nativeFunctionDeclaration" },
+      { include: "#nativeEventDeclaration" },
       { include: "#nativePropertyDeclaration" },
       { include: "#knownTypeReference" },
       { include: "#typeReference" },
       { name: "support.type.froglet.interface", match: `\\b(?:${typeNames})\\b` },
-      { name: "keyword.declaration.froglet.interface", match: "\\b(?:module|native|fun|type|property)\\b" },
+      { name: "keyword.declaration.froglet.interface", match: "\\b(?:module|native|fun|type|property|event)\\b" },
       { name: "punctuation.definition.optional.froglet.interface", match: "\\?" },
       { name: "keyword.operator.variadic.froglet.interface", match: "\\.\\.\\." },
       { name: "punctuation.separator.froglet.interface", match: "[,;:]" },
@@ -1430,6 +1451,14 @@ function generateInterfaceTextMateGrammar(value) {
           "3": { name: "entity.name.function.native.froglet.interface" }
         }
       },
+      nativeEventDeclaration: {
+        match: "\\b(native)\\s+(event)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)",
+        captures: {
+          "1": { name: "storage.modifier.native.froglet.interface" },
+          "2": { name: "keyword.declaration.event.froglet.interface" },
+          "3": { name: "entity.name.event.native.froglet.interface" }
+        }
+      },
       nativePropertyDeclaration: {
         match: "\\b(native)\\s+(property)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
         captures: {
@@ -1458,6 +1487,7 @@ function generateInterfaceTextMateGrammar(value) {
 
 function generateProjectTextMateGrammar(value) {
   const manifest = value.modules.projectManifest;
+  const startupTargets = manifest.startupTargets.join("|");
   return {
     $schema: "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
     name: "Froglet Project",
@@ -1472,6 +1502,16 @@ function generateProjectTextMateGrammar(value) {
           "3": { name: "entity.name.namespace.froglet.project" },
           "4": { name: "keyword.operator.alias.froglet.project" },
           "5": { name: "entity.name.namespace.alias.froglet.project" },
+          "6": { name: "punctuation.terminator.statement.froglet.project" }
+        }
+      },
+      {
+        match: `^\\s*(${manifest.startupKeyword})(\\s+)([^\\s;]+)(?:\\s+(${startupTargets})(?:\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)))?(;?)`,
+        captures: {
+          "1": { name: "keyword.declaration.startup.froglet.project" },
+          "3": { name: "string.unquoted.path.froglet.project" },
+          "4": { name: "keyword.control.startup-target.froglet.project" },
+          "5": { name: "entity.name.function-or-event.froglet.project" },
           "6": { name: "punctuation.terminator.statement.froglet.project" }
         }
       },

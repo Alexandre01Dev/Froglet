@@ -3,11 +3,19 @@
 const language = require("./generated-language");
 const { inferReceiverType, inferTypeAt, scanSymbols, tokenize } = require("./froglet-symbols");
 const {
+  genericTypeMembers,
   instantiateListMember,
+  instantiateGenericMember,
   isIntegerType,
   isListType,
+  isMapType,
   isNumericAssignable,
+  isOptionalType,
+  isTypeAssignable,
   listElementType,
+  mapKeyType,
+  mapValueType,
+  optionalTypeIssue,
   parseTypeReference,
   runtimeType
 } = require("./froglet-types");
@@ -22,7 +30,7 @@ function collectCollectionDiagnostics(source, filePath, options = {}) {
   const getMember = options.getMember ?? ((type, name) =>
     language.typeMembers.find((member) => member.type === type && member.name === name));
 
-  collectGenericTypeDiagnostics(filePath, tokens, diagnostics);
+  collectGenericTypeDiagnostics(filePath, tokens, diagnostics, source, callables);
   collectGenericListConstructionDiagnostics(source, filePath, tokens, diagnostics, callables);
   collectLoopControlDiagnostics(filePath, tokens, diagnostics);
 
@@ -97,7 +105,7 @@ function collectLoopControlDiagnostics(filePath, tokens, diagnostics) {
   }
 }
 
-function collectGenericTypeDiagnostics(filePath, tokens, diagnostics) {
+function collectGenericTypeDiagnostics(filePath, tokens, diagnostics, source, callables) {
   for (let index = 0; index + 2 < tokens.length; index++) {
     const base = tokens[index];
     if (base.kind !== "identifier" || tokens[index + 1].text !== "<" || !isTypeReferenceContext(tokens, index)) {
@@ -121,15 +129,25 @@ function collectGenericTypeDiagnostics(filePath, tokens, diagnostics) {
 
 function validGenericType(typeName) {
   if (!typeName.includes("<")) return true;
-  if (!typeName.startsWith("List<") || !typeName.endsWith(">")) return false;
-  const inner = typeName.slice(5, -1);
+  const base = typeName.replace(/\?$/u, "").split("<", 1)[0];
+  const open = typeName.indexOf("<");
+  if (open < 0 || !typeName.endsWith(">") || !["List", "Map", "Optional"].includes(base)) return false;
+  const inner = typeName.slice(open + 1, -1);
+  const args = [];
   let depth = 0;
-  for (const character of inner) {
-    if (character === "<") depth++;
-    else if (character === ">") depth--;
-    else if (character === "," && depth === 0) return false;
+  let start = 0;
+  for (let index = 0; index < inner.length; index++) {
+    if (inner[index] === "<") depth++;
+    else if (inner[index] === ">") depth--;
+    else if (inner[index] === "," && depth === 0) {
+      args.push(inner.slice(start, index).trim());
+      start = index + 1;
+    }
   }
-  return validGenericType(inner.trim());
+  if (inner.trim()) args.push(inner.slice(start).trim());
+  const expected = base === "List" || base === "Optional" ? 1 : 2;
+  if (args.length !== expected || args.some((arg) => !validGenericType(arg))) return false;
+  return base !== "Optional" || optionalTypeIssue(typeName) === undefined;
 }
 
 function isTypeReferenceContext(tokens, baseIndex) {
@@ -148,20 +166,40 @@ function collectGenericListConstructionDiagnostics(source, filePath, tokens, dia
     if (!type || type.nextIndex <= index || tokens[type.nextIndex]?.text !== "(") continue;
     const close = matchingClose(tokens, type.nextIndex, "(", ")");
     if (close < 0) continue;
-    if (type.name === "List") {
+    const base = type.name.replace(/\?$/u, "").split("<", 1)[0];
+    if (["List", "Map", "Optional"].includes(base) && !type.name.includes("<")) {
       diagnostics.push(diagnostic(filePath, "FLET1225", tokens[index].start, tokens[close].end,
-        "List construction requires exactly one element type: List<T>()."));
-    } else if (isListType(type.name)) {
-      if (close !== type.nextIndex + 1) {
+        `${base} construction requires its generic type arguments.`));
+    } else if (isListType(type.name) || isMapType(type.name) || isOptionalType(type.name)) {
+      const optional = isOptionalType(type.name);
+      const argumentCount = close - type.nextIndex - 1;
+      if ((!optional && close !== type.nextIndex + 1) || (optional && argumentCount > 1)) {
         diagnostics.push(diagnostic(filePath, "FLET1205", tokens[index].start, tokens[close].end,
-          "List<T>() does not accept constructor arguments."));
+          `${type.name}() accepts only its documented constructor arguments.`));
       }
-      if (scanSymbols(source, tokens[index].start, callables).realTimeContext) {
+      if (!optional && scanSymbols(source, tokens[index].start, callables).realTimeContext) {
         diagnostics.push(diagnostic(filePath, "FLET5004", tokens[index].start, tokens[close].end,
-          "List<T>() allocates and is not allowed in a real-time callback."));
+          `${base}<...>() allocates and is not allowed in a real-time callback.`));
       }
     }
     index = close;
+  }
+  for (let index = 0; index < tokens.length; index++) {
+    const type = parseTypeReference(tokens, index);
+    if (!type || type.nextIndex <= index || !type.name.includes("<")) continue;
+    let nameIndex = type.nextIndex;
+    if (tokens[nameIndex]?.kind !== "identifier" || tokens[nameIndex + 1]?.text !== "=") {
+      continue;
+    }
+    const valueStart = nameIndex + 2;
+    const valueEnd = statementExpressionEnd(tokens, valueStart);
+    if (valueEnd <= valueStart) continue;
+    const actual = inferTypeAt(source, tokens[valueEnd - 1].end, scanSymbols(source, tokens[index].start, callables));
+    if (actual === "Any" || isTypeAssignable(actual, type.name)) continue;
+    const code = type.name.startsWith("List<") ? "FLET1226" : "FLET1216";
+    diagnostics.push(diagnostic(filePath, code, tokens[index].start, tokens[valueEnd - 1].end,
+      `Value of type '${actual}' is not assignable to '${type.name}'.`));
+    index = type.nextIndex;
   }
 }
 
@@ -311,14 +349,15 @@ function collectMemberCallDiagnostics(source, filePath, tokens, memberIndex, dia
   const symbols = scanSymbols(source, memberToken.end, callables);
   const receiverType = inferReceiverType(source, memberToken.start, symbols);
   const runtimeReceiverType = runtimeType(receiverType);
-  if (!COLLECTION_TYPES.has(runtimeReceiverType)) {
+  if (!COLLECTION_TYPES.has(runtimeReceiverType) && runtimeReceiverType !== "Optional") {
     return;
   }
-  const canonical = isListType(receiverType)
-    ? language.typeMembers.find((entry) => entry.type === "List" && entry.name === memberToken.text)
-    : undefined;
+  const canonical = genericTypeMembers(receiverType).find((entry) => entry.name === memberToken.text) ??
+    (isListType(receiverType)
+      ? language.typeMembers.find((entry) => entry.type === "List" && entry.name === memberToken.text)
+      : undefined);
   const rawMember = canonical ?? getMember(runtimeReceiverType, memberToken.text);
-  const member = rawMember && instantiateListMember(rawMember, receiverType);
+  const member = rawMember && instantiateGenericMember(rawMember, receiverType);
   if (!member) {
     return;
   }
@@ -400,6 +439,31 @@ function collectIndexDiagnostics(source, filePath, tokens, openIndex, diagnostic
             tokens[valueEnd - 1].end,
             `List element expects '${elementType}', but this value is '${valueType}'.`
           ));
+        }
+      }
+    }
+  }
+  if (isMapType(receiverType) && closeIndex >= 0) {
+    const keyType = mapKeyType(receiverType);
+    if (keyType !== "Any") {
+      const keyEnd = closeIndex;
+      const keyStart = openIndex + 1;
+      if (keyStart < keyEnd) {
+        const actual = inferTypeAt(source, tokens[keyEnd - 1].end, symbols);
+        if (!isAssignable(actual, keyType)) {
+          diagnostics.push(diagnostic(filePath, "FLET1216", tokens[keyStart].start, tokens[keyEnd - 1].end,
+            `Map key expects '${keyType}', but this key is '${actual}'.`));
+        }
+      }
+    }
+    if (tokens[closeIndex + 1]?.text === "=" && mapValueType(receiverType) !== "Any") {
+      const valueEnd = statementExpressionEnd(tokens, closeIndex + 2);
+      if (valueEnd > closeIndex + 2) {
+        const valueType = inferTypeAt(source, tokens[valueEnd - 1].end, symbols);
+        const expected = mapValueType(receiverType);
+        if (!isAssignable(valueType, expected)) {
+          diagnostics.push(diagnostic(filePath, "FLET1216", tokens[closeIndex + 2].start,
+            tokens[valueEnd - 1].end, `Map value expects '${expected}', but this value is '${valueType}'.`));
         }
       }
     }
@@ -579,7 +643,7 @@ function matchingClose(tokens, openIndex, open, close) {
 }
 
 function isAssignable(sourceType, targetType) {
-  return isNumericAssignable(sourceType, targetType);
+  return require("./froglet-types").isTypeAssignable(sourceType, targetType);
 }
 
 function isExpressionStart(previous) {

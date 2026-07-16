@@ -4,7 +4,7 @@ using Froglet.Text;
 
 namespace Froglet.Runtime;
 
-public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime, IDisposable
+public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime, IFletRuntimeHandleOwner, IDisposable
 {
     private readonly BytecodeModule _module;
     private readonly FletHost _host;
@@ -89,47 +89,57 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 0));
         }
 
-        FletEventHandler? eventHandler = null;
+        FletEventHandler? firstEventHandler = null;
         foreach (FletEventHandler candidate in _module.EventHandlers)
         {
             if (string.Equals(candidate.EventName, eventName, StringComparison.Ordinal))
             {
-                eventHandler = candidate;
+                firstEventHandler = candidate;
                 break;
             }
         }
 
-        if (eventHandler is null)
+        if (firstEventHandler is null)
             return FletExecutionResult.Success(FletValue.Null);
 
-        if (arguments.Length != eventHandler.ParameterCount)
+        if (arguments.Length != firstEventHandler.ParameterCount)
         {
             return FletExecutionResult.Failure(Error(
                 "FLET4002",
-                $"Event '{eventName}' expects {eventHandler.ParameterCount} argument(s), " +
+                $"Event '{eventName}' expects {firstEventHandler.ParameterCount} argument(s), " +
                 $"but received {arguments.Length}.",
-                eventHandler.Span,
-                eventHandler.SourceIndex));
+                firstEventHandler.Span,
+                firstEventHandler.SourceIndex));
         }
 
         BeginExecution(executionOptions);
         try
         {
-            ResetExecutionState(clearGlobals: false);
-            for (int index = 0; index < arguments.Length; index++)
-                Push(arguments[index]);
+            FletExecutionResult result = FletExecutionResult.Success(FletValue.Null);
+            foreach (FletEventHandler eventHandler in _module.EventHandlers)
+            {
+                if (!string.Equals(eventHandler.EventName, eventName, StringComparison.Ordinal))
+                    continue;
 
-            Instruction callInstruction = new(
-                OpCode.CallFlet,
-                eventHandler.FunctionId,
-                arguments.Length,
-                eventHandler.Span,
-                eventHandler.SourceIndex);
-            FletRuntimeError? error = EnterFunction(callInstruction, -1, out int entryPoint);
-            if (error is not null)
-                return FletExecutionResult.Failure(error);
+                ResetExecutionState(clearGlobals: false);
+                for (int index = 0; index < arguments.Length; index++)
+                    Push(arguments[index]);
 
-            FletExecutionResult result = ExecuteInstructions(entryPoint, executionOptions, stopOnRootReturn: true);
+                Instruction callInstruction = new(
+                    OpCode.CallFlet,
+                    eventHandler.FunctionId,
+                    arguments.Length,
+                    eventHandler.Span,
+                    eventHandler.SourceIndex);
+                FletRuntimeError? error = EnterFunction(callInstruction, -1, out int entryPoint);
+                if (error is not null)
+                    return FletExecutionResult.Failure(error, _executedInstructionCount);
+
+                result = ExecuteInstructions(entryPoint, executionOptions, stopOnRootReturn: true);
+                if (!result.IsSuccess)
+                    break;
+            }
+
             if (!result.IsSuccess && result.Error is not null &&
                 !string.Equals(eventName, "runtime.error", StringComparison.Ordinal))
             {
@@ -631,21 +641,29 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         FletExecutionOptions options,
         FletValue? errorValue = null)
     {
-        FletEventHandler? handler = _module.EventHandlers.FirstOrDefault(candidate =>
-            string.Equals(candidate.EventName, "runtime.error", StringComparison.Ordinal));
-        if (handler is null || handler.ParameterCount != 1)
-            return;
+        foreach (FletEventHandler handler in _module.EventHandlers)
+        {
+            if (!string.Equals(handler.EventName, "runtime.error", StringComparison.Ordinal) ||
+                handler.ParameterCount != 1)
+            {
+                continue;
+            }
 
-        ResetExecutionState(clearGlobals: false);
-        Push(errorValue ?? FletValue.FromError(error));
-        Instruction callInstruction = new(
-            OpCode.CallFlet,
-            handler.FunctionId,
-            1,
-            handler.Span,
-            handler.SourceIndex);
-        if (EnterFunction(callInstruction, -1, out int entryPoint) is null)
-            ExecuteInstructions(entryPoint, options, stopOnRootReturn: true);
+            ResetExecutionState(clearGlobals: false);
+            Push(errorValue ?? FletValue.FromError(error));
+            Instruction callInstruction = new(
+                OpCode.CallFlet,
+                handler.FunctionId,
+                1,
+                handler.Span,
+                handler.SourceIndex);
+            if (EnterFunction(callInstruction, -1, out int entryPoint) is not null)
+                continue;
+
+            FletExecutionResult result = ExecuteInstructions(entryPoint, options, stopOnRootReturn: true);
+            if (!result.IsSuccess)
+                return;
+        }
     }
 
     private static FletExecutionOptions ValidateOptions(FletExecutionOptions? options)
@@ -708,6 +726,21 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         return CreateObjectHandle(value.AsObject());
     }
 
+    public FletTypeHandle GetExportedType(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!_isInitialized)
+            throw new InvalidOperationException("The Froglet VM has not completed initialization.");
+        foreach (FletClass definition in _module.Classes)
+        {
+            if (definition.IsExported && string.Equals(definition.Name, name, StringComparison.Ordinal))
+                return CreateTypeHandle(definition);
+        }
+
+        throw new KeyNotFoundException($"Froglet does not export a type named '{name}'.");
+    }
+
     public void Dispose()
     {
         if (_isDisposed)
@@ -724,18 +757,28 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     internal FletObjectHandle CreateObjectHandle(FletObject value) =>
         new(this, value, _objectHandleGeneration);
 
-    internal bool IsObjectHandleValid(FletObjectHandle handle) =>
+    internal FletTypeHandle CreateTypeHandle(FletClass definition) =>
+        new(this, definition, _objectHandleGeneration);
+
+    private bool IsHandleGenerationValid(long generation) =>
         !_isDisposed &&
         _isInitialized &&
-        handle.Generation == _objectHandleGeneration &&
-        ReferenceEquals(handle.VirtualMachine, this);
+        generation == _objectHandleGeneration;
 
-    internal void EnsureObjectHandleAccess(FletObjectHandle handle)
+    private void EnsureHandleAccess(long generation)
     {
-        if (!IsObjectHandleValid(handle))
-            throw new InvalidOperationException("The Froglet object handle is no longer valid.");
+        if (!IsHandleGenerationValid(generation))
+            throw new InvalidOperationException("The Froglet runtime handle is no longer valid.");
         if (Volatile.Read(ref _executionState) != 0)
-            throw new InvalidOperationException("Froglet objects cannot be accessed while the VM is executing.");
+            throw new InvalidOperationException("Froglet handles cannot be accessed while the VM is executing.");
+    }
+
+    internal FletValue GetStaticFieldValue(FletStaticField field) =>
+        CopyBoundaryValue(_globals[field.GlobalSlot]);
+
+    internal void SetStaticFieldValue(FletStaticField field, FletValue value)
+    {
+        _globals[field.GlobalSlot] = CopyBoundaryValue(value);
     }
 
     internal FletExecutionResult InvokeObjectMethod(
@@ -744,7 +787,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         ReadOnlySpan<FletValue> arguments,
         FletExecutionOptions? options)
     {
-        if (!IsObjectHandleValid(owner))
+        if (!ReferenceEquals(owner.Runtime, this) || !IsHandleGenerationValid(owner.Generation))
             return FletExecutionResult.Failure(Error("FLET4005", "The Froglet object handle is invalid."));
         if (arguments.Length != method.ParameterCount)
         {
@@ -775,6 +818,56 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 OpCode.CallFlet,
                 method.FunctionId,
                 arguments.Length + 1,
+                new TextSpan(0, 0),
+                0);
+            FletRuntimeError? error = EnterFunction(callInstruction, -1, out int entryPoint);
+            if (error is not null)
+                return FletExecutionResult.Failure(error);
+
+            return ExecuteInstructions(entryPoint, executionOptions, stopOnRootReturn: true);
+        }
+        finally
+        {
+            EndExecution();
+        }
+    }
+
+    internal FletExecutionResult InvokeStaticMethod(
+        FletTypeHandle owner,
+        FletMethod method,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options)
+    {
+        if (!ReferenceEquals(owner.Runtime, this) || !IsHandleGenerationValid(owner.Generation))
+            return FletExecutionResult.Failure(Error("FLET4011", "The Froglet type handle is invalid."));
+        if (arguments.Length != method.ParameterCount)
+        {
+            return FletExecutionResult.Failure(Error(
+                "FLET4012",
+                $"Static method '{owner.Name}.{method.Name}' expects {method.ParameterCount} argument(s), " +
+                $"but received {arguments.Length}."));
+        }
+        if (Volatile.Read(ref _executionState) != 0)
+            return FletExecutionResult.Failure(Error("FLET4007", "The Froglet VM is already executing."));
+
+        FletExecutionOptions executionOptions = ValidateOptions(options);
+        BeginExecution(executionOptions);
+        try
+        {
+            ResetExecutionState(clearGlobals: false);
+            FletFunction function = _module.Functions[method.FunctionId];
+            for (int index = 0; index < arguments.Length; index++)
+            {
+                FletValue argument = function.Parameters[index].IsReference
+                    ? arguments[index]
+                    : CopyValue(arguments[index]);
+                Push(argument);
+            }
+
+            Instruction callInstruction = new(
+                OpCode.CallFlet,
+                method.FunctionId,
+                arguments.Length,
                 new TextSpan(0, 0),
                 0);
             FletRuntimeError? error = EnterFunction(callInstruction, -1, out int entryPoint);
@@ -849,6 +942,35 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     FletValue IFletObjectRuntime.CopyValue(FletValue value) => CopyValue(value);
 
     internal FletValue CopyBoundaryValue(FletValue value) => CopyValue(value);
+
+    long IFletRuntimeHandleOwner.HandleGeneration => _objectHandleGeneration;
+
+    bool IFletRuntimeHandleOwner.IsHandleValid(long generation) => IsHandleGenerationValid(generation);
+
+    void IFletRuntimeHandleOwner.EnsureHandleAccess(long generation) => EnsureHandleAccess(generation);
+
+    FletObjectHandle IFletRuntimeHandleOwner.CreateObjectHandle(FletObject value) => CreateObjectHandle(value);
+
+    FletValue IFletRuntimeHandleOwner.CopyBoundaryValue(FletValue value) => CopyBoundaryValue(value);
+
+    FletValue IFletRuntimeHandleOwner.GetStaticFieldValue(FletStaticField field) => GetStaticFieldValue(field);
+
+    void IFletRuntimeHandleOwner.SetStaticFieldValue(FletStaticField field, FletValue value) =>
+        SetStaticFieldValue(field, value);
+
+    FletExecutionResult IFletRuntimeHandleOwner.InvokeObjectMethod(
+        FletObjectHandle owner,
+        FletMethod method,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options) =>
+        InvokeObjectMethod(owner, method, arguments, options);
+
+    FletExecutionResult IFletRuntimeHandleOwner.InvokeStaticMethod(
+        FletTypeHandle owner,
+        FletMethod method,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options) =>
+        InvokeStaticMethod(owner, method, arguments, options);
 
     private FletValue CopyValue(FletValue value) =>
         value.Kind == FletValueKind.Object && value.AsObject().ClassDefinition.IsStruct

@@ -40,10 +40,12 @@ public final class FrogletElementTypes {
     public static final IElementType REFERENCE_EXPRESSION = new FrogletElementType("REFERENCE_EXPRESSION");
     public static final IElementType SUPER_EXPRESSION = new FrogletElementType("SUPER_EXPRESSION");
     public static final IElementType EVENT_DECLARATION = new FrogletElementType("EVENT_DECLARATION");
+    public static final IElementType EMIT_STATEMENT = new FrogletElementType("EMIT_STATEMENT");
     public static final IElementType INTERFACE_MODULE = new FrogletElementType("INTERFACE_MODULE");
     public static final IElementType NATIVE_FUNCTION = new FrogletElementType("NATIVE_FUNCTION");
     public static final IElementType NATIVE_TYPE = new FrogletElementType("NATIVE_TYPE");
     public static final IElementType NATIVE_PROPERTY = new FrogletElementType("NATIVE_PROPERTY");
+    public static final IElementType NATIVE_EVENT = new FrogletElementType("NATIVE_EVENT");
 
     private FrogletElementTypes() {
     }

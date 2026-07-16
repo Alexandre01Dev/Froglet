@@ -2,6 +2,8 @@ package com.frogengine.froglet.completion;
 
 import com.frogengine.froglet.classes.FrogletClassSupport;
 import com.frogengine.froglet.generated.FrogletGeneratedSyntax;
+import com.frogengine.froglet.project.FrogletProjectManifestSupport;
+import com.frogengine.froglet.modules.FrogletModuleResolver;
 import com.frogengine.froglet.psi.FrogletClassDeclaration;
 import com.frogengine.froglet.psi.FrogletConstructorDeclaration;
 import com.frogengine.froglet.lexer.FrogletLexer;
@@ -88,6 +90,20 @@ public final class FrogletParameterInfoHandler
     }
 
     private static @Nullable SignatureInfo signature(PsiFile file, String name) {
+        if (name.contains(".")) {
+            int dot = name.lastIndexOf('.');
+            PsiElement declaration = com.frogengine.froglet.modules.FrogletModuleResolver.resolveAliasMember(
+                file, name.substring(0, dot), name.substring(dot + 1));
+            if (declaration instanceof com.frogengine.froglet.psi.FrogletFunctionDeclaration function) {
+                return new SignatureInfo(function.getSignature(), parameterNamesFromSignature(function.getSignature()));
+            }
+            if (declaration instanceof com.frogengine.froglet.psi.FrogletNativeDeclaration nativeDeclaration) {
+                String text = nativeDeclaration.getText().replaceFirst("(?s).*?native\\s+(?:fun|event)\\s+", "")
+                    .replace(";", "").trim();
+                int open = text.indexOf('('), close = text.indexOf(')', open);
+                return new SignatureInfo(text, close > open ? parameterNames(text.substring(open + 1, close)) : List.of());
+            }
+        }
         FrogletClassDeclaration declaration = FrogletClassSupport.findClass(file, name);
         if (declaration != null) {
             FrogletConstructorDeclaration constructor = FrogletClassSupport.constructor(declaration);
@@ -107,6 +123,28 @@ public final class FrogletParameterInfoHandler
                 sourceFunction.parameters().stream().map(FrogletSymbolScanner.ValueSymbol::name).toList()
             );
         }
+        String source = file.getText();
+        java.util.regex.Matcher event = java.util.regex.Pattern.compile(
+            "(?m)\\b(?:export\\s+)?event\\s+" + java.util.regex.Pattern.quote(name) + "\\s*\\(([^)]*)\\)"
+        ).matcher(source);
+        if (event.find()) {
+            return new SignatureInfo(name + "(" + event.group(1).trim() + ")",
+                parameterNames(event.group(1)));
+        }
+        for (String module : com.frogengine.froglet.interfaces.FrogletInterfaceSupport
+            .registeredModules(file.getProject()).keySet()) {
+            if (!FrogletProjectManifestSupport.isAutoIncluded(file, module) &&
+                !FrogletModuleResolver.includesUnaliasedModule(file, module) &&
+                !source.contains("import " + module + ".")) continue;
+            var eventDeclaration = com.frogengine.froglet.interfaces.FrogletInterfaceSupport
+                .findEvent(file.getProject(), module, name);
+            if (eventDeclaration != null) {
+                String text = eventDeclaration.getText().replaceFirst("(?s).*?native\\s+event\\s+", "")
+                    .replace(";", "").trim();
+                int open = text.indexOf('('), close = text.indexOf(')', open);
+                return new SignatureInfo(text, close > open ? parameterNames(text.substring(open + 1, close)) : List.of());
+            }
+        }
         FrogletGeneratedSyntax.NativeSymbol nativeSymbol = FrogletGeneratedSyntax.NATIVE_SYMBOLS.stream()
             .filter(symbol -> symbol.name().equals(name))
             .findFirst()
@@ -117,6 +155,11 @@ public final class FrogletParameterInfoHandler
                 nativeSymbol.signature(),
                 nativeSymbol.parameters().stream().map(FrogletGeneratedSyntax.NativeParameter::name).toList()
             );
+    }
+
+    private static List<String> parameterNamesFromSignature(String signature) {
+        int open = signature.indexOf('('), close = signature.indexOf(')', open);
+        return close > open ? parameterNames(signature.substring(open + 1, close)) : List.of();
     }
 
     static @Nullable CallSite findCall(String source, int caretOffset) {
@@ -135,11 +178,10 @@ public final class FrogletParameterInfoHandler
         }
         int openIndex = openParentheses.peek();
         int nameIndex = openIndex - 1;
-        if (nameIndex < 0 || !isIdentifier(tokens.get(nameIndex).type()) ||
-            nameIndex > 0 && tokens.get(nameIndex - 1).type() == FrogletTokenTypes.DOT) {
+        if (nameIndex < 0 || !isIdentifier(tokens.get(nameIndex).type())) {
             return null;
         }
-        if (nameIndex > 0 && List.of("fun", "init", "on").contains(tokens.get(nameIndex - 1).text())) {
+        if (nameIndex > 0 && List.of("fun", "init").contains(tokens.get(nameIndex - 1).text())) {
             return null;
         }
         int parameterIndex = 0;
@@ -154,7 +196,23 @@ public final class FrogletParameterInfoHandler
                 parameterIndex++;
             }
         }
-        return new CallSite(tokens.get(nameIndex).text(), tokens.get(openIndex).start(), parameterIndex);
+        int firstName = nameIndex;
+        while (firstName >= 2 && tokens.get(firstName - 1).type() == FrogletTokenTypes.DOT &&
+            isIdentifier(tokens.get(firstName - 2).type())) {
+            firstName -= 2;
+        }
+        StringBuilder callName = new StringBuilder(tokens.get(firstName).text());
+        for (int index = firstName + 1; index < nameIndex; index += 2) {
+            callName.append('.').append(tokens.get(index + 1).text());
+        }
+        return new CallSite(callName.toString(), tokens.get(openIndex).start(), parameterIndex);
+    }
+
+    private static List<String> parameterNames(String text) {
+        if (text == null || text.isBlank()) return List.of();
+        return java.util.Arrays.stream(text.split(","))
+            .map(parameter -> parameter.trim().split("\\s*:\\s*", 2)[0].replace("?", "").trim())
+            .filter(name -> !name.isBlank()).toList();
     }
 
     private static List<Token> lex(CharSequence source) {

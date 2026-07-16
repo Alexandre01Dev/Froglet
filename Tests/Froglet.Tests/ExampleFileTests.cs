@@ -16,7 +16,7 @@ public sealed class ExampleFileTests
         "Number at index 3 is 4\n10\n")]
     [InlineData("control_flow.flet", "Score 5\nLoop complete\n")]
     [InlineData("functions.flet", "factorial(6) 720\n10 is even true\n")]
-    [InlineData("modules/main.flet", "9 is odd true\n")]
+    [InlineData("qualified_modules/main.flet", "9 is odd true\n")]
     [InlineData("classes.flet", "score 6\n")]
     [InlineData(
         "error_handling.flet",
@@ -37,6 +37,13 @@ public sealed class ExampleFileTests
         "structs_static.flet",
         "after copy: 1 2\nafter ref: 4 6\nsecond: 11 22\nmap key: first position\n" +
         "equal: false\ncounter: 1 2\n")]
+    [InlineData(
+        "optional_collections.flet",
+        "optional false frog\nscore 12 missing true\nloaded 7\n")]
+    [InlineData(
+        "source_events.flet",
+        "Score received 7 total 7\nScore audit 7\n" +
+        "Score received 5 total 12\nScore audit 5\nDoEvent action\n")]
     public void Example_CompilesAndExecutesFromARealFletFile(string fileName, string expectedOutput)
     {
         string filePath = Path.Combine(AppContext.BaseDirectory, "Examples", fileName);

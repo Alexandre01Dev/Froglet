@@ -18,6 +18,12 @@ public sealed class NativeInterfaceTests
         Assert.Equal("createWidget(x: Number): Widget", function.Signature);
         FletNativeParameterInfo parameter = Assert.Single(function.Parameters);
         Assert.Equal("Initial X coordinate.", parameter.Description);
+
+        NativeEventDescriptor nativeEvent = Assert.Single(host.GetEventsForModule("documented"));
+        Assert.Equal("documented.changed", nativeEvent.Name);
+        Assert.True(nativeEvent.IsRealTime);
+        Assert.False(nativeEvent.MayAllocate);
+        Assert.Equal("documented host", nativeEvent.Emitter);
     }
 
     [Fact]
@@ -66,8 +72,25 @@ public sealed class NativeInterfaceTests
         Assert.Contains("/// Creates a widget with the requested X coordinate.", source, StringComparison.Ordinal);
         Assert.Contains("/// @param x Initial X coordinate.", source, StringComparison.Ordinal);
         Assert.Contains("native fun createWidget(x: Number): Widget;", source, StringComparison.Ordinal);
+        Assert.Contains("native event documented.changed(widget: Widget);", source, StringComparison.Ordinal);
+        Assert.Contains("/// Real-time: yes. Allocation during delivery: none.", source, StringComparison.Ordinal);
+        Assert.Contains("/// Emitter: documented host.", source, StringComparison.Ordinal);
         Assert.Contains("native type Widget {", source, StringComparison.Ordinal);
         Assert.Contains("native property x: Int;", source, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void NativeEventInterface_RejectsOptionalAndDuplicateParameters()
+    {
+        Assert.Throws<ArgumentException>(() => new FletNativeEventInterface(
+            "Invalid optional event.",
+            [new FletNativeParameterInfo("value", FletTypeFacts.Int, IsOptional: true)]));
+        Assert.Throws<ArgumentException>(() => new FletNativeEventInterface(
+            "Invalid duplicate event.",
+            [
+                new FletNativeParameterInfo("value", FletTypeFacts.Int),
+                new FletNativeParameterInfo("value", FletTypeFacts.Int)
+            ]));
     }
 
     private static FletHost CreateHost() => new FletHostBuilder()
@@ -87,6 +110,14 @@ public sealed class NativeInterfaceTests
 
         public void Register(FletModuleBuilder module)
         {
+            module.NativeEvent(
+                "documented.changed",
+                new FletNativeEventInterface(
+                    "Runs after a documented widget changes.",
+                    [new FletNativeParameterInfo("widget", "Widget", Description: "Changed widget.")],
+                    isRealTime: true,
+                    mayAllocate: false,
+                    emitter: "documented host"));
             module.NativeFunction(
                 "createWidget",
                 1,

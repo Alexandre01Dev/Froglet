@@ -11,9 +11,14 @@ import org.jetbrains.annotations.NotNull;
 public final class FrogletProjectSyntaxHighlighter extends SyntaxHighlighterBase {
     @Override public @NotNull Lexer getHighlightingLexer() { return new FrogletProjectLexer(); }
     @Override public TextAttributesKey @NotNull [] getTokenHighlights(IElementType type) {
-        if (type == FrogletProjectTokenTypes.INCLUDE) return pack(FrogletSyntaxHighlighter.KEYWORD);
+        if (type == FrogletProjectTokenTypes.INCLUDE || type == FrogletProjectTokenTypes.STARTUP ||
+            type == FrogletProjectTokenTypes.ROOT || type == FrogletProjectTokenTypes.FUNCTION ||
+            type == FrogletProjectTokenTypes.EVENT || type == FrogletProjectTokenTypes.AS) {
+            return pack(FrogletSyntaxHighlighter.KEYWORD);
+        }
         if (type == FrogletProjectTokenTypes.COMMENT) return pack(FrogletSyntaxHighlighter.LINE_COMMENT);
-        if (type == FrogletProjectTokenTypes.DOT || type == FrogletProjectTokenTypes.SEMICOLON) {
+        if (type == FrogletProjectTokenTypes.DOT || type == FrogletProjectTokenTypes.PATH_SEPARATOR ||
+            type == FrogletProjectTokenTypes.SEMICOLON) {
             return pack(FrogletSyntaxHighlighter.PUNCTUATION);
         }
         if (type == TokenType.BAD_CHARACTER) return pack(FrogletSyntaxHighlighter.BAD_CHARACTER);

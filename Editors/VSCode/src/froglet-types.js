@@ -68,6 +68,89 @@ function isListType(typeName) {
   return base === "List" || /^List<.+>$/u.test(base);
 }
 
+function typeArguments(typeName) {
+  const base = withoutNullable(typeName);
+  const open = base.indexOf("<");
+  if (open < 0 || !base.endsWith(">")) return [];
+  const inner = base.slice(open + 1, -1);
+  const result = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < inner.length; index++) {
+    if (inner[index] === "<") depth++;
+    else if (inner[index] === ">") depth--;
+    else if (inner[index] === "," && depth === 0) {
+      result.push(inner.slice(start, index).trim());
+      start = index + 1;
+    }
+  }
+  if (inner.trim()) result.push(inner.slice(start).trim());
+  return result;
+}
+
+function genericBase(typeName) {
+  return withoutNullable(typeName)?.split("<", 1)[0] ?? typeName;
+}
+
+function isMapType(typeName) {
+  const base = withoutNullable(typeName);
+  return base === "Map" || /^Map<.+>$/u.test(base);
+}
+
+function mapKeyType(typeName) {
+  return typeArguments(typeName)[0] ?? ANY;
+}
+
+function mapValueType(typeName) {
+  return typeArguments(typeName)[1] ?? ANY;
+}
+
+function isOptionalType(typeName) {
+  return /^Optional<.+>\??$/u.test(typeName ?? "");
+}
+
+function optionalValueType(typeName) {
+  return typeArguments(typeName)[0] ?? ANY;
+}
+
+function optionalTypeIssue(typeName) {
+  if (!isOptionalType(typeName)) return undefined;
+  const base = withoutNullable(typeName);
+  const args = typeArguments(base);
+  if (typeName.endsWith("?")) return "Optional<T> cannot be nullable; use Optional<T> or T?.";
+  if (args.length !== 1) return "Optional requires exactly one value type argument.";
+  const value = args[0];
+  if (value.endsWith("?") || /^Optional</u.test(value) || ["Null", "Void", "Never"].includes(value)) {
+    return "Optional<T> cannot contain a nullable, Optional, Null, Void, or Never value type.";
+  }
+  return undefined;
+}
+
+function isTypeAssignable(source, target) {
+  if (source === target || source === ANY || target === ANY) return true;
+  if (isNumericAssignable(source, target)) return true;
+  if (source === "Null" && (target?.endsWith("?") || isOptionalType(target))) return true;
+  if (isOptionalType(source)) {
+    const value = optionalValueType(source);
+    if (target === `${value}?`) return true;
+    if (isOptionalType(target)) return value === optionalValueType(target);
+  }
+  if (isOptionalType(target)) {
+    const value = optionalValueType(target);
+    if (source === `${value}?` || source === value) return true;
+  }
+  const sourceBase = genericBase(source);
+  const targetBase = genericBase(target);
+  if (["List", "Map"].includes(sourceBase) && ["List", "Map"].includes(targetBase)) {
+    if (sourceBase !== targetBase) return false;
+    const sourceArgs = typeArguments(source);
+    const targetArgs = typeArguments(target);
+    if (!sourceArgs.length || !targetArgs.length) return true;
+    return sourceArgs.length === targetArgs.length && sourceArgs.every((value, index) => value === targetArgs[index]);
+  }
+  return false;
+}
+
 function listElementType(typeName) {
   const base = withoutNullable(typeName);
   return /^List<(.+)>$/u.exec(base)?.[1].trim() ?? ANY;
@@ -75,7 +158,7 @@ function listElementType(typeName) {
 
 function runtimeType(typeName) {
   const base = withoutNullable(typeName);
-  return isListType(base) ? "List" : base;
+  return isListType(base) ? "List" : isMapType(base) ? "Map" : isOptionalType(base) ? "Optional" : base;
 }
 
 function commonListElementType(left, right) {
@@ -187,19 +270,113 @@ function instantiateListMember(member, receiverType) {
   };
 }
 
+function instantiateGenericMember(member, receiverType) {
+  if (!member) return member;
+  const substitutions = isListType(receiverType)
+    ? new Map([["T", listElementType(receiverType)]])
+    : isMapType(receiverType)
+      ? new Map([["K", mapKeyType(receiverType)], ["V", mapValueType(receiverType)]])
+      : isOptionalType(receiverType)
+        ? new Map([["T", optionalValueType(receiverType)]])
+        : new Map();
+  const replace = (value) => {
+    if (!value) return value;
+    let result = value;
+    for (const [key, replacement] of substitutions) {
+      result = result.replace(new RegExp(`\\b${key}\\b`, "gu"), replacement);
+    }
+    return result;
+  };
+  return {
+    ...member,
+    signature: replace(member.signature),
+    returnType: replace(member.returnType),
+    parameters: member.parameters?.map((parameter) => ({
+      ...parameter,
+      type: replace(parameter.type),
+      typeName: replace(parameter.typeName)
+    }))
+  };
+}
+
+function genericTypeMembers(receiverType) {
+  const base = runtimeType(receiverType);
+  if (base === "Optional") {
+    const value = optionalValueType(receiverType);
+    return [
+      { name: "hasValue", kind: "property", signature: "hasValue: Bool", returnType: "Bool", realTimeSafe: true, mayAllocate: false,
+        documentation: "Returns whether this Optional contains a value." },
+      { name: "value", kind: "property", signature: `value: ${value}`, returnType: value, realTimeSafe: true, mayAllocate: false,
+        documentation: "Returns the contained value; accessing an empty Optional raises a runtime error." },
+      { name: "orElse", kind: "method", signature: `orElse(fallback: ${value}): ${value}`, returnType: value,
+        parameters: [{ name: "fallback", type: value, typeName: value }], realTimeSafe: true, mayAllocate: false,
+        documentation: "Returns the contained value or the supplied fallback." }
+    ];
+  }
+  if (base === "Map" && receiverType !== "Map") {
+    const key = mapKeyType(receiverType);
+    const value = mapValueType(receiverType);
+    return [
+      { name: "length", kind: "property", signature: "length: Int", returnType: "Int", realTimeSafe: true, mayAllocate: false,
+        documentation: "Returns the number of entries in this Map." },
+      { name: "containsKey", kind: "method", signature: `containsKey(key: ${key}): Bool`, returnType: "Bool",
+        parameters: [{ name: "key", type: key, typeName: key }], realTimeSafe: true, mayAllocate: false,
+        documentation: "Returns whether this Map contains key." },
+      { name: "get", kind: "method", signature: `get(key: ${key}, fallback?: ${value}): ${value}?`, returnType: `${value}?`,
+        parameters: [{ name: "key", type: key, typeName: key }, { name: "fallback", type: value, typeName: value, optional: true }],
+        realTimeSafe: true, mayAllocate: false, documentation: "Returns the value for key, fallback, or null." },
+      { name: "set", kind: "method", signature: `set(key: ${key}, value: ${value}): ${value}`, returnType: value,
+        parameters: [{ name: "key", type: key, typeName: key }, { name: "value", type: value, typeName: value }],
+        realTimeSafe: false, mayAllocate: true, documentation: "Stores a value for key and returns it." },
+      { name: "remove", kind: "method", signature: `remove(key: ${key}): Bool`, returnType: "Bool",
+        parameters: [{ name: "key", type: key, typeName: key }], realTimeSafe: false, mayAllocate: false,
+        documentation: "Removes key and returns whether it existed." },
+      { name: "clear", kind: "method", signature: "clear(): Void", returnType: "Void", realTimeSafe: false, mayAllocate: false,
+        documentation: "Removes every entry from this Map." }
+    ];
+  }
+  if (base === "List" && receiverType !== "List") {
+    const value = listElementType(receiverType);
+    return [
+      { name: "length", kind: "property", signature: "length: Int", returnType: "Int", realTimeSafe: true, mayAllocate: false },
+      { name: "add", kind: "method", signature: `add(value: ${value}): Void`, returnType: "Void",
+        parameters: [{ name: "value", type: value, typeName: value }], realTimeSafe: false, mayAllocate: true },
+      { name: "removeAt", kind: "method", signature: `removeAt(index: Int): ${value}`, returnType: value,
+        parameters: [{ name: "index", type: "Int", typeName: "Int" }], realTimeSafe: false, mayAllocate: false },
+      { name: "contains", kind: "method", signature: `contains(value: ${value}): Bool`, returnType: "Bool",
+        parameters: [{ name: "value", type: value, typeName: value }], realTimeSafe: false, mayAllocate: false },
+      { name: "indexOf", kind: "method", signature: `indexOf(value: ${value}): Int`, returnType: "Int",
+        parameters: [{ name: "value", type: value, typeName: value }], realTimeSafe: false, mayAllocate: false },
+      { name: "clear", kind: "method", signature: "clear(): Void", returnType: "Void", realTimeSafe: false, mayAllocate: false }
+    ];
+  }
+  return [];
+}
+
 module.exports = {
   commonListElementType,
+  genericBase,
+  genericTypeMembers,
+  instantiateGenericMember,
   instantiateListMember,
   isIntegerType,
   isListType,
+  isMapType,
   isNumericAssignable,
   isNumericType,
+  isOptionalType,
   isUnsignedIntegerType,
   listElementType,
+  mapKeyType,
+  mapValueType,
   numericLiteralFits,
   numericRangeDescription,
+  optionalTypeIssue,
+  optionalValueType,
   parseTypeReference,
   promoteNumericTypes,
   runtimeType,
+  typeArguments,
+  isTypeAssignable,
   withoutNullable
 };

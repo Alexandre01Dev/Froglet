@@ -23,6 +23,7 @@ public static class FletTypeFacts
     public const string String = "String";
     public const string List = "List";
     public const string Map = "Map";
+    public const string Optional = "Optional";
     public const string Void = "Void";
     public const string Error = "Error";
     public const string Disposable = "Disposable";
@@ -75,19 +76,29 @@ public static class FletTypeFacts
     /// <summary>Returns whether a name identifies a built-in Froglet type.</summary>
     public static bool IsBuiltIn(string typeName)
     {
+        if (TryGetOptionalValueType(typeName, out _))
+            return true;
+
         string nonNullableTypeName = GetNonNullableTypeName(typeName);
-        return nonNullableTypeName is Any or Null or Bool or Number or String or List or Map or Void or Error or
+        return nonNullableTypeName is Any or Null or Bool or Number or String or List or Map or Optional or Void or Error or
             Disposable ||
-            TryGetNumericType(nonNullableTypeName, out _) || TryGetListElementType(nonNullableTypeName, out _);
+            TryGetNumericType(nonNullableTypeName, out _) ||
+            TryGetListElementType(nonNullableTypeName, out _) ||
+            TryGetMapTypes(nonNullableTypeName, out _, out _);
     }
 
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
     public static bool IsNullableType(string typeName) =>
-        typeName.Length > 1 && typeName.EndsWith("?", StringComparison.Ordinal);
+        typeName.Length > 1 &&
+        (typeName.EndsWith("?", StringComparison.Ordinal) || TryGetOptionalValueType(typeName, out _));
 
-    /// <summary>Removes a single nullable suffix from a canonical Froglet type name.</summary>
-    public static string GetNonNullableTypeName(string typeName) =>
-        IsNullableType(typeName) ? typeName[..^1] : typeName;
+    /// <summary>Gets the value type represented by a nullable suffix or Optional view.</summary>
+    public static string GetNonNullableTypeName(string typeName)
+    {
+        if (typeName.Length > 1 && typeName.EndsWith("?", StringComparison.Ordinal))
+            return typeName[..^1];
+        return TryGetOptionalValueType(typeName, out string valueTypeName) ? valueTypeName : typeName;
+    }
 
     /// <summary>Returns whether a type is part of Froglet's numeric hierarchy.</summary>
     public static bool IsNumericType(string typeName) =>
@@ -184,11 +195,62 @@ public static class FletTypeFacts
         return false;
     }
 
+    /// <summary>Creates the canonical name for a typed Froglet Map.</summary>
+    public static string MakeMapType(string keyTypeName, string valueTypeName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(keyTypeName);
+        ArgumentException.ThrowIfNullOrWhiteSpace(valueTypeName);
+        return $"{Map}<{keyTypeName}, {valueTypeName}>";
+    }
+
+    /// <summary>Returns whether a type is a raw or typed Froglet Map.</summary>
+    public static bool IsMapType(string typeName) =>
+        GetNonNullableTypeName(typeName) == Map || TryGetMapTypes(typeName, out _, out _);
+
+    /// <summary>Reads the key and value types from a canonical Map type name.</summary>
+    public static bool TryGetMapTypes(string typeName, out string keyTypeName, out string valueTypeName)
+    {
+        if (TryGetGenericArguments(typeName, Map, 2, out string[] arguments))
+        {
+            keyTypeName = arguments[0];
+            valueTypeName = arguments[1];
+            return true;
+        }
+
+        keyTypeName = Any;
+        valueTypeName = Any;
+        return false;
+    }
+
+    /// <summary>Creates the explicit API-facing view of a nullable Froglet value.</summary>
+    public static string MakeOptionalType(string valueTypeName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(valueTypeName);
+        return $"{Optional}<{valueTypeName}>";
+    }
+
+    /// <summary>Reads the value type from an explicit Optional type name.</summary>
+    public static bool TryGetOptionalValueType(string typeName, out string valueTypeName)
+    {
+        if (TryGetGenericArguments(typeName, Optional, 1, out string[] arguments))
+        {
+            valueTypeName = arguments[0];
+            return true;
+        }
+
+        valueTypeName = Any;
+        return false;
+    }
+
     /// <summary>Gets the non-generic runtime type used for native member lookup.</summary>
     public static string GetRuntimeTypeName(string typeName)
     {
         string nonNullableTypeName = GetNonNullableTypeName(typeName);
-        return IsListType(nonNullableTypeName) ? List : nonNullableTypeName;
+        if (IsListType(nonNullableTypeName))
+            return List;
+        if (IsMapType(nonNullableTypeName))
+            return Map;
+        return nonNullableTypeName;
     }
 
     /// <summary>Gets the canonical runtime type name for a Froglet value.</summary>
@@ -261,7 +323,16 @@ public static class FletTypeFacts
         if (TryGetListElementType(sourceTypeName, out string sourceElementType) &&
             TryGetListElementType(targetTypeName, out string targetElementType))
         {
-            return sourceElementType == Any || targetElementType == Any || sourceElementType == targetElementType;
+            return sourceElementType == targetElementType;
+        }
+        if (IsMapType(sourceTypeName) && targetTypeName == Map)
+            return true;
+        if (sourceTypeName == Map && IsMapType(targetTypeName))
+            return true;
+        if (TryGetMapTypes(sourceTypeName, out string sourceKeyType, out string sourceValueType) &&
+            TryGetMapTypes(targetTypeName, out string targetKeyType, out string targetMapValueType))
+        {
+            return sourceKeyType == targetKeyType && sourceValueType == targetMapValueType;
         }
         if (targetTypeName == Number)
             return IsNumericType(sourceTypeName);
@@ -274,6 +345,65 @@ public static class FletTypeFacts
             return sourceTypeName == Null;
 
         return false;
+    }
+
+    private static bool TryGetGenericArguments(
+        string typeName,
+        string genericTypeName,
+        int expectedCount,
+        out string[] arguments)
+    {
+        string nonNullableTypeName = typeName.EndsWith("?", StringComparison.Ordinal)
+            ? typeName[..^1]
+            : typeName;
+        string prefix = genericTypeName + "<";
+        if (!nonNullableTypeName.StartsWith(prefix, StringComparison.Ordinal) ||
+            !nonNullableTypeName.EndsWith('>'))
+        {
+            arguments = [];
+            return false;
+        }
+
+        string contents = nonNullableTypeName[prefix.Length..^1];
+        List<string> parsed = [];
+        int depth = 0;
+        int argumentStart = 0;
+        for (int index = 0; index < contents.Length; index++)
+        {
+            switch (contents[index])
+            {
+                case '<':
+                    depth++;
+                    break;
+                case '>':
+                    depth--;
+                    if (depth < 0)
+                    {
+                        arguments = [];
+                        return false;
+                    }
+                    break;
+                case ',' when depth == 0:
+                    parsed.Add(contents[argumentStart..index].Trim());
+                    argumentStart = index + 1;
+                    break;
+            }
+        }
+
+        if (depth != 0)
+        {
+            arguments = [];
+            return false;
+        }
+        parsed.Add(contents[argumentStart..].Trim());
+        if (parsed.Count != expectedCount || parsed.Any(string.IsNullOrWhiteSpace))
+        {
+            arguments = [];
+            return false;
+        }
+
+        arguments = parsed.ToArray();
+        return true;
     }
 
     private static FletNumericType? FindIntegerType(int bitWidth, bool isSigned) => (bitWidth, isSigned) switch

@@ -132,7 +132,7 @@ public sealed class FletIlCompiler
         }
 
         HashSet<int> reachableFunctions = CollectReachableFunctions(initializer);
-        Dictionary<string, int> eventFunctionIds = new(StringComparer.Ordinal);
+        Dictionary<string, List<int>> eventFunctionIds = new(StringComparer.Ordinal);
         foreach (FletEventHandler eventHandler in _module.EventHandlers)
         {
             if ((uint)eventHandler.FunctionId >= (uint)_module.Functions.Count)
@@ -141,9 +141,15 @@ public sealed class FletIlCompiler
                     $"Event '{eventHandler.EventName}' references an invalid function id.");
             }
 
-            eventFunctionIds.Add(eventHandler.EventName, eventHandler.FunctionId);
+            if (!eventFunctionIds.TryGetValue(eventHandler.EventName, out List<int>? functionIds))
+            {
+                functionIds = [];
+                eventFunctionIds.Add(eventHandler.EventName, functionIds);
+            }
+            functionIds.Add(eventHandler.FunctionId);
             reachableFunctions.UnionWith(CollectReachableFunctions(eventHandler.FunctionId));
         }
+        HashSet<int> hostFunctionIds = AddHostExportFunctions(reachableFunctions);
 
         Dictionary<int, TypedFunction> typedFunctions = new() { [-1] = typedInitializer! };
         TypedBytecodeLowerer functionLowerer = new(_module, _host, typedInitializer!.GlobalTypes);
@@ -160,8 +166,33 @@ public sealed class FletIlCompiler
         }
 
         FletIlCompiledModule module = new DynamicMethodEmitter(_module, _host, _options)
-            .EmitModule(typedFunctions, -1, eventFunctionIds);
+            .EmitModule(typedFunctions, -1, eventFunctionIds, hostFunctionIds);
         return FletIlModuleCompilationResult.Success(module);
+    }
+
+    private HashSet<int> AddHostExportFunctions(HashSet<int> reachableFunctions)
+    {
+        HashSet<int> hostFunctionIds = [];
+        HashSet<string> exportedObjectTypes = _module.ExportedGlobals
+            .Select(global => global.TypeName)
+            .Where(typeName => typeName is not null)
+            .Cast<string>()
+            .ToHashSet(StringComparer.Ordinal);
+        foreach (FletClass definition in _module.Classes)
+        {
+            if (!definition.IsExported && !exportedObjectTypes.Contains(definition.Name))
+                continue;
+
+            foreach (FletMethod method in definition.Methods.Concat(definition.StaticMethods))
+            {
+                if (method.IsAbstract || method.FunctionId < 0)
+                    continue;
+                hostFunctionIds.Add(method.FunctionId);
+                reachableFunctions.UnionWith(CollectReachableFunctions(method.FunctionId));
+            }
+        }
+
+        return hostFunctionIds;
     }
 
     private HashSet<int> CollectReachableFunctions(int rootFunctionId)

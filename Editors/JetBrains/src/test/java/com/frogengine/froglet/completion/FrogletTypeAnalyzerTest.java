@@ -139,6 +139,18 @@ public final class FrogletTypeAnalyzerTest {
     }
 
     @Test
+    public void validatesOptionalAndMapGenericShapes() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            Map<String> invalid = {};
+            Optional<Int?> invalidOptional = Optional<Int?>();
+            Optional<Int>? nullableOptional = Optional<Int>();
+            Map<String, Int> scores = Map<String, Int>("wrong");
+            """);
+
+        assertTrue(issues.stream().anyMatch(issue -> issue.code().equals("FLET1225")));
+    }
+
+    @Test
     public void validatesNullCoalescingAndOptionalVariableAssignment() {
         var issues = FrogletTypeAnalyzer.analyze("""
             Int? optional = null;
@@ -217,6 +229,22 @@ public final class FrogletTypeAnalyzerTest {
             """);
 
         assertTrue(issues.isEmpty());
+    }
+
+    @Test
+    public void validatesStructAndStaticMemberAccess() {
+        var issues = FrogletTypeAnalyzer.analyze("""
+            struct Counter {
+                static var value: Int = 0;
+                var amount: Int = 1;
+                static fun next(): Int { return Counter.value; }
+                fun copy(): Counter { return this; }
+            }
+            Counter.next();
+            Counter.copy();
+            """);
+
+        assertTrue(issues.stream().anyMatch(issue -> issue.code().equals("FLET1438")));
     }
 
     @Test

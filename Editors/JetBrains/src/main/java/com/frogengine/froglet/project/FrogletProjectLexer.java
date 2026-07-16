@@ -45,13 +45,21 @@ public final class FrogletProjectLexer extends LexerBase {
             tokenEnd++;
             while (tokenEnd < end && (Character.isLetterOrDigit(buffer.charAt(tokenEnd)) ||
                 buffer.charAt(tokenEnd) == '_')) tokenEnd++;
-            type = buffer.subSequence(start, tokenEnd).toString().equals("include")
-                ? FrogletProjectTokenTypes.INCLUDE
-                : FrogletProjectTokenTypes.IDENTIFIER;
+            String word = buffer.subSequence(start, tokenEnd).toString();
+            type = switch (word) {
+                case "include" -> FrogletProjectTokenTypes.INCLUDE;
+                case "startup" -> FrogletProjectTokenTypes.STARTUP;
+                case "root" -> FrogletProjectTokenTypes.ROOT;
+                case "function" -> FrogletProjectTokenTypes.FUNCTION;
+                case "event" -> FrogletProjectTokenTypes.EVENT;
+                case "as" -> FrogletProjectTokenTypes.AS;
+                default -> FrogletProjectTokenTypes.IDENTIFIER;
+            };
         } else {
             tokenEnd++;
-            type = current == '.' ? FrogletProjectTokenTypes.DOT : current == ';'
-                ? FrogletProjectTokenTypes.SEMICOLON : TokenType.BAD_CHARACTER;
+            type = current == '.' ? FrogletProjectTokenTypes.DOT : current == '/'
+                ? FrogletProjectTokenTypes.PATH_SEPARATOR : current == ';'
+                    ? FrogletProjectTokenTypes.SEMICOLON : TokenType.BAD_CHARACTER;
         }
     }
 }

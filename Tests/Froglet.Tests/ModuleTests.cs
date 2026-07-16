@@ -1,4 +1,5 @@
 using Froglet.Compilation;
+using Froglet.Compilation.Il;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -49,6 +50,78 @@ public sealed class ModuleTests
     }
 
     [Fact]
+    public void Parse_ExposesModuleIncludesAndAliases()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("include game.math as math;");
+
+        Assert.Empty(tree.Diagnostics);
+        IncludeDeclarationSyntax include = Assert.IsType<IncludeDeclarationSyntax>(tree.Root.Statements[0]);
+        Assert.Equal("game.math", include.ModuleQualifiedName);
+        Assert.True(include.IsAliased);
+        Assert.Equal("math", include.Alias?.Text);
+    }
+
+    [Fact]
+    public void CompileAndExecute_UsesQualifiedSourceModuleFunctions()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.math as math;
+
+            Int result = math.add(20, 22);
+            """);
+        project.Write("game/math.flet", """
+            export fun add(left: Int, right: Int): Int {
+                return left + right;
+            }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(42), result);
+    }
+
+    [Fact]
+    public void CompileAndExecute_UnaliasedIncludeExposesSourceExportsGlobally()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.math;
+            Int result = add(20, 22);
+            """);
+        project.Write("game/math.flet", "export fun add(left: Int, right: Int): Int { return left + right; }");
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(42), result);
+    }
+
+    [Fact]
+    public void Compile_RejectsModuleAliasCollisionsWithLocalSymbols()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.math as math;
+            Int math = 1;
+            """);
+        project.Write("game/math.flet", "export fun add(): Int { return 1; }");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1308");
+    }
+
+    [Fact]
     public void CompileAndExecute_ImportsAnExportedSourceFunction()
     {
         using TemporaryModuleProject project = new();
@@ -83,6 +156,207 @@ public sealed class ModuleTests
         Assert.True(execution.IsSuccess, execution.Error?.ToString());
         Assert.True(vm.TryGetGlobal("result", out FletValue result));
         Assert.Equal(FletValue.True, result);
+    }
+
+    [Fact]
+    public void CompileAndExecute_ImportsAnExportedEventContract()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import combat.events.damaged;
+
+            Int total = 0;
+            on damaged(amount) {
+                total += amount;
+            }
+            """);
+        project.Write("combat/events.flet", "export event damaged(amount: Int);");
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.InvokeEvent("damaged", [FletValue.FromInteger(12)]).IsSuccess);
+        Assert.True(vm.TryGetGlobal("total", out FletValue total));
+        Assert.Equal(FletValue.FromInteger(12), total);
+    }
+
+    [Fact]
+    public void Compile_RejectsEmittingAnImportedEventFromTheConsumer()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import combat.events.damaged;
+            emit damaged(12);
+            """);
+        project.Write("combat/events.flet", "export event damaged(amount: Int);");
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1267");
+    }
+
+    [Fact]
+    public void CompileAndExecute_DeclaringModuleEmitsAnExportedEvent()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import combat.events.{damaged, applyDamage};
+
+            Int total = 0;
+            on damaged(amount) {
+                total += amount;
+            }
+            applyDamage(9);
+            """);
+        project.Write("combat/events.flet", """
+            export event damaged(amount: Int);
+
+            export fun applyDamage(amount: Int): Void {
+                emit damaged(amount);
+            }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("total", out FletValue total));
+        Assert.Equal(FletValue.FromInteger(9), total);
+    }
+
+    [Fact]
+    public void CompileAndExecute_UsesQualifiedSourceEventContractsByIdentity()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include combat.events as combat;
+
+            Int total = 0;
+            on combat.damaged(amount) {
+                total += amount;
+            }
+            combat.applyDamage(9);
+            """);
+        project.Write("combat/events.flet", """
+            export event damaged(amount: Int);
+
+            export fun applyDamage(amount: Int): Void {
+                emit damaged(amount);
+            }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("total", out FletValue total));
+        Assert.Equal(FletValue.FromInteger(9), total);
+    }
+
+    [Fact]
+    public void CompileAndExecute_DistinguishesSameNamedEventsFromDifferentAliases()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include combat.first as first;
+            include combat.second as second;
+
+            Int sequence = 0;
+            on first.changed(value) {
+                sequence = sequence * 10 + value;
+            }
+            on second.changed(value) {
+                sequence = sequence * 10 + value;
+            }
+            first.trigger(1);
+            second.trigger(2);
+            """);
+        project.Write("combat/first.flet", """
+            export event changed(value: Int);
+            export fun trigger(value: Int): Void { emit changed(value); }
+            """);
+        project.Write("combat/second.flet", """
+            export event changed(value: Int);
+            export fun trigger(value: Int): Void { emit changed(value); }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("sequence", out FletValue sequence));
+        Assert.Equal(FletValue.FromInteger(12), sequence);
+    }
+
+    [Fact]
+    public void CompileAndExecute_UsesQualifiedNativeModuleFunctions()
+    {
+        const string source = """
+            include std as standard;
+            standard.print("qualified native call");
+            """;
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.Equal($"qualified native call{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void CompileModuleIl_MatchesVmForQualifiedFunctionsAndEvents()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include std as standard;
+            include combat.events as combat;
+
+            on combat.damaged(amount) {
+                standard.print("damage", amount);
+            }
+            combat.applyDamage(9);
+            """);
+        project.Write("combat/events.flet", """
+            export event damaged(amount: Int);
+            export fun applyDamage(amount: Int): Void { emit damaged(amount); }
+            """);
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(vmOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult vmCompilation = CompileFile(entryPath, vmHost);
+        Assert.True(vmCompilation.IsSuccess, FormatDiagnostics(vmCompilation));
+        using FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        Assert.True(vm.Execute().IsSuccess);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(ilOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult ilSource = CompileFile(entryPath, ilHost);
+        Assert.True(ilSource.IsSuccess, FormatDiagnostics(ilSource));
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(ilSource.Module!, ilHost).CompileModule();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        using FletIlCompiledModule ilModule = ilCompilation.Module!;
+        ilModule.Initialize();
+
+        Assert.Equal($"damage 9{Environment.NewLine}", vmOutput.ToString());
+        Assert.Equal(vmOutput.ToString(), ilOutput.ToString());
     }
 
     [Fact]
@@ -256,6 +530,7 @@ public sealed class ModuleTests
         FletHost host = new FletHostBuilder()
             .AddModule(new StandardFletModule(TextWriter.Null))
             .AddModule(new ToolsModule())
+            .AddModule(new TestGameFletModule())
             .Build();
 
         FletCompilationResult compilation = CompileFile(entryPath, host);

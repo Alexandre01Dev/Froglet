@@ -49,6 +49,8 @@ export Coordinates coordinates = Coordinates();
 
 export class StaticApi {
     private static Int calls = 0;
+    static Int visible = 10;
+    static Coordinates origin;
 
     static fun next(): Int {
         StaticApi.calls += 1;

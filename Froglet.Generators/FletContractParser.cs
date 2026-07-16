@@ -100,7 +100,45 @@ internal static class FletContractParser
                     Next();
                     continue;
                 }
-                bool isStatic = Match("static");
+                bool isStatic = false;
+                bool isPrivate = false;
+                bool isReadOnly = false;
+                bool isConst = false;
+                bool consumedModifier;
+                do
+                {
+                    consumedModifier = false;
+                    if (Current.Text == "static")
+                    {
+                        isStatic = true;
+                        Next();
+                        consumedModifier = true;
+                    }
+                    else if (Current.Text == "private")
+                    {
+                        isPrivate = true;
+                        Next();
+                        consumedModifier = true;
+                    }
+                    else if (Current.Text == "readonly")
+                    {
+                        isReadOnly = true;
+                        Next();
+                        consumedModifier = true;
+                    }
+                    else if (Current.Text == "const")
+                    {
+                        isConst = true;
+                        Next();
+                        consumedModifier = true;
+                    }
+                    else if (Current.Text == "var")
+                    {
+                        Next();
+                        consumedModifier = true;
+                    }
+                } while (consumedModifier);
+
                 if (Current.Text == "fun")
                 {
                     FletMethodContract? method = ParseMethod(isStatic);
@@ -114,7 +152,7 @@ internal static class FletContractParser
                     continue;
                 }
 
-                FletFieldContract? field = ParseField(isStatic);
+                FletFieldContract? field = ParseField(isStatic, isPrivate, isReadOnly, isConst);
                 if (field is not null)
                     fields.Add(field);
                 else
@@ -124,33 +162,13 @@ internal static class FletContractParser
             return new FletClassContract(name, isStruct, fields, methods);
         }
 
-        private FletFieldContract? ParseField(bool isStatic)
+        private FletFieldContract? ParseField(
+            bool isStatic,
+            bool isPrivate,
+            bool isReadOnly,
+            bool isConst)
         {
             int start = _position;
-            bool isPrivate = false;
-            bool isReadOnly = false;
-            bool isConst = false;
-            bool consumedModifier;
-            do
-            {
-                consumedModifier = false;
-                if (Current.Text == "private")
-                {
-                    isPrivate = true;
-                    Next();
-                    consumedModifier = true;
-                }
-                else if (Current.Text == "readonly")
-                {
-                    isReadOnly = true;
-                    Next();
-                    consumedModifier = true;
-                }
-            } while (consumedModifier);
-
-            isConst = Match("const");
-            if (!isConst)
-                Match("var");
             if (Current.Kind != FletTokenKind.Identifier)
             {
                 _position = start;
@@ -180,13 +198,20 @@ internal static class FletContractParser
                 }
             }
 
-            if (Current.Text != "=")
+            if (Current.Text == "=")
+            {
+                SkipToMemberBoundary();
+            }
+            else if (Current.Kind == FletTokenKind.NewLine || Current.Text == ";")
+            {
+                Next();
+            }
+            else if (Current.Text != "}")
             {
                 _position = start;
                 return null;
             }
 
-            SkipToMemberBoundary();
             return new FletFieldContract(name, typeName, isConst, isReadOnly, isPrivate, isStatic);
         }
 

@@ -182,6 +182,8 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
                     }
                 }
             }
+            PsiElement event = resolveEvent(file, getElement());
+            if (event != null) return event;
             PsiElement member = resolveMember(file, getElement());
             if (member != null) return member;
             if (getElement().getParent() != null && getElement().getParent().getNode() != null &&
@@ -211,6 +213,45 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             return cursor < source.length() && source.charAt(cursor) == '(';
         }
 
+        private static @Nullable PsiElement resolveEvent(PsiFile file, PsiElement element) {
+            String source = file.getText();
+            int offset = element.getTextOffset();
+            String name = element.getText();
+            java.util.regex.Matcher local = java.util.regex.Pattern
+                .compile("(?m)\\b(?:export\\s+)?event\\s+" + java.util.regex.Pattern.quote(name) + "\\s*\\(")
+                .matcher(source);
+            if (local.find()) {
+                PsiElement target = file.findElementAt(local.start() + local.group().lastIndexOf(name));
+                if (target != null) return target;
+            }
+            PsiElement included = FrogletModuleResolver.resolveIncludedElement(file, name);
+            if (included != null) return included;
+            int lineStart = source.lastIndexOf('\n', Math.max(0, offset - 1)) + 1;
+            int lineEnd = source.indexOf('\n', offset);
+            if (lineEnd < 0) lineEnd = source.length();
+            String line = source.substring(lineStart, lineEnd);
+            java.util.regex.Matcher qualified = java.util.regex.Pattern
+                .compile("\\b(?:on|emit)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)")
+                .matcher(line);
+            String eventName = qualified.find() ? qualified.group(1) : name;
+            int aliasDot = eventName.indexOf('.');
+            if (aliasDot > 0) {
+                PsiElement aliased = FrogletModuleResolver.resolveAliasEvent(
+                    file, eventName.substring(0, aliasDot), eventName.substring(aliasDot + 1));
+                if (aliased != null) return aliased;
+            }
+            for (String module : FrogletInterfaceSupport.registeredModules(file.getProject()).keySet()) {
+                if (!FrogletProjectManifestSupport.isAutoIncluded(file, module) &&
+                    !FrogletModuleResolver.includesUnaliasedModule(file, module) &&
+                    !source.contains("import " + module + ".")) continue;
+                PsiElement declaration = FrogletInterfaceSupport.findEvent(file.getProject(), module, eventName);
+                if (declaration != null) return declaration;
+            }
+            PsiElement imported = FrogletModuleResolver.resolveImportedEvent(file, name);
+            if (imported != null) return imported;
+            return null;
+        }
+
         private static @Nullable PsiElement resolveMember(PsiFile file, PsiElement element) {
             String source = file.getText();
             int dot = element.getTextOffset() - 1;
@@ -225,6 +266,8 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             String receiver = source.substring(start + 1, end);
             PsiElement type = null;
             String typeName = null;
+            PsiElement includedMember = FrogletModuleResolver.resolveAliasMember(file, receiver, element.getText());
+            if (includedMember != null) return includedMember;
             if (receiver.equals("this")) {
                 type = com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletClassDeclaration.class);
             } else if (receiver.equals("super")) {
@@ -240,6 +283,13 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
                 }
                 return null;
             } else {
+                PsiElement qualifiedType = FrogletClassSupport.findType(file, receiver);
+                if (qualifiedType instanceof FrogletClassDeclaration declaration) {
+                    PsiElement member = FrogletClassSupport.findMemberIncludingInherited(file, declaration.getName(), element.getText());
+                    if (member instanceof FrogletFieldDeclaration field && field.isStatic() ||
+                        member instanceof FrogletFunctionDeclaration method && method.isStatic()) return member;
+                    return null;
+                }
                 java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
                     "\\b" + java.util.regex.Pattern.quote(receiver) +
                         "\\s*:\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*)"

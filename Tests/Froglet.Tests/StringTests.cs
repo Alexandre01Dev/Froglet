@@ -78,6 +78,7 @@ public sealed class StringTests
 
     private static FletHost CreateHost() => new FletHostBuilder()
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .AddModule(new TestGameFletModule())
         .Build();
 
     private static void AssertGlobal(FletVirtualMachine vm, string name, FletValue expected)

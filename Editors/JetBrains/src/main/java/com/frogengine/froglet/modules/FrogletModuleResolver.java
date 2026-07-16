@@ -7,6 +7,7 @@ import com.frogengine.froglet.project.FrogletProjectManifestSupport;
 import com.frogengine.froglet.lexer.FrogletLexer;
 import com.frogengine.froglet.psi.FrogletElementTypes;
 import com.frogengine.froglet.psi.FrogletFunctionDeclaration;
+import com.frogengine.froglet.psi.FrogletNativeDeclaration;
 import com.frogengine.froglet.psi.FrogletTokenTypes;
 import com.intellij.openapi.project.ProjectUtil;
 import com.intellij.openapi.util.TextRange;
@@ -36,6 +37,24 @@ public final class FrogletModuleResolver {
 
     public static @NotNull List<ImportSpec> imports(@NotNull PsiFile file) {
         return parseImports(file.getText());
+    }
+
+    /** Source/native include declarations. Unlike import, an unaliased include exposes every
+     * exported symbol in the module globally; an aliased include exposes only alias.member. */
+    public static @NotNull List<IncludeSpec> includes(@NotNull PsiFile file) {
+        return parseIncludes(file.getText());
+    }
+
+    public static boolean includesModule(@NotNull CharSequence source, @NotNull String module) {
+        return parseIncludes(source).stream().anyMatch(spec -> module.equals(spec.moduleName()));
+    }
+
+    public static boolean includesUnaliasedModule(@NotNull PsiFile file, @NotNull String module) {
+        return includes(file).stream().anyMatch(spec -> spec.alias() == null && module.equals(spec.moduleName()));
+    }
+
+    public static @Nullable IncludeSpec resolveIncludeAlias(@NotNull PsiFile file, @NotNull String alias) {
+        return includes(file).stream().filter(spec -> alias.equals(spec.alias())).findFirst().orElse(null);
     }
 
     public static boolean importsQualifiedSymbol(@NotNull CharSequence source, @NotNull String qualifiedName) {
@@ -189,6 +208,55 @@ public final class FrogletModuleResolver {
         return imports;
     }
 
+    static @NotNull List<IncludeSpec> parseIncludes(@NotNull CharSequence source) {
+        List<Token> tokens = lex(source);
+        List<IncludeSpec> includes = new ArrayList<>();
+        int braceDepth = 0;
+        for (int index = 0; index < tokens.size(); index++) {
+            Token token = tokens.get(index);
+            if (token.type() == FrogletTokenTypes.LEFT_BRACE) {
+                braceDepth++;
+                continue;
+            }
+            if (token.type() == FrogletTokenTypes.RIGHT_BRACE) {
+                braceDepth = Math.max(0, braceDepth - 1);
+                continue;
+            }
+            if (token.type() != FrogletTokenTypes.INCLUDE_KEYWORD) continue;
+
+            List<Segment> path = new ArrayList<>();
+            String alias = null;
+            int cursor = index + 1;
+            boolean expectSegment = true;
+            while (cursor < tokens.size() && tokens.get(cursor).type() != FrogletTokenTypes.NEW_LINE &&
+                tokens.get(cursor).type() != FrogletTokenTypes.SEMICOLON &&
+                tokens.get(cursor).type() != FrogletTokenTypes.RIGHT_BRACE) {
+                Token candidate = tokens.get(cursor);
+                if (expectSegment && isIdentifier(candidate.type())) {
+                    path.add(new Segment(candidate.text(), new TextRange(candidate.start(), candidate.end())));
+                    expectSegment = false;
+                } else if (!expectSegment && candidate.type() == FrogletTokenTypes.DOT) {
+                    expectSegment = true;
+                } else if (!expectSegment && (candidate.type() == FrogletTokenTypes.AS_KEYWORD ||
+                    "as".equals(candidate.text()))) {
+                    cursor++;
+                    if (cursor < tokens.size() && isIdentifier(tokens.get(cursor).type())) {
+                        alias = tokens.get(cursor).text();
+                        cursor++;
+                    }
+                    break;
+                } else {
+                    break;
+                }
+                cursor++;
+            }
+            TextRange range = new TextRange(token.start(), path.isEmpty() ? token.end() :
+                path.get(path.size() - 1).range().getEndOffset());
+            includes.add(new IncludeSpec(path, alias, range, braceDepth));
+        }
+        return includes;
+    }
+
     static @NotNull List<CompletionCandidate> nativeCompletionCandidates(
         @NotNull List<String> completedSegments
     ) {
@@ -263,7 +331,8 @@ public final class FrogletModuleResolver {
             for (ResolvedSymbol symbol : resolveSymbols(context, spec)) {
                 if (name.equals(symbol.name())) {
                     if (symbol.resolution().kind() == ResolutionKind.SOURCE_EXPORTED)
-                        return symbol.resolution().function();
+                        return symbol.resolution().function() != null ? symbol.resolution().function() :
+                            resolveImportedEvent(context, name);
                     if (symbol.resolution().kind() == ResolutionKind.NATIVE)
                         return FrogletInterfaceSupport.findFunction(
                             context.getProject(), String.join(".", spec.moduleSegments()), name);
@@ -310,6 +379,138 @@ public final class FrogletModuleResolver {
                     return FrogletInterfaceSupport.findFunction(
                         context.getProject(), String.join(".", spec.moduleSegments()), localName);
                 }
+            }
+        }
+        return resolveIncludedElement(context, localName);
+    }
+
+    /** Resolves a globally exposed symbol from an unaliased include. */
+    public static @Nullable PsiElement resolveIncludedElement(
+        @NotNull PsiFile context,
+        @NotNull String localName
+    ) {
+        for (IncludeSpec include : includes(context)) {
+            if (include.alias() != null) continue;
+            PsiElement element = resolveIncludedMember(context, include, localName);
+            if (element != null) return element;
+        }
+        return null;
+    }
+
+    /** Resolves alias.member for an include alias. The alias itself is not a runtime value. */
+    public static @Nullable PsiElement resolveAliasMember(
+        @NotNull PsiFile context,
+        @NotNull String alias,
+        @NotNull String member
+    ) {
+        IncludeSpec include = resolveIncludeAlias(context, alias);
+        return include == null ? null : resolveIncludedMember(context, include, member);
+    }
+
+    public static @Nullable PsiElement resolveAliasEvent(
+        @NotNull PsiFile context,
+        @NotNull String alias,
+        @NotNull String member
+    ) {
+        IncludeSpec include = resolveIncludeAlias(context, alias);
+        if (include == null) return null;
+        PsiElement declaration = resolveIncludedMember(context, include, member);
+        if (declaration instanceof FrogletNativeDeclaration nativeDeclaration &&
+            nativeDeclaration.isEventDeclaration()) return declaration;
+        if (declaration != null && declaration.getContainingFile() != null) {
+            String text = declaration.getContainingFile().getText();
+            java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "(?m)\\bexport\\s+event\\s+" + java.util.regex.Pattern.quote(member) + "\\s*\\("
+            ).matcher(text);
+            if (matcher.find()) return declaration.getContainingFile().findElementAt(
+                matcher.start() + matcher.group().lastIndexOf(member));
+        }
+        return null;
+    }
+
+    private static @Nullable PsiElement resolveIncludedMember(
+        @NotNull PsiFile context,
+        @NotNull IncludeSpec include,
+        @NotNull String member
+    ) {
+        String module = include.moduleName();
+        for (FrogletGeneratedSyntax.NativeSymbol symbol : FrogletGeneratedSyntax.NATIVE_SYMBOLS) {
+            if (symbol.module().equals(module) && symbol.name().equals(member)) {
+                return FrogletInterfaceSupport.findFunction(context.getProject(), module, member);
+            }
+        }
+        if (FrogletGeneratedSyntax.EVENT_SYMBOLS.stream().anyMatch(symbol ->
+            symbol.name().equals(member) && ((symbol.name().startsWith("game.") && module.equals("core")) ||
+                (symbol.name().startsWith("runtime.") && module.equals("runtime"))))) {
+            return FrogletInterfaceSupport.findEvent(context.getProject(), module, member);
+        }
+        ModuleLocation location = resolveModule(context, include.moduleSegments());
+        if (location == null) return null;
+        PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+        if (moduleFile == null) return null;
+        for (FrogletFunctionDeclaration function :
+            PsiTreeUtil.findChildrenOfType(moduleFile, FrogletFunctionDeclaration.class)) {
+            if (function.isAtModuleScope() && function.isExported() && member.equals(function.getName())) {
+                return function;
+            }
+        }
+        String source = moduleFile.getText();
+        java.util.regex.Matcher event = java.util.regex.Pattern.compile(
+            "(?m)\\bexport\\s+event\\s+" + java.util.regex.Pattern.quote(member) + "\\s*\\("
+        ).matcher(source);
+        return event.find() ? moduleFile.findElementAt(event.start() + event.group().lastIndexOf(member)) : null;
+    }
+
+    public static @NotNull List<ResolvedSymbol> resolveIncludedSymbols(
+        @NotNull PsiFile context,
+        @NotNull IncludeSpec include
+    ) {
+        List<ResolvedSymbol> result = new ArrayList<>();
+        if (include.alias() != null) return result;
+        String module = include.moduleName();
+        for (FrogletGeneratedSyntax.NativeSymbol symbol : FrogletGeneratedSyntax.NATIVE_SYMBOLS) {
+            if (symbol.module().equals(module)) result.add(new ResolvedSymbol(symbol.name(),
+                new ImportResolution(ResolutionKind.NATIVE, null, null)));
+        }
+        for (FrogletGeneratedSyntax.EventSymbol symbol : FrogletGeneratedSyntax.EVENT_SYMBOLS) {
+            if ((module.equals("core") && symbol.name().startsWith("game.")) ||
+                (module.equals("runtime") && symbol.name().startsWith("runtime."))) {
+                result.add(new ResolvedSymbol(symbol.name(), new ImportResolution(
+                    ResolutionKind.NATIVE, null, null)));
+            }
+        }
+        ModuleLocation location = resolveModule(context, include.moduleSegments());
+        if (location == null) return result;
+        PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+        if (moduleFile == null) return result;
+        for (FrogletFunctionDeclaration function : exportedFunctions(moduleFile)) {
+            result.add(new ResolvedSymbol(function.getName(), new ImportResolution(
+                ResolutionKind.SOURCE_EXPORTED, moduleFile, function)));
+        }
+        java.util.regex.Matcher events = java.util.regex.Pattern.compile(
+            "(?m)\\bexport\\s+event\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\("
+        ).matcher(moduleFile.getText());
+        while (events.find()) {
+            String name = events.group(1);
+            result.add(new ResolvedSymbol(name, new ImportResolution(
+                ResolutionKind.SOURCE_EXPORTED, moduleFile, null)));
+        }
+        return result;
+    }
+
+    public static @Nullable PsiElement resolveImportedEvent(@NotNull PsiFile context, @NotNull String localName) {
+        for (ImportSpec spec : imports(context)) {
+            ModuleLocation location = resolveModule(context, spec.moduleSegments());
+            if (location == null) continue;
+            PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
+            if (moduleFile == null) continue;
+            String source = moduleFile.getText();
+            java.util.regex.Matcher matcher = java.util.regex.Pattern.compile(
+                "\\b(?:export\\s+)?event\\s+" + java.util.regex.Pattern.quote(localName) + "\\s*\\("
+            ).matcher(source);
+            if (matcher.find() && matcher.group().contains("export")) {
+                int nameStart = source.indexOf(localName, matcher.start());
+                return moduleFile.findElementAt(nameStart);
             }
         }
         return null;
@@ -362,13 +563,21 @@ public final class FrogletModuleResolver {
             PsiTreeUtil.findChildrenOfType(moduleFile, FrogletFunctionDeclaration.class)) {
             if (function.isAtModuleScope() && function.getName() != null) all.put(function.getName(), function);
         }
+        Set<String> exportedEvents = new java.util.LinkedHashSet<>();
+        java.util.regex.Matcher eventMatcher = java.util.regex.Pattern.compile(
+            "(?m)\\bexport\\s+event\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)\\s*\\("
+        ).matcher(moduleFile.getText());
+        while (eventMatcher.find()) exportedEvents.add(eventMatcher.group(1));
         List<String> names = spec.wildcard()
-            ? exportedFunctions(moduleFile).stream().map(FrogletFunctionDeclaration::getName).toList()
+            ? java.util.stream.Stream.concat(
+                exportedFunctions(moduleFile).stream().map(FrogletFunctionDeclaration::getName),
+                exportedEvents.stream()).toList()
             : spec.importedNames();
         for (String name : names) {
             FrogletFunctionDeclaration function = all.get(name);
-            ResolutionKind kind = function == null ? ResolutionKind.MISSING_SYMBOL :
-                function.isExported() ? ResolutionKind.SOURCE_EXPORTED : ResolutionKind.SOURCE_PRIVATE;
+            ResolutionKind kind = function == null
+                ? (exportedEvents.contains(name) ? ResolutionKind.SOURCE_EXPORTED : ResolutionKind.MISSING_SYMBOL)
+                : function.isExported() ? ResolutionKind.SOURCE_EXPORTED : ResolutionKind.SOURCE_PRIVATE;
             results.add(new ResolvedSymbol(name, new ImportResolution(kind, moduleFile, function)));
         }
         return results;
@@ -423,6 +632,7 @@ public final class FrogletModuleResolver {
                 type == FrogletElementTypes.USE_DECLARATION || type == FrogletElementTypes.ANNOTATION ||
                 type == FrogletElementTypes.EXCLUDE_DECLARATION ||
                 type == FrogletElementTypes.FUNCTION_DECLARATION ||
+                type == FrogletElementTypes.EVENT_DECLARATION ||
                 type == FrogletElementTypes.EXPORT_DECLARATION || type == FrogletTokenTypes.NEW_LINE ||
                 type == FrogletTokenTypes.SEMICOLON || type == FrogletTokenTypes.LINE_COMMENT ||
                 type == FrogletTokenTypes.BLOCK_COMMENT || type == TokenType.WHITE_SPACE) {
@@ -655,6 +865,25 @@ public final class FrogletModuleResolver {
                 }
             }
             return -1;
+        }
+    }
+
+    public record IncludeSpec(
+        List<Segment> modulePath,
+        @Nullable String alias,
+        TextRange range,
+        int braceDepth
+    ) {
+        public String moduleName() {
+            return String.join(".", moduleSegments());
+        }
+
+        public List<String> moduleSegments() {
+            return modulePath.stream().map(Segment::name).toList();
+        }
+
+        public IncludeSpec withAlias(@Nullable String replacement) {
+            return new IncludeSpec(modulePath, replacement, range, braceDepth);
         }
     }
 

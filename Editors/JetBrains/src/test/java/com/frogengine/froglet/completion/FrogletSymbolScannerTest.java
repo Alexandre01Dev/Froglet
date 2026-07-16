@@ -43,7 +43,7 @@ public final class FrogletSymbolScannerTest {
     @Test
     public void excludesUnsupportedNestedFunctions() {
         String source = "fun outer() { fun nested() { return 1; } }\npri";
-        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, source.length());
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, source.indexOf("key }") + 3);
 
         assertTrue(symbols.functions().containsKey("outer"));
         assertFalse(symbols.functions().containsKey("nested"));
@@ -125,6 +125,23 @@ public final class FrogletSymbolScannerTest {
 
         assertEquals("Counter", symbols.visibleValues().get("counter").typeName());
         assertEquals("Counter", FrogletSymbolScanner.inferReceiverType(source, source.length(), symbols));
+    }
+
+    @Test
+    public void propagatesMapAndOptionalGenericContracts() {
+        String source = "Map<String, Int> scores = Map<String, Int>();\n" +
+            "Optional<Int> maybe = Optional<Int>(3);\n" +
+            "var score = scores[\"frog\"];\n" +
+            "var fallback = maybe.orElse(4);\n" +
+            "for (key in scores) { key }";
+        int caret = source.indexOf("key }") + 3;
+        FrogletSymbolScanner.Symbols symbols = FrogletSymbolScanner.scan(source, caret);
+
+        assertEquals("Map<String, Int>", symbols.visibleValues().get("scores").typeName());
+        assertEquals("Optional<Int>", symbols.visibleValues().get("maybe").typeName());
+        assertEquals("Int", symbols.visibleValues().get("score").typeName());
+        assertEquals("Int", symbols.visibleValues().get("fallback").typeName());
+        assertEquals("String", symbols.visibleValues().get("key").typeName());
     }
 
     @Test

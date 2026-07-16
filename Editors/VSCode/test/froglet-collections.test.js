@@ -5,6 +5,7 @@ const { readFileSync } = require("node:fs");
 const path = require("node:path");
 const test = require("node:test");
 const { collectCollectionDiagnostics } = require("../src/froglet-collections");
+const { genericTypeMembers } = require("../src/froglet-types");
 const { createInterfaceIndex } = require("../src/froglet-interfaces");
 const { inferReceiverType, inferTypeAt, scanSymbols, tokenize } = require("../src/froglet-symbols");
 
@@ -85,6 +86,41 @@ nullableValues.
   assert.ok(diagnostics.some((entry) => entry.code === "FLET1205"));
   assert.equal(diagnostics.filter((entry) => entry.code === "FLET1225").length, 1);
   assert.ok(diagnostics.some((entry) => entry.code === "FLET5004"));
+});
+
+test("typed Map and Optional construction propagate key/value and presence contracts", () => {
+  const source = `
+Map<String, Int> scores = Map<String, Int>();
+Optional<Int> maybe = Optional<Int>(3);
+var score = scores["frog"];
+var fallback = maybe.orElse(4);
+for (key in scores) { key }
+scores.set("frog", 8);
+`;
+  const symbols = scanSymbols(source, source.indexOf("key }") + 3);
+  assert.equal(symbols.visibleValues.get("score").typeName, "Int");
+  assert.equal(symbols.visibleValues.get("fallback").typeName, "Int");
+  assert.equal(symbols.visibleValues.get("key").typeName, "String");
+  assert.deepEqual(collectCollectionDiagnostics(source, "/virtual/main.flet", options), []);
+  assert.deepEqual(genericTypeMembers("Optional<Int>").map((member) => member.signature), [
+    "hasValue: Bool", "value: Int", "orElse(fallback: Int): Int"
+  ]);
+  assert.equal(genericTypeMembers("Map<String, Int>").find((member) => member.name === "get").returnType, "Int?");
+});
+
+test("Map and Optional generic shapes and constructor arity are diagnosed", () => {
+  const source = `
+Map<String> invalid = {};
+Optional<Int?> nullable = Optional<Int?>();
+Optional<Int>? nested = Optional<Int>();
+Map<String, Int> scores = Map<String, Int>("wrong");
+Optional<Int> tooMany = Optional<Int>(1, 2);
+List<Int> integers = List<Number>();
+`;
+  const diagnostics = collectCollectionDiagnostics(source, "/virtual/main.flet", options);
+  assert.ok(diagnostics.filter((entry) => entry.code === "FLET1225").length >= 2);
+  assert.ok(diagnostics.some((entry) => entry.code === "FLET1205"));
+  assert.ok(diagnostics.some((entry) => entry.code === "FLET1226"));
 });
 
 test("typed List diagnostics cover generic shapes, mutation, slice bounds, zero step, and real-time allocation", () => {

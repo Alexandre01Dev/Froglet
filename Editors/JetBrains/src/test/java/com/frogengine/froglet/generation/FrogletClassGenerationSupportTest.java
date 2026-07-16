@@ -53,4 +53,13 @@ public final class FrogletClassGenerationSupportTest {
             .map(FrogletClassGenerationSupport.Candidate::label).toList());
         assertFalse(candidates.getFirst().text().contains("fun equals"));
     }
+
+    @Test
+    public void excludesStaticMembersFromInstanceGeneration() {
+        var candidates = FrogletClassGenerationSupport.candidates(
+            "Counter", List.of(new FrogletClassGenerationSupport.Field("value", "Int")), true,
+            List.of("next")
+        );
+        assertTrue(candidates.stream().noneMatch(candidate -> candidate.text().contains("value")));
+    }
 }

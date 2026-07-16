@@ -12,6 +12,22 @@ namespace Froglet.Tests;
 public sealed class TypeAnnotationTests
 {
     [Fact]
+    public void TypeFacts_KeepOptionalViewsCompatibleAndMutableGenericsInvariant()
+    {
+        Assert.True(FletTypeFacts.IsTypeAssignableTo("Int?", "Optional<Int>"));
+        Assert.True(FletTypeFacts.IsTypeAssignableTo("Optional<Int>", "Int?"));
+        Assert.True(FletTypeFacts.IsBuiltIn("Optional<Player>"));
+        Assert.False(FletTypeFacts.IsTypeAssignableTo("List<Int>", "List<Any>"));
+        Assert.False(FletTypeFacts.IsTypeAssignableTo("Map<String, Int>", "Map<Any, Any>"));
+        Assert.True(FletTypeFacts.TryGetMapTypes(
+            "Map<String, List<Int?>>",
+            out string keyType,
+            out string valueType));
+        Assert.Equal("String", keyType);
+        Assert.Equal("List<Int?>", valueType);
+    }
+
+    [Fact]
     public void Parse_PreservesTypeFirstVariableDeclarationForms()
     {
         SyntaxTree tree = SyntaxTree.Parse("""
@@ -136,6 +152,52 @@ public sealed class TypeAnnotationTests
         Assert.True(vm.TryGetGlobal("assigned", out FletValue assigned));
         Assert.Equal(FletValue.FromInteger(7), fallback);
         Assert.Equal(FletValue.FromInteger(11), assigned);
+    }
+
+    [Fact]
+    public void CompileAndExecute_SupportsExplicitOptionalPresenceOperations()
+    {
+        const string source = """
+            Optional<Int> missing;
+            Optional<Int> present = Optional<Int>(5);
+            var inferred = Optional<Int>(9);
+            Bool missingHasValue = missing.hasValue;
+            Bool presentHasValue = present.hasValue;
+            Int fallback = missing.orElse(7);
+            Int value = present.value;
+            Int? lightweight = present;
+            Optional<Int> explicitAgain = lightweight;
+            Int roundTrip = explicitAgain ?? 0;
+            Int inferredValue = inferred.value;
+            """;
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "optional.flet").Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        AssertGlobal(vm, "missingHasValue", FletValue.False);
+        AssertGlobal(vm, "presentHasValue", FletValue.True);
+        AssertGlobal(vm, "fallback", FletValue.FromInteger(7));
+        AssertGlobal(vm, "value", FletValue.FromInteger(5));
+        AssertGlobal(vm, "roundTrip", FletValue.FromInteger(5));
+        AssertGlobal(vm, "inferredValue", FletValue.FromInteger(9));
+    }
+
+    [Fact]
+    public void Compile_RejectsRedundantOptionalFormsAndInvalidFallbacks()
+    {
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Optional<Int?> nested;
+            Optional<Int>? redundant;
+            Optional<Void> empty;
+            Optional<Int> value;
+            Int result = value.orElse("wrong");
+            """).Compile(CreateHost());
+
+        Assert.Equal(3, compilation.Diagnostics.Count(diagnostic => diagnostic.Code == "FLET1235"));
+        Assert.Contains(compilation.Diagnostics, diagnostic =>
+            diagnostic.Code == "FLET1215" && diagnostic.Message.Contains("Optional fallback", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -433,7 +495,7 @@ public sealed class TypeAnnotationTests
 
         Assert.True(vm.Execute().IsSuccess);
         FletExecutionResult execution = vm.InvokeEvent(
-            FletEventNames.GameUpdate,
+            TestFletEventNames.GameUpdate,
             [FletValue.FromString("wrong")]);
 
         Assert.False(execution.IsSuccess);
@@ -443,7 +505,14 @@ public sealed class TypeAnnotationTests
 
     private static FletHost CreateHost() => new FletHostBuilder()
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .AddModule(new TestGameFletModule())
         .Build();
+
+    private static void AssertGlobal(FletVirtualMachine vm, string name, FletValue expected)
+    {
+        Assert.True(vm.TryGetGlobal(name, out FletValue actual));
+        Assert.Equal(expected, actual);
+    }
 
     private static string FormatDiagnostics(FletCompilationResult result) =>
         string.Join(Environment.NewLine, result.Diagnostics.Select(diagnostic => diagnostic.ToString()));

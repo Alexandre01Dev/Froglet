@@ -20,12 +20,16 @@ import javax.swing.event.DocumentEvent;
 
 final class FrogletRunDialog extends DialogWrapper {
     private final ComboBox<String> mode = new ComboBox<>(new String[]{"VM", "IL"});
+    private final ComboBox<String> startupTarget = new ComboBox<>(new String[]{
+        "Use manifest startup", "Root", "Function", "Event"
+    });
     private final ComboBox<String> ilBudgetMode = new ComboBox<>(new String[]{
         "Off (recommended performance default)",
         "Safe (low overhead, approximate)",
         "Exact (deterministic, higher overhead)"
     });
     private final JBTextField function = new JBTextField();
+    private final JBTextField event = new JBTextField();
     private final JBTextArea arguments = new JBTextArea(4, 32);
     private final JBTextField maxInstructions = new JBTextField();
     private final JBTextField width = new JBTextField();
@@ -44,6 +48,12 @@ final class FrogletRunDialog extends DialogWrapper {
                 updateMode();
             }
         });
+        event.getDocument().addDocumentListener(new DocumentAdapter() {
+            @Override protected void textChanged(DocumentEvent event) {
+                updateMode();
+            }
+        });
+        startupTarget.addActionListener(event -> updateMode());
         updateMode();
         init();
     }
@@ -52,7 +62,9 @@ final class FrogletRunDialog extends DialogWrapper {
         FrogletRunnerCommand.Mode selected = mode.getSelectedIndex() == 1
             ? FrogletRunnerCommand.Mode.IL
             : FrogletRunnerCommand.Mode.VM;
-        List<String> repeatedArguments = !function.getText().isBlank()
+        boolean functionSelected = startupTarget.getSelectedIndex() == 2 && !function.getText().isBlank();
+        boolean eventSelected = startupTarget.getSelectedIndex() == 3 && !event.getText().isBlank();
+        List<String> repeatedArguments = functionSelected || eventSelected
             ? arguments.getText().lines().map(String::strip).filter(value -> !value.isEmpty()).toList()
             : List.of();
         FrogletRunnerCommand.BudgetMode selectedBudget = selected == FrogletRunnerCommand.Mode.IL
@@ -60,7 +72,9 @@ final class FrogletRunDialog extends DialogWrapper {
             : FrogletRunnerCommand.BudgetMode.OFF;
         return new FrogletRunnerCommand.Options(
             selected,
-            function.getText(),
+            functionSelected ? function.getText() : "",
+            eventSelected ? event.getText() : "",
+            startupTarget.getSelectedIndex() == 1,
             repeatedArguments,
             selectedBudget,
             selected == FrogletRunnerCommand.Mode.VM || selectedBudget != FrogletRunnerCommand.BudgetMode.OFF
@@ -77,8 +91,10 @@ final class FrogletRunDialog extends DialogWrapper {
         argumentPane.setPreferredSize(new Dimension(420, 90));
         JPanel panel = FormBuilder.createFormBuilder()
             .addLabeledComponent("Mode:", mode)
-            .addLabeledComponent("Function (optional, VM or IL):", function)
-            .addLabeledComponent("Scalar function arguments (one --arg per line):", argumentPane)
+            .addLabeledComponent("Startup target:", startupTarget)
+            .addLabeledComponent("Function (optional):", function)
+            .addLabeledComponent("Event (qualified, optional):", event)
+            .addLabeledComponent("Scalar target arguments (one --arg per line):", argumentPane)
             .addLabeledComponent("IL instruction budget:", ilBudgetMode)
             .addLabeledComponent("Maximum instructions:", maxInstructions)
             .addLabeledComponent("Window width:", width)
@@ -123,8 +139,9 @@ final class FrogletRunDialog extends DialogWrapper {
     private void updateMode() {
         boolean il = mode.getSelectedIndex() == 1;
         boolean ilBudgetEnabled = il && ilBudgetMode.getSelectedIndex() != 0;
-        boolean functionSelected = !function.getText().isBlank();
-        arguments.setEnabled(functionSelected);
+        boolean functionSelected = startupTarget.getSelectedIndex() == 2 && !function.getText().isBlank();
+        boolean eventSelected = startupTarget.getSelectedIndex() == 3 && !event.getText().isBlank();
+        arguments.setEnabled(functionSelected || eventSelected);
         ilBudgetMode.setEnabled(il);
         maxInstructions.setEnabled(!il || ilBudgetEnabled);
         maxInstructions.setToolTipText(il
@@ -137,7 +154,9 @@ final class FrogletRunDialog extends DialogWrapper {
             : FrogletRunnerCommand.BudgetMode.OFF;
         FrogletRunnerCommand.Options current = new FrogletRunnerCommand.Options(
             il ? FrogletRunnerCommand.Mode.IL : FrogletRunnerCommand.Mode.VM,
-            function.getText(),
+            functionSelected ? function.getText() : "",
+            eventSelected ? event.getText() : "",
+            startupTarget.getSelectedIndex() == 1,
             List.of(),
             selectedBudget,
             "",

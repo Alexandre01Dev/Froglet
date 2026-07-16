@@ -59,6 +59,8 @@ tasks {
 
     test {
         useJUnit()
+        maxHeapSize = "4g"
+        jvmArgs("-XX:-HeapDumpOnOutOfMemoryError")
     }
 
     register<Exec>("generateLanguageMetadata") {

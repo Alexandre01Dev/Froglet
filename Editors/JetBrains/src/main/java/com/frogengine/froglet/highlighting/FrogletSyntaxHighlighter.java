@@ -88,7 +88,8 @@ public final class FrogletSyntaxHighlighter extends SyntaxHighlighterBase {
     @Override
     public TextAttributesKey @NotNull [] getTokenHighlights(IElementType tokenType) {
         if (tokenType == FrogletTokenTypes.DECLARATION_KEYWORD || tokenType == FrogletTokenTypes.IMPORT_KEYWORD ||
-            tokenType == FrogletTokenTypes.INCLUDE_KEYWORD || tokenType == FrogletTokenTypes.USE_KEYWORD ||
+            tokenType == FrogletTokenTypes.INCLUDE_KEYWORD || tokenType == FrogletTokenTypes.AS_KEYWORD ||
+            tokenType == FrogletTokenTypes.USE_KEYWORD ||
             tokenType == FrogletTokenTypes.EXCLUDE_KEYWORD ||
             tokenType == FrogletTokenTypes.EXPORT_KEYWORD || tokenType == FrogletTokenTypes.CONTROL_KEYWORD ||
             tokenType == FrogletTokenTypes.INTERFACE_KEYWORD || tokenType == FrogletTokenTypes.FOR_KEYWORD ||

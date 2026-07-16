@@ -1,5 +1,22 @@
 module core;
 
+/// Runs once after the Core game runtime is initialized.
+/// Real-time: no. Allocation during delivery: possible.
+/// Emitter: native host.
+native event game.start();
+
+/// Runs once per rendered frame.
+/// @param dt Frame delta in seconds.
+/// Real-time: yes. Allocation during delivery: none.
+/// Emitter: native host.
+native event game.update(dt: Float);
+
+/// Runs at the fixed simulation interval.
+/// @param step Fixed step in seconds.
+/// Real-time: yes. Allocation during delivery: none.
+/// Emitter: native host.
+native event game.fixedUpdate(step: Float);
+
 /// Creates a sprite at the requested position and returns its engine object.
 /// @param x Initial X coordinate.
 /// @param y Initial Y coordinate.

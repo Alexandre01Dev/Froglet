@@ -8,6 +8,7 @@ public sealed class FletHost
     private readonly IReadOnlyDictionary<string, NativeMemberDescriptor[]> _membersByName;
     private readonly IReadOnlySet<string> _nativeTypeNames;
     private readonly IReadOnlyDictionary<string, FletModuleInfo> _modules;
+    private readonly IReadOnlyDictionary<string, NativeEventDescriptor> _eventsByName;
 
     internal FletHost(
         IReadOnlyDictionary<string, NativeFunctionDescriptor> functionsByName,
@@ -15,6 +16,7 @@ public sealed class FletHost
         IReadOnlyDictionary<(string TypeName, string Name), NativeMemberDescriptor> membersByType,
         IReadOnlyDictionary<string, NativeMemberDescriptor[]> membersByName,
         IReadOnlySet<string> nativeTypeNames,
+        IReadOnlyDictionary<string, NativeEventDescriptor> eventsByName,
         IReadOnlyList<FletModuleInfo> modules)
     {
         _functionsByName = functionsByName;
@@ -22,6 +24,7 @@ public sealed class FletHost
         _membersByType = membersByType;
         _membersByName = membersByName;
         _nativeTypeNames = nativeTypeNames;
+        _eventsByName = eventsByName;
         _modules = modules.ToDictionary(module => module.Name, StringComparer.Ordinal);
     }
 
@@ -70,4 +73,14 @@ public sealed class FletHost
     public IReadOnlyList<FletModuleInfo> Modules => _modules.Values
         .OrderBy(module => module.Name, StringComparer.Ordinal)
         .ToArray();
+
+    public bool TryResolveEvent(string name, out NativeEventDescriptor? descriptor) =>
+        _eventsByName.TryGetValue(name, out descriptor);
+
+    /// <summary>Gets the native events registered by a module.</summary>
+    public IReadOnlyList<NativeEventDescriptor> GetEventsForModule(string moduleName) =>
+        _eventsByName.Values
+            .Where(eventDescriptor => string.Equals(eventDescriptor.ModuleName, moduleName, StringComparison.Ordinal))
+            .OrderBy(eventDescriptor => eventDescriptor.Name, StringComparer.Ordinal)
+            .ToArray();
 }

@@ -127,6 +127,7 @@ public sealed class RangeTests
 
     private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
         .AddModule(new StandardFletModule(output), exposeGlobally: true)
+        .AddModule(new TestGameFletModule())
         .Build();
 
     private static void AssertGlobal(FletVirtualMachine vm, string name, FletValue expected)

@@ -25,6 +25,9 @@
       "include": "#nativeFunctionDeclaration"
     },
     {
+      "include": "#nativeEventDeclaration"
+    },
+    {
       "include": "#nativePropertyDeclaration"
     },
     {
@@ -35,11 +38,11 @@
     },
     {
       "name": "support.type.froglet.interface",
-      "match": "\\b(?:Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
+      "match": "\\b(?:Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
     },
     {
       "name": "keyword.declaration.froglet.interface",
-      "match": "\\b(?:module|native|fun|type|property)\\b"
+      "match": "\\b(?:module|native|fun|type|property|event)\\b"
     },
     {
       "name": "punctuation.definition.optional.froglet.interface",
@@ -81,7 +84,7 @@
         },
         {
           "name": "support.type.froglet.interface",
-          "match": "\\b(?:Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
+          "match": "\\b(?:Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
         },
         {
           "name": "entity.name.type.froglet.interface",
@@ -161,6 +164,20 @@
         }
       }
     },
+    "nativeEventDeclaration": {
+      "match": "\\b(native)\\s+(event)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.native.froglet.interface"
+        },
+        "2": {
+          "name": "keyword.declaration.event.froglet.interface"
+        },
+        "3": {
+          "name": "entity.name.event.native.froglet.interface"
+        }
+      }
+    },
     "nativePropertyDeclaration": {
       "match": "\\b(native)\\s+(property)\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)",
       "captures": {
@@ -176,7 +193,7 @@
       }
     },
     "knownTypeReference": {
-      "match": "(:)(\\s*)(Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b",
+      "match": "(:)(\\s*)(Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b",
       "captures": {
         "1": {
           "name": "punctuation.separator.type.froglet.interface"

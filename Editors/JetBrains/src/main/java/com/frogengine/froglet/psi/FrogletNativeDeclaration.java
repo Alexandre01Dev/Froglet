@@ -12,10 +12,16 @@ public final class FrogletNativeDeclaration extends ASTWrapperPsiElement impleme
     public FrogletNativeDeclaration(@NotNull ASTNode node) { super(node); }
 
     @Override public @Nullable String getName() {
+        if (isEventDeclaration()) {
+            java.util.regex.Matcher matcher = java.util.regex.Pattern
+                .compile("\\bevent\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)")
+                .matcher(getText());
+            if (matcher.find()) return matcher.group(1);
+        }
         boolean declarationKindSeen = false;
         for (PsiElement child = getFirstChild(); child != null; child = child.getNextSibling()) {
             String text = child.getText();
-            if (text.equals("fun") || text.equals("type") || text.equals("property")) {
+            if (text.equals("fun") || text.equals("type") || text.equals("property") || text.equals("event")) {
                 declarationKindSeen = true;
             } else if (declarationKindSeen && child.getNode() != null &&
                 (child.getNode().getElementType() == FrogletTokenTypes.IDENTIFIER ||
@@ -33,4 +39,5 @@ public final class FrogletNativeDeclaration extends ASTWrapperPsiElement impleme
     public boolean isTypeDeclaration() { return getNode().getElementType() == FrogletElementTypes.NATIVE_TYPE; }
     public boolean isFunctionDeclaration() { return getNode().getElementType() == FrogletElementTypes.NATIVE_FUNCTION; }
     public boolean isPropertyDeclaration() { return getNode().getElementType() == FrogletElementTypes.NATIVE_PROPERTY; }
+    public boolean isEventDeclaration() { return getNode().getElementType() == FrogletElementTypes.NATIVE_EVENT; }
 }

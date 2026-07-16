@@ -51,10 +51,14 @@ public final class FrogletParser implements PsiParser {
                 parseClass(builder, moduleScope);
             } else if (isText(builder, "interface")) {
                 parseInterface(builder, moduleScope);
+            } else if (isText(builder, "event")) {
+                parseEventContract(builder, moduleScope);
             } else if (isFunctionDeclarationStart(builder)) {
                 parseFunction(builder, FunctionContext.ORDINARY);
             } else if (isText(builder, "on")) {
                 parseEvent(builder);
+            } else if (isText(builder, "emit")) {
+                parseEmitStatement(builder);
             } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD || isText(builder, "class") ||
                 isText(builder, "struct")) {
                 parseClass(builder, moduleScope);
@@ -582,7 +586,7 @@ public final class FrogletParser implements PsiParser {
 
     private void parseVariable(PsiBuilder builder, IElementType declarationType) {
         PsiBuilder.Marker marker = builder.mark();
-        while (isText(builder, "private") || isText(builder, "readonly")) {
+        while (isText(builder, "private") || isText(builder, "readonly") || isText(builder, "static")) {
             builder.advanceLexer();
         }
         if (builder.getTokenType() == FrogletTokenTypes.REF_KEYWORD) {
@@ -702,16 +706,25 @@ public final class FrogletParser implements PsiParser {
             return;
         }
         boolean property = isText(builder, "property");
-        if (property || isText(builder, "fun")) builder.advanceLexer();
-        if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
-        if (!property && builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+        boolean event = isText(builder, "event");
+        if (property || event || isText(builder, "fun")) builder.advanceLexer();
+        if (isIdentifier(builder.getTokenType())) {
+            builder.advanceLexer();
+            while (event && builder.getTokenType() == FrogletTokenTypes.DOT) {
+                builder.advanceLexer();
+                if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+                else builder.error("Expected an event name segment.");
+            }
+        }
+        if ((!property || event) && builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
             parseBlock(builder, FrogletTokenTypes.RIGHT_PARENTHESIS);
         }
         if (builder.getTokenType() == FrogletTokenTypes.COLON) parseTypeReference(builder);
         while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.SEMICOLON &&
             builder.getTokenType() != FrogletTokenTypes.NEW_LINE) builder.advanceLexer();
         if (builder.getTokenType() == FrogletTokenTypes.SEMICOLON) builder.advanceLexer();
-        marker.done(property ? FrogletElementTypes.NATIVE_PROPERTY : FrogletElementTypes.NATIVE_FUNCTION);
+        marker.done(property ? FrogletElementTypes.NATIVE_PROPERTY : event
+            ? FrogletElementTypes.NATIVE_EVENT : FrogletElementTypes.NATIVE_FUNCTION);
     }
 
     private void parseExport(PsiBuilder builder) {
@@ -719,6 +732,8 @@ public final class FrogletParser implements PsiParser {
         builder.advanceLexer();
         if (isFunctionDeclarationStart(builder)) {
             parseFunction(builder, FunctionContext.ORDINARY);
+        } else if (isText(builder, "event")) {
+            parseEventContract(builder, true);
         } else if (builder.getTokenType() == FrogletTokenTypes.CLASS_KEYWORD || isText(builder, "struct") ||
             isText(builder, "abstract") && (lookAheadText(builder, 1, "class") ||
                 lookAheadText(builder, 1, "struct"))) {
@@ -831,6 +846,33 @@ public final class FrogletParser implements PsiParser {
             builder.error("Expected an event body.");
         }
         marker.done(FrogletElementTypes.EVENT_DECLARATION);
+    }
+
+    private void parseEventContract(PsiBuilder builder, boolean moduleScope) {
+        PsiBuilder.Marker marker = builder.mark();
+        if (!moduleScope) builder.error("FLET1309 Event contracts are only allowed at module scope.");
+        builder.advanceLexer();
+        if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+        else builder.error("FLET1262 Expected an event name.");
+        if (builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+            parseCallableParameters(builder, false);
+        } else {
+            builder.error("Expected event parameters.");
+        }
+        if (builder.getTokenType() == FrogletTokenTypes.SEMICOLON) builder.advanceLexer();
+        marker.done(FrogletElementTypes.EVENT_DECLARATION);
+    }
+
+    private static void parseEmitStatement(PsiBuilder builder) {
+        PsiBuilder.Marker marker = builder.mark();
+        builder.advanceLexer();
+        while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.NEW_LINE &&
+            builder.getTokenType() != FrogletTokenTypes.SEMICOLON &&
+            builder.getTokenType() != FrogletTokenTypes.RIGHT_BRACE) {
+            builder.advanceLexer();
+        }
+        if (builder.getTokenType() == FrogletTokenTypes.SEMICOLON) builder.advanceLexer();
+        marker.done(FrogletElementTypes.EMIT_STATEMENT);
     }
 
     private void parseCallableParameters(PsiBuilder builder, boolean event) {

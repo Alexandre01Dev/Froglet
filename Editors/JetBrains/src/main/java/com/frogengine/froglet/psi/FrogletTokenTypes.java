@@ -9,6 +9,8 @@ public final class FrogletTokenTypes {
     public static final IElementType DECLARATION_KEYWORD = new FrogletTokenType("DECLARATION_KEYWORD");
     public static final IElementType IMPORT_KEYWORD = new FrogletTokenType("IMPORT_KEYWORD");
     public static final IElementType INCLUDE_KEYWORD = new FrogletTokenType("INCLUDE_KEYWORD");
+    /** Reserved modifier used by source/native include aliases. */
+    public static final IElementType AS_KEYWORD = new FrogletTokenType("AS_KEYWORD");
     public static final IElementType USE_KEYWORD = new FrogletTokenType("USE_KEYWORD");
     public static final IElementType EXCLUDE_KEYWORD = new FrogletTokenType("EXCLUDE_KEYWORD");
     public static final IElementType EXPORT_KEYWORD = new FrogletTokenType("EXPORT_KEYWORD");
@@ -54,6 +56,7 @@ public final class FrogletTokenTypes {
         DECLARATION_KEYWORD,
         IMPORT_KEYWORD,
         INCLUDE_KEYWORD,
+        AS_KEYWORD,
         USE_KEYWORD,
         EXCLUDE_KEYWORD,
         EXPORT_KEYWORD,

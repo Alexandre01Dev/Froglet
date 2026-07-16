@@ -12,9 +12,11 @@ public final class FrogletGeneratedSyntax {
         "exclude",
         "export",
         "fun",
+        "include",
         "import",
         "init",
         "interface",
+        "event",
         "static",
         "struct",
         "use",
@@ -25,7 +27,8 @@ public final class FrogletGeneratedSyntax {
         "ref",
         "extends",
         "using",
-        "var"
+        "var",
+        "as"
     );
     public static final Set<String> CONTROL_KEYWORDS = Set.of(
         "break",
@@ -40,6 +43,7 @@ public final class FrogletGeneratedSyntax {
         "is",
         "return",
         "throw",
+        "emit",
         "try",
         "while"
     );
@@ -52,9 +56,11 @@ public final class FrogletGeneratedSyntax {
         "exclude",
         "export",
         "fun",
+        "include",
         "import",
         "init",
         "interface",
+        "event",
         "static",
         "struct",
         "use",
@@ -66,6 +72,7 @@ public final class FrogletGeneratedSyntax {
         "extends",
         "using",
         "var",
+        "as",
         "break",
         "continue",
         "catch",
@@ -78,6 +85,7 @@ public final class FrogletGeneratedSyntax {
         "is",
         "return",
         "throw",
+        "emit",
         "try",
         "while",
         "super",
@@ -135,6 +143,7 @@ public final class FrogletGeneratedSyntax {
         "Disposable",
         "List",
         "Map",
+        "Optional",
         "Void",
         "Sprite"
     );
@@ -178,11 +187,11 @@ public final class FrogletGeneratedSyntax {
         true,
         List.of("function", "entryClass", "entryTypedGlobal"),
         List.of("import", "exclude", "privateFunction", "exportedFunction"),
-        false,
         true,
         true,
+        true,
         false,
-        false,
+        true,
         new ProjectManifest(
             "froglet.fletproj",
             "include",
@@ -191,7 +200,13 @@ public final class FrogletGeneratedSyntax {
             "nearestParent",
             List.of("std"),
             true,
-            "exclude"
+            "exclude",
+            "startup",
+            List.of("root", "function", "event"),
+            ".flet",
+            "manifestRelativeSafe",
+            1,
+            List.of("root", "function", "event")
         )
     );
     public static final List<String> EXTENSION_PERMISSION_LEVELS = List.of("declarative", "runtime", "compiler", "native");
@@ -297,7 +312,7 @@ public final class FrogletGeneratedSyntax {
     public static final CollectionSystem COLLECTIONS = new CollectionSystem(
         "List",
         "Map",
-        List.of("List"),
+        List.of("List", "Map"),
         true,
         true,
         "Float",
@@ -381,6 +396,7 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("Disposable", "builtin", "Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks."),
         new TypeInfo("List", "builtin", "Mutable identity-based ordered collection."),
         new TypeInfo("Map", "builtin", "Mutable identity-based insertion-ordered map."),
+        new TypeInfo("Optional", "builtin", "Allocation-free explicit view of T? with hasValue, value, and orElse presence operations."),
         new TypeInfo("Void", "builtin", "Function returns null and has no useful result."),
         new TypeInfo("Sprite", "native", "Opaque FrogEngine Sprite engine object.")
     );
@@ -1263,6 +1279,14 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1243", "A using resource must implement Disposable."),
         new DiagnosticInfo("FLET1244", "A safe member access cannot be assigned or used as a ref target."),
         new DiagnosticInfo("FLET1245", "Optional member access requires ?. or a non-null flow check."),
+        new DiagnosticInfo("FLET1260", "Duplicate event contract."),
+        new DiagnosticInfo("FLET1261", "Event contract parameters require types."),
+        new DiagnosticInfo("FLET1262", "Event is not available in this module."),
+        new DiagnosticInfo("FLET1263", "Event parameter or argument count mismatch."),
+        new DiagnosticInfo("FLET1264", "Event handler parameter type mismatch."),
+        new DiagnosticInfo("FLET1265", "Native events cannot be emitted by Froglet."),
+        new DiagnosticInfo("FLET1266", "Event handlers cannot return a value."),
+        new DiagnosticInfo("FLET1267", "An imported source event can only be emitted by its declaring module."),
         new DiagnosticInfo("FLET1301", "Invalid source import or source import without an entry file path."),
         new DiagnosticInfo("FLET1302", "Imported source module cannot be read."),
         new DiagnosticInfo("FLET1303", "Source import cycle."),
@@ -1311,6 +1335,8 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),
         new DiagnosticInfo("FLET1504", "Auto-included native module is not registered by the host."),
+        new DiagnosticInfo("FLET1505", "Invalid project startup declaration or unsafe startup file path."),
+        new DiagnosticInfo("FLET1506", "Duplicate project startup declaration."),
         new DiagnosticInfo("FLET2001", "Runtime operator operand type mismatch."),
         new DiagnosticInfo("FLET2005", "Runtime annotated variable or parameter type mismatch."),
         new DiagnosticInfo("FLET2006", "Runtime annotated return type mismatch."),
@@ -1477,7 +1503,13 @@ public final class FrogletGeneratedSyntax {
         String discovery,
         List<String> defaultAutoIncludes,
         boolean existingManifestReplacesDefault,
-        String sourceExclusionKeyword
+        String sourceExclusionKeyword,
+        String startupKeyword,
+        List<String> startupTargets,
+        String startupFileExtension,
+        String startupPathPolicy,
+        int maxStartupDeclarations,
+        List<String> runnerOverrides
     ) {
     }
 

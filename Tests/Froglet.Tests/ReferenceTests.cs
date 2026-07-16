@@ -106,7 +106,10 @@ public sealed class ReferenceTests
     public void Execute_RefAliasTargetsWritableNativePropertyInRealTimeEvent()
     {
         MutableBoxModule module = new();
-        FletHost host = new FletHostBuilder().AddModule(module, exposeGlobally: true).Build();
+        FletHost host = new FletHostBuilder()
+            .AddModule(module, exposeGlobally: true)
+            .AddModule(new TestGameFletModule())
+            .Build();
         const string source = """
             Box box = createBox();
             on game.update(dt: Float) {

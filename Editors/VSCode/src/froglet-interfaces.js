@@ -10,6 +10,7 @@ function parseInterface(source, filePath, priority = 0) {
   const tokens = tokenizeInterface(source);
   const state = { tokens, cursor: 0, pendingDocumentation: [] };
   const functions = [];
+  const events = [];
   const types = [];
   let moduleName = "";
 
@@ -37,6 +38,8 @@ function parseInterface(source, filePath, priority = 0) {
     const declaration = parseNativeDeclaration(state, moduleName, undefined, source, filePath, priority);
     if (declaration?.kind === "type") {
       types.push(declaration);
+    } else if (declaration?.kind === "event") {
+      events.push(declaration);
     } else if (declaration) {
       functions.push(declaration);
     }
@@ -48,6 +51,7 @@ function parseInterface(source, filePath, priority = 0) {
     source,
     priority,
     functions,
+    events,
     types
   };
 }
@@ -121,6 +125,55 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
     descriptor.parameters = [];
     descriptor.isVariadic = false;
     descriptor.isWritable = parseDocumentation(documentationTokens).isWritable;
+    return descriptor;
+  }
+
+  if (declarationKind.text === "event") {
+    const nameTokens = [];
+    const firstName = takeIdentifier(state);
+    if (!firstName) {
+      return undefined;
+    }
+    nameTokens.push(firstName);
+    while (take(state, ".")) {
+      const segment = takeIdentifier(state);
+      if (!segment) break;
+      nameTokens.push(segment);
+    }
+    if (!take(state, "(")) {
+      return undefined;
+    }
+    const parameters = parseInterfaceParameters(state, documentationTokens);
+    take(state, ")");
+    if (current(state)?.text === ":") {
+      // Event handlers never return a value; tolerate a malformed return
+      // annotation here so the editor can still navigate to the declaration.
+      advance(state);
+      advance(state);
+    }
+    skipTo(state, ";");
+    take(state, ";");
+    const qualifiedEventName = nameTokens.map((part) => part.text).join(".");
+    const descriptor = descriptorBase(
+      "event",
+      moduleName,
+      ownerType,
+      { text: qualifiedEventName, start: nameTokens[0].start, end: nameTokens.at(-1).end },
+      documentationTokens,
+      source,
+      filePath,
+      priority
+    );
+    const docs = parseDocumentation(documentationTokens);
+    descriptor.eventName = qualifiedEventName;
+    descriptor.shortName = nameTokens.at(-1).text;
+    descriptor.parameters = parameters.map((parameter) => ({
+      ...parameter,
+      description: docs.parameters.get(parameter.name)
+    }));
+    descriptor.signature = `${qualifiedEventName}(${parameters.map(formatParameter).join(", ")})`;
+    descriptor.returnType = "Void";
+    descriptor.canEmit = false;
     return descriptor;
   }
 
@@ -207,9 +260,9 @@ function parseDocumentation(tokens) {
       parameters.set(parameter[1], parameter[2]);
       continue;
     }
-    const status = /^Real-time:\s*(safe|unsafe)\.\s*Allocation:\s*(none|possible)\.?$/u.exec(text);
+    const status = /^Real-time:\s*(safe|unsafe|yes|no)\.\s*Allocation(?: during delivery)?:\s*(none|possible)\.?$/u.exec(text);
     if (status) {
-      realTimeSafe = status[1] === "safe";
+      realTimeSafe = status[1] === "safe" || status[1] === "yes";
       mayAllocate = status[2] === "possible";
       continue;
     }
@@ -242,9 +295,16 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
   const physicalFunctions = new Map();
   const physicalTypes = new Map();
   const physicalMembers = new Map();
+  const physicalEvents = new Map();
   for (const module of modulesByName.values()) {
     for (const symbol of module.functions) {
       physicalFunctions.set(`${module.moduleName}.${symbol.name}`, symbol);
+    }
+    for (const event of module.events ?? []) {
+      physicalEvents.set(`${module.moduleName}.${event.eventName ?? event.name}`, event);
+      // Keep a second key for callers that already include the module in the
+      // declaration name (for example core.game.update).
+      physicalEvents.set(event.eventName ?? event.name, event);
     }
     for (const type of module.types) {
       physicalTypes.set(type.name, type);
@@ -266,6 +326,16 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
     const parsedMember = descriptorFromMetadata(member, moduleForType(member.type, modulesByName));
     return [`${member.type}.${member.name}`, parsedMember];
   }));
+  const fallbackEvents = new Map((fallbackLanguage.eventSymbols ?? []).map((event) => ({
+    ...event,
+    kind: "event",
+    eventName: event.name,
+    module: event.module ?? (event.name.startsWith("runtime.") ? "runtime" : "core"),
+    parameters: parseSignatureParameters(event.signature),
+    returnType: "Void",
+    canEmit: false,
+    physical: false
+  })).map((event) => [`${event.module}.${event.eventName}`, event]));
 
   return {
     modulesByName,
@@ -275,6 +345,15 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
     },
     getFunctionByName(name) {
       const matches = allFunctions().filter((symbol) => symbol.name === name);
+      return matches.length === 1 ? matches[0] : undefined;
+    },
+    getEvent(moduleName, name) {
+      const key = `${moduleName}.${name}`;
+      return physicalEvents.get(key) ?? physicalEvents.get(name) ?? fallbackEvents.get(key) ??
+        [...fallbackEvents.values()].find((event) => event.eventName === name || event.name === name);
+    },
+    getEventByName(name) {
+      const matches = allEvents().filter((event) => event.eventName === name || event.name === name);
       return matches.length === 1 ? matches[0] : undefined;
     },
     getType(name) {
@@ -321,7 +400,8 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
       return result;
     },
     allFunctions,
-    allTypes
+    allTypes,
+    allEvents
   };
 
   function allFunctions() {
@@ -344,6 +424,14 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
         documentation: physical.documentation || fallback?.documentation
       } : fallback;
     });
+  }
+
+  function allEvents() {
+    const result = new Map(fallbackEvents);
+    for (const [qualifiedName, event] of physicalEvents) {
+      result.set(qualifiedName, event);
+    }
+    return [...result.values()];
   }
 }
 
@@ -376,6 +464,35 @@ function parseSignatureParameters(signature) {
   });
 }
 
+function parseInterfaceParameters(state, documentationTokens) {
+  const parameters = [];
+  const docs = parseDocumentation(documentationTokens);
+  while (state.cursor < state.tokens.length && current(state)?.text !== ")") {
+    const parameterName = takeIdentifier(state);
+    if (!parameterName) {
+      advance(state);
+      continue;
+    }
+    const optional = Boolean(take(state, "?"));
+    const hasColon = Boolean(take(state, ":"));
+    const typeToken = hasColon ? takeIdentifier(state) : undefined;
+    const type = typeToken?.text ?? "Any";
+    const variadic = Boolean(take(state, "..."));
+    parameters.push({
+      name: parameterName.text,
+      type,
+      optional,
+      variadic,
+      missingType: !hasColon,
+      description: docs.parameters.get(parameterName.text)
+    });
+    if (!take(state, ",")) {
+      break;
+    }
+  }
+  return parameters;
+}
+
 function resolveInterfaceSymbol(source, offset, interfaceIndex, symbols, importedSymbols = new Map()) {
   const tokens = tokenize(source).filter((token) => token.kind !== "comment");
   const tokenIndex = tokens.findIndex((token) =>
@@ -387,13 +504,34 @@ function resolveInterfaceSymbol(source, offset, interfaceIndex, symbols, importe
   const token = tokens[tokenIndex];
   let descriptor;
   if (tokens[tokenIndex - 1]?.text === ".") {
+    const qualifiedParts = [token.text];
+    let cursor = tokenIndex - 1;
+    while (cursor >= 1 && tokens[cursor]?.text === "." && tokens[cursor - 1]?.kind === "identifier") {
+      qualifiedParts.unshift(tokens[cursor - 1].text);
+      cursor -= 2;
+    }
+    const qualified = qualifiedParts.join(".");
+    const qualifiedImport = importedSymbols.get(qualified);
+    if (qualifiedImport?.module) {
+      descriptor = interfaceIndex.getFunction(qualifiedImport.module, token.text) ??
+        interfaceIndex.getEvent(qualifiedImport.module, qualifiedImport.name ?? token.text) ??
+        interfaceIndex.getEventByName(qualifiedImport.name ?? token.text);
+    }
+    if (descriptor) {
+      return descriptor.physical ? interfaceTarget(descriptor) : undefined;
+    }
     const receiverType = inferReceiverType(source, token.start, symbols);
     descriptor = interfaceIndex.getMember(receiverType, token.text);
   } else if (tokens[tokenIndex + 1]?.text === "(") {
     const imported = importedSymbols.get(token.text);
     descriptor = imported?.module
       ? interfaceIndex.getFunction(imported.module, token.text)
-      : interfaceIndex.getFunctionByName(token.text);
+      : interfaceIndex.getFunctionByName(token.text) ?? interfaceIndex.getEventByName(token.text);
+  } else if (tokens[tokenIndex - 1]?.text === "on" || tokens[tokenIndex - 1]?.text === "emit" ||
+      tokens[tokenIndex - 1]?.text === ".") {
+    const qualified = tokens[tokenIndex - 2]?.text === "."
+      ? `${tokens[tokenIndex - 3]?.text ?? ""}.${token.text}` : token.text;
+    descriptor = interfaceIndex.getEventByName(qualified) ?? interfaceIndex.getEventByName(token.text);
   } else {
     const imported = importedSymbols.get(token.text);
     descriptor = imported?.module
@@ -417,7 +555,7 @@ function interfaceTarget(descriptor) {
 
 function tokenizeInterface(source) {
   const tokens = [];
-  const pattern = /\/\/\/[^\r\n]*|\/\/(?!\/)[^\r\n]*|\/\*[\s\S]*?\*\/|\.\.\.|[\p{L}_][\p{L}\p{Nd}_]*|[{}():;,?]/gu;
+  const pattern = /\/\/\/[^\r\n]*|\/\/(?!\/)[^\r\n]*|\/\*[\s\S]*?\*\/|\.\.\.|[\p{L}_][\p{L}\p{Nd}_]*|[{}():;,?.]/gu;
   for (const match of source.matchAll(pattern)) {
     const text = match[0];
     const kind = text.startsWith("///") ? "documentation"
@@ -447,7 +585,7 @@ function moduleForType(typeName, modulesByName) {
       return module.moduleName;
     }
   }
-  return typeName === "Sprite" ? "core" : ["String", "List", "Map"].includes(typeName) ? "std" : undefined;
+  return typeName === "Sprite" ? "core" : ["String", "List", "Map", "Optional"].includes(typeName) ? "std" : undefined;
 }
 
 function current(state) {

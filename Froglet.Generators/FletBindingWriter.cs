@@ -35,9 +35,14 @@ internal static class FletBindingWriter
         {
             WriteClass(output, declaration, classesByName);
             output.AppendLine();
+            if (HasPublicStaticMembers(declaration))
+            {
+                WriteTypeBinding(output, declaration, classesByName);
+                output.AppendLine();
+            }
         }
 
-        WriteExports(output, globals, classesByName);
+        WriteExports(output, classes, globals, classesByName);
         return output.ToString();
     }
 
@@ -118,6 +123,88 @@ internal static class FletBindingWriter
             WriteProperty(output, field, classes);
         }
         foreach (FletMethodContract method in instanceMethods)
+        {
+            output.AppendLine();
+            WriteMethod(output, method, classes);
+        }
+
+        output.AppendLine("}");
+    }
+
+    private static void WriteTypeBinding(
+        StringBuilder output,
+        FletClassContract declaration,
+        IReadOnlyDictionary<string, FletClassContract> classes)
+    {
+        string typeBindingName = TypeWrapperName(declaration.Name);
+        IReadOnlyList<FletFieldContract> staticFields = declaration.Fields
+            .Where(field => field.IsStatic && !field.IsPrivate)
+            .ToArray();
+        IReadOnlyList<FletMethodContract> staticMethods = declaration.Methods
+            .Where(method => method.IsStatic)
+            .ToArray();
+        output.Append("public sealed class ").Append(typeBindingName).AppendLine();
+        output.AppendLine("{");
+        output.AppendLine("    private readonly global::Froglet.Runtime.FletTypeHandle _handle;");
+        foreach (FletFieldContract field in staticFields)
+        {
+            output.Append("    private readonly global::Froglet.Runtime.FletStaticFieldHandle ")
+                .Append(BackingName(field.Name)).AppendLine(";");
+        }
+        foreach (FletMethodContract method in staticMethods)
+        {
+            output.Append("    private readonly global::Froglet.Runtime.FletStaticMethodHandle ")
+                .Append(BackingName(method.Name)).AppendLine(";");
+        }
+
+        int argumentCapacity = staticMethods.Count == 0
+            ? 0
+            : staticMethods.Max(method => method.Parameters.Count);
+        output.AppendLine("    private readonly global::Froglet.Runtime.FletValue[] _argumentBuffer;");
+        output.AppendLine();
+        output.Append("    public ").Append(typeBindingName)
+            .AppendLine("(global::Froglet.Runtime.FletTypeHandle handle)");
+        output.AppendLine("    {");
+        output.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(handle);");
+        output.Append("        if (!global::System.String.Equals(handle.Name, \"")
+            .Append(Escape(declaration.Name))
+            .AppendLine("\", global::System.StringComparison.Ordinal))");
+        output.AppendLine("        {");
+        output.Append("            throw new global::System.ArgumentException(\"Expected exported Froglet type '")
+            .Append(Escape(declaration.Name))
+            .AppendLine("'.\", nameof(handle));");
+        output.AppendLine("        }");
+        output.AppendLine();
+        output.AppendLine("        _handle = handle;");
+        foreach (FletFieldContract field in staticFields)
+        {
+            output.Append("        ").Append(BackingName(field.Name)).Append(" = handle.GetStaticField(\"")
+                .Append(Escape(field.Name)).AppendLine("\");");
+        }
+        foreach (FletMethodContract method in staticMethods)
+        {
+            output.Append("        ").Append(BackingName(method.Name)).Append(" = handle.GetStaticMethod(\"")
+                .Append(Escape(method.Name)).AppendLine("\");");
+        }
+        output.Append("        _argumentBuffer = ");
+        if (argumentCapacity == 0)
+        {
+            output.AppendLine("global::System.Array.Empty<global::Froglet.Runtime.FletValue>();");
+        }
+        else
+        {
+            output.Append("new global::Froglet.Runtime.FletValue[").Append(argumentCapacity).AppendLine("];");
+        }
+        output.AppendLine("    }");
+        output.AppendLine();
+        output.AppendLine("    public global::Froglet.Runtime.FletTypeHandle Handle => _handle;");
+
+        foreach (FletFieldContract field in staticFields)
+        {
+            output.AppendLine();
+            WriteProperty(output, field, classes);
+        }
+        foreach (FletMethodContract method in staticMethods)
         {
             output.AppendLine();
             WriteMethod(output, method, classes);
@@ -242,6 +329,7 @@ internal static class FletBindingWriter
 
     private static void WriteExports(
         StringBuilder output,
+        IReadOnlyList<FletClassContract> declarations,
         IReadOnlyList<FletGlobalContract> globals,
         IReadOnlyDictionary<string, FletClassContract> classes)
     {
@@ -276,8 +364,28 @@ internal static class FletBindingWriter
             output.AppendLine("    }");
             output.AppendLine();
         }
+        foreach (FletClassContract declaration in declarations.Where(HasPublicStaticMembers))
+        {
+            string methodName = "Get" + PascalIdentifier(declaration.Name) + "Type";
+            if (!emittedNames.Add(methodName))
+                continue;
+
+            output.Append("    public static ").Append(TypeWrapperName(declaration.Name)).Append(' ')
+                .Append(methodName)
+                .AppendLine("(this global::Froglet.Runtime.IFletRuntimeExports runtime)");
+            output.AppendLine("    {");
+            output.AppendLine("        global::System.ArgumentNullException.ThrowIfNull(runtime);");
+            output.Append("        return new ").Append(TypeWrapperName(declaration.Name))
+                .Append("(runtime.GetExportedType(\"").Append(Escape(declaration.Name)).AppendLine("\"));");
+            output.AppendLine("    }");
+            output.AppendLine();
+        }
         output.AppendLine("}");
     }
+
+    private static bool HasPublicStaticMembers(FletClassContract declaration) =>
+        declaration.Fields.Any(field => field.IsStatic && !field.IsPrivate) ||
+        declaration.Methods.Any(method => method.IsStatic);
 
     private static string CsType(
         string typeName,
@@ -341,6 +449,8 @@ internal static class FletBindingWriter
             "Float" or "Float32" or "Float64" or "Number" or "Bool" or "String";
 
     private static string WrapperName(string name) => PascalIdentifier(name) + "Flet";
+
+    private static string TypeWrapperName(string name) => WrapperName(name) + "Type";
 
     private static string BackingName(string name) => "_" + SafeIdentifier(name);
 

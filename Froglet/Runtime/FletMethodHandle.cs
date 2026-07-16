@@ -22,5 +22,5 @@ public readonly struct FletMethodHandle
     public FletExecutionResult Invoke(
         ReadOnlySpan<FletValue> arguments,
         FletExecutionOptions? options = null) =>
-        _owner.VirtualMachine.InvokeObjectMethod(_owner, _method, arguments, options);
+        _owner.Runtime.InvokeObjectMethod(_owner, _method, arguments, options);
 }

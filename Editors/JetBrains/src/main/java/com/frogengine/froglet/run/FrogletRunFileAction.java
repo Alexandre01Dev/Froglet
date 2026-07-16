@@ -56,7 +56,8 @@ public final class FrogletRunFileAction extends AnAction {
     @Override public void update(@NotNull AnActionEvent event) {
         VirtualFile file = event.getData(CommonDataKeys.VIRTUAL_FILE);
         boolean available = file != null && file.isInLocalFileSystem() &&
-            file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".flet");
+            (file.getName().toLowerCase(java.util.Locale.ROOT).endsWith(".flet") ||
+                file.getName().equalsIgnoreCase("froglet.fletproj"));
         event.getPresentation().setEnabledAndVisible(available);
     }
 

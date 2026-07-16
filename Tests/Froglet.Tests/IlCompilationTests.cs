@@ -256,6 +256,39 @@ public sealed class IlCompilationTests
     }
 
     [Fact]
+    public void CompileModuleInitializer_ExecutesSafeVoidInterfaceCallsAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            interface IAction {
+                fun action(): Void;
+            }
+
+            class Action : IAction {
+                fun action(): Void {
+                    print("action");
+                }
+            }
+
+            Action? missing;
+            missing?.action();
+            Action? present = Action();
+            present?.action();
+            """, "il-safe-void-call.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"action{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
     public void CompileFunction_PreservesCheckedIntegerOverflow()
     {
         FletIlCompiledFunction function = CompileFunction(
@@ -749,6 +782,7 @@ public sealed class IlCompilationTests
         StringWriter output = new();
         FletHost host = new FletHostBuilder()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AddModule(new TestGameFletModule())
             .Build();
         FletCompilationResult compilation = FletCompilation.Create(source, "events-il.flet").Compile(host);
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
@@ -759,8 +793,8 @@ public sealed class IlCompilationTests
         FletIlCompiledModule module = ilCompilation.Module!;
 
         module.Initialize();
-        module.InvokeEvent(FletEventNames.GameStart);
-        module.InvokeEventValues(FletEventNames.GameUpdate, FletValue.FromFloat(0.016));
+        module.InvokeEvent(TestFletEventNames.GameStart);
+        module.InvokeEventValues(TestFletEventNames.GameUpdate, FletValue.FromFloat(0.016));
 
         Assert.Equal(
             $"start 10 4 10{Environment.NewLine}update 11 4 10{Environment.NewLine}",
@@ -794,19 +828,21 @@ public sealed class IlCompilationTests
         StringWriter vmOutput = new();
         FletHost vmHost = new FletHostBuilder()
             .AddModule(new StandardFletModule(vmOutput), exposeGlobally: true)
+            .AddModule(new TestGameFletModule())
             .Build();
         FletCompilationResult vmCompilation = FletCompilation.Create(source, "parity-vm.flet").Compile(vmHost);
         Assert.True(vmCompilation.IsSuccess, string.Join(Environment.NewLine, vmCompilation.Diagnostics));
         using FletVirtualMachine virtualMachine = new(vmCompilation.Module!, vmHost);
         Assert.True(virtualMachine.Execute().IsSuccess);
-        Assert.True(virtualMachine.InvokeEvent(FletEventNames.GameStart).IsSuccess);
+        Assert.True(virtualMachine.InvokeEvent(TestFletEventNames.GameStart).IsSuccess);
         Assert.True(virtualMachine.InvokeEvent(
-            FletEventNames.GameUpdate,
+            TestFletEventNames.GameUpdate,
             [FletValue.FromFloat(0.016)]).IsSuccess);
 
         StringWriter ilOutput = new();
         FletHost ilHost = new FletHostBuilder()
             .AddModule(new StandardFletModule(ilOutput), exposeGlobally: true)
+            .AddModule(new TestGameFletModule())
             .Build();
         FletCompilationResult ilSource = FletCompilation.Create(source, "parity-il.flet").Compile(ilHost);
         Assert.True(ilSource.IsSuccess, string.Join(Environment.NewLine, ilSource.Diagnostics));
@@ -815,10 +851,54 @@ public sealed class IlCompilationTests
         Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
         FletIlCompiledModule ilModule = ilCompilation.Module!;
         ilModule.Initialize();
-        ilModule.InvokeEvent(FletEventNames.GameStart);
-        ilModule.InvokeEventValues(FletEventNames.GameUpdate, FletValue.FromFloat(0.016));
+        ilModule.InvokeEvent(TestFletEventNames.GameStart);
+        ilModule.InvokeEventValues(TestFletEventNames.GameUpdate, FletValue.FromFloat(0.016));
 
         Assert.Equal(vmOutput.ToString(), ilOutput.ToString());
+    }
+
+    [Fact]
+    public void CompileModule_DispatchesMultipleEventHandlersLikeVm()
+    {
+        const string source = """
+            on game.start() {
+                print("first");
+            }
+
+            on game.start() {
+                print("second");
+            }
+            """;
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(vmOutput), exposeGlobally: true)
+            .AddModule(new TestGameFletModule())
+            .Build();
+        FletCompilationResult vmCompilation = FletCompilation.Create(source).Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join(Environment.NewLine, vmCompilation.Diagnostics));
+        using FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.InvokeEvent(TestFletEventNames.GameStart).IsSuccess);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(ilOutput), exposeGlobally: true)
+            .AddModule(new TestGameFletModule())
+            .Build();
+        FletCompilationResult ilSource = FletCompilation.Create(source).Compile(ilHost);
+        Assert.True(ilSource.IsSuccess, string.Join(Environment.NewLine, ilSource.Diagnostics));
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(ilSource.Module!, ilHost)
+            .CompileModule();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        using FletIlCompiledModule ilModule = ilCompilation.Module!;
+        ilModule.Initialize();
+        ilModule.InvokeEvent(TestFletEventNames.GameStart);
+
+        Assert.Single(ilModule.EventHandlers);
+        Assert.Equal(2, ilModule.EventHandlerGroups[TestFletEventNames.GameStart].Count);
+        Assert.Equal(vmOutput.ToString(), ilOutput.ToString());
+        Assert.Equal($"first{Environment.NewLine}second{Environment.NewLine}", ilOutput.ToString());
     }
 
     [Fact]
@@ -1293,6 +1373,30 @@ public sealed class IlCompilationTests
     }
 
     [Fact]
+    public void CompileModuleInitializer_ExecutesOptionalAndTypedMapsAsNativeIl()
+    {
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Optional<Int> missing;
+            Optional<Int> present = Optional<Int>(5);
+            Map<String, Int> scores = Map<String, Int>();
+            scores["frog"] = present.orElse(0);
+            print(missing.hasValue, present.hasValue, present.value, scores["frog"]);
+            """, "il-optional-map.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletIlCompilationResult ilCompilation = new FletIlCompiler(compilation.Module!, host)
+            .CompileModuleInitializer();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+
+        ilCompilation.Function!.Invoke();
+
+        Assert.Equal($"false true 5 5{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
     public void CompileModuleInitializer_ExecutesStructCopiesAndStaticMembersAsNativeIl()
     {
         StringWriter output = new();
@@ -1341,6 +1445,40 @@ public sealed class IlCompilationTests
 
         Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
         return ilCompilation.Function!;
+    }
+
+    [Fact]
+    public void CompileModule_MatchesVmForSourceEventEmission()
+    {
+        const string source = """
+            event scored(points: Int);
+            on scored(points) {
+                print("score", points);
+            }
+            emit scored(7);
+            """;
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(vmOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult vmCompilation = FletCompilation.Create(source, "event-vm.flet").Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join(Environment.NewLine, vmCompilation.Diagnostics));
+        using FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        Assert.True(vm.Execute().IsSuccess);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = new FletHostBuilder()
+            .AddModule(new StandardFletModule(ilOutput), exposeGlobally: true)
+            .Build();
+        FletCompilationResult ilSource = FletCompilation.Create(source, "event-il.flet").Compile(ilHost);
+        Assert.True(ilSource.IsSuccess, string.Join(Environment.NewLine, ilSource.Diagnostics));
+        FletIlModuleCompilationResult ilCompilation = new FletIlCompiler(ilSource.Module!, ilHost).CompileModule();
+        Assert.True(ilCompilation.IsSuccess, ilCompilation.FailureReason);
+        ilCompilation.Module!.Initialize();
+
+        Assert.Equal($"score 7{Environment.NewLine}", vmOutput.ToString());
+        Assert.Equal(vmOutput.ToString(), ilOutput.ToString());
     }
 
     private static FletCompilationResult Compile(string source)

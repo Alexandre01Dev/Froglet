@@ -4,6 +4,8 @@ const language = require("./generated-language");
 const { inferTypeAt, scanSymbols, tokenize } = require("./froglet-symbols");
 const {
   isNumericType,
+  isOptionalType,
+  isTypeAssignable,
   isUnsignedIntegerType,
   listElementType,
   numericLiteralFits,
@@ -196,7 +198,7 @@ function isDefaultableClass(classDefinition, classDefinitions, source, visiting 
 function isDefaultableFieldType(typeName, classDefinitions, source, visiting) {
   if (!typeName || typeName.endsWith("?")) return true;
   const base = typeName.replace(/<.*>$/u, "");
-  if (["Bool", "List", "Map"].includes(base) || isNumericType(base)) return true;
+  if (["Bool", "List", "Map", "Optional"].includes(base) || isNumericType(base)) return true;
   const classDefinition = classDefinitions.find((candidate) => candidate.name === base);
   return classDefinition ? isDefaultableClass(classDefinition, classDefinitions, source, visiting) : false;
 }
@@ -282,13 +284,15 @@ function collectNullCoalescingDiagnostics(tokens, filePath, source, callables) {
     const right = tokens[index + 1];
     const leftType = operandType(tokens, index - 1, symbols, source);
     const rightType = operandType(tokens, index + 1, symbols, source);
-    const optional = leftType === "Any" || leftType?.endsWith("?");
+    const optional = leftType === "Any" || leftType?.endsWith("?") || isOptionalType(leftType);
     if (!optional) {
       diagnostics.push(issue(filePath, "FLET1215", left.start, left.end,
         `Operator '${operator.text}' requires an optional or Any value, but found '${leftType ?? "Any"}'.`, "error"));
       continue;
     }
-    const expected = leftType === "Any" ? "Any" : leftType.slice(0, -1);
+    const expected = leftType === "Any" ? "Any" : isOptionalType(leftType)
+      ? require("./froglet-types").optionalValueType(leftType)
+      : leftType.slice(0, -1);
     if (rightType && !coalescingAssignable(rightType, expected)) {
       diagnostics.push(issue(filePath, "FLET1215", right.start, right.end,
         `Fallback for '${operator.text}' expects '${expected}', but found '${rightType}'.`, "error"));
@@ -472,9 +476,7 @@ function collectDeferInTryDiagnostics(tokens, filePath) {
 }
 
 function coalescingAssignable(actual, expected) {
-  if (actual === "Any" || expected === "Any" || actual === expected) return true;
-  if (expected === "Number") return isNumericType(actual);
-  return expected === "Float" && isNumericType(actual) && actual !== "Number";
+  return isTypeAssignable(actual, expected);
 }
 
 function collectReferenceDiagnostics(tokens, filePath, source, callables) {

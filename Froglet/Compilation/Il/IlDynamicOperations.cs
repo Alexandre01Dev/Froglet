@@ -774,8 +774,10 @@ public static class IlDynamicOperations
         }
     }
 
-    public sealed class IlContextLease
+    public sealed class IlContextLease : IDisposable
     {
+        private int _isDisposed;
+
         internal IlContextLease(int contextId)
         {
             ContextId = contextId;
@@ -783,9 +785,18 @@ public static class IlDynamicOperations
 
         internal int ContextId { get; }
 
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _isDisposed, 1) != 0)
+                return;
+
+            Contexts.TryRemove(ContextId, out _);
+            GC.SuppressFinalize(this);
+        }
+
         ~IlContextLease()
         {
-            Contexts.TryRemove(ContextId, out _);
+            Dispose();
         }
     }
 }

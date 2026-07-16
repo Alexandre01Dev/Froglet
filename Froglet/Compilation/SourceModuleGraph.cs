@@ -45,9 +45,11 @@ internal sealed class SourceModule
 
     public bool IsEntry { get; }
 
-    public Dictionary<string, FunctionDeclarationSyntax> Exports { get; } = new(StringComparer.Ordinal);
+    public Dictionary<string, StatementSyntax> Exports { get; } = new(StringComparer.Ordinal);
 
     public List<ResolvedModuleImport> Imports { get; } = [];
+
+    public HashSet<string> ModuleAliases { get; } = new(StringComparer.Ordinal);
 
     public HashSet<string> ExcludedAutoIncludes { get; } = new(StringComparer.Ordinal);
 }
@@ -58,6 +60,7 @@ internal sealed record ResolvedModuleImport(
     SourceModule? SourceModule,
     string? SourceSymbolName,
     NativeFunctionDescriptor? NativeFunction,
+    NativeEventDescriptor? NativeEvent,
     bool IsAutomatic);
 
 internal sealed class SourceModuleGraphResult(
@@ -144,15 +147,21 @@ internal sealed class SourceModuleGraphBuilder
         {
             if (statement is ExportDeclarationSyntax export)
             {
-                if (export.Declaration is FunctionDeclarationSyntax function)
+                string? exportName = export.Declaration switch
                 {
-                    if (!module.Exports.TryAdd(function.Identifier.Text, function))
+                    FunctionDeclarationSyntax function => function.Identifier.Text,
+                    EventContractDeclarationSyntax eventContract => eventContract.Identifier.Text,
+                    _ => null
+                };
+                if (exportName is not null)
+                {
+                    if (!module.Exports.TryAdd(exportName, export.Declaration))
                     {
                         Report(
                             "FLET1304",
-                            $"Export '{function.Identifier.Text}' is already declared.",
+                            $"Export '{exportName}' is already declared.",
                             module,
-                            function.Identifier.Span);
+                            export.Declaration.Span);
                     }
                     continue;
                 }
@@ -165,7 +174,7 @@ internal sealed class SourceModuleGraphBuilder
 
                 Report(
                     "FLET1305",
-                    "Only functions can be exported between source modules; " +
+                    "Only functions and event contracts can be exported between source modules; " +
                     "classes and variables can be exported from the entry module for C# interop.",
                     module,
                     export.Span);
@@ -174,8 +183,10 @@ internal sealed class SourceModuleGraphBuilder
 
             if (!module.IsEntry &&
                 statement is not ImportDeclarationSyntax and
+                not IncludeDeclarationSyntax and
                 not ExcludeDeclarationSyntax and
-                not FunctionDeclarationSyntax)
+                not FunctionDeclarationSyntax and
+                not EventContractDeclarationSyntax)
             {
                 string message = statement is EventDeclarationSyntax
                     ? "Event declarations are only allowed in the entry module."
@@ -198,6 +209,12 @@ internal sealed class SourceModuleGraphBuilder
 
         foreach (ImportDeclarationSyntax import in module.SyntaxTree.Root.Statements.OfType<ImportDeclarationSyntax>())
             ResolveImport(module, import, importedNames);
+
+        foreach (IncludeDeclarationSyntax include in
+                 module.SyntaxTree.Root.Statements.OfType<IncludeDeclarationSyntax>())
+        {
+            ResolveInclude(module, include, importedNames);
+        }
 
         ResolveAutoIncludes(module, importedNames);
 
@@ -264,9 +281,136 @@ internal sealed class SourceModuleGraphBuilder
                 target,
                 symbolName,
                 null,
+                null,
                 importedNames,
                 isAutomatic: false);
         }
+    }
+
+    private void ResolveInclude(
+        SourceModule module,
+        IncludeDeclarationSyntax include,
+        HashSet<string> importedNames)
+    {
+        string moduleName = include.ModuleQualifiedName;
+        string? alias = include.Alias?.Text;
+        if (alias is not null && !ReserveModuleAlias(module, include, alias, importedNames))
+            return;
+
+        if (_host.TryGetModuleInfo(moduleName, out _))
+        {
+            foreach (NativeFunctionDescriptor function in _host.GetFunctionsForModule(moduleName)
+                         .OrderBy(function => function.Name, StringComparer.Ordinal))
+            {
+                AddIncludedImport(
+                    module,
+                    include.Span,
+                    alias,
+                    function.Name,
+                    null,
+                    null,
+                    function,
+                    null,
+                    importedNames);
+            }
+
+            foreach (NativeEventDescriptor nativeEvent in _host.GetEventsForModule(moduleName))
+            {
+                AddIncludedImport(
+                    module,
+                    include.Span,
+                    alias,
+                    nativeEvent.Name,
+                    null,
+                    null,
+                    null,
+                    nativeEvent,
+                    importedNames);
+            }
+            return;
+        }
+
+        if (_sourceRoot is null)
+        {
+            Report(
+                "FLET1301",
+                "Source includes require an entry file path.",
+                module,
+                include.Span);
+            return;
+        }
+
+        string modulePath = Path.GetFullPath(
+            Path.Combine(_sourceRoot, Path.Combine(include.PathSegments.Select(segment => segment.Text).ToArray())) +
+            ".flet");
+        SourceModule? target = LoadIncludedModule(modulePath, module, include);
+        if (target is null)
+            return;
+
+        foreach (string symbolName in target.Exports.Keys.OrderBy(name => name, StringComparer.Ordinal))
+        {
+            AddIncludedImport(
+                module,
+                include.Span,
+                alias,
+                symbolName,
+                target,
+                symbolName,
+                null,
+                null,
+                importedNames);
+        }
+    }
+
+    private bool ReserveModuleAlias(
+        SourceModule module,
+        IncludeDeclarationSyntax include,
+        string alias,
+        HashSet<string> importedNames)
+    {
+        if (alias.Length == 0 || !importedNames.Add(alias) || !module.ModuleAliases.Add(alias))
+        {
+            Report("FLET1308", $"Import name '{alias}' is already declared.", module, include.Span);
+            return false;
+        }
+        return true;
+    }
+
+    private void AddIncludedImport(
+        SourceModule module,
+        TextSpan span,
+        string? alias,
+        string symbolName,
+        SourceModule? sourceModule,
+        string? sourceSymbolName,
+        NativeFunctionDescriptor? nativeFunction,
+        NativeEventDescriptor? nativeEvent,
+        HashSet<string> importedNames)
+    {
+        string localName = alias is null ? symbolName : $"{alias}.{symbolName}";
+        if (alias is not null)
+        {
+            module.Imports.Add(new ResolvedModuleImport(
+                span,
+                localName,
+                sourceModule,
+                sourceSymbolName,
+                nativeFunction,
+                nativeEvent,
+                IsAutomatic: false));
+            return;
+        }
+
+        AddResolvedImport(
+            module,
+            span,
+            localName,
+            sourceModule,
+            sourceSymbolName,
+            nativeFunction,
+            nativeEvent,
+            importedNames,
+            isAutomatic: false);
     }
 
     private bool TryResolveNativeImport(
@@ -289,6 +433,7 @@ internal sealed class SourceModuleGraphBuilder
                 null,
                 null,
                 function,
+                null,
                 importedNames,
                 isAutomatic: false);
             return true;
@@ -322,6 +467,7 @@ internal sealed class SourceModuleGraphBuilder
                 null,
                 null,
                 function,
+                null,
                 importedNames,
                 isAutomatic: false);
         }
@@ -335,6 +481,7 @@ internal sealed class SourceModuleGraphBuilder
         SourceModule? sourceModule,
         string? sourceSymbolName,
         NativeFunctionDescriptor? nativeFunction,
+        NativeEventDescriptor? nativeEvent,
         HashSet<string> importedNames,
         bool isAutomatic)
     {
@@ -350,6 +497,7 @@ internal sealed class SourceModuleGraphBuilder
             sourceModule,
             sourceSymbolName,
             nativeFunction,
+            nativeEvent,
             isAutomatic));
     }
 
@@ -387,6 +535,7 @@ internal sealed class SourceModuleGraphBuilder
                     null,
                     null,
                     function,
+                    null,
                     importedNames,
                     isAutomatic: true);
             }
@@ -434,6 +583,43 @@ internal sealed class SourceModuleGraphBuilder
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
             Report("FLET1302", $"Unable to read imported module '{modulePath}'.", importingModule, import.Span);
+            return null;
+        }
+
+        SyntaxTree tree = SyntaxTree.Parse(source, modulePath);
+        if (tree.Diagnostics.Count > 0)
+        {
+            _diagnostics.AddRange(tree.Diagnostics);
+            return null;
+        }
+
+        SourceModule module = CreateModule(tree, isEntry: false);
+        _modulesByPath.Add(key, module);
+        VisitModule(module, key);
+        return module;
+    }
+
+    private SourceModule? LoadIncludedModule(
+        string modulePath,
+        SourceModule includingModule,
+        IncludeDeclarationSyntax include)
+    {
+        string key = CanonicalKey(modulePath);
+        if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
+        {
+            if (_visitStates.TryGetValue(key, out VisitState state) && state == VisitState.Visiting)
+                Report("FLET1303", $"Import cycle detected through '{modulePath}'.", includingModule, include.Span);
+            return existing;
+        }
+
+        string source;
+        try
+        {
+            source = File.ReadAllText(modulePath, Encoding.UTF8);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Report("FLET1302", $"Unable to read imported module '{modulePath}'.", includingModule, include.Span);
             return null;
         }
 

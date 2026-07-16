@@ -21,6 +21,7 @@ public final class FrogletTypeAnalyzer {
     public static @NotNull List<Issue> analyze(@NotNull CharSequence source) {
         List<Token> tokens = lex(source);
         List<Issue> issues = new ArrayList<>(nullableAndInitializerIssues(tokens));
+        issues.addAll(genericShapeIssues(tokens));
         issues.addAll(nullCoalescingIssues(tokens, source));
         issues.addAll(usingIssues(tokens));
         issues.addAll(errorHandlingIssues(tokens));
@@ -30,6 +31,7 @@ public final class FrogletTypeAnalyzer {
         issues.addAll(assignmentIssues(tokens, source));
         issues.addAll(numericLiteralRangeIssues(tokens));
         issues.addAll(referenceIssues(tokens, source));
+        issues.addAll(staticMemberIssues(tokens));
         for (int index = 1; index + 1 < tokens.size(); index++) {
             Token operator = tokens.get(index);
             if (!NUMERIC_OPERATORS.contains(operator.text()) && !operator.text().equals("+")) continue;
@@ -89,6 +91,101 @@ public final class FrogletTypeAnalyzer {
             }
         }
         return List.copyOf(issues);
+    }
+
+    private static List<Issue> genericShapeIssues(List<Token> tokens) {
+        List<Issue> issues = new ArrayList<>();
+        for (int index = 0; index + 2 < tokens.size(); index++) {
+            Token base = tokens.get(index);
+            if (!isIdentifier(base) || !tokens.get(index + 1).text().equals("<")) continue;
+            int close = matchingAngle(tokens, index + 1);
+            if (close < 0) continue;
+            List<String> arguments = genericArguments(tokens, index + 2, close);
+            boolean validBase = Set.of("List", "Map", "Optional").contains(base.text());
+            int expected = base.text().equals("Map") ? 2 : 1;
+            boolean valid = validBase && arguments.size() == expected && arguments.stream().allMatch(FrogletTypeAnalyzer::validGenericArgument);
+            if (base.text().equals("Optional") && !arguments.isEmpty()) {
+                String value = arguments.get(0);
+                valid &= !value.endsWith("?") && !value.startsWith("Optional<") &&
+                    !Set.of("Null", "Void", "Never").contains(value);
+                if (close + 1 < tokens.size() && tokens.get(close + 1).text().equals("?")) valid = false;
+            }
+            if (!valid) {
+                issues.add(new Issue("FLET1225", new TextRange(base.start(), tokens.get(close).end()),
+                    "Generic type arguments do not match the supported List<T>, Map<K,V>, or Optional<T> shape.", false));
+            }
+            index = close;
+        }
+        return issues;
+    }
+
+    private static boolean validGenericArgument(String argument) {
+        if (!argument.contains("<")) return !argument.isBlank();
+        int open = argument.indexOf('<');
+        if (!argument.endsWith(">")) return false;
+        String base = argument.substring(0, open);
+        return Set.of("List", "Map", "Optional").contains(base);
+    }
+
+    private static List<String> genericArguments(List<Token> tokens, int start, int end) {
+        List<String> result = new ArrayList<>();
+        int depth = 0;
+        int rangeStart = start;
+        for (int index = start; index < end; index++) {
+            if (tokens.get(index).text().equals("<")) depth++;
+            else if (tokens.get(index).text().equals(">")) depth--;
+            else if (tokens.get(index).text().equals(",") && depth == 0) {
+                result.add(joinTokenText(tokens, rangeStart, index));
+                rangeStart = index + 1;
+            }
+        }
+        if (rangeStart < end) result.add(joinTokenText(tokens, rangeStart, end));
+        return result;
+    }
+
+    private static String joinTokenText(List<Token> tokens, int start, int end) {
+        StringBuilder result = new StringBuilder();
+        for (int index = start; index < end; index++) result.append(tokens.get(index).text());
+        return result.toString();
+    }
+
+    private static List<Issue> staticMemberIssues(List<Token> tokens) {
+        java.util.Map<String, java.util.Set<String>> staticMembers = new java.util.HashMap<>();
+        java.util.Set<String> types = new java.util.HashSet<>();
+        for (int index = 0; index + 1 < tokens.size(); index++) {
+            if (!(tokens.get(index).text().equals("class") || tokens.get(index).text().equals("struct")) ||
+                !isIdentifier(tokens.get(index + 1))) continue;
+            String typeName = tokens.get(index + 1).text();
+            types.add(typeName);
+            int end = tokens.size();
+            int depth = 0;
+            for (int cursor = index + 2; cursor < tokens.size(); cursor++) {
+                if (tokens.get(cursor).type() == FrogletTokenTypes.LEFT_BRACE) depth++;
+                if (tokens.get(cursor).type() == FrogletTokenTypes.RIGHT_BRACE && --depth <= 0) {
+                    end = cursor;
+                    break;
+                }
+            }
+            java.util.Set<String> members = staticMembers.computeIfAbsent(typeName, ignored -> new java.util.HashSet<>());
+            for (int cursor = index + 2; cursor < end; cursor++) {
+                if (!tokens.get(cursor).text().equals("static")) continue;
+                int name = cursor + 1;
+                if (name < end && Set.of("var", "const", "private", "readonly").contains(tokens.get(name).text())) name++;
+                if (name < end && tokens.get(name).text().equals("fun")) name++;
+                if (name < end && isIdentifier(tokens.get(name))) members.add(tokens.get(name).text());
+            }
+        }
+        List<Issue> issues = new ArrayList<>();
+        for (int index = 0; index + 2 < tokens.size(); index++) {
+            if (!isIdentifier(tokens.get(index)) || tokens.get(index + 1).type() != FrogletTokenTypes.DOT ||
+                !isIdentifier(tokens.get(index + 2)) || !types.contains(tokens.get(index).text())) continue;
+            String typeName = tokens.get(index).text();
+            if (!staticMembers.getOrDefault(typeName, Set.of()).contains(tokens.get(index + 2).text())) {
+                issues.add(new Issue("FLET1438", tokens.get(index + 2).range(),
+                    "Type '" + typeName + "' does not expose the requested static member.", false));
+            }
+        }
+        return issues;
     }
 
     private static List<Issue> nullableAndInitializerIssues(List<Token> tokens) {
@@ -806,6 +903,15 @@ public final class FrogletTypeAnalyzer {
         }
         return openIndex > 0 && tokens.get(openIndex).text().equals("<") &&
             tokens.get(openIndex - 1).text().equals("List");
+    }
+
+    private static int matchingAngle(List<Token> tokens, int open) {
+        int depth = 0;
+        for (int index = open; index < tokens.size(); index++) {
+            if (tokens.get(index).text().equals("<")) depth++;
+            else if (tokens.get(index).text().equals(">") && --depth == 0) return index;
+        }
+        return -1;
     }
 
     private static boolean bothNumeric(String left, String right) {

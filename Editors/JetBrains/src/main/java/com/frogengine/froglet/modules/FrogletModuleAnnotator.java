@@ -141,6 +141,54 @@ public final class FrogletModuleAnnotator implements Annotator {
             }
         }
 
+        Set<String> includeAliases = new HashSet<>();
+        for (FrogletModuleResolver.IncludeSpec include : FrogletModuleResolver.includes(file)) {
+            if (include.braceDepth() > 0) {
+                error(holder, include, "FLET1309 Include declarations are only allowed at module scope.");
+                continue;
+            }
+            if (include.moduleSegments().isEmpty()) {
+                error(holder, include, "FLET1301 Include paths must contain a module name.");
+                continue;
+            }
+            if (include.alias() != null) {
+                if (!includeAliases.add(include.alias()) || localNames.contains(include.alias())) {
+                    error(holder, include,
+                        "FLET1308 Include alias '" + include.alias() + "' conflicts with another name.");
+                }
+                continue;
+            }
+            for (FrogletModuleResolver.ResolvedSymbol symbol :
+                FrogletModuleResolver.resolveIncludedSymbols(file, include)) {
+                explicitImportedNames.add(symbol.name());
+                if (includeAliases.contains(symbol.name()) || !localNames.add(symbol.name())) {
+                    error(holder, include,
+                        "FLET1308 Included name '" + symbol.name() + "' conflicts with another name.");
+                }
+            }
+        }
+
+        // Include aliases are module-wide namespaces and cannot be shadowed by a local
+        // variable, parameter, or ref alias (the compiler reports FLET1308 in all scopes).
+        for (String alias : includeAliases) {
+            java.util.regex.Pattern shadow = java.util.regex.Pattern.compile(
+                "(?m)(?:\\b(?:var|const|ref|using|private|readonly|static)\\s+(?:[\\p{L}_][\\p{L}\\p{Nd}_]*\\s+)?|" +
+                    "\\b(?:fun|on|init|event|catch|for)\\s*(?:[\\p{L}_][\\p{L}\\p{Nd}_]*\\s*)?\\([^)]*|" +
+                    "\\b(?:[A-Z][\\p{L}\\p{Nd}_]*(?:<[^>]+>)?\\??)\\s+)\\b" +
+                    java.util.regex.Pattern.quote(alias) + "\\b"
+            );
+            java.util.regex.Matcher matcher = shadow.matcher(file.getText());
+            while (matcher.find()) {
+                int start = matcher.start() + matcher.group().lastIndexOf(alias);
+                holder.newAnnotation(
+                        HighlightSeverity.ERROR,
+                        "FLET1308 Local declaration '" + alias + "' conflicts with an include alias."
+                    )
+                    .range(new com.intellij.openapi.util.TextRange(start, start + alias.length()))
+                    .create();
+            }
+        }
+
         Set<String> automaticNames = new LinkedHashSet<>();
         for (String includedModule : FrogletProjectManifestSupport.effectiveManifest(file).autoIncludes()) {
             if (FrogletProjectManifestSupport.isExcluded(file.getText(), includedModule)) continue;
@@ -184,7 +232,8 @@ public final class FrogletModuleAnnotator implements Annotator {
             candidate.getFirstChild() == null && candidate.getNode() != null &&
                 (candidate.getNode().getElementType() == com.frogengine.froglet.psi.FrogletTokenTypes.IDENTIFIER ||
                     candidate.getNode().getElementType() == com.frogengine.froglet.psi.FrogletTokenTypes.TYPE_NAME))) {
-            if (!isDirectCallTarget(element) || isDeclarationName(element) || isVisibleCall(file, element.getText())) {
+            if (!isDirectCallTarget(element) || isDeclarationName(element) ||
+                isEventCall(file, element) || isVisibleCall(file, element.getText())) {
                 continue;
             }
             var annotation = holder.newAnnotation(
@@ -203,7 +252,25 @@ public final class FrogletModuleAnnotator implements Annotator {
                     annotation = annotation.withFix(new AddFrogletImportIntention(candidate.qualifiedName()));
                 }
             }
-            annotation.create();
+                annotation.create();
+            }
+        // Qualified calls are resolved through include aliases. They are intentionally
+        // checked separately from direct calls (the latter must remain compatible with
+        // instance/member calls and type-qualified static members).
+        for (PsiElement element : PsiTreeUtil.collectElements(file, candidate ->
+            candidate.getFirstChild() == null && candidate.getNode() != null &&
+                (candidate.getNode().getElementType() == com.frogengine.froglet.psi.FrogletTokenTypes.IDENTIFIER ||
+                    candidate.getNode().getElementType() == com.frogengine.froglet.psi.FrogletTokenTypes.TYPE_NAME))) {
+            if (!isQualifiedCallTarget(element) || isEventCall(file, element)) continue;
+            String receiver = qualifiedReceiver(file, element);
+            if (receiver == null || FrogletModuleResolver.resolveIncludeAlias(file, receiver) == null) continue;
+            if (FrogletModuleResolver.resolveAliasMember(file, receiver, element.getText()) != null) continue;
+            holder.newAnnotation(
+                    HighlightSeverity.ERROR,
+                    "FLET1204 Undefined function '" + receiver + "." + element.getText() + "'."
+                )
+                .range(element)
+                .create();
         }
     }
 
@@ -215,6 +282,18 @@ public final class FrogletModuleAnnotator implements Annotator {
         }
         return FrogletGeneratedSyntax.NATIVE_SYMBOLS.stream().anyMatch(symbol ->
             symbol.name().equals(name) && FrogletProjectManifestSupport.isAutoIncluded(file, symbol.module()));
+    }
+
+    private static boolean isEventCall(FrogletFile file, PsiElement element) {
+        String source = file.getText();
+        int start = element.getTextOffset();
+        int lineStart = source.lastIndexOf('\n', Math.max(0, start - 1)) + 1;
+        String prefix = source.substring(lineStart, start);
+        if (prefix.matches("(?s).*\\b(?:on|emit)\\s*$")) return true;
+        if (prefix.matches("(?s).*\\b(?:on|emit)\\s+[\\p{L}_][\\p{L}\\p{Nd}_]*\\s*\\.$")) return true;
+        return source.substring(0, Math.min(source.length(), start + element.getTextLength()))
+            .matches("(?s).*\\b(?:export\\s+)?event\\s+" +
+                java.util.regex.Pattern.quote(element.getText()) + "\\s*\\([^)]*$");
     }
 
     private static boolean isDeclarationName(PsiElement element) {
@@ -236,9 +315,41 @@ public final class FrogletModuleAnnotator implements Annotator {
         return !prefix.matches("(?s).*\\.\\s*$") && !prefix.matches("(?s).*\\bfun\\s*$");
     }
 
+    private static boolean isQualifiedCallTarget(PsiElement element) {
+        String source = element.getContainingFile().getText();
+        int after = element.getTextRange().getEndOffset();
+        while (after < source.length() && Character.isWhitespace(source.charAt(after))) after++;
+        if (after >= source.length() || source.charAt(after) != '(') return false;
+        int before = element.getTextRange().getStartOffset() - 1;
+        while (before >= 0 && Character.isWhitespace(source.charAt(before))) before--;
+        return before >= 0 && source.charAt(before) == '.';
+    }
+
+    private static String qualifiedReceiver(FrogletFile file, PsiElement element) {
+        String source = file.getText();
+        int cursor = element.getTextRange().getStartOffset() - 1;
+        while (cursor >= 0 && Character.isWhitespace(source.charAt(cursor))) cursor--;
+        if (cursor < 0 || source.charAt(cursor) != '.') return null;
+        cursor--;
+        while (cursor >= 0 && Character.isWhitespace(source.charAt(cursor))) cursor--;
+        int end = cursor + 1;
+        while (cursor >= 0 && (Character.isLetterOrDigit(source.charAt(cursor)) || source.charAt(cursor) == '_')) cursor--;
+        return source.substring(cursor + 1, end);
+    }
+
     private static void error(
         AnnotationHolder holder,
         FrogletModuleResolver.ImportSpec spec,
+        String message
+    ) {
+        holder.newAnnotation(HighlightSeverity.ERROR, message)
+            .range(spec.range())
+            .create();
+    }
+
+    private static void error(
+        AnnotationHolder holder,
+        FrogletModuleResolver.IncludeSpec spec,
         String message
     ) {
         holder.newAnnotation(HighlightSeverity.ERROR, message)

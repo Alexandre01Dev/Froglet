@@ -16,6 +16,32 @@ import static org.junit.Assert.assertTrue;
 
 public final class FrogletEntryFileParsingTest {
     @Test
+    public void eventContractsHandlersAndEmitStatementsParseWithoutErrors() {
+        RecordingBuilder recording = new RecordingBuilder("""
+            export event damaged(amount: Int);
+            event scored(points: Int);
+            on scored(points) { print(points); }
+            on scored(other) { print(other); }
+            emit scored(7);
+            """);
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+        assertTrue(recording.errors().toString(), recording.errors().isEmpty());
+    }
+
+    @Test
+    public void includesAliasesAndQualifiedCallsParseWithoutErrors() {
+        RecordingBuilder recording = new RecordingBuilder("""
+            include std;
+            include core as engine;
+            include combat.events as combat;
+            engine.print(1);
+            on combat.damaged(amount) { engine.print(amount); }
+            """);
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+        assertTrue(recording.errors().toString(), recording.errors().isEmpty());
+    }
+
+    @Test
     public void functionsAndExecutableTopLevelCallsParseWithoutErrors() {
         String source = """
             fun factorial(value: Int): Int {

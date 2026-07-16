@@ -159,6 +159,8 @@ test("generated project grammar and package register froglet.fletproj", () => {
   assert.deepEqual(projectLanguage.filenames, ["froglet.fletproj"]);
   assert.ok(packageManifest.activationEvents.includes("onLanguage:froglet-project"));
   assert.match(JSON.stringify(grammar), /keyword\.declaration\.include/u);
+  assert.match(JSON.stringify(grammar), /keyword\.declaration\.startup/u);
+  assert.match(JSON.stringify(grammar), /keyword\.control\.startup-target/u);
 });
 
 test("package registers optional VM/IL function execution without a default function", () => {
@@ -211,7 +213,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.deepEqual(typeNames,
     [
       "Any", "Null", "Bool", "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16",
-      "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Disposable", "List", "Map", "Void",
+      "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Disposable", "List", "Map",
+      "Optional", "Void",
       "Sprite"
     ]);
   assert.deepEqual(stringMembers, [
@@ -290,7 +293,7 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.variables.preserveDeclarationLayout, true);
   assert.equal(language.interfaces.extension, ".fleti");
   assert.equal(language.collections.iteration, true);
-  assert.deepEqual(language.collections.genericTypes, ["List"]);
+  assert.deepEqual(language.collections.genericTypes, ["List", "Map"]);
   assert.equal(language.collections.slices, true);
   assert.equal(language.collections.negativeIndexes, true);
   assert.equal(language.collections.rangeIteration, true);

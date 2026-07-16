@@ -66,7 +66,8 @@ public final class FrogletParserDefinition implements ParserDefinition {
         if (node.getElementType() == FrogletElementTypes.FUNCTION_DECLARATION) {
             return new FrogletFunctionDeclaration(node);
         }
-        if (node.getElementType() == FrogletElementTypes.CLASS_DECLARATION) {
+        if (node.getElementType() == FrogletElementTypes.CLASS_DECLARATION ||
+            node.getElementType() == FrogletElementTypes.STRUCT_DECLARATION) {
             return new FrogletClassDeclaration(node);
         }
         if (node.getElementType() == FrogletElementTypes.INTERFACE_DECLARATION) {
@@ -110,7 +111,8 @@ public final class FrogletParserDefinition implements ParserDefinition {
         }
         if (node.getElementType() == FrogletElementTypes.NATIVE_FUNCTION ||
             node.getElementType() == FrogletElementTypes.NATIVE_TYPE ||
-            node.getElementType() == FrogletElementTypes.NATIVE_PROPERTY) {
+            node.getElementType() == FrogletElementTypes.NATIVE_PROPERTY ||
+            node.getElementType() == FrogletElementTypes.NATIVE_EVENT) {
             return new FrogletNativeDeclaration(node);
         }
         return new com.intellij.extapi.psi.ASTWrapperPsiElement(node);

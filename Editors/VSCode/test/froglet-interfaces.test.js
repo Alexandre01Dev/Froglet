@@ -114,3 +114,14 @@ test("native property interfaces preserve writable ref-target metadata", () => {
   assert.equal(interfaces.getMember("Sprite", "setPosition").isWritable, false);
   assert.match(source, /Writable: yes/u);
 });
+
+test("native event interfaces preserve qualified names, typed parameters, and physical navigation", () => {
+  const filePath = path.join(extensionRoot, "interfaces/core.fleti");
+  const parsed = parseInterface(readFileSync(filePath, "utf8"), filePath);
+  const update = parsed.events.find((event) => event.eventName === "game.update");
+  assert.equal(update.module, "core");
+  assert.equal(update.parameters[0].type, "Float");
+  assert.equal(update.canEmit, false);
+  const index = createInterfaceIndex([{ path: filePath, source: readFileSync(filePath, "utf8") }]);
+  assert.equal(index.getEvent("core", "game.update").path, path.resolve(filePath));
+});

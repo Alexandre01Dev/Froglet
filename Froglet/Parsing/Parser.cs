@@ -63,6 +63,9 @@ internal sealed class Parser
         if (Current.Kind == SyntaxKind.ImportKeyword)
             return ParseImportDeclaration();
 
+        if (Current.Kind == SyntaxKind.IncludeKeyword)
+            return ParseIncludeDeclaration();
+
         if (Current.Kind == SyntaxKind.ExcludeKeyword)
             return ParseExcludeDeclaration();
 
@@ -135,6 +138,12 @@ internal sealed class Parser
         if (Current.Kind == SyntaxKind.OnKeyword)
             return ParseEventDeclaration();
 
+        if (Current.Kind == SyntaxKind.EventKeyword)
+            return ParseEventContractDeclaration();
+
+        if (Current.Kind == SyntaxKind.EmitKeyword)
+            return ParseEmitStatement();
+
         return new ExpressionStatementSyntax(ParseExpression());
     }
 
@@ -162,6 +171,28 @@ internal sealed class Parser
         }
 
         return new ImportDeclarationSyntax(importKeyword, pathSegments, dotTokens);
+    }
+
+    private IncludeDeclarationSyntax ParseIncludeDeclaration()
+    {
+        SyntaxToken includeKeyword = MatchToken(SyntaxKind.IncludeKeyword);
+        List<SyntaxToken> pathSegments = [MatchToken(SyntaxKind.IdentifierToken)];
+        List<SyntaxToken> dotTokens = [];
+        while (Current.Kind == SyntaxKind.DotToken)
+        {
+            dotTokens.Add(NextToken());
+            pathSegments.Add(MatchToken(SyntaxKind.IdentifierToken));
+        }
+
+        SyntaxToken? asKeyword = null;
+        SyntaxToken? alias = null;
+        if (Current.Kind == SyntaxKind.AsKeyword)
+        {
+            asKeyword = NextToken();
+            alias = MatchToken(SyntaxKind.IdentifierToken);
+        }
+
+        return new IncludeDeclarationSyntax(includeKeyword, pathSegments, dotTokens, asKeyword, alias);
     }
 
     private ExcludeDeclarationSyntax ParseExcludeDeclaration()
@@ -715,6 +746,63 @@ internal sealed class Parser
         return new EventDeclarationSyntax(onKeyword, pathSegments, parameters, body);
     }
 
+    private EventContractDeclarationSyntax ParseEventContractDeclaration()
+    {
+        SyntaxToken eventKeyword = MatchToken(SyntaxKind.EventKeyword);
+        SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
+        List<ParameterSyntax> parameters = ParseParameterList();
+        SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
+        return new EventContractDeclarationSyntax(
+            eventKeyword,
+            identifier,
+            openParenthesis,
+            parameters,
+            closeParenthesis);
+    }
+
+    private EmitStatementSyntax ParseEmitStatement()
+    {
+        SyntaxToken emitKeyword = MatchToken(SyntaxKind.EmitKeyword);
+        List<SyntaxToken> pathSegments = [MatchToken(SyntaxKind.IdentifierToken)];
+        while (Current.Kind == SyntaxKind.DotToken)
+        {
+            NextToken();
+            pathSegments.Add(MatchToken(SyntaxKind.IdentifierToken));
+        }
+
+        SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
+        List<ExpressionSyntax> arguments = [];
+        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
+        {
+            arguments.Add(ParseExpression());
+            if (Current.Kind != SyntaxKind.CommaToken)
+                break;
+            NextToken();
+        }
+
+        SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
+        return new EmitStatementSyntax(
+            emitKeyword,
+            pathSegments,
+            openParenthesis,
+            arguments,
+            closeParenthesis);
+    }
+
+    private List<ParameterSyntax> ParseParameterList()
+    {
+        List<ParameterSyntax> parameters = [];
+        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
+        {
+            parameters.Add(ParseParameter());
+            if (Current.Kind != SyntaxKind.CommaToken)
+                break;
+            NextToken();
+        }
+        return parameters;
+    }
+
     private BlockStatementSyntax ParseRequiredBlock(string construct)
     {
         if (Current.Kind == SyntaxKind.OpenBraceToken)
@@ -1078,24 +1166,14 @@ internal sealed class Parser
 
     private ExpressionSyntax ParsePrimaryExpression()
     {
-        if (Current.Kind == SyntaxKind.IdentifierToken &&
-            Current.Text == "List" &&
-            Peek(1).Kind == SyntaxKind.LessToken)
+        int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken &&
+            Peek(1).Kind == SyntaxKind.LessToken
+                ? GetTypeReferenceTokenLength(0)
+                : 0;
+        if (genericTypeLength > 0 && Peek(genericTypeLength).Kind == SyntaxKind.OpenParenthesisToken)
         {
             TypeReferenceSyntax type = ParseTypeReference();
-            if (Current.Kind == SyntaxKind.OpenParenthesisToken)
-                return ParseGenericConstructionExpression(type);
-
-            Diagnostics.Report(
-                "FLET1102",
-                "A generic collection type must be constructed with '()' when used as an expression.",
-                _source,
-                type.Span);
-            return new LiteralExpressionSyntax(new SyntaxToken(
-                SyntaxKind.NumberToken,
-                type.Span.Start,
-                string.Empty,
-                0L));
+            return ParseGenericConstructionExpression(type);
         }
 
         if (Current.Kind == SyntaxKind.OpenBracketToken)

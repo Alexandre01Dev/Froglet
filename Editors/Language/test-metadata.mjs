@@ -18,7 +18,10 @@ const standardLibrary = await readFile(
   path.join(repositoryRoot, "Froglet/StandardLibrary/StandardFletModule.cs"),
   "utf8"
 );
-const eventNames = await readFile(path.join(repositoryRoot, "Froglet/Hosting/FletEventNames.cs"), "utf8");
+const eventNames = await readFile(
+  path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletEventNames.cs"),
+  "utf8"
+);
 const typeFacts = await readFile(path.join(repositoryRoot, "Froglet/Runtime/FletTypeFacts.cs"), "utf8");
 const coreModule = await readFile(
   path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletModule.cs"),
@@ -94,6 +97,8 @@ assert.ok(metadata.punctuation.includes("[") && metadata.punctuation.includes("]
 assert.ok(metadata.punctuation.includes("@"), "Generic annotation prefix must be represented in shared punctuation.");
 assert.ok(implementedKeywords.includes("null"), "null must be an implemented source literal.");
 assert.ok(implementedKeywords.includes("import"), "import must be an implemented source declaration.");
+assert.ok(implementedKeywords.includes("include"), "include must be an implemented source declaration.");
+assert.ok(implementedKeywords.includes("as"), "as must be an implemented include alias keyword.");
 assert.ok(implementedKeywords.includes("export"), "export must be an implemented source declaration.");
 assert.ok(implementedKeywords.includes("exclude"), "exclude must be an implemented source declaration.");
 assert.ok(implementedKeywords.includes("init"), "init must be an implemented constructor keyword.");
@@ -113,6 +118,8 @@ assert.match(syntaxNodes, /public bool IsReference/u);
 assert.equal(metadata.references.typeCompatibility, "invariant");
 assert.deepEqual(metadata.references.compoundAssignmentOperators, ["+=", "-=", "*=", "/=", "%="]);
 assert.equal(metadata.modules.sourceExtension, ".flet");
+assert.equal(metadata.modules.supportsAliases, true);
+assert.equal(metadata.modules.supportsQualifiedCalls, true);
 assert.equal(metadata.modules.resolutionBase, "entryDirectory");
 assert.equal(metadata.modules.privateByDefault, true);
 assert.equal(metadata.modules.supportsGroupedImports, true);
@@ -133,6 +140,9 @@ assert.equal(metadata.nullability.defaults.nullable, "null");
 assert.equal(metadata.nullability.defaults.list, "emptyMutable");
 assert.equal(metadata.nullability.defaults.map, "emptyMutable");
 assert.equal(metadata.nullability.defaults.class, "parameterlessInitOrDefaultableFields");
+assert.equal(metadata.nullability.explicitOptional.typeName, "Optional");
+assert.equal(metadata.nullability.explicitOptional.representation, "nullableValue");
+assert.deepEqual(metadata.nullability.explicitOptional.members, ["hasValue", "value", "orElse"]);
 assert.deepEqual(
   metadata.modules.importedFileTopLevels,
   ["import", "exclude", "privateFunction", "exportedFunction"]
@@ -141,6 +151,12 @@ assert.deepEqual(metadata.modules.exportedDeclarations, ["function", "entryClass
 assert.equal(metadata.modules.projectManifest.fileName, "froglet.fletproj");
 assert.deepEqual(metadata.modules.projectManifest.defaultAutoIncludes, ["std"]);
 assert.equal(metadata.modules.projectManifest.sourceExclusionKeyword, "exclude");
+assert.equal(metadata.modules.projectManifest.startupKeyword, "startup");
+assert.deepEqual(metadata.modules.projectManifest.startupTargets, ["root", "function", "event"]);
+assert.equal(metadata.modules.projectManifest.startupFileExtension, ".flet");
+assert.equal(metadata.modules.projectManifest.startupPathPolicy, "manifestRelativeSafe");
+assert.equal(metadata.modules.projectManifest.maxStartupDeclarations, 1);
+assert.deepEqual(metadata.modules.projectManifest.runnerOverrides, ["root", "function", "event"]);
 assert.equal(metadata.extensionArchitecture.include.aliasSyntax, "include <qualified.module> as <alias>");
 assert.equal(metadata.extensionArchitecture.use.scope, "module");
 assert.equal(metadata.extensionArchitecture.annotations.declaredByManifests, true);
@@ -526,7 +542,10 @@ for (const typeName of ["List", "Map"]) {
   ))].map((match) => match[1]).sort();
   assert.deepEqual(editorMembers, registeredMembers, `${typeName} member metadata drifted from the standard library.`);
 }
-assert.deepEqual(metadata.collections.genericTypes, ["List"]);
+assert.deepEqual(metadata.collections.genericTypes, ["List", "Map"]);
+assert.deepEqual(metadata.collections.genericArity, { List: 1, Map: 2 });
+assert.equal(metadata.collections.mutableVariance, "invariant");
+assert.equal(metadata.collections.rawTypes, "gradual");
 assert.equal(metadata.collections.recursiveTypeReferences, true);
 assert.equal(metadata.collections.listElementInference, true);
 assert.equal(metadata.collections.mixedIntFloatElementType, "Float");
@@ -590,7 +609,7 @@ const runtimeEventNames = [...eventNames.matchAll(/=\s*"([A-Za-z_][A-Za-z0-9_.]*
   .map((match) => match[1])
   .sort();
 assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(),
-  "Event completion metadata drifted from FletEventNames.cs.");
+  "Event completion metadata drifted from CoreFletEventNames.cs.");
 
 const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +
   standardLibrary + coreModule;

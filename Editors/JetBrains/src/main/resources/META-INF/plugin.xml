@@ -83,6 +83,9 @@
             language="Froglet"
             implementationClass="com.frogengine.froglet.modules.FrogletModuleAnnotator"/>
         <annotator
+            language="Froglet"
+            implementationClass="com.frogengine.froglet.modules.FrogletEventAnnotator"/>
+        <annotator
             language="FrogletProject"
             implementationClass="com.frogengine.froglet.project.FrogletProjectAnnotator"/>
         <annotator

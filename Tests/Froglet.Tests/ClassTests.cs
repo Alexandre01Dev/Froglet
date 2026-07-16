@@ -302,6 +302,70 @@ public sealed class ClassTests
     }
 
     [Fact]
+    public void Compile_TracksRequiredFieldsAcrossTryCatchAndFinally()
+    {
+        FletCompilationResult validCatch = FletCompilation.Create("""
+            class Profile {
+                String name;
+                init(useFallback: Bool) {
+                    try {
+                        if (useFallback) { throw Error("fallback"); }
+                        this.name = "frog";
+                    }
+                    catch (error: Error) {
+                        this.name = "anonymous";
+                    }
+                }
+            }
+            """).Compile(CreateHost());
+        FletCompilationResult validFinally = FletCompilation.Create("""
+            class Profile {
+                String name;
+                init() {
+                    try { Int value = 1; }
+                    finally { this.name = "frog"; }
+                }
+            }
+            """).Compile(CreateHost());
+        FletCompilationResult invalidCatch = FletCompilation.Create("""
+            class Profile {
+                String name;
+                init() {
+                    try { this.name = "frog"; }
+                    catch (error: Error) { print(error.message); }
+                }
+            }
+            """).Compile(CreateHost());
+
+        Assert.True(validCatch.IsSuccess, FormatDiagnostics(validCatch));
+        Assert.True(validFinally.IsSuccess, FormatDiagnostics(validFinally));
+        Assert.Contains(invalidCatch.Diagnostics, diagnostic => diagnostic.Code == "FLET1433");
+    }
+
+    [Fact]
+    public void Compile_PromotesTryVariablesOnlyWhenEveryCatchTerminates()
+    {
+        FletCompilationResult promoted = FletCompilation.Create("""
+            fun read(): Int {
+                try { Int value = 7; }
+                catch (error: Error) { return 0; }
+                return value;
+            }
+            Int result = read();
+            """).Compile(CreateHost());
+        FletCompilationResult scoped = FletCompilation.Create("""
+            fun read(): Int {
+                try { Int value = 7; }
+                catch (error: Error) { print(error.message); }
+                return value;
+            }
+            """).Compile(CreateHost());
+
+        Assert.True(promoted.IsSuccess, FormatDiagnostics(promoted));
+        Assert.Contains(scoped.Diagnostics, diagnostic => diagnostic.Code == "FLET1202");
+    }
+
+    [Fact]
     public void Compile_RequiresArgumentsWhenAClassDeclaresOnlyParameterizedInit()
     {
         const string classSource = """
@@ -745,6 +809,7 @@ public sealed class ClassTests
 
     private static FletHost CreateHost() => new FletHostBuilder()
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .AddModule(new TestGameFletModule())
         .Build();
 
     private static string FormatDiagnostics(FletCompilationResult result) =>

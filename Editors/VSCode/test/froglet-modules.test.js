@@ -16,6 +16,8 @@ const {
   getClassSymbols,
   getExportedGlobals,
   getAutoImportCandidates,
+  getAvailableEvents,
+  getIncludedSymbols,
   renameSymbol,
   parseProjectManifest,
   parseFeatureManifest,
@@ -33,6 +35,88 @@ test("source extension declarations preserve include aliases, use activations, a
   assert.deepEqual(module.uses.map((entry) => entry.moduleName), ["vendor.feature"]);
   assert.deepEqual(module.annotations.map((entry) => entry.name), ["Replicated"]);
   assert.equal(module.includeAliases.get("window"), "core.window");
+});
+
+test("include imports exported source symbols globally and exposes qualified alias calls/events", () => {
+  const root = path.resolve("/virtual/include-aliases");
+  const mainPath = path.join(root, "main.flet");
+  const sourcePath = path.join(root, "game/math.flet");
+  const source = "export fun add(left: Int, right: Int): Int { return left + right; }\n" +
+    "export event scored(points: Int);\n";
+  const mainSource = "include game.math;\ninclude game.math as math;\n" +
+    "var direct = add(1, 2);\nvar qualified = math.add(3, 4);\non math.scored(points) { }\n";
+  const index = createModuleIndex([
+    { path: mainPath, source: mainSource },
+    { path: sourcePath, source }
+  ], root);
+  const imported = getImportedSymbols(index, mainPath);
+  assert.equal(imported.get("add").returnType, "Int");
+  const aliases = getIncludedSymbols(index, mainPath).aliases;
+  assert.ok(aliases.some((entry) => entry.qualifiedName === "math.add"));
+  assert.equal(getAvailableEvents(index, mainPath).get("math.scored").parameters[0].typeName, "Int");
+  const target = resolveSymbolAt(index, mainPath, mainSource.indexOf("math.add") + 6);
+  assert.equal(target.path, sourcePath);
+  assert.equal(target.name, "add");
+  assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1262"), false);
+});
+
+test("include aliases and direct include names report FLET1308 conflicts", () => {
+  const root = path.resolve("/virtual/include-alias-conflicts");
+  const mainPath = path.join(root, "main.flet");
+  const sourcePath = path.join(root, "game/math.flet");
+  const index = createModuleIndex([
+    { path: mainPath, source: "fun math() { }\ninclude game.math as math;\ninclude game.math as math;\ninclude game.math;" },
+    { path: sourcePath, source: "export fun add() { return 1; }" }
+  ], root);
+  assert.ok(index.diagnostics.filter((entry) => entry.code === "FLET1308").length >= 2);
+});
+
+test("include aliases cannot be shadowed by local or ref declarations", () => {
+  const root = path.resolve("/virtual/include-alias-scope");
+  const index = createModuleIndex([
+    { path: path.join(root, "main.flet"), source:
+      "include game.math as math;\nclass Holder { readonly math: String = \"x\"; }\n" +
+      "fun run(math: Int): Void { var math = 1; ref var math = value; }" },
+    { path: path.join(root, "game/math.flet"), source: "export fun add() { return 1; }" }
+  ], root);
+  assert.ok(index.diagnostics.filter((entry) => entry.code === "FLET1308").length >= 4);
+});
+
+test("aliased native modules keep events qualified", () => {
+  const root = path.resolve("/virtual/include-native-alias");
+  const mainPath = path.join(root, "main.flet");
+  const core = readFileSync(path.resolve(__dirname, "../interfaces/core.fleti"), "utf8");
+  const interfaces = require("../src/froglet-interfaces").createInterfaceIndex([{
+    path: path.resolve(__dirname, "../interfaces/core.fleti"), source: core
+  }]);
+  const index = createModuleIndex([
+    { path: mainPath, source: "include core as engine;\non game.update(dt) { }\non engine.game.update(dt) { }" }
+  ], root, interfaces.allFunctions(), { autoIncludes: [] }, [], interfaces);
+  const events = getAvailableEvents(index, mainPath);
+  assert.equal(events.has("game.update"), false);
+  assert.equal(events.get("engine.game.update").parameters[0].type ??
+    events.get("engine.game.update").parameters[0].typeName, "Float");
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1262"));
+});
+
+test("event contracts infer handler parameters, enforce availability, and protect native/source emitters", () => {
+  const root = path.resolve("/virtual/events");
+  const eventFile = path.join(root, "events.flet");
+  const mainFile = path.join(root, "main.flet");
+  const core = readFileSync(path.resolve(__dirname, "../interfaces/core.fleti"), "utf8");
+  const interfaces = require("../src/froglet-interfaces").createInterfaceIndex([{
+    path: path.resolve(__dirname, "../interfaces/core.fleti"), source: core
+  }]);
+  const index = createModuleIndex([
+    { path: eventFile, source: "export event scored(points: Int);" },
+    { path: mainFile, source: "include core;\nimport events.scored;\non scored(points) { }\non scored(other) { print(other); }\nemit scored(1);\nemit game.update(1);" }
+  ], root, interfaces.allFunctions(), { autoIncludes: [] }, [], interfaces);
+  assert.equal(getAvailableEvents(index, mainFile).get("scored").parameters[0].typeName, "Int");
+  assert.equal(index.modules.find((module) => module.path === mainFile).eventHandlers.length, 2);
+  assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1260"), false);
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1267"));
+  assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1265"));
+  assert.equal(index.diagnostics.some((entry) => entry.code === "FLET1262"), false);
 });
 
 test("annotations are resolved only from authorized active feature manifests", () => {
@@ -161,6 +245,47 @@ test("project manifests replace default std and report duplicate or unknown incl
 
   assert.deepEqual(manifest.autoIncludes, ["core", "missing"]);
   assert.deepEqual(manifest.diagnostics.map((entry) => entry.code), ["FLET1502", "FLET1504"]);
+});
+
+test("project manifests parse one safe startup declaration and reject duplicates or unsafe targets", () => {
+  const manifest = parseProjectManifest(
+    "include std\nstartup Scripts/Game.flet function main\nstartup Scripts/Other.flet root\n",
+    "/virtual/froglet.fletproj",
+    new Set(["std"])
+  );
+  assert.deepEqual(manifest.startup && {
+    path: manifest.startup.path,
+    targetKind: manifest.startup.targetKind,
+    targetName: manifest.startup.targetName
+  }, { path: "Scripts/Game.flet", targetKind: "function", targetName: "main" });
+  assert.deepEqual(manifest.diagnostics.map((entry) => entry.code), ["FLET1506"]);
+
+  const invalid = parseProjectManifest(
+    "startup ../Game.flet root\nstartup /tmp/Game.flet root\nstartup Scripts/Game.txt root\n" +
+    "startup Scripts/Game.flet function bad-name\nstartup Scripts/Game.flet event scored\n",
+    "/virtual/froglet.fletproj",
+    new Set()
+  );
+  assert.equal(invalid.diagnostics.filter((entry) => entry.code === "FLET1505").length, 5);
+});
+
+test("startup validation resolves source functions/events and reports missing targets", () => {
+  const root = path.resolve("/virtual/startup-validation");
+  const gamePath = path.join(root, "Scripts/Game.flet");
+  const manifest = parseProjectManifest(
+    "startup Scripts/Game.flet function main\n",
+    path.join(root, "froglet.fletproj"),
+    new Set(),
+    { files: [{ path: gamePath, source: "fun main(): Void { }\nevent scored(points: Int);" }] }
+  );
+  assert.equal(manifest.diagnostics.length, 0);
+  const missing = parseProjectManifest(
+    "startup Scripts/Game.flet function missing\n",
+    path.join(root, "froglet.fletproj"),
+    new Set(),
+    { files: [{ path: gamePath, source: "fun main(): Void { }" }] }
+  );
+  assert.deepEqual(missing.diagnostics.map((entry) => entry.code), ["FLET1505"]);
 });
 
 test("auto-includes obey per-file exclude while explicit imports win", () => {

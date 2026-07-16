@@ -25,11 +25,23 @@ public final class FrogletRunnerCommand {
             "--mode",
             options.mode().argument()
         ));
-        if (!options.functionName().isBlank()) {
+        int startupSelections = (options.root() ? 1 : 0) + (!options.functionName().isBlank() ? 1 : 0) +
+            (!options.eventName().isBlank() ? 1 : 0);
+        if (startupSelections > 1) {
+            throw new IllegalArgumentException("Use only one of --root, --function, or --event.");
+        }
+        if (options.root()) {
+            command.add("--root");
+        } else if (!options.functionName().isBlank()) {
             command.addAll(List.of("--function", options.functionName().strip()));
             for (String argument : options.arguments()) command.addAll(List.of("--arg", argument));
+        } else if (!options.eventName().isBlank()) {
+            command.addAll(List.of("--event", options.eventName().strip()));
+            for (String argument : options.arguments()) command.addAll(List.of("--arg", argument));
         } else if (!options.arguments().isEmpty()) {
-            throw new IllegalArgumentException("Function arguments require a --function selection.");
+            if (!entryFile.toString().toLowerCase(java.util.Locale.ROOT).endsWith(".fletproj")) {
+                throw new IllegalArgumentException("Function/event arguments require a startup target selection.");
+            }
         }
         if (options.mode() == Mode.VM && options.budgetMode() != BudgetMode.OFF) {
             throw new IllegalArgumentException("--budget-mode is available only in IL mode.");
@@ -50,12 +62,15 @@ public final class FrogletRunnerCommand {
 
     public static BackendStatus backendStatus(Options options) {
         if (options.mode() == Mode.VM) {
-            if (!options.functionName().isBlank()) {
+            if (!options.functionName().isBlank() || !options.eventName().isBlank()) {
                 return new BackendStatus(
-                    "VM (function)",
-                    "VM function mode initializes the module, preserves its globals, then invokes the named " +
-                        "function with an independent exact instruction budget. CLI arguments are scalars only; Core " +
-                        "window projects are unsupported with --function."
+                    options.eventName().isBlank() ? "VM (function)" : "VM (event)",
+                    options.eventName().isBlank()
+                        ? "VM function mode initializes the module, preserves its globals, then invokes the named " +
+                            "function with an independent exact instruction budget. CLI arguments are scalars only; Core " +
+                            "window projects are unsupported with --function."
+                        : "VM event mode initializes the module, preserves its globals, then dispatches the selected " +
+                            "event once. CLI arguments are scalars only; Core window projects are unsupported with --event."
                 );
             }
             return new BackendStatus(
@@ -63,11 +78,11 @@ public final class FrogletRunnerCommand {
                 "VM bytecode execution selected; a configured maximum uses exact instruction accounting."
             );
         }
-        if (!options.functionName().isBlank()) {
+        if (!options.functionName().isBlank() || !options.eventName().isBlank()) {
             return new BackendStatus(
-                "IL strict function",
-                "Typed .NET IL selected. All Froglet bytecode opcodes are IL-capable; strict function mode never " +
-                    "falls back. Core window projects are unsupported with --function. " +
+                options.eventName().isBlank() ? "IL strict function" : "IL strict event",
+                "Typed .NET IL selected. All Froglet bytecode opcodes are IL-capable; strict target mode never " +
+                    "falls back. Core window projects are unsupported with --function/--event. " +
                     ilBudgetDescription(options)
             );
         }
@@ -154,6 +169,8 @@ public final class FrogletRunnerCommand {
     public record Options(
         Mode mode,
         String functionName,
+        String eventName,
+        boolean root,
         List<String> arguments,
         BudgetMode budgetMode,
         String maxInstructions,
@@ -161,7 +178,22 @@ public final class FrogletRunnerCommand {
         String height,
         String title
     ) {
+        public Options(
+            Mode mode,
+            String functionName,
+            List<String> arguments,
+            BudgetMode budgetMode,
+            String maxInstructions,
+            String width,
+            String height,
+            String title
+        ) {
+            this(mode, functionName, "", false, arguments, budgetMode, maxInstructions, width, height, title);
+        }
+
         public Options {
+            functionName = functionName == null ? "" : functionName;
+            eventName = eventName == null ? "" : eventName;
             arguments = List.copyOf(arguments);
         }
     }

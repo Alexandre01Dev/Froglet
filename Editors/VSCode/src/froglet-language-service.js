@@ -12,6 +12,11 @@ function getHoverInfo(source, offset, callables, visibleValues = new Map(), opti
   }
   const token = tokens[tokenIndex];
   if (tokens[tokenIndex - 1]?.text === ".") {
+    const qualifiedName = collectQualifiedName(tokens, tokenIndex);
+    const qualified = options.getQualifiedMember?.(qualifiedName);
+    if (qualified) {
+      return hoverDescriptor(qualified, token);
+    }
     const receiverType = options.symbols
       ? inferReceiverType(source, token.start, options.symbols)
       : "Any";
@@ -46,6 +51,16 @@ function getHoverInfo(source, offset, callables, visibleValues = new Map(), opti
   } : undefined;
 }
 
+function collectQualifiedName(tokens, tokenIndex) {
+  const parts = [tokens[tokenIndex]?.text];
+  let cursor = tokenIndex - 1;
+  while (cursor >= 0 && tokens[cursor].text === "." && tokens[cursor - 1]?.kind === "identifier") {
+    parts.unshift(tokens[cursor - 1].text);
+    cursor -= 2;
+  }
+  return parts.filter(Boolean).join(".");
+}
+
 function getSignatureContext(source, caretOffset, callables, options = {}) {
   const tokens = tokenize(source.slice(0, Math.min(caretOffset, source.length)))
     .filter((token) => token.kind !== "comment");
@@ -68,6 +83,20 @@ function getSignatureContext(source, caretOffset, callables, options = {}) {
     }
     let symbol;
     if (tokens[index - 2]?.text === ".") {
+      const qualifiedEventName = `${tokens[index - 3]?.text ?? ""}.${nameToken.text}`;
+      if (callables.has(qualifiedEventName) &&
+          (tokens[index - 4]?.text === "on" || tokens[index - 4]?.text === "emit" ||
+            tokens[index - 4]?.kind === "identifier")) {
+        symbol = callables.get(qualifiedEventName);
+      }
+      if (symbol) {
+        return {
+          name: qualifiedEventName,
+          openParenthesis: tokens[index].start,
+          activeParameter: countActiveParameter(tokens, index + 1),
+          symbol
+        };
+      }
       const receiverType = options.symbols
         ? inferReceiverType(source, nameToken.start, options.symbols)
         : "Any";

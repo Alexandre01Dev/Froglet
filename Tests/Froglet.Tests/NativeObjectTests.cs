@@ -91,6 +91,7 @@ public sealed class NativeObjectTests
 
     private static FletHost CreateHost(CounterModule module) => new FletHostBuilder()
         .AddModule(module, exposeGlobally: true)
+        .AddModule(new TestGameFletModule())
         .Build();
 
     private static string FormatDiagnostics(FletCompilationResult result) =>

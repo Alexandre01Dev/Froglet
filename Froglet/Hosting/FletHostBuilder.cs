@@ -20,6 +20,7 @@ public sealed class FletHostBuilder
         HashSet<string> nativeTypeNames = new(StringComparer.Ordinal);
         HashSet<string> moduleNames = new(StringComparer.Ordinal);
         List<FletModuleInfo> moduleInfos = [];
+        Dictionary<string, NativeEventDescriptor> eventsByName = new(StringComparer.Ordinal);
 
         foreach (ModuleRegistration registration in _modules)
         {
@@ -81,6 +82,16 @@ public sealed class FletHostBuilder
                 }
                 candidates.Add(descriptor);
             }
+
+            foreach (FletModuleBuilder.PendingNativeEvent nativeEvent in builder.Events)
+            {
+                NativeEventDescriptor descriptor = new(module.Info.Name, nativeEvent.Name, nativeEvent.Interface);
+                if (!eventsByName.TryAdd(nativeEvent.Name, descriptor))
+                {
+                    throw new InvalidOperationException(
+                        $"Native event '{nativeEvent.Name}' is already registered by another module.");
+                }
+            }
         }
 
         Dictionary<string, NativeMemberDescriptor[]> memberArrays = membersByName.ToDictionary(
@@ -93,6 +104,7 @@ public sealed class FletHostBuilder
             membersByType,
             memberArrays,
             nativeTypeNames,
+            eventsByName,
             moduleInfos);
     }
 

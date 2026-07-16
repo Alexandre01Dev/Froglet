@@ -28,7 +28,7 @@ public readonly struct FletFieldHandle
     public FletValue GetValue()
     {
         _owner.EnsureValid();
-        return _owner.VirtualMachine.CopyBoundaryValue(_owner.Value.GetField(_slot));
+        return _owner.Runtime.CopyBoundaryValue(_owner.Value.GetField(_slot));
     }
 
     public void SetValue(FletValue value)
@@ -45,7 +45,7 @@ public readonly struct FletFieldHandle
                 nameof(value));
         }
 
-        _owner.Value.SetField(_slot, _owner.VirtualMachine.CopyBoundaryValue(value));
+        _owner.Value.SetField(_slot, _owner.Runtime.CopyBoundaryValue(value));
     }
 
     public FletObjectHandle GetObject()
@@ -54,6 +54,6 @@ public readonly struct FletFieldHandle
         if (value.Kind != FletValueKind.Object)
             throw new InvalidOperationException($"Field '{Name}' does not contain a Froglet object.");
 
-        return _owner.VirtualMachine.CreateObjectHandle(value.AsObject());
+        return _owner.Runtime.CreateObjectHandle(value.AsObject());
     }
 }

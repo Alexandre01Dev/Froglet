@@ -1,61 +1,392 @@
+using System.Reflection;
+using Froglet.Bytecode;
 using Froglet.Runtime;
+using Froglet.Text;
 
 namespace Froglet.Compilation.Il;
 
-/// <summary>Represents one generated IL artifact containing module initialization and event handlers.</summary>
-public sealed class FletIlCompiledModule
+/// <summary>Represents one generated IL artifact containing module initialization and callable exports.</summary>
+public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHandleOwner, IDisposable
 {
+    private readonly BytecodeModule _bytecodeModule;
     private readonly IReadOnlyDictionary<int, FletIlCompiledFunction> _functions;
     private readonly IReadOnlyDictionary<string, FletIlCompiledFunction> _eventHandlers;
+    private readonly IReadOnlyDictionary<string, IReadOnlyList<FletIlCompiledFunction>> _eventHandlerGroups;
+    private readonly FieldInfo?[] _globalFields;
+    private readonly IlDynamicOperations.IlContextLease _contextLease;
+    private long _handleGeneration;
+    private int _executionState;
+    private bool _isInitialized;
+    private bool _isDisposed;
 
     internal FletIlCompiledModule(
+        BytecodeModule bytecodeModule,
         FletIlCompiledFunction initializer,
-        IReadOnlyDictionary<string, FletIlCompiledFunction> eventHandlers,
-        IReadOnlyDictionary<int, FletIlCompiledFunction> functions)
+        IReadOnlyDictionary<string, IReadOnlyList<FletIlCompiledFunction>> eventHandlers,
+        IReadOnlyDictionary<int, FletIlCompiledFunction> functions,
+        FieldInfo?[] globalFields,
+        IlDynamicOperations.IlContextLease contextLease)
     {
+        _bytecodeModule = bytecodeModule ?? throw new ArgumentNullException(nameof(bytecodeModule));
         Initializer = initializer ?? throw new ArgumentNullException(nameof(initializer));
-        _eventHandlers = eventHandlers ?? throw new ArgumentNullException(nameof(eventHandlers));
+        _eventHandlerGroups = eventHandlers ?? throw new ArgumentNullException(nameof(eventHandlers));
+        _eventHandlers = eventHandlers.ToDictionary(
+            pair => pair.Key,
+            pair => pair.Value[0],
+            StringComparer.Ordinal);
         _functions = functions ?? throw new ArgumentNullException(nameof(functions));
+        _globalFields = globalFields ?? throw new ArgumentNullException(nameof(globalFields));
+        _contextLease = contextLease ?? throw new ArgumentNullException(nameof(contextLease));
     }
 
     /// <summary>Gets the generated module initializer.</summary>
     public FletIlCompiledFunction Initializer { get; }
 
-    /// <summary>Gets the generated event handlers keyed by their Froglet event name.</summary>
+    /// <summary>Gets the first generated handler for each event as a compatibility view.</summary>
     public IReadOnlyDictionary<string, FletIlCompiledFunction> EventHandlers => _eventHandlers;
 
-    /// <summary>Runs the module initializer and preserves its generated global state for later events.</summary>
-    public object? Initialize() => Initializer.Invoke();
+    /// <summary>Gets every generated handler grouped by event name in source declaration order.</summary>
+    public IReadOnlyDictionary<string, IReadOnlyList<FletIlCompiledFunction>> EventHandlerGroups =>
+        _eventHandlerGroups;
 
-    /// <summary>Invokes an event handler from this generated module.</summary>
+    /// <summary>Gets whether the generated module initializer completed successfully.</summary>
+    public bool IsInitialized => _isInitialized;
+
+    /// <summary>Runs the module initializer and preserves its generated global state for later calls.</summary>
+    public object? Initialize()
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        EnterExecution();
+        _isInitialized = false;
+        _handleGeneration++;
+        try
+        {
+            object? result = Initializer.Invoke();
+            _isInitialized = true;
+            return result;
+        }
+        finally
+        {
+            ExitExecution();
+        }
+    }
+
+    /// <summary>Invokes every handler for an event from this generated module.</summary>
     public object? InvokeEvent(string eventName, params object?[] arguments)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
-        if (!_eventHandlers.TryGetValue(eventName, out FletIlCompiledFunction? handler))
+        IReadOnlyList<FletIlCompiledFunction> handlers = GetEventHandlers(eventName);
+        return InvokeGenerated(() =>
         {
-            throw new KeyNotFoundException(
-                $"Froglet event '{eventName}' was not declared in the compiled module.");
-        }
-
-        return handler.Invoke(arguments);
+            object? result = null;
+            foreach (FletIlCompiledFunction handler in handlers)
+                result = handler.Invoke(arguments);
+            return result;
+        });
     }
 
     /// <summary>Invokes an event using Froglet values, converting them to the generated event signature.</summary>
     public object? InvokeEventValues(string eventName, params FletValue[] arguments)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
-        if (!_eventHandlers.TryGetValue(eventName, out FletIlCompiledFunction? handler))
+        IReadOnlyList<FletIlCompiledFunction> handlers = GetEventHandlers(eventName);
+        return InvokeGenerated(() =>
         {
-            throw new KeyNotFoundException(
-                $"Froglet event '{eventName}' was not declared in the compiled module.");
-        }
-
-        return handler.InvokeFletValues(arguments);
+            object? result = null;
+            foreach (FletIlCompiledFunction handler in handlers)
+                result = handler.InvokeFletValues(arguments);
+            return result;
+        });
     }
 
     /// <summary>Tries to get a generated event handler without throwing for missing events.</summary>
     public bool TryGetEventHandler(string eventName, out FletIlCompiledFunction? handler) =>
         _eventHandlers.TryGetValue(eventName, out handler);
 
+    /// <inheritdoc />
+    public bool TryGetExportedValue(string name, out FletValue value)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        EnsureExportAccess();
+        foreach (FletExportedGlobal exportedGlobal in _bytecodeModule.ExportedGlobals)
+        {
+            if (!string.Equals(exportedGlobal.Name, name, StringComparison.Ordinal))
+                continue;
+
+            value = ReadGlobal(exportedGlobal.Slot);
+            return true;
+        }
+
+        value = FletValue.Null;
+        return false;
+    }
+
+    /// <inheritdoc />
+    public FletObjectHandle GetExportedObject(string name)
+    {
+        if (!TryGetExportedValue(name, out FletValue value))
+            throw new KeyNotFoundException($"Froglet does not export a global named '{name}'.");
+        if (value.Kind != FletValueKind.Object)
+            throw new InvalidOperationException($"Exported global '{name}' is not a Froglet object.");
+
+        return CreateObjectHandle(value.AsObject());
+    }
+
+    /// <inheritdoc />
+    public FletTypeHandle GetExportedType(string name)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        EnsureExportAccess();
+        foreach (FletClass definition in _bytecodeModule.Classes)
+        {
+            if (definition.IsExported && string.Equals(definition.Name, name, StringComparison.Ordinal))
+                return new FletTypeHandle(this, definition, _handleGeneration);
+        }
+
+        throw new KeyNotFoundException($"Froglet does not export a type named '{name}'.");
+    }
+
+    /// <summary>Releases the generated IL runtime context and invalidates its handles.</summary>
+    public void Dispose()
+    {
+        if (_isDisposed)
+            return;
+        if (Volatile.Read(ref _executionState) != 0)
+            throw new InvalidOperationException("The Froglet IL module cannot be disposed while it is executing.");
+
+        _isDisposed = true;
+        _isInitialized = false;
+        _handleGeneration++;
+        _contextLease.Dispose();
+        GC.SuppressFinalize(this);
+    }
+
     internal FletIlCompiledFunction GetFunction(int functionId) => _functions[functionId];
+
+    long IFletRuntimeHandleOwner.HandleGeneration => _handleGeneration;
+
+    bool IFletRuntimeHandleOwner.IsHandleValid(long generation) => IsHandleValid(generation);
+
+    void IFletRuntimeHandleOwner.EnsureHandleAccess(long generation) => EnsureHandleAccess(generation);
+
+    FletObjectHandle IFletRuntimeHandleOwner.CreateObjectHandle(FletObject value) => CreateObjectHandle(value);
+
+    FletValue IFletRuntimeHandleOwner.CopyBoundaryValue(FletValue value) => CopyBoundaryValue(value);
+
+    FletValue IFletRuntimeHandleOwner.GetStaticFieldValue(FletStaticField field) =>
+        CopyBoundaryValue(ReadGlobal(field.GlobalSlot));
+
+    void IFletRuntimeHandleOwner.SetStaticFieldValue(FletStaticField field, FletValue value) =>
+        WriteGlobal(field.GlobalSlot, CopyBoundaryValue(value));
+
+    FletExecutionResult IFletRuntimeHandleOwner.InvokeObjectMethod(
+        FletObjectHandle owner,
+        FletMethod method,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options) =>
+        InvokeObjectMethod(owner, method, arguments, options);
+
+    FletExecutionResult IFletRuntimeHandleOwner.InvokeStaticMethod(
+        FletTypeHandle owner,
+        FletMethod method,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options) =>
+        InvokeStaticMethod(owner, method, arguments, options);
+
+    private IReadOnlyList<FletIlCompiledFunction> GetEventHandlers(string eventName)
+    {
+        if (!_eventHandlerGroups.TryGetValue(eventName, out IReadOnlyList<FletIlCompiledFunction>? handlers))
+        {
+            throw new KeyNotFoundException(
+                $"Froglet event '{eventName}' was not declared in the compiled module.");
+        }
+
+        return handlers;
+    }
+
+    private object? InvokeGenerated(Func<object?> invocation)
+    {
+        EnsureInitialized();
+        EnterExecution();
+        try
+        {
+            return invocation();
+        }
+        finally
+        {
+            ExitExecution();
+        }
+    }
+
+    private FletExecutionResult InvokeObjectMethod(
+        FletObjectHandle owner,
+        FletMethod method,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options)
+    {
+        if (!ReferenceEquals(owner.Runtime, this) || !IsHandleValid(owner.Generation))
+            return Failure("FLET4005", "The Froglet object handle is invalid.");
+        if (arguments.Length != method.ParameterCount)
+        {
+            return Failure(
+                "FLET4006",
+                $"Method '{method.Name}' expects {method.ParameterCount} argument(s), " +
+                $"but received {arguments.Length}.");
+        }
+        if (!_functions.TryGetValue(method.FunctionId, out FletIlCompiledFunction? function))
+            return Failure("FLET9010", $"Method '{method.Name}' was not emitted into the IL module.");
+
+        FletValue[] invocationArguments = new FletValue[arguments.Length + 1];
+        invocationArguments[0] = FletValue.FromObject(owner.Value);
+        CopyArguments(method.FunctionId, arguments, invocationArguments.AsSpan(1));
+        return InvokeHostFunction(function, invocationArguments, options);
+    }
+
+    private FletExecutionResult InvokeStaticMethod(
+        FletTypeHandle owner,
+        FletMethod method,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options)
+    {
+        if (!ReferenceEquals(owner.Runtime, this) || !IsHandleValid(owner.Generation))
+            return Failure("FLET4011", "The Froglet type handle is invalid.");
+        if (arguments.Length != method.ParameterCount)
+        {
+            return Failure(
+                "FLET4012",
+                $"Static method '{owner.Name}.{method.Name}' expects {method.ParameterCount} argument(s), " +
+                $"but received {arguments.Length}.");
+        }
+        if (!_functions.TryGetValue(method.FunctionId, out FletIlCompiledFunction? function))
+            return Failure("FLET9010", $"Static method '{owner.Name}.{method.Name}' was not emitted into the IL module.");
+
+        FletValue[] invocationArguments = new FletValue[arguments.Length];
+        CopyArguments(method.FunctionId, arguments, invocationArguments);
+        return InvokeHostFunction(function, invocationArguments, options);
+    }
+
+    private FletExecutionResult InvokeHostFunction(
+        FletIlCompiledFunction function,
+        FletValue[] arguments,
+        FletExecutionOptions? options)
+    {
+        if (options is not null && options.InstructionBudget != function.InstructionBudgetLimit)
+        {
+            string generatedBudget = function.InstructionBudgetLimit?.ToString() ?? "off";
+            return Failure(
+                "FLET4013",
+                $"This IL module was compiled with instruction budget '{generatedBudget}'; " +
+                $"the invocation requested '{options.InstructionBudget}'.");
+        }
+        if (Interlocked.CompareExchange(ref _executionState, 1, 0) != 0)
+            return Failure("FLET4007", "The Froglet IL module is already executing.");
+
+        try
+        {
+            object? result = function.InvokeFletValues(arguments);
+            FletValue value = result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);
+            return FletExecutionResult.Success(value, function.ExecutedInstructionCount);
+        }
+        catch (Exception exception)
+        {
+            FletRuntimeError error = IlDynamicOperations.GetExceptionValue(Unwrap(exception)).AsError();
+            return FletExecutionResult.Failure(error, function.ExecutedInstructionCount);
+        }
+        finally
+        {
+            Volatile.Write(ref _executionState, 0);
+        }
+    }
+
+    private void CopyArguments(
+        int functionId,
+        ReadOnlySpan<FletValue> source,
+        Span<FletValue> destination)
+    {
+        FletFunction definition = _bytecodeModule.Functions[functionId];
+        for (int index = 0; index < source.Length; index++)
+        {
+            destination[index] = definition.Parameters[index].IsReference
+                ? source[index]
+                : CopyBoundaryValue(source[index]);
+        }
+    }
+
+    private FletObjectHandle CreateObjectHandle(FletObject value) =>
+        new(this, value, _handleGeneration);
+
+    private FletValue CopyBoundaryValue(FletValue value) =>
+        IlDynamicOperations.CopyValue(_contextLease.ContextId, value);
+
+    private FletValue ReadGlobal(int slot)
+    {
+        FieldInfo field = GetGlobalField(slot);
+        object? value = field.GetValue(null);
+        return value is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(value);
+    }
+
+    private void WriteGlobal(int slot, FletValue value)
+    {
+        FieldInfo field = GetGlobalField(slot);
+        field.SetValue(null, FletIlCompiledFunction.ConvertFletValue(value, field.FieldType));
+    }
+
+    private FieldInfo GetGlobalField(int slot)
+    {
+        if ((uint)slot >= (uint)_globalFields.Length || _globalFields[slot] is not FieldInfo field)
+        {
+            string name = (uint)slot < (uint)_bytecodeModule.GlobalNames.Count
+                ? _bytecodeModule.GlobalNames[slot]
+                : slot.ToString();
+            throw new InvalidOperationException($"Global '{name}' was not emitted into the IL module.");
+        }
+
+        return field;
+    }
+
+    private bool IsHandleValid(long generation) =>
+        !_isDisposed && _isInitialized && generation == _handleGeneration;
+
+    private void EnsureHandleAccess(long generation)
+    {
+        if (!IsHandleValid(generation))
+            throw new InvalidOperationException("The Froglet IL runtime handle is no longer valid.");
+        if (Volatile.Read(ref _executionState) != 0)
+            throw new InvalidOperationException("Froglet handles cannot be accessed while the IL module is executing.");
+    }
+
+    private void EnsureExportAccess()
+    {
+        EnsureInitialized();
+        if (Volatile.Read(ref _executionState) != 0)
+            throw new InvalidOperationException("Froglet exports cannot be accessed while the IL module is executing.");
+    }
+
+    private void EnsureInitialized()
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!_isInitialized)
+            throw new InvalidOperationException("The Froglet IL module has not completed initialization.");
+    }
+
+    private void EnterExecution()
+    {
+        if (Interlocked.CompareExchange(ref _executionState, 1, 0) != 0)
+            throw new InvalidOperationException("The Froglet IL module is already executing.");
+    }
+
+    private void ExitExecution() => Volatile.Write(ref _executionState, 0);
+
+    private static FletExecutionResult Failure(string code, string message) =>
+        FletExecutionResult.Failure(new FletRuntimeError(
+            code,
+            message,
+            "<generated-il>",
+            new TextSpan(0, 0),
+            new TextPosition(1, 1)));
+
+    private static Exception Unwrap(Exception exception) =>
+        exception is TargetInvocationException { InnerException: not null } target
+            ? Unwrap(target.InnerException!)
+            : exception;
 }

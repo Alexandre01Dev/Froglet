@@ -2,14 +2,14 @@ namespace Froglet.Runtime;
 
 public sealed class FletObjectHandle
 {
-    internal FletObjectHandle(FletVirtualMachine virtualMachine, FletObject value, long generation)
+    internal FletObjectHandle(IFletRuntimeHandleOwner runtime, FletObject value, long generation)
     {
-        VirtualMachine = virtualMachine;
+        Runtime = runtime;
         Value = value;
         Generation = generation;
     }
 
-    internal FletVirtualMachine VirtualMachine { get; }
+    internal IFletRuntimeHandleOwner Runtime { get; }
 
     internal FletObject Value { get; }
 
@@ -19,7 +19,7 @@ public sealed class FletObjectHandle
 
     public long Identity => Value.Identity;
 
-    public bool IsValid => VirtualMachine.IsObjectHandleValid(this);
+    public bool IsValid => Runtime.IsHandleValid(Generation);
 
     public FletValue ToValue()
     {
@@ -27,14 +27,14 @@ public sealed class FletObjectHandle
         return FletValue.FromObject(Value);
     }
 
-    /// <summary>Creates a handle for another Froglet object owned by the same virtual machine.</summary>
+    /// <summary>Creates a handle for another Froglet object owned by the same runtime.</summary>
     public FletObjectHandle CreateHandle(FletValue value)
     {
         EnsureValid();
         if (value.Kind != FletValueKind.Object)
             throw new ArgumentException("Expected a Froglet object value.", nameof(value));
 
-        return VirtualMachine.CreateObjectHandle(value.AsObject());
+        return Runtime.CreateObjectHandle(value.AsObject());
     }
 
     public FletFieldHandle GetField(string name)
@@ -66,6 +66,6 @@ public sealed class FletObjectHandle
 
     internal void EnsureValid()
     {
-        VirtualMachine.EnsureObjectHandleAccess(this);
+        Runtime.EnsureHandleAccess(Generation);
     }
 }

@@ -12,7 +12,7 @@ const {
   finishDiagnosticRefresh
 } = require("./froglet-diagnostic-state");
 const { collectTypeDiagnostics } = require("./froglet-type-diagnostics");
-const { instantiateListMember, isListType, runtimeType } = require("./froglet-types");
+const { genericTypeMembers, instantiateGenericMember, instantiateListMember, isListType, runtimeType } = require("./froglet-types");
 const {
   backendStatus,
   buildRunnerArguments,
@@ -31,9 +31,13 @@ const {
   getClassSymbols,
   getExportedGlobals,
   getAutoImportCandidates,
+  getAvailableEvents,
+  getIncludedSymbols,
   getImportCompletions,
   getImportedSymbols,
   parseProjectManifest,
+  parseModule,
+  validateStartupTarget,
   renameSymbol,
   resolveSymbolAt
 } = require("./froglet-modules");
@@ -68,8 +72,29 @@ function activate(context) {
 
         const beforeCaret = source.slice(0, offset);
         const linePrefix = document.lineAt(position.line).text.slice(0, position.character);
+        const includeAliasMatch = /^\s*include\s+([\p{L}_][\p{L}\p{Nd}_.]*)\s+as(?:\s+([\p{L}_][\p{L}\p{Nd}_]*)?)?$/u.exec(linePrefix);
+        if (includeAliasMatch) {
+          const moduleName = includeAliasMatch[1];
+          const partialAlias = includeAliasMatch[2] ?? "";
+          const defaultAlias = moduleName.split(".").at(-1) ?? moduleName;
+          if (defaultAlias.startsWith(partialAlias)) {
+            return [completion(defaultAlias, vscode.CompletionItemKind.Module,
+              `alias for ${moduleName} · qualified calls/events` )];
+          }
+          return [];
+        }
         const includeMatch = /^\s*include\s+([\p{L}\p{Nd}_.]*)(?:\s+as\s+[\p{L}\p{Nd}_]*)?$/u.exec(linePrefix);
         if (includeMatch) {
+          if (/\s+as\s*$/u.test(linePrefix)) {
+            const moduleName = includeMatch[1];
+            const defaultAlias = moduleName.split(".").at(-1) ?? moduleName;
+            return [completion(defaultAlias, vscode.CompletionItemKind.Module,
+              `alias for ${moduleName} · qualified calls/events` )];
+          }
+          if (/\s+$/u.test(linePrefix)) {
+            return [completion("as", vscode.CompletionItemKind.Keyword,
+              "Alias this included module for qualified calls and events.")];
+          }
           const moduleIndex = await loadModuleIndex(document, context);
           const partial = includeMatch[1];
           const candidates = [...new Set([
@@ -114,7 +139,9 @@ function activate(context) {
           return getImportCompletions(moduleIndex, importMatch[1]).map((candidate) => {
             const kind = ["module", "group", "wildcard"].includes(candidate.kind)
               ? vscode.CompletionItemKind.Module
-              : vscode.CompletionItemKind.Function;
+              : ["native-event", "source-event"].includes(candidate.kind)
+                ? vscode.CompletionItemKind.Event
+                : vscode.CompletionItemKind.Function;
             const item = completion(
               candidate.label,
               kind,
@@ -155,7 +182,8 @@ function activate(context) {
           const nativeTypes = inheritanceKind ? [] : moduleIndex.interfaceIndex.allTypes();
           typeCompletions = [...nativeTypes, ...classTypes].map((type) => completion(
             type.name,
-            type.kind === "interface" ? vscode.CompletionItemKind.Interface : vscode.CompletionItemKind.Class,
+            type.kind === "interface" ? vscode.CompletionItemKind.Interface :
+              type.kind === "struct" ? vscode.CompletionItemKind.Struct : vscode.CompletionItemKind.Class,
             `${type.kind} type${type.module ? ` · ${type.module}.fleti · globally available` : ""}`,
             type.documentation
           ));
@@ -170,13 +198,22 @@ function activate(context) {
             return typeCompletions;
           }
         }
-        if (/\bon\s+[A-Za-z_.]*$/u.test(beforeCaret)) {
-          return language.eventSymbols.map((symbol) => completion(
-            symbol.name,
-            vscode.CompletionItemKind.Event,
-            symbol.signature,
-            symbol.documentation
-          ));
+        if (/\b(?:event|on|emit)\s+[A-Za-z_.]*$/u.test(beforeCaret)) {
+          const moduleIndex = await loadModuleIndex(document, context);
+          const events = getAvailableEvents(moduleIndex, document.uri.fsPath);
+          const eventPrefix = /\b(?:event|on|emit)\s+([\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*)$/u.exec(beforeCaret)?.[1] ?? "";
+          return [...events.values()]
+            .filter((symbol) => !eventPrefix || (symbol.eventName ?? symbol.name).startsWith(eventPrefix))
+            .map((symbol) => {
+            const item = completion(
+              symbol.eventName ?? symbol.name,
+              vscode.CompletionItemKind.Event,
+              `${symbol.signature}${symbol.module ? ` · ${symbol.module}.fleti` : ""}`,
+              completionDocumentation(symbol.documentation, symbol)
+            );
+            item.insertText = symbol.eventName ?? symbol.name;
+            return item;
+          });
         }
 
         const suggestions = new Map();
@@ -191,11 +228,13 @@ function activate(context) {
         const autoImportsByQualifiedName = new Map(autoImports.map((candidate) =>
           [candidate.qualifiedName, candidate]));
         const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
+        const includedSymbols = getIncludedSymbols(moduleIndex, document.uri.fsPath);
         const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
         const exportedGlobals = new Map(getExportedGlobals(moduleIndex, document.uri.fsPath)
           .map((global) => [global.name, global]));
         const callableSymbols = new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]);
-        const symbols = scanSymbols(source, offset, callableSymbols);
+        const symbols = scanSymbols(source, offset, callableSymbols,
+          getAvailableEvents(moduleIndex, document.uri.fsPath));
         const classContext = getClassContext(moduleIndex, document.uri.fsPath, offset);
         if (classContext?.insideCallable) {
           symbols.visibleValues.set("this", {
@@ -213,6 +252,28 @@ function activate(context) {
         }
         if (/(?:\.|\?\.)\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) ||
             /(?:\.|\?\.)\s*$/u.test(beforeCaret)) {
+          const aliasMatch = /([\p{L}_][\p{L}\p{Nd}_]*)\s*\.\s*[\p{L}\p{Nd}_]*$/u.exec(beforeCaret);
+          const alias = aliasMatch && includedSymbols.aliases.find((entry) => entry.alias === aliasMatch[1]);
+          if (alias) {
+            const partial = beforeCaret.slice(beforeCaret.lastIndexOf(".") + 1);
+            return includedSymbols.aliases
+              .filter((entry) => entry.alias === alias.alias && entry.name.startsWith(partial))
+              .map((entry) => {
+                const descriptor = {
+                  ...entry.symbol,
+                  name: entry.name,
+                  signature: entry.symbol.signature ?? entry.name,
+                  kind: entry.kind === "native-event" || entry.kind === "source-event" ? "event" : "method"
+                };
+                if (descriptor.kind === "event") {
+                  const item = completion(entry.name, vscode.CompletionItemKind.Event,
+                    `${descriptor.signature} · ${entry.module}`, completionDocumentation(descriptor.documentation, descriptor));
+                  markUnsafeInRealTime(item, descriptor, symbols.realTimeContext);
+                  return item;
+                }
+                return memberCompletion(descriptor, symbols.realTimeContext);
+              });
+          }
           const superAccess = classContext?.insideMethod === true &&
             (/\bsuper\.\s*[\p{L}_][\p{L}\p{Nd}_]*$/u.test(beforeCaret) ||
               /\bsuper\.\s*$/u.test(beforeCaret));
@@ -223,8 +284,12 @@ function activate(context) {
           const staticReceiver = Boolean(receiverMatch &&
             moduleIndex.modulesByPath.get(document.uri.fsPath)?.classes.some((candidate) =>
               candidate.name === receiverMatch[1]));
+          if (staticReceiver) receiverType = receiverMatch[1];
+          const genericMembers = genericTypeMembers(receiverType);
+          const genericNames = new Set(genericMembers.map((member) => member.name));
           const members = [
-            ...moduleIndex.interfaceIndex.getMembers(memberReceiverType),
+            ...genericMembers,
+            ...moduleIndex.interfaceIndex.getMembers(memberReceiverType).filter((member) => !genericNames.has(member.name)),
             ...getClassMembers(moduleIndex, document.uri.fsPath, memberReceiverType, offset, staticReceiver)
           ].filter((member) => !superAccess || member.kind === "method");
           if (receiverMatch && symbols.visibleValues.get(receiverMatch[1])?.usingResource &&
@@ -342,7 +407,8 @@ function activate(context) {
           for (const [name, classSymbol] of classSymbols) {
             const item = completion(
               name,
-              classSymbol.isInterface ? vscode.CompletionItemKind.Interface : vscode.CompletionItemKind.Class,
+              classSymbol.isInterface ? vscode.CompletionItemKind.Interface :
+                classSymbol.isStruct ? vscode.CompletionItemKind.Struct : vscode.CompletionItemKind.Class,
               classSymbol.isInstantiable ? `${classSymbol.signature} · ${status(classSymbol)}` :
                 `${classSymbol.kind}${classSymbol.isAbstract && !classSymbol.isInterface ? " · abstract" : ""}`,
               completionDocumentation(classSymbol.documentation, classSymbol)
@@ -459,6 +525,8 @@ function activate(context) {
             symbols: analysis.symbols,
             getMember: (type, name) => typedMember(analysis.moduleIndex.interfaceIndex, type, name) ??
               sourceClassMember(analysis.moduleIndex, document.uri.fsPath, type, name, offset),
+            getQualifiedMember: (qualifiedName) => getIncludedSymbols(analysis.moduleIndex, document.uri.fsPath)
+              .aliases.find((entry) => entry.qualifiedName === qualifiedName)?.symbol,
             getType: (name) => analysis.moduleIndex.interfaceIndex.getType(name) ??
               analysis.classSymbols.get(name)
           }
@@ -591,6 +659,8 @@ function activate(context) {
     {
       async provideCompletionItems(document, position) {
         const prefix = document.lineAt(position.line).text.slice(0, position.character);
+        const startup = await startupCompletionItems(document, prefix, context);
+        if (startup) return startup;
         if (!/^\s*include\s+[\p{L}\p{Nd}_.]*$/u.test(prefix)) return [];
         const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
         return [...interfaces.modulesByName.keys()].map((moduleName) => completion(
@@ -607,6 +677,20 @@ function activate(context) {
       async provideDefinition(document, position) {
         const range = document.getWordRangeAtPosition(position, /[\p{L}_][\p{L}\p{Nd}_.]*/u);
         if (!range) return undefined;
+        const manifestLine = document.lineAt(position.line).text;
+        const startupTarget = parseStartupLine(manifestLine);
+        if (startupTarget) {
+          const token = document.getText(range);
+          const manifestDirectory = path.dirname(document.uri.fsPath);
+          const startupFile = normalizeStartupFile(manifestDirectory, startupTarget.path);
+          if (token === startupTarget.path || startupTarget.path.includes(token)) {
+            if (startupFile) return new vscode.Location(vscode.Uri.file(startupFile), new vscode.Position(0, 0));
+          }
+          if (startupTarget.targetName && token === startupTarget.targetName) {
+            const target = await resolveStartupTargetDefinition(startupFile, startupTarget, document, context);
+            if (target) return target;
+          }
+        }
         const moduleName = document.getText(range);
         const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
         const target = interfaces.modulesByName.get(moduleName);
@@ -669,6 +753,122 @@ function activate(context) {
 
 function isNullableSuffixPosition(prefix) {
   return /(?:^|:|\b(?:var|const)\s+)[\p{L}_][\p{L}\p{Nd}_]*(?:<[^>]*>)?$/u.test(prefix);
+}
+
+function parseStartupLine(line) {
+  const match = /^\s*startup\s+([^\s;]+)\s+(root|function|event)(?:\s+([^\s;]+))?\s*;?\s*$/u.exec(line);
+  if (!match) return undefined;
+  return { path: match[1].replaceAll("\\", "/"), targetKind: match[2], targetName: match[3] ?? "" };
+}
+
+function normalizeStartupFile(manifestDirectory, relativePath) {
+  if (!relativePath || path.isAbsolute(relativePath) || /^[A-Za-z]:[\\/]/u.test(relativePath)) return undefined;
+  const normalized = relativePath.replaceAll("\\", "/");
+  const segments = normalized.split("/");
+  if (!normalized.toLowerCase().endsWith(".flet") || segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    return undefined;
+  }
+  return path.resolve(manifestDirectory, ...segments);
+}
+
+async function startupSourceFiles(document) {
+  const root = path.dirname(document.uri.fsPath);
+  const uris = await vscode.workspace.findFiles(
+    new vscode.RelativePattern(root, "**/*.flet"),
+    "**/{.git,bin,obj,node_modules}/**"
+  );
+  return Promise.all(uris.map(async (uri) => ({
+    path: uri.fsPath,
+    source: Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8")
+  })));
+}
+
+async function startupCompletionItems(document, prefix, context) {
+  const match = /^\s*startup(?:\s+([^\s;]*)(?:\s+(root|function|event)?(?:\s+([^\s;]*))?)?)?$/u.exec(prefix);
+  if (!match) return undefined;
+  const manifestDirectory = path.dirname(document.uri.fsPath);
+  const filePrefix = (match[1] ?? "").replaceAll("\\", "/");
+  const kind = match[2];
+  const targetPrefix = match[3] ?? "";
+  const hasTrailingWhitespace = /\s$/u.test(prefix);
+  if (!match[1] || (!kind && !hasTrailingWhitespace)) {
+    const files = await startupSourceFiles(document);
+    return files
+      .map((file) => path.relative(manifestDirectory, file.path).split(path.sep).join("/"))
+      .filter((file) => file.startsWith(filePrefix))
+      .map((file) => completion(file, vscode.CompletionItemKind.File,
+        "Startup Froglet source file relative to this manifest."));
+  }
+  if (!kind && hasTrailingWhitespace && normalizeStartupFile(manifestDirectory, filePrefix)) {
+    return ["root", "function", "event"].map((target) => completion(
+      target,
+      target === "event" ? vscode.CompletionItemKind.Event : vscode.CompletionItemKind.Keyword,
+      target === "root" ? "Execute the whole startup file." :
+        target === "function" ? "Invoke a named function after module initialization." :
+          "Dispatch a qualified event contract."
+    ));
+  }
+  if (!kind) return [];
+  const startupFile = normalizeStartupFile(manifestDirectory, filePrefix);
+  if (kind === "function") {
+    if (!startupFile) return [];
+    const files = await startupSourceFiles(document);
+    const sourceFile = files.find((file) => path.resolve(file.path) === startupFile);
+    if (!sourceFile) return [];
+    const parsed = parseModule(sourceFile.source, sourceFile.path, manifestDirectory);
+    return parsed.functions
+      .filter((entry) => entry.name.startsWith(targetPrefix))
+      .map((entry) => completion(entry.name, vscode.CompletionItemKind.Function,
+        `${entry.signature ?? entry.name} · startup function`));
+  }
+  const interfaces = await loadInterfaceIndex(document, manifestDirectory, context);
+  const files = await startupSourceFiles(document);
+  const events = new Map();
+  for (const file of files) {
+    const parsed = parseModule(file.source, file.path, manifestDirectory);
+    for (const event of parsed.events ?? []) {
+      events.set(`${parsed.moduleName}.${event.eventName ?? event.name}`, {
+        ...event,
+        module: parsed.moduleName,
+        path: file.path,
+        source: file.source
+      });
+    }
+  }
+  for (const event of interfaces.allEvents?.() ?? []) {
+    events.set(event.eventName ?? `${event.module}.${event.name}`, event);
+  }
+  return [...events.values()]
+    .filter((event) => (event.eventName ?? event.name).startsWith(targetPrefix))
+    .map((event) => completion(
+      event.eventName ?? event.name,
+      vscode.CompletionItemKind.Event,
+      `${event.signature ?? event.name} · event startup target`
+    ));
+}
+
+async function resolveStartupTargetDefinition(startupFile, startup, document, context) {
+  if (!startupFile) return undefined;
+  const files = await startupSourceFiles(document);
+  const sourceFile = files.find((file) => path.resolve(file.path) === startupFile);
+  if (sourceFile) {
+    const parsed = parseModule(sourceFile.source, sourceFile.path, path.dirname(document.uri.fsPath));
+    if (startup.targetKind === "function") {
+      const target = parsed.functions.find((entry) => entry.name === startup.targetName);
+      if (target) return new vscode.Location(vscode.Uri.file(sourceFile.path), rangeFor(sourceFile.source, target.nameStart, target.nameEnd));
+    }
+    if (startup.targetKind === "event") {
+      const target = parsed.events?.find((entry) => `${parsed.moduleName}.${entry.eventName ?? entry.name}` === startup.targetName);
+      if (target) return new vscode.Location(vscode.Uri.file(sourceFile.path), rangeFor(sourceFile.source, target.nameStart, target.nameEnd));
+    }
+  }
+  if (startup.targetKind === "event") {
+    const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
+    const target = (interfaces.allEvents?.() ?? []).find((event) =>
+      (event.eventName ?? `${event.module}.${event.name}`) === startup.targetName);
+    if (target) return new vscode.Location(vscode.Uri.file(target.path), rangeFor(target.source, target.start, target.end));
+  }
+  return undefined;
 }
 
 async function runFrogletFile() {
@@ -932,9 +1132,10 @@ function generatedOverrideSnippet(method) {
 async function analyzeDocument(document, source, offset, context) {
   const moduleIndex = await loadModuleIndex(document, context);
   const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
+  const eventContracts = getAvailableEvents(moduleIndex, document.uri.fsPath);
   const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
   const symbols = scanSymbols(source, offset,
-    new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]));
+    new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]), eventContracts);
   const classContext = getClassContext(moduleIndex, document.uri.fsPath, offset);
   if (classContext?.insideCallable) {
     symbols.visibleValues.set("this", {
@@ -951,6 +1152,15 @@ async function analyzeDocument(document, source, offset, context) {
     }
   }
   const callables = new Map(moduleIndex.interfaceIndex.allFunctions().map((symbol) => [symbol.name, symbol]));
+  for (const event of getAvailableEvents(moduleIndex, document.uri.fsPath).values()) {
+    callables.set(event.eventName ?? event.name, event);
+    callables.set(event.name, event);
+  }
+  for (const entry of getIncludedSymbols(moduleIndex, document.uri.fsPath).aliases) {
+    const symbol = { ...entry.symbol, name: entry.name,
+      signature: entry.symbol.signature ?? entry.name };
+    callables.set(`${entry.alias}.${entry.name}`, symbol);
+  }
   for (const [name, symbol] of symbols.functions) {
     callables.set(name, symbol);
   }
@@ -976,8 +1186,8 @@ async function loadModuleIndex(document, context) {
   }
   const interfaceIndex = await loadInterfaceIndex(document, rootPath, context);
   const projectManifest = await discoverProjectManifest(projectEntryDirectory(document), interfaceIndex);
-  const moduleIndex = createModuleIndex(files, rootPath, interfaceIndex.allFunctions(), projectManifest);
-  moduleIndex.interfaceIndex = interfaceIndex;
+  const moduleIndex = createModuleIndex(files, rootPath, interfaceIndex.allFunctions(), projectManifest,
+    projectManifest?.featureManifests ?? [], interfaceIndex);
   return moduleIndex;
 }
 
@@ -1041,7 +1251,11 @@ async function publishProjectDiagnostics(document, collection, context) {
   const interfaces = await loadInterfaceIndex(document, path.dirname(document.uri.fsPath), context);
   const registered = new Set(interfaces.modulesByName.keys());
   for (const symbol of interfaces.allFunctions()) registered.add(symbol.module);
-  const manifest = parseProjectManifest(document.getText(), document.uri.fsPath, registered);
+  const files = await startupSourceFiles(document);
+  const manifest = parseProjectManifest(document.getText(), document.uri.fsPath, registered, {
+    files,
+    interfaceIndex: interfaces
+  });
   collection.set(document.uri, manifest.diagnostics.map((entry) => {
     const item = new vscode.Diagnostic(
       rangeFor(document.getText(), entry.start, entry.end),
@@ -1140,15 +1354,20 @@ async function publishModuleDiagnostics(document, collection, context, state) {
   const typeDiagnostics = [];
   for (const module of moduleIndex.modules) {
     const importedSymbols = getImportedSymbols(moduleIndex, module.path);
+    const includedAliases = getIncludedSymbols(moduleIndex, module.path).aliases;
+    const qualifiedSymbols = new Map(includedAliases.map((entry) => [
+      `${entry.alias}.${entry.name}`,
+      { ...entry.symbol, name: entry.name, module: entry.module, qualifiedName: `${entry.alias}.${entry.name}` }
+    ]));
     const classSymbols = getClassSymbols(moduleIndex, module.path);
     collectionDiagnostics.push(...collectCollectionDiagnostics(module.source, module.path, {
-      callables: new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]),
+      callables: new Map([...importedSymbols, ...qualifiedSymbols, ...instantiableClassSymbols(classSymbols)]),
       getMember: (type, name) => moduleIndex.interfaceIndex.getMember(type, name)
     }));
     typeDiagnostics.push(...collectTypeDiagnostics(
       module.source,
       module.path,
-      new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]),
+      new Map([...importedSymbols, ...qualifiedSymbols, ...instantiableClassSymbols(classSymbols)]),
       module.classes
     ));
   }
@@ -1186,15 +1405,19 @@ async function publishModuleDiagnostics(document, collection, context, state) {
 
 function resolveNativeTarget(moduleIndex, document, offset) {
   const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
+  const qualifiedSymbols = new Map(getIncludedSymbols(moduleIndex, document.uri.fsPath).aliases.map((entry) => [
+    `${entry.alias}.${entry.name}`, { ...entry.symbol, module: entry.module, name: entry.name }
+  ]));
   const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
   const symbols = scanSymbols(document.getText(), offset,
-    new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]));
+    new Map([...importedSymbols, ...qualifiedSymbols, ...instantiableClassSymbols(classSymbols)]));
+  const eventSymbols = new Map([...getAvailableEvents(moduleIndex, document.uri.fsPath)]);
   return resolveInterfaceSymbol(
     document.getText(),
     offset,
     moduleIndex.interfaceIndex,
     symbols,
-    importedSymbols
+    new Map([...importedSymbols, ...qualifiedSymbols, ...eventSymbols])
   );
 }
 
@@ -1234,6 +1457,8 @@ function memberCompletion(member, realTimeContext) {
 }
 
 function typedMember(interfaceIndex, receiverType, name) {
+  const generic = genericTypeMembers(receiverType).find((member) => member.name === name);
+  if (generic) return generic;
   const physical = interfaceIndex.getMember(runtimeType(receiverType), name);
   if (!isListType(receiverType)) return physical;
   const canonical = language.typeMembers.find(

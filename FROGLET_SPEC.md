@@ -154,7 +154,8 @@ non-deterministic latency.
 | `fixedUpdate` | fixed-step simulation | non-blocking, stable order, allocation-aware |
 | `task` | loading and deferred work | may suspend; worker code cannot mutate the world directly |
 
-Real-time events use `on`:
+Modules describe whether an event is real-time. Core provides these game-loop contracts and Froglet subscribes with
+`on`:
 
 ```haxe
 on game.update(dt) {
@@ -185,8 +186,13 @@ stable callback order within a phase.
 The reference VM applies a default budget of 1,000,000 instructions to each execution. Hosts may provide a lower
 budget per callback. Exceeding it stops execution with `FLET5001` and preserves the current source location.
 
-`on`, `update`, and `fixedUpdate` belong to Froglet 0.1. `task`, `await`, `wait`, `after`, `every`, `budget`, and `at`
-are reserved syntax whose complete scheduler support may ship in Froglet 0.2.
+`event`, `on`, and `emit` belong to the standalone Froglet language. `game.start`, `game.update`, and
+`game.fixedUpdate` belong to Core rather than the language. `task`, `await`, `wait`, `after`, `every`, `budget`, and
+`at` are reserved syntax whose complete scheduler support may ship in Froglet 0.2.
+
+An event contract may have multiple handlers. Synchronous source emission and host dispatch invoke every handler in
+source declaration order. Event payload expressions are evaluated once before dispatch, so adding a handler never
+duplicates argument side effects. VM callbacks apply one instruction budget across the complete handler group.
 
 ### 2.5 Real-Time Validation
 
@@ -361,11 +367,11 @@ global constants when appropriate.
 Froglet 0.1 keywords are:
 
 ```text
-var const fun if else while for in match on when
-return break continue defer import exclude export class this
-init
-true false null
-Ok Err
+var const ref if else while for in is break continue defer using
+try catch finally throw fun return on event emit
+import include as exclude export
+abstract static override class struct interface extends init private readonly
+this super true false null
 ```
 
 Reserved future words are:
@@ -402,6 +408,7 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Object` | identity-based Froglet class instance | `Enemy()` |
 | `List` | mutable ordered list | `[1, 2, 3]` |
 | `Map` | mutable ordered map | `{name: "Kat"}` |
+| `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
 | `Result` | recoverable success or failure | `Ok(value)` |
@@ -418,6 +425,13 @@ while enforcing exact-width contracts. Typed IL and future generated C# AOT use 
 The VM therefore cannot construct `UInt64` values above `Int64.MaxValue` yet; typed IL parameters and returns support
 the complete `UInt64` range. Specialized typed collections remain required before narrow annotations reduce VM
 collection memory.
+
+### 5.2 Nullability and Optional Values
+
+`T` is non-nullable and `T?` explicitly permits absence. `Optional<T>` uses the same runtime representation as
+`T?`; it does not allocate a wrapper. The two forms are assignment-compatible. `Optional<T>` exists for APIs that
+benefit from `hasValue`, checked `value`, and `orElse(fallback)` operations. `Optional<T>()` is absent and
+`Optional<T>(value)` is present. Nested or redundant optional forms are invalid.
 
 These values are false in conditions:
 
@@ -542,7 +556,7 @@ Lists are mutable and ordered. The implemented members are `length`, `add`, `rem
 `clear`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`; `-1` selects the
 last value. Non-integer and out-of-range indexes produce `FLET2501`.
 
-`List<T>` is the implemented generic collection contract. Homogeneous literals infer their exact element type. An
+`List<T>` and `Map<K, V>` are the implemented generic collection contracts. Homogeneous List literals infer their exact element type. An
 Numeric combinations use the central promotion rules from section 5; combinations without a concrete safe result
 promote to `Number`, and incompatible types infer `Any`. An explicit `List<Any>` disables homogeneous checking. Raw
 `List` declarations preserve the
@@ -553,7 +567,9 @@ List slices use `list[start:end:step]` with optional and negative bounds. They f
 semantics, including reverse forms such as `list[::-1]` and `list[::-2]`. A slice returns a new `List<T>` and is not
 real-time safe. A dynamic zero step produces `FLET2506`.
 
-Maps preserve key insertion order. Identifier keys in literals become Strings. The implemented members are `length`,
+Maps preserve key insertion order. Identifier keys in literals become Strings. Typed maps validate keys and values,
+propagate `K` into key iteration, and return `V?` from `get`. Mutable generic collections are invariant, while raw
+`List` and `Map` remain gradual compatibility forms. The implemented members are `length`,
 `containsKey`, `get`, `set`, `remove`, and `clear`. Direct access to a missing key produces `FLET2502`;
 `map.get(key, fallback)` returns the fallback or `null`. Froglet objects and mutable collections use identity hashing,
 so content mutation never invalidates a map key.
@@ -622,7 +638,25 @@ Event descriptors define parameter count, types, delivery phase, and real-time m
 
 ## 11. Modern Error Handling
 
-Expected failures use values:
+Froglet currently implements structured `Error` values, `throw`, ordered `catch` clauses, and `finally`:
+
+```flet
+try {
+    Int value = loadValue();
+}
+catch (error: SaveError) {
+    print(error.message);
+    return;
+}
+
+print(value);
+```
+
+A declaration made directly in a `try` body is visible afterward only when every catch path definitely returns or
+throws. Constructor definite-assignment analysis follows `try`, every `catch`, and `finally`; a required field must
+be initialized on every normal constructor exit. `defer` and `using` clean up on normal and exceptional exits.
+
+The future recoverable-error layer will use values:
 
 ```text
 Result = Ok(value) | Err(error)
@@ -659,7 +693,7 @@ Programming errors are fatal and include `SyntaxError`, `NameError`, `TypeError`
 `defer` runs at scope exit, including return, `Err` propagation, and fatal failure. Deferred actions run in reverse
 order.
 
-Froglet 0.1 has no catchable exceptions. Expected failures use `Result`; programming errors stop execution.
+`Result<T, E>`, postfix propagation, and `match` remain planned rather than part of the current executable subset.
 
 ## 12. Diagnostics
 
@@ -696,7 +730,8 @@ An event failure is reported once rather than every frame.
 remain valid at compile time and retain their runtime type checks (`FLET2001`).
 
 `FLET1225` reports an unsupported generic type shape. `FLET1226` reports a statically incompatible `List<T>`
-mutation, and `FLET1227` reports a statically non-`Int` List index or slice bound.
+mutation, and `FLET1227` reports a statically non-`Int` List index or slice bound. Typed Map key/value mismatches use
+the ordinary assignment diagnostic `FLET1215`.
 
 ## 13. Minimal Standard Library
 
@@ -812,8 +847,8 @@ native fun perlin2d(x: Number, y: Number): Float;
 ```
 
 `FletModuleInfo.InterfaceFileName` names the file shipped beside the library assembly.
-`FletLibraryInterfaceGenerator.Generate()` and `WriteFile()` produce it from the registered function and member
-interfaces, preventing documentation from drifting away from executable arity. Plugins index `.fleti` files for
+`FletLibraryInterfaceGenerator.Generate()` and `WriteFile()` produce it from registered event, function, and member
+interfaces, preventing documentation from drifting away from executable signatures. Plugins index `.fleti` files for
 completion, signature help, documentation, type navigation, and go-to-definition. The compiler still links calls to
 numeric descriptors; interface files add no runtime lookup or reflection.
 
@@ -863,6 +898,20 @@ import game.math.*;
 import core.createSprite;
 ```
 
+A source-level include selects every public function and event from one source or native module. An optional alias
+keeps those declarations in a compile-time namespace instead of adding them globally:
+
+```flet
+include game.math as math;
+include combat.events as combat;
+include std as standard;
+
+Int result = math.add(20, 22);
+on combat.damaged(amount) {
+    standard.print(amount);
+}
+```
+
 The final path segment is the local symbol name. For a source import, the preceding segments map to a `.flet` file
 relative to the entry directory. `game.math.isOdd` therefore loads `game/math.flet`. For a native import, the whole
 path resolves against a C# module registration such as `core.createSprite`.
@@ -887,11 +936,11 @@ Grouped imports name several symbols between braces. Wildcard imports expose eve
 registered native function in a module. Expansion happens during compilation, and conflicting local names produce
 `FLET1308` instead of silently shadowing one another.
 
-In this milestone, imported source files may contain imports, auto-include exclusions, private functions, and
-exported functions. Executable top-level statements and event handlers belong to the entry file. Import aliases,
-re-exports, exported variables, online package dependencies, and imported classes are future work.
+In this milestone, imported source files may contain imports, includes, auto-include exclusions, private functions,
+exported functions, and event contracts. Executable top-level statements and event handlers belong to the entry
+file. Re-exports, exported variables, online package dependencies, and imported classes are future work.
 
-### 15.1 Project Auto-Includes
+### 15.1 Project Manifest, Auto-Includes, and Startup
 
 A physical Froglet entry file discovers the nearest `froglet.fletproj` file in its directory or a parent directory.
 The manifest is line-oriented:
@@ -900,12 +949,27 @@ The manifest is line-oriented:
 # Native modules made visible in every source module.
 include std
 include core;
+startup Scripts/Game.flet function main
 ```
 
-Each non-empty declaration is `include qualified.module`, with an optional trailing semicolon. `#` begins a comment.
-Duplicate includes and unknown declarations are errors. A manifest supplies the complete auto-include list. If no
-manifest exists, the effective list is exactly `std`. A module listed by the manifest must also be registered in the
-C# `FletHost`.
+Each non-empty declaration is an include or one startup declaration, with an optional trailing semicolon. `#` begins
+a comment. Startup has one of these forms:
+
+```ebnf
+startup = "startup", relativeFletPath,
+          ("root" | "function", IDENTIFIER | "event", qualifiedName) ;
+```
+
+The path is relative to the manifest, must end in `.flet`, and cannot leave the project directory. `root` executes
+only module initialization, `function` invokes a named function after initialization, and `event` dispatches all
+handlers for the named event after initialization. Duplicate includes, duplicate startup entries, and unknown
+declarations are errors. A manifest supplies the complete auto-include list. If no manifest exists, the effective
+list is exactly `std`. A module listed by the manifest must also be registered in the C# `FletHost`.
+
+The standalone runner accepts either a `.flet` or `.fletproj` input. A direct `.flet` remains an explicit entry and
+does not inherit the manifest startup selection. A `.fletproj` requires `startup`; `--root`, `--function`, and
+`--event` override its kind while retaining its file. `--arg` values are parsed against function or event parameter
+types. The VM and typed IL module backends preserve the same initialization-before-invocation behavior.
 
 Auto-including a native module is equivalent to a compile-time wildcard import of its public functions in every
 source module. An individual `.flet` file may opt out before using narrower explicit imports:
@@ -945,10 +1009,16 @@ Function exports retain their source-module meaning. Exported entry classes and 
 they are not yet importable as source classes or variables. `BytecodeModule.ExportedGlobals` records each exported
 name, global slot, and type, while `FletClass.IsExported` marks generated class contracts.
 
-`FletVirtualMachine` implements `IFletRuntimeExports`. C# obtains an exported object through
+`FletVirtualMachine` and `FletIlCompiledModule` implement `IFletRuntimeExports`; the Core VM and IL script runtimes
+forward the same contract. C# obtains an exported object through
 `GetExportedObject()`, resolves `FletFieldHandle` and `FletMethodHandle` values once, and invokes methods with the
-ordinary instruction budget. Object handles carry a VM generation and become invalid after `Execute()` runs again
-or the VM is disposed. Field writes enforce `const` and declared runtime type contracts.
+ordinary instruction budget. `GetExportedType()` returns a `FletTypeHandle` for an exported class or struct;
+`FletStaticFieldHandle` and `FletStaticMethodHandle` expose its non-private static contract without requiring an
+instance. Handles carry a runtime generation and become invalid after the module initializer runs again or their
+runtime is disposed. Whole-file IL compilation treats exported instance and static methods as host entry roots even
+when Froglet source never calls them, while their internal callees remain direct generated IL calls.
+Field writes enforce `const`, `readonly`, and declared runtime type contracts. Struct values are copied across all
+field and non-ref argument boundaries.
 
 The `Froglet.Sdk` incremental Roslyn generator consumes `.flet` files as `AdditionalFiles`. Its package contributes
 the analyzer and transitive MSBuild props that discover `Scripts/**/*.flet`, so Rider design-time builds regenerate
@@ -966,8 +1036,11 @@ method safety metadata remain required before generated methods may be advertise
 
 An `export struct` also produces a generated handle proxy class. It intentionally does not produce a CLR value type,
 because copying such a wrapper would otherwise appear to copy the Froglet value while retaining the same runtime
-handle. Static Froglet members are omitted from instance wrappers until the runtime exposes a dedicated static host
-contract.
+handle. Static Froglet members are omitted from instance wrappers. When an exported type has public static members,
+the generator emits a separate `TypeNameFletType` binding and a `runtime.GetTypeNameType()` extension. This keeps
+static state attached to a concrete Froglet runtime instead of introducing process-global C# state. VM and generated
+IL share this typed export bridge, including ref write-back and struct-copy semantics. True AOT artifacts must
+implement the same `IFletRuntimeExports` contract when that backend is introduced.
 
 Entry-module classes support mutable `var` fields, read-only `const` fields, methods, `this`, member assignment, and
 one typed `init` constructor. Construction uses `ClassName(arguments)` without `new` and returns the new instance
@@ -1021,16 +1094,20 @@ FLET2008 stale runtime ref target
 FLET4005 invalid or stale C# object handle
 FLET4006 C# method call arity mismatch
 FLET4007 C# attempted to invoke a VM that is already executing
+FLET4011 invalid or stale C# type handle
+FLET4012 C# static method call arity mismatch
+FLET4013 per-invocation budget does not match the generated IL module budget
 ```
 
 ## 16. Indicative Grammar
 
 ```ebnf
 program         = separators, { declaration, separators } ;
-declaration     = importDecl | excludeDecl | exportDecl | classDecl | structDecl |
+declaration     = importDecl | includeDecl | excludeDecl | exportDecl | classDecl | structDecl |
                   variableDecl | functionDecl | statement ;
 
 importDecl      = "import", modulePath, ".", importSelection ;
+includeDecl     = "include", modulePath, ["as", IDENTIFIER] ;
 excludeDecl     = "exclude", modulePath ;
 modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
 importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;

@@ -35,6 +35,20 @@ public final class FrogletInterfaceSupport {
             .findFirst().orElse(null);
     }
 
+    public static @Nullable FrogletNativeDeclaration findEvent(Project project, String module, String name) {
+        return declarations(project, module).stream()
+            .filter(FrogletNativeDeclaration::isEventDeclaration)
+            .filter(declaration -> name.equals(declaration.getName()) ||
+                name.equals(declaration.getName() == null ? null : declaration.getName().substring(
+                    declaration.getName().lastIndexOf('.') + 1)))
+            .findFirst().orElse(null);
+    }
+
+    public static @NotNull List<FrogletNativeDeclaration> events(Project project, String module) {
+        return declarations(project, module).stream()
+            .filter(FrogletNativeDeclaration::isEventDeclaration).toList();
+    }
+
     public static @Nullable PsiFile findModuleFile(Project project, String module) {
         for (VirtualFile file : FilenameIndex.getAllFilesByExt(
             project, FrogletGeneratedSyntax.INTERFACES.extension().substring(1),
@@ -73,7 +87,8 @@ public final class FrogletInterfaceSupport {
         return FrogletGeneratedSyntax.TYPE_MEMBERS.stream()
             .filter(member -> member.type().equals(typeName))
             .map(FrogletGeneratedSyntax.TypeMember::module)
-            .findFirst().orElse(typeName.equals("Sprite") ? "core" : null);
+            .findFirst().orElse(typeName.equals("Sprite") || List.of("String", "List", "Map", "Optional").contains(typeName)
+                ? (typeName.equals("Sprite") ? "core" : "std") : null);
     }
 
     public static @NotNull String interfaceFileNameForModule(String module) {

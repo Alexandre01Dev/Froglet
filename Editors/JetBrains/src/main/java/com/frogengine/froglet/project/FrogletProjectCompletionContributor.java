@@ -7,9 +7,17 @@ import com.intellij.codeInsight.completion.CompletionProvider;
 import com.intellij.codeInsight.completion.CompletionResultSet;
 import com.intellij.codeInsight.completion.CompletionType;
 import com.intellij.codeInsight.lookup.LookupElementBuilder;
+import com.intellij.openapi.vfs.VfsUtilCore;
+import com.intellij.openapi.vfs.VirtualFile;
 import com.intellij.patterns.PlatformPatterns;
 import com.intellij.util.ProcessingContext;
 import org.jetbrains.annotations.NotNull;
+
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
+import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 public final class FrogletProjectCompletionContributor extends CompletionContributor {
     public FrogletProjectCompletionContributor() {
@@ -26,6 +34,7 @@ public final class FrogletProjectCompletionContributor extends CompletionContrib
                     int offset = parameters.getOffset();
                     int line = document.getLineNumber(offset);
                     String prefix = document.getText().substring(document.getLineStartOffset(line), offset);
+                    if (completeStartup(parameters, prefix, result)) return;
                     if (!prefix.matches("\\s*include\\s+[\\p{L}\\p{Nd}_.]*")) return;
                     for (var module : FrogletInterfaceSupport.registeredModules(
                         parameters.getOriginalFile().getProject()).entrySet()) {
@@ -35,5 +44,112 @@ public final class FrogletProjectCompletionContributor extends CompletionContrib
                 }
             }
         );
+    }
+
+    private static boolean completeStartup(
+        @NotNull CompletionParameters parameters,
+        @NotNull String prefix,
+        @NotNull CompletionResultSet result
+    ) {
+        Matcher declaration = Pattern.compile("^\\s*startup(?:\\s+(\\S*))?(?:\\s+(root|function|event)(?:\\s+(\\S*))?)?$")
+            .matcher(prefix);
+        if (!declaration.matches()) return false;
+        String path = declaration.group(1);
+        String kind = declaration.group(2);
+        String targetPrefix = declaration.group(3);
+        if (path == null) {
+            // A startup declaration always starts with a safe relative .flet path.
+            addStartupFiles(parameters, "", result);
+            return true;
+        }
+        if (kind == null) {
+            if (!prefix.matches(".*\\s+$")) {
+                addStartupFiles(parameters, path, result);
+                return true;
+            }
+            for (String value : new String[]{"root", "function", "event"}) {
+                result.addElement(LookupElementBuilder.create(value).withTypeText("startup target", true));
+            }
+            return true;
+        }
+        if ("function".equals(kind)) {
+            for (String function : startupFunctions(parameters, path, targetPrefix == null ? "" : targetPrefix)) {
+                result.addElement(LookupElementBuilder.create(function).withTypeText("startup function", true));
+            }
+        } else if ("event".equals(kind)) {
+            for (String event : startupEvents(parameters, targetPrefix == null ? "" : targetPrefix)) {
+                result.addElement(LookupElementBuilder.create(event).withTypeText("startup event", true));
+            }
+        }
+        return true;
+    }
+
+    private static void addStartupFiles(
+        @NotNull CompletionParameters parameters,
+        @NotNull String partial,
+        @NotNull CompletionResultSet result
+    ) {
+        VirtualFile manifest = parameters.getOriginalFile().getVirtualFile();
+        if (manifest == null || manifest.getParent() == null) return;
+        String normalized = partial.replace('\\', '/');
+        VfsUtilCore.iterateChildrenRecursively(manifest.getParent(), null, file -> {
+            if (!file.isDirectory() && file.getName().endsWith(".flet")) {
+                String relative = VfsUtilCore.getRelativePath(file, manifest.getParent(), '/');
+                if (relative != null && relative.startsWith(normalized)) {
+                    result.addElement(LookupElementBuilder.create(relative)
+                        .withTypeText("Froglet startup file", true));
+                }
+            }
+            return true;
+        });
+    }
+
+    private static Set<String> startupFunctions(
+        @NotNull CompletionParameters parameters,
+        @NotNull String path,
+        @NotNull String partial
+    ) {
+        Set<String> names = new LinkedHashSet<>();
+        VirtualFile manifest = parameters.getOriginalFile().getVirtualFile();
+        VirtualFile target = manifest == null || manifest.getParent() == null
+            ? null : manifest.getParent().findFileByRelativePath(path);
+        if (target == null) return names;
+        try {
+            String text = VfsUtilCore.loadText(target);
+            Matcher matcher = Pattern.compile("(?m)\\bfun\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)").matcher(text);
+            while (matcher.find()) if (matcher.group(1).startsWith(partial)) names.add(matcher.group(1));
+        } catch (java.io.IOException ignored) {
+            // The manifest annotator reports unreadable files; completion remains best-effort.
+        }
+        return names;
+    }
+
+    private static Set<String> startupEvents(
+        @NotNull CompletionParameters parameters,
+        @NotNull String partial
+    ) {
+        Set<String> events = new LinkedHashSet<>();
+        for (var module : FrogletInterfaceSupport.registeredModules(parameters.getOriginalFile().getProject()).keySet()) {
+            for (var event : FrogletInterfaceSupport.events(parameters.getOriginalFile().getProject(), module)) {
+                String name = event.getName();
+                if (name != null && name.startsWith(partial)) events.add(name);
+            }
+        }
+        VirtualFile manifest = parameters.getOriginalFile().getVirtualFile();
+        if (manifest != null && manifest.getParent() != null) {
+            VfsUtilCore.iterateChildrenRecursively(manifest.getParent(), null, file -> {
+                if (!file.isDirectory() && file.getName().endsWith(".flet")) {
+                    try {
+                        Matcher matcher = Pattern.compile("(?m)^\\s*event\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)").matcher(
+                            VfsUtilCore.loadText(file));
+                        while (matcher.find()) if (matcher.group(1).startsWith(partial)) events.add(matcher.group(1));
+                    } catch (java.io.IOException ignored) {
+                        // Best-effort source event completion.
+                    }
+                }
+                return true;
+            });
+        }
+        return events;
     }
 }

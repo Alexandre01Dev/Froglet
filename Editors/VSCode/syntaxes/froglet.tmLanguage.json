@@ -56,11 +56,11 @@
     },
     {
       "name": "keyword.declaration.froglet",
-      "match": "\\b(?:interface|abstract|override|readonly|exclude|extends|private|export|import|static|struct|class|const|using|init|fun|ref|use|var|on)\\b"
+      "match": "\\b(?:interface|abstract|override|readonly|exclude|extends|include|private|export|import|static|struct|class|const|event|using|init|fun|ref|use|var|as|on)\\b"
     },
     {
       "name": "keyword.control.froglet",
-      "match": "\\b(?:continue|finally|return|break|catch|defer|throw|while|else|for|try|if|in|is)\\b"
+      "match": "\\b(?:continue|finally|return|break|catch|defer|throw|while|else|emit|for|try|if|in|is)\\b"
     },
     {
       "name": "variable.language.this.froglet",
@@ -125,7 +125,7 @@
         },
         {
           "name": "support.type.froglet",
-          "match": "\\b(?:Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
+          "match": "\\b(?:Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b"
         },
         {
           "name": "entity.name.type.froglet",
@@ -396,7 +396,7 @@
       "end": "(?=\\()"
     },
     "knownTypeFirstDeclaration": {
-      "match": "\\b(?:(var|const)\\s+)?(Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)(\\?)?\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:=|;|$))",
+      "match": "\\b(?:(var|const)\\s+)?(Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)(\\?)?\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:=|;|$))",
       "captures": {
         "1": {
           "name": "storage.modifier.froglet"
@@ -430,7 +430,7 @@
       }
     },
     "knownTypeReference": {
-      "match": "(:)(\\s*)(Disposable|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b(\\?)?",
+      "match": "(:)(\\s*)(Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map)\\b(\\?)?",
       "captures": {
         "1": {
           "name": "punctuation.separator.type.froglet"

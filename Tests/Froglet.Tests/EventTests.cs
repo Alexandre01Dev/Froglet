@@ -21,20 +21,20 @@ public sealed class EventTests
         Assert.Equal(3, compilation.Module!.EventHandlers.Count);
         FletVirtualMachine vm = new(compilation.Module, host);
 
-        FletExecutionResult beforeInitialization = vm.InvokeEvent(FletEventNames.GameStart);
+        FletExecutionResult beforeInitialization = vm.InvokeEvent(TestFletEventNames.GameStart);
         Assert.Equal("FLET4001", beforeInitialization.Error?.Code);
 
         FletExecutionResult initialization = vm.Execute();
         Assert.True(initialization.IsSuccess, initialization.Error?.ToString());
         Assert.True(vm.IsInitialized);
 
-        FletExecutionResult start = vm.InvokeEvent(FletEventNames.GameStart);
+        FletExecutionResult start = vm.InvokeEvent(TestFletEventNames.GameStart);
         Assert.True(start.IsSuccess, start.Error?.ToString());
 
         FletValue[] updateArguments = [FletValue.FromFloat(0.25)];
-        FletExecutionResult firstUpdate = vm.InvokeEvent(FletEventNames.GameUpdate, updateArguments);
+        FletExecutionResult firstUpdate = vm.InvokeEvent(TestFletEventNames.GameUpdate, updateArguments);
         updateArguments[0] = FletValue.FromFloat(0.75);
-        FletExecutionResult secondUpdate = vm.InvokeEvent(FletEventNames.GameUpdate, updateArguments);
+        FletExecutionResult secondUpdate = vm.InvokeEvent(TestFletEventNames.GameUpdate, updateArguments);
         Assert.True(firstUpdate.IsSuccess, firstUpdate.Error?.ToString());
         Assert.True(secondUpdate.IsSuccess, secondUpdate.Error?.ToString());
 
@@ -42,7 +42,7 @@ public sealed class EventTests
         for (int index = 0; index < 2; index++)
         {
             FletExecutionResult fixedUpdate = vm.InvokeEvent(
-                FletEventNames.GameFixedUpdate,
+                TestFletEventNames.GameFixedUpdate,
                 fixedUpdateArguments);
             Assert.True(fixedUpdate.IsSuccess, fixedUpdate.Error?.ToString());
         }
@@ -68,7 +68,7 @@ public sealed class EventTests
         FletVirtualMachine vm = new(compilation.Module!, host);
         Assert.True(vm.Execute().IsSuccess);
 
-        FletExecutionResult invalidArity = vm.InvokeEvent(FletEventNames.GameUpdate);
+        FletExecutionResult invalidArity = vm.InvokeEvent(TestFletEventNames.GameUpdate);
         FletExecutionResult missing = vm.InvokeEvent("window.resize");
 
         Assert.Equal("FLET4002", invalidArity.Error?.Code);
@@ -89,7 +89,7 @@ public sealed class EventTests
         Assert.True(vm.Execute().IsSuccess);
 
         FletExecutionResult execution = vm.InvokeEvent(
-            FletEventNames.GameUpdate,
+            TestFletEventNames.GameUpdate,
             [FletValue.FromFloat(0.016)],
             new FletExecutionOptions { InstructionBudget = 100 });
 
@@ -106,7 +106,7 @@ public sealed class EventTests
             .AddModule(new UnsafeTestModule(), exposeGlobally: true)
             .Build();
         const string source = """
-            on game.start() {
+            on test.start() {
                 blockingCall();
             }
 
@@ -114,7 +114,7 @@ public sealed class EventTests
                 blockingCall();
             }
 
-            on game.update(dt) {
+            on test.update(dt) {
                 helper();
             }
             """;
@@ -127,19 +127,147 @@ public sealed class EventTests
     }
 
     [Fact]
-    public void Compile_RejectsDuplicateEventHandlersInOneModule()
+    public void InvokeEvent_RunsMultipleHandlersInDeclarationOrder()
+    {
+        const string source = """
+            Int sequence = 0;
+
+            on game.start() {
+                sequence = sequence * 10 + 1;
+            }
+
+            on game.start() {
+                sequence = sequence * 10 + 2;
+            }
+            """;
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation
+            .Create(source)
+            .Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        Assert.Equal(2, compilation.Module!.EventHandlers.Count);
+        using FletVirtualMachine vm = new(compilation.Module, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.InvokeEvent(TestFletEventNames.GameStart).IsSuccess);
+        Assert.True(vm.TryGetGlobal("sequence", out FletValue sequence));
+        Assert.Equal(FletValue.FromInteger(12), sequence);
+    }
+
+    [Fact]
+    public void InvokeEvent_UsesQualifiedNativeModuleAliases()
+    {
+        const string source = """
+            include testGame as engine;
+            Int starts = 0;
+
+            on engine.game.start() {
+                starts += 1;
+            }
+            """;
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.InvokeEvent("engine.game.start").IsSuccess);
+        Assert.True(vm.TryGetGlobal("starts", out FletValue starts));
+        Assert.Equal(FletValue.FromInteger(1), starts);
+    }
+
+    [Fact]
+    public void Compile_RejectsDuplicateEventContracts()
     {
         FletCompilationResult compilation = FletCompilation
-            .Create("on game.start() { }\non game.start() { }")
-            .Compile(CreateHost(TextWriter.Null));
+            .Create("event changed(); event changed();")
+            .Compile(new FletHostBuilder().Build());
 
         var diagnostic = Assert.Single(compilation.Diagnostics);
-        Assert.Equal("FLET1211", diagnostic.Code);
-        Assert.Equal("Event 'game.start' is already declared.", diagnostic.Message);
+        Assert.Equal("FLET1260", diagnostic.Code);
+        Assert.Equal("Event contract 'changed' is already declared.", diagnostic.Message);
+    }
+
+    [Fact]
+    public void SourceEvent_EmitsTypedValuesAndInfersHandlerParameterTypes()
+    {
+        const string source = """
+            Int total = 0;
+            Int evaluations = 0;
+
+            export event scored(points: Int);
+
+            fun nextScore(): Int {
+                evaluations += 1;
+                return evaluations;
+            }
+
+            on scored(points) {
+                total = total * 10 + points;
+            }
+
+            on scored(points) {
+                total = total * 10 + points;
+            }
+
+            emit scored(nextScore());
+            """;
+        FletHost host = new FletHostBuilder().Build();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("total", out FletValue total));
+        Assert.Equal(FletValue.FromInteger(11), total);
+        Assert.True(vm.TryGetGlobal("evaluations", out FletValue evaluations));
+        Assert.Equal(FletValue.FromInteger(1), evaluations);
+    }
+
+    [Fact]
+    public void Compile_RequiresVisibleEventContractsAndProtectsNativeEmitters()
+    {
+        FletCompilationResult missing = FletCompilation
+            .Create("on game.update(dt: Float) { }")
+            .Compile(new FletHostBuilder().Build());
+        FletCompilationResult nativeEmit = FletCompilation
+            .Create("emit game.update(0.016);")
+            .Compile(CreateHost(TextWriter.Null));
+
+        Assert.Contains(missing.Diagnostics, diagnostic => diagnostic.Code == "FLET1262");
+        Assert.Contains(nativeEmit.Diagnostics, diagnostic => diagnostic.Code == "FLET1265");
+    }
+
+    [Fact]
+    public void Compile_ValidatesSourceEventSignatures()
+    {
+        const string source = """
+            event damaged(amount: Int);
+            on damaged(amount: String) { }
+            emit damaged("wrong");
+            """;
+
+        FletCompilationResult compilation = FletCompilation
+            .Create(source)
+            .Compile(new FletHostBuilder().Build());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1264");
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1215");
+    }
+
+    [Fact]
+    public void Compile_RejectsValuesReturnedByEventHandlers()
+    {
+        FletCompilationResult compilation = FletCompilation
+            .Create("event changed(); on changed() { return 1; }")
+            .Compile(new FletHostBuilder().Build());
+
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1266");
     }
 
     private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
         .AddModule(new StandardFletModule(output), exposeGlobally: true)
+        .AddModule(new TestGameFletModule())
         .Build();
 
     private static string FormatDiagnostics(FletCompilationResult result) =>
@@ -151,6 +279,16 @@ public sealed class EventTests
 
         public void Register(FletModuleBuilder module)
         {
+            module.NativeEvent(
+                "test.start",
+                new FletNativeEventInterface("Starts the test module.", []));
+            module.NativeEvent(
+                "test.update",
+                new FletNativeEventInterface(
+                    "Updates the test module.",
+                    [new FletNativeParameterInfo("dt", FletTypeFacts.Float)],
+                    isRealTime: true,
+                    mayAllocate: false));
             module.NativeFunction(
                 "blockingCall",
                 minimumArguments: 0,

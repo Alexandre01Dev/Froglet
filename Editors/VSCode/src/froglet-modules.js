@@ -12,7 +12,8 @@ function createModuleIndex(
   rootPath,
   nativeSymbols = language.nativeSymbols,
   projectManifest = undefined,
-  featureManifests = projectManifest?.featureManifests ?? []
+  featureManifests = projectManifest?.featureManifests ?? [],
+  interfaceIndex = undefined
 ) {
   const normalizedRoot = normalizePath(rootPath);
   const manifestRegistry = new Map((featureManifests ?? [])
@@ -29,7 +30,7 @@ function createModuleIndex(
   const autoIncludes = new Set(projectManifest?.autoIncludes ??
     language.modules.projectManifest.defaultAutoIncludes);
   const index = { rootPath: normalizedRoot, modules, modulesByPath, modulesByName, nativeByPath, autoIncludes,
-    projectManifest };
+    projectManifest, interfaceIndex };
   for (const module of modules) {
     resolveTypeHierarchies(module);
   }
@@ -41,6 +42,9 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
   const normalizedPath = normalizePath(filePath);
   const tokens = tokenize(source).filter((token) => token.kind !== "comment");
   const functions = [];
+  const events = [];
+  const eventHandlers = [];
+  const emits = [];
   const imports = [];
   const includes = [];
   const uses = [];
@@ -95,12 +99,39 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
       index = parsed.nextIndex;
       continue;
     }
+    if (token.text === "event") {
+      const parsed = parseEventContract(tokens, index, false, token.start);
+      if (parsed.value) events.push(parsed.value);
+      syntaxIssues.push(...parsed.issues);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "on") {
+      const parsed = parseEventHandler(tokens, index);
+      if (parsed.value) eventHandlers.push(parsed.value);
+      syntaxIssues.push(...parsed.issues);
+      index = parsed.nextIndex;
+      continue;
+    }
+    if (token.text === "emit") {
+      const parsed = parseEmit(tokens, index);
+      if (parsed.value) emits.push(parsed.value);
+      index = parsed.nextIndex;
+      continue;
+    }
     if (token.text === "export") {
       if (tokens[index + 1]?.text === "fun") {
         const parsed = parseFunction(tokens, index + 1, true, token.start);
         if (parsed.value) {
           functions.push(parsed.value);
         }
+        index = parsed.nextIndex;
+        continue;
+      }
+      if (tokens[index + 1]?.text === "event") {
+        const parsed = parseEventContract(tokens, index + 1, true, token.start);
+        if (parsed.value) events.push(parsed.value);
+        syntaxIssues.push(...parsed.issues);
         index = parsed.nextIndex;
         continue;
       }
@@ -189,6 +220,11 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
   const moduleName = relativePath.endsWith(extension)
     ? relativePath.slice(0, -extension.length).replaceAll("/", ".")
     : relativePath.replaceAll("/", ".");
+  for (const event of events) {
+    event.path = normalizedPath;
+    event.source = source;
+    event.moduleName = moduleName;
+  }
   const activeManifests = uses.map((use) => manifestRegistry.get(use.moduleName)).filter(Boolean);
   const activeAnnotationNames = new Set(activeManifests.flatMap((manifest) =>
     (manifest.annotations ?? []).map((annotation) => typeof annotation === "string" ? annotation : annotation.name)
@@ -201,6 +237,9 @@ function parseModule(source, filePath, rootPath, manifestRegistry = new Map()) {
     tokens,
     functions,
     imports,
+    events,
+    eventHandlers,
+    emits,
     classes,
     globals,
     syntaxIssues,
@@ -258,6 +297,84 @@ function parseExtensionDeclaration(tokens, startIndex, kind) {
   };
 }
 
+// Includes are deliberately kept separate from imports: a direct include makes
+// every exported symbol available in the module, while an aliased include
+// creates a qualified namespace-like receiver (for example `math.add()`).
+function includedModuleSymbols(index, moduleName) {
+  const symbols = [];
+  for (const [qualifiedName, symbol] of index.nativeByPath ?? []) {
+    if (symbol.module !== moduleName) continue;
+    symbols.push({
+      name: symbol.name,
+      symbol,
+      kind: "native",
+      module: moduleName,
+      qualifiedName
+    });
+  }
+  for (const event of index.interfaceIndex?.allEvents?.() ?? []) {
+    if (event.module !== moduleName) continue;
+    const name = event.eventName ?? event.name;
+    symbols.push({
+      name,
+      symbol: { ...event, importedEvent: true },
+      kind: "native-event",
+      module: moduleName,
+      qualifiedName: `${moduleName}.${name}`
+    });
+  }
+  const sourceModule = index.modulesByName.get(moduleName);
+  if (sourceModule) {
+    for (const fn of sourceModule.functions.filter((candidate) => candidate.exported)) {
+      symbols.push({ name: fn.name, symbol: fn, kind: "source", module: moduleName,
+        qualifiedName: `${moduleName}.${fn.name}`, sourceModule });
+    }
+    for (const event of (sourceModule.events ?? []).filter((candidate) => candidate.exported)) {
+      symbols.push({ name: event.name, symbol: event, kind: "source-event", module: moduleName,
+        qualifiedName: `${moduleName}.${event.name}`, sourceModule });
+    }
+  }
+  const unique = new Map();
+  for (const entry of symbols) {
+    // Native interfaces can be present both physically and in fallback
+    // metadata. Keep one descriptor per exported name.
+    if (!unique.has(entry.name)) unique.set(entry.name, entry);
+  }
+  return [...unique.values()];
+}
+
+function expandInclude(index, include) {
+  const symbols = includedModuleSymbols(index, include.moduleName);
+  const nativeModules = index.interfaceIndex?.modulesByName;
+  const hasNativeModule = nativeModules instanceof Map && nativeModules.has(include.moduleName);
+  if (!symbols.length && !index.modulesByName.has(include.moduleName) && !hasNativeModule) {
+    return { kind: "missingModule", moduleName: include.moduleName, symbols: [] };
+  }
+  return { kind: index.modulesByName.has(include.moduleName) ? "source" : "native", symbols };
+}
+
+function includedSymbolsForModule(index, modulePath) {
+  const module = index.modulesByPath.get(normalizePath(modulePath));
+  const direct = [];
+  const aliases = [];
+  for (const include of module?.includes ?? []) {
+    const expanded = expandInclude(index, include);
+    for (const entry of expanded.symbols ?? []) {
+      if (include.alias) {
+        aliases.push({ ...entry, alias: include.alias,
+          qualifiedName: `${include.alias}.${entry.name}` });
+      } else {
+        direct.push(entry);
+      }
+    }
+  }
+  return { direct, aliases };
+}
+
+function getIncludedSymbols(index, modulePath) {
+  return includedSymbolsForModule(index, modulePath);
+}
+
 function parseModulePathDeclaration(tokens, startIndex) {
   const keyword = tokens[startIndex];
   const segments = [];
@@ -279,34 +396,111 @@ function parseModulePathDeclaration(tokens, startIndex) {
   };
 }
 
-function parseProjectManifest(source, filePath, registeredModules) {
+function parseProjectManifest(source, filePath, registeredModules = new Set(), startupTargets = undefined) {
   const autoIncludes = [];
   const diagnostics = [];
   const seen = new Set();
+  let startup;
   let offset = 0;
   for (const rawLine of source.split(/(?<=\n)/u)) {
     const line = rawLine.replace(/\r?\n$/u, "");
     const code = line.split("#", 1)[0].trim();
     if (code) {
       const match = /^include\s+([\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)*)\s*;?$/u.exec(code);
-      if (!match) {
+      const startupMatch = /^startup\s+([^\s;]+)\s+(root|function|event)(?:\s+([^\s;]+))?\s*;?$/u.exec(code);
+      if (match) {
+        if (seen.has(match[1])) {
+          diagnostics.push(manifestDiagnostic(filePath, source, "FLET1502", offset, line.length,
+            `Duplicate project auto-include '${match[1]}'.`));
+        } else {
+          seen.add(match[1]);
+          autoIncludes.push(match[1]);
+          if (!registeredModules.has(match[1])) {
+            diagnostics.push(manifestDiagnostic(filePath, source, "FLET1504", offset, line.length,
+              `Auto-included native module '${match[1]}' is not registered.`));
+          }
+        }
+      } else if (startupMatch) {
+        const startupValue = parseStartupDeclaration(startupMatch, filePath, source, offset, line.length);
+        if (!startupValue) {
+          diagnostics.push(manifestDiagnostic(filePath, source, "FLET1505", offset, line.length,
+            "Invalid project startup declaration or unsafe startup file path."));
+        } else if (startup) {
+          diagnostics.push(manifestDiagnostic(filePath, source, "FLET1506", offset, line.length,
+            "Only one project startup declaration is allowed."));
+        } else {
+          startup = startupValue;
+        }
+      } else {
         diagnostics.push(manifestDiagnostic(filePath, source, "FLET1501", offset, line.length,
           "Invalid project manifest declaration or module name."));
-      } else if (seen.has(match[1])) {
-        diagnostics.push(manifestDiagnostic(filePath, source, "FLET1502", offset, line.length,
-          `Duplicate project auto-include '${match[1]}'.`));
-      } else {
-        seen.add(match[1]);
-        autoIncludes.push(match[1]);
-        if (!registeredModules.has(match[1])) {
-          diagnostics.push(manifestDiagnostic(filePath, source, "FLET1504", offset, line.length,
-            `Auto-included native module '${match[1]}' is not registered.`));
-        }
       }
     }
     offset += rawLine.length;
   }
-  return { path: normalizePath(filePath), source, autoIncludes, diagnostics };
+  const manifest = { path: normalizePath(filePath), source, autoIncludes, startup, diagnostics };
+  if (startupTargets) {
+    diagnostics.push(...validateStartupTarget(manifest, startupTargets));
+  }
+  return manifest;
+}
+
+function parseStartupDeclaration(match, filePath, source, start, length) {
+  const relativePath = match[1].replaceAll("\\", "/");
+  const segments = relativePath.split("/");
+  if (!relativePath.toLowerCase().endsWith(".flet") || path.isAbsolute(relativePath) || /^[A-Za-z]:[\\/]/u.test(relativePath) ||
+      segments.some((segment) => !segment || segment === "." || segment === "..")) {
+    return undefined;
+  }
+  const kind = match[2];
+  const targetName = match[3];
+  if (kind === "root" && targetName) return undefined;
+  if (kind === "function" && !targetName?.match(/^[\p{L}_][\p{L}\p{Nd}_]*$/u)) return undefined;
+  if (kind === "event" && !targetName?.match(/^[\p{L}_][\p{L}\p{Nd}_]*(?:\.[\p{L}_][\p{L}\p{Nd}_]*)+$/u)) {
+    return undefined;
+  }
+  return {
+    path: relativePath,
+    targetKind: kind,
+    targetName: targetName ?? "",
+    start,
+    end: start + Math.max(1, length),
+    manifestPath: normalizePath(filePath)
+  };
+}
+
+/**
+ * Validate a parsed startup target against files and interface declarations when available.
+ * This remains optional so manifest parsing can be used by lightweight language-service tests.
+ */
+function validateStartupTarget(manifest, targets) {
+  const startup = manifest?.startup;
+  if (!startup || !targets) return [];
+  const root = path.dirname(manifest.path);
+  const targetPath = normalizePath(path.join(root, startup.path));
+  const files = targets.files ?? [];
+  const sourceFile = files.find((file) => normalizePath(file.path) === targetPath);
+  if (!sourceFile) {
+    return [manifestDiagnostic(manifest.path, manifest.source, "FLET1505", startup.start,
+      startup.end - startup.start, `Startup file '${startup.path}' could not be found inside the project.`)];
+  }
+  if (startup.targetKind === "root") return [];
+  const parsed = sourceFile.module ?? parseModule(sourceFile.source ?? "", sourceFile.path, root);
+  if (startup.targetKind === "function") {
+    if (!parsed.functions.some((entry) => entry.name === startup.targetName)) {
+      return [manifestDiagnostic(manifest.path, manifest.source, "FLET1505", startup.start,
+        startup.end - startup.start, `Startup function '${startup.targetName}' was not found in '${startup.path}'.`)];
+    }
+    return [];
+  }
+  const sourceEvents = (parsed.events ?? []).map((entry) => `${parsed.moduleName}.${entry.eventName ?? entry.name}`);
+  const nativeEvents = targets.interfaceIndex?.allEvents?.().map((entry) =>
+    entry.eventName ?? `${entry.module}.${entry.name}`) ?? [];
+  if (!sourceEvents.includes(startup.targetName) && !nativeEvents.includes(startup.targetName)) {
+    return [manifestDiagnostic(manifest.path, manifest.source, "FLET1505", startup.start,
+      startup.end - startup.start, `Startup event '${startup.targetName}' was not found.`)];
+  }
+  return [];
 }
 
 function manifestDiagnostic(filePath, source, code, start, length, message) {
@@ -454,6 +648,177 @@ function parseFunction(tokens, funIndex, exported, declarationStart, isAbstract 
   };
 }
 
+function parseEventContract(tokens, eventIndex, exported, declarationStart) {
+  const eventToken = tokens[eventIndex];
+  const nameTokens = [];
+  let cursor = eventIndex + 1;
+  const firstName = tokens[cursor];
+  if (firstName?.kind !== "identifier") {
+    return { value: undefined, issues: [issue("FLET1262", eventToken, "An event name is required.")],
+      nextIndex: skipTopLevelStatement(tokens, eventIndex + 1) };
+  }
+  nameTokens.push(firstName);
+  cursor++;
+  // Source contracts are local identifiers. Qualified names are reserved for
+  // native .fleti declarations and for handler/emission sites.
+  if (tokens[cursor]?.text !== "(") {
+    return { value: undefined, issues: [issue("FLET1262", firstName, "An event contract requires parameters in parentheses.")],
+      nextIndex: skipTopLevelStatement(tokens, cursor) };
+  }
+  const params = parseEventParameters(tokens, cursor);
+  cursor = params.nextIndex;
+  if (tokens[cursor]?.text === ")") cursor++;
+  const endToken = tokens[cursor]?.text === ";" ? tokens[cursor] : nameTokens.at(-1);
+  if (tokens[cursor]?.text === ";") cursor++;
+  const name = nameTokens.map((part) => part.text).join(".");
+  return {
+    value: {
+      name,
+      eventName: name,
+      shortName: nameTokens.at(-1).text,
+      nameStart: nameTokens[0].start,
+      nameEnd: nameTokens.at(-1).end,
+      declarationStart,
+      exported,
+      isNative: false,
+      canEmit: true,
+      parameters: params.parameters,
+      signature: `${name}(${params.parameters.map((parameter) => `${parameter.name}: ${parameter.typeName}`).join(", ")})`,
+      start: eventToken.start,
+      end: endToken?.end ?? nameTokens.at(-1).end
+    },
+    issues: params.issues,
+    nextIndex: Math.max(cursor, eventIndex + 1)
+  };
+}
+
+function parseEventParameters(tokens, openIndex) {
+  const parameters = [];
+  const issues = [];
+  let cursor = openIndex + 1;
+  while (cursor < tokens.length && tokens[cursor].text !== ")") {
+    const nameToken = tokens[cursor];
+    if (nameToken?.kind !== "identifier") {
+      cursor++;
+      continue;
+    }
+    cursor++;
+    let typeName = "Any";
+    let hasType = false;
+    if (tokens[cursor]?.text === ":" && tokens[cursor + 1]?.kind === "identifier") {
+      const parsedType = parseTypeName(tokens, cursor + 1);
+      typeName = parsedType.name;
+      cursor = parsedType.nextIndex;
+      hasType = true;
+    }
+    if (!hasType) {
+      issues.push(issue("FLET1261", nameToken, `Event parameter '${nameToken.text}' requires a type.`));
+    }
+    parameters.push({ name: nameToken.text, typeName, declaredType: hasType });
+    if (tokens[cursor]?.text === ",") cursor++;
+    else if (tokens[cursor]?.text !== ")") {
+      while (cursor < tokens.length && ![",", ")"].includes(tokens[cursor].text)) cursor++;
+      if (tokens[cursor]?.text === ",") cursor++;
+    }
+  }
+  return { parameters, issues, nextIndex: cursor };
+}
+
+function parseEventHandler(tokens, onIndex) {
+  const onToken = tokens[onIndex];
+  let cursor = onIndex + 1;
+  const nameTokens = [];
+  while (tokens[cursor]?.kind === "identifier") {
+    nameTokens.push(tokens[cursor]);
+    cursor++;
+    if (tokens[cursor]?.text !== ".") break;
+    cursor++;
+  }
+  if (!nameTokens.length || tokens[cursor]?.text !== "(") {
+    return { value: undefined, issues: [issue("FLET1262", onToken, "An event handler requires an event name and parameter list.")],
+      nextIndex: skipTopLevelStatement(tokens, onIndex + 1) };
+  }
+  const params = parseHandlerParameters(tokens, cursor);
+  cursor = params.nextIndex;
+  if (tokens[cursor]?.text === ")") cursor++;
+  const openBraceIndex = tokens[cursor]?.text === "{" ? cursor : -1;
+  const closeBraceIndex = openBraceIndex >= 0 ? matchingCloseBrace(tokens, openBraceIndex) : -1;
+  const name = nameTokens.map((part) => part.text).join(".");
+  return {
+    value: {
+      name,
+      eventName: name,
+      shortName: nameTokens.at(-1).text,
+      nameStart: nameTokens[0].start,
+      nameEnd: nameTokens.at(-1).end,
+      start: onToken.start,
+      end: closeBraceIndex >= 0 ? tokens[closeBraceIndex].end : nameTokens.at(-1).end,
+      parameters: params.parameters,
+      bodyStart: openBraceIndex >= 0 ? tokens[openBraceIndex].end : nameTokens.at(-1).end,
+      bodyEnd: closeBraceIndex >= 0 ? tokens[closeBraceIndex].start : nameTokens.at(-1).end,
+      hasBody: openBraceIndex >= 0
+    },
+    issues: [],
+    nextIndex: closeBraceIndex >= 0 ? closeBraceIndex + 1 : Math.max(cursor, onIndex + 1)
+  };
+}
+
+function parseHandlerParameters(tokens, openIndex) {
+  const parameters = [];
+  let cursor = openIndex + 1;
+  while (cursor < tokens.length && tokens[cursor].text !== ")") {
+    const nameToken = tokens[cursor];
+    if (nameToken?.kind !== "identifier") {
+      cursor++;
+      continue;
+    }
+    cursor++;
+    let typeName;
+    let explicitType = false;
+    if (tokens[cursor]?.text === ":" && tokens[cursor + 1]?.kind === "identifier") {
+      const parsedType = parseTypeName(tokens, cursor + 1);
+      typeName = parsedType.name;
+      cursor = parsedType.nextIndex;
+      explicitType = true;
+    }
+    parameters.push({ name: nameToken.text, typeName: typeName ?? "Any", explicitType });
+    if (tokens[cursor]?.text === ",") cursor++;
+    else if (tokens[cursor]?.text !== ")") {
+      while (cursor < tokens.length && ![",", ")"].includes(tokens[cursor].text)) cursor++;
+      if (tokens[cursor]?.text === ",") cursor++;
+    }
+  }
+  return { parameters, nextIndex: cursor };
+}
+
+function parseEmit(tokens, emitIndex) {
+  const emitToken = tokens[emitIndex];
+  let cursor = emitIndex + 1;
+  const nameTokens = [];
+  while (tokens[cursor]?.kind === "identifier") {
+    nameTokens.push(tokens[cursor++]);
+    if (tokens[cursor]?.text !== ".") break;
+    cursor++;
+  }
+  const openIndex = cursor;
+  const closeIndex = openIndex >= 0 && tokens[openIndex]?.text === "(" ? matchingCloseParenthesis(tokens, openIndex) : -1;
+  const end = closeIndex >= 0 ? tokens[closeIndex] : nameTokens.at(-1) ?? emitToken;
+  if (closeIndex >= 0 && tokens[closeIndex + 1]?.text === ";") cursor = closeIndex + 2;
+  else cursor = closeIndex >= 0 ? closeIndex + 1 : skipTopLevelStatement(tokens, emitIndex + 1);
+  return {
+    value: {
+      name: nameTokens.map((part) => part.text).join("."),
+      eventName: nameTokens.map((part) => part.text).join("."),
+      nameStart: nameTokens[0]?.start ?? emitToken.start,
+      nameEnd: nameTokens.at(-1)?.end ?? emitToken.end,
+      start: emitToken.start,
+      end: end.end,
+      argumentTokens: closeIndex >= 0 ? tokens.slice(openIndex + 1, closeIndex) : []
+    },
+    nextIndex: Math.max(cursor, emitIndex + 1)
+  };
+}
+
 function parseClass(tokens, classIndex, exported, isAbstract = false, isStruct = false) {
   const issues = [];
   const keyword = tokens[classIndex];
@@ -522,9 +887,6 @@ function parseClass(tokens, classIndex, exported, isAbstract = false, isStruct =
         methodDeclaration.isStatic);
       if (parsed.value) {
         methods.push({ ...parsed.value, declaringClass: nameToken.text });
-        if (parsed.value.isStatic && (parsed.value.isAbstract || parsed.value.isOverride)) {
-          issues.push(issue("FLET1437", token, "A static method cannot be abstract or override an instance method."));
-        }
       }
       cursor = Math.min(parsed.nextIndex, endIndex);
       continue;
@@ -915,6 +1277,36 @@ function fieldDeclarationBoundary(token) {
     token.kind === "identifier" && /^[A-Z]/u.test(token.text);
 }
 
+function isDeclarationIdentifier(tokens, index) {
+  const previous = tokens[index - 1]?.text;
+  const next = tokens[index + 1]?.text;
+  if (["var", "const", "ref", "private", "readonly", "static"].includes(previous)) return true;
+  if (previous === "in" && tokens[index - 2]?.text === "(") return true;
+  if (["=", ";", ",", ")"].includes(next) && tokens[index - 1]?.kind === "identifier" &&
+      !["as", "return", "new"].includes(previous)) {
+    return true;
+  }
+  if (previous === "(" || previous === "," || next === ":") {
+    let cursor = index - 1;
+    let depth = 0;
+    while (cursor >= 0) {
+      const text = tokens[cursor]?.text;
+      if (text === ")") depth++;
+      if (text === "(") {
+        if (depth === 0) {
+          const owner = tokens[cursor - 1]?.text;
+          const keyword = tokens[cursor - 2]?.text;
+          return ["fun", "on", "init", "catch", "event", "for"].includes(owner) ||
+            ["fun", "on", "init", "catch", "event", "for"].includes(keyword);
+        }
+        depth--;
+      }
+      cursor--;
+    }
+  }
+  return false;
+}
+
 function declarationBoundary(token) {
   return !token || token.text === "=" || token.text === ";" || token.text === "}" ||
     token.kind === "identifier" && (/^[A-Z]/u.test(token.text) ||
@@ -1109,10 +1501,6 @@ function collectClassDiagnostics(module, diagnostics) {
     }
     classNames.add(classDefinition.name);
     diagnostics.push(...classDefinition.hierarchyIssues.map((entry) => ({ ...entry, path: module.path })));
-    if (classDefinition.isStruct && (classDefinition.isAbstract || classDefinition.baseType)) {
-      diagnostics.push(diagnostic(module.path, "FLET1436", classDefinition.nameStart, classDefinition.nameEnd,
-        "A struct cannot be abstract or extend a base class."));
-    }
     const memberNames = new Set();
     for (const member of [...classDefinition.fields, ...classDefinition.methods]) {
       if (memberNames.has(member.name)) {
@@ -1523,6 +1911,7 @@ function collectModuleDiagnostics(index) {
     const exportedNames = new Set();
     const exportedDeclarations = [
       ...module.functions.filter((candidate) => candidate.exported),
+      ...(module.events ?? []).filter((candidate) => candidate.exported),
       ...module.classes.filter((candidate) => candidate.exported),
       ...module.globals.filter((candidate) => candidate.exported)
     ];
@@ -1536,12 +1925,54 @@ function collectModuleDiagnostics(index) {
 
     const localNames = new Set([
       ...module.functions.map((fn) => fn.name),
+      ...(module.events ?? []).map((event) => event.name),
       ...module.globals.map((global) => global.name)
     ]);
     for (const classDefinition of module.classes) {
       localNames.add(classDefinition.name);
     }
     const importedNames = new Set();
+    const includeAliases = new Set();
+    for (const include of module.includes ?? []) {
+      const resolution = expandInclude(index, include);
+      if (resolution.kind === "missingModule") {
+        diagnostics.push(diagnostic(module.path, "FLET1302", include.start, include.end,
+          `Module '${include.moduleName}' could not be found.`));
+        continue;
+      }
+      if (include.alias) {
+        if (includeAliases.has(include.alias) || localNames.has(include.alias) || importedNames.has(include.alias)) {
+          diagnostics.push(diagnostic(module.path, "FLET1308", include.start, include.end,
+            `Include alias '${include.alias}' conflicts with another module-scope name.`));
+        }
+        includeAliases.add(include.alias);
+        importedNames.add(include.alias);
+        continue;
+      }
+      for (const imported of resolution.symbols ?? []) {
+        if (importedNames.has(imported.name) || localNames.has(imported.name)) {
+          diagnostics.push(diagnostic(module.path, "FLET1308", include.start, include.end,
+            `Included name '${imported.name}' conflicts with another module-scope name.`));
+        }
+        importedNames.add(imported.name);
+      }
+    }
+    // An include alias is a module-wide namespace, not a value that can be
+    // shadowed by a local/ref variable or parameter.
+    for (const include of module.includes ?? []) {
+      if (!include.alias) continue;
+      const reported = new Set();
+      for (let tokenIndex = 0; tokenIndex < module.tokens.length; tokenIndex++) {
+        const token = module.tokens[tokenIndex];
+        if (token.text !== include.alias ||
+            token.start >= include.start && token.end <= include.end ||
+            !isDeclarationIdentifier(module.tokens, tokenIndex)) continue;
+        if (reported.has(token.start)) continue;
+        reported.add(token.start);
+        diagnostics.push(diagnostic(module.path, "FLET1308", token.start, token.end,
+          `Declaration '${include.alias}' conflicts with include alias '${include.alias}'.`));
+      }
+    }
     for (const importDeclaration of module.imports) {
       if (importDeclaration.isGrouped && importDeclaration.selections.length === 0) {
         diagnostics.push(diagnostic(module.path, "FLET1105", importDeclaration.start, importDeclaration.end,
@@ -1586,6 +2017,7 @@ function collectModuleDiagnostics(index) {
     }
     collectClassDiagnostics(module, diagnostics);
     collectStaticMemberDiagnostics(module, diagnostics);
+    collectEventDiagnostics(index, module, diagnostics);
     collectUndefinedCallDiagnostics(index, module, diagnostics);
   }
 
@@ -1603,33 +2035,215 @@ function collectModuleDiagnostics(index) {
         "Imported source modules can export only functions; classes and globals are entry-only C# contracts."
       ));
     }
-    if (module?.executableTokens.length) {
+    if (module?.executableTokens.length || module?.eventHandlers?.length || module?.emits?.length) {
       const token = module.executableTokens[0];
-      diagnostics.push(diagnostic(module.path, "FLET1307", token.start, token.end,
-        "Imported modules may contain only imports, exclusions, and function declarations."));
+      const fallbackToken = token ?? module.eventHandlers[0] ?? module.emits[0];
+      diagnostics.push(diagnostic(module.path, "FLET1307", fallbackToken.start, fallbackToken.end,
+        "Imported modules may contain only imports, exclusions, event contracts, and function declarations."));
     }
   }
   diagnostics.push(...findCycleDiagnostics(index));
   return diagnostics;
 }
 
+function collectEventDiagnostics(index, module, diagnostics) {
+  const seen = new Map();
+  for (const event of module.events ?? []) {
+    const previous = seen.get(event.name);
+    if (previous) {
+      diagnostics.push(diagnostic(module.path, "FLET1260", event.nameStart, event.nameEnd,
+        `Event contract '${event.name}' is declared more than once.`));
+    } else {
+      seen.set(event.name, event);
+    }
+  }
+
+  const available = getAvailableEvents(index, module.path);
+  for (const handler of module.eventHandlers ?? []) {
+    const event = available.get(handler.name) ?? available.get(handler.shortName);
+    if (!event) {
+      diagnostics.push(diagnostic(module.path, "FLET1262", handler.nameStart, handler.nameEnd,
+        `Event '${handler.name}' is not available in this module.`));
+      continue;
+    }
+    const expected = event.parameters ?? [];
+    if (handler.parameters.length !== expected.length) {
+      diagnostics.push(diagnostic(module.path, "FLET1263", handler.nameStart, handler.nameEnd,
+        `Event '${handler.name}' expects ${expected.length} parameter${expected.length === 1 ? "" : "s"}, ` +
+        `but the handler declares ${handler.parameters.length}.`));
+    }
+    for (let parameterIndex = 0; parameterIndex < Math.min(handler.parameters.length, expected.length); parameterIndex++) {
+      const actual = handler.parameters[parameterIndex];
+      const expectedType = expected[parameterIndex].typeName ?? expected[parameterIndex].type ?? "Any";
+      if (actual.explicitType && !isEventTypeCompatible(actual.typeName, expectedType, module)) {
+        diagnostics.push(diagnostic(module.path, "FLET1264", handler.nameStart, handler.nameEnd,
+          `Event handler parameter '${actual.name}' must have type ${expectedType}.`));
+      }
+    }
+    if (handler.hasBody && handlerReturnsValue(module, handler)) {
+      diagnostics.push(diagnostic(module.path, "FLET1266", handler.nameStart, handler.nameEnd,
+        `Event handler '${handler.name}' cannot return a value.`));
+    }
+  }
+  for (const emission of module.emits ?? []) {
+    const event = available.get(emission.name) ?? available.get(emission.eventName);
+    if (!event) {
+      diagnostics.push(diagnostic(module.path, "FLET1262", emission.nameStart, emission.nameEnd,
+        `Event '${emission.name}' is not available in this module.`));
+      continue;
+    }
+    if (event.isNative || event.native || event.canEmit === false) {
+      diagnostics.push(diagnostic(module.path, "FLET1265", emission.nameStart, emission.nameEnd,
+        `Native event '${emission.name}' cannot be emitted by Froglet code.`));
+    } else if (event.declaringModule && event.declaringModule !== module.moduleName) {
+      diagnostics.push(diagnostic(module.path, "FLET1267", emission.nameStart, emission.nameEnd,
+        `Event '${emission.name}' can only be emitted by its declaring module.`));
+    }
+    const argumentCount = splitEventArguments(emission.argumentTokens ?? []).length;
+    const expectedCount = (event.parameters ?? []).length;
+    if (argumentCount !== expectedCount) {
+      diagnostics.push(diagnostic(module.path, "FLET1263", emission.nameStart, emission.nameEnd,
+        `Event '${emission.name}' expects ${expectedCount} argument${expectedCount === 1 ? "" : "s"}, ` +
+        `but ${argumentCount} were provided.`));
+    }
+    const argumentsList = splitEventArguments(emission.argumentTokens ?? []);
+    for (let argumentIndex = 0; argumentIndex < Math.min(argumentsList.length, expectedCount); argumentIndex++) {
+      const actualType = inferStaticArgumentType(argumentsList[argumentIndex], module);
+      const expectedType = event.parameters[argumentIndex].typeName ?? event.parameters[argumentIndex].type ?? "Any";
+      if (actualType !== "Any" && !isEventTypeCompatible(actualType, expectedType, module)) {
+        diagnostics.push(diagnostic(module.path, "FLET1216", emission.nameStart, emission.nameEnd,
+          `Event '${emission.name}' argument ${argumentIndex + 1} expects ${expectedType}, found ${actualType}.`));
+      }
+    }
+  }
+}
+
+function getAvailableEvents(index, modulePath) {
+  const module = index.modulesByPath.get(normalizePath(modulePath));
+  const events = new Map();
+  const add = (event, name = event.eventName ?? event.name) => {
+    if (!name || events.has(name)) return;
+    events.set(name, event);
+  };
+  for (const event of module?.events ?? []) {
+    add({ ...event, declaringModule: module.moduleName }, event.name);
+  }
+  for (const importDeclaration of module?.imports ?? []) {
+    const resolution = expandImport(index, importDeclaration);
+    for (const imported of resolution.symbols ?? []) {
+      const symbol = imported.symbol;
+      if (symbol?.kind === "event" || symbol?.eventName) {
+        add({ ...symbol, importedEvent: true,
+          declaringModule: resolution.module?.moduleName ?? symbol.declaringModule }, imported.name);
+      }
+    }
+  }
+  const included = includedSymbolsForModule(index, module?.path);
+  for (const entry of included.direct) {
+    if (entry.kind !== "native-event" && entry.kind !== "source-event") continue;
+    const symbol = entry.symbol;
+    add({ ...symbol, importedEvent: true,
+      declaringModule: entry.sourceModule?.moduleName ?? entry.module }, entry.name);
+  }
+  for (const entry of included.aliases) {
+    if (entry.kind !== "native-event" && entry.kind !== "source-event") continue;
+    const symbol = entry.symbol;
+    const canonicalName = symbol.eventName ?? symbol.name ?? entry.name;
+    add({ ...symbol, eventName: `${entry.alias}.${canonicalName}`, name: `${entry.alias}.${canonicalName}`, importedEvent: true,
+      declaringModule: entry.sourceModule?.moduleName ?? entry.module,
+      alias: entry.alias }, `${entry.alias}.${canonicalName}`);
+  }
+  const excluded = new Set((module?.exclusions ?? []).map((entry) => entry.moduleName));
+  const enabledModules = new Set([
+    ...(index.autoIncludes ?? []),
+    ...(module?.includes ?? []).filter((entry) => !entry.alias).map((entry) => entry.moduleName)
+  ]);
+  for (const declaration of module?.imports ?? []) {
+    enabledModules.add(declaration.moduleName);
+  }
+  for (const event of index.interfaceIndex?.allEvents?.() ?? []) {
+    if (event.eventName === "runtime.error" || event.name === "runtime.error") {
+      add({ ...event, intrinsic: true, canEmit: false }, "runtime.error");
+      continue;
+    }
+    if (excluded.has(event.module) || !enabledModules.has(event.module)) continue;
+    add({ ...event, isNative: true, canEmit: false }, event.eventName ?? event.name);
+  }
+  return events;
+}
+
+function isEventTypeCompatible(actual, expected, module) {
+  if (!actual || actual === "Any" || expected === "Any") return true;
+  return actual === expected || isTypeCompatible(actual, expected, module);
+}
+
+function handlerReturnsValue(module, handler) {
+  const tokens = module.tokens;
+  const bodyTokens = tokens.filter((token) => handler.bodyStart <= token.start && token.end <= handler.bodyEnd);
+  for (let index = 0; index < bodyTokens.length; index++) {
+    if (bodyTokens[index].text !== "return") continue;
+    const next = bodyTokens[index + 1];
+    if (next && ![";", "}"].includes(next.text)) return true;
+  }
+  return false;
+}
+
+function splitEventArguments(tokens) {
+  if (!tokens.length) return [];
+  const result = [];
+  let depth = 0;
+  let current = [];
+  for (const token of tokens) {
+    if (["(", "[", "{"].includes(token.text)) depth++;
+    if ([")", "]", "}"].includes(token.text)) depth--;
+    if (token.text === "," && depth === 0) {
+      result.push(current);
+      current = [];
+    } else {
+      current.push(token);
+    }
+  }
+  if (current.length) result.push(current);
+  return result;
+}
+
 function collectUndefinedCallDiagnostics(index, module, diagnostics) {
   const visible = new Set([
     ...module.functions.map((fn) => fn.name),
+    ...(module.events ?? []).map((event) => event.name),
     ...module.classes.map((classDefinition) => classDefinition.name),
     ...module.globals.map((global) => global.name),
     ...getImportedSymbols(index, module.path).keys()
   ]);
+  for (const event of getAvailableEvents(index, module.path).values()) {
+    visible.add(event.name ?? event.eventName);
+    visible.add(event.eventName ?? event.name);
+  }
   const declarations = new Set([
     ...module.functions.map((fn) => fn.nameStart),
+    ...(module.events ?? []).map((event) => event.nameStart),
     ...module.classes.flatMap((classDefinition) => classDefinition.methods.map((method) => method.nameStart))
   ]);
   const keywords = new Set(Object.values(language.keywords).flat());
+  const includedAliases = getIncludedSymbols(index, module.path).aliases;
+  for (let tokenIndex = 0; tokenIndex + 3 < module.tokens.length; tokenIndex++) {
+    const alias = module.tokens[tokenIndex];
+    const member = module.tokens[tokenIndex + 2];
+    if (alias.kind !== "identifier" || module.tokens[tokenIndex + 1]?.text !== "." ||
+        member.kind !== "identifier" || module.tokens[tokenIndex + 3]?.text !== "(" ||
+        ["on", "emit"].includes(module.tokens[tokenIndex - 1]?.text)) continue;
+    if (includedAliases.some((entry) => entry.alias === alias.text) &&
+        !includedAliases.some((entry) => entry.alias === alias.text && entry.name === member.text)) {
+      diagnostics.push(diagnostic(module.path, "FLET1204", member.start, member.end,
+        `Undefined function '${alias.text}.${member.text}'.`));
+    }
+  }
   for (let tokenIndex = 0; tokenIndex + 1 < module.tokens.length; tokenIndex++) {
     const token = module.tokens[tokenIndex];
     if (token.kind !== "identifier" || module.tokens[tokenIndex + 1].text !== "(" ||
         module.tokens[tokenIndex - 1]?.text === "." || declarations.has(token.start) ||
         module.tokens[tokenIndex - 1]?.text === "fun" ||
+        ["on", "emit", "event"].includes(module.tokens[tokenIndex - 1]?.text) ||
         keywords.has(token.text) || visible.has(token.text)) {
       continue;
     }
@@ -1677,6 +2291,13 @@ function findCycleDiagnostics(index) {
 }
 
 function expandImport(index, importDeclaration) {
+  const directNativeEvent = (index.interfaceIndex?.allEvents?.() ?? [])
+    .find((event) => `${event.module}.${event.eventName ?? event.name}` === importDeclaration.qualifiedName ||
+      event.eventName === importDeclaration.qualifiedName);
+  if (directNativeEvent && !importDeclaration.isGrouped && !importDeclaration.isWildcard) {
+    return { kind: "native", symbols: [{ name: directNativeEvent.eventName ?? directNativeEvent.name,
+      symbol: { ...directNativeEvent, importedEvent: true }, token: importDeclaration.selections[0] }], missing: [] };
+  }
   if (!importDeclaration.isGrouped && !importDeclaration.isWildcard) {
     const native = index.nativeByPath.get(importDeclaration.qualifiedName);
     if (native) {
@@ -1708,17 +2329,40 @@ function expandImport(index, importDeclaration) {
     }
     return { kind: "native", symbols, missing };
   }
+  const nativeEvents = (index.interfaceIndex?.allEvents?.() ?? [])
+    .filter((event) => event.module === importDeclaration.moduleName ||
+      event.module === importDeclaration.moduleName && event.eventName?.includes("."));
+  if ((importDeclaration.isGrouped || importDeclaration.isWildcard) && nativeEvents.length) {
+    const requested = importDeclaration.isWildcard
+      ? nativeEvents.map((event) => event.eventName ?? event.name)
+      : importDeclaration.selections.map((selection) => selection.text);
+    const symbols = [];
+    const missing = [];
+    for (const name of requested) {
+      const match = nativeEvents.find((event) => (event.eventName ?? event.name) === name ||
+        event.shortName === name);
+      if (match) {
+        symbols.push({ name: match.eventName ?? match.name, symbol: { ...match, importedEvent: true },
+          token: importDeclaration.selections.find((token) => token.text === name) });
+      } else {
+        missing.push(name);
+      }
+    }
+    return { kind: "native", symbols, missing };
+  }
   const module = index.modulesByName.get(importDeclaration.moduleName);
   if (!module) {
     return { kind: "missingModule", moduleName: importDeclaration.moduleName, symbols: [], missing: [] };
   }
   const requested = importDeclaration.isWildcard
-    ? module.functions.filter((fn) => fn.exported).map((fn) => fn.name)
+    ? [...module.functions.filter((fn) => fn.exported).map((fn) => fn.name),
+      ...(module.events ?? []).filter((event) => event.exported).map((event) => event.name)]
     : importDeclaration.selections.map((selection) => selection.text);
   const symbols = [];
   const missing = [];
   for (const name of requested) {
-    const symbol = module.functions.find((fn) => fn.exported && fn.name === name);
+    const symbol = module.functions.find((fn) => fn.exported && fn.name === name) ??
+      (module.events ?? []).find((event) => event.exported && event.name === name);
     if (symbol) {
       symbols.push({ name, symbol, token: importDeclaration.selections.find((token) => token.text === name) });
     } else {
@@ -1756,12 +2400,27 @@ function getImportCompletions(index, prefix) {
   for (const [qualifiedName, symbol] of index.nativeByPath) {
     candidates.push({ ...symbol, qualifiedName, kind: "native" });
   }
+  for (const event of index.interfaceIndex?.allEvents?.() ?? []) {
+    candidates.push({
+      ...event,
+      qualifiedName: `${event.module}.${event.eventName ?? event.name}`,
+      kind: "native-event"
+    });
+  }
   for (const module of index.modules) {
     for (const fn of module.functions.filter((candidate) => candidate.exported)) {
       candidates.push({
         qualifiedName: `${module.moduleName}.${fn.name}`,
         kind: "source",
         signature: fn.signature
+      });
+    }
+    for (const event of (module.events ?? []).filter((candidate) => candidate.exported)) {
+      candidates.push({
+        ...event,
+        qualifiedName: `${module.moduleName}.${event.name}`,
+        kind: "source-event",
+        signature: event.signature
       });
     }
   }
@@ -1816,6 +2475,11 @@ function importableSymbols(index, moduleName) {
   if (native.length) {
     return native;
   }
+  const events = (index.interfaceIndex?.allEvents?.() ?? [])
+    .filter((event) => event.module === moduleName)
+    .map((event) => ({ name: event.eventName ?? event.name, kind: "native-event", signature: event.signature,
+      documentation: event.documentation }));
+  if (events.length) return events;
   return (index.modulesByName.get(moduleName)?.functions ?? [])
     .filter((fn) => fn.exported)
     .map((fn) => ({ name: fn.name, kind: "source", signature: fn.signature }));
@@ -1838,6 +2502,16 @@ function getImportedSymbols(index, modulePath) {
       !localNames.has(symbol.name) && !symbols.has(symbol.name)) {
       symbols.set(symbol.name, { ...symbol, autoIncluded: true, qualifiedName });
     }
+  }
+  for (const entry of includedSymbolsForModule(index, modulePath).direct) {
+    if (localNames.has(entry.name) || symbols.has(entry.name)) continue;
+    symbols.set(entry.name, {
+      ...entry.symbol,
+      module: entry.module,
+      sourcePath: entry.sourceModule?.path,
+      included: true,
+      qualifiedName: entry.qualifiedName
+    });
   }
   for (const importDeclaration of module?.imports ?? []) {
     const resolution = expandImport(index, importDeclaration);
@@ -1885,6 +2559,16 @@ function getAutoImportCandidates(index, modulePath) {
         });
       }
     }
+    for (const event of (sourceModule.events ?? []).filter((candidate) => candidate.exported)) {
+      if (!visibleNames.has(event.name)) {
+        candidates.push({
+          ...event,
+          module: sourceModule.moduleName,
+          qualifiedName: `${sourceModule.moduleName}.${event.name}`,
+          kind: "source-event"
+        });
+      }
+    }
   }
   return candidates;
 }
@@ -1928,6 +2612,55 @@ function resolveSymbolAt(index, modulePath, offset) {
   if (!token) {
     return undefined;
   }
+  const declaredEvent = (module.events ?? []).find((event) => event.nameStart === token.start ||
+    event.name === token.text && token.start >= event.nameStart && token.end <= event.nameEnd);
+  if (declaredEvent) {
+    return eventTarget(module, declaredEvent);
+  }
+  const tokenIndex = module.tokens.indexOf(token);
+  const eventName = eventNameAt(module.tokens, tokenIndex);
+  if (eventName) {
+    const event = getAvailableEvents(index, module.path).get(eventName) ??
+      getAvailableEvents(index, module.path).get(token.text);
+    if (event?.physical && event.path) {
+      return {
+        kind: "native-event",
+        path: event.path,
+        name: event.eventName ?? event.name,
+        start: event.start,
+        end: event.end,
+        source: event.source,
+        native: true
+      };
+    }
+    if (event?.sourcePath || event?.path && !event.physical) {
+      return eventTarget(index.modulesByPath.get(event.sourcePath ?? event.path), event);
+    }
+  }
+  if (module.tokens[tokenIndex - 1]?.text === ".") {
+    const qualified = collectQualifiedName(module.tokens, tokenIndex);
+    const included = resolveIncludedQualifiedSymbol(index, module, qualified);
+    if (included) {
+      if (included.kind === "source" || included.kind === "source-event") {
+        return included.sourceModule
+          ? target(included.sourceModule, included.symbol)
+          : target(index.modulesByName.get(included.module), included.symbol);
+      }
+      if (included.kind === "native-event") {
+        const event = included.symbol;
+        return event.physical && event.path ? {
+          kind: "native-event", path: event.path,
+          name: event.eventName ?? event.name, start: event.start, end: event.end,
+          source: event.source, native: true
+        } : undefined;
+      }
+      const native = index.interfaceIndex?.getFunction?.(included.module, included.name);
+      if (native?.physical) {
+        return { kind: "native-function", path: native.path, name: native.name,
+          start: native.start, end: native.end, source: native.source, native: true };
+      }
+    }
+  }
   const classDefinition = module.classes.find((candidate) => candidate.nameStart === token.start) ??
     module.classes.find((candidate) => candidate.name === token.text && isClassReference(module.tokens, token));
   if (classDefinition) {
@@ -1945,11 +2678,13 @@ function resolveSymbolAt(index, modulePath, offset) {
       return memberTarget(module, candidateClass, member);
     }
   }
-  const tokenIndex = module.tokens.indexOf(token);
   if (module.tokens[tokenIndex - 1]?.text === ".") {
+    const receiverToken = module.tokens[tokenIndex - 2];
     const receiverClass = inferReceiverClass(module, tokenIndex - 2);
+    const typeQualified = Boolean(receiverToken && module.classes.some((candidate) =>
+      candidate.name === receiverToken.text));
     const member = receiverClass && [...receiverClass.resolvedFields, ...receiverClass.resolvedMethods]
-      .find((candidate) => candidate.name === token.text);
+      .find((candidate) => candidate.name === token.text && Boolean(candidate.isStatic) === typeQualified);
     if (receiverClass && member) {
       const declaringClass = module.classes.find((candidate) => candidate.name === member.declaringClass) ??
         receiverClass;
@@ -1986,7 +2721,64 @@ function resolveSymbolAt(index, modulePath, offset) {
       return target(resolution.module, imported.symbol);
     }
   }
+  const included = includedSymbolsForModule(index, module.path);
+  for (const entry of [...included.direct, ...included.aliases]) {
+    const matches = entry.alias
+      ? entry.qualifiedName === collectQualifiedName(module.tokens, tokenIndex)
+      : entry.name === token.text && isDirectCall(module.tokens, token);
+    if (!matches) continue;
+    if (entry.kind === "source" || entry.kind === "source-event") {
+      const sourceModule = entry.sourceModule ?? index.modulesByName.get(entry.module);
+      if (sourceModule) return target(sourceModule, entry.symbol);
+    }
+    if (entry.kind === "native-event" && entry.symbol.physical) {
+      return { kind: "native-event", path: entry.symbol.path, name: entry.symbol.eventName ?? entry.symbol.name,
+        start: entry.symbol.start, end: entry.symbol.end, source: entry.symbol.source, native: true };
+    }
+  }
   return undefined;
+}
+
+function resolveIncludedQualifiedSymbol(index, module, qualifiedName) {
+  const [alias, ...rest] = qualifiedName.split(".");
+  if (!alias || !rest.length) return undefined;
+  const entry = includedSymbolsForModule(index, module.path).aliases
+    .find((candidate) => candidate.alias === alias && candidate.name === rest.join("."));
+  return entry;
+}
+
+function eventNameAt(tokens, tokenIndex) {
+  const previous = tokens[tokenIndex - 1]?.text;
+  if (!["on", "emit", "."].includes(previous)) return undefined;
+  if (previous !== ".") return tokenIndex >= 0 ? collectQualifiedName(tokens, tokenIndex) : undefined;
+  const left = tokens[tokenIndex - 2];
+  if (left?.kind === "identifier" && tokens[tokenIndex - 3]?.text === "on" ||
+      left?.kind === "identifier" && tokens[tokenIndex - 3]?.text === "emit") {
+    return `${left.text}.${tokens[tokenIndex].text}`;
+  }
+  return collectQualifiedName(tokens, tokenIndex);
+}
+
+function collectQualifiedName(tokens, tokenIndex) {
+  const parts = [tokens[tokenIndex]?.text];
+  let cursor = tokenIndex - 1;
+  while (cursor >= 0 && tokens[cursor].text === "." && tokens[cursor - 1]?.kind === "identifier") {
+    parts.unshift(tokens[cursor - 1].text);
+    cursor -= 2;
+  }
+  return parts.filter(Boolean).join(".");
+}
+
+function eventTarget(module, event) {
+  if (!module || !event) return undefined;
+  return {
+    kind: "event",
+    path: event.path ?? module.path,
+    name: event.name ?? event.eventName,
+    start: event.nameStart ?? event.start,
+    end: event.nameEnd ?? event.end,
+    source: event.source ?? module.source
+  };
 }
 
 function findReferences(index, symbolTarget, includeDeclaration = true) {
@@ -2025,6 +2817,18 @@ function findReferences(index, symbolTarget, includeDeclaration = true) {
         references.push(reference(module.path, imported.token.start, imported.token.end));
       }
       if (!module.functions.some((fn) => fn.name === definition.name)) {
+        addCallReferences(references, module, definition.name);
+      }
+    }
+    for (const include of module.includes ?? []) {
+      if (!includeResolvesSymbol(index, include, definitionModule.path, definition.name)) continue;
+      const included = includedSymbolsForModule(index, module.path);
+      const entry = (include.alias ? included.aliases : included.direct)
+        .find((candidate) => candidate.symbol?.name === definition.name &&
+          (!include.alias || candidate.alias === include.alias));
+      if (entry?.alias) {
+        addQualifiedCallReferences(references, module, entry.alias, definition.name);
+      } else {
         addCallReferences(references, module, definition.name);
       }
     }
@@ -2121,8 +2925,11 @@ function findMemberReferences(module, symbolTarget, includeDeclaration) {
       continue;
     }
     const receiverClass = inferReceiverClass(module, index - 2);
+    const receiverToken = module.tokens[index - 2];
+    const typeQualified = Boolean(receiverToken && module.classes.some((candidate) =>
+      candidate.name === receiverToken.text));
     const resolvedMember = receiverClass && [...receiverClass.resolvedFields, ...receiverClass.resolvedMethods]
-      .find((candidate) => candidate.name === member.name);
+      .find((candidate) => candidate.name === member.name && Boolean(candidate.isStatic) === typeQualified);
     if (resolvedMember?.declaringClass === classDefinition.name) {
       references.push(reference(module.path, token.start, token.end));
     }
@@ -2150,10 +2957,25 @@ function importResolvesSymbol(index, importDeclaration, modulePath, symbolName) 
     resolution.symbols.some((entry) => entry.name === symbolName);
 }
 
+function includeResolvesSymbol(index, include, modulePath, symbolName) {
+  const resolution = expandInclude(index, include);
+  return resolution.kind === "source" && resolution.symbols.some((entry) =>
+    entry.symbol?.name === symbolName && entry.sourceModule?.path === normalizePath(modulePath));
+}
+
 function addCallReferences(references, module, name) {
   for (const token of module.tokens) {
     if (token.text === name && isDirectCall(module.tokens, token)) {
       references.push(reference(module.path, token.start, token.end));
+    }
+  }
+}
+
+function addQualifiedCallReferences(references, module, alias, name) {
+  for (let index = 0; index + 3 < module.tokens.length; index++) {
+    if (module.tokens[index].text === alias && module.tokens[index + 1].text === "." &&
+        module.tokens[index + 2].text === name && module.tokens[index + 3].text === "(") {
+      references.push(reference(module.path, module.tokens[index + 2].start, module.tokens[index + 2].end));
     }
   }
 }
@@ -2208,7 +3030,10 @@ function getClassSymbols(index, modulePath) {
       exported: classDefinition.exported,
       generatedName: classDefinition.generatedName,
       generatedMethodsRealTimeCertified: classDefinition.generatedMethodsRealTimeCertified,
-      documentation: classDefinition.isInterface
+      documentation: classDefinition.isStruct
+        ? `Struct ${classDefinition.name} uses value-copy semantics in Froglet and is exported to C# as a handle proxy; ` +
+          "static members are not emitted in the instance wrapper."
+        : classDefinition.isInterface
         ? `Interface ${classDefinition.name}. Values use dynamic dispatch through their concrete runtime class.`
         : classDefinition.isAbstract
           ? `Abstract class ${classDefinition.name}. It cannot be instantiated; concrete derived values use ` +
@@ -2521,9 +3346,12 @@ module.exports = {
   getClassSymbols,
   getExportedGlobals,
   getAutoImportCandidates,
+  getAvailableEvents,
+  getIncludedSymbols,
   getImportCompletions,
   getImportedSymbols,
   parseProjectManifest,
+  validateStartupTarget,
   parseFeatureManifest,
   parseModule,
   renameSymbol,

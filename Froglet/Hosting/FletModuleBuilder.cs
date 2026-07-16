@@ -4,6 +4,7 @@ public sealed class FletModuleBuilder
 {
     private readonly List<PendingNativeFunction> _functions = [];
     private readonly List<PendingNativeMember> _members = [];
+    private readonly List<PendingNativeEvent> _events = [];
 
     internal FletModuleBuilder(FletModuleInfo info)
     {
@@ -15,6 +16,19 @@ public sealed class FletModuleBuilder
     internal IReadOnlyList<PendingNativeFunction> Functions => _functions;
 
     internal IReadOnlyList<PendingNativeMember> Members => _members;
+
+    internal IReadOnlyList<PendingNativeEvent> Events => _events;
+
+    /// <summary>Registers an event contract emitted by this native module.</summary>
+    public void NativeEvent(string name, FletNativeEventInterface eventInterface)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        ArgumentNullException.ThrowIfNull(eventInterface);
+        if (_events.Any(candidate => string.Equals(candidate.Name, name, StringComparison.Ordinal)))
+            throw new InvalidOperationException($"Event '{name}' is already registered in module '{Info.Name}'.");
+
+        _events.Add(new PendingNativeEvent(name, eventInterface));
+    }
 
     public void NativeFunction(
         string name,
@@ -218,4 +232,6 @@ public sealed class FletModuleBuilder
         FletNativeMemberInterface? Interface,
         FletNativeFunction Implementation,
         FletNativeFunction? Setter);
+
+    internal sealed record PendingNativeEvent(string Name, FletNativeEventInterface Interface);
 }
