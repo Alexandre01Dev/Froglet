@@ -1,0 +1,26 @@
+export interface Named {
+    fun label(): String;
+}
+
+export class Player : Named {
+    String name;
+    private static Int created = 0;
+
+    init(name: String) {
+        this.name = name;
+        Player.created += 1;
+    }
+
+    fun label(): String {
+        return this.name + " player";
+    }
+
+    static fun totalCreated(): Int {
+        return Player.created;
+    }
+}
+
+export struct Position {
+    Float x = 0.0;
+    Float y = 0.0;
+}

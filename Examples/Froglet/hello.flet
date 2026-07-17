@@ -13,11 +13,11 @@ for (index in 0..numbers.length - 1) {
 
 
 Int i = 1;
-t1(ref numbers[-i]);
+t1(ref i);
 
 fun t1(ref value : Int){
     value = 10
 }
 
-print(numbers[-i])
+print(i)
 

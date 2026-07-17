@@ -1,0 +1,4 @@
+fun main(): Int {
+    print("Froglet project startup");
+    return 42;
+}

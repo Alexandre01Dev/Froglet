@@ -1,0 +1,21 @@
+Optional<String> missing;
+Optional<String> selected = Optional<String>("frog");
+print("optional", missing.hasValue, selected.orElse("none"));
+
+Map<String, Int> scores = Map<String, Int>();
+scores["frog"] = 12;
+scores.set("toad", 7);
+Int? absentScore = scores.get("missing");
+print("score", scores["frog"], "missing", absentScore == null);
+
+fun loadValue(): Int {
+    try {
+        Int value = 7;
+    }
+    catch (error: Error) {
+        return 0;
+    }
+    return value;
+}
+
+print("loaded", loadValue());
