@@ -78,16 +78,18 @@ implementation and regression tests agreed.
 - Stage: active stabilization.
 - [x] Every currently declared opcode has a lowering case.
 - [x] Typed functions, shared modules, events, exceptions, collections, refs, objects, and statics execute in IL.
-- [ ] Every inference rejection and whole-module fallback is classified and closed or explicitly accepted.
+- [x] Every inference rejection and whole-module fallback carries a stable `FLETIL` code, category, support level,
+  and source location, published through the authoritative `FletIlSupportMatrix`.
+- [ ] Every fallback classified as temporarily limited is closed or promoted to an explicitly accepted policy.
 - Evidence: `Froglet/Compilation/Il/TypedBytecodeLowerer.cs` handles every opcode currently declared in
   `Froglet/Bytecode/OpCode.cs`; `DynamicMethodEmitter.cs` emits the shared module; `IlCompilationTests.cs`,
   `FrogletCommandRunnerTests.cs`, and `FrogletIlScriptRuntimeTests.cs` cover typed functions, whole modules, Core
   callbacks, exceptions, collections, refs, objects, statics, and VM/IL parity.
 - Obsolete text corrected: missing opcode coverage is no longer the main IL task. The 59 current opcodes all have
   lowering cases.
-- [ ] Remaining acceptance criteria: classify and test every remaining inference rejection, remove the broad
-  whole-module VM fallback when a supported mixed strategy exists, preserve source-mapped native failures, and keep
-  platforms without dynamic code on VM or future AOT explicitly.
+- [ ] Remaining acceptance criteria: remove the broad whole-module VM fallback when a supported mixed strategy
+  exists, close or explicitly accept the remaining temporarily limited reason codes, preserve source-mapped native
+  failures, and keep platforms without dynamic code on VM or future AOT explicitly (`FLETIL1001`).
 
 ### Phase 2 audit: True AOT Backend
 
@@ -186,9 +188,11 @@ Current structural risks and required responses:
 1. `BytecodeCompiler.cs` owns too many semantic responsibilities. Incrementally extract symbol collection, type
    resolution, control-flow/definite-assignment analysis, and backend-neutral lowering without changing behavior.
    Each extraction requires focused regression tests and VM/IL parity before the next responsibility moves.
-2. Dynamic IL still depends on inference that can reject an otherwise executable VM module. Replace undifferentiated
-   fallback with stable reason codes, targeted tests, and a reportable support matrix. Do not call IL complete while a
-   supported language construct can silently move the whole module to the VM.
+2. Dynamic IL still depends on inference that can reject an otherwise executable VM module. The undifferentiated
+   fallback is replaced: every rejection now reports a stable `FLETIL` reason code with category, support level, and
+   source location through the reportable `FletIlSupportMatrix`, and the untyped callee-parameter fallback is closed
+   with parity tests. Do not call IL complete while a supported language construct can still move the whole module
+   to the VM; the remaining temporarily limited codes are the authoritative closure worklist.
 3. VM, IL, and future AOT do not yet consume one fully specified lowered semantic model. Define the shared symbol and
    lowered-operation contracts before building the persistent AOT emitter or adding ECS syntax sugar.
 4. The generated and runtime `.fleti` paths now use the same dependency-free `Froglet.InterfaceModel` model and
@@ -205,8 +209,11 @@ Stabilization gates, in order:
   - [x] Descriptors, generated adapters, and `.fleti` rendering consume one canonical model and renderer.
   - [x] Implement handle-backed native type/member/event attributes and deterministic generated contracts.
   - [x] Implement direct native-object adapters and alias-preserving invariant `ref`.
-- Gate B - IL support map: classify every inference rejection, expose stable fallback reasons, close local fallbacks
-  where possible, and use the resulting matrix to define shared lowering requirements.
+- Gate B - IL support map: delivered classification milestone. Every inference rejection now carries a stable
+  `FLETIL` reason code with category, support level, and source location, and `FletIlSupportMatrix` is the
+  authoritative machine-readable matrix. The untyped callee-parameter fallback is closed. Remaining Gate B work:
+  close or explicitly accept the temporarily limited codes and use the matrix to define shared lowering
+  requirements in Gate C.
 - Gate C - compiler semantic boundaries: introduce explicit symbol and lowered-operation contracts and split the
   corresponding responsibilities out of `BytecodeCompiler.cs` with behavior-preserving tests. Complete IL closure
   against these contracts while retaining explicit VM selection for platforms without dynamic code.
@@ -272,14 +279,25 @@ Completed in the current implementation slice:
 - [x] Non-graphical examples have been checked in IL.
 - [x] `try`, typed `catch`, `throw`, and cleanup unwinding emit native .NET exception regions without VM fallback.
 - [x] VM/IL parity covers custom Error subclasses, multiple catches, `finally`, `defer`, and `using`.
+- [x] Every IL rejection produces a structured `FletIlFallbackReason` with a stable `FLETIL` code, category,
+  support level, function, construct, and source-mapped location.
+- [x] `FletIlSupportMatrix` publishes the authoritative supported/rejected/temporarily-limited matrix and is
+  locked by completeness tests.
+- [x] Calling a function with untyped parameters no longer forces a whole-module VM fallback; the call site boxes
+  its arguments into the dynamic representation, with VM/IL parity coverage.
+- [x] The standalone runner prints the classified `FLETIL` reason before announcing an explicit VM fallback, with
+  runner regression coverage proving the selected backend.
 
 Exit criteria:
 
 - [x] Main non-graphical examples intended for typed execution run in IL.
 - [x] Object dispatch, inheritance, and typed calls have VM/IL regression coverage.
 - [x] IL and VM produce consistent visible behavior for the covered surface.
-- [ ] Every remaining fallback is classified, documented, and covered by a targeted test.
-- [ ] No supported construct falls back only because the whole-module inference result is opaque.
+- [x] Every fallback reason is classified and documented with a stable code, category, and support level.
+- [ ] Every user-reachable fallback code is covered by its own targeted test (representative request,
+  type-inference, promotion, runtime-contract, and closure reasons are covered today).
+- [ ] No supported construct falls back only because the whole-module inference result is opaque (the untyped
+  callee-parameter fallback is closed; over-approximated object-method and value-hook reachability remains).
 
 ### Phase 2: True AOT Backend
 
@@ -1420,8 +1438,9 @@ Immediate priority order:
 1. [x] Extend the canonical model with `[FletType]`, `[FletConstructor]`, `[FletMethod]`, `[FletProperty]`, and
    `[FletEvent]`, with deterministic diagnostics and generated contracts.
 2. [x] Add registered native-object adapters and finish alias-preserving multi-`ref` adapters with VM/IL parity.
-3. [ ] Classify every IL inference rejection and expose stable fallback reason codes before restructuring the
-   compiler; use the resulting support matrix to define the shared lowered-operation requirements.
+3. [x] Classify every IL inference rejection and expose stable fallback reason codes before restructuring the
+   compiler (`FletIlFallbackReason`, `FletIlSupportMatrix`); the support matrix now feeds the shared
+   lowered-operation requirements of the next extraction step.
 4. [ ] Extract explicit symbol, type-analysis, control-flow, and lowered-operation boundaries incrementally from
    `BytecodeCompiler.cs`, preserving behavior and tests after every extraction.
 5. [ ] Add native static member descriptors and the first primitive APIs (`Int.parse`, `Int.tryParse`, Float, and Bool

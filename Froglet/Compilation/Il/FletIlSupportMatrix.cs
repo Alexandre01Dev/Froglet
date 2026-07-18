@@ -1,0 +1,296 @@
+using System.Collections.Frozen;
+using Froglet.Bytecode;
+
+namespace Froglet.Compilation.Il;
+
+/// <summary>One authoritative support-matrix row for a typed-IL fallback code.</summary>
+public sealed record FletIlSupportEntry(
+    FletIlFallbackCode Code,
+    string Id,
+    FletIlFallbackCategory Category,
+    FletIlSupportLevel SupportLevel,
+    string Construct,
+    string Description);
+
+/// <summary>
+/// The authoritative matrix of typed-IL support. Every declared bytecode opcode has a lowering
+/// case, so <see cref="SupportedOpcodes"/> lists the complete opcode set; a future opcode without
+/// a lowering case surfaces as <see cref="FletIlFallbackCode.UnsupportedOpcode"/> instead of an
+/// undocumented failure. Every <see cref="FletIlFallbackCode"/> owns exactly one entry describing
+/// its category, cross-backend support level, and affected construct.
+/// </summary>
+public static class FletIlSupportMatrix
+{
+    private static readonly FrozenDictionary<FletIlFallbackCode, FletIlSupportEntry> EntriesByCode =
+        BuildEntries().ToFrozenDictionary(entry => entry.Code);
+
+    /// <summary>Every fallback code with its authoritative classification, ordered by code value.</summary>
+    public static IReadOnlyList<FletIlSupportEntry> Entries { get; } =
+        EntriesByCode.Values.OrderBy(entry => (int)entry.Code).ToArray();
+
+    /// <summary>Every declared bytecode opcode; each one has a typed IL lowering case today.</summary>
+    public static IReadOnlyList<OpCode> SupportedOpcodes { get; } = Enum.GetValues<OpCode>();
+
+    public static FletIlSupportEntry GetEntry(FletIlFallbackCode code) =>
+        EntriesByCode.TryGetValue(code, out FletIlSupportEntry? entry)
+            ? entry
+            : throw new ArgumentOutOfRangeException(
+                nameof(code),
+                code,
+                "The IL support matrix has no entry for this fallback code.");
+
+    public static string GetId(FletIlFallbackCode code) => $"FLETIL{(int)code}";
+
+    private static FletIlSupportEntry[] BuildEntries() =>
+    [
+        Entry(
+            FletIlFallbackCode.DynamicCodeUnavailable,
+            FletIlFallbackCategory.Platform,
+            FletIlSupportLevel.VmByPolicy,
+            "dynamic code generation",
+            "The platform cannot generate dynamic IL; the VM (or the future AOT backend) executes the module."),
+        Entry(
+            FletIlFallbackCode.RootFunctionNotFound,
+            FletIlFallbackCategory.Request,
+            FletIlSupportLevel.Rejected,
+            "root function selection",
+            "The requested root function does not exist in the compiled module."),
+        Entry(
+            FletIlFallbackCode.RootFunctionAmbiguous,
+            FletIlFallbackCategory.Request,
+            FletIlSupportLevel.Rejected,
+            "root function selection",
+            "The requested root function name matches more than one compiled function."),
+        Entry(
+            FletIlFallbackCode.InvalidFunctionMetadata,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "function metadata",
+            "The function's local-slot metadata is internally inconsistent."),
+        Entry(
+            FletIlFallbackCode.UnsupportedParameterType,
+            FletIlFallbackCategory.Signature,
+            FletIlSupportLevel.TemporarilyLimited,
+            "parameter annotation",
+            "A parameter annotation has no typed IL mapping; the VM executes the function."),
+        Entry(
+            FletIlFallbackCode.VoidParameter,
+            FletIlFallbackCategory.Signature,
+            FletIlSupportLevel.Rejected,
+            "parameter annotation",
+            "A parameter cannot use the Void type in any backend."),
+        Entry(
+            FletIlFallbackCode.UnsupportedReturnType,
+            FletIlFallbackCategory.Signature,
+            FletIlSupportLevel.TemporarilyLimited,
+            "return annotation",
+            "A return annotation has no typed IL mapping; the VM executes the function."),
+        Entry(
+            FletIlFallbackCode.CalleeParameterTypeUnsupported,
+            FletIlFallbackCategory.Signature,
+            FletIlSupportLevel.TemporarilyLimited,
+            "call to a Froglet function",
+            "A called function declares a parameter annotation the typed IL tier cannot map. " +
+            "Untyped callee parameters are supported and use the dynamic representation."),
+        Entry(
+            FletIlFallbackCode.CalleeReturnTypeUnsupported,
+            FletIlFallbackCategory.Signature,
+            FletIlSupportLevel.TemporarilyLimited,
+            "call to a Froglet function",
+            "A called function declares a return annotation the typed IL tier cannot map."),
+        Entry(
+            FletIlFallbackCode.GlobalTypeUnknown,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "global variable access",
+            "A global is read before whole-module inference established its IL type. " +
+            "Whole-module compilation resolves globals through the module initializer first."),
+        Entry(
+            FletIlFallbackCode.LocalTypeUnknown,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "local variable access",
+            "A local slot is read before any control-flow path assigned it a typed value."),
+        Entry(
+            FletIlFallbackCode.LocalTypeConflict,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "local variable assignment",
+            "A local slot receives a value that cannot convert to its previously inferred IL type."),
+        Entry(
+            FletIlFallbackCode.GlobalTypeConflict,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "global variable assignment",
+            "A global receives a value that cannot convert to its previously inferred IL type."),
+        Entry(
+            FletIlFallbackCode.ControlFlowStackMismatch,
+            FletIlFallbackCategory.ControlFlow,
+            FletIlSupportLevel.TemporarilyLimited,
+            "control-flow join",
+            "Two control-flow paths reach one program point with incompatible IL stacks."),
+        Entry(
+            FletIlFallbackCode.ControlFlowLocalTypeMismatch,
+            FletIlFallbackCategory.ControlFlow,
+            FletIlSupportLevel.TemporarilyLimited,
+            "control-flow join",
+            "Two control-flow paths disagree about the IL type of one local slot."),
+        Entry(
+            FletIlFallbackCode.ControlFlowGlobalTypeMismatch,
+            FletIlFallbackCategory.ControlFlow,
+            FletIlSupportLevel.TemporarilyLimited,
+            "control-flow join",
+            "Two control-flow paths disagree about the IL type of one global."),
+        Entry(
+            FletIlFallbackCode.NumericPromotionUnavailable,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.VmByPolicy,
+            "mixed numeric arithmetic",
+            "The operand combination has no safe typed representation, such as Int64 with UInt64. " +
+            "The VM executes it with dynamic numeric semantics by documented policy."),
+        Entry(
+            FletIlFallbackCode.NonNumericOperand,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "arithmetic or comparison operand",
+            "A numeric operator received a statically non-numeric, non-dynamic operand."),
+        Entry(
+            FletIlFallbackCode.UnsignedNegation,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "unary negation",
+            "Unary negation requires a signed numeric type in typed IL."),
+        Entry(
+            FletIlFallbackCode.RuntimeTypeCheckUnprovable,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "runtime type contract",
+            "A runtime type check cannot be discharged statically, such as an Error code argument " +
+            "that is not a String. The VM enforces the same contract at runtime."),
+        Entry(
+            FletIlFallbackCode.FieldStoreTypeMismatch,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "object field assignment",
+            "An object field receives a value that cannot convert to the field's declared IL type."),
+        Entry(
+            FletIlFallbackCode.IndexStoreTypeMismatch,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "indexed assignment",
+            "An indexed store writes a value that cannot convert to the collection's element type."),
+        Entry(
+            FletIlFallbackCode.ReturnTypeMismatch,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "return statement",
+            "A return value cannot convert to the function's declared IL return type."),
+        Entry(
+            FletIlFallbackCode.ReferenceStoreTypeMismatch,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "reference assignment",
+            "A store through a reference received incompatible IL types."),
+        Entry(
+            FletIlFallbackCode.CallArgumentTypeMismatch,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "call argument",
+            "A call argument cannot convert to the callee's parameter type, including the exact " +
+            "invariant contract required by ref parameters."),
+        Entry(
+            FletIlFallbackCode.DynamicReceiverExpected,
+            FletIlFallbackCategory.TypeInference,
+            FletIlSupportLevel.TemporarilyLimited,
+            "member or index receiver",
+            "An opcode required Froglet's dynamic representation but found a concrete IL value."),
+        Entry(
+            FletIlFallbackCode.UnsupportedOpcode,
+            FletIlFallbackCategory.Construct,
+            FletIlSupportLevel.TemporarilyLimited,
+            "bytecode opcode",
+            "The opcode has no typed IL lowering case. Every currently declared opcode is covered; " +
+            "this code guards future opcodes."),
+        Entry(
+            FletIlFallbackCode.UnsupportedConstantKind,
+            FletIlFallbackCategory.Construct,
+            FletIlSupportLevel.TemporarilyLimited,
+            "constant pool value",
+            "The constant-pool value kind has no typed IL representation yet."),
+        Entry(
+            FletIlFallbackCode.UnsupportedErrorArgument,
+            FletIlFallbackCategory.Construct,
+            FletIlSupportLevel.TemporarilyLimited,
+            "Error construction",
+            "Error construction arguments must be String or dynamic values in typed IL."),
+        Entry(
+            FletIlFallbackCode.NativeHostMissing,
+            FletIlFallbackCategory.NativeInterop,
+            FletIlSupportLevel.Rejected,
+            "native function call",
+            "The module calls native functions but no host was supplied to the IL compiler."),
+        Entry(
+            FletIlFallbackCode.NativeReturnTypeUnknown,
+            FletIlFallbackCategory.NativeInterop,
+            FletIlSupportLevel.TemporarilyLimited,
+            "native function call",
+            "The native descriptor declares no return type, so typed IL cannot shape the result."),
+        Entry(
+            FletIlFallbackCode.InvalidSlotMetadata,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "slot metadata",
+            "An instruction references a local or global slot outside the module's declared range."),
+        Entry(
+            FletIlFallbackCode.InvalidMetadataReference,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "metadata reference",
+            "An instruction references an invalid constant, class, or type metadata entry."),
+        Entry(
+            FletIlFallbackCode.InvalidJumpTarget,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "jump target",
+            "A branch targets an instruction outside its function's bytecode body."),
+        Entry(
+            FletIlFallbackCode.StackImbalance,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "evaluation stack",
+            "The bytecode underflows the evaluation stack, leaves extra values behind, or reaches " +
+            "the end of a function without a terminator."),
+        Entry(
+            FletIlFallbackCode.InvalidOperandMetadata,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "operand metadata",
+            "An instruction carries invalid call, argument-count, or operand metadata."),
+        Entry(
+            FletIlFallbackCode.InvalidEventBinding,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "event handler binding",
+            "A declared event handler references an invalid function id."),
+        Entry(
+            FletIlFallbackCode.InvalidReferenceMetadata,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "reference metadata",
+            "A reference opcode received a value that is not a reference."),
+        Entry(
+            FletIlFallbackCode.VoidValueUse,
+            FletIlFallbackCategory.Metadata,
+            FletIlSupportLevel.Rejected,
+            "Void value use",
+            "A Void value was used where a real value is required, such as a condition or comparison.")
+    ];
+
+    private static FletIlSupportEntry Entry(
+        FletIlFallbackCode code,
+        FletIlFallbackCategory category,
+        FletIlSupportLevel supportLevel,
+        string construct,
+        string description) =>
+        new(code, GetId(code), category, supportLevel, construct, description);
+}

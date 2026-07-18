@@ -26,18 +26,25 @@ public sealed class FletIlCompiler
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
         if (!RuntimeFeature.IsDynamicCodeSupported || !RuntimeFeature.IsDynamicCodeCompiled)
-        {
-            return FletIlCompilationResult.Unsupported(
-                "Dynamic IL generation is unavailable on this platform. Use the VM or the future AOT backend.");
-        }
+            return FletIlCompilationResult.Unsupported(DynamicCodeUnavailable());
 
         FletFunction[] matches = _module.Functions
             .Where(function => string.Equals(function.Name, functionName, StringComparison.Ordinal))
             .ToArray();
         if (matches.Length == 0)
-            return FletIlCompilationResult.Unsupported($"Froglet function '{functionName}' was not found.");
+        {
+            return FletIlCompilationResult.Unsupported(new FletIlFallbackReason(
+                FletIlFallbackCode.RootFunctionNotFound,
+                $"Froglet function '{functionName}' was not found.",
+                functionName));
+        }
         if (matches.Length > 1)
-            return FletIlCompilationResult.Unsupported($"Froglet function name '{functionName}' is ambiguous.");
+        {
+            return FletIlCompilationResult.Unsupported(new FletIlFallbackReason(
+                FletIlFallbackCode.RootFunctionAmbiguous,
+                $"Froglet function name '{functionName}' is ambiguous.",
+                functionName));
+        }
 
         int rootFunctionId = Array.IndexOf(_module.Functions.ToArray(), matches[0]);
         HashSet<int> reachableFunctions = CollectReachableFunctions(rootFunctionId);
@@ -46,12 +53,10 @@ public sealed class FletIlCompiler
         foreach (int functionId in reachableFunctions)
         {
             FletFunction candidate = _module.Functions[functionId];
-            if (!lowerer.TryLower(candidate, out TypedFunction? typedFunction, out string? failureReason))
+            if (!lowerer.TryLower(candidate, out TypedFunction? typedFunction, out FletIlFallbackReason? reason))
             {
                 return FletIlCompilationResult.Unsupported(
-                    functionId == rootFunctionId
-                        ? failureReason!
-                        : $"Called function '{candidate.Name}' is not IL-compatible: {failureReason}");
+                    functionId == rootFunctionId ? reason! : WrapCalleeFailure(candidate, reason!));
             }
             typedFunctions.Add(functionId, typedFunction!);
         }
@@ -64,10 +69,7 @@ public sealed class FletIlCompiler
     public FletIlCompilationResult CompileModuleInitializer()
     {
         if (!RuntimeFeature.IsDynamicCodeSupported || !RuntimeFeature.IsDynamicCodeCompiled)
-        {
-            return FletIlCompilationResult.Unsupported(
-                "Dynamic IL generation is unavailable on this platform. Use the VM or the future AOT backend.");
-        }
+            return FletIlCompilationResult.Unsupported(DynamicCodeUnavailable());
 
         FletFunction initializer = new(
             "$module",
@@ -79,7 +81,7 @@ public sealed class FletIlCompiler
         if (!initializerLowerer.TryLower(
                 initializer,
                 out TypedFunction? typedInitializer,
-                out string? initializerFailure))
+                out FletIlFallbackReason? initializerFailure))
         {
             return FletIlCompilationResult.Unsupported(initializerFailure!);
         }
@@ -91,10 +93,12 @@ public sealed class FletIlCompiler
         foreach (int functionId in reachableFunctions)
         {
             FletFunction candidate = _module.Functions[functionId];
-            if (!functionLowerer.TryLower(candidate, out TypedFunction? typedFunction, out string? failureReason))
+            if (!functionLowerer.TryLower(
+                    candidate,
+                    out TypedFunction? typedFunction,
+                    out FletIlFallbackReason? reason))
             {
-                return FletIlCompilationResult.Unsupported(
-                    $"Called function '{candidate.Name}' is not IL-compatible: {failureReason}");
+                return FletIlCompilationResult.Unsupported(WrapCalleeFailure(candidate, reason!));
             }
             typedFunctions.Add(functionId, typedFunction!);
         }
@@ -111,10 +115,7 @@ public sealed class FletIlCompiler
     public FletIlModuleCompilationResult CompileModule()
     {
         if (!RuntimeFeature.IsDynamicCodeSupported || !RuntimeFeature.IsDynamicCodeCompiled)
-        {
-            return FletIlModuleCompilationResult.Unsupported(
-                "Dynamic IL generation is unavailable on this platform. Use the VM or the future AOT backend.");
-        }
+            return FletIlModuleCompilationResult.Unsupported(DynamicCodeUnavailable());
 
         FletFunction initializer = new(
             "$module",
@@ -126,7 +127,7 @@ public sealed class FletIlCompiler
         if (!initializerLowerer.TryLower(
                 initializer,
                 out TypedFunction? typedInitializer,
-                out string? initializerFailure))
+                out FletIlFallbackReason? initializerFailure))
         {
             return FletIlModuleCompilationResult.Unsupported(initializerFailure!);
         }
@@ -137,8 +138,10 @@ public sealed class FletIlCompiler
         {
             if ((uint)eventHandler.FunctionId >= (uint)_module.Functions.Count)
             {
-                return FletIlModuleCompilationResult.Unsupported(
-                    $"Event '{eventHandler.EventName}' references an invalid function id.");
+                return FletIlModuleCompilationResult.Unsupported(new FletIlFallbackReason(
+                    FletIlFallbackCode.InvalidEventBinding,
+                    $"Event '{eventHandler.EventName}' references an invalid function id.",
+                    Construct: eventHandler.EventName));
             }
 
             if (!eventFunctionIds.TryGetValue(eventHandler.EventName, out List<int>? functionIds))
@@ -156,10 +159,12 @@ public sealed class FletIlCompiler
         foreach (int functionId in reachableFunctions)
         {
             FletFunction candidate = _module.Functions[functionId];
-            if (!functionLowerer.TryLower(candidate, out TypedFunction? typedFunction, out string? failureReason))
+            if (!functionLowerer.TryLower(
+                    candidate,
+                    out TypedFunction? typedFunction,
+                    out FletIlFallbackReason? reason))
             {
-                return FletIlModuleCompilationResult.Unsupported(
-                    $"Called function '{candidate.Name}' is not IL-compatible: {failureReason}");
+                return FletIlModuleCompilationResult.Unsupported(WrapCalleeFailure(candidate, reason!));
             }
 
             typedFunctions.Add(functionId, typedFunction!);
@@ -169,6 +174,20 @@ public sealed class FletIlCompiler
             .EmitModule(typedFunctions, -1, eventFunctionIds, hostFunctionIds);
         return FletIlModuleCompilationResult.Success(module);
     }
+
+    private static FletIlFallbackReason DynamicCodeUnavailable() => new(
+        FletIlFallbackCode.DynamicCodeUnavailable,
+        "Dynamic IL generation is unavailable on this platform. Use the VM or the future AOT backend.");
+
+    /// <summary>
+    /// Preserves the root-cause code and location of a callee failure while recording which
+    /// reachable function made the whole compilation fall back.
+    /// </summary>
+    private static FletIlFallbackReason WrapCalleeFailure(FletFunction callee, FletIlFallbackReason reason) =>
+        reason with
+        {
+            Message = $"Called function '{callee.Name}' is not IL-compatible: {reason.Message}"
+        };
 
     private HashSet<int> AddHostExportFunctions(HashSet<int> reachableFunctions)
     {

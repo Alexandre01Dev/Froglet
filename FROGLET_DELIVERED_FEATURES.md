@@ -1,0 +1,232 @@
+# Froglet Delivered Feature Inventory
+
+This document is the positive inventory of Froglet behavior that is implemented and backed by code and tests.
+It records delivered scope only. Open work, dependency order, and acceptance criteria remain in
+`FROGLET_IMPLEMENTATION_ROADMAP.md`.
+
+## Status
+
+- [x] Audit baseline: July 18, 2026
+- [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
+- [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
+  adapters plus deterministic physical `.fleti` generation delivered
+- [x] Test baseline: 378 Froglet tests and 70 Core tests passing at the current checkpoint
+- [ ] Production-complete release
+- [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
+
+An item is checked only when the implementation and its available regression evidence agree. A checked item does
+not imply that every future backend or ecosystem integration is complete.
+
+## Frontend and Compilation Pipeline
+
+- [x] UTF-8 `.flet` source text and source-span tracking
+- [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
+- [x] Stack-based bytecode VM with source-mapped runtime failures
+- [x] All 59 declared bytecode opcodes have dynamic IL lowering cases
+- [x] Whole-module compilation for module initialization, functions, and event handlers
+- [x] Explicit VM selection when dynamic code is unavailable or IL inference rejects a module
+- [x] Structured, source-mapped IL fallback reasons with stable `FLETIL` codes, categories, and support levels
+- [x] Authoritative `FletIlSupportMatrix` describing every fallback code and the covered opcode set
+- [x] IL calls to functions with untyped parameters without a whole-module VM fallback
+- [x] Runner output that prints the classified `FLETIL` reason before an explicit VM fallback
+- [x] Direct numeric call targets for linked source and native functions
+- [x] Structured compile-time diagnostics for the implemented syntax and semantic surface
+
+Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Froglet/Compilation`,
+`Froglet/Bytecode`, `Froglet/Runtime`, and `Tests/Froglet.Tests`.
+
+## Core Language
+
+- [x] Primitive Boolean, integer, floating-point, String, Null, and dynamic values
+- [x] Name-first and type-first variable declarations
+- [x] `var`, `const`, assignment, and compound assignment
+- [x] Arithmetic, comparison, equality, logical, coalescing, indexing, slicing, and member expressions
+- [x] `if`, `else`, `while`, and `for`/`in` iteration
+- [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
+- [x] Positional parameters, typed parameters and returns, trailing optional parameters, and explicit `ref`
+- [x] `return`, `break`, and `continue`
+- [x] Immutable String member access
+- [x] Mutable typed and gradual Lists and Maps
+- [x] Allocation-free `Optional<T>` view over nullable values
+
+Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
+`Tests/Froglet.Tests/CollectionTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
+
+## Type System and Nullability
+
+- [x] Optional type syntax `T?` in declarations, parameters, returns, fields, and generic arguments
+- [x] Safe nullable access with `?.`, `??`, and `??=`
+- [x] Null narrowing through comparisons and `is Type binding`
+- [x] Distinct non-nullable `Any` and nullable `Any?`
+- [x] Safe default initialization for numeric, Boolean, nullable, List, Map, struct, and eligible class values
+- [x] Required initializers for `const`, `ref`, untyped, and non-defaultable non-nullable declarations
+- [x] Independent mutable collection defaults for each object instance
+- [x] Typed `List<T>` and `Map<K, V>` construction, access, mutation, and invariant compatibility
+- [x] Constructor definite assignment across `try`, catches, `finally`, returns, and throws
+- [x] Promotion of direct `try` declarations only when every catch path terminates
+
+Primary evidence: `Froglet/Runtime/FletTypeFacts.cs`, `Froglet/Compilation/BytecodeCompiler.cs`,
+`Tests/Froglet.Tests/TypeAnnotationTests.cs`, and `Tests/Froglet.Tests/CollectionTests.cs`.
+
+## Object and Value Models
+
+- [x] Classes, fields, constructors, methods, and instance dispatch
+- [x] `const`, `readonly`, and `private` field rules
+- [x] Abstract classes and abstract methods
+- [x] Interfaces and multiple interface implementation
+- [x] Single class inheritance with `extends`
+- [x] Explicit `override` validation and direct `super.method(...)` dispatch
+- [x] VM/IL dynamic method dispatch parity
+- [x] Value-semantic `struct` declarations
+- [x] Struct copies at assignment, argument, return, field, collection, and host boundaries
+- [x] Explicit `ref` parameters and aliases for mutating original values
+- [x] Structural struct equality, hashing, and display defaults
+- [x] Static fields and methods with per-runtime storage
+- [x] Static-member access through declaring types without instance dispatch
+
+Primary evidence: `Tests/Froglet.Tests/ClassTests.cs`, `Tests/Froglet.Tests/ReferenceTests.cs`,
+`Tests/Froglet.Tests/IlCompilationTests.cs`, and the object/runtime implementation under `Froglet`.
+
+## Errors and Deterministic Cleanup
+
+- [x] Structured `Error` values with code, message, and file path
+- [x] Custom Froglet Error subclasses and typed error catches
+- [x] `throw expression` and catch-local `throw;` rethrow
+- [x] Ordered `catch` clauses and `finally`
+- [x] Runtime type tests for caught errors
+- [x] Unhandled `runtime.error` observation without suppressing the failure
+- [x] `defer` execution on normal and exceptional control-flow exits
+- [x] `using` blocks over the built-in `Disposable` contract
+- [x] Native CLR exception regions in typed IL
+- [x] Preservation of custom Froglet Error objects across Froglet and generated IL calls
+
+Primary evidence: `Froglet/Compilation`, `Froglet/Runtime`, `Tests/Froglet.Tests/CompilationTests.cs`, and
+`Tests/Froglet.Tests/IlCompilationTests.cs`.
+
+## Source Modules, Imports, and Projects
+
+- [x] Private-by-default source declarations and exported public declarations
+- [x] Direct, grouped, and wildcard imports for source and native modules
+- [x] Import aliases and strict collision diagnostics
+- [x] Direct and aliased `include` for source and native modules
+- [x] Imported source classes, structs, interfaces, functions, and event contracts
+- [x] `froglet.fletproj` project loading and deterministic auto-includes
+- [x] Root, named-function, and event startup declarations
+- [x] Typed startup arguments
+- [x] Deterministic CLI overrides for root, function, and event startup
+- [x] Matching VM/IL project initialization and startup behavior
+
+Primary evidence: `Froglet/ProjectSystem`, `Tools/FrogletCli`, `Tests/Froglet.Tests/ProjectManifestTests.cs`,
+`Tests/Froglet.Tests/FrogletCommandRunnerTests.cs`, and `Examples/Froglet`.
+
+## Events
+
+- [x] Typed source `event` declarations, `on` handlers, and synchronous `emit`
+- [x] Inferred handler parameter types from visible event contracts
+- [x] Exported and imported source event contracts
+- [x] Native event descriptors registered by modules
+- [x] Host-owned native emission and compiler-enforced emitter ownership
+- [x] Multiple handlers dispatched deterministically in source order
+- [x] One-time event argument evaluation regardless of handler count
+- [x] Real-time and allocation policies driven by event metadata
+- [x] VM/IL parity for source and native event state
+- [x] Core ownership of `game.start`, `game.update`, and `game.fixedUpdate`
+- [x] Standalone Froglet remains free of implicit engine lifecycle events
+
+Primary evidence: `Froglet/Hosting`, `Core/Scripting/FrogletBindings`, event tests under
+`Tests/Froglet.Tests`, and `Tests/Core.Tests`.
+
+## Feature Manifests
+
+- [x] Versioned C# feature manifests
+- [x] Project authorization through independent permission flags
+- [x] Source-level activation with `use`
+- [x] Required-include validation
+- [x] Dependency, incompatibility, duplicate, unknown-manifest, and permission diagnostics
+- [x] Immutable active feature registry exposed on compilation results
+- [x] Clear separation between `include` API visibility and `use` feature activation
+
+Primary evidence: the feature-manifest types under `Froglet`, project loading, and
+`Tests/Froglet.Tests/ProjectManifestTests.cs`.
+
+## Native Hosting and Interface Contracts
+
+- [x] Manual `IFletModule` and `FletModuleBuilder` registration API
+- [x] Native function, member, type, event, documentation, and policy descriptors
+- [x] Source-visible native `.fleti` declarations
+- [x] Deterministic library-interface rendering
+- [x] Dependency-free canonical native-interface model shared by runtime and build-time producers
+- [x] One deterministic renderer for manual and attribute-generated module interfaces
+- [x] Compiler consumption of standard and module-provided interfaces
+- [x] VM and IL invocation of registered native functions and members
+- [x] Source-mapped normalization of native failures into Froglet errors
+- [x] Core engine APIs registered from Core rather than built into the language
+
+Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/StandardLibrary`,
+`Core/Scripting/FrogletBindings`, and native binding tests under `Tests/Froglet.Tests` and `Tests/Core.Tests`.
+
+## C# Source Generation
+
+- [x] Build-time C# proxy generation for exported Froglet globals, classes, and structs
+- [x] Per-runtime `FletTypeHandle`, `FletStaticFieldHandle`, and `FletStaticMethodHandle` contracts
+- [x] Separate generated static-type facades
+- [x] Generated IL rooting of exported methods not otherwise reachable from Froglet source
+- [x] C# `ref` write-back, handle invalidation, struct copying, and explicit context disposal
+- [x] `[FletModule]` and `[FletFunction]` native binding attributes
+- [x] `[FletType]`, `[FletConstructor]`, `[FletMethod]`, `[FletProperty]`, and `[FletEvent]` native binding attributes
+- [x] Handle-backed native construction, instance methods, writable properties, and host-owned event contracts
+- [x] Host-scoped registered CLR objects with attributed constructors/factories, instance methods, properties,
+  parameters, returns, nullability, and stable identity
+- [x] Generated reflection-free `IFletModule` registration
+- [x] Generated scalar, nullable scalar, String, Void, and representable optional-parameter adapters
+- [x] Multiple invariant scalar, nullable, or registered-object `ref` adapters with alias-preserving VM/IL parity
+- [x] Manual `IFletModule`/`FletModuleBuilder` object and reference descriptors with host-scoped VM/IL parity
+- [x] Exact fixed-width signed and unsigned numeric metadata
+- [x] XML summary and parameter documentation in generated descriptors
+- [x] Generated real-time and allocation-policy metadata
+- [x] Compile-time `FROGGEN101` through `FROGGEN106` diagnostics
+- [x] Compile-time `FROGGEN107` through `FROGGEN114` native type, constructor, member, and event diagnostics
+- [x] VM/IL parity for generated native calls
+
+Primary evidence: `Froglet.Generators`, `Froglet/Hosting/FletNativeBindingAttributes.cs`,
+`Tests/Froglet.GeneratorIntegration`, and `Tests/Froglet.Tests/GeneratedNativeBindingTests.cs`.
+
+## Physical Generated Interfaces
+
+- [x] Normal-build generation at `obj/Froglet/interfaces/<module>.fleti`
+- [x] Design-time-build generation for editor discovery
+- [x] Deterministic module and file ordering
+- [x] UTF-8 output without BOM and LF-only line endings
+- [x] Unchanged-file reuse
+- [x] Scoped stale-output cleanup
+- [x] Configurable output path and generation opt-out
+- [x] Descriptor/interface equality coverage
+- [x] Stable physical-content snapshot coverage
+- [x] Canonical model mapping, ordering, line-ending, and renderer-equality coverage
+- [x] JetBrains and VS Code parsing, indexing, completion, hover, signature help, and navigation for generated native
+  types, constructors, members, properties, and events
+
+Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSourceGenerator.cs`,
+`Froglet.Generators/buildTransitive/Froglet.Sdk.props`,
+`Froglet.Generators/buildTransitive/Froglet.Sdk.targets`, `Tests/Froglet.GeneratorIntegration`, and `Editors`.
+
+## Backend Parity and Validation
+
+- [x] VM execution of the implemented language surface
+- [x] Typed dynamic IL execution for whole modules
+- [x] VM/IL parity for collections, loops, objects, inheritance, statics, refs, events, errors, and native calls
+- [x] Shared backend-neutral runtime export handles
+- [x] Shared module artifacts for initialization and event handlers
+- [x] Non-graphical Froglet examples validated in VM and typed IL
+- [x] Froglet test suite passing at the audit checkpoint
+- [x] Core test suite passing at the audit checkpoint
+- [x] Generator and generator-integration builds passing at the audit checkpoint
+- [x] Specification, runtime README, generator README, roadmap, and editor handoff maintained in the repository
+
+Primary evidence: `Tests/Froglet.Tests`, `Tests/Froglet.GeneratorIntegration`, `Tests/Core.Tests`,
+`Examples/Froglet`, and the root Froglet documentation.
+
+## Scope Boundary
+
+This inventory intentionally does not mark a whole phase complete when only its current VM/IL milestone is complete.
+The authoritative unchecked work and its dependency order are maintained in `FROGLET_IMPLEMENTATION_ROADMAP.md`.
