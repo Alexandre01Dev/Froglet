@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 378 Froglet tests and 70 Core tests passing at the current checkpoint
+- [x] Test baseline: 384 Froglet tests and 70 Core tests passing at the current checkpoint
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -29,6 +29,10 @@ not imply that every future backend or ecosystem integration is complete.
 - [x] Authoritative `FletIlSupportMatrix` describing every fallback code and the covered opcode set
 - [x] IL calls to functions with untyped parameters without a whole-module VM fallback
 - [x] Runner output that prints the classified `FLETIL` reason before an explicit VM fallback
+- [x] Shared backend-neutral `FletLoweredModule` (function extents, declaration-order event groups, conservative
+  reachability) consumed by the VM and the dynamic IL compiler
+- [x] Extracted `ControlFlowAnalyzer` (constructor definite assignment, statement termination) and
+  `TypeAnalysisFacts` (pure type facts) semantic boundaries with unchanged compiler behavior
 - [x] Direct numeric call targets for linked source and native functions
 - [x] Structured compile-time diagnostics for the implemented syntax and semantic surface
 

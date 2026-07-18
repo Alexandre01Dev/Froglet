@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Compilation.Lowering;
 using Froglet.Hosting;
 using Froglet.Text;
 
@@ -7,6 +8,7 @@ namespace Froglet.Runtime;
 public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime, IFletRuntimeHandleOwner, IDisposable
 {
     private readonly BytecodeModule _module;
+    private readonly FletLoweredModule _loweredModule;
     private readonly FletHost _host;
     private readonly FletValue[] _globals;
     private readonly NativeMemberCacheEntry[] _nativeMemberCaches;
@@ -35,6 +37,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         int initialCallFrameCapacity = 64)
     {
         _module = module ?? throw new ArgumentNullException(nameof(module));
+        _loweredModule = FletLoweredModule.Create(_module);
         _host = host ?? throw new ArgumentNullException(nameof(host));
         if (initialStackCapacity <= 0)
             throw new ArgumentOutOfRangeException(nameof(initialStackCapacity));
@@ -89,19 +92,10 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 0));
         }
 
-        FletEventHandler? firstEventHandler = null;
-        foreach (FletEventHandler candidate in _module.EventHandlers)
-        {
-            if (string.Equals(candidate.EventName, eventName, StringComparison.Ordinal))
-            {
-                firstEventHandler = candidate;
-                break;
-            }
-        }
-
-        if (firstEventHandler is null)
+        if (!_loweredModule.TryGetEventGroup(eventName, out FletLoweredEventGroup? eventGroup))
             return FletExecutionResult.Success(FletValue.Null);
 
+        FletEventHandler firstEventHandler = eventGroup!.Handlers[0];
         if (arguments.Length != firstEventHandler.ParameterCount)
         {
             return FletExecutionResult.Failure(Error(
@@ -116,11 +110,8 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         try
         {
             FletExecutionResult result = FletExecutionResult.Success(FletValue.Null);
-            foreach (FletEventHandler eventHandler in _module.EventHandlers)
+            foreach (FletEventHandler eventHandler in eventGroup.Handlers)
             {
-                if (!string.Equals(eventHandler.EventName, eventName, StringComparison.Ordinal))
-                    continue;
-
                 ResetExecutionState(clearGlobals: false);
                 for (int index = 0; index < arguments.Length; index++)
                     Push(arguments[index]);
@@ -641,13 +632,13 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         FletExecutionOptions options,
         FletValue? errorValue = null)
     {
-        foreach (FletEventHandler handler in _module.EventHandlers)
+        if (!_loweredModule.TryGetEventGroup("runtime.error", out FletLoweredEventGroup? errorGroup))
+            return;
+
+        foreach (FletEventHandler handler in errorGroup!.Handlers)
         {
-            if (!string.Equals(handler.EventName, "runtime.error", StringComparison.Ordinal) ||
-                handler.ParameterCount != 1)
-            {
+            if (handler.ParameterCount != 1)
                 continue;
-            }
 
             ResetExecutionState(clearGlobals: false);
             Push(errorValue ?? FletValue.FromError(error));

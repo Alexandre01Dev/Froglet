@@ -188,6 +188,12 @@ Current structural risks and required responses:
 1. `BytecodeCompiler.cs` owns too many semantic responsibilities. Incrementally extract symbol collection, type
    resolution, control-flow/definite-assignment analysis, and backend-neutral lowering without changing behavior.
    Each extraction requires focused regression tests and VM/IL parity before the next responsibility moves.
+   Delivered so far: constructor definite-assignment flow and statement-termination analysis live in
+   `Froglet/Compilation/Semantics/ControlFlowAnalyzer.cs`, pure type-analysis facts live in
+   `Froglet/Compilation/Semantics/TypeAnalysisFacts.cs`, and the explicit backend-neutral
+   `Froglet/Compilation/Lowering/FletLoweredModule.cs` model (function extents, declaration-order event groups,
+   conservative reachability) is consumed by both the VM and the dynamic IL compiler. Symbol resolution, the
+   remaining type analysis, and expression lowering still live in `BytecodeCompiler.cs`.
 2. Dynamic IL still depends on inference that can reject an otherwise executable VM module. The undifferentiated
    fallback is replaced: every rejection now reports a stable `FLETIL` reason code with category, support level, and
    source location through the reportable `FletIlSupportMatrix`, and the untyped callee-parameter fallback is closed
@@ -217,6 +223,9 @@ Stabilization gates, in order:
 - Gate C - compiler semantic boundaries: introduce explicit symbol and lowered-operation contracts and split the
   corresponding responsibilities out of `BytecodeCompiler.cs` with behavior-preserving tests. Complete IL closure
   against these contracts while retaining explicit VM selection for platforms without dynamic code.
+  First slice delivered: `ControlFlowAnalyzer` (constructor definite assignment, statement termination),
+  `TypeAnalysisFacts` (pure type facts), and the shared `FletLoweredModule` consumed by the VM (event dispatch)
+  and the IL compiler (extents, reachability, event grouping) with structural regression tests.
 - Gate D - build and tooling hardening: replace the inline writer when justified, publish generated-interface items
   consistently to consumers, and validate normal, incremental, clean, and design-time builds.
 - Gate E - first persistent AOT vertical slice: emit an artifact from the shared lowered model and prove the same
@@ -1442,7 +1451,10 @@ Immediate priority order:
    compiler (`FletIlFallbackReason`, `FletIlSupportMatrix`); the support matrix now feeds the shared
    lowered-operation requirements of the next extraction step.
 4. [ ] Extract explicit symbol, type-analysis, control-flow, and lowered-operation boundaries incrementally from
-   `BytecodeCompiler.cs`, preserving behavior and tests after every extraction.
+   `BytecodeCompiler.cs`, preserving behavior and tests after every extraction. Delivered so far: constructor
+   definite-assignment/termination analysis (`ControlFlowAnalyzer`), pure type facts (`TypeAnalysisFacts`), and
+   the shared `FletLoweredModule` (extents, event groups, reachability) consumed by VM and IL. Remaining:
+   symbol resolution, the stateful type/nullability/assignability analysis, and expression lowering.
 5. [ ] Add native static member descriptors and the first primitive APIs (`Int.parse`, `Int.tryParse`, Float, and Bool
    equivalents) through the canonical metadata and `.fleti` model.
 6. [ ] Harden generated-interface publication and replace the inline writer with a directly testable task assembly

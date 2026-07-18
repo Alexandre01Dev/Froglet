@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Compilation.Lowering;
 using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.Text;
@@ -6,10 +7,12 @@ using Froglet.Text;
 namespace Froglet.Compilation.Il;
 
 internal sealed class TypedBytecodeLowerer(
-    BytecodeModule module,
+    FletLoweredModule loweredModule,
     FletHost? host = null,
     IlValueType?[]? knownGlobalTypes = null)
 {
+    private readonly BytecodeModule _module = loweredModule.Module;
+
     public bool TryLower(
         FletFunction function,
         out TypedFunction? typedFunction,
@@ -20,11 +23,11 @@ internal sealed class TypedBytecodeLowerer(
         if (!TryGetSignature(function, out IlValueType[] parameterTypes, out IlValueType returnType, out failureReason))
             return false;
 
-        int endPoint = FindEndPoint(function);
+        int endPoint = loweredModule.GetExtentEnd(function.EntryPoint);
         FlowState?[] states = new FlowState?[endPoint - function.EntryPoint];
         IlValueType?[] initialLocals = new IlValueType?[function.LocalCount];
         IlValueType?[] initialGlobals = knownGlobalTypes is null
-            ? new IlValueType?[module.GlobalNames.Count]
+            ? new IlValueType?[_module.GlobalNames.Count]
             : (IlValueType?[])knownGlobalTypes.Clone();
         for (int index = 0; index < parameterTypes.Length; index++)
             initialLocals[index] = parameterTypes[index];
@@ -37,7 +40,7 @@ internal sealed class TypedBytecodeLowerer(
         {
             int instructionIndex = pending.Dequeue();
             FlowState state = states[instructionIndex - function.EntryPoint]!.Clone();
-            Instruction instruction = module.Instructions[instructionIndex];
+            Instruction instruction = _module.Instructions[instructionIndex];
             if (!TryTransfer(
                     function,
                     instructionIndex,
@@ -120,16 +123,16 @@ internal sealed class TypedBytecodeLowerer(
         {
             span = source.Span;
             construct = source.OpCode.ToString();
-            filePath = (uint)source.SourceIndex < (uint)module.Sources.Count
-                ? module.Sources[source.SourceIndex].FilePath
-                : module.Source.FilePath;
+            filePath = (uint)source.SourceIndex < (uint)_module.Sources.Count
+                ? _module.Sources[source.SourceIndex].FilePath
+                : _module.Source.FilePath;
         }
         return new FletIlFallbackReason(code, message, function.Name, construct, filePath, span);
     }
 
     private Instruction? EntryInstruction(FletFunction function) =>
-        (uint)function.EntryPoint < (uint)module.Instructions.Count
-            ? module.Instructions[function.EntryPoint]
+        (uint)function.EntryPoint < (uint)_module.Instructions.Count
+            ? _module.Instructions[function.EntryPoint]
             : null;
 
     private bool TryGetSignature(
@@ -232,7 +235,7 @@ internal sealed class TypedBytecodeLowerer(
                 {
                     failureReason = Fallback(
                         FletIlFallbackCode.GlobalTypeUnknown,
-                        $"Function '{function.Name}' reads global '{module.GlobalNames[instruction.Operand]}' " +
+                        $"Function '{function.Name}' reads global '{_module.GlobalNames[instruction.Operand]}' " +
                         "before its IL type is known.",
                         function,
                         instruction);
@@ -286,7 +289,7 @@ internal sealed class TypedBytecodeLowerer(
                     {
                         failureReason = Fallback(
                             FletIlFallbackCode.GlobalTypeConflict,
-                            $"Global '{module.GlobalNames[instruction.Operand]}' cannot convert " +
+                            $"Global '{_module.GlobalNames[instruction.Operand]}' cannot convert " +
                             $"'{storedGlobalType.DisplayName}' to '{existingGlobalType.DisplayName}'.",
                             function,
                             instruction);
@@ -376,8 +379,8 @@ internal sealed class TypedBytecodeLowerer(
                 if (!TryPop(function, instruction, state, out IlValueType testedType, out failureReason))
                     return false;
                 if (testedType.IsVoid ||
-                    (uint)instruction.Operand >= (uint)module.Constants.Count ||
-                    module.Constants[instruction.Operand].Kind != FletValueKind.String)
+                    (uint)instruction.Operand >= (uint)_module.Constants.Count ||
+                    _module.Constants[instruction.Operand].Kind != FletValueKind.String)
                 {
                     failureReason = Fallback(
                         FletIlFallbackCode.InvalidMetadataReference,
@@ -620,7 +623,7 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 break;
             case OpCode.CreateObject:
-                if ((uint)instruction.Operand >= (uint)module.Classes.Count)
+                if ((uint)instruction.Operand >= (uint)_module.Classes.Count)
                 {
                     failureReason = Fallback(
                         FletIlFallbackCode.InvalidMetadataReference,
@@ -629,7 +632,7 @@ internal sealed class TypedBytecodeLowerer(
                         instruction);
                     return false;
                 }
-                state.Stack.Add(IlValueType.FromDynamic(module.Classes[instruction.Operand].Name));
+                state.Stack.Add(IlValueType.FromDynamic(_module.Classes[instruction.Operand].Name));
                 break;
             case OpCode.GetObjectField:
                 if (!TryPopDynamic(function, instruction, state, out IlValueType objectValue, out failureReason))
@@ -851,7 +854,7 @@ internal sealed class TypedBytecodeLowerer(
         out FletIlFallbackReason? failureReason)
     {
         failureReason = null;
-        if ((uint)instruction.Operand >= (uint)module.Functions.Count)
+        if ((uint)instruction.Operand >= (uint)_module.Functions.Count)
         {
             failureReason = Fallback(
                 FletIlFallbackCode.InvalidOperandMetadata,
@@ -861,7 +864,7 @@ internal sealed class TypedBytecodeLowerer(
             return false;
         }
 
-        FletFunction callee = module.Functions[instruction.Operand];
+        FletFunction callee = _module.Functions[instruction.Operand];
         if (instruction.Operand2 != callee.ParameterCount || state.Stack.Count < callee.ParameterCount)
         {
             failureReason = Fallback(
@@ -988,8 +991,8 @@ internal sealed class TypedBytecodeLowerer(
         out FletIlFallbackReason? failureReason)
     {
         failureReason = null;
-        if ((uint)instruction.Operand >= (uint)module.Constants.Count ||
-            module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
         {
             failureReason = Fallback(
                 FletIlFallbackCode.InvalidMetadataReference,
@@ -1097,7 +1100,7 @@ internal sealed class TypedBytecodeLowerer(
     {
         type = default;
         failureReason = null;
-        if ((uint)instruction.Operand >= (uint)module.Constants.Count)
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count)
         {
             failureReason = Fallback(
                 FletIlFallbackCode.InvalidMetadataReference,
@@ -1107,7 +1110,7 @@ internal sealed class TypedBytecodeLowerer(
             return false;
         }
 
-        FletValue value = module.Constants[instruction.Operand];
+        FletValue value = _module.Constants[instruction.Operand];
         type = value.Kind switch
         {
             FletValueKind.Integer => IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)),
@@ -1138,8 +1141,8 @@ internal sealed class TypedBytecodeLowerer(
         failureReason = null;
         if (!TryPeek(function, instruction, state, out IlValueType actualType, out failureReason))
             return false;
-        if ((uint)instruction.Operand >= (uint)module.Constants.Count ||
-            module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
         {
             failureReason = Fallback(
                 FletIlFallbackCode.InvalidMetadataReference,
@@ -1149,7 +1152,7 @@ internal sealed class TypedBytecodeLowerer(
             return false;
         }
 
-        string expectedName = module.Constants[instruction.Operand].AsString();
+        string expectedName = _module.Constants[instruction.Operand].AsString();
         if (!TryMapType(expectedName, out IlValueType expectedType) || !CanConvert(actualType, expectedType))
         {
             failureReason = Fallback(
@@ -1236,9 +1239,9 @@ internal sealed class TypedBytecodeLowerer(
 
     private IlValueType GetObjectFieldType(Instruction instruction, IlValueType receiverType)
     {
-        if ((uint)instruction.Operand2 >= (uint)module.Classes.Count)
+        if ((uint)instruction.Operand2 >= (uint)_module.Classes.Count)
             return IlValueType.Dynamic;
-        FletClass classDefinition = module.Classes[instruction.Operand2];
+        FletClass classDefinition = _module.Classes[instruction.Operand2];
         if ((uint)instruction.Operand >= (uint)classDefinition.Fields.Count)
             return IlValueType.Dynamic;
         string? fieldTypeName = classDefinition.Fields[instruction.Operand].TypeName;
@@ -1252,12 +1255,12 @@ internal sealed class TypedBytecodeLowerer(
         IlValueType receiverType,
         NativeMemberKind kind)
     {
-        if (host is null || (uint)instruction.Operand >= (uint)module.Constants.Count ||
-            module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        if (host is null || (uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
         {
             return IlValueType.Dynamic;
         }
-        string memberName = module.Constants[instruction.Operand].AsString();
+        string memberName = _module.Constants[instruction.Operand].AsString();
         IEnumerable<NativeMemberDescriptor> candidates = host.GetMemberCandidates(memberName)
             .Where(candidate => candidate.Kind == kind);
         if (receiverType.DynamicTypeName is string receiverName && receiverName != FletTypeFacts.Any)
@@ -1276,18 +1279,18 @@ internal sealed class TypedBytecodeLowerer(
     {
         if (receiverType.DynamicTypeName is not string receiverName ||
             receiverName == FletTypeFacts.Any ||
-            (uint)instruction.Operand >= (uint)module.Constants.Count ||
-            module.Constants[instruction.Operand].Kind != FletValueKind.String)
+            (uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
         {
             return IlValueType.Dynamic;
         }
 
-        FletClass? classDefinition = module.Classes.FirstOrDefault(candidate =>
+        FletClass? classDefinition = _module.Classes.FirstOrDefault(candidate =>
             string.Equals(candidate.Name, receiverName, StringComparison.Ordinal));
         if (classDefinition is null)
             return IlValueType.Dynamic;
 
-        string memberName = module.Constants[instruction.Operand].AsString();
+        string memberName = _module.Constants[instruction.Operand].AsString();
         FletMethod? method = classDefinition.FindMethod(memberName);
         if (method is null || method.ParameterCount != instruction.Operand2)
             return IlValueType.Dynamic;
@@ -1410,17 +1413,6 @@ internal sealed class TypedBytecodeLowerer(
             function,
             instruction);
         return false;
-    }
-
-    private int FindEndPoint(FletFunction function)
-    {
-        int endPoint = module.Instructions.Count;
-        foreach (FletFunction candidate in module.Functions)
-        {
-            if (candidate.EntryPoint > function.EntryPoint && candidate.EntryPoint < endPoint)
-                endPoint = candidate.EntryPoint;
-        }
-        return endPoint;
     }
 
     internal static bool TryMapType(string? typeName, out IlValueType type)
