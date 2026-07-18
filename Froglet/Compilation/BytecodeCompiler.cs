@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Compilation.Semantics;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -972,7 +973,7 @@ internal sealed class BytecodeCompiler
             return;
         }
 
-        ConstructorFlow flow = AnalyzeConstructorStatements(
+        ConstructorFlow flow = ControlFlowAnalyzer.AnalyzeConstructorStatements(
             classBuilder.Constructor.Body.Statements,
             [new HashSet<string>(StringComparer.Ordinal)],
             requiredFields);
@@ -1003,159 +1004,6 @@ internal sealed class BytecodeCompiler
         }
         return false;
     }
-
-    private static ConstructorFlow AnalyzeConstructorStatements(
-        IReadOnlyList<StatementSyntax> statements,
-        IReadOnlyList<HashSet<string>> inputStates,
-        IReadOnlySet<string> requiredFields)
-    {
-        List<HashSet<string>> continuing = inputStates
-            .Select(CloneInitializedFields)
-            .ToList();
-        List<HashSet<string>> returning = [];
-        foreach (StatementSyntax statement in statements)
-        {
-            List<HashSet<string>> next = [];
-            foreach (HashSet<string> state in continuing)
-            {
-                ConstructorFlow statementFlow = AnalyzeConstructorStatement(statement, state, requiredFields);
-                next.AddRange(statementFlow.Continuing);
-                returning.AddRange(statementFlow.Returning);
-            }
-            continuing = next;
-            if (continuing.Count == 0)
-                break;
-        }
-
-        return new ConstructorFlow(continuing, returning);
-    }
-
-    private static ConstructorFlow AnalyzeConstructorStatement(
-        StatementSyntax statement,
-        HashSet<string> inputState,
-        IReadOnlySet<string> requiredFields)
-    {
-        switch (statement)
-        {
-            case BlockStatementSyntax block:
-                return AnalyzeConstructorStatements(block.Statements, [inputState], requiredFields);
-            case IfStatementSyntax ifStatement:
-            {
-                ConstructorFlow thenFlow = AnalyzeConstructorStatement(
-                    ifStatement.ThenStatement,
-                    inputState,
-                    requiredFields);
-                ConstructorFlow elseFlow = ifStatement.ElseStatement is null
-                    ? new ConstructorFlow([CloneInitializedFields(inputState)], [])
-                    : AnalyzeConstructorStatement(ifStatement.ElseStatement, inputState, requiredFields);
-                return new ConstructorFlow(
-                    [.. thenFlow.Continuing, .. elseFlow.Continuing],
-                    [.. thenFlow.Returning, .. elseFlow.Returning]);
-            }
-            case ReturnStatementSyntax:
-                return new ConstructorFlow([], [CloneInitializedFields(inputState)]);
-            case ThrowStatementSyntax:
-                return new ConstructorFlow([], []);
-            case TryStatementSyntax tryStatement:
-                return AnalyzeConstructorTryStatement(tryStatement, inputState, requiredFields);
-            case WhileStatementSyntax whileStatement:
-            {
-                ConstructorFlow bodyFlow = AnalyzeConstructorStatement(
-                    whileStatement.Body,
-                    inputState,
-                    requiredFields);
-                return new ConstructorFlow([CloneInitializedFields(inputState)], bodyFlow.Returning);
-            }
-            case ForStatementSyntax forStatement:
-            {
-                ConstructorFlow bodyFlow = AnalyzeConstructorStatement(
-                    forStatement.Body,
-                    inputState,
-                    requiredFields);
-                return new ConstructorFlow([CloneInitializedFields(inputState)], bodyFlow.Returning);
-            }
-            case ExpressionStatementSyntax { Expression: MemberAssignmentExpressionSyntax assignment }
-                when assignment.OperatorToken.Kind == SyntaxKind.EqualsToken &&
-                     IsRequiredThisField(assignment.Target, requiredFields, out string? fieldName):
-            {
-                HashSet<string> initialized = CloneInitializedFields(inputState);
-                initialized.Add(fieldName!);
-                return new ConstructorFlow([initialized], []);
-            }
-            default:
-                return new ConstructorFlow([CloneInitializedFields(inputState)], []);
-        }
-    }
-
-    private static ConstructorFlow AnalyzeConstructorTryStatement(
-        TryStatementSyntax tryStatement,
-        HashSet<string> inputState,
-        IReadOnlySet<string> requiredFields)
-    {
-        ConstructorFlow tryFlow = AnalyzeConstructorStatement(
-            tryStatement.TryBody,
-            inputState,
-            requiredFields);
-        List<HashSet<string>> continuing = [.. tryFlow.Continuing];
-        List<HashSet<string>> returning = [.. tryFlow.Returning];
-
-        foreach (CatchClauseSyntax catchClause in tryStatement.CatchClauses)
-        {
-            // A throw can occur before any assignment in the try body.
-            ConstructorFlow catchFlow = AnalyzeConstructorStatement(
-                catchClause.Body,
-                inputState,
-                requiredFields);
-            continuing.AddRange(catchFlow.Continuing);
-            returning.AddRange(catchFlow.Returning);
-        }
-
-        ConstructorFlow combined = new(continuing, returning);
-        return tryStatement.FinallyClause is null
-            ? combined
-            : ApplyConstructorFinally(combined, tryStatement.FinallyClause.Body, requiredFields);
-    }
-
-    private static ConstructorFlow ApplyConstructorFinally(
-        ConstructorFlow input,
-        BlockStatementSyntax finallyBody,
-        IReadOnlySet<string> requiredFields)
-    {
-        List<HashSet<string>> continuing = [];
-        List<HashSet<string>> returning = [];
-        foreach (HashSet<string> state in input.Continuing)
-        {
-            ConstructorFlow finallyFlow = AnalyzeConstructorStatement(finallyBody, state, requiredFields);
-            continuing.AddRange(finallyFlow.Continuing);
-            returning.AddRange(finallyFlow.Returning);
-        }
-        foreach (HashSet<string> state in input.Returning)
-        {
-            ConstructorFlow finallyFlow = AnalyzeConstructorStatement(finallyBody, state, requiredFields);
-            returning.AddRange(finallyFlow.Continuing);
-            returning.AddRange(finallyFlow.Returning);
-        }
-        return new ConstructorFlow(continuing, returning);
-    }
-
-    private static bool IsRequiredThisField(
-        MemberAccessExpressionSyntax target,
-        IReadOnlySet<string> requiredFields,
-        out string? fieldName)
-    {
-        if (target.Receiver is NameExpressionSyntax { IdentifierToken.Kind: SyntaxKind.ThisKeyword } &&
-            requiredFields.Contains(target.NameToken.Text))
-        {
-            fieldName = target.NameToken.Text;
-            return true;
-        }
-
-        fieldName = null;
-        return false;
-    }
-
-    private static HashSet<string> CloneInitializedFields(HashSet<string> source) =>
-        new(source, StringComparer.Ordinal);
 
     private void ResolveTypeHierarchies()
     {
@@ -2202,26 +2050,12 @@ internal sealed class BytecodeCompiler
 
     private IReadOnlyList<ExpressionSyntax> CompileTryBody(TryStatementSyntax tryStatement)
     {
-        if (tryStatement.CatchClauses.All(catchClause => DefinitelyTerminates(catchClause.Body)))
+        if (tryStatement.CatchClauses.All(catchClause => ControlFlowAnalyzer.DefinitelyTerminates(catchClause.Body)))
             return CompilePromotedTryBody(tryStatement.TryBody);
 
         CompileBlockStatement(tryStatement.TryBody);
         return [];
     }
-
-    private static bool DefinitelyTerminates(StatementSyntax statement) => statement switch
-    {
-        ReturnStatementSyntax or ThrowStatementSyntax => true,
-        BlockStatementSyntax block => block.Statements.Any(DefinitelyTerminates),
-        IfStatementSyntax { ElseStatement: not null } conditional =>
-            DefinitelyTerminates(conditional.ThenStatement) && DefinitelyTerminates(conditional.ElseStatement!),
-        TryStatementSyntax tryStatement when tryStatement.FinallyClause is not null &&
-                                              DefinitelyTerminates(tryStatement.FinallyClause.Body) => true,
-        TryStatementSyntax tryStatement when tryStatement.CatchClauses.Count > 0 =>
-            DefinitelyTerminates(tryStatement.TryBody) &&
-            tryStatement.CatchClauses.All(clause => DefinitelyTerminates(clause.Body)),
-        _ => false
-    };
 
     private int EmitEnterTry(string catchType, TextSpan span)
     {
@@ -2759,7 +2593,8 @@ internal sealed class BytecodeCompiler
             name,
             assignment.Expression.Span);
         if (symbol.TypeName is not null &&
-            (assignedType == FletTypeFacts.Any || RequiresNumericRuntimeTypeCheck(assignedType, symbol.TypeName)))
+            (assignedType == FletTypeFacts.Any ||
+             TypeAnalysisFacts.RequiresNumericRuntimeTypeCheck(assignedType, symbol.TypeName)))
         {
             EmitTypeCheck(symbol.TypeName!, assignment.IdentifierToken.Span);
         }
@@ -2817,7 +2652,8 @@ internal sealed class BytecodeCompiler
             assignment.IdentifierToken.Text,
             assignment.Expression.Span);
         if (targetType is not null &&
-            (assignedType == FletTypeFacts.Any || RequiresNumericRuntimeTypeCheck(assignedType, targetType)))
+            (assignedType == FletTypeFacts.Any ||
+             TypeAnalysisFacts.RequiresNumericRuntimeTypeCheck(assignedType, targetType)))
         {
             EmitTypeCheck(targetType, assignment.IdentifierToken.Span);
         }
@@ -3008,7 +2844,7 @@ internal sealed class BytecodeCompiler
             targetKind,
             targetName,
             expression.Span);
-        if (RequiresNumericRuntimeTypeCheck(assignedType, targetType))
+        if (TypeAnalysisFacts.RequiresNumericRuntimeTypeCheck(assignedType, targetType))
             EmitTypeCheck(targetType!, expression.Span);
         EmitCopyIfStruct(SelectCopyType(targetType, assignedType), expression.Span);
         Emit(
@@ -4513,12 +4349,6 @@ internal sealed class BytecodeCompiler
             span);
     }
 
-    private static bool RequiresNumericRuntimeTypeCheck(string sourceType, string? targetType) =>
-        targetType is not null &&
-        sourceType != targetType &&
-        FletTypeFacts.IsNumericType(sourceType) &&
-        FletTypeFacts.IsNumericType(targetType);
-
     private void ValidateFunctionArguments(CallExpressionSyntax call, FunctionBuilder function) =>
         ValidateFunctionArguments(call, function.Parameters, function.Module);
 
@@ -4819,7 +4649,7 @@ internal sealed class BytecodeCompiler
 
     private string InferExpressionType(ExpressionSyntax expression) => expression switch
     {
-        LiteralExpressionSyntax literal => InferLiteralType(literal.Value),
+        LiteralExpressionSyntax literal => TypeAnalysisFacts.InferLiteralType(literal.Value),
         ReferenceExpressionSyntax reference => InferExpressionType(reference.Target),
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
@@ -4884,7 +4714,7 @@ internal sealed class BytecodeCompiler
             if (!CanAccessField(field, classBuilder))
                 return FletTypeFacts.Any;
             string fieldType = ResolveVisibleTypeName(field.DeclaringType.Module, field.StaticTypeName);
-            return MakeSafeResultType(fieldType, memberAccess.IsSafe);
+            return TypeAnalysisFacts.MakeSafeResultType(fieldType, memberAccess.IsSafe);
         }
 
         string receiverType = InferExpressionType(memberAccess.Receiver);
@@ -4895,7 +4725,9 @@ internal sealed class BytecodeCompiler
                 out NativeMemberDescriptor? member) &&
             member?.Kind == NativeMemberKind.Property)
         {
-            return MakeSafeResultType(member.ReturnTypeName ?? FletTypeFacts.Any, memberAccess.IsSafe);
+            return TypeAnalysisFacts.MakeSafeResultType(
+                member.ReturnTypeName ?? FletTypeFacts.Any,
+                memberAccess.IsSafe);
         }
 
         return FletTypeFacts.Any;
@@ -4949,24 +4781,26 @@ internal sealed class BytecodeCompiler
             string returnType = method.ReturnType is null
                 ? FletTypeFacts.Any
                 : ResolveVisibleTypeName(method.DeclaringType.Module, method.ReturnType.Name);
-            return MakeSafeResultType(returnType, memberAccess.IsSafe);
+            return TypeAnalysisFacts.MakeSafeResultType(returnType, memberAccess.IsSafe);
         }
 
         string receiverType = InferExpressionType(memberAccess.Receiver);
         if (memberAccess.NameToken.Text == "removeAt" &&
             FletTypeFacts.TryGetListElementType(receiverType, out string listElementType))
         {
-            return MakeSafeResultType(listElementType, memberAccess.IsSafe);
+            return TypeAnalysisFacts.MakeSafeResultType(listElementType, memberAccess.IsSafe);
         }
         if (FletTypeFacts.TryGetMapTypes(receiverType, out _, out string mapValueType) &&
             memberAccess.NameToken.Text == "get")
         {
-            return MakeSafeResultType(MakeSafeResultType(mapValueType, true), memberAccess.IsSafe);
+            return TypeAnalysisFacts.MakeSafeResultType(
+                TypeAnalysisFacts.MakeSafeResultType(mapValueType, true),
+                memberAccess.IsSafe);
         }
         if (FletTypeFacts.TryGetMapTypes(receiverType, out _, out mapValueType) &&
             memberAccess.NameToken.Text == "set")
         {
-            return MakeSafeResultType(mapValueType, memberAccess.IsSafe);
+            return TypeAnalysisFacts.MakeSafeResultType(mapValueType, memberAccess.IsSafe);
         }
 
         string runtimeReceiverType = FletTypeFacts.GetRuntimeTypeName(receiverType);
@@ -4976,7 +4810,9 @@ internal sealed class BytecodeCompiler
                 out NativeMemberDescriptor? member) &&
             member?.Kind == NativeMemberKind.Method)
         {
-            return MakeSafeResultType(member.ReturnTypeName ?? FletTypeFacts.Any, memberAccess.IsSafe);
+            return TypeAnalysisFacts.MakeSafeResultType(
+                member.ReturnTypeName ?? FletTypeFacts.Any,
+                memberAccess.IsSafe);
         }
 
         return FletTypeFacts.Any;
@@ -4990,19 +4826,9 @@ internal sealed class BytecodeCompiler
         if (memberAccess.NameToken.Text == "get" && call.Arguments.Count > 1 &&
             FletTypeFacts.TryGetMapTypes(receiverType, out _, out string mapValueType))
         {
-            return MakeSafeResultType(mapValueType, memberAccess.IsSafe);
+            return TypeAnalysisFacts.MakeSafeResultType(mapValueType, memberAccess.IsSafe);
         }
         return InferMethodCallType(memberAccess);
-    }
-
-    private static string MakeSafeResultType(string typeName, bool isSafe)
-    {
-        if (!isSafe || typeName is FletTypeFacts.Any or FletTypeFacts.Void ||
-            FletTypeFacts.IsNullableType(typeName))
-        {
-            return typeName;
-        }
-        return typeName + "?";
     }
 
     private void ValidateNonNullableReceiver(MemberAccessExpressionSyntax memberAccess)
@@ -5151,16 +4977,6 @@ internal sealed class BytecodeCompiler
 
         Report("FLET1227", $"List slice bounds expect 'Int', but received '{type}'.", expression.Span);
     }
-
-    private static string InferLiteralType(object? value) => value switch
-    {
-        null => FletTypeFacts.Null,
-        long => FletTypeFacts.Int,
-        double => FletTypeFacts.Float,
-        bool => FletTypeFacts.Bool,
-        string => FletTypeFacts.String,
-        _ => FletTypeFacts.Any
-    };
 
     private void EmitTypeCheck(TypeReferenceSyntax type, TextSpan span) =>
         EmitTypeCheck(type.Name, span);
@@ -5402,7 +5218,7 @@ internal sealed class BytecodeCompiler
         {
             string genericName = concreteType[..genericStart];
             string contents = concreteType[(genericStart + 1)..^1];
-            string[] arguments = SplitTypeArguments(contents);
+            string[] arguments = TypeAnalysisFacts.SplitTypeArguments(contents);
             string resolved = $"{genericName}<" + string.Join(", ", arguments.Select(argument =>
                 ResolveVisibleTypeName(declaringModule, argument))) + ">";
             return isNullable ? resolved + "?" : resolved;
@@ -5420,31 +5236,6 @@ internal sealed class BytecodeCompiler
         if (visibleName is null)
             return typeName;
         return isNullable ? visibleName + "?" : visibleName;
-    }
-
-    private static string[] SplitTypeArguments(string contents)
-    {
-        List<string> arguments = [];
-        int depth = 0;
-        int start = 0;
-        for (int index = 0; index < contents.Length; index++)
-        {
-            switch (contents[index])
-            {
-                case '<':
-                    depth++;
-                    break;
-                case '>':
-                    depth--;
-                    break;
-                case ',' when depth == 0:
-                    arguments.Add(contents[start..index].Trim());
-                    start = index + 1;
-                    break;
-            }
-        }
-        arguments.Add(contents[start..].Trim());
-        return arguments.ToArray();
     }
 
     private bool TryResolveReceiverClass(ExpressionSyntax receiver, out ClassBuilder? classBuilder)
@@ -5913,10 +5704,6 @@ internal sealed class BytecodeCompiler
 
         private static string InferLiteralType(FletValue value) => FletTypeFacts.GetTypeName(value);
     }
-
-    private sealed record ConstructorFlow(
-        IReadOnlyList<HashSet<string>> Continuing,
-        IReadOnlyList<HashSet<string>> Returning);
 
     private bool CanAccessField(FieldBuilder field, ClassBuilder classBuilder) =>
         !field.IsPrivate || ReferenceEquals(_currentFunction?.DeclaringClass, field.DeclaringType);
