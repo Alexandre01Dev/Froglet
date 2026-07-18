@@ -1,6 +1,7 @@
 using Froglet.Bytecode;
 using Froglet.Hosting;
 using Froglet.Runtime;
+using Froglet.Text;
 
 namespace Froglet.Compilation.Il;
 
@@ -9,7 +10,10 @@ internal sealed class TypedBytecodeLowerer(
     FletHost? host = null,
     IlValueType?[]? knownGlobalTypes = null)
 {
-    public bool TryLower(FletFunction function, out TypedFunction? typedFunction, out string? failureReason)
+    public bool TryLower(
+        FletFunction function,
+        out TypedFunction? typedFunction,
+        out FletIlFallbackReason? failureReason)
     {
         typedFunction = null;
         failureReason = null;
@@ -53,6 +57,7 @@ internal sealed class TypedBytecodeLowerer(
                 catchState.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Error));
                 if (!TryMergeState(
                         function,
+                        instruction,
                         instruction.Operand,
                         catchState,
                         states,
@@ -67,6 +72,7 @@ internal sealed class TypedBytecodeLowerer(
             {
                 if (!TryMergeState(
                         function,
+                        instruction,
                         successor,
                         state,
                         states,
@@ -101,18 +107,47 @@ internal sealed class TypedBytecodeLowerer(
         return true;
     }
 
+    private FletIlFallbackReason Fallback(
+        FletIlFallbackCode code,
+        string message,
+        FletFunction function,
+        Instruction? instruction = null)
+    {
+        string? filePath = null;
+        TextSpan? span = null;
+        string? construct = null;
+        if (instruction is { } source)
+        {
+            span = source.Span;
+            construct = source.OpCode.ToString();
+            filePath = (uint)source.SourceIndex < (uint)module.Sources.Count
+                ? module.Sources[source.SourceIndex].FilePath
+                : module.Source.FilePath;
+        }
+        return new FletIlFallbackReason(code, message, function.Name, construct, filePath, span);
+    }
+
+    private Instruction? EntryInstruction(FletFunction function) =>
+        (uint)function.EntryPoint < (uint)module.Instructions.Count
+            ? module.Instructions[function.EntryPoint]
+            : null;
+
     private bool TryGetSignature(
         FletFunction function,
         out IlValueType[] parameterTypes,
         out IlValueType returnType,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         parameterTypes = new IlValueType[function.ParameterCount];
         returnType = default;
         failureReason = null;
         if (function.LocalCount < function.ParameterCount)
         {
-            failureReason = $"Function '{function.Name}' has invalid local metadata.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidFunctionMetadata,
+                $"Function '{function.Name}' has invalid local metadata.",
+                function,
+                EntryInstruction(function));
             return false;
         }
 
@@ -125,14 +160,21 @@ internal sealed class TypedBytecodeLowerer(
             }
             else if (!TryMapType(parameter.TypeName, out parameterTypes[index]))
             {
-                failureReason =
+                failureReason = Fallback(
+                    FletIlFallbackCode.UnsupportedParameterType,
                     $"Parameter '{parameter.Name}' must have an IL-supported explicit type, but found " +
-                    $"'{parameter.TypeName ?? FletTypeFacts.Any}'.";
+                    $"'{parameter.TypeName ?? FletTypeFacts.Any}'.",
+                    function,
+                    EntryInstruction(function));
                 return false;
             }
             if (parameterTypes[index].IsVoid)
             {
-                failureReason = $"Parameter '{parameter.Name}' cannot use the Void type.";
+                failureReason = Fallback(
+                    FletIlFallbackCode.VoidParameter,
+                    $"Parameter '{parameter.Name}' cannot use the Void type.",
+                    function,
+                    EntryInstruction(function));
                 return false;
             }
             if (parameter.IsReference)
@@ -141,9 +183,12 @@ internal sealed class TypedBytecodeLowerer(
 
         if (!TryMapType(function.ReturnTypeName, out returnType))
         {
-            failureReason =
+            failureReason = Fallback(
+                FletIlFallbackCode.UnsupportedReturnType,
                 $"Function '{function.Name}' must have an IL-supported explicit return type, but found " +
-                $"'{function.ReturnTypeName ?? FletTypeFacts.Any}'.";
+                $"'{function.ReturnTypeName ?? FletTypeFacts.Any}'.",
+                function,
+                EntryInstruction(function));
             return false;
         }
         return true;
@@ -157,14 +202,14 @@ internal sealed class TypedBytecodeLowerer(
         FlowState state,
         IlValueType returnType,
         out int[] successors,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         successors = [];
         failureReason = null;
         switch (instruction.OpCode)
         {
             case OpCode.LoadConstant:
-                if (!TryGetConstantType(instruction, out IlValueType constantType, out failureReason))
+                if (!TryGetConstantType(function, instruction, out IlValueType constantType, out failureReason))
                     return false;
                 state.Stack.Add(constantType);
                 break;
@@ -176,14 +221,21 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.LoadGlobal:
                 if ((uint)instruction.Operand >= (uint)state.Globals.Length)
                 {
-                    failureReason = $"Function '{function.Name}' loads an invalid global slot.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidSlotMetadata,
+                        $"Function '{function.Name}' loads an invalid global slot.",
+                        function,
+                        instruction);
                     return false;
                 }
                 if (state.Globals[instruction.Operand] is not IlValueType globalType)
                 {
-                    failureReason =
+                    failureReason = Fallback(
+                        FletIlFallbackCode.GlobalTypeUnknown,
                         $"Function '{function.Name}' reads global '{module.GlobalNames[instruction.Operand]}' " +
-                        "before its IL type is known.";
+                        "before its IL type is known.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(globalType);
@@ -193,16 +245,23 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 if ((uint)instruction.Operand >= (uint)state.Locals.Length)
                 {
-                    failureReason = $"Function '{function.Name}' stores an invalid local slot.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidSlotMetadata,
+                        $"Function '{function.Name}' stores an invalid local slot.",
+                        function,
+                        instruction);
                     return false;
                 }
                 if (state.Locals[instruction.Operand] is IlValueType existingType)
                 {
                     if (!CanConvert(storedType, existingType))
                     {
-                        failureReason =
+                        failureReason = Fallback(
+                            FletIlFallbackCode.LocalTypeConflict,
                             $"Local slot {instruction.Operand} cannot convert '{storedType.DisplayName}' to " +
-                            $"'{existingType.DisplayName}' inside '{function.Name}'.";
+                            $"'{existingType.DisplayName}' inside '{function.Name}'.",
+                            function,
+                            instruction);
                         return false;
                     }
                     storedType = existingType;
@@ -214,16 +273,23 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 if ((uint)instruction.Operand >= (uint)state.Globals.Length)
                 {
-                    failureReason = $"Function '{function.Name}' stores an invalid global slot.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidSlotMetadata,
+                        $"Function '{function.Name}' stores an invalid global slot.",
+                        function,
+                        instruction);
                     return false;
                 }
                 if (state.Globals[instruction.Operand] is IlValueType existingGlobalType)
                 {
                     if (!CanConvert(storedGlobalType, existingGlobalType))
                     {
-                        failureReason =
+                        failureReason = Fallback(
+                            FletIlFallbackCode.GlobalTypeConflict,
                             $"Global '{module.GlobalNames[instruction.Operand]}' cannot convert " +
-                            $"'{storedGlobalType.DisplayName}' to '{existingGlobalType.DisplayName}'.";
+                            $"'{storedGlobalType.DisplayName}' to '{existingGlobalType.DisplayName}'.",
+                            function,
+                            instruction);
                         return false;
                     }
                     storedGlobalType = existingGlobalType;
@@ -241,7 +307,11 @@ internal sealed class TypedBytecodeLowerer(
                 if ((uint)instruction.Operand >= (uint)state.Globals.Length ||
                     state.Globals[instruction.Operand] is not IlValueType referencedGlobal)
                 {
-                    failureReason = $"Function '{function.Name}' references a global with no known IL type.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.GlobalTypeUnknown,
+                        $"Function '{function.Name}' references a global with no known IL type.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(IlValueType.FromReference(referencedGlobal));
@@ -270,7 +340,11 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 if (!loadedReference.IsReference)
                 {
-                    failureReason = $"LoadReference expects a managed reference inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidReferenceMetadata,
+                        $"LoadReference expects a managed reference inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(loadedReference.ElementType);
@@ -284,7 +358,11 @@ internal sealed class TypedBytecodeLowerer(
                 }
                 if (!storedReference.IsReference || !CanConvert(referenceValue, storedReference.ElementType))
                 {
-                    failureReason = $"StoreReference received incompatible IL types inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.ReferenceStoreTypeMismatch,
+                        $"StoreReference received incompatible IL types inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 if (instruction.OpCode == OpCode.StoreReference)
@@ -301,16 +379,25 @@ internal sealed class TypedBytecodeLowerer(
                     (uint)instruction.Operand >= (uint)module.Constants.Count ||
                     module.Constants[instruction.Operand].Kind != FletValueKind.String)
                 {
-                    failureReason = $"Function '{function.Name}' contains an invalid runtime type test.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidMetadataReference,
+                        $"Function '{function.Name}' contains an invalid runtime type test.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(IlValueType.Boolean);
                 break;
             case OpCode.CopyValue:
-                if (!TryPop(function, instruction, state, out IlValueType copiedType, out failureReason) ||
-                    copiedType.IsVoid)
+                if (!TryPop(function, instruction, state, out IlValueType copiedType, out failureReason))
+                    return false;
+                if (copiedType.IsVoid)
                 {
-                    failureReason ??= $"Function '{function.Name}' cannot copy a Void value.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.VoidValueUse,
+                        $"Function '{function.Name}' cannot copy a Void value.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(copiedType);
@@ -318,15 +405,24 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.CreateError:
                 if (instruction.Operand is < 1 or > 2 || state.Stack.Count < instruction.Operand)
                 {
-                    failureReason = $"Function '{function.Name}' constructs Error with invalid arguments.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Function '{function.Name}' constructs Error with invalid arguments.",
+                        function,
+                        instruction);
                     return false;
                 }
                 for (int index = 0; index < instruction.Operand; index++)
                 {
-                    if (!TryPop(function, instruction, state, out IlValueType errorArgument, out failureReason) ||
-                        (!errorArgument.IsString && !errorArgument.IsDynamic))
+                    if (!TryPop(function, instruction, state, out IlValueType errorArgument, out failureReason))
+                        return false;
+                    if (!errorArgument.IsString && !errorArgument.IsDynamic)
                     {
-                        failureReason ??= $"Error arguments must be String inside '{function.Name}'.";
+                        failureReason = Fallback(
+                            FletIlFallbackCode.UnsupportedErrorArgument,
+                            $"Error arguments must be String inside '{function.Name}'.",
+                            function,
+                            instruction);
                         return false;
                     }
                 }
@@ -371,6 +467,7 @@ internal sealed class TypedBytecodeLowerer(
                         out failureReason) ||
                     !TryPromoteNumeric(
                         function,
+                        instruction,
                         arithmeticLeft,
                         arithmeticRight,
                         out IlValueType arithmeticResult,
@@ -390,8 +487,11 @@ internal sealed class TypedBytecodeLowerer(
                 }
                 if (!negatedType.IsNumeric || negatedType.NumericType!.IsUnsigned)
                 {
-                    failureReason =
-                        $"Unary negation requires a signed numeric type inside function '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.UnsignedNegation,
+                        $"Unary negation requires a signed numeric type inside function '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(negatedType);
@@ -405,11 +505,15 @@ internal sealed class TypedBytecodeLowerer(
                 }
                 if (equalityLeft.IsVoid || equalityRight.IsVoid)
                 {
-                    failureReason = $"Void values cannot be compared inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.VoidValueUse,
+                        $"Void values cannot be compared inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 if (equalityLeft.IsNumeric && equalityRight.IsNumeric &&
-                    !TryPromoteNumeric(function, equalityLeft, equalityRight, out _, out failureReason))
+                    !TryPromoteNumeric(function, instruction, equalityLeft, equalityRight, out _, out failureReason))
                     return false;
                 state.Stack.Add(IlValueType.Boolean);
                 break;
@@ -433,6 +537,7 @@ internal sealed class TypedBytecodeLowerer(
                         out failureReason) ||
                     !TryPromoteNumeric(
                         function,
+                        instruction,
                         comparisonLeft,
                         comparisonRight,
                         out _,
@@ -448,7 +553,11 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 if (truthyType.IsVoid)
                 {
-                    failureReason = $"Void cannot be converted to Bool inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.VoidValueUse,
+                        $"Void cannot be converted to Bool inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(IlValueType.Boolean);
@@ -459,13 +568,19 @@ internal sealed class TypedBytecodeLowerer(
                 successors = [instruction.Operand];
                 return true;
             case OpCode.JumpIfFalse:
-                if (!TryPop(function, instruction, state, out IlValueType conditionType, out failureReason) ||
-                    conditionType.IsVoid ||
-                    !TryValidateTarget(function, instruction, endPoint, out failureReason))
+                if (!TryPop(function, instruction, state, out IlValueType conditionType, out failureReason))
+                    return false;
+                if (conditionType.IsVoid)
                 {
-                    failureReason ??= $"Void cannot be used as a condition inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.VoidValueUse,
+                        $"Void cannot be used as a condition inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
+                if (!TryValidateTarget(function, instruction, endPoint, out failureReason))
+                    return false;
                 successors = [instruction.Operand, instructionIndex + 1];
                 return true;
             case OpCode.EnterTry:
@@ -484,7 +599,11 @@ internal sealed class TypedBytecodeLowerer(
                 }
                 if (state.Stack.Count != 0)
                 {
-                    failureReason = $"Throw leaves extra values on the IL stack inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.StackImbalance,
+                        $"Throw leaves extra values on the IL stack inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 return true;
@@ -503,7 +622,11 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.CreateObject:
                 if ((uint)instruction.Operand >= (uint)module.Classes.Count)
                 {
-                    failureReason = $"Function '{function.Name}' creates an invalid class id.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidMetadataReference,
+                        $"Function '{function.Name}' creates an invalid class id.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(IlValueType.FromDynamic(module.Classes[instruction.Operand].Name));
@@ -523,8 +646,12 @@ internal sealed class TypedBytecodeLowerer(
                 IlValueType fieldType = GetObjectFieldType(instruction, fieldReceiver);
                 if (!CanConvert(fieldValue, fieldType))
                 {
-                    failureReason = $"Object field assignment cannot convert '{fieldValue.DisplayName}' to " +
-                        $"'{fieldType.DisplayName}' inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.FieldStoreTypeMismatch,
+                        $"Object field assignment cannot convert '{fieldValue.DisplayName}' to " +
+                        $"'{fieldType.DisplayName}' inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(fieldType);
@@ -532,7 +659,11 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.CreateList:
                 if (instruction.Operand < 0 || state.Stack.Count < instruction.Operand)
                 {
-                    failureReason = $"Function '{function.Name}' creates a List with invalid element metadata.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Function '{function.Name}' creates a List with invalid element metadata.",
+                        function,
+                        instruction);
                     return false;
                 }
                 IlValueType listElementType = InferCommonDynamicType(
@@ -544,7 +675,11 @@ internal sealed class TypedBytecodeLowerer(
                 int mapValueCount = instruction.Operand * 2;
                 if (instruction.Operand < 0 || state.Stack.Count < mapValueCount)
                 {
-                    failureReason = $"Function '{function.Name}' creates a Map with invalid entry metadata.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Function '{function.Name}' creates a Map with invalid entry metadata.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.RemoveRange(state.Stack.Count - mapValueCount, mapValueCount);
@@ -568,8 +703,12 @@ internal sealed class TypedBytecodeLowerer(
                 IlValueType indexedElement = GetIndexedType(indexedReceiver);
                 if (!CanConvert(indexedValue, indexedElement))
                 {
-                    failureReason = $"Indexed assignment cannot convert '{indexedValue.DisplayName}' to " +
-                        $"'{indexedElement.DisplayName}' inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.IndexStoreTypeMismatch,
+                        $"Indexed assignment cannot convert '{indexedValue.DisplayName}' to " +
+                        $"'{indexedElement.DisplayName}' inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.Add(indexedElement);
@@ -607,10 +746,15 @@ internal sealed class TypedBytecodeLowerer(
                 state.Stack.Add(GetIndexedType(iteratedType));
                 break;
             case OpCode.CheckRangeStep:
-                if (!TryPeek(function, instruction, state, out IlValueType rangeStep, out failureReason) ||
-                    (!rangeStep.IsNumeric && !rangeStep.IsDynamic))
+                if (!TryPeek(function, instruction, state, out IlValueType rangeStep, out failureReason))
+                    return false;
+                if (!rangeStep.IsNumeric && !rangeStep.IsDynamic)
                 {
-                    failureReason ??= $"Range step must be numeric inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.NonNumericOperand,
+                        $"Range step must be numeric inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 break;
@@ -622,7 +766,11 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.CallNativeMethod:
                 if (instruction.Operand2 < 0 || state.Stack.Count < instruction.Operand2 + 1)
                 {
-                    failureReason = $"Native method call has invalid argument metadata inside '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Native method call has invalid argument metadata inside '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
@@ -635,39 +783,61 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 if (!CanConvert(returnedType, returnType))
                 {
-                    failureReason =
+                    failureReason = Fallback(
+                        FletIlFallbackCode.ReturnTypeMismatch,
                         $"Function '{function.Name}' cannot convert return type '{returnedType.DisplayName}' to " +
-                        $"'{returnType.DisplayName}'.";
+                        $"'{returnType.DisplayName}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 if (state.Stack.Count != 0)
                 {
-                    failureReason = $"Function '{function.Name}' returns with extra values on its IL stack.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.StackImbalance,
+                        $"Function '{function.Name}' returns with extra values on its IL stack.",
+                        function,
+                        instruction);
                     return false;
                 }
                 return true;
             case OpCode.Halt:
                 if (!returnType.IsVoid)
                 {
-                    failureReason = $"Only a Void module initializer may contain Halt in '{function.Name}'.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Only a Void module initializer may contain Halt in '{function.Name}'.",
+                        function,
+                        instruction);
                     return false;
                 }
                 if (state.Stack.Count != 0)
                 {
-                    failureReason = $"Module initializer '{function.Name}' halts with extra IL stack values.";
+                    failureReason = Fallback(
+                        FletIlFallbackCode.StackImbalance,
+                        $"Module initializer '{function.Name}' halts with extra IL stack values.",
+                        function,
+                        instruction);
                     return false;
                 }
                 return true;
             default:
-                failureReason =
+                failureReason = Fallback(
+                    FletIlFallbackCode.UnsupportedOpcode,
                     $"Opcode '{instruction.OpCode}' is not supported by the typed IL backend yet " +
-                    $"in function '{function.Name}'.";
+                    $"in function '{function.Name}'.",
+                    function,
+                    instruction);
                 return false;
         }
 
         if (instructionIndex + 1 >= endPoint)
         {
-            failureReason = $"Function '{function.Name}' reaches the end of its bytecode without returning.";
+            failureReason = Fallback(
+                FletIlFallbackCode.StackImbalance,
+                $"Function '{function.Name}' reaches the end of its bytecode without returning.",
+                function,
+                instruction);
             return false;
         }
         successors = [instructionIndex + 1];
@@ -678,29 +848,47 @@ internal sealed class TypedBytecodeLowerer(
         FletFunction caller,
         Instruction instruction,
         FlowState state,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         failureReason = null;
         if ((uint)instruction.Operand >= (uint)module.Functions.Count)
         {
-            failureReason = $"Function '{caller.Name}' calls an invalid Froglet function id.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidOperandMetadata,
+                $"Function '{caller.Name}' calls an invalid Froglet function id.",
+                caller,
+                instruction);
             return false;
         }
 
         FletFunction callee = module.Functions[instruction.Operand];
         if (instruction.Operand2 != callee.ParameterCount || state.Stack.Count < callee.ParameterCount)
         {
-            failureReason = $"Call to '{callee.Name}' has invalid argument metadata.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidOperandMetadata,
+                $"Call to '{callee.Name}' has invalid argument metadata.",
+                caller,
+                instruction);
             return false;
         }
 
         for (int index = callee.ParameterCount - 1; index >= 0; index--)
         {
             FletParameterInfo parameter = callee.Parameters[index];
-            if (!TryMapType(parameter.TypeName, out IlValueType parameterType) || parameterType.IsVoid)
+            IlValueType parameterType;
+            if (parameter.TypeName is null)
             {
-                failureReason =
-                    $"Parameter '{parameter.Name}' of called function '{callee.Name}' has no concrete IL type.";
+                // An untyped callee parameter is fully supported: the callee lowers it as the
+                // dynamic representation and the call site boxes the argument into a FletValue.
+                parameterType = IlValueType.Dynamic;
+            }
+            else if (!TryMapType(parameter.TypeName, out parameterType) || parameterType.IsVoid)
+            {
+                failureReason = Fallback(
+                    FletIlFallbackCode.CalleeParameterTypeUnsupported,
+                    $"Parameter '{parameter.Name}' of called function '{callee.Name}' has no concrete IL type.",
+                    caller,
+                    instruction);
                 return false;
             }
             if (parameter.IsReference)
@@ -713,16 +901,23 @@ internal sealed class TypedBytecodeLowerer(
                   !CanConvert(argumentType.ElementType, parameterType.ElementType))) ||
                 (!parameter.IsReference && !CanConvert(argumentType, parameterType)))
             {
-                failureReason =
+                failureReason = Fallback(
+                    FletIlFallbackCode.CallArgumentTypeMismatch,
                     $"Call to '{callee.Name}' cannot convert '{argumentType.DisplayName}' to " +
-                    $"'{parameterType.DisplayName}'.";
+                    $"'{parameterType.DisplayName}'.",
+                    caller,
+                    instruction);
                 return false;
             }
         }
 
         if (!TryMapType(callee.ReturnTypeName, out IlValueType returnType))
         {
-            failureReason = $"Called function '{callee.Name}' has no concrete IL return type.";
+            failureReason = Fallback(
+                FletIlFallbackCode.CalleeReturnTypeUnsupported,
+                $"Called function '{callee.Name}' has no concrete IL return type.",
+                caller,
+                instruction);
             return false;
         }
         state.Stack.Add(returnType.IsVoid ? IlValueType.Null : returnType);
@@ -733,12 +928,16 @@ internal sealed class TypedBytecodeLowerer(
         FletFunction caller,
         Instruction instruction,
         FlowState state,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         failureReason = null;
         if (host is null)
         {
-            failureReason = $"Function '{caller.Name}' requires a native host for IL compilation.";
+            failureReason = Fallback(
+                FletIlFallbackCode.NativeHostMissing,
+                $"Function '{caller.Name}' requires a native host for IL compilation.",
+                caller,
+                instruction);
             return false;
         }
         NativeFunctionDescriptor descriptor;
@@ -748,23 +947,34 @@ internal sealed class TypedBytecodeLowerer(
         }
         catch (ArgumentOutOfRangeException)
         {
-            failureReason = $"Function '{caller.Name}' calls an invalid native function id.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidOperandMetadata,
+                $"Function '{caller.Name}' calls an invalid native function id.",
+                caller,
+                instruction);
             return false;
         }
         if (instruction.Operand2 < descriptor.MinimumArguments ||
             instruction.Operand2 > descriptor.MaximumArguments ||
             state.Stack.Count < instruction.Operand2)
         {
-            failureReason = $"Native call '{descriptor.QualifiedName}' has invalid argument metadata.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidOperandMetadata,
+                $"Native call '{descriptor.QualifiedName}' has invalid argument metadata.",
+                caller,
+                instruction);
             return false;
         }
 
         state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
         if (!TryMapType(descriptor.ReturnTypeName, out IlValueType returnType))
         {
-            failureReason =
+            failureReason = Fallback(
+                FletIlFallbackCode.NativeReturnTypeUnknown,
                 $"Native function '{descriptor.QualifiedName}' returns dynamic type " +
-                $"'{descriptor.ReturnTypeName ?? FletTypeFacts.Any}', which requires the general IL tier.";
+                $"'{descriptor.ReturnTypeName ?? FletTypeFacts.Any}', which requires the general IL tier.",
+                caller,
+                instruction);
             return false;
         }
         state.Stack.Add(returnType.IsVoid ? IlValueType.Null : returnType);
@@ -775,20 +985,28 @@ internal sealed class TypedBytecodeLowerer(
         FletFunction caller,
         Instruction instruction,
         FlowState state,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         failureReason = null;
         if ((uint)instruction.Operand >= (uint)module.Constants.Count ||
             module.Constants[instruction.Operand].Kind != FletValueKind.String)
         {
-            failureReason = $"Function '{caller.Name}' calls an object method with invalid metadata.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidMetadataReference,
+                $"Function '{caller.Name}' calls an object method with invalid metadata.",
+                caller,
+                instruction);
             return false;
         }
 
         int argumentCount = instruction.Operand2;
         if (argumentCount < 0 || state.Stack.Count < argumentCount + 1)
         {
-            failureReason = $"Method call inside '{caller.Name}' has invalid argument metadata.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidOperandMetadata,
+                $"Method call inside '{caller.Name}' has invalid argument metadata.",
+                caller,
+                instruction);
             return false;
         }
 
@@ -809,11 +1027,12 @@ internal sealed class TypedBytecodeLowerer(
 
     private bool TryMergeState(
         FletFunction function,
+        Instruction instruction,
         int instructionIndex,
         FlowState incoming,
         FlowState?[] states,
         Queue<int> pending,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         failureReason = null;
         int stateIndex = instructionIndex - function.EntryPoint;
@@ -826,7 +1045,11 @@ internal sealed class TypedBytecodeLowerer(
         }
         if (!existing.Stack.SequenceEqual(incoming.Stack))
         {
-            failureReason = $"Control-flow paths have incompatible IL stacks in function '{function.Name}'.";
+            failureReason = Fallback(
+                FletIlFallbackCode.ControlFlowStackMismatch,
+                $"Control-flow paths have incompatible IL stacks in function '{function.Name}'.",
+                function,
+                instruction);
             return false;
         }
         for (int index = 0; index < existing.Locals.Length; index++)
@@ -838,8 +1061,11 @@ internal sealed class TypedBytecodeLowerer(
             }
             else if (incoming.Locals[index] is not null && existing.Locals[index] != incoming.Locals[index])
             {
-                failureReason =
-                    $"Control-flow paths disagree about local slot {index} in function '{function.Name}'.";
+                failureReason = Fallback(
+                    FletIlFallbackCode.ControlFlowLocalTypeMismatch,
+                    $"Control-flow paths disagree about local slot {index} in function '{function.Name}'.",
+                    function,
+                    instruction);
                 return false;
             }
         }
@@ -852,8 +1078,11 @@ internal sealed class TypedBytecodeLowerer(
             }
             else if (incoming.Globals[index] is not null && existing.Globals[index] != incoming.Globals[index])
             {
-                failureReason =
-                    $"Control-flow paths disagree about global slot {index} in function '{function.Name}'.";
+                failureReason = Fallback(
+                    FletIlFallbackCode.ControlFlowGlobalTypeMismatch,
+                    $"Control-flow paths disagree about global slot {index} in function '{function.Name}'.",
+                    function,
+                    instruction);
                 return false;
             }
         }
@@ -861,15 +1090,20 @@ internal sealed class TypedBytecodeLowerer(
     }
 
     private bool TryGetConstantType(
+        FletFunction function,
         Instruction instruction,
         out IlValueType type,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         type = default;
         failureReason = null;
         if ((uint)instruction.Operand >= (uint)module.Constants.Count)
         {
-            failureReason = "IL bytecode references an invalid constant.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidMetadataReference,
+                "IL bytecode references an invalid constant.",
+                function,
+                instruction);
             return false;
         }
 
@@ -887,7 +1121,11 @@ internal sealed class TypedBytecodeLowerer(
             FletValueKind.String or FletValueKind.Null)
             return true;
 
-        failureReason = $"Constant kind '{value.Kind}' is not supported by the typed IL backend yet.";
+        failureReason = Fallback(
+            FletIlFallbackCode.UnsupportedConstantKind,
+            $"Constant kind '{value.Kind}' is not supported by the typed IL backend yet.",
+            function,
+            instruction);
         return false;
     }
 
@@ -895,7 +1133,7 @@ internal sealed class TypedBytecodeLowerer(
         FletFunction function,
         Instruction instruction,
         FlowState state,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         failureReason = null;
         if (!TryPeek(function, instruction, state, out IlValueType actualType, out failureReason))
@@ -903,15 +1141,22 @@ internal sealed class TypedBytecodeLowerer(
         if ((uint)instruction.Operand >= (uint)module.Constants.Count ||
             module.Constants[instruction.Operand].Kind != FletValueKind.String)
         {
-            failureReason = $"Function '{function.Name}' contains an invalid type check.";
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidMetadataReference,
+                $"Function '{function.Name}' contains an invalid type check.",
+                function,
+                instruction);
             return false;
         }
 
         string expectedName = module.Constants[instruction.Operand].AsString();
         if (!TryMapType(expectedName, out IlValueType expectedType) || !CanConvert(actualType, expectedType))
         {
-            failureReason =
-                $"Runtime type check '{expectedName}' cannot be removed safely in function '{function.Name}'.";
+            failureReason = Fallback(
+                FletIlFallbackCode.RuntimeTypeCheckUnprovable,
+                $"Runtime type check '{expectedName}' cannot be removed safely in function '{function.Name}'.",
+                function,
+                instruction);
             return false;
         }
         if (expectedType.IsVoid)
@@ -920,33 +1165,36 @@ internal sealed class TypedBytecodeLowerer(
         return true;
     }
 
-    private static bool TryGetLocal(
+    private bool TryGetLocal(
         FletFunction function,
         Instruction instruction,
         FlowState state,
         out IlValueType type,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         type = default;
         failureReason = null;
         if ((uint)instruction.Operand >= (uint)state.Locals.Length ||
             state.Locals[instruction.Operand] is not IlValueType knownType)
         {
-            failureReason =
-                $"Function '{function.Name}' reads local slot {instruction.Operand} before its IL type is known.";
+            failureReason = Fallback(
+                FletIlFallbackCode.LocalTypeUnknown,
+                $"Function '{function.Name}' reads local slot {instruction.Operand} before its IL type is known.",
+                function,
+                instruction);
             return false;
         }
         type = knownType;
         return true;
     }
 
-    private static bool TryPopNumericPair(
+    private bool TryPopNumericPair(
         FletFunction function,
         Instruction instruction,
         FlowState state,
         out IlValueType left,
         out IlValueType right,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         left = default;
         right = default;
@@ -958,25 +1206,31 @@ internal sealed class TypedBytecodeLowerer(
         if (left.IsNumeric && right.IsNumeric)
             return true;
 
-        failureReason =
-            $"Opcode '{instruction.OpCode}' requires numeric operands inside function '{function.Name}'.";
+        failureReason = Fallback(
+            FletIlFallbackCode.NonNumericOperand,
+            $"Opcode '{instruction.OpCode}' requires numeric operands inside function '{function.Name}'.",
+            function,
+            instruction);
         return false;
     }
 
-    private static bool TryPopDynamic(
+    private bool TryPopDynamic(
         FletFunction function,
         Instruction instruction,
         FlowState state,
         out IlValueType type,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         if (!TryPop(function, instruction, state, out type, out failureReason))
             return false;
         if (type.IsDynamic)
             return true;
-        failureReason =
+        failureReason = Fallback(
+            FletIlFallbackCode.DynamicReceiverExpected,
             $"Opcode '{instruction.OpCode}' requires a dynamic Froglet value, found '{type.DisplayName}' " +
-            $"inside function '{function.Name}'.";
+            $"inside function '{function.Name}'.",
+            function,
+            instruction);
         return false;
     }
 
@@ -1063,12 +1317,13 @@ internal sealed class TypedBytecodeLowerer(
         return values.All(type => type == first) ? first : IlValueType.Dynamic;
     }
 
-    private static bool TryPromoteNumeric(
+    private bool TryPromoteNumeric(
         FletFunction function,
+        Instruction instruction,
         IlValueType left,
         IlValueType right,
         out IlValueType result,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         result = default;
         failureReason = null;
@@ -1081,44 +1336,31 @@ internal sealed class TypedBytecodeLowerer(
             return true;
         }
 
-        failureReason =
+        failureReason = Fallback(
+            FletIlFallbackCode.NumericPromotionUnavailable,
             $"Numeric types '{left.DisplayName}' and '{right.DisplayName}' have no safe IL promotion " +
-            $"inside function '{function.Name}'.";
+            $"inside function '{function.Name}'.",
+            function,
+            instruction);
         return false;
     }
 
-    private static bool TryPopExpected(
-        FletFunction function,
-        Instruction instruction,
-        FlowState state,
-        IlValueType expectedType,
-        out string? failureReason)
-    {
-        if (!TryPop(function, instruction, state, out IlValueType actualType, out failureReason))
-            return false;
-        if (actualType == expectedType)
-            return true;
-
-        failureReason =
-            $"Opcode '{instruction.OpCode}' expects '{expectedType.DisplayName}' but found " +
-            $"'{actualType.DisplayName}' " +
-            $"inside function '{function.Name}'.";
-        return false;
-    }
-
-    private static bool TryPop(
+    private bool TryPop(
         FletFunction function,
         Instruction instruction,
         FlowState state,
         out IlValueType type,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         type = default;
         failureReason = null;
         if (state.Stack.Count == 0)
         {
-            failureReason =
-                $"Opcode '{instruction.OpCode}' underflows the IL stack inside function '{function.Name}'.";
+            failureReason = Fallback(
+                FletIlFallbackCode.StackImbalance,
+                $"Opcode '{instruction.OpCode}' underflows the IL stack inside function '{function.Name}'.",
+                function,
+                instruction);
             return false;
         }
 
@@ -1128,30 +1370,33 @@ internal sealed class TypedBytecodeLowerer(
         return true;
     }
 
-    private static bool TryPeek(
+    private bool TryPeek(
         FletFunction function,
         Instruction instruction,
         FlowState state,
         out IlValueType type,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         type = default;
         failureReason = null;
         if (state.Stack.Count == 0)
         {
-            failureReason =
-                $"Opcode '{instruction.OpCode}' underflows the IL stack inside function '{function.Name}'.";
+            failureReason = Fallback(
+                FletIlFallbackCode.StackImbalance,
+                $"Opcode '{instruction.OpCode}' underflows the IL stack inside function '{function.Name}'.",
+                function,
+                instruction);
             return false;
         }
         type = state.Stack[^1];
         return true;
     }
 
-    private static bool TryValidateTarget(
+    private bool TryValidateTarget(
         FletFunction function,
         Instruction instruction,
         int endPoint,
-        out string? failureReason)
+        out FletIlFallbackReason? failureReason)
     {
         if (instruction.Operand >= function.EntryPoint && instruction.Operand < endPoint)
         {
@@ -1159,7 +1404,11 @@ internal sealed class TypedBytecodeLowerer(
             return true;
         }
 
-        failureReason = $"Function '{function.Name}' contains a jump outside its bytecode body.";
+        failureReason = Fallback(
+            FletIlFallbackCode.InvalidJumpTarget,
+            $"Function '{function.Name}' contains a jump outside its bytecode body.",
+            function,
+            instruction);
         return false;
     }
 

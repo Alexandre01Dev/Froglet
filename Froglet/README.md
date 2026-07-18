@@ -639,8 +639,16 @@ if (il.IsSuccess)
 }
 ```
 
-Unsupported functions return a reason and remain eligible for VM execution; the IL compiler never silently weakens
-dynamic Froglet behavior. Whole-file execution first attempts `CompileModule()` and prints the selected
+Unsupported functions return a structured, source-mapped fallback reason and remain eligible for VM execution; the
+IL compiler never silently weakens dynamic Froglet behavior. Every rejection carries a stable `FLETIL` code (for
+example `FLETIL1301` for a global read before its IL type is known), a category, a cross-backend support level, the
+rejecting function, and the source file and span of the rejecting instruction.
+`FletIlSupportMatrix` is the authoritative machine-readable matrix: it describes every fallback code with its
+category, support level, affected construct, and description, and lists the complete opcode set covered by the
+lowerer. `FletIlCompilationResult.Reason` and `FletIlModuleCompilationResult.Reason` expose the structured value;
+the `FailureReason` string keeps the formatted `[FLETIL....] message` form printed by the runners. Calling a
+function whose parameters are untyped no longer causes a whole-module VM fallback: untyped callee parameters use
+the dynamic representation and call sites box their arguments. Whole-file execution first attempts `CompileModule()` and prints the selected
 backend before running. Numeric kernels stay unboxed on native CLR types; dynamic operations box only at the boundary
 that requires a `FletValue`. Dynamic IL is used by FrogStudio and JIT-capable runtimes. The same typed lowering is
 intended to feed generated C# for AOT exports.
