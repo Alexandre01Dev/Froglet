@@ -240,6 +240,13 @@ public static void Move(Entity entity, Vector3 velocity, float deltaTime)
 Missing metadata means a native function is not real-time safe. The compiler checks known metadata and the bytecode
 loader verifies it again before execution.
 
+The transitive analysis follows every reachable execution path out of a real-time handler: direct and aliased
+function calls, instance method calls, static method calls through their type receiver, `super` calls, declared
+`equals` hooks reached through `==`/`!=`, and the complete handler group of every source event dispatched with
+`emit`, because synchronous emission runs those handlers inside the caller's frame budget. Native constructors are
+allocation boundaries by contract; the binding generator rejects `[FletConstructor]` declarations that claim
+`RealTimeSafe = true` or `MayAllocate = false` (`FROGGEN115`).
+
 ### 2.6 Time and Scheduling
 
 The runtime distinguishes frame time, fixed simulation time, scaled game time, and unscaled time.
@@ -910,7 +917,8 @@ The implemented family is `[FletModule]`, `[FletFunction]`, `[FletType]`, `[Flet
 `[FletProperty]`, and `[FletEvent]`. Scalar C# types map to exact Froglet scalar types, nullable C# types map to `T?`,
 and optional C# parameters become optional Froglet parameters when their defaults are representable. Unsupported or
 ambiguous signatures are build errors, not implicit `Any` APIs. `FROGGEN107` through `FROGGEN114` diagnose invalid
-or duplicate native type, constructor, member, property, and event declarations.
+or duplicate native type, constructor, member, property, and event declarations, and `FROGGEN115` diagnoses
+contradictory real-time or allocation policies such as a `RealTimeSafe` native constructor.
 
 The native-type bridge supports two explicit representations. A static `[FletType("Name")]` class remains
 handle-backed: its `[FletConstructor]` returns a positive `long`, and its static methods/accessors receive that hidden
@@ -1156,6 +1164,15 @@ Map key matching; `hashCode` selects Map buckets. A class without these methods 
 field used by equality or hashing while an object is a Map key has the same unsupported semantics as mutating a Java
 hash-map key. Value methods should be deterministic and side-effect free.
 
+Inheritance keeps one equality contract per hierarchy: once a base class declares `equals` and `hashCode`, derived
+classes cannot redeclare them (`FLET1439`), because a narrowed or replaced contract would make base-typed
+comparisons, List searches, and Map keys asymmetric. Derived classes inherit the base hooks unchanged. `toString`
+remains freely overridable with its exact signature, and `super.toString()` is available to compose display text.
+Interfaces may declare a `toString(): String` contract but cannot declare `equals` or `hashCode` contracts
+(`FLET1440`); equality hooks belong to concrete classes and structs, whose signatures must name the declaring type.
+Structs keep their structural defaults and may declare all three hooks; because structs cannot extend a base type,
+the hierarchy rule never applies to them.
+
 The source graph is loaded only while compiling `.flet` files. Exported games will serialize the linked graph into
 `.fbc`, so source files are not required at runtime.
 
@@ -1191,6 +1208,8 @@ FLET1231 invalid or read-only ref target
 FLET1233 missing or unexpected ref argument modifier
 FLET1409 invalid class value-method signature
 FLET1410 equals and hashCode are not declared together
+FLET1439 derived class redeclares an equality hook declared by a base class
+FLET1440 interface declares an equals or hashCode value-method contract
 FLET1436 struct is abstract or extends a base class
 FLET1437 static method is abstract or uses override
 FLET1438 missing or invalid type-qualified static member

@@ -412,6 +412,11 @@ signatures are exact. Fields used by `equals` or `hashCode` should not change wh
 key, matching the rule used by Java hash maps. All three value methods should be deterministic and free of side
 effects.
 
+Equality hooks are final across a hierarchy: once a base class declares `equals` and `hashCode`, a derived class
+cannot redeclare them (`FLET1439`) and inherits the base contract unchanged, keeping base-typed comparisons, List
+searches, and Map keys symmetric. `toString` remains overridable with its exact signature. Interfaces may declare a
+`toString(): String` contract but cannot declare `equals` or `hashCode` contracts (`FLET1440`).
+
 Compound assignment supports `+=`, `-=`, `*=`, `/=`, and `%=`. The target is evaluated once:
 
 ```flet
@@ -935,7 +940,9 @@ descriptor table and remains available to manual `IFletModule` implementations.
 
 Set `FrogletNativeInterfaceOutputPath` to override the directory or
 `EnableFrogletNativeInterfaceGeneration=false` to disable physical output. Invalid or duplicate native types,
-constructors, members, properties, and events report `FROGGEN107` through `FROGGEN114` during compilation.
+constructors, members, properties, and events report `FROGGEN107` through `FROGGEN114` during compilation, and a
+`[FletConstructor]` declaring `RealTimeSafe = true` or `MayAllocate = false` reports the contradictory-policy
+diagnostic `FROGGEN115`.
 
 Language-tool maintainers should read [`FROGLET_PLUGIN_HANDOFF.md`](../FROGLET_PLUGIN_HANDOFF.md) for the exact AST,
 diagnostic, type, and completion changes introduced by optional types and String members.

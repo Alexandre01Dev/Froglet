@@ -95,6 +95,7 @@ internal sealed class BytecodeCompiler
         LinkImports();
 
         ResolveTypeHierarchies();
+        ValidateInheritedValueMethods();
 
         SetCurrentModule(_modules[_sourceGraph.Entry]);
         foreach (StatementSyntax statement in _sourceGraph.Entry.SyntaxTree.Root.Statements)
@@ -881,6 +882,15 @@ internal sealed class BytecodeCompiler
         {
             if (member is FunctionDeclarationSyntax method)
             {
+                if (method.Identifier.Text is "equals" or "hashCode")
+                {
+                    Report(
+                        "FLET1440",
+                        $"Interface '{interfaceBuilder.Name}' cannot declare value method contract " +
+                        $"'{method.Identifier.Text}'; equals and hashCode belong to concrete classes and structs.",
+                        method.Identifier.Span);
+                    continue;
+                }
                 DeclareMethod(interfaceBuilder, method);
                 continue;
             }
@@ -948,6 +958,41 @@ internal sealed class BytecodeCompiler
                 (equals ?? hashCode)!.Span);
         }
     }
+
+    /// <summary>
+    /// Equality hooks are final across a hierarchy: once a base class declares equals/hashCode,
+    /// derived classes cannot redeclare them, because a narrowed or replaced equality contract
+    /// would make base-typed comparisons, List searches, and Map keys asymmetric. toString remains
+    /// overridable with its exact signature.
+    /// </summary>
+    private void ValidateInheritedValueMethods()
+    {
+        foreach (ClassBuilder classBuilder in _classBuilders.Where(builder => !builder.IsInterface))
+        {
+            foreach (string hookName in EqualityHookNames)
+            {
+                if (!classBuilder.DeclaredMethods.TryGetValue(hookName, out MethodBuilder? declared))
+                    continue;
+
+                for (ClassBuilder? ancestor = classBuilder.BaseClass;
+                     ancestor is not null;
+                     ancestor = ancestor.BaseClass)
+                {
+                    if (!EqualityHookNames.Any(ancestor.DeclaredMethods.ContainsKey))
+                        continue;
+
+                    Report(
+                        "FLET1439",
+                        $"Class '{classBuilder.Name}' cannot redeclare value method '{hookName}'; equals and " +
+                        $"hashCode are final once declared by base class '{ancestor.Name}'.",
+                        declared.DeclarationSpan);
+                    break;
+                }
+            }
+        }
+    }
+
+    private static readonly string[] EqualityHookNames = ["equals", "hashCode"];
 
     private void ValidateRequiredFieldInitialization(ClassBuilder classBuilder)
     {
@@ -3877,6 +3922,20 @@ internal sealed class BytecodeCompiler
                 if (throwStatement.Expression is not null)
                     ValidateRealTimeExpression(throwStatement.Expression, visitedFunctions);
                 break;
+            case EmitStatementSyntax emitStatement:
+                foreach (ExpressionSyntax argument in emitStatement.Arguments)
+                    ValidateRealTimeExpression(argument, visitedFunctions);
+                // Synchronous emission runs every handler inside the real-time callback, so the
+                // complete transitive handler path shares the caller's real-time constraints.
+                if (ResolveEventContract(emitStatement.EventName) is { IsNative: false } emittedContract &&
+                    _sourceEventHandlers.TryGetValue(
+                        emittedContract.Identity,
+                        out List<FunctionBuilder>? emittedHandlers))
+                {
+                    foreach (FunctionBuilder emittedHandler in emittedHandlers)
+                        ValidateRealTimeFunction(emittedHandler, visitedFunctions);
+                }
+                break;
         }
     }
 
@@ -4005,6 +4064,29 @@ internal sealed class BytecodeCompiler
                         $"Native function '{aliasedNative.QualifiedName}' is not allowed in a real-time callback.",
                         call.Span);
                 }
+                return;
+            }
+            if (memberAccess.Receiver is NameExpressionSyntax { IdentifierToken.Text: "super" })
+            {
+                foreach (ExpressionSyntax argument in call.Arguments)
+                    ValidateRealTimeExpression(argument, visitedFunctions);
+                if (TryResolveSuperMethod(memberAccess.NameToken.Text, out _, out MethodBuilder? superMethod) &&
+                    superMethod?.Implementation is not null)
+                {
+                    ValidateRealTimeFunction(superMethod.Implementation, visitedFunctions);
+                }
+                return;
+            }
+            if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? staticReceiver) &&
+                staticReceiver is not null &&
+                staticReceiver.StaticMethods.TryGetValue(
+                    memberAccess.NameToken.Text,
+                    out MethodBuilder? staticMethod))
+            {
+                foreach (ExpressionSyntax argument in call.Arguments)
+                    ValidateRealTimeExpression(argument, visitedFunctions);
+                if (staticMethod.Implementation is not null)
+                    ValidateRealTimeFunction(staticMethod.Implementation, visitedFunctions);
                 return;
             }
             ValidateRealTimeExpression(memberAccess.Receiver, visitedFunctions);

@@ -103,23 +103,28 @@ implementation and regression tests agreed.
 
 ### Phase 3 audit: More Mature Type System
 
-- Stage: VM/IL milestone delivered; AOT and final object-model rules remain.
+- Stage: VM/IL milestone delivered; AOT parity remains.
 - [x] Nullable/default/collection, struct, static, ref, and definite-assignment rules for VM and IL.
-- [ ] Persistent AOT typed-export parity and the remaining inherited value/final override rules.
+- [x] Inherited value-method and final-override policy: equality hooks are final across a hierarchy
+  (`FLET1439`), interfaces cannot declare equality contracts (`FLET1440`), and `toString` stays overridable.
+- [ ] Persistent AOT typed-export parity.
 - Evidence: `BytecodeCompiler.cs`, `FletTypeFacts.cs`, and the runtime implement `T?`, `?.`, `??`, `??=`, narrowing,
   definite assignment, default construction, `Optional<T>`, typed Lists/Maps, structs, statics, and refs.
   `TypeAnnotationTests.cs`, `ClassTests.cs`, `ReferenceTests.cs`, `CollectionTests.cs`, and `IlCompilationTests.cs`
   provide regression and parity coverage.
 - Obsolete text corrected: nullable rules, default initialization, and try-variable promotion were still listed as
   missing even though their implementation and tests were present.
-- [ ] Remaining acceptance criteria: carry the same typed export/value contracts into true AOT, finish documented edge
-  rules such as inherited value methods/final override policy, and keep diagnostics/editor metadata aligned.
+- [ ] Remaining acceptance criteria: carry the same typed export/value contracts into true AOT and keep
+  diagnostics/editor metadata aligned. The inherited value-method/final-override policy is delivered
+  (`FLET1439`/`FLET1440` with regression coverage in `ValueRealtimePolicyTests.cs`).
 
 ### Phase 4 audit: Standard Library and Metadata Model
 
 - Stage: active implementation.
 - [x] Module descriptors, events, manifests, project startup, generated functions, and physical `.fleti` output.
-- [ ] Primitive static APIs, packages, executable plugins, and remaining real-time policy analysis.
+- [x] Transitive real-time analysis covers emitted source-event handler groups, static method calls, and
+  `super` calls; generator policy checks reject contradictory native-constructor policies (`FROGGEN115`).
+- [ ] Primitive static APIs, packages, and executable plugins.
 - Evidence: `FletModuleBuilder`, native descriptors, `FletLibraryInterfaceGenerator`, Core/standard `.fleti` files,
   source/native events, imports/includes/aliases, `froglet.fletproj`, startups, feature permissions, and generated
   `[FletModule]`/`[FletFunction]` adapters and handle-backed/registered-object native attributes are executable and
@@ -563,7 +568,9 @@ Generator delivery checklist:
 - [x] Replace duplicated interface formatting with one canonical serializable model and renderer.
 - [x] Add `[FletType]`, `[FletConstructor]`, `[FletMethod]`, `[FletProperty]`, and `[FletEvent]`.
 - [x] Support registered native object shapes and alias-preserving multi-`ref` adapters.
-- [ ] Add analyzer checks for obvious violations of declared real-time/allocation policies.
+- [x] Add analyzer checks for obvious signature-level violations of declared real-time/allocation policies
+  (`FROGGEN115` rejects `RealTimeSafe = true` and `MayAllocate = false` on native constructors); proving
+  arbitrary C# method bodies remains intentionally out of scope.
 - [ ] Move the interface writer to a versioned MSBuild task assembly after the canonical model is stable.
 - [ ] Extend parity coverage to the true AOT backend when it is available.
 

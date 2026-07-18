@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 384 Froglet tests and 70 Core tests passing at the current checkpoint
+- [x] Test baseline: 391 Froglet tests and 70 Core tests passing at the current checkpoint
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -87,6 +87,9 @@ Primary evidence: `Froglet/Runtime/FletTypeFacts.cs`, `Froglet/Compilation/Bytec
 - [x] Structural struct equality, hashing, and display defaults
 - [x] Static fields and methods with per-runtime storage
 - [x] Static-member access through declaring types without instance dispatch
+- [x] Hierarchy-final equality hooks: derived classes cannot redeclare `equals`/`hashCode` (`FLET1439`)
+- [x] Interface value-method policy: `toString` contracts allowed, `equals`/`hashCode` rejected (`FLET1440`)
+- [x] Overridable `toString` with derived-hook dispatch across inheritance
 
 Primary evidence: `Tests/Froglet.Tests/ClassTests.cs`, `Tests/Froglet.Tests/ReferenceTests.cs`,
 `Tests/Froglet.Tests/IlCompilationTests.cs`, and the object/runtime implementation under `Froglet`.
@@ -133,6 +136,8 @@ Primary evidence: `Froglet/ProjectSystem`, `Tools/FrogletCli`, `Tests/Froglet.Te
 - [x] Multiple handlers dispatched deterministically in source order
 - [x] One-time event argument evaluation regardless of handler count
 - [x] Real-time and allocation policies driven by event metadata
+- [x] Transitive real-time analysis across emitted source-event handler groups, static method calls, and
+  `super` calls
 - [x] VM/IL parity for source and native event state
 - [x] Core ownership of `game.start`, `game.update`, and `game.fixedUpdate`
 - [x] Standalone Froglet remains free of implicit engine lifecycle events
@@ -190,6 +195,7 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/Standard
 - [x] Generated real-time and allocation-policy metadata
 - [x] Compile-time `FROGGEN101` through `FROGGEN106` diagnostics
 - [x] Compile-time `FROGGEN107` through `FROGGEN114` native type, constructor, member, and event diagnostics
+- [x] Compile-time `FROGGEN115` rejection of contradictory native-constructor real-time/allocation policies
 - [x] VM/IL parity for generated native calls
 
 Primary evidence: `Froglet.Generators`, `Froglet/Hosting/FletNativeBindingAttributes.cs`,
