@@ -18,6 +18,12 @@ public sealed class FletNativeMemberInterface
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(parameter.Name);
             ArgumentException.ThrowIfNullOrWhiteSpace(parameter.TypeName);
+            if (parameter.IsReference && parameter.IsOptional)
+            {
+                throw new ArgumentException(
+                    "A reference parameter cannot be optional.",
+                    nameof(parameters));
+            }
             if (!parameter.IsOptional && foundOptional)
             {
                 throw new ArgumentException(
@@ -29,6 +35,10 @@ public sealed class FletNativeMemberInterface
         if (isVariadic && actualParameters.Count == 0)
         {
             throw new ArgumentException("A variadic interface requires a final parameter.", nameof(parameters));
+        }
+        if (isVariadic && actualParameters[actualParameters.Count - 1].IsReference)
+        {
+            throw new ArgumentException("A variadic parameter cannot be a reference.", nameof(parameters));
         }
 
         Summary = summary;
@@ -55,9 +65,10 @@ public sealed class FletNativeMemberInterface
 
         IEnumerable<string> parameters = Parameters.Select((parameter, index) =>
         {
+            string referenceMarker = parameter.IsReference ? "ref " : string.Empty;
             string optionalMarker = parameter.IsOptional ? "?" : string.Empty;
             string variadicMarker = IsVariadic && index == Parameters.Count - 1 ? "..." : string.Empty;
-            return $"{parameter.Name}{optionalMarker}: {parameter.TypeName}{variadicMarker}";
+            return $"{referenceMarker}{parameter.Name}{optionalMarker}: {parameter.TypeName}{variadicMarker}";
         });
         return $"{memberName}({string.Join(", ", parameters)}): {ReturnTypeName}";
     }

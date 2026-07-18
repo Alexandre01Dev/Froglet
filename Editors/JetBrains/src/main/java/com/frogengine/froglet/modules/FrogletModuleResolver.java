@@ -367,6 +367,9 @@ public final class FrogletModuleResolver {
     ) {
         IncludeSpec include = resolveIncludeAlias(context, alias);
         if (include == null) return null;
+        FrogletNativeDeclaration nativeType = FrogletInterfaceSupport.findType(
+            context.getProject(), include.moduleName(), member);
+        if (nativeType != null) return nativeType;
         ModuleLocation location = resolveModule(context, include.moduleSegments());
         if (location == null) return null;
         PsiFile moduleFile = PsiManager.getInstance(context.getProject()).findFile(location.file());
@@ -583,6 +586,12 @@ public final class FrogletModuleResolver {
         @NotNull String member
     ) {
         String module = include.moduleName();
+        FrogletNativeDeclaration nativeType = FrogletInterfaceSupport.findType(
+            context.getProject(), module, member);
+        if (nativeType != null) return nativeType;
+        FrogletNativeDeclaration nativeFunction = FrogletInterfaceSupport.findFunction(
+            context.getProject(), module, member);
+        if (nativeFunction != null) return nativeFunction;
         for (FrogletGeneratedSyntax.NativeSymbol symbol : FrogletGeneratedSyntax.NATIVE_SYMBOLS) {
             if (symbol.module().equals(module) && symbol.name().equals(member)) {
                 return FrogletInterfaceSupport.findFunction(context.getProject(), module, member);
@@ -622,6 +631,20 @@ public final class FrogletModuleResolver {
         for (FrogletGeneratedSyntax.NativeSymbol symbol : FrogletGeneratedSyntax.NATIVE_SYMBOLS) {
             if (symbol.module().equals(module)) result.add(new ResolvedSymbol(symbol.name(),
                 new ImportResolution(ResolutionKind.NATIVE, null, null)));
+        }
+        for (FrogletNativeDeclaration function : FrogletInterfaceSupport.nativeFunctions(
+            context.getProject(), module)) {
+            if (function.getName() != null) {
+                result.add(new ResolvedSymbol(function.getName(), new ImportResolution(
+                    ResolutionKind.NATIVE, null, null)));
+            }
+        }
+        for (FrogletNativeDeclaration type : FrogletInterfaceSupport.nativeTypes(
+            context.getProject(), module)) {
+            if (type.getName() != null) {
+                result.add(new ResolvedSymbol(type.getName(), new ImportResolution(
+                    ResolutionKind.NATIVE, null, null)));
+            }
         }
         for (FrogletGeneratedSyntax.EventSymbol symbol : FrogletGeneratedSyntax.EVENT_SYMBOLS) {
             if ((module.equals("core") && symbol.name().startsWith("game.")) ||

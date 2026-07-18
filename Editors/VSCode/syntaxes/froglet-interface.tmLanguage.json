@@ -25,6 +25,9 @@
       "include": "#nativeFunctionDeclaration"
     },
     {
+      "include": "#nativeConstructorDeclaration"
+    },
+    {
       "include": "#nativeEventDeclaration"
     },
     {
@@ -42,7 +45,7 @@
     },
     {
       "name": "keyword.declaration.froglet.interface",
-      "match": "\\b(?:module|native|fun|type|property|event)\\b"
+      "match": "\\b(?:module|native|fun|init|type|property|event|ref)\\b"
     },
     {
       "name": "punctuation.definition.optional.froglet.interface",
@@ -161,6 +164,17 @@
         },
         "3": {
           "name": "entity.name.function.native.froglet.interface"
+        }
+      }
+    },
+    "nativeConstructorDeclaration": {
+      "match": "\\b(native)\\s+(init)\\b",
+      "captures": {
+        "1": {
+          "name": "storage.modifier.native.froglet.interface"
+        },
+        "2": {
+          "name": "keyword.declaration.constructor.froglet.interface"
         }
       }
     },

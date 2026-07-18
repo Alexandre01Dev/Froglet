@@ -3,47 +3,222 @@
 This document is the persistent implementation plan for Froglet.
 It should be updated whenever a major phase is started, completed, or re-scoped.
 
+Status convention:
+
+- `[x]` means implemented and supported by code and regression evidence.
+- `[ ]` means not implemented or not yet accepted across the required backends.
+- A partially implemented phase contains both checked and unchecked acceptance items.
+- Design rules and explanatory bullets do not use checkboxes because they are not implementation claims.
+
+The complete positive inventory is maintained in `FROGLET_DELIVERED_FEATURES.md`. This roadmap is the authoritative
+source for remaining work and dependency order.
+
+## Current Stage
+
+- [x] Code/test/document audit and phase-status correction.
+- [x] Deterministic physical `.fleti` generation in normal and design-time builds.
+- [x] Editor handoff for generated-interface discovery.
+- [x] Phase 4, stabilization Gate A, step 1 - one canonical native-interface model and renderer.
+- [x] Native type/member/event attributes on the canonical model.
+- [x] Gate A milestone: registered native-object shapes and alias-preserving native `ref` shapes.
+
+The project remains in Phase 4 native metadata expansion, while Phase 1 IL closure continues as the next stabilization
+track. The canonical interface contract now drives generated functions, handle-backed and registered-object native
+types, constructors, members, properties, events, and alias-preserving invariant `ref` parameters.
+Phase 2 AOT has not started, and Phase 5 executable syntax extensions must wait for the shared semantic contracts.
+
 ## Current Position
 
-Completed or largely in place:
+Delivered and verified:
 
-- Core parser, AST, bytecode compiler, and VM pipeline
-- Standalone VM execution
-- Dynamic IL backend for typed functions and module initializers
-- Object model foundations
-- Field modifiers: `const`, `readonly`, `private`
-- Classes, constructors, methods, value hooks
-- Abstract classes
-- Interfaces
-- Single inheritance with `extends`
-- Multiple interface implementation with `: Interface1, Interface2`
-- Explicit `override` markers with inherited signature validation
-- Direct `super.method(...)` calls to base implementations
-- Dynamic object-method dispatch in VM and IL
-- Shared IL module artifacts for initialization and event handlers
-- IL coverage for collections, slices, iteration, native calls, and runtime callbacks
-- VM/IL parity tests for collections, loops, native members, and event state
-- Project manifest auto-includes via `froglet.fletproj`
-- Project startup and entry-point configuration with VM/IL runner parity
-- Value-semantic `struct` declarations in the VM and dynamic IL backend
-- Per-runtime `static` fields and methods on classes and structs
-- Direct, grouped, wildcard, and aliased source type imports with VM/IL parity
-- Versioned C# feature manifests, project permission flags, `use` activation, dependency/conflict validation, and an
+- [x] Core parser, AST, bytecode compiler, and VM pipeline
+- [x] Standalone VM execution
+- [x] Dynamic IL backend for typed functions and module initializers
+- [x] Object model foundations
+- [x] Field modifiers: `const`, `readonly`, `private`
+- [x] Classes, constructors, methods, value hooks, abstract classes, and interfaces
+- [x] Single inheritance with `extends`
+- [x] Multiple interface implementation with `: Interface1, Interface2`
+- [x] Explicit `override` markers with inherited signature validation
+- [x] Direct `super.method(...)` calls to base implementations
+- [x] Dynamic object-method dispatch in VM and IL
+- [x] Shared IL module artifacts for initialization and event handlers
+- [x] IL coverage for collections, slices, iteration, native calls, and runtime callbacks
+- [x] VM/IL parity tests for collections, loops, native members, and event state
+- [x] Project manifest auto-includes via `froglet.fletproj`
+- [x] Project startup and entry-point configuration with VM/IL runner parity
+- [x] Value-semantic `struct` declarations in the VM and dynamic IL backend
+- [x] Per-runtime `static` fields and methods on classes and structs
+- [x] Direct, grouped, wildcard, and aliased source type imports with VM/IL parity
+- [x] Versioned C# feature manifests, project permission flags, `use` activation, dependency/conflict validation, and an
   immutable compilation feature registry
+- [x] Deterministic native interface generation under `obj/Froglet/interfaces` in normal and design-time builds
+- [x] One canonical serializable native-interface model and renderer shared by runtime and generated modules
 
-Not complete yet:
+Remaining major scope:
 
-- True AOT backend
-- Mature object/type-system rules
-- Nullable type rules and default initialization semantics
-- Broader package alias rules and native module type imports
-- Standard library metadata and module/package metadata model
-- Removal of engine-specific events and APIs from the standalone Froglet language/runtime contract
-- Runtime/compiler/native executable plugin interfaces beyond feature permission metadata
-- JSON/package feature-manifest loading, annotation schemas, controlled parser hooks, and the lowering pipeline
-- Language server architecture
-- Final diagnostics pass
-- Full spec hardening
+- [ ] True AOT backend
+- [ ] Broader package alias rules and native module type imports
+- [ ] Native primitive static members such as `Int.parse` and `Float.tryParse`
+- [x] Registered native-object shapes and alias-preserving multi-`ref` adapters, with VM/IL parity
+- [ ] JSON package/manifests and version resolution
+- [ ] Runtime/compiler/native executable plugin interfaces beyond feature permission metadata
+- [ ] JSON/package feature-manifest loading, annotation schemas, controlled parser hooks, and the lowering pipeline
+- [ ] Language server architecture
+- [ ] Final diagnostics pass
+- [ ] Full spec hardening
+
+## Audited Phase Matrix
+
+This matrix records the July 18, 2026 code-and-test audit. Written status claims were accepted only when the
+implementation and regression tests agreed.
+
+### Phase 1 audit: Solid IL Backend
+
+- Stage: active stabilization.
+- [x] Every currently declared opcode has a lowering case.
+- [x] Typed functions, shared modules, events, exceptions, collections, refs, objects, and statics execute in IL.
+- [ ] Every inference rejection and whole-module fallback is classified and closed or explicitly accepted.
+- Evidence: `Froglet/Compilation/Il/TypedBytecodeLowerer.cs` handles every opcode currently declared in
+  `Froglet/Bytecode/OpCode.cs`; `DynamicMethodEmitter.cs` emits the shared module; `IlCompilationTests.cs`,
+  `FrogletCommandRunnerTests.cs`, and `FrogletIlScriptRuntimeTests.cs` cover typed functions, whole modules, Core
+  callbacks, exceptions, collections, refs, objects, statics, and VM/IL parity.
+- Obsolete text corrected: missing opcode coverage is no longer the main IL task. The 59 current opcodes all have
+  lowering cases.
+- [ ] Remaining acceptance criteria: classify and test every remaining inference rejection, remove the broad
+  whole-module VM fallback when a supported mixed strategy exists, preserve source-mapped native failures, and keep
+  platforms without dynamic code on VM or future AOT explicitly.
+
+### Phase 2 audit: True AOT Backend
+
+- Stage: not started.
+- [ ] Persistent AOT artifact emitter.
+- [ ] VM/IL/AOT contract and behavior parity.
+- Evidence: `FletIlCompiler.cs` emits in-memory dynamic methods only; no persistent C#, assembly, or native artifact
+  emitter exists. AOT appears only in contracts and future-facing documentation.
+- [ ] Remaining acceptance criteria: emit a persistent artifact from the shared lowered model, implement
+  `IFletRuntimeExports`, events, exceptions, refs, value copies, and native boundaries, then add VM/IL/AOT parity.
+
+### Phase 3 audit: More Mature Type System
+
+- Stage: VM/IL milestone delivered; AOT and final object-model rules remain.
+- [x] Nullable/default/collection, struct, static, ref, and definite-assignment rules for VM and IL.
+- [ ] Persistent AOT typed-export parity and the remaining inherited value/final override rules.
+- Evidence: `BytecodeCompiler.cs`, `FletTypeFacts.cs`, and the runtime implement `T?`, `?.`, `??`, `??=`, narrowing,
+  definite assignment, default construction, `Optional<T>`, typed Lists/Maps, structs, statics, and refs.
+  `TypeAnnotationTests.cs`, `ClassTests.cs`, `ReferenceTests.cs`, `CollectionTests.cs`, and `IlCompilationTests.cs`
+  provide regression and parity coverage.
+- Obsolete text corrected: nullable rules, default initialization, and try-variable promotion were still listed as
+  missing even though their implementation and tests were present.
+- [ ] Remaining acceptance criteria: carry the same typed export/value contracts into true AOT, finish documented edge
+  rules such as inherited value methods/final override policy, and keep diagnostics/editor metadata aligned.
+
+### Phase 4 audit: Standard Library and Metadata Model
+
+- Stage: active implementation.
+- [x] Module descriptors, events, manifests, project startup, generated functions, and physical `.fleti` output.
+- [ ] Primitive static APIs, packages, executable plugins, and remaining real-time policy analysis.
+- Evidence: `FletModuleBuilder`, native descriptors, `FletLibraryInterfaceGenerator`, Core/standard `.fleti` files,
+  source/native events, imports/includes/aliases, `froglet.fletproj`, startups, feature permissions, and generated
+  `[FletModule]`/`[FletFunction]` adapters and handle-backed/registered-object native attributes are executable and
+  tested. `Froglet.Sdk.targets` now writes generated
+  interfaces from the source-generator model to `obj/Froglet/interfaces` during normal and design-time builds.
+  `Froglet.InterfaceModel` supplies the shared serializable contract and deterministic renderer.
+- Obsolete text corrected: this phase was marked wholly planned despite delivered events, manifests, aliases,
+  startups, feature activation, descriptors, and interface generation foundations.
+- [ ] Remaining acceptance criteria: native static primitive APIs; JSON
+  package manifests/version resolution; executable plugin contracts;
+  and complete module-scoped editor consumption.
+
+### Phase 5 audit: Syntax Extensions and Lowering
+
+- Stage: activation foundation delivered; executable extension pipeline not started.
+- [x] Feature authorization, permissions, dependencies, conflicts, immutable activation, and `use`.
+- [ ] Package discovery, parse hooks, extension AST, lowering, annotations, and ECS sugar.
+- Evidence: `FletFeatureManifest`, `FletFeatureRegistry`, the project manifest loader, `use` syntax, and
+  `ProjectManifestTests.cs` implement authorization, permissions, dependencies, conflicts, and immutable activation.
+  No parse-hook registry, extension syntax nodes, generic annotation handlers, lowering pass, or ECS sugar exists.
+- [ ] Remaining acceptance criteria: JSON/package discovery, annotation schemas, controlled parse shapes, extension AST,
+  backend-neutral lowering, source mapping, then `component`, `system`, and `query` with VM/IL/AOT parity.
+
+### Phase 6 audit: Diagnostics Pass
+
+- Stage: diagnostic families delivered incrementally; systematic completion pass remains.
+- [x] Diagnostics for current types, imports, manifests, features, objects, refs, events, and runtime errors.
+- [ ] Systematic span/message review and package, extension, AOT, and shared-LSP diagnostics.
+- Evidence: stable diagnostics exist for types, imports, manifests, features, objects, refs, events, runtime errors,
+  and real-time rules throughout `BytecodeCompiler.cs`, project loading, and the tests.
+- Obsolete text corrected: the phase was marked planned even though substantial diagnostic families are delivered.
+- [ ] Remaining acceptance criteria: systematic message/span review, project/package and extension diagnostics, AOT
+  diagnostics, and shared language-server publication.
+
+### Phase 7 audit: Tests and Spec Completion
+
+- Stage: broad regression foundation delivered; completion follows the remaining backends and ecosystem work.
+- [x] Automated VM/IL, Core, manifest, generated-binding, native-interface, event, and type-system coverage.
+- [x] Maintained spec, READMEs, examples, roadmap, and plugin handoff.
+- [ ] AOT/package/extension/LSP coverage and final specification reconciliation.
+- Evidence: `Tests/Froglet.Tests`, `Tests/Froglet.GeneratorIntegration`, and `Tests/Core.Tests` cover the VM, dynamic
+  IL, manifests, modules, generated bindings, native interfaces, events, types, and Core separation. The spec,
+  runtime README, generator README, examples, roadmap, and plugin handoff are maintained in the repository.
+- Obsolete text corrected: the phase was marked planned despite a broad automated suite and extensive documentation.
+- [ ] Remaining acceptance criteria: true AOT parity and snapshots, package/extension/LSP coverage, final spec grammar
+  reconciliation, and removal of stale limitations as milestones land.
+
+## Engineering Assessment and Stabilization Plan
+
+Froglet is a serious compiler implementation beyond the prototype stage, but it is not production-complete. The VM
+is the most mature execution path, dynamic IL is an advanced beta with broad feature coverage, and native binding
+generation is a usable foundation. Persistent AOT, packages, executable plugins, extensible lowering, and the shared
+language server remain development work and must not be presented as delivered features.
+
+Current engineering strengths:
+
+- The standalone language remains separated from Core-owned engine APIs.
+- VM and dynamic IL share observable contracts and have broad parity coverage for the implemented language surface.
+- IL fallback is explicit at the runner boundary instead of being hidden inside individual opcodes.
+- Native binding generation is build-time, deterministic, trimming-friendly, and does not require runtime reflection.
+- Public native contracts are materialized as `.fleti` files for compiler and editor consumption.
+- The automated suite covers the language, generated bindings, build integration, and Core separation.
+
+Current structural risks and required responses:
+
+1. `BytecodeCompiler.cs` owns too many semantic responsibilities. Incrementally extract symbol collection, type
+   resolution, control-flow/definite-assignment analysis, and backend-neutral lowering without changing behavior.
+   Each extraction requires focused regression tests and VM/IL parity before the next responsibility moves.
+2. Dynamic IL still depends on inference that can reject an otherwise executable VM module. Replace undifferentiated
+   fallback with stable reason codes, targeted tests, and a reportable support matrix. Do not call IL complete while a
+   supported language construct can silently move the whole module to the VM.
+3. VM, IL, and future AOT do not yet consume one fully specified lowered semantic model. Define the shared symbol and
+   lowered-operation contracts before building the persistent AOT emitter or adding ECS syntax sugar.
+4. The generated and runtime `.fleti` paths now use the same dependency-free `Froglet.InterfaceModel` model and
+   renderer. Keep future function, type, member, and event metadata on that contract so formatting cannot split again.
+5. The inline MSBuild writer is operational but is a relatively fragile long-term integration point. Keep it for the
+   current slice, then move the task to a versioned, directly testable task assembly once the interface model settles.
+6. Documentation drift, nullable warnings, and generated build artifacts in the worktree reduce audit confidence.
+   Add documentation/snapshot checks, remove the remaining test nullable warnings, and define repository hygiene for
+   build outputs without deleting or rewriting unrelated user changes.
+
+Stabilization gates, in order:
+
+- Gate A - native metadata convergence:
+  - [x] Descriptors, generated adapters, and `.fleti` rendering consume one canonical model and renderer.
+  - [x] Implement handle-backed native type/member/event attributes and deterministic generated contracts.
+  - [x] Implement direct native-object adapters and alias-preserving invariant `ref`.
+- Gate B - IL support map: classify every inference rejection, expose stable fallback reasons, close local fallbacks
+  where possible, and use the resulting matrix to define shared lowering requirements.
+- Gate C - compiler semantic boundaries: introduce explicit symbol and lowered-operation contracts and split the
+  corresponding responsibilities out of `BytecodeCompiler.cs` with behavior-preserving tests. Complete IL closure
+  against these contracts while retaining explicit VM selection for platforms without dynamic code.
+- Gate D - build and tooling hardening: replace the inline writer when justified, publish generated-interface items
+  consistently to consumers, and validate normal, incremental, clean, and design-time builds.
+- Gate E - first persistent AOT vertical slice: emit an artifact from the shared lowered model and prove the same
+  exports, errors, events, refs, native calls, and value-copy behavior as VM and IL before broadening coverage.
+- Gate F - ecosystem expansion: implement packages/version resolution, executable plugins, controlled syntax hooks,
+  lowering, the shared language server, and finally first-party ECS sugar. ECS syntax must not precede the shared
+  semantic and lowering contracts.
+
+These gates are readiness boundaries, not claims that an entire phase becomes complete after one vertical slice.
 
 ## Guiding Principle
 
@@ -73,96 +248,103 @@ Every public library or module feature must also have a source-visible contract:
 
 ### Phase 1: Solid IL Backend
 
-Status: In progress (shared module, Core event dispatch, and native IL exception regions implemented)
+Status: Partially implemented. All current opcodes have lowering cases; broad whole-module fallback and non-dynamic
+platform coverage still need a formal completion strategy.
 
 Goals:
 
 - Make whole-file IL execution reliable
 - Expand IL support coverage for existing Froglet features
-- Keep VM fallback only for unsupported cases
+- Keep VM fallback only for explicitly classified unsupported cases
+- Give each inference rejection and fallback a stable reason code that tests and tooling can observe
 - Preserve source-mapped diagnostics and stable runtime behavior
 
 Completed in the current implementation slice:
 
-- Whole-file IL execution now handles user-defined object methods with concrete arguments
-- Void-returning object methods use a dedicated null conversion in generated IL
-- Added module-initializer regression coverage for typed object calls and void methods
-- Added command-runner coverage proving the standalone `--mode il` path stays on IL for this class of script
-- Added shared IL module compilation for module initialization and event handlers
-- Added VM/IL parity coverage for list/map state, loops, native members, and event callbacks
-- Whole-file standalone IL now compiles declared non-Core events without a VM fallback
-- Core window scripts now execute through the same shared IL artifact, including `game.start`, `game.update`, and `game.fixedUpdate`
-- Non-graphical examples were manually checked in IL; the remaining invalid example fails during normal Froglet type checking rather than during IL lowering
-- `try`, ordered typed `catch`, `throw`, and cleanup unwinding now emit native .NET exception regions without VM fallback
-- VM and IL parity covers custom Error subclasses, multiple catches, `finally`, `defer`, and `using`
+- [x] Whole-file IL execution handles user-defined object methods with concrete arguments.
+- [x] Void-returning object methods use a dedicated null conversion in generated IL.
+- [x] Module-initializer regression coverage includes typed object calls and Void methods.
+- [x] Command-runner coverage proves the standalone `--mode il` path stays on IL for this script class.
+- [x] Shared IL module compilation covers module initialization and event handlers.
+- [x] VM/IL parity covers List/Map state, loops, native members, and event callbacks.
+- [x] Whole-file standalone IL compiles declared non-Core events without a VM fallback.
+- [x] Core window scripts use the shared IL artifact for `game.start`, `game.update`, and `game.fixedUpdate`.
+- [x] Non-graphical examples have been checked in IL.
+- [x] `try`, typed `catch`, `throw`, and cleanup unwinding emit native .NET exception regions without VM fallback.
+- [x] VM/IL parity covers custom Error subclasses, multiple catches, `finally`, `defer`, and `using`.
 
 Exit criteria:
 
-- Main examples that are intended for typed execution run in IL
-- Object dispatch, inheritance, and typed calls are stable
-- IL and VM produce consistent visible behavior
+- [x] Main non-graphical examples intended for typed execution run in IL.
+- [x] Object dispatch, inheritance, and typed calls have VM/IL regression coverage.
+- [x] IL and VM produce consistent visible behavior for the covered surface.
+- [ ] Every remaining fallback is classified, documented, and covered by a targeted test.
+- [ ] No supported construct falls back only because the whole-module inference result is opaque.
 
 ### Phase 2: True AOT Backend
 
-Status: Planned
+Status: Not implemented
 
 Goals:
 
 - Add ahead-of-time Froglet compilation as a first-class backend
-- Reuse the same lowered Froglet model as VM and IL
+- Define and reuse the same lowered Froglet model as VM and IL before implementing the persistent emitter
 - Support exportable generated C# or a buildable AOT artifact path
 - Prepare hot reload and caching architecture around generated artifacts
 
 Exit criteria:
 
-- Froglet code can be compiled without relying on runtime dynamic IL generation
-- AOT output is valid for standalone execution or engine integration
+- [ ] Froglet code can be compiled without relying on runtime dynamic IL generation.
+- [ ] AOT output is valid for standalone execution or engine integration.
+- [ ] The first vertical slice implements the same export, error, event, ref, native-call, and value-copy contracts.
+- [ ] VM, dynamic IL, and AOT parity tests compare behavior from the same lowered semantic input.
 
 ### Phase 3: More Mature Type System
 
-Status: In progress
+Status: Partially implemented. The VM/dynamic-IL milestone is delivered; persistent AOT parity and a few final object
+model rules remain.
 
 Initial implementation completed:
 
-- `T?` nullable syntax is parsed in declarations, parameters, returns, and generic arguments such as `List<Int?>`
-- Declarations may omit their initializer when a safe default exists
-- Numeric types default to zero, `Bool` defaults to `false`, nullable types default to `null`, and `List<T>` / `Map` default to new mutable empty collections
-- A class without constructor parameters is default-constructible only when its fields have defaults; a parameterless `init()` is also a default construction path
-- `List<T>()` is supported as an explicit empty typed-list construction and has the same mutable semantics as a default `List<T>` value
-- `??` provides a typed fallback for optional values and `??=` assigns a fallback only when an optional variable is `null`
-- `const`, `ref`, untyped declarations, and non-defaultable non-nullable types require an initializer
-- Empty list and map field defaults are created independently for every object instance in both VM and IL execution
-- `Any` is non-nullable; use `Any?` when an API or variable may contain `null`
-- `?.` safely short-circuits nullable field and method access, and `if (value != null)` narrows the value in its true branch
-- `if (value is Type binding)` exposes a narrowed binding without an explicit cast
-- Multiple ordered catches and `finally` execute consistently in VM and IL
-- `defer` and `using` clean up during exception unwinding; `using` requires `Disposable`
-- `struct` declarations copy at variable, assignment, argument, return, field, and collection boundaries
-- `ref` parameters and aliases preserve explicit mutation of the original struct value
-- Struct equality, hashing, and display are structural by default, while explicit value hooks remain supported
-- Structs may implement interfaces but cannot be abstract or extend a base class
-- `static` fields and methods are addressed through the declaring type and use one storage location per Froglet runtime
-- Static methods have no `this`, are not dynamically dispatched, and cannot be abstract or override instance methods
-- VM and native dynamic IL have parity coverage for struct copies, `ref`, structural map keys, and static state
-- The C# source generator recognizes `export struct` and emits a safe runtime-handle proxy
-- Exported types expose per-runtime `FletTypeHandle`, `FletStaticFieldHandle`, and `FletStaticMethodHandle` contracts
-- Generated C# bindings expose static members through a separate `TypeNameFletType` facade without requiring an instance
-- Static struct fields and non-ref method arguments preserve value copies across the VM/C# boundary
-- VM and generated IL implement the same backend-neutral `IFletRuntimeExports` handles and generated bindings
-- Whole-file IL roots exported object/static methods even when they are not reachable from Froglet source
-- Generated IL supports C# `ref` write-back, handle invalidation, struct copies, and explicit context disposal
-- `Optional<T>` is implemented as an allocation-free explicit view of `T?`, with construction, `hasValue`, `value`,
+- [x] `T?` nullable syntax is parsed in declarations, parameters, returns, and generic arguments such as `List<Int?>`.
+- [x] Declarations may omit their initializer when a safe default exists.
+- [x] Numeric, Boolean, nullable, List, and Map values implement their documented safe defaults.
+- [x] Eligible classes support default construction through field defaults or parameterless `init()`.
+- [x] `List<T>()` constructs an empty mutable typed List.
+- [x] `??` provides typed fallback and `??=` assigns only when an optional value is Null.
+- [x] `const`, `ref`, untyped, and non-defaultable non-nullable declarations require an initializer.
+- [x] Mutable collection field defaults are independent for every object instance in VM and IL.
+- [x] `Any` is non-nullable and `Any?` represents a dynamic value that may be Null.
+- [x] `?.` short-circuits nullable access and null comparisons narrow values.
+- [x] `if (value is Type binding)` exposes a narrowed binding.
+- [x] Ordered catches and `finally` execute consistently in VM and IL.
+- [x] `defer` and `using` clean up during exception unwinding; `using` requires `Disposable`.
+- [x] Structs copy at variable, assignment, argument, return, field, and collection boundaries.
+- [x] `ref` parameters and aliases preserve mutation of the original value.
+- [x] Struct equality, hashing, and display are structural by default, with explicit value hooks supported.
+- [x] Structs may implement interfaces but cannot be abstract or extend a base class.
+- [x] Static fields and methods use declaring-type access and one storage location per Froglet runtime.
+- [x] Static methods have no `this`, dynamic dispatch, abstract form, or instance override behavior.
+- [x] VM/IL parity covers struct copies, `ref`, structural Map keys, and static state.
+- [x] The C# generator recognizes `export struct` and emits a safe runtime-handle proxy.
+- [x] Exported types expose `FletTypeHandle`, `FletStaticFieldHandle`, and `FletStaticMethodHandle` contracts.
+- [x] Generated C# bindings expose static members through a separate `TypeNameFletType` facade.
+- [x] Static struct fields and non-ref method arguments preserve value copies across the VM/C# boundary.
+- [x] VM and generated IL implement the same backend-neutral `IFletRuntimeExports` handles.
+- [x] Whole-file IL roots exported object/static methods that are not otherwise reachable from Froglet source.
+- [x] Generated IL supports C# `ref` write-back, handle invalidation, struct copies, and explicit context disposal.
+- [x] `Optional<T>` is an allocation-free explicit view of `T?`, with construction, `hasValue`, `value`,
   and `orElse`
-- `Map<K, V>` supports default/explicit construction, typed access and mutation, nullable `get`, and typed key
+- [x] `Map<K, V>` supports default/explicit construction, typed access and mutation, nullable `get`, and typed key
   iteration
-- Mutable `List<T>` and `Map<K, V>` are invariant; raw collection types remain gradual compatibility forms
-- Constructor definite assignment follows `try`, ordered catches, `finally`, returns, and throws
-- Direct `try` declarations are promoted only when every catch definitely returns or throws
-- VM and native dynamic IL parity covers explicit Optional values and typed Maps
+- [x] Mutable `List<T>` and `Map<K, V>` are invariant; raw forms remain gradual compatibility forms.
+- [x] Constructor definite assignment follows `try`, ordered catches, `finally`, returns, and throws.
+- [x] Direct `try` declarations are promoted only when every catch definitely returns or throws.
+- [x] VM/IL parity covers explicit Optional values and typed Maps.
 
 Still required in this phase:
 
-- Implement the same typed export contract for persistent true AOT artifacts
+- [ ] Implement the same typed export contract for persistent true AOT artifacts.
 
 Goals:
 
@@ -202,31 +384,32 @@ Structured errors and cleanup rules:
 
 Delivered:
 
-- `Error`, `throw expression`, `try/catch`, and `on runtime.error(error: Error)` parse and execute in the VM.
-- `throw` values are normalized into `Error` values with `code`, `message`, and `filePath` properties.
-- A local `catch` receives explicit Froglet throws and VM/native runtime failures, including failures that cross Froglet function calls.
-- `throw;` rethrows the current caught error without changing its code, message, or source context.
-- `on runtime.error` observes uncaught Froglet and VM/native errors without suppressing the original execution failure.
-- `defer expression` runs at normal scope exit, `return`, `break`, and `continue` in last-in-first-out order.
-- `using Type name = expression { ... }` scopes the resource to its block and lowers to `name.dispose()` at block exit.
-- Ordered typed catches, `finally`, and `if (error is Type binding)` execute in VM and native IL.
-- `defer` and `using` execute during throw/unwind as well as normal control-flow exits.
-- `Disposable` is a built-in interface contract; Froglet implementers must provide `dispose()` with no parameters.
-- Generated IL preserves custom Error objects and normalizes CLR runtime failures into Froglet Error values.
+- [x] `Error`, `throw expression`, `try/catch`, and `on runtime.error(error: Error)` execute in the VM.
+- [x] Thrown values normalize into `Error` values with `code`, `message`, and `filePath`.
+- [x] Local catches receive explicit Froglet throws and VM/native failures across Froglet calls.
+- [x] `throw;` rethrows the current error without losing its code, message, or source context.
+- [x] `on runtime.error` observes uncaught failures without suppressing them.
+- [x] `defer` runs in last-in-first-out order on normal scope exit and loop/function exits.
+- [x] `using Type name = expression { ... }` lowers to scoped `dispose()` cleanup.
+- [x] Ordered typed catches, `finally`, and error type bindings execute in VM and native IL.
+- [x] `defer` and `using` execute during throw/unwind and normal control flow.
+- [x] `Disposable` is a built-in interface requiring parameterless `dispose()`.
+- [x] Generated IL preserves custom Error objects and normalizes CLR failures into Froglet Error values.
 
 Still required before error handling is complete:
 
-- Implement definite-assignment analysis for variables promoted from a `try` block after terminating catch paths.
-- Add AOT exception-region emission when the true AOT backend is introduced.
+- [ ] Add AOT exception-region emission when the true AOT backend is introduced.
 
-Target rules after those milestones:
+Current rules that the future AOT backend must preserve:
 
 - A `catch` binding is local to its catch block. `throw;` inside a catch rethrows the currently handled error without losing its source context.
 - Variables declared directly in a `try` block may be used after it only when every catch path terminates with `return` or `throw`. This is a compile-time flow rule, not a separate syntax form.
-- `defer expression;` will run on normal scope exit, `return`, `throw`, `break`, or `continue`, in last-in-first-out order.
-- `using Type name = expression { ... }` will require the standard `Disposable` contract and dispose at block exit.
-- `Error` will be the shared base class. It will provide `code`, `message`, `filePath`, and optional `cause`; specialized errors such as `AssetError`, `NetworkError`, and `IndexError` may add structured context.
-- `if (error is AssetError assetError) { ... }` will be the concise, type-safe way to distinguish subclasses without a separate cast.
+- `defer expression;` runs on normal scope exit, `return`, `throw`, `break`, or `continue`, in last-in-first-out order.
+- `using Type name = expression { ... }` requires the standard `Disposable` contract and disposes at block exit.
+- `Error` is the shared base class. It provides `code`, `message`, and `filePath`; specialized errors such as
+  `AssetError`, `NetworkError`, and `IndexError` may add structured context.
+- `if (error is AssetError assetError) { ... }` is the concise, type-safe way to distinguish subclasses without a
+  separate cast.
 - Error classes are ordinary Froglet classes, not ECS components. Core may optionally adapt an unhandled error into an `ErrorEvent` for editor UI, telemetry, or game-level recovery.
 - Neither `defer` nor `using` is a memory-management primitive. They deterministically release resources such as files, sockets, native buffers, or graphics handles; the managed garbage collector continues to own object memory.
 - Entering a `try` must not allocate. Exceptions remain exceptional control flow and must not be used for normal `game.update` logic; throwing/catching is intentionally treated as an expensive path for real-time code.
@@ -238,7 +421,9 @@ Exit criteria:
 
 ### Phase 4: Standard Library and Metadata Model
 
-Status: Planned
+Status: Partially implemented. Module descriptors, `.fleti`, module-owned events, imports/includes/aliases,
+project startup, feature permissions, and generated function bindings are delivered; packages, primitive static APIs,
+native type/member attributes, and executable plugins remain.
 
 Goals:
 
@@ -299,6 +484,105 @@ The shared metadata and both editor plugins must support completion, hover, sign
 Ctrl+Click navigation for native static members. The standard module owns built-in primitive members initially;
 third-party modules should not silently add or replace members on built-in types because import-order-dependent
 extension conflicts would make code unpredictable.
+
+#### Attribute-Driven Native Binding Generation
+
+Status: In progress. `[FletModule]` and `[FletFunction]` generate typed runtime registration, descriptor metadata,
+and a deterministic physical `.fleti` during normal and design-time builds. Native type/member/event attributes
+remain planned.
+
+Native C# libraries should be able to expose Froglet APIs without manually reading or constructing `FletValue`:
+
+```csharp
+[FletModule("math", Version = "1.0.0")]
+public static partial class MathModule
+{
+    /// <summary>Clamps a value between two limits.</summary>
+    [FletFunction(RealTimeSafe = true, MayAllocate = false)]
+    public static double Clamp(double value, double minimum, double maximum) =>
+        Math.Clamp(value, minimum, maximum);
+}
+```
+
+An incremental C# source generator must produce, at build time:
+
+- the `IFletModule` registration implementation and immutable native descriptors
+- strongly typed `FletValue` argument/return adapters with arity and runtime boundary checks
+- documentation and parameter metadata from XML comments and C# symbols
+- real-time and allocation-policy metadata
+- deterministic metadata consumed by an MSBuild target that writes the module `.fleti`
+- trimming/AOT-safe registration with no runtime reflection or assembly scanning
+
+Delivered in the first milestone:
+
+- [x] Generated `IFletModule` registration is exposed as `ModuleType.FrogletModule`.
+- [x] Scalar, nullable scalar, optional parameter, String, and Void adapters are generated.
+- [x] Exact signed/unsigned fixed-width numeric metadata is generated.
+- [x] XML summary and parameter documentation flow into native descriptors.
+- [x] `RealTimeSafe` and `MayAllocate` descriptor metadata is generated.
+- [x] Module/interface names are deterministic and diagnostics `FROGGEN101` through `FROGGEN106` are defined.
+- [x] VM and typed IL parity tests cover generated native calls.
+- [x] The source-generator model produces deterministic `obj/Froglet/interfaces/<module>.fleti` output.
+- [x] Normal/design-time builds preserve UTF-8 without BOM, LF, stale cleanup, and unchanged-file reuse.
+- [x] Tests compare descriptor/interface equality and a stable physical-content snapshot.
+- [x] Runtime and generated modules map to one dependency-free canonical interface model and renderer.
+- [x] `[FletType]`, `[FletConstructor]`, `[FletMethod]`, `[FletProperty]`, and `[FletEvent]` generate canonical
+  descriptors, adapters, events, and `.fleti` declarations.
+- [x] `FROGGEN107` through `FROGGEN114` diagnose invalid and duplicate native types, constructors, members, and events.
+- [x] JetBrains and VS Code consume generated `.fleti` native types, constructors, members, properties, and events.
+
+Generator delivery checklist:
+
+- [x] Replace duplicated interface formatting with one canonical serializable model and renderer.
+- [x] Add `[FletType]`, `[FletConstructor]`, `[FletMethod]`, `[FletProperty]`, and `[FletEvent]`.
+- [x] Support registered native object shapes and alias-preserving multi-`ref` adapters.
+- [ ] Add analyzer checks for obvious violations of declared real-time/allocation policies.
+- [ ] Move the interface writer to a versioned MSBuild task assembly after the canonical model is stable.
+- [ ] Extend parity coverage to the true AOT backend when it is available.
+
+The initial attribute surface should include:
+
+- `[FletModule]`
+- `[FletFunction]`
+- `[FletType]`
+- `[FletConstructor]`
+- `[FletMethod]`
+- `[FletProperty]`
+- `[FletEvent]`
+
+The default scalar mapping should be deterministic: `bool -> Bool`, signed and unsigned fixed-width C# integers to
+their matching Froglet types, `float -> Float32`, `double -> Float64`, `string -> String`, `void -> Void`, and nullable
+`T? -> T?`. Native object classes require an explicit `[FletType("Name")]` contract. Unsupported generic, pointer,
+delegate, ambiguous overload, and unregistered object shapes must produce build diagnostics rather than falling back
+to `Any` silently. Optional C# parameters become optional Froglet parameters when their defaults are representable.
+`ref` support must preserve Froglet's explicit invariant ref contract; arbitrary `out` parameters are not implicitly
+converted into return tuples.
+
+The generated type/member surface supports both representations. A handle-backed native type is a static class whose
+constructor returns a positive `long` and whose members receive that hidden handle. A registered-object type is a
+non-static `[FletType]` class with an attributed CLR constructor or typed factory, instance methods, and instance
+properties. Its instances are stored per host with stable identity; generated adapters use typed generic registration
+and never scan assemblies or reflect over members. Functions and methods may expose multiple scalar, nullable, or
+registered-object `ref` parameters. One cell is allocated per distinct Froglet target, CLR aliasing is preserved, and
+successful values write back identically in VM and IL. `out`, `in`, `params`, ref constructors/events, and
+`MayAllocate = false` ref adapters remain rejected.
+
+Generated interfaces are written deterministically under `obj/Froglet/interfaces/<module>.fleti`. The interface
+carrier, host descriptor metadata, and executable adapter come from the same source-generator model, and integration
+tests compare the physical file with `FletLibraryInterfaceGenerator`. JetBrains, VS Code, and the future language
+server share the generated interface contract. JetBrains and VS Code now use it for completion, hover, signature help,
+and Ctrl+Click; the future language server should do the same. Copying or packing the generated item remains a
+consuming-library policy.
+
+`RealTimeSafe = true` and `MayAllocate = false` are enforceable API contracts, not proof that arbitrary C# is safe.
+The generator/analyzer should reject known incompatible signatures and flag obvious allocations where possible;
+native authors remain responsible for the implementation. Native exceptions must be normalized through the standard
+Froglet `Error` boundary with source context.
+
+The manual fluent/module-builder API remains the required escape hatch for dynamic registrations and advanced host
+integration. Generated and manual modules must produce the same descriptors, `.fleti` declarations, VM behavior,
+IL behavior, and future AOT behavior. Snapshot tests should compare generated interfaces and descriptor tables, while
+runtime tests should verify conversions, nullable/default parameters, refs, errors, native objects, and events.
 
 #### Standalone language and module-owned engine APIs
 
@@ -438,29 +722,29 @@ return.
 
 Delivered in the first event-contract implementation:
 
-- `event`, `on`, and `emit` syntax with typed contracts and inferred handler parameter types
-- exported/imported source event contracts, including grouped and wildcard symbol infrastructure
-- native event descriptors registered by `FletModuleBuilder.NativeEvent`
-- generated `.fleti` native event declarations with documentation, emitter, allocation, and real-time policy
-- Core ownership of `game.start`, `game.update`, and `game.fixedUpdate`; the standalone hosting constants were removed
-- real-time validation driven by native event metadata instead of hard-coded event names
-- compile-time diagnostics `FLET1260` through `FLET1267` for event contracts, usage, and emitter ownership
-- VM and typed IL parity for synchronous source event emission
-- deterministic multiple-handler dispatch in source order for both VM and typed IL
-- one-time `emit` argument evaluation regardless of handler count
-- source/native `include module [as alias]` for globally exposed or qualified functions and events
-- source event identity preserved across aliases so declaring-module emission reaches qualified handlers
-- standalone and Core-specific tests split so Core events cannot become implicit language globals again
-- line-oriented project startup entries for root, named-function, and event execution
-- direct `.fletproj` execution with deterministic `--root`, `--function`, and `--event` CLI overrides
-- typed startup arguments and matching VM/IL initialization and dispatch semantics
+- [x] `event`, `on`, and `emit` syntax uses typed contracts and inferred handler parameter types.
+- [x] Source event contracts can be exported/imported through grouped and wildcard symbol infrastructure.
+- [x] `FletModuleBuilder.NativeEvent` registers native event descriptors.
+- [x] Generated `.fleti` events include documentation, emitter, allocation, and real-time policy.
+- [x] Core owns `game.start`, `game.update`, and `game.fixedUpdate`; Froglet has no implicit lifecycle events.
+- [x] Real-time validation is driven by event metadata rather than hard-coded event names.
+- [x] Diagnostics `FLET1260` through `FLET1267` cover event contracts, use, and ownership.
+- [x] VM and typed IL have parity for synchronous source event emission.
+- [x] Multiple handlers dispatch deterministically in source order in VM and IL.
+- [x] Emit arguments are evaluated once regardless of handler count.
+- [x] Source/native `include module [as alias]` supports global or qualified functions and events.
+- [x] Source event identity is preserved across aliases.
+- [x] Standalone and Core event tests prevent engine lifecycle events from becoming language globals.
+- [x] Projects support root, named-function, and event startup entries.
+- [x] `.fletproj` execution supports deterministic `--root`, `--function`, and `--event` overrides.
+- [x] Typed startup arguments have matching VM/IL initialization and dispatch semantics.
 
 Remaining event work:
 
-- preserve ordered multiple-handler dispatch when the future AOT artifact emitter is added
-- expose module-scoped event availability through generated editor metadata and both plugins
-- add rename/find-usages across declarations, handlers, emit sites, imports, and `.fleti` files
-- carry optional scheduling and delivery metadata once the scheduler syntax is implemented
+- [ ] Preserve ordered multiple-handler dispatch in the future AOT emitter.
+- [ ] Expose module-scoped event availability through generated editor metadata and both plugins.
+- [ ] Add rename/find-usages across declarations, handlers, emits, imports, and `.fleti` files.
+- [ ] Add optional scheduling and delivery metadata when scheduler syntax exists.
 
 Expected direction:
 
@@ -483,11 +767,13 @@ their continuous event lifecycle; one-shot `--function` and `--event` execution 
 
 Exit criteria:
 
-- Compiler and tooling can resolve manifests and validate dependencies
+- [x] The compiler resolves registered C# manifests and validates their current dependencies.
+- [ ] Compiler and tooling resolve package-provided manifests from the same metadata.
 
 ### Phase 5: Syntax Extensions and Lowering
 
-Status: Planned
+Status: Partially implemented foundation. Feature authorization and `use` activation are delivered; parser hooks,
+extension nodes, lowering, annotations, and ECS syntax are not implemented.
 
 This is the phase where custom Froglet syntax such as ECS sugar should be implemented.
 
@@ -606,6 +892,14 @@ Status: Foundation implemented. C# hosts can register versioned feature manifest
 independent permission flags; source modules activate manifests with `use`; required includes, incompatibilities,
 unknown manifests, permissions, and duplicates are validated. The immutable active registry is exposed through
 `FletCompilationResult.Features`. JSON/package discovery and extension-specific registry entries remain pending.
+
+Progress checklist:
+
+- [x] Versioned host feature manifests and immutable active compilation registry.
+- [x] Project permissions and source-level `use` activation.
+- [x] Required-include, dependency, conflict, duplicate, unknown-manifest, and permission diagnostics.
+- [ ] JSON/package manifest discovery.
+- [ ] Annotation, parser-hook, lowering, generator, and runtime-plugin registry entries.
 
 Goals:
 
@@ -983,20 +1277,21 @@ Suggested order inside this phase:
 
 Exit criteria:
 
-- Compiler can load extension manifests
-- Parser recognizes activated extensions only when the right manifests are active
-- Lowering produces normal Froglet declarations with stable source mapping
-- `component`, `system`, and `query` are implemented for first-party ECS
-- Dependency validation catches missing required modules such as `core`
-- JetBrains/VS Code metadata can be generated or consumed from the same manifest model
-- Plugins are loaded through explicit, versioned permission levels
-- Feature-defined annotations activated through `use` are understood by the compiler and editors, then consumed or
+- [ ] Compiler can load extension manifests.
+- [ ] Parser recognizes activated extensions only when the right manifests are active.
+- [ ] Lowering produces normal Froglet declarations with stable source mapping.
+- [ ] `component`, `system`, and `query` are implemented for first-party ECS.
+- [ ] Dependency validation catches missing required modules such as `core` for extension manifests.
+- [ ] JetBrains/VS Code metadata is generated or consumed from the same manifest model.
+- [ ] Plugins load through explicit, versioned permission levels.
+- [ ] Feature-defined annotations activated through `use` are understood by the compiler and editors, then consumed or
   lowered before VM/IL/AOT backend compilation
-- VM/IL/AOT backends remain unaware of the sugar layer
+- [ ] VM/IL/AOT backends remain unaware of the sugar layer.
 
 ### Phase 6: Diagnostics Pass
 
-Status: Planned
+Status: Partially implemented. Stable diagnostic families exist across the current compiler/runtime surface; the
+systematic final pass, package/extension/AOT diagnostics, and shared LSP publication remain.
 
 Goals:
 
@@ -1012,11 +1307,14 @@ Goals:
 
 Exit criteria:
 
-- Common user mistakes produce clear and actionable errors
+- [x] Current implemented features have stable diagnostic families and regression coverage.
+- [ ] The systematic span/message review covers all common user mistakes.
+- [ ] Package, extension, AOT, and LSP diagnostics are implemented and shared.
 
 ### Phase 7: Tests and Spec Completion
 
-Status: Planned
+Status: Partially implemented. VM/IL, manifests, modules, native interfaces, generated bindings, events, type-system
+rules, and Core separation have automated coverage; AOT/package/extension/LSP completion remains.
 
 Goals:
 
@@ -1028,10 +1326,15 @@ Goals:
 - Stabilize benchmark scenarios
 - Update the language spec with final syntax and rules
 - Produce plugin/tooling handoff notes from the same roadmap state
+- Add checks that generated interface snapshots and documentation status claims remain synchronized
+- Remove nullable warnings from tests and define repository hygiene for generated build outputs
 
 Exit criteria:
 
-- Froglet behavior is documented and regression-tested across its main backends
+- [x] Current VM/IL behavior is documented and regression-tested.
+- [x] Generated native interfaces and Core separation have integration coverage.
+- [ ] AOT, package, extension, and LSP behavior is documented and regression-tested.
+- [ ] Final specification and implementation status have been reconciled.
 
 ## Syntax Extension Architecture
 
@@ -1104,12 +1407,32 @@ fallback for these constructs. Equivalent exception-region emission remains requ
 
 ## Next Recommended Work
 
+Completed current slice:
+
+- [x] Generated native interfaces flow from the attribute generator's module model into normal and design-time
+  MSBuild output at `obj/Froglet/interfaces/<module>.fleti`.
+- [x] Integration coverage verifies stable bytes, descriptor/interface equality, line endings, and VM/IL behavior.
+- [x] `Froglet.InterfaceModel` now provides one canonical serializable model and renderer to both the runtime and
+  Roslyn generator, with exact-byte, model-mapping, ordering, and line-ending regression coverage.
+
 Immediate priority order:
 
-1. Continue strengthening IL support
-2. Build the metadata and permission model for modules, plugins, annotations, and `use ...` manifests
-3. Start the true AOT design and execution pipeline on the stabilized type/metadata model
-4. Only then implement syntax extensions such as ECS sugar
+1. [x] Extend the canonical model with `[FletType]`, `[FletConstructor]`, `[FletMethod]`, `[FletProperty]`, and
+   `[FletEvent]`, with deterministic diagnostics and generated contracts.
+2. [x] Add registered native-object adapters and finish alias-preserving multi-`ref` adapters with VM/IL parity.
+3. [ ] Classify every IL inference rejection and expose stable fallback reason codes before restructuring the
+   compiler; use the resulting support matrix to define the shared lowered-operation requirements.
+4. [ ] Extract explicit symbol, type-analysis, control-flow, and lowered-operation boundaries incrementally from
+   `BytecodeCompiler.cs`, preserving behavior and tests after every extraction.
+5. [ ] Add native static member descriptors and the first primitive APIs (`Int.parse`, `Int.tryParse`, Float, and Bool
+   equivalents) through the canonical metadata and `.fleti` model.
+6. [ ] Harden generated-interface publication and replace the inline writer with a directly testable task assembly
+   after the interface model is stable, if it remains the appropriate deployment mechanism.
+7. [ ] Add JSON package manifests, deterministic version resolution, and referenced-package interface discovery.
+8. [ ] Implement the first persistent AOT vertical slice from the shared lowered model while preserving exports,
+   events, errors, refs, native calls, and value-copy behavior.
+9. [ ] Add executable plugins, controlled extension hooks/lowering, and the shared language server; implement ECS
+    `component`, `system`, and `query` sugar only after those shared contracts are operational.
 
 ## Maintenance Rule
 
@@ -1119,3 +1442,5 @@ Whenever we finish a phase or change direction, update:
 - goals
 - exit criteria
 - next recommended work
+- `FROGLET_DELIVERED_FEATURES.md`
+- every applicable `[x]`/`[ ]` status without marking partial backend work as full phase completion

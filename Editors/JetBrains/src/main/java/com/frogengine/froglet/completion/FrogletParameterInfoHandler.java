@@ -98,10 +98,24 @@ public final class FrogletParameterInfoHandler
                 return new SignatureInfo(function.getSignature(), parameterNamesFromSignature(function.getSignature()));
             }
             if (declaration instanceof com.frogengine.froglet.psi.FrogletNativeDeclaration nativeDeclaration) {
-                String text = nativeDeclaration.getText().replaceFirst("(?s).*?native\\s+(?:fun|event)\\s+", "")
+                String text = nativeDeclaration.getText().replaceFirst("(?s).*?native\\s+(?:fun|event|init)\\s+", "")
                     .replace(";", "").trim();
+                if (nativeDeclaration.isConstructorDeclaration()) {
+                    text = nativeDeclaration.getText()
+                        .replaceFirst("(?s).*?native\\s+init\\s*", "init")
+                        .replace(";", "")
+                        .trim();
+                    int open = text.indexOf('('), close = text.indexOf(')', open);
+                    String parameters = close > open ? text.substring(open + 1, close).trim() : "";
+                    String typeName = name.substring(dot + 1);
+                    return new SignatureInfo(typeName + "(" + parameters + "): " + typeName,
+                        close > open ? parameterNames(parameters) : List.of());
+                }
                 int open = text.indexOf('('), close = text.indexOf(')', open);
-                return new SignatureInfo(text, close > open ? parameterNames(text.substring(open + 1, close)) : List.of());
+                List<String> parameters = close > open
+                    ? parameterNames(text.substring(open + 1, close))
+                    : List.of();
+                return new SignatureInfo(text, parameters);
             }
         }
         FrogletClassDeclaration declaration = FrogletClassSupport.findClass(file, name);
@@ -113,6 +127,19 @@ public final class FrogletParameterInfoHandler
                     constructor.getSignature(name),
                     constructor.getParameters().stream().map(FrogletConstructorDeclaration.Parameter::name).toList()
                 );
+        }
+        com.frogengine.froglet.psi.FrogletNativeDeclaration nativeType =
+            com.frogengine.froglet.interfaces.FrogletInterfaceSupport.findType(file.getProject(), name);
+        if (nativeType != null) {
+            com.frogengine.froglet.psi.FrogletNativeDeclaration constructor =
+                com.frogengine.froglet.interfaces.FrogletInterfaceSupport.findConstructor(file.getProject(), name);
+            if (constructor != null) {
+                String text = constructor.getText().replaceFirst("(?s).*?native\\s+init\\s*", "init");
+                int open = text.indexOf('('), close = text.indexOf(')', open);
+                String parameters = close > open ? text.substring(open + 1, close).trim() : "";
+                return new SignatureInfo(name + "(" + parameters + "): " + name,
+                    close > open ? parameterNames(parameters) : List.of());
+            }
         }
         FrogletSymbolScanner.FunctionSymbol sourceFunction = FrogletSymbolScanner.scan(
             file.getText(), file.getTextLength()
@@ -142,7 +169,21 @@ public final class FrogletParameterInfoHandler
                 String text = eventDeclaration.getText().replaceFirst("(?s).*?native\\s+event\\s+", "")
                     .replace(";", "").trim();
                 int open = text.indexOf('('), close = text.indexOf(')', open);
-                return new SignatureInfo(text, close > open ? parameterNames(text.substring(open + 1, close)) : List.of());
+                List<String> parameters = close > open
+                    ? parameterNames(text.substring(open + 1, close))
+                    : List.of();
+                return new SignatureInfo(text, parameters);
+            }
+            var nativeFunction = com.frogengine.froglet.interfaces.FrogletInterfaceSupport
+                .findFunction(file.getProject(), module, name);
+            if (nativeFunction != null) {
+                String text = nativeFunction.getText().replaceFirst("(?s).*?native\\s+fun\\s+", "")
+                    .replace(";", "").trim();
+                int open = text.indexOf('('), close = text.indexOf(')', open);
+                List<String> parameters = close > open
+                    ? parameterNames(text.substring(open + 1, close))
+                    : List.of();
+                return new SignatureInfo(text, parameters);
             }
         }
         FrogletGeneratedSyntax.NativeSymbol nativeSymbol = FrogletGeneratedSyntax.NATIVE_SYMBOLS.stream()
@@ -211,7 +252,8 @@ public final class FrogletParameterInfoHandler
     private static List<String> parameterNames(String text) {
         if (text == null || text.isBlank()) return List.of();
         return java.util.Arrays.stream(text.split(","))
-            .map(parameter -> parameter.trim().split("\\s*:\\s*", 2)[0].replace("?", "").trim())
+            .map(parameter -> parameter.trim().replaceFirst("^ref\\s+", "")
+                .split("\\s*:\\s*", 2)[0].replace("?", "").trim())
             .filter(name -> !name.isBlank()).toList();
     }
 

@@ -1192,12 +1192,22 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             return Error("FLET9007", "Native call requires more arguments than the stack contains.", instruction.Span);
 
         ReadOnlySpan<FletValue> arguments = _stack.AsSpan(_stackPointer - argumentCount, argumentCount);
+        FletRuntimeError? bridgeError = PrepareNativeReferenceArguments(
+            function.Parameters,
+            hiddenArguments: 0,
+            arguments,
+            instruction,
+            out FletValue[]? bridgedArguments,
+            out List<(FletValue Reference, FletReferenceCell Cell)>? writeBacks);
+        if (bridgeError is not null)
+            return bridgeError;
+        ReadOnlySpan<FletValue> invocationArguments = bridgedArguments is null ? arguments : bridgedArguments;
         FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span);
         FletCallResult callResult;
 
         try
         {
-            callResult = function.Implementation(ref context, arguments);
+            callResult = function.Implementation(ref context, invocationArguments);
         }
         catch (Exception exception)
         {
@@ -1206,7 +1216,13 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 instruction.Span);
         }
 
+        if (callResult.IsSuccess && writeBacks is not null)
+        {
+            bridgeError = CommitNativeReferenceArguments(writeBacks, instruction);
+        }
         _stackPointer -= argumentCount;
+        if (bridgeError is not null)
+            return bridgeError;
         if (!callResult.IsSuccess)
             return Error(callResult.Error!.Code, callResult.Error.Message, instruction.Span);
 
@@ -2104,11 +2120,21 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         }
 
         ReadOnlySpan<FletValue> arguments = _stack.AsSpan(receiverIndex, valueCount);
+        FletRuntimeError? bridgeError = PrepareNativeReferenceArguments(
+            member.Parameters,
+            hiddenArguments: 1,
+            arguments,
+            instruction,
+            out FletValue[]? bridgedArguments,
+            out List<(FletValue Reference, FletReferenceCell Cell)>? writeBacks);
+        if (bridgeError is not null)
+            return bridgeError;
+        ReadOnlySpan<FletValue> invocationArguments = bridgedArguments is null ? arguments : bridgedArguments;
         FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span);
         FletCallResult callResult;
         try
         {
-            callResult = member.Implementation(ref context, arguments);
+            callResult = member.Implementation(ref context, invocationArguments);
         }
         catch (Exception exception)
         {
@@ -2118,11 +2144,82 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 instruction.Span);
         }
 
+        if (callResult.IsSuccess && writeBacks is not null)
+        {
+            bridgeError = CommitNativeReferenceArguments(writeBacks, instruction);
+        }
         _stackPointer -= valueCount;
+        if (bridgeError is not null)
+            return bridgeError;
         if (!callResult.IsSuccess)
             return Error(callResult.Error!.Code, callResult.Error.Message, instruction.Span);
 
         Push(callResult.Value);
+        return null;
+    }
+
+    private FletRuntimeError? PrepareNativeReferenceArguments(
+        IReadOnlyList<FletNativeParameterInfo> parameters,
+        int hiddenArguments,
+        ReadOnlySpan<FletValue> arguments,
+        Instruction instruction,
+        out FletValue[]? bridgedArguments,
+        out List<(FletValue Reference, FletReferenceCell Cell)>? writeBacks)
+    {
+        bridgedArguments = null;
+        writeBacks = null;
+        if (!parameters.Any(parameter => parameter.IsReference))
+            return null;
+
+        bridgedArguments = arguments.ToArray();
+        writeBacks = [];
+        List<(FletValue Reference, FletReferenceCell Cell)> cells = [];
+        for (int index = 0; index < parameters.Count; index++)
+        {
+            if (!parameters[index].IsReference)
+                continue;
+            int argumentIndex = index + hiddenArguments;
+            if ((uint)argumentIndex >= (uint)bridgedArguments.Length)
+                break;
+
+            FletValue reference = bridgedArguments[argumentIndex];
+            if (reference.Kind != FletValueKind.Reference)
+            {
+                return Error(
+                    "FLET2007",
+                    $"Native parameter '{parameters[index].Name}' requires a ref argument.",
+                    instruction.Span);
+            }
+            FletReferenceCell? cell = cells
+                .FirstOrDefault(candidate => reference.HasSameReferenceTarget(candidate.Reference))
+                .Cell;
+            if (cell is null)
+            {
+                Push(reference);
+                FletRuntimeError? loadError = ExecuteLoadReference(instruction);
+                if (loadError is not null)
+                    return loadError;
+                cell = new FletReferenceCell(Pop());
+                cells.Add((reference, cell));
+                writeBacks.Add((reference, cell));
+            }
+            bridgedArguments[argumentIndex] = FletValue.FromReferenceCell(cell);
+        }
+        return null;
+    }
+
+    private FletRuntimeError? CommitNativeReferenceArguments(
+        IReadOnlyList<(FletValue Reference, FletReferenceCell Cell)> writeBacks,
+        Instruction instruction)
+    {
+        foreach ((FletValue reference, FletReferenceCell cell) in writeBacks)
+        {
+            Push(reference);
+            Push(cell.Value);
+            FletRuntimeError? storeError = ExecuteStoreReference(instruction, preserveValue: false);
+            if (storeError is not null)
+                return storeError;
+        }
         return null;
     }
 

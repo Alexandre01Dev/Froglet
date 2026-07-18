@@ -25,7 +25,7 @@ public sealed class FletHostBuilder
         List<NativeFunctionDescriptor> functionsById = [];
         Dictionary<(string TypeName, string Name), NativeMemberDescriptor> membersByType = [];
         Dictionary<string, List<NativeMemberDescriptor>> membersByName = new(StringComparer.Ordinal);
-        HashSet<string> nativeTypeNames = new(StringComparer.Ordinal);
+        Dictionary<string, NativeTypeDescriptor> nativeTypes = new(StringComparer.Ordinal);
         HashSet<string> moduleNames = new(StringComparer.Ordinal);
         List<FletModuleInfo> moduleInfos = [];
         Dictionary<string, NativeEventDescriptor> eventsByName = new(StringComparer.Ordinal);
@@ -47,6 +47,19 @@ public sealed class FletHostBuilder
             FletModuleBuilder builder = new(module.Info);
             module.Register(builder);
 
+            foreach (FletModuleBuilder.PendingNativeType type in builder.Types)
+            {
+                NativeTypeDescriptor descriptor = new(
+                    module.Info.Name,
+                    type.Name,
+                    type.Summary,
+                    type.ObjectAdapter);
+                if (!nativeTypes.TryAdd(type.Name, descriptor))
+                {
+                    throw new InvalidOperationException($"Native type '{type.Name}' is already registered.");
+                }
+            }
+
             foreach (FletModuleBuilder.PendingNativeFunction function in builder.Functions)
             {
                 string qualifiedName = $"{module.Info.Name}.{function.Name}";
@@ -60,7 +73,8 @@ public sealed class FletHostBuilder
                     function.RealTimeSafe,
                     function.MayAllocate,
                     function.Interface,
-                    function.Implementation);
+                    function.Implementation,
+                    function.DeclaringTypeName);
 
                 AddFunctionName(functionsByName, qualifiedName, descriptor);
                 if (registration.ExposeGlobally)
@@ -70,7 +84,6 @@ public sealed class FletHostBuilder
 
             foreach (FletModuleBuilder.PendingNativeMember member in builder.Members)
             {
-                nativeTypeNames.Add(member.TypeName);
                 NativeMemberDescriptor descriptor = new(
                     module.Info.Name,
                     member.TypeName,
@@ -118,7 +131,7 @@ public sealed class FletHostBuilder
             functionsById.ToArray(),
             membersByType,
             memberArrays,
-            nativeTypeNames,
+            nativeTypes,
             eventsByName,
             moduleInfos,
             features);

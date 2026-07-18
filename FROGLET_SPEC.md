@@ -1,10 +1,20 @@
 # Froglet Language Specification
 
-> Status: design draft for Froglet 0.1  
+> Document stage: implementation-aligned draft for Froglet 0.1
 > Source extension: `.flet`  
 > Bytecode extension: `.fbc`  
 > Encoding: UTF-8  
 > Reference implementation: .NET bytecode compiler and C# virtual machine
+
+Implementation tracking:
+
+- [x] The current VM and dynamic IL language surface is tracked against code and regression tests.
+- [x] Delivered behavior is listed in `FROGLET_DELIVERED_FEATURES.md`.
+- [ ] Persistent AOT, packages, executable plugins, extensible lowering, LSP, and ECS sections are final.
+- [ ] Froglet 0.1 specification is frozen and production-complete.
+
+Use `FROGLET_IMPLEMENTATION_ROADMAP.md` for dependency order and unchecked work. A rule described as future work is
+not an implementation claim.
 
 ## 1. Vision
 
@@ -369,7 +379,7 @@ Froglet 0.1 keywords are:
 ```text
 var const ref if else while for in is break continue defer using
 try catch finally throw fun return on event emit
-import include as exclude export
+import include use as exclude export
 abstract static override class struct interface extends init private readonly
 this super true false null
 ```
@@ -377,10 +387,8 @@ this super true false null
 Reserved future words are:
 
 ```text
-extends super
-try catch finally async await yield task wait after every
-at budget persist state goto
-enum interface public private static
+async await yield task wait after every
+at budget persist state goto enum public match
 ```
 
 Comments use `//` for one line. Multi-line comments use the conventional slash-star delimiters and are not nested.
@@ -852,19 +860,78 @@ interfaces, preventing documentation from drifting away from executable signatur
 completion, signature help, documentation, type navigation, and go-to-definition. The compiler still links calls to
 numeric descriptors; interface files add no runtime lookup or reflection.
 
-### 14.4 Attributes and Source Generation
+Native types may declare one constructor inside their type body. The canonical syntax is `native init(...)`; it has
+no written return type because construction returns the containing native type:
 
-```csharp
-[FletModule("noise")]
-public static partial class NoiseApi
-{
-    [FletFunction("perlin2d")]
-    public static double Perlin2D(double x, double y) => Noise.Perlin2D(x, y);
+```flet
+native type Counter {
+    native init(initialValue: Int32);
+    native fun add(amount: Int32): Int32;
+    native property value: Int32;
 }
 ```
 
-A source generator produces registration and adapters at build time. It performs no runtime reflection and remains
-compatible with trimming and AOT. The fluent API always remains available without the generator.
+### 14.4 Attributes and Source Generation
+
+```csharp
+[FletModule("math", Version = "1.0.0")]
+public static partial class MathApi
+{
+    /// <summary>Clamps a value between two limits.</summary>
+    [FletFunction(RealTimeSafe = true, MayAllocate = false)]
+    public static double Clamp(double value, double minimum, double maximum) =>
+        Math.Clamp(value, minimum, maximum);
+}
+```
+
+The implemented incremental source generator produces the `IFletModule` registration, descriptors, typed
+`FletValue` adapters, arity/type checks, XML documentation, and real-time metadata at build time. The generated module
+is exposed as `MathApi.FrogletModule` and can be registered directly with `FletHostBuilder`. It performs no runtime
+reflection or assembly scanning and remains compatible with trimming and AOT. The fluent API always remains
+available without the generator.
+
+The companion MSBuild target writes the same source-generator model to
+`obj/Froglet/interfaces/math.fleti` during normal and design-time builds. The output is deterministic UTF-8 without a
+BOM, uses LF line endings, is preserved when its content is unchanged, and removes stale files previously recorded by
+the generator. `FletLibraryInterfaceGenerator.Generate()` or `WriteFile()` renders the equivalent registered
+descriptor model for manual modules.
+
+The generated interface for the example is equivalent to:
+
+```flet
+module math;
+
+/// Clamps a value between two limits.
+/// Real-time: safe. Allocation: none.
+native fun clamp(value: Float64, minimum: Float64, maximum: Float64): Float64;
+```
+
+The implemented family is `[FletModule]`, `[FletFunction]`, `[FletType]`, `[FletConstructor]`, `[FletMethod]`,
+`[FletProperty]`, and `[FletEvent]`. Scalar C# types map to exact Froglet scalar types, nullable C# types map to `T?`,
+and optional C# parameters become optional Froglet parameters when their defaults are representable. Unsupported or
+ambiguous signatures are build errors, not implicit `Any` APIs. `FROGGEN107` through `FROGGEN114` diagnose invalid
+or duplicate native type, constructor, member, property, and event declarations.
+
+The native-type bridge supports two explicit representations. A static `[FletType("Name")]` class remains
+handle-backed: its `[FletConstructor]` returns a positive `long`, and its static methods/accessors receive that hidden
+handle first. A non-static `[FletType]` class is object-backed: an attributed CLR constructor or typed static factory
+creates it, `[FletMethod]` marks instance methods, and `[FletProperty]` may mark an instance property or compatible
+getter/setter methods. Instances are registered per `FletHost`, retain stable identity when returned repeatedly, and
+are resolved by generated generic adapters without assembly scanning or runtime member reflection. Registered object
+types may also appear in generated function/member parameters, returns, nullability, and `ref` positions.
+
+`[FletEvent]` remains a static `void` signature marker that is registered but never invoked. Generated registration,
+descriptor metadata, and `.fleti` output deterministically describe the same callable contract. Generated functions
+and methods may expose multiple scalar, nullable, or registered-object C# `ref` parameters. Canonical declarations use
+`ref name: Type`; calls require `ref` and exact invariant types. One `FletReferenceCell` is created per distinct target,
+including repeated locals, globals, fields, properties, or indexes. Generated C# adapters pass aliased CLR refs to the
+same typed array slot, and VM/IL commit each successful target once. `out`, `in`, `params`, ref constructors/events,
+variadic refs, and `MayAllocate = false` ref adapters are rejected.
+
+`RealTimeSafe` and `MayAllocate` are native-author promises assisted by analyzers; they do not make arbitrary C# safe
+automatically. Exceptions crossing a generated adapter are normalized into the standard structured Froglet error
+model. Generated bindings and manual `FletModuleBuilder` registrations have identical VM and dynamic IL semantics;
+the future AOT backend must preserve that contract.
 
 ### 14.5 External Libraries and Safety
 
@@ -1074,12 +1141,13 @@ Entry-module classes support mutable `var` fields, read-only `const` fields, met
 one typed `init` constructor. Construction uses `ClassName(arguments)` without `new` and returns the new instance
 implicitly. Constructor parameters follow ordinary function type rules. A constructor may use bare `return` for an
 early exit but cannot return an explicit value. It may initialize `const` fields; those fields remain read-only in
-every other method. Field defaults are currently literals.
+every other method. Explicit field initializer expressions remain restricted, while safe implicit defaults are
+implemented for primitives, nullable values, mutable collections, structs, and default-constructible classes.
 
 By default, instances use identity equality and a stable VM-assigned identity hash; mutable fields do not
 participate in that default hash. Class allocation is forbidden in real-time callbacks, while existing instances
-and bounded methods can be used there. Constructor overloads, inheritance, class imports, and class exports remain
-future work.
+and bounded methods can be used there. Inheritance plus imported/exported source classes are implemented. Constructor
+overloads and records remain future work.
 
 Classes may override their default value behavior with `toString(): String`,
 `equals(other: ClassName): Bool`, and `hashCode(): Int`. The signatures are exact, and `equals` plus `hashCode` must
@@ -1259,7 +1327,7 @@ abstract or override an instance method. VM and dynamic IL execution follow the 
 ## 17. Out of Scope for Froglet 0.1
 
 - constructor overloads;
-- packages, import aliases, and re-exports;
+- downloadable packages, version resolution, and re-exports;
 - complete coroutines and `async`/`await`;
 - generators and `yield`;
 - operator overloading;

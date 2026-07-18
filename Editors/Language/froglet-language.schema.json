@@ -938,7 +938,7 @@
         "extension": { "const": ".fleti" },
         "readOnlyDeclarations": { "const": true },
         "keywords": {
-          "const": ["module", "native", "fun", "type", "property"]
+          "const": ["module", "native", "fun", "init", "type", "property", "event", "ref"]
         },
         "modules": {
           "type": "array",
@@ -1141,7 +1141,7 @@
       "properties": {
         "code": {
           "type": "string",
-          "pattern": "^FLET[0-9]{4}$"
+          "pattern": "^(?:FLET[0-9]{4}|FROGGEN[0-9]{3})$"
         },
         "summary": {
           "type": "string"

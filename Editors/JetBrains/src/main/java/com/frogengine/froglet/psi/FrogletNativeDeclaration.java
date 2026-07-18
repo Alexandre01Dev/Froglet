@@ -12,6 +12,7 @@ public final class FrogletNativeDeclaration extends ASTWrapperPsiElement impleme
     public FrogletNativeDeclaration(@NotNull ASTNode node) { super(node); }
 
     @Override public @Nullable String getName() {
+        if (isConstructorDeclaration()) return "init";
         if (isEventDeclaration()) {
             java.util.regex.Matcher matcher = java.util.regex.Pattern
                 .compile("\\bevent\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*(?:\\.[\\p{L}_][\\p{L}\\p{Nd}_]*)*)")
@@ -38,6 +39,9 @@ public final class FrogletNativeDeclaration extends ASTWrapperPsiElement impleme
 
     public boolean isTypeDeclaration() { return getNode().getElementType() == FrogletElementTypes.NATIVE_TYPE; }
     public boolean isFunctionDeclaration() { return getNode().getElementType() == FrogletElementTypes.NATIVE_FUNCTION; }
+    public boolean isConstructorDeclaration() {
+        return getNode().getElementType() == FrogletElementTypes.NATIVE_CONSTRUCTOR;
+    }
     public boolean isPropertyDeclaration() { return getNode().getElementType() == FrogletElementTypes.NATIVE_PROPERTY; }
     public boolean isEventDeclaration() { return getNode().getElementType() == FrogletElementTypes.NATIVE_EVENT; }
 }

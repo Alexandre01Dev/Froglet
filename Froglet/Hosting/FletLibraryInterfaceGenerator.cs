@@ -1,4 +1,6 @@
 using System.Text;
+
+using Froglet.InterfaceModel;
 using Froglet.Runtime;
 
 namespace Froglet.Hosting;
@@ -6,7 +8,11 @@ namespace Froglet.Hosting;
 /// <summary>Generates navigable .fleti declarations from registered native module metadata.</summary>
 public static class FletLibraryInterfaceGenerator
 {
-    public static string Generate(FletHost host, string moduleName)
+    public static string Generate(FletHost host, string moduleName) =>
+        FletLibraryInterfaceRenderer.Render(CreateModel(host, moduleName));
+
+    /// <summary>Creates the canonical serializable interface model for one registered native module.</summary>
+    public static FletLibraryInterfaceModel CreateModel(FletHost host, string moduleName)
     {
         ArgumentNullException.ThrowIfNull(host);
         ArgumentException.ThrowIfNullOrWhiteSpace(moduleName);
@@ -15,52 +21,39 @@ public static class FletLibraryInterfaceGenerator
             throw new ArgumentException($"Native module '{moduleName}' is not registered.", nameof(moduleName));
         }
 
-        StringBuilder builder = new();
-        builder.AppendLine($"module {moduleInfo.Name};");
-        builder.AppendLine();
-        builder.AppendLine($"/// Library version: {moduleInfo.Version}");
-        builder.AppendLine($"/// Froglet API: {moduleInfo.ApiVersion}");
-
-        IReadOnlyList<NativeFunctionDescriptor> functions = host.GetFunctionsForModule(moduleName)
-            .OrderBy(function => function.Name, StringComparer.Ordinal)
+        FletInterfaceFunctionModel[] functions = host.GetFunctionsForModule(moduleName)
+            .Where(function => !function.IsConstructor)
+            .Select(CreateFunctionModel)
             .ToArray();
-        foreach (NativeFunctionDescriptor function in functions)
-        {
-            builder.AppendLine();
-            AppendDocumentation(builder, function.Summary, function.Parameters, function.RealTimeSafe,
-                function.MayAllocate);
-            builder.AppendLine($"native fun {GetFunctionSignature(function)};");
-        }
+        FletInterfaceEventModel[] events = host.GetEventsForModule(moduleName)
+            .Select(CreateEventModel)
+            .ToArray();
+        IReadOnlyList<NativeFunctionDescriptor> registeredFunctions = host.GetFunctionsForModule(moduleName);
+        IReadOnlyList<NativeMemberDescriptor> registeredMembers = host.GetMembersForModule(moduleName);
+        FletInterfaceTypeModel[] types = host.GetTypesForModule(moduleName)
+            .Select(type => new FletInterfaceTypeModel(
+                type.Name,
+                registeredMembers
+                    .Where(member => string.Equals(member.TypeName, type.Name, StringComparison.Ordinal))
+                    .Select(CreateMemberModel)
+                    .ToArray(),
+                type.Summary,
+                registeredFunctions
+                    .Where(function => string.Equals(
+                        function.DeclaringTypeName,
+                        type.Name,
+                        StringComparison.Ordinal))
+                    .Select(CreateConstructorModel)
+                    .ToArray()))
+            .ToArray();
 
-        foreach (NativeEventDescriptor nativeEvent in host.GetEventsForModule(moduleName))
-        {
-            builder.AppendLine();
-            AppendEventDocumentation(builder, nativeEvent);
-            builder.AppendLine($"native event {nativeEvent.Signature};");
-        }
-
-        IEnumerable<IGrouping<string, NativeMemberDescriptor>> memberGroups = host.GetMembersForModule(moduleName)
-            .GroupBy(member => member.TypeName, StringComparer.Ordinal);
-        foreach (IGrouping<string, NativeMemberDescriptor> group in memberGroups)
-        {
-            builder.AppendLine();
-            builder.AppendLine($"native type {group.Key} {{");
-            foreach (NativeMemberDescriptor member in group)
-            {
-                builder.AppendLine();
-                AppendDocumentation(builder, member.Summary, member.Parameters, member.RealTimeSafe,
-                    member.MayAllocate, "    ");
-                if (member.Kind == NativeMemberKind.Property)
-                    builder.Append("    /// Writable: ").AppendLine(member.IsWritable ? "yes." : "no.");
-                string declaration = member.Kind == NativeMemberKind.Property
-                    ? $"native property {GetMemberSignature(member)};"
-                    : $"native fun {GetMemberSignature(member)};";
-                builder.Append("    ").AppendLine(declaration);
-            }
-            builder.AppendLine("}");
-        }
-
-        return builder.ToString().ReplaceLineEndings("\n");
+        return new FletLibraryInterfaceModel(
+            moduleInfo.Name,
+            moduleInfo.Version.ToString(),
+            moduleInfo.ApiVersion.ToString(),
+            functions,
+            events,
+            types);
     }
 
     public static void WriteFile(FletHost host, string moduleName, string filePath)
@@ -77,100 +70,84 @@ public static class FletLibraryInterfaceGenerator
             new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
     }
 
-    private static void AppendDocumentation(
-        StringBuilder builder,
-        string? summary,
-        IReadOnlyList<FletNativeParameterInfo> parameters,
-        bool realTimeSafe,
-        bool mayAllocate,
-        string indentation = "")
+    private static FletInterfaceFunctionModel CreateFunctionModel(NativeFunctionDescriptor function)
     {
-        foreach (string line in (summary ?? "No documentation provided.").ReplaceLineEndings("\n").Split('\n'))
-        {
-            builder.Append(indentation).Append("/// ").AppendLine(line);
-        }
-        foreach (FletNativeParameterInfo parameter in parameters)
-        {
-            if (!string.IsNullOrWhiteSpace(parameter.Description))
-            {
-                builder.Append(indentation)
-                    .Append("/// @param ")
-                    .Append(parameter.Name)
-                    .Append(' ')
-                    .AppendLine(parameter.Description);
-            }
-        }
-        builder.Append(indentation)
-            .Append("/// Real-time: ")
-            .Append(realTimeSafe ? "safe" : "unsafe")
-            .Append(". Allocation: ")
-            .AppendLine(mayAllocate ? "possible." : "none.");
+        FletNativeFunctionInterface? functionInterface = function.Interface;
+        return new FletInterfaceFunctionModel(
+            function.Name,
+            function.Summary ?? "No documentation provided.",
+            function.ReturnTypeName ?? FletTypeFacts.Any,
+            functionInterface is null
+                ? CreateFallbackParameters(function.MinimumArguments, function.MaximumArguments)
+                : function.Parameters.Select(CreateParameterModel).ToArray(),
+            functionInterface?.IsVariadic ?? function.MaximumArguments == int.MaxValue,
+            function.RealTimeSafe,
+            function.MayAllocate);
     }
 
-    private static void AppendEventDocumentation(StringBuilder builder, NativeEventDescriptor nativeEvent)
+    private static FletInterfaceEventModel CreateEventModel(NativeEventDescriptor nativeEvent) => new(
+        nativeEvent.Name,
+        nativeEvent.Summary,
+        nativeEvent.Parameters.Select(CreateParameterModel).ToArray(),
+        nativeEvent.IsRealTime,
+        nativeEvent.MayAllocate,
+        nativeEvent.Emitter);
+
+    private static FletInterfaceConstructorModel CreateConstructorModel(NativeFunctionDescriptor constructor)
     {
-        foreach (string line in nativeEvent.Summary.ReplaceLineEndings("\n").Split('\n'))
-            builder.Append("/// ").AppendLine(line);
-        foreach (FletNativeParameterInfo parameter in nativeEvent.Parameters)
-        {
-            if (!string.IsNullOrWhiteSpace(parameter.Description))
-            {
-                builder.Append("/// @param ")
-                    .Append(parameter.Name)
-                    .Append(' ')
-                    .AppendLine(parameter.Description);
-            }
-        }
-        builder.Append("/// Real-time: ")
-            .Append(nativeEvent.IsRealTime ? "yes" : "no")
-            .Append(". Allocation during delivery: ")
-            .AppendLine(nativeEvent.MayAllocate ? "possible." : "none.");
-        builder.Append("/// Emitter: ").Append(nativeEvent.Emitter).AppendLine(".");
+        FletNativeFunctionInterface? constructorInterface = constructor.Interface;
+        return new FletInterfaceConstructorModel(
+            constructor.Summary ?? "No documentation provided.",
+            constructorInterface is null
+                ? CreateFallbackParameters(constructor.MinimumArguments, constructor.MaximumArguments)
+                : constructor.Parameters.Select(CreateParameterModel).ToArray(),
+            constructor.RealTimeSafe,
+            constructor.MayAllocate);
     }
 
-    private static string GetFunctionSignature(NativeFunctionDescriptor function) =>
-        function.Interface is not null
-            ? function.Signature
-            : FormatFallbackSignature(
-                function.Name,
-                function.MinimumArguments,
-                function.MaximumArguments,
-                FletTypeFacts.Any);
-
-    private static string GetMemberSignature(NativeMemberDescriptor member)
+    private static FletInterfaceMemberModel CreateMemberModel(NativeMemberDescriptor member)
     {
-        if (member.Interface is not null)
-        {
-            return member.Signature;
-        }
-        if (member.Kind == NativeMemberKind.Property)
-        {
-            return $"{member.Name}: {FletTypeFacts.Any}";
-        }
-        return FormatFallbackSignature(
+        FletNativeMemberInterface? memberInterface = member.Interface;
+        return new FletInterfaceMemberModel(
             member.Name,
-            member.MinimumArguments,
-            member.MaximumArguments,
-            FletTypeFacts.Any);
+            member.Summary ?? "No documentation provided.",
+            member.ReturnTypeName ?? FletTypeFacts.Any,
+            member.Kind == NativeMemberKind.Property
+                ? FletInterfaceMemberKind.Property
+                : FletInterfaceMemberKind.Method,
+            memberInterface is null
+                ? CreateFallbackParameters(member.MinimumArguments, member.MaximumArguments)
+                : member.Parameters.Select(CreateParameterModel).ToArray(),
+            memberInterface?.IsVariadic ?? member.MaximumArguments == int.MaxValue,
+            member.RealTimeSafe,
+            member.MayAllocate,
+            member.IsWritable);
     }
 
-    private static string FormatFallbackSignature(
-        string name,
+    private static FletInterfaceParameterModel CreateParameterModel(FletNativeParameterInfo parameter) => new(
+        parameter.Name,
+        parameter.TypeName,
+        parameter.IsOptional,
+        parameter.Description,
+        parameter.IsReference);
+
+    private static FletInterfaceParameterModel[] CreateFallbackParameters(
         int minimumArguments,
-        int maximumArguments,
-        string returnTypeName)
+        int maximumArguments)
     {
-        List<string> parameters = [];
+        List<FletInterfaceParameterModel> parameters = [];
         int finiteMaximum = maximumArguments == int.MaxValue ? minimumArguments : maximumArguments;
         for (int index = 0; index < finiteMaximum; index++)
         {
-            string optionalMarker = index >= minimumArguments ? "?" : string.Empty;
-            parameters.Add($"argument{index + 1}{optionalMarker}: {FletTypeFacts.Any}");
+            parameters.Add(new FletInterfaceParameterModel(
+                $"argument{index + 1}",
+                FletTypeFacts.Any,
+                index >= minimumArguments));
         }
         if (maximumArguments == int.MaxValue)
         {
-            parameters.Add($"arguments?: {FletTypeFacts.Any}...");
+            parameters.Add(new FletInterfaceParameterModel("arguments", FletTypeFacts.Any, isOptional: true));
         }
-        return $"{name}({string.Join(", ", parameters)}): {returnTypeName}";
+        return parameters.ToArray();
     }
 }

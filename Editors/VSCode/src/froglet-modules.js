@@ -396,6 +396,27 @@ function includedModuleSymbols(index, moduleName) {
       qualifiedName: `${moduleName}.${name}`
     });
   }
+  // Physical .fleti native types are part of an included module too. Keep
+  // their constructor descriptor attached so direct and aliased includes can
+  // offer the same callable signature as a source class.
+  for (const type of index.interfaceIndex?.allTypes?.() ?? []) {
+    if (type.module !== moduleName || !type.name) continue;
+    const constructor = type.constructor;
+    const signature = constructor?.signature ?? `${type.name}(): ${type.name}`;
+    symbols.push({
+      name: type.name,
+      symbol: {
+        ...type,
+        kind: "native-type",
+        returnType: type.name,
+        signature,
+        constructor
+      },
+      kind: "native-type",
+      module: moduleName,
+      qualifiedName: `${moduleName}.${type.name}`
+    });
+  }
   const sourceModule = index.modulesByName.get(moduleName);
   if (sourceModule) {
     for (const fn of sourceModule.functions.filter((candidate) => candidate.exported)) {
@@ -1498,6 +1519,15 @@ function isTypeDeclarationOpenBrace(tokens, openIndex) {
 
 function isSourceTypeSymbol(symbol) {
   return Boolean(symbol && ["class", "struct", "interface"].includes(symbol.kind));
+}
+
+function isNativeTypeSymbol(symbol) {
+  return Boolean(symbol && (symbol.kind === "native-type" ||
+    symbol.kind === "type" && symbol.physical === true));
+}
+
+function typeConstructorSignature(symbol, name = symbol?.name) {
+  return symbol?.constructor?.signature ?? `${name}(): ${name}`;
 }
 
 function resolveTypeDefinition(index, module, typeName) {
@@ -2711,11 +2741,12 @@ function getImportedSymbols(index, modulePath) {
       ...entry.symbol,
       module: entry.module,
       sourcePath: entry.sourceModule?.path,
-      returnType: isSourceTypeSymbol(entry.symbol) ? entry.name : entry.symbol.returnType,
-      signature: isSourceTypeSymbol(entry.symbol)
+      returnType: isSourceTypeSymbol(entry.symbol) || isNativeTypeSymbol(entry.symbol)
+        ? entry.name : entry.symbol.returnType,
+      signature: isSourceTypeSymbol(entry.symbol) || isNativeTypeSymbol(entry.symbol)
         ? `${entry.name}(${(entry.symbol.constructor?.parameters ?? []).map((parameter) =>
-          `${parameter.name}: ${parameter.typeName}`).join(", ")}): ${entry.name}`
-        : entry.symbol.signature,
+          `${parameter.name}: ${parameter.typeName ?? parameter.type ?? "Any"}`).join(", ")}): ${entry.name}`
+        : entry.symbol.signature ?? typeConstructorSignature(entry.symbol, entry.name),
       included: true,
       qualifiedName: entry.qualifiedName
     });
@@ -2728,11 +2759,12 @@ function getImportedSymbols(index, modulePath) {
           ...imported.symbol,
           module: resolution.module.moduleName,
           sourcePath: resolution.module.path,
-          returnType: isSourceTypeSymbol(imported.symbol) ? imported.name : imported.symbol.returnType,
-          signature: isSourceTypeSymbol(imported.symbol)
+          returnType: isSourceTypeSymbol(imported.symbol) || isNativeTypeSymbol(imported.symbol)
+            ? imported.name : imported.symbol.returnType,
+          signature: isSourceTypeSymbol(imported.symbol) || isNativeTypeSymbol(imported.symbol)
             ? `${imported.name}(${(imported.symbol.constructor?.parameters ?? []).map((parameter) =>
-              `${parameter.name}: ${parameter.typeName}`).join(", ")}): ${imported.name}`
-            : imported.symbol.signature
+              `${parameter.name}: ${parameter.typeName ?? parameter.type ?? "Any"}`).join(", ")}): ${imported.name}`
+            : imported.symbol.signature ?? typeConstructorSignature(imported.symbol, imported.name)
         });
       } else if (resolution.kind === "native") {
         symbols.set(imported.name, imported.symbol);
@@ -2762,14 +2794,15 @@ function getVisibleTypeSymbols(index, modulePath) {
   }
   const imported = getImportedSymbols(index, modulePath);
   for (const [name, symbol] of imported) {
-    if (!isSourceTypeSymbol(symbol) || symbols.has(name)) continue;
+    if (!(isSourceTypeSymbol(symbol) || isNativeTypeSymbol(symbol)) || symbols.has(name)) continue;
     const owner = index.modulesByPath.get(normalizePath(symbol.sourcePath ?? ""));
     const descriptor = {
       ...symbol,
       name,
       typeName: name,
       sourceModule: owner,
-      kind: symbol.kind ?? "class"
+      kind: symbol.kind ?? "class",
+      constructor: symbol.constructor
     };
     symbols.set(name, descriptor);
     if (symbol.module) {
@@ -2778,7 +2811,7 @@ function getVisibleTypeSymbols(index, modulePath) {
     }
   }
   for (const entry of includedSymbolsForModule(index, modulePath).aliases) {
-    if (!isSourceTypeSymbol(entry.symbol)) continue;
+    if (!(isSourceTypeSymbol(entry.symbol) || isNativeTypeSymbol(entry.symbol))) continue;
     symbols.set(entry.qualifiedName, {
       ...entry.symbol,
       name: entry.qualifiedName,
@@ -2786,6 +2819,7 @@ function getVisibleTypeSymbols(index, modulePath) {
       sourceModule: entry.sourceModule,
       sourcePath: entry.sourceModule?.path,
       kind: entry.kind ?? entry.symbol.kind ?? "class",
+      constructor: entry.symbol.constructor,
       alias: entry.alias
     });
   }

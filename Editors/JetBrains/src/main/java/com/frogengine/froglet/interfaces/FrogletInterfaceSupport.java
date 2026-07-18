@@ -15,6 +15,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.nio.charset.StandardCharsets;
@@ -49,10 +51,15 @@ public final class FrogletInterfaceSupport {
             .filter(FrogletNativeDeclaration::isEventDeclaration).toList();
     }
 
+    public static @NotNull List<FrogletNativeDeclaration> nativeFunctions(Project project, String module) {
+        return declarations(project, module).stream()
+            .filter(FrogletNativeDeclaration::isFunctionDeclaration)
+            .filter(declaration -> !(declaration.getParent() instanceof FrogletNativeDeclaration))
+            .toList();
+    }
+
     public static @Nullable PsiFile findModuleFile(Project project, String module) {
-        for (VirtualFile file : FilenameIndex.getAllFilesByExt(
-            project, FrogletGeneratedSyntax.INTERFACES.extension().substring(1),
-            GlobalSearchScope.allScope(project))) {
+        for (VirtualFile file : interfaceFiles(project)) {
             if (module.equals(declaredModule(file))) return PsiManager.getInstance(project).findFile(file);
         }
         return declarations(project, module).stream()
@@ -65,9 +72,9 @@ public final class FrogletInterfaceSupport {
         for (FrogletGeneratedSyntax.InterfaceModule module : FrogletGeneratedSyntax.INTERFACES.modules()) {
             modules.put(module.name(), module.fileName());
         }
-        for (VirtualFile file : FilenameIndex.getAllFilesByExt(
-            project, FrogletGeneratedSyntax.INTERFACES.extension().substring(1),
-            GlobalSearchScope.allScope(project))) {
+        List<VirtualFile> physicalFiles = interfaceFiles(project);
+        for (int index = physicalFiles.size() - 1; index >= 0; index--) {
+            VirtualFile file = physicalFiles.get(index);
             String module = declaredModule(file);
             if (module != null) modules.put(module, file.getName());
         }
@@ -75,12 +82,54 @@ public final class FrogletInterfaceSupport {
     }
 
     public static @Nullable FrogletNativeDeclaration findType(Project project, String name) {
+        for (VirtualFile file : interfaceFiles(project)) {
+            PsiFile psiFile = PsiManager.getInstance(project).findFile(file);
+            if (psiFile == null) continue;
+            for (FrogletNativeDeclaration declaration : PsiTreeUtil.findChildrenOfType(
+                psiFile, FrogletNativeDeclaration.class)) {
+                if (declaration.isTypeDeclaration() && name.equals(declaration.getName())) return declaration;
+            }
+        }
         for (FrogletGeneratedSyntax.InterfaceModule module : FrogletGeneratedSyntax.INTERFACES.modules()) {
             for (FrogletNativeDeclaration declaration : declarations(project, module.name())) {
                 if (declaration.isTypeDeclaration() && name.equals(declaration.getName())) return declaration;
             }
         }
         return null;
+    }
+
+    /** Finds a physical native type only within the requested module. */
+    public static @Nullable FrogletNativeDeclaration findType(Project project, String module, String name) {
+        return declarations(project, module).stream()
+            .filter(FrogletNativeDeclaration::isTypeDeclaration)
+            .filter(declaration -> name.equals(declaration.getName()))
+            .findFirst().orElse(null);
+    }
+
+    public static @Nullable FrogletNativeDeclaration findConstructor(Project project, String typeName) {
+        FrogletNativeDeclaration type = findType(project, typeName);
+        if (type == null) return null;
+        return PsiTreeUtil.findChildrenOfType(type, FrogletNativeDeclaration.class).stream()
+            .filter(FrogletNativeDeclaration::isConstructorDeclaration)
+            .findFirst().orElse(null);
+    }
+
+    public static @NotNull List<FrogletNativeDeclaration> nativeTypes(Project project) {
+        List<FrogletNativeDeclaration> result = new ArrayList<>();
+        for (VirtualFile file : interfaceFiles(project)) {
+            PsiFile psiFile = PsiManager.getInstance(project).findFile(file);
+            if (psiFile == null) continue;
+            result.addAll(PsiTreeUtil.findChildrenOfType(psiFile, FrogletNativeDeclaration.class).stream()
+                .filter(FrogletNativeDeclaration::isTypeDeclaration)
+                .toList());
+        }
+        return result;
+    }
+
+    public static @NotNull List<FrogletNativeDeclaration> nativeTypes(Project project, String module) {
+        return declarations(project, module).stream()
+            .filter(FrogletNativeDeclaration::isTypeDeclaration)
+            .toList();
     }
 
     public static @Nullable String moduleForType(String typeName) {
@@ -99,7 +148,8 @@ public final class FrogletInterfaceSupport {
         FrogletNativeDeclaration typeDeclaration = findType(project, type);
         if (typeDeclaration == null) return null;
         return PsiTreeUtil.findChildrenOfType(typeDeclaration, FrogletNativeDeclaration.class).stream()
-            .filter(member -> !member.isTypeDeclaration() && name.equals(member.getName()))
+            .filter(member -> !member.isTypeDeclaration() && !member.isConstructorDeclaration() &&
+                name.equals(member.getName()))
             .findFirst().orElse(null);
     }
 
@@ -120,8 +170,11 @@ public final class FrogletInterfaceSupport {
 
     private static List<FrogletNativeDeclaration> declarations(Project project, String module) {
         java.util.ArrayList<FrogletNativeDeclaration> result = new java.util.ArrayList<>();
-        for (VirtualFile file : FilenameIndex.getVirtualFilesByName(
-            project, interfaceFileName(module), GlobalSearchScope.allScope(project))) {
+        String expectedFileName = interfaceFileName(module);
+        for (VirtualFile file : interfaceFiles(project)) {
+            // InterfaceFileName may be customized by the native generator. The module header is
+            // therefore authoritative whenever a physical .fleti does not use <module>.fleti.
+            if (!expectedFileName.equals(file.getName()) && !module.equals(declaredModule(file))) continue;
             PsiFile psiFile = PsiManager.getInstance(project).findFile(file);
             if (psiFile != null) result.addAll(PsiTreeUtil.findChildrenOfType(
                 psiFile, FrogletNativeDeclaration.class));
@@ -156,5 +209,19 @@ public final class FrogletInterfaceSupport {
         } catch (java.io.IOException ignored) {
             return null;
         }
+    }
+
+    private static List<VirtualFile> interfaceFiles(Project project) {
+        List<VirtualFile> files = new ArrayList<>(FilenameIndex.getAllFilesByExt(
+            project, FrogletGeneratedSyntax.INTERFACES.extension().substring(1),
+            GlobalSearchScope.allScope(project)));
+        files.sort(Comparator.comparingInt(FrogletInterfaceSupport::interfacePriority).reversed()
+            .thenComparing(VirtualFile::getPath));
+        return files;
+    }
+
+    private static int interfacePriority(VirtualFile file) {
+        String normalized = file.getPath().replace('\\', '/');
+        return normalized.contains("/obj/Froglet/interfaces/") ? 3 : 2;
     }
 }

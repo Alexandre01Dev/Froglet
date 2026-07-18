@@ -1,0 +1,68 @@
+include generated.math;
+
+class NativeRefBox {
+    Int32 value = 2;
+}
+
+fun localAliasedRefResult(): Int32 {
+    Int32 value = 4;
+    accumulateRefs(ref value, ref value);
+    return value;
+}
+
+export Float64 clamped = clamp(150.0, 0.0, 100.0);
+export Int32 defaultOffset = addOffset(5);
+export Int32 explicitOffset = addOffset(5, 2);
+export Int32? missing = maybe(false, 42);
+export Int32? present = maybe(true, 42);
+export String? emptyText = echo();
+export String? text = echo("frog");
+export Int64 scalarTotal = scalarChecksum(1, 2, 3, 4, 5, 6, 7, 8, 1.0, 2.0);
+remember(91);
+export Int32 rememberedValue = remembered();
+Int32 referencedValue = 20;
+addRef(ref referencedValue, 7);
+export Int32 nativeRefValue = referencedValue;
+Int32 aliasedValue = 10;
+accumulateRefs(ref aliasedValue, ref aliasedValue);
+export Int32 nativeAliasedRefValue = aliasedValue;
+Int32 firstValue = 10;
+Int32 secondValue = 20;
+accumulateRefs(ref firstValue, ref secondValue);
+export Int32 nativeFirstRefValue = firstValue;
+export Int32 nativeSecondRefValue = secondValue;
+export Int32 nativeLocalAliasedRefValue = localAliasedRefResult();
+NativeRefBox refBox = NativeRefBox();
+accumulateRefs(ref refBox.value, ref refBox.value);
+export Int32 nativeFieldAliasedRefValue = refBox.value;
+List<Int32> refValues = [3];
+accumulateRefs(ref refValues[0], ref refValues[0]);
+export Int32 nativeIndexAliasedRefValue = refValues[0];
+
+GeneratedCounter counter = GeneratedCounter(10);
+counter.value = 20;
+export Int32 counterValue = counter.add(2);
+Int32 memberReferencedValue = 3;
+counter.addTo(ref memberReferencedValue);
+export Int32 nativeMemberRefValue = memberReferencedValue;
+accumulateRefs(ref counter.value, ref counter.value);
+export Int32 nativePropertyAliasedRefValue = counter.value;
+
+ManagedCounter managedCounter = ManagedCounter(4);
+export Int32 managedAddedValue = managedCounter.add(3);
+managedCounter.value = 9;
+ManagedCounter sameCounter = echoCounter(managedCounter);
+export Int32 managedPropertyValue = sameCounter.value;
+ManagedCounter? missingCounter = maybeCounter(null);
+export Bool managedNullableValue = missingCounter == null;
+ManagedCounter replacedCounter = ManagedCounter(2);
+replaceCounter(ref replacedCounter);
+export Int32 managedObjectRefValue = replacedCounter.value;
+Int32 managedAliasedValue = 1;
+managedCounter.accumulate(ref managedAliasedValue, ref managedAliasedValue);
+export Int32 managedAliasedRefValue = managedAliasedValue;
+export Int32 tickValue = 0;
+
+on generated.math.tick(step) {
+    tickValue = counter.add(step);
+}

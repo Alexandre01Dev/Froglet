@@ -28,6 +28,14 @@ const coreModule = await readFile(
   "utf8"
 );
 const compiler = await readFile(path.join(repositoryRoot, "Froglet/Compilation/BytecodeCompiler.cs"), "utf8");
+const nativeGenerator = await readFile(
+  path.join(repositoryRoot, "Froglet.Generators/FrogletNativeSourceGenerator.cs"),
+  "utf8"
+);
+const sdkTargets = await readFile(
+  path.join(repositoryRoot, "Froglet.Generators/buildTransitive/Froglet.Sdk.targets"),
+  "utf8"
+);
 const parser = await readFile(path.join(repositoryRoot, "Froglet/Parsing/Parser.cs"), "utf8");
 const sourceModuleGraph = await readFile(
   path.join(repositoryRoot, "Froglet/Compilation/SourceModuleGraph.cs"),
@@ -441,6 +449,7 @@ assert.deepEqual(interfaceGrammar.fileTypes, ["fleti"]);
 assert.ok(interfaceGrammar.repository.documentation);
 assert.ok(interfaceGrammar.repository.moduleDeclaration);
 assert.ok(interfaceGrammar.repository.nativeFunctionDeclaration);
+assert.ok(interfaceGrammar.repository.nativeConstructorDeclaration);
 assert.ok(interfaceGrammar.repository.nativeTypeDeclaration);
 assert.ok(interfaceGrammar.repository.nativePropertyDeclaration);
 assert.ok(interfaceGrammar.repository.knownTypeReference);
@@ -612,8 +621,8 @@ assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(
   "Event completion metadata drifted from CoreFletEventNames.cs.");
 
 const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +
-  standardLibrary + coreModule;
-const handoffDiagnostics = new Set();
+  standardLibrary + coreModule + nativeGenerator + sdkTargets;
+const handoffDiagnostics = new Set(["FROGGEN106"]);
 for (const diagnostic of metadata.diagnostics) {
   assert.ok(
     diagnosticSources.includes(`"${diagnostic.code}"`) || handoffDiagnostics.has(diagnostic.code),
@@ -635,7 +644,9 @@ for (const code of [
   "FLET1227",
   "FLET2401", "FLET2402", "FLET2403",
   "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003",
-  "FLET4005", "FLET4006", "FLET4007"
+  "FLET4005", "FLET4006", "FLET4007",
+  "FROGGEN101", "FROGGEN102", "FROGGEN103", "FROGGEN104", "FROGGEN105", "FROGGEN106",
+  "FROGGEN107", "FROGGEN108", "FROGGEN109", "FROGGEN110", "FROGGEN111", "FROGGEN112", "FROGGEN113", "FROGGEN114"
 ]) {
   assert.ok(metadata.diagnostics.some((diagnostic) => diagnostic.code === code));
 }

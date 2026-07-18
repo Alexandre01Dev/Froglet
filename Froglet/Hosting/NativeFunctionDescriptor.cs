@@ -12,7 +12,8 @@ public sealed class NativeFunctionDescriptor
         bool realTimeSafe,
         bool mayAllocate,
         FletNativeFunctionInterface? functionInterface,
-        FletNativeFunction implementation)
+        FletNativeFunction implementation,
+        string? declaringTypeName = null)
     {
         Id = id;
         ModuleName = moduleName;
@@ -24,6 +25,7 @@ public sealed class NativeFunctionDescriptor
         MayAllocate = mayAllocate;
         Interface = functionInterface;
         Implementation = implementation;
+        DeclaringTypeName = declaringTypeName;
     }
 
     public int Id { get; }
@@ -41,6 +43,11 @@ public sealed class NativeFunctionDescriptor
     public bool RealTimeSafe { get; }
 
     public bool MayAllocate { get; }
+
+    /// <summary>Gets the native type constructed by this function, when it represents a constructor.</summary>
+    public string? DeclaringTypeName { get; }
+
+    public bool IsConstructor => DeclaringTypeName is not null;
 
     public FletNativeFunctionInterface? Interface { get; }
 

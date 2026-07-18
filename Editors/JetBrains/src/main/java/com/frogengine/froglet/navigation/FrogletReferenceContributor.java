@@ -181,13 +181,22 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
                 FrogletFunctionDeclaration local = FrogletModuleResolver.findLocalFunction(file, name);
                 if (local != null) return local;
                 PsiElement imported = FrogletModuleResolver.resolveImportedElement(file, name);
-                if (imported != null) return imported;
+                if (imported != null) {
+                    if (imported instanceof com.frogengine.froglet.psi.FrogletNativeDeclaration nativeType &&
+                        nativeType.isTypeDeclaration()) {
+                        PsiElement constructor = FrogletInterfaceSupport.findConstructor(file.getProject(), name);
+                        if (constructor != null) return constructor;
+                    }
+                    return imported;
+                }
                 for (FrogletGeneratedSyntax.NativeSymbol symbol : FrogletGeneratedSyntax.NATIVE_SYMBOLS) {
                     if (symbol.name().equals(name) &&
                         FrogletProjectManifestSupport.isAutoIncluded(file, symbol.module())) {
                         return FrogletInterfaceSupport.findFunction(file.getProject(), symbol.module(), name);
                     }
                 }
+                PsiElement nativeConstructor = FrogletInterfaceSupport.findConstructor(file.getProject(), name);
+                if (nativeConstructor != null) return nativeConstructor;
             }
             PsiElement event = resolveEvent(file, getElement());
             if (event != null) return event;
@@ -278,7 +287,16 @@ public final class FrogletReferenceContributor extends PsiReferenceContributor {
             PsiElement type = null;
             String typeName = null;
             PsiElement includedMember = FrogletModuleResolver.resolveAliasMember(file, receiver, element.getText());
-            if (includedMember != null) return includedMember;
+                if (includedMember != null) {
+                    if (includedMember instanceof com.frogengine.froglet.psi.FrogletNativeDeclaration nativeType &&
+                        nativeType.isTypeDeclaration()) {
+                        PsiElement constructor = FrogletInterfaceSupport.findConstructor(
+                            file.getProject(), element.getText()
+                        );
+                    if (constructor != null) return constructor;
+                }
+                return includedMember;
+            }
             if (receiver.equals("this")) {
                 type = com.intellij.psi.util.PsiTreeUtil.getParentOfType(element, FrogletClassDeclaration.class);
             } else if (receiver.equals("super")) {

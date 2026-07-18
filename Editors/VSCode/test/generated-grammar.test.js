@@ -132,7 +132,9 @@ test("generated interface grammar and package register read-only declaration fil
   assert.ok(grammar.patterns.some((pattern) => pattern.include === "#documentation"));
   assert.ok(grammar.repository.nativeTypeDeclaration);
   assert.ok(grammar.repository.nativeFunctionDeclaration);
+  assert.ok(grammar.repository.nativeConstructorDeclaration);
   assert.ok(grammar.repository.nativePropertyDeclaration);
+  assert.match(JSON.stringify(grammar), /event\\|ref/u);
   assert.deepEqual(interfaceLanguage.extensions, [".fleti"]);
   assert.deepEqual(sourceLanguage.icon, {
     light: "./icons/frog_normal.png",

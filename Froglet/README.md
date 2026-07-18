@@ -6,6 +6,18 @@ portable Froglet bytecode executed by a virtual machine written entirely in C#.
 The `Froglet` project has no dependency on `Core`. FrogEngine and external libraries extend the language by
 registering `IFletModule` implementations with `FletHostBuilder`.
 
+## Implementation Status
+
+- [x] Parser, AST, bytecode compiler, VM, and the documented core language surface are implemented.
+- [x] Dynamic IL executes whole modules with broad VM/IL parity coverage.
+- [x] Projects, imports/includes, events, feature activation, native descriptors, and generated `.fleti` contracts
+  are implemented.
+- [ ] Persistent AOT, packages, executable plugins, syntax-extension lowering, shared LSP, and ECS sugar are complete.
+
+See `../FROGLET_DELIVERED_FEATURES.md` for the checked delivered inventory and
+`../FROGLET_IMPLEMENTATION_ROADMAP.md` for ordered remaining work. A checked language feature may still require the
+future AOT parity milestone before the corresponding roadmap phase is complete.
+
 ## Implemented Language Subset
 
 - integer, floating-point, string, Boolean, and `null` runtime values;
@@ -284,9 +296,10 @@ By default, class instances use identity equality and an immutable VM-assigned i
 not affect Map keys. Typed fields are checked statically when possible and at runtime across dynamic boundaries.
 Object construction allocates and is rejected inside `game.update` and `game.fixedUpdate`.
 
-Classes currently live only in the entry module, where they may be exported to generated C# bindings. A class may
-extend one base class and implement multiple interfaces using `: Interface1, Interface2`. Abstract classes and
-abstract methods are supported. The `new` keyword is intentionally unnecessary.
+Classes may be exported from source modules and imported directly, through groups or wildcards, or behind a module
+alias. Entry-module exports additionally form generated C# binding contracts. A class may extend one base class and
+implement multiple interfaces using `: Interface1, Interface2`. Abstract classes and abstract methods are supported.
+The `new` keyword is intentionally unnecessary.
 
 Methods may mark an inherited implementation explicitly with `override`. The compiler verifies that the inherited
 method exists and that its signature matches. Existing files may still omit the marker for compatibility, but new
@@ -507,8 +520,8 @@ on game.update(dt: Float) {
 Aliases are local to functions and events, cannot be `const`, and cannot be returned or stored. Constants,
 read-only fields, temporary expressions, and read-only native properties are invalid targets. Annotated ref types
 are invariant: an `Int` target cannot be passed to `ref value: Float`, because the function could write a Float
-back into the Int storage. Internal VM references and native Sprite property aliases are allocation-free. The C#
-binding bridge allocates one `FletReferenceCell` per ref argument.
+back into the Int storage. Internal VM references and native Sprite property aliases are allocation-free. A native C#
+binding bridge allocates one `FletReferenceCell` per distinct ref target and shares it across aliased arguments.
 
 ## String API
 
@@ -522,8 +535,9 @@ Strings are immutable values, not Java-style wrapper objects. They support natur
 | `substring`, `replace`, `trim` | new String | no |
 | `toUpper`, `toLower` | new invariant-case String | no |
 
-Allocating String methods are rejected in `game.update` and `game.fixedUpdate`. String interpolation, indexing,
-parsing conversions, and type-narrowing operators are not implemented yet.
+Allocating String methods are rejected in `game.update` and `game.fixedUpdate`. String interpolation, indexing, and
+parsing conversions are not implemented yet. Nullable and `is Type binding` narrowing are implemented for the
+current object model.
 
 ## Collections
 
@@ -610,7 +624,7 @@ ignored, which lets the engine broadcast optional events without branching.
 `FletIlCompiler` provides an opt-in performance tier for code whose complete reachable bytecode can be proved
 compatible with typed .NET IL. The fast scalar path supports `Bool`, `String`, `Null`, `Void`, and every concrete
 numeric type in parameters, returns, locals, and globals. The general path retains Froglet's dynamic behavior with
-`FletValue`. Together they emit all 51 bytecode opcodes: checked numeric operations and conversions, branches,
+`FletValue`. Together they emit all 59 bytecode opcodes: checked numeric operations and conversions, branches,
 loops, direct recursive calls, every `ref` target, objects and value hooks, lists, maps, slices, iteration, native
 functions, native members, and module initializers.
 
@@ -799,6 +813,8 @@ The complete example is
 External C# modules can expose the same object-style API explicitly:
 
 ```csharp
+module.NativeType("Particle", "A native particle handle.");
+module.NativeConstructor("Particle", 2, 2, CreateParticle, constructorInterface: particleConstructorInterface);
 module.NativeProperty("Particle", "x", GetX, realTimeSafe: true, mayAllocate: false);
 module.NativeMethod("Particle", "move", 2, 2, Move, realTimeSafe: true, mayAllocate: false);
 ```
@@ -848,6 +864,70 @@ Set `FletModuleInfo.InterfaceFileName` and generate the declaration with
 documentation, signature help, and `Ctrl+Click` navigation. Core ships
 [`core.fleti`](../Core/Scripting/FrogletBindings/Interfaces/core.fleti), while the standard library ships
 [`std.fleti`](Interfaces/std.fleti).
+
+`FletLibraryInterfaceGenerator.CreateModel()` exposes the same dependency-free canonical model used by the C#
+attribute generator. `FletLibraryInterfaceRenderer.Render()` is the single formatting implementation for manual and
+generated modules, so module descriptors and build-time output cannot acquire separate `.fleti` formatting rules.
+
+The first attribute-based native API milestone removes manual `FletValue` adapter and registration boilerplate:
+
+```csharp
+[FletModule("math", Version = "1.0.0")]
+public static partial class MathModule
+{
+    /// <summary>Clamps a value between two limits.</summary>
+    [FletFunction(RealTimeSafe = true, MayAllocate = false)]
+    public static double Clamp(double value, double minimum, double maximum) =>
+        Math.Clamp(value, minimum, maximum);
+}
+```
+
+Register the generated module directly:
+
+```csharp
+FletHost host = new FletHostBuilder()
+    .AddModule(MathModule.FrogletModule)
+    .Build();
+```
+
+The incremental generator emits typed scalar, nullable, optional, String, and Void adapters without runtime
+reflection. It also generates descriptor signatures, XML documentation, and real-time/allocation metadata. The
+manual `IFletModule` API remains supported for advanced or dynamic registrations.
+
+Generated modules may also declare handle-backed or registered-object native types. A nested static `[FletType]`
+class supplies one
+`[FletConstructor]` returning a positive `long` handle, handle-first `[FletMethod]` methods, handle-first
+`[FletProperty]` getters with an optional named setter, and module-level `[FletEvent]` signature markers. The hidden
+handle never appears in Froglet source or `.fleti`; consumers use ordinary construction and members:
+
+```flet
+Counter counter = Counter(10);
+counter.value = 20;
+Int32 updated = counter.add(2);
+```
+
+A non-static `[FletType]` class instead uses an attributed CLR constructor or typed factory, instance methods, and
+instance properties. Generated adapters register each instance in its `FletHost`, resolve it through generic typed
+calls, preserve identity when it is returned again, and support object parameters, returns, nullability, and refs.
+The manual equivalent is `NativeObjectType<T>` plus `FletCallContext.RegisterNativeObject` and
+`ResolveNativeObject<T>`.
+
+The generated interface contains `native init(...)` inside `native type Counter`. The marker method for
+`[FletEvent]` is never invoked; it supplies the host-owned event signature and policy. Generated functions and methods
+may expose multiple scalar, nullable, or registered-object C# `ref` parameters. Froglet calls them with `ref`, the
+`.fleti` signature preserves every `ref name: Type`, and VM/IL allocate one cell per distinct target. Repeating a
+local, global, field, property, or index preserves CLR aliasing and commits it once after success. `out`, `in`,
+`params`, ref constructors/events, variadic refs, and allocation-free ref adapters remain rejected.
+
+The generator maps the matching `.fleti` payload, descriptors, and adapters through the canonical interface model.
+`Froglet.Sdk.targets` writes `obj/Froglet/interfaces/math.fleti` during ordinary and design-time builds. Output is
+deterministic UTF-8 without a BOM, uses LF line endings, removes stale generated interfaces, and preserves timestamps
+when content is unchanged. `FletLibraryInterfaceGenerator.Generate()` produces the same text from the registered
+descriptor table and remains available to manual `IFletModule` implementations.
+
+Set `FrogletNativeInterfaceOutputPath` to override the directory or
+`EnableFrogletNativeInterfaceGeneration=false` to disable physical output. Invalid or duplicate native types,
+constructors, members, properties, and events report `FROGGEN107` through `FROGGEN114` during compilation.
 
 Language-tool maintainers should read [`FROGLET_PLUGIN_HANDOFF.md`](../FROGLET_PLUGIN_HANDOFF.md) for the exact AST,
 diagnostic, type, and completion changes introduced by optional types and String members.

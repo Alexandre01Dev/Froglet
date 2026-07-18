@@ -243,6 +243,16 @@ function activate(context) {
         const exportedGlobals = new Map(getExportedGlobals(moduleIndex, document.uri.fsPath)
           .map((global) => [global.name, global]));
         const callableSymbols = new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]);
+        for (const type of moduleIndex.interfaceIndex.allTypes()) {
+          if (!type.constructor || !type.name) continue;
+          callableSymbols.set(type.name, {
+            ...type.constructor,
+            name: type.name,
+            kind: "constructor",
+            returnType: type.name,
+            signature: type.constructor.signature ?? `${type.name}(): ${type.name}`
+          });
+        }
         const symbols = scanSymbols(source, offset, callableSymbols,
           getAvailableEvents(moduleIndex, document.uri.fsPath));
         const classContext = getClassContext(moduleIndex, document.uri.fsPath, offset);
@@ -269,6 +279,21 @@ function activate(context) {
             return includedSymbols.aliases
               .filter((entry) => entry.alias === alias.alias && entry.name.startsWith(partial))
               .map((entry) => {
+                if (entry.kind === "native-type") {
+                  const descriptor = {
+                    ...entry.symbol,
+                    name: entry.name,
+                    kind: "constructor",
+                    returnType: entry.name,
+                    signature: entry.symbol.signature ?? `${entry.name}(): ${entry.name}`
+                  };
+                  const item = completion(entry.name, vscode.CompletionItemKind.Class,
+                    `${descriptor.signature} · ${entry.module} · ${status(descriptor)}`,
+                    completionDocumentation(descriptor.documentation, descriptor));
+                  item.insertText = methodSnippet(descriptor);
+                  markUnsafeInRealTime(item, descriptor, symbols.realTimeContext);
+                  return item;
+                }
                 const descriptor = {
                   ...entry.symbol,
                   name: entry.name,
@@ -390,10 +415,48 @@ function activate(context) {
             suggestions.set(symbol.name, item);
           }
 
+          for (const type of moduleIndex.interfaceIndex.allTypes()) {
+            const constructor = type.constructor;
+            if (!constructor || !type.name) continue;
+            const callable = {
+              ...constructor,
+              name: type.name,
+              kind: "constructor",
+              signature: constructor.signature ?? `${type.name}(): ${type.name}`,
+              returnType: type.name,
+              documentation: constructor.documentation || type.documentation
+            };
+            const item = completion(
+              type.name,
+              vscode.CompletionItemKind.Class,
+              `${callable.signature} · ${type.module ?? "native"} · ${status(callable)}`,
+              completionDocumentation(callable.documentation, callable)
+            );
+            item.insertText = methodSnippet(callable);
+            markUnsafeInRealTime(item, callable, symbols.realTimeContext);
+            suggestions.set(`native-constructor:${type.name}`, item);
+          }
+
           for (const [name, functionSymbol] of symbols.functions) {
             suggestions.set(name, completion(name, vscode.CompletionItemKind.Function, functionSymbol.signature));
           }
           for (const [name, importedSymbol] of importedSymbols) {
+            if (importedSymbol.kind === "native-type") {
+              const descriptor = {
+                ...importedSymbol,
+                name,
+                kind: "constructor",
+                returnType: name,
+                signature: importedSymbol.signature ?? `${name}(): ${name}`
+              };
+              const item = completion(name, vscode.CompletionItemKind.Class,
+                `${descriptor.signature} · ${descriptor.module ?? "native"} · ${status(descriptor)}`,
+                completionDocumentation(descriptor.documentation, descriptor));
+              item.insertText = methodSnippet(descriptor);
+              markUnsafeInRealTime(item, descriptor, symbols.realTimeContext);
+              suggestions.set(name, item);
+              continue;
+            }
             const detail = importedSymbol.realTimeSafe === undefined
               ? importedSymbol.signature
               : `${importedSymbol.signature} · ${status(importedSymbol)}`;
@@ -1236,8 +1299,18 @@ async function analyzeDocument(document, source, offset, context) {
   const importedSymbols = getImportedSymbols(moduleIndex, document.uri.fsPath);
   const eventContracts = getAvailableEvents(moduleIndex, document.uri.fsPath);
   const classSymbols = getClassSymbols(moduleIndex, document.uri.fsPath);
-  const symbols = scanSymbols(source, offset,
-    new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]), eventContracts);
+  const callableSymbols = new Map([...importedSymbols, ...instantiableClassSymbols(classSymbols)]);
+  for (const type of moduleIndex.interfaceIndex.allTypes()) {
+    if (!type.constructor || !type.name) continue;
+    callableSymbols.set(type.name, {
+      ...type.constructor,
+      name: type.name,
+      kind: "constructor",
+      returnType: type.name,
+      signature: type.constructor.signature ?? `${type.name}(): ${type.name}`
+    });
+  }
+  const symbols = scanSymbols(source, offset, callableSymbols, eventContracts);
   const classContext = getClassContext(moduleIndex, document.uri.fsPath, offset);
   if (classContext?.insideCallable) {
     symbols.visibleValues.set("this", {
@@ -1254,6 +1327,28 @@ async function analyzeDocument(document, source, offset, context) {
     }
   }
   const callables = new Map(moduleIndex.interfaceIndex.allFunctions().map((symbol) => [symbol.name, symbol]));
+  for (const type of moduleIndex.interfaceIndex.allTypes()) {
+    if (!type.constructor || !type.name) continue;
+    callables.set(type.name, {
+      ...type.constructor,
+      name: type.name,
+      kind: "constructor",
+      signature: type.constructor.signature ?? `${type.name}(): ${type.name}`,
+      returnType: type.name,
+      documentation: type.constructor.documentation || type.documentation
+    });
+  }
+  for (const entry of getIncludedSymbols(moduleIndex, document.uri.fsPath).aliases) {
+    if (entry.kind !== "native-type") continue;
+    callables.set(entry.qualifiedName, {
+      ...entry.symbol,
+      name: entry.name,
+      kind: "constructor",
+      signature: entry.symbol.signature ?? `${entry.name}(): ${entry.name}`,
+      returnType: entry.name,
+      documentation: entry.symbol.constructor?.documentation || entry.symbol.documentation
+    });
+  }
   for (const event of getAvailableEvents(moduleIndex, document.uri.fsPath).values()) {
     callables.set(event.eventName ?? event.name, event);
     callables.set(event.name, event);
@@ -1399,6 +1494,10 @@ async function loadInterfaceIndex(document, rootPath, context) {
     new vscode.RelativePattern(interfaceRoot, "**/*.fleti"),
     "**/{.git,bin,obj,node_modules}/**"
   );
+  const generated = await vscode.workspace.findFiles(
+    new vscode.RelativePattern(interfaceRoot, "**/obj/Froglet/interfaces/*.fleti"),
+    "**/{.git,bin,node_modules}/**"
+  );
   const configuredPaths = vscode.workspace
     .getConfiguration("froglet", document.uri)
     .get("interfacePaths", []);
@@ -1422,7 +1521,8 @@ async function loadInterfaceIndex(document, rootPath, context) {
     ...packagedUris.map((uri) => ({ uri, priority: 1 })),
     ...canonicalUris.map((uri) => ({ uri, priority: 2 })),
     ...discovered.map((uri) => ({ uri, priority: 3 })),
-    ...configuredUris.map((uri) => ({ uri, priority: 4 }))
+    ...generated.map((uri) => ({ uri, priority: 4 })),
+    ...configuredUris.map((uri) => ({ uri, priority: 5 }))
   ];
   const unique = new Map(candidates.map((candidate) => [path.resolve(candidate.uri.fsPath), candidate]));
   const files = [];

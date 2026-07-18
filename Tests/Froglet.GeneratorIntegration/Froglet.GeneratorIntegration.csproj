@@ -11,10 +11,9 @@
     <ProjectReference Include="../../Froglet.Generators/Froglet.Generators.csproj"
                       OutputItemType="Analyzer"
                       ReferenceOutputAssembly="false" />
+    <Analyzer Include="../../Froglet.Generators/bin/$(Configuration)/netstandard2.0/Froglet.InterfaceModel.dll" />
   </ItemGroup>
 
-  <ItemGroup>
-    <AdditionalFiles Include="Scripts/**/*.flet" />
-    <CompilerVisibleProperty Include="FrogletGeneratedNamespace" />
-  </ItemGroup>
+  <Import Project="../../Froglet.Generators/buildTransitive/Froglet.Sdk.props" />
+  <Import Project="../../Froglet.Generators/buildTransitive/Froglet.Sdk.targets" />
 </Project>

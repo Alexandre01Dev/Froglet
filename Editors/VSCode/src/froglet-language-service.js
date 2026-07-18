@@ -148,9 +148,11 @@ function hoverDescriptor(descriptor, token) {
 }
 
 function parameterLabel(parameter, symbol, index) {
+  const reference = parameter.reference ?? parameter.isReference ?? false;
   const optional = parameter.optional ? "?" : "";
   const variadic = symbol.isVariadic && index === (symbol.parameters?.length ?? 0) - 1 ? "..." : "";
-  return `${parameter.name}${optional}: ${parameter.type ?? parameter.typeName ?? "Any"}${variadic}`;
+  const type = parameter.type ?? parameter.typeName ?? "Any";
+  return `${reference ? "ref " : ""}${parameter.name}${optional}: ${type}${variadic}`;
 }
 
 function isTypeCompletionPosition(prefix) {

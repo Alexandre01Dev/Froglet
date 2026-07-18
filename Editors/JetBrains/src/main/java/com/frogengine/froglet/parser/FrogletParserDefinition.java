@@ -110,6 +110,7 @@ public final class FrogletParserDefinition implements ParserDefinition {
             return new FrogletSuperExpression(node);
         }
         if (node.getElementType() == FrogletElementTypes.NATIVE_FUNCTION ||
+            node.getElementType() == FrogletElementTypes.NATIVE_CONSTRUCTOR ||
             node.getElementType() == FrogletElementTypes.NATIVE_TYPE ||
             node.getElementType() == FrogletElementTypes.NATIVE_PROPERTY ||
             node.getElementType() == FrogletElementTypes.NATIVE_EVENT) {

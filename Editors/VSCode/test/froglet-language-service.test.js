@@ -83,6 +83,85 @@ var player = Player("Froggy", 42);
   assert.equal(inferReceiverType(expression, expression.length, symbols), "Player");
 });
 
+test("generated native constructors provide typed signature help", () => {
+  const type = interfaces.getType("Sprite");
+  assert.equal(type.constructor, undefined);
+  const generatedInterfacePath = path.resolve(
+    __dirname,
+    "../../../Tests/Froglet.GeneratorIntegration/Snapshots/generated.math.fleti"
+  );
+  const generated = createInterfaceIndex([{
+    path: generatedInterfacePath,
+    source: readFileSync(generatedInterfacePath, "utf8"),
+    priority: 4
+  }]);
+  const constructor = generated.getConstructor("GeneratedCounter");
+  const callables = new Map([[
+    "GeneratedCounter",
+    { ...constructor, name: "GeneratedCounter", kind: "constructor", returnType: "GeneratedCounter" }
+  ]]);
+  const signature = getSignatureContext("GeneratedCounter(10", "GeneratedCounter(10".length, callables);
+
+  assert.equal(signature.name, "GeneratedCounter");
+  assert.equal(signature.symbol.signature, "GeneratedCounter(initialValue: Int32): GeneratedCounter");
+  assert.equal(signature.symbol.returnType, "GeneratedCounter");
+});
+
+test("generated native ref parameters remain visible in signatures and parameter hints", () => {
+  const interfacePath = path.resolve(
+    __dirname,
+    "../../../Tests/Froglet.GeneratorIntegration/Snapshots/generated.math.fleti"
+  );
+  const generated = createInterfaceIndex([{
+    path: interfacePath,
+    source: readFileSync(interfacePath, "utf8"),
+    priority: 4
+  }]);
+  const addRef = generated.getFunction("generated.math", "addRef");
+  assert.equal(addRef.signature, "addRef(ref value: Int32, amount: Int32): Void");
+  assert.equal(addRef.parameters[0].reference, true);
+  const signature = getSignatureContext("addRef(ref score, ", "addRef(ref score, ".length,
+    new Map([["addRef", addRef]]));
+  assert.equal(signature.symbol.signature, "addRef(ref value: Int32, amount: Int32): Void");
+  assert.equal(parameterLabel(signature.symbol.parameters[0], signature.symbol, 0), "ref value: Int32");
+});
+
+test("generated native signatures expose two refs and registered object nullability", () => {
+  const interfacePath = path.resolve(
+    __dirname,
+    "../../../Tests/Froglet.GeneratorIntegration/Snapshots/generated.math.fleti"
+  );
+  const generated = createInterfaceIndex([{
+    path: interfacePath,
+    source: readFileSync(interfacePath, "utf8"),
+    priority: 4
+  }]);
+  const accumulateRefs = generated.getFunction("generated.math", "accumulateRefs");
+  const callables = new Map([["accumulateRefs", accumulateRefs]]);
+  const signature = getSignatureContext(
+    "accumulateRefs(ref first, ref second",
+    "accumulateRefs(ref first, ref second".length,
+    callables
+  );
+
+  assert.equal(signature.symbol.signature,
+    "accumulateRefs(ref first: Int32, ref second: Int32): Void");
+  assert.equal(parameterLabel(signature.symbol.parameters[0], signature.symbol, 0), "ref first: Int32");
+  assert.equal(parameterLabel(signature.symbol.parameters[1], signature.symbol, 1), "ref second: Int32");
+
+  const echoCounter = generated.getFunction("generated.math", "echoCounter");
+  const replaceCounter = generated.getFunction("generated.math", "replaceCounter");
+  const maybeCounter = generated.getFunction("generated.math", "maybeCounter");
+  const echoHover = getHoverInfo("echoCounter(counter)", 4,
+    new Map([["echoCounter", echoCounter]]));
+  assert.equal(echoHover.signature, "echoCounter(counter: ManagedCounter): ManagedCounter");
+  assert.equal(echoHover.documentation, "Returns the same registered counter instance.");
+  assert.equal(replaceCounter.signature, "replaceCounter(ref counter: ManagedCounter): Void");
+  assert.equal(parameterLabel(replaceCounter.parameters[0], replaceCounter, 0), "ref counter: ManagedCounter");
+  assert.equal(maybeCounter.returnType, "ManagedCounter?");
+  assert.equal(maybeCounter.parameters[0].type, "ManagedCounter?");
+});
+
 test("member calls and unknown calls do not borrow global native signatures", () => {
   assert.equal(getSignatureContext("sprite.setPosition(1, ", 22, nativeCallables), undefined);
   assert.equal(getSignatureContext("unknown(1, ", 11, nativeCallables), undefined);

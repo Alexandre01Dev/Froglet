@@ -125,3 +125,110 @@ test("native event interfaces preserve qualified names, typed parameters, and ph
   const index = createInterfaceIndex([{ path: filePath, source: readFileSync(filePath, "utf8") }]);
   assert.equal(index.getEvent("core", "game.update").path, path.resolve(filePath));
 });
+
+test("generated native types preserve init constructors for completion, signature help, and navigation", () => {
+  const filePath = path.resolve(
+    __dirname,
+    "../../../Tests/Froglet.GeneratorIntegration/Snapshots/generated.math.fleti"
+  );
+  const source = readFileSync(filePath, "utf8");
+  const parsed = parseInterface(source, filePath);
+  const type = parsed.types.find((candidate) => candidate.name === "GeneratedCounter");
+
+  assert.equal(parsed.moduleName, "generated.math");
+  assert.ok(type);
+  const addRef = parsed.functions.find((candidate) => candidate.name === "addRef");
+  assert.equal(addRef.signature, "addRef(ref value: Int32, amount: Int32): Void");
+  assert.equal(addRef.parameters[0].reference, true);
+  assert.equal(addRef.parameters[0].isReference, true);
+  const addTo = type.members.find((candidate) => candidate.name === "addTo");
+  assert.equal(addTo.signature, "addTo(ref value: Int32): Void");
+  assert.equal(addTo.parameters[0].reference, true);
+  assert.equal(type.documentation, "A handle-backed counter exposed without runtime reflection.");
+  assert.equal(type.constructor.kind, "constructor");
+  assert.equal(type.constructor.signature, "GeneratedCounter(initialValue: Int32): GeneratedCounter");
+  assert.equal(type.constructor.parameters[0].description, "Initial counter value.");
+
+  const index = createInterfaceIndex([{ path: filePath, source, priority: 4 }]);
+  assert.equal(index.getConstructor("GeneratedCounter").path, path.resolve(filePath));
+  assert.equal(index.getConstructor("GeneratedCounter").start,
+    source.indexOf("native init") + "native ".length);
+
+  const callSource = "GeneratedCounter(10);";
+  const target = resolveInterfaceSymbol(callSource, callSource.indexOf("GeneratedCounter") + 3,
+    index, new Map(), new Map());
+  assert.equal(path.basename(target.path), "generated.math.fleti");
+  assert.equal(target.source.slice(target.start, target.end), "init");
+});
+
+test("physical interfaces preserve refs, object types, nullability, and navigation", () => {
+  const filePath = path.resolve(
+    __dirname,
+    "../../../Tests/Froglet.GeneratorIntegration/Snapshots/generated.math.fleti"
+  );
+  const source = readFileSync(filePath, "utf8");
+  const interfaces = createInterfaceIndex([{ path: filePath, source, priority: 4 }]);
+
+  const accumulateRefs = interfaces.getFunction("generated.math", "accumulateRefs");
+  assert.equal(accumulateRefs.signature,
+    "accumulateRefs(ref first: Int32, ref second: Int32): Void");
+  assert.deepEqual(accumulateRefs.parameters.map((parameter) => [
+    parameter.name, parameter.type, parameter.reference, parameter.isReference
+  ]), [
+    ["first", "Int32", true, true],
+    ["second", "Int32", true, true]
+  ]);
+
+  const echoCounter = interfaces.getFunction("generated.math", "echoCounter");
+  assert.equal(echoCounter.signature, "echoCounter(counter: ManagedCounter): ManagedCounter");
+  assert.equal(echoCounter.returnType, "ManagedCounter");
+  const replaceCounter = interfaces.getFunction("generated.math", "replaceCounter");
+  assert.equal(replaceCounter.signature, "replaceCounter(ref counter: ManagedCounter): Void");
+  assert.equal(replaceCounter.parameters[0].type, "ManagedCounter");
+  assert.equal(replaceCounter.parameters[0].reference, true);
+  assert.equal(replaceCounter.parameters[0].isReference, true);
+  const maybeCounter = interfaces.getFunction("generated.math", "maybeCounter");
+  assert.equal(maybeCounter.signature, "maybeCounter(counter: ManagedCounter?): ManagedCounter?");
+  assert.equal(maybeCounter.parameters[0].type, "ManagedCounter?");
+  assert.equal(maybeCounter.returnType, "ManagedCounter?");
+
+  const type = interfaces.getType("ManagedCounter");
+  assert.ok(type);
+  assert.equal(type.constructor.signature, "ManagedCounter(initialValue: Int32): ManagedCounter");
+  assert.equal(interfaces.getMember("ManagedCounter", "accumulate").signature,
+    "accumulate(ref first: Int32, ref second: Int32): Void");
+  assert.equal(interfaces.getMember("ManagedCounter", "accumulate").parameters[1].isReference, true);
+  assert.equal(interfaces.getMember("ManagedCounter", "value").isWritable, true);
+
+  const mainSource = "include generated.math;\n" +
+    "Int first = 1; Int second = 2;\n" +
+    "accumulateRefs(ref first, ref second);\n" +
+    "replaceCounter(ref counter);\n" +
+    "ManagedCounter counter = ManagedCounter(1);\n" +
+    "counter.accumulate(ref first, ref second);";
+  const modules = createModuleIndex([
+    { path: "/virtual/main.flet", source: mainSource }
+  ], "/virtual", interfaces.allFunctions(), { autoIncludes: [] }, [], interfaces);
+  const imported = getImportedSymbols(modules, "/virtual/main.flet");
+  const symbols = scanSymbols(mainSource, mainSource.length, imported);
+
+  const globalTarget = resolveInterfaceSymbol(
+    mainSource,
+    mainSource.indexOf("accumulateRefs") + 3,
+    interfaces,
+    symbols,
+    imported
+  );
+  assert.equal(path.basename(globalTarget.path), "generated.math.fleti");
+  assert.equal(globalTarget.source.slice(globalTarget.start, globalTarget.end), "accumulateRefs");
+
+  const memberTarget = resolveInterfaceSymbol(
+    mainSource,
+    mainSource.lastIndexOf("accumulate") + 3,
+    interfaces,
+    symbols,
+    imported
+  );
+  assert.equal(path.basename(memberTarget.path), "generated.math.fleti");
+  assert.equal(memberTarget.source.slice(memberTarget.start, memberTarget.end), "accumulate");
+});

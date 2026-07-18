@@ -185,7 +185,7 @@ function validateMetadata(value) {
 
   assert.equal(value.interfaces.extension, ".fleti");
   assert.equal(value.interfaces.readOnlyDeclarations, true);
-  assert.deepEqual(value.interfaces.keywords, ["module", "native", "fun", "type", "property"]);
+  assert.deepEqual(value.interfaces.keywords, ["module", "native", "fun", "init", "type", "property", "event", "ref"]);
   assert.ok(value.interfaces.modules.some((entry) =>
     entry.name === "std" && entry.fileName === "std.fleti" &&
     entry.sourcePath === "Froglet/Interfaces/std.fleti"));
@@ -391,7 +391,10 @@ function validateMetadata(value) {
     "FLET1601", "FLET1602", "FLET1603", "FLET1604", "FLET1605", "FLET1606",
     "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2401", "FLET2402", "FLET2403",
     "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003", "FLET3004",
-    "FLET4005", "FLET4006", "FLET4007"
+    "FLET4005", "FLET4006", "FLET4007",
+    "FROGGEN101", "FROGGEN102", "FROGGEN103", "FROGGEN104", "FROGGEN105", "FROGGEN106",
+    "FROGGEN107", "FROGGEN108", "FROGGEN109", "FROGGEN110", "FROGGEN111", "FROGGEN112",
+    "FROGGEN113", "FROGGEN114"
   ]) {
     assert.ok(diagnosticCodes.includes(requiredCode), `Missing diagnostic metadata for ${requiredCode}.`);
   }
@@ -820,10 +823,16 @@ function generateJava(value) {
       `            ${member.mayAllocate},\n` +
       `            ${member.isWritable},\n` +
       `            ${javaString(member.documentation)}\n` +
-      `        )`).join(",\n") + `\n    );\n\n` +
+    `        )`).join(",\n") + `\n    );\n\n` +
     `    public static final List<DiagnosticInfo> DIAGNOSTICS = List.of(\n` +
-    diagnostics.map((diagnostic) =>
-      `        new DiagnosticInfo(${javaString(diagnostic.code)}, ${javaString(diagnostic.summary)})`)
+    diagnostics.map((diagnostic) => {
+      const code = javaString(diagnostic.code);
+      const summary = javaString(diagnostic.summary);
+      const singleLine = `        new DiagnosticInfo(${code}, ${summary})`;
+      return singleLine.length <= 120
+        ? singleLine
+        : `        new DiagnosticInfo(\n            ${code},\n            ${summary}\n        )`;
+    })
       .join(",\n") + `\n    );\n\n` +
     `    public static final List<Snippet> SNIPPETS = List.of(\n` +
     snippets.map((snippet) =>
@@ -1389,12 +1398,16 @@ function generateInterfaceTextMateGrammar(value) {
       { include: "#moduleDeclaration" },
       { include: "#nativeTypeDeclaration" },
       { include: "#nativeFunctionDeclaration" },
+      { include: "#nativeConstructorDeclaration" },
       { include: "#nativeEventDeclaration" },
       { include: "#nativePropertyDeclaration" },
       { include: "#knownTypeReference" },
       { include: "#typeReference" },
       { name: "support.type.froglet.interface", match: `\\b(?:${typeNames})\\b` },
-      { name: "keyword.declaration.froglet.interface", match: "\\b(?:module|native|fun|type|property|event)\\b" },
+      {
+        name: "keyword.declaration.froglet.interface",
+        match: "\\b(?:module|native|fun|init|type|property|event|ref)\\b"
+      },
       { name: "punctuation.definition.optional.froglet.interface", match: "\\?" },
       { name: "keyword.operator.variadic.froglet.interface", match: "\\.\\.\\." },
       { name: "punctuation.separator.froglet.interface", match: "[,;:]" },
@@ -1457,6 +1470,13 @@ function generateInterfaceTextMateGrammar(value) {
           "1": { name: "storage.modifier.native.froglet.interface" },
           "2": { name: "keyword.declaration.function.froglet.interface" },
           "3": { name: "entity.name.function.native.froglet.interface" }
+        }
+      },
+      nativeConstructorDeclaration: {
+        match: "\\b(native)\\s+(init)\\b",
+        captures: {
+          "1": { name: "storage.modifier.native.froglet.interface" },
+          "2": { name: "keyword.declaration.constructor.froglet.interface" }
         }
       },
       nativeEventDeclaration: {

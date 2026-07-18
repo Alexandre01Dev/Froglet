@@ -3406,8 +3406,7 @@ internal sealed class BytecodeCompiler
                 call.Span);
         }
 
-        foreach (ExpressionSyntax argument in call.Arguments)
-            CompileValueArgument(argument);
+        CompileNativeArguments(call, function.Interface);
 
         ValidateNativeFunctionArguments(call, function);
 
@@ -3470,8 +3469,7 @@ internal sealed class BytecodeCompiler
                 call.Span);
         }
 
-        foreach (ExpressionSyntax argument in call.Arguments)
-            CompileValueArgument(argument);
+        CompileNativeArguments(call, function.Interface);
         ValidateNativeFunctionArguments(call, function);
         _instructions.Add(new Instruction(
             OpCode.CallNative,
@@ -3932,15 +3930,19 @@ internal sealed class BytecodeCompiler
 
     private void CompileNativeMethodCall(CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess)
     {
-        CompileExpression(memberAccess.Receiver);
-        foreach (ExpressionSyntax argument in call.Arguments)
-            CompileValueArgument(argument);
-
         string memberName = memberAccess.NameToken.Text;
         IReadOnlyList<NativeMemberDescriptor> candidates = GetMemberCandidatesForReceiver(
             memberName,
             NativeMemberKind.Method,
             memberAccess.Receiver);
+        NativeMemberDescriptor? callable = candidates.FirstOrDefault(candidate =>
+            call.Arguments.Count >= candidate.MinimumArguments &&
+            call.Arguments.Count <= candidate.MaximumArguments &&
+            candidate.Interface is not null);
+
+        CompileExpression(memberAccess.Receiver);
+        CompileNativeArguments(call, callable?.Interface);
+
         if (candidates.Count == 0)
         {
             ReportMissingMember(memberName, NativeMemberKind.Method, memberAccess);
@@ -4613,6 +4615,57 @@ internal sealed class BytecodeCompiler
         EmitCopyIfStruct(SelectCopyType(targetType, InferExpressionType(argument)), argument.Span);
     }
 
+    private void CompileNativeArguments(
+        CallExpressionSyntax call,
+        FletNativeFunctionInterface? functionInterface) =>
+        CompileNativeArguments(
+            call,
+            functionInterface?.Parameters,
+            functionInterface?.IsVariadic ?? false);
+
+    private void CompileNativeArguments(
+        CallExpressionSyntax call,
+        FletNativeMemberInterface? memberInterface) =>
+        CompileNativeArguments(
+            call,
+            memberInterface?.Parameters,
+            memberInterface?.IsVariadic ?? false);
+
+    private void CompileNativeArguments(
+        CallExpressionSyntax call,
+        IReadOnlyList<FletNativeParameterInfo>? parameters,
+        bool isVariadic)
+    {
+        for (int index = 0; index < call.Arguments.Count; index++)
+        {
+            ExpressionSyntax argument = call.Arguments[index];
+            int parameterIndex = isVariadic && parameters is not null
+                ? Math.Min(index, parameters.Count - 1)
+                : index;
+            bool expectsReference = parameters is not null &&
+                (uint)parameterIndex < (uint)parameters.Count &&
+                parameters[parameterIndex].IsReference;
+            if (expectsReference)
+            {
+                if (argument is ReferenceExpressionSyntax reference)
+                {
+                    CompileReferenceTarget(reference.Target);
+                }
+                else
+                {
+                    Report(
+                        "FLET1233",
+                        $"Native parameter '{parameters![parameterIndex].Name}' requires a ref argument.",
+                        argument.Span);
+                    CompileExpression(argument);
+                }
+                continue;
+            }
+
+            CompileValueArgument(argument);
+        }
+    }
+
     private void ValidateNativeFunctionArguments(
         CallExpressionSyntax call,
         NativeFunctionDescriptor function)
@@ -4630,15 +4683,27 @@ internal sealed class BytecodeCompiler
                 break;
 
             FletNativeParameterInfo parameter = functionInterface.Parameters[parameterIndex];
-            string argumentType = InferExpressionType(call.Arguments[index]);
-            if (IsTypeAssignableTo(argumentType, parameter.TypeName))
+            ExpressionSyntax argument = call.Arguments[index];
+            ExpressionSyntax valueExpression = argument is ReferenceExpressionSyntax reference
+                ? reference.Target
+                : argument;
+            string argumentType = InferExpressionType(valueExpression);
+            bool isCompatible = parameter.IsReference
+                ? argumentType == FletTypeFacts.Any ||
+                  parameter.TypeName == FletTypeFacts.Any ||
+                  argumentType == parameter.TypeName
+                : IsTypeAssignableTo(argumentType, parameter.TypeName);
+            if (isCompatible)
                 continue;
 
             Report(
-                "FLET1216",
-                $"Argument for native parameter '{parameter.Name}' expects '{parameter.TypeName}', " +
-                $"but received '{argumentType}'.",
-                call.Arguments[index].Span);
+                parameter.IsReference ? "FLET1230" : "FLET1216",
+                parameter.IsReference
+                    ? $"Ref parameter '{parameter.Name}' expects exactly '{parameter.TypeName}', " +
+                      $"but received '{argumentType}'."
+                    : $"Argument for native parameter '{parameter.Name}' expects '{parameter.TypeName}', " +
+                      $"but received '{argumentType}'.",
+                argument.Span);
         }
     }
 
@@ -4666,17 +4731,29 @@ internal sealed class BytecodeCompiler
             }
 
             FletNativeParameterInfo parameter = memberInterface.Parameters[parameterIndex];
-            string argumentType = InferExpressionType(call.Arguments[index]);
-            if (IsTypeAssignableTo(argumentType, parameter.TypeName))
+            ExpressionSyntax argument = call.Arguments[index];
+            ExpressionSyntax valueExpression = argument is ReferenceExpressionSyntax reference
+                ? reference.Target
+                : argument;
+            string argumentType = InferExpressionType(valueExpression);
+            bool isCompatible = parameter.IsReference
+                ? argumentType == FletTypeFacts.Any ||
+                  parameter.TypeName == FletTypeFacts.Any ||
+                  argumentType == parameter.TypeName
+                : IsTypeAssignableTo(argumentType, parameter.TypeName);
+            if (isCompatible)
             {
                 continue;
             }
 
             Report(
-                "FLET1216",
-                $"Argument for member parameter '{parameter.Name}' expects '{parameter.TypeName}', " +
-                $"but received '{argumentType}'.",
-                call.Arguments[index].Span);
+                parameter.IsReference ? "FLET1230" : "FLET1216",
+                parameter.IsReference
+                    ? $"Ref member parameter '{parameter.Name}' expects exactly '{parameter.TypeName}', " +
+                      $"but received '{argumentType}'."
+                    : $"Argument for member parameter '{parameter.Name}' expects '{parameter.TypeName}', " +
+                      $"but received '{argumentType}'.",
+                argument.Span);
         }
     }
 

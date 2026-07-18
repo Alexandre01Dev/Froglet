@@ -5,7 +5,8 @@ public sealed record FletNativeParameterInfo(
     string Name,
     string TypeName,
     bool IsOptional = false,
-    string? Description = null);
+    string? Description = null,
+    bool IsReference = false);
 
 /// <summary>Provides editor-facing documentation and type information for a native function.</summary>
 public sealed class FletNativeFunctionInterface
@@ -25,6 +26,12 @@ public sealed class FletNativeFunctionInterface
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(parameter.Name);
             ArgumentException.ThrowIfNullOrWhiteSpace(parameter.TypeName);
+            if (parameter.IsReference && parameter.IsOptional)
+            {
+                throw new ArgumentException(
+                    "A reference parameter cannot be optional.",
+                    nameof(parameters));
+            }
             if (!parameter.IsOptional && foundOptional)
             {
                 throw new ArgumentException(
@@ -36,6 +43,10 @@ public sealed class FletNativeFunctionInterface
         if (isVariadic && parameters.Count == 0)
         {
             throw new ArgumentException("A variadic interface requires a final parameter.", nameof(parameters));
+        }
+        if (isVariadic && parameters[parameters.Count - 1].IsReference)
+        {
+            throw new ArgumentException("A variadic parameter cannot be a reference.", nameof(parameters));
         }
 
         Summary = summary;
@@ -62,9 +73,10 @@ public sealed class FletNativeFunctionInterface
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
         IEnumerable<string> parameters = Parameters.Select((parameter, index) =>
         {
+            string reference = parameter.IsReference ? "ref " : string.Empty;
             string optional = parameter.IsOptional ? "?" : string.Empty;
             string variadic = IsVariadic && index == Parameters.Count - 1 ? "..." : string.Empty;
-            return $"{parameter.Name}{optional}: {parameter.TypeName}{variadic}";
+            return $"{reference}{parameter.Name}{optional}: {parameter.TypeName}{variadic}";
         });
         return $"{functionName}({string.Join(", ", parameters)}): {ReturnTypeName}";
     }

@@ -139,6 +139,12 @@ public readonly struct FletValue : IEquatable<FletValue>
         ? _integer
         : throw new InvalidOperationException($"Expected NativeObject, found {Kind}.");
 
+    /// <summary>Gets the mutable cell carried by an external native ref argument.</summary>
+    public FletReferenceCell AsReferenceCell() =>
+        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.External
+            ? (FletReferenceCell)_collection!
+            : throw new InvalidOperationException("Expected an external ref value.");
+
     public string ObjectTypeName => Kind == FletValueKind.Object
         ? _object!.ClassDefinition.Name
         : throw new InvalidOperationException($"Expected Object, found {Kind}.");
@@ -191,6 +197,30 @@ public readonly struct FletValue : IEquatable<FletValue>
         Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.Index
             ? (FletIndexReference)_collection!
             : throw new InvalidOperationException("Expected an index reference.");
+
+    internal bool HasSameReferenceTarget(FletValue other)
+    {
+        if (Kind != FletValueKind.Reference || other.Kind != FletValueKind.Reference ||
+            _referenceKind != other._referenceKind)
+        {
+            return false;
+        }
+        return _referenceKind switch
+        {
+            FletReferenceKind.Local or FletReferenceKind.Global => _integer == other._integer,
+            FletReferenceKind.ObjectField =>
+                _integer == other._integer && ReferenceEquals(_object, other._object),
+            FletReferenceKind.NativeProperty =>
+                _integer == other._integer &&
+                string.Equals(_string, other._string, StringComparison.Ordinal) &&
+                ReferenceEquals(_referenceMember, other._referenceMember),
+            FletReferenceKind.Index =>
+                ReferenceIndex.Receiver.Equals(other.ReferenceIndex.Receiver) &&
+                ReferenceIndex.Index.Equals(other.ReferenceIndex.Index),
+            FletReferenceKind.External => ReferenceEquals(_collection, other._collection),
+            _ => false
+        };
+    }
 
     public string ToDisplayString() => ToDisplayString(new HashSet<object>(ReferenceEqualityComparer.Instance));
 

@@ -99,6 +99,73 @@ test("aliased native modules keep events qualified", () => {
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1262"));
 });
 
+test("physical native types are exposed by direct and aliased includes", () => {
+  const root = path.resolve("/virtual/include-native-types");
+  const mainPath = path.join(root, "main.flet");
+  const interfacePath = path.resolve(
+    __dirname,
+    "../../../Tests/Froglet.GeneratorIntegration/Snapshots/generated.math.fleti"
+  );
+  const interfaceSource = readFileSync(interfacePath, "utf8");
+  const interfaces = require("../src/froglet-interfaces").createInterfaceIndex([{
+    path: interfacePath, source: interfaceSource, priority: 4
+  }]);
+  const index = createModuleIndex([{
+    path: mainPath,
+    source: "include generated.math;\ninclude generated.math as math;\n" +
+      "GeneratedCounter direct = GeneratedCounter(1);\n" +
+      "math.GeneratedCounter qualified = math.GeneratedCounter(2);\n" +
+      "Int score = 1;\naddRef(ref score, 2);"
+  }], root, interfaces.allFunctions(), { autoIncludes: [] }, [], interfaces);
+  const imported = getImportedSymbols(index, mainPath);
+  assert.equal(imported.get("GeneratedCounter").kind, "native-type");
+  assert.equal(imported.get("GeneratedCounter").signature,
+    "GeneratedCounter(initialValue: Int32): GeneratedCounter");
+  assert.equal(imported.get("addRef").parameters[0].reference, true);
+  assert.equal(imported.get("addRef").signature, "addRef(ref value: Int32, amount: Int32): Void");
+  const aliases = getIncludedSymbols(index, mainPath).aliases;
+  assert.equal(aliases.find((entry) => entry.qualifiedName === "math.GeneratedCounter").kind, "native-type");
+  assert.ok(index.diagnostics.every((entry) => entry.code !== "FLET1302"));
+});
+
+test("physical native includes retain multiple ref parameters and object return contracts", () => {
+  const root = path.resolve("/virtual/include-generated-ref-contracts");
+  const mainPath = path.join(root, "main.flet");
+  const interfacePath = path.resolve(
+    __dirname,
+    "../../../Tests/Froglet.GeneratorIntegration/Snapshots/generated.math.fleti"
+  );
+  const interfaceSource = readFileSync(interfacePath, "utf8");
+  const interfaces = require("../src/froglet-interfaces").createInterfaceIndex([{
+    path: interfacePath, source: interfaceSource, priority: 4
+  }]);
+  const index = createModuleIndex([{
+    path: mainPath,
+    source: "include generated.math;\n" +
+      "Int first = 1; Int second = 2;\n" +
+      "accumulateRefs(ref first, ref second);\n" +
+      "replaceCounter(ref counter);\n" +
+      "ManagedCounter counter = echoCounter(ManagedCounter(1));\n" +
+      "maybeCounter(counter);"
+  }], root, interfaces.allFunctions(), { autoIncludes: [] }, [], interfaces);
+  const imported = getImportedSymbols(index, mainPath);
+  const accumulateRefs = imported.get("accumulateRefs");
+  assert.equal(accumulateRefs.parameters.length, 2);
+  assert.equal(accumulateRefs.parameters.every((parameter) => parameter.reference), true);
+  assert.equal(accumulateRefs.signature,
+    "accumulateRefs(ref first: Int32, ref second: Int32): Void");
+  const replaceCounter = imported.get("replaceCounter");
+  assert.equal(replaceCounter.signature, "replaceCounter(ref counter: ManagedCounter): Void");
+  assert.equal(replaceCounter.parameters[0].reference, true);
+  assert.equal(replaceCounter.parameters[0].type, "ManagedCounter");
+  assert.equal(imported.get("echoCounter").returnType, "ManagedCounter");
+  assert.equal(imported.get("maybeCounter").returnType, "ManagedCounter?");
+  assert.equal(imported.get("maybeCounter").parameters[0].type, "ManagedCounter?");
+  assert.equal(imported.get("ManagedCounter").kind, "native-type");
+  assert.equal(imported.get("ManagedCounter").constructor.signature,
+    "ManagedCounter(initialValue: Int32): ManagedCounter");
+});
+
 test("event contracts infer handler parameters, enforce availability, and protect native/source emitters", () => {
   const root = path.resolve("/virtual/events");
   const eventFile = path.join(root, "events.flet");

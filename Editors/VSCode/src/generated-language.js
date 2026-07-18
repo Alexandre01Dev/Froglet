@@ -236,8 +236,11 @@ module.exports = {
       "module",
       "native",
       "fun",
+      "init",
       "type",
-      "property"
+      "property",
+      "event",
+      "ref"
     ],
     "modules": [
       {
@@ -2261,6 +2264,62 @@ module.exports = {
     {
       "code": "FLET5004",
       "summary": "Operation is not allowed in a real-time callback."
+    },
+    {
+      "code": "FROGGEN101",
+      "summary": "Invalid Froglet native module declaration."
+    },
+    {
+      "code": "FROGGEN102",
+      "summary": "Invalid Froglet native module metadata."
+    },
+    {
+      "code": "FROGGEN103",
+      "summary": "Invalid Froglet native function declaration."
+    },
+    {
+      "code": "FROGGEN104",
+      "summary": "Duplicate Froglet native function."
+    },
+    {
+      "code": "FROGGEN105",
+      "summary": "Duplicate Froglet native module."
+    },
+    {
+      "code": "FROGGEN106",
+      "summary": "Generated Froglet interface output is malformed, conflicting, or could not be written."
+    },
+    {
+      "code": "FROGGEN107",
+      "summary": "Invalid Froglet native type."
+    },
+    {
+      "code": "FROGGEN108",
+      "summary": "Duplicate Froglet native type."
+    },
+    {
+      "code": "FROGGEN109",
+      "summary": "Invalid Froglet native constructor."
+    },
+    {
+      "code": "FROGGEN110",
+      "summary": "Duplicate Froglet native constructor."
+    },
+    {
+      "code": "FROGGEN111",
+      "summary": "Invalid Froglet native member."
+    },
+    {
+      "code": "FROGGEN112",
+      "summary": "Duplicate Froglet native member."
+    },
+    {
+      "code": "FROGGEN113",
+      "summary": "Invalid Froglet native event."
+    },
+    {
+      "code": "FROGGEN114",
+      "summary": "Duplicate Froglet native event."
     }
   ],
   "snippets": [

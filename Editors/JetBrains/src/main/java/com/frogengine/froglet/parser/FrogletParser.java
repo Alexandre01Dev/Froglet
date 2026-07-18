@@ -684,6 +684,11 @@ public final class FrogletParser implements PsiParser {
         PsiBuilder.Marker marker = builder.mark();
         builder.advanceLexer();
         if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+        while (builder.getTokenType() == FrogletTokenTypes.DOT) {
+            builder.advanceLexer();
+            if (isIdentifier(builder.getTokenType())) builder.advanceLexer();
+            else builder.error("Expected an interface module name segment.");
+        }
         if (builder.getTokenType() == FrogletTokenTypes.SEMICOLON) builder.advanceLexer();
         marker.done(FrogletElementTypes.INTERFACE_MODULE);
     }
@@ -705,9 +710,10 @@ public final class FrogletParser implements PsiParser {
             marker.done(FrogletElementTypes.NATIVE_TYPE);
             return;
         }
+        boolean constructor = isText(builder, "init");
         boolean property = isText(builder, "property");
         boolean event = isText(builder, "event");
-        if (property || event || isText(builder, "fun")) builder.advanceLexer();
+        if (constructor || property || event || isText(builder, "fun")) builder.advanceLexer();
         if (isIdentifier(builder.getTokenType())) {
             builder.advanceLexer();
             while (event && builder.getTokenType() == FrogletTokenTypes.DOT) {
@@ -716,14 +722,15 @@ public final class FrogletParser implements PsiParser {
                 else builder.error("Expected an event name segment.");
             }
         }
-        if ((!property || event) && builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
+        if ((!property || event || constructor) && builder.getTokenType() == FrogletTokenTypes.LEFT_PARENTHESIS) {
             parseBlock(builder, FrogletTokenTypes.RIGHT_PARENTHESIS);
         }
-        if (builder.getTokenType() == FrogletTokenTypes.COLON) parseTypeReference(builder);
+        if (!constructor && builder.getTokenType() == FrogletTokenTypes.COLON) parseTypeReference(builder);
         while (!builder.eof() && builder.getTokenType() != FrogletTokenTypes.SEMICOLON &&
             builder.getTokenType() != FrogletTokenTypes.NEW_LINE) builder.advanceLexer();
         if (builder.getTokenType() == FrogletTokenTypes.SEMICOLON) builder.advanceLexer();
-        marker.done(property ? FrogletElementTypes.NATIVE_PROPERTY : event
+        marker.done(constructor ? FrogletElementTypes.NATIVE_CONSTRUCTOR : property
+            ? FrogletElementTypes.NATIVE_PROPERTY : event
             ? FrogletElementTypes.NATIVE_EVENT : FrogletElementTypes.NATIVE_FUNCTION);
     }
 

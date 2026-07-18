@@ -1,12 +1,18 @@
+using Froglet.Runtime;
+
 namespace Froglet.Hosting;
 
 public sealed class FletHost
 {
+    private readonly object _nativeObjectGate = new();
+    private readonly Dictionary<long, NativeObjectRegistration> _nativeObjectsByHandle = [];
+    private readonly Dictionary<object, NativeObjectRegistration> _nativeObjectsByValue =
+        new(ReferenceEqualityComparer.Instance);
     private readonly IReadOnlyDictionary<string, NativeFunctionDescriptor> _functionsByName;
     private readonly NativeFunctionDescriptor[] _functionsById;
     private readonly IReadOnlyDictionary<(string TypeName, string Name), NativeMemberDescriptor> _membersByType;
     private readonly IReadOnlyDictionary<string, NativeMemberDescriptor[]> _membersByName;
-    private readonly IReadOnlySet<string> _nativeTypeNames;
+    private readonly IReadOnlyDictionary<string, NativeTypeDescriptor> _nativeTypes;
     private readonly IReadOnlyDictionary<string, FletModuleInfo> _modules;
     private readonly IReadOnlyDictionary<string, NativeEventDescriptor> _eventsByName;
     private readonly IReadOnlyDictionary<string, FletFeatureManifest> _features;
@@ -16,7 +22,7 @@ public sealed class FletHost
         NativeFunctionDescriptor[] functionsById,
         IReadOnlyDictionary<(string TypeName, string Name), NativeMemberDescriptor> membersByType,
         IReadOnlyDictionary<string, NativeMemberDescriptor[]> membersByName,
-        IReadOnlySet<string> nativeTypeNames,
+        IReadOnlyDictionary<string, NativeTypeDescriptor> nativeTypes,
         IReadOnlyDictionary<string, NativeEventDescriptor> eventsByName,
         IReadOnlyList<FletModuleInfo> modules,
         IReadOnlyDictionary<string, FletFeatureManifest> features)
@@ -25,7 +31,7 @@ public sealed class FletHost
         _functionsById = functionsById;
         _membersByType = membersByType;
         _membersByName = membersByName;
-        _nativeTypeNames = nativeTypeNames;
+        _nativeTypes = nativeTypes;
         _eventsByName = eventsByName;
         _modules = modules.ToDictionary(module => module.Name, StringComparer.Ordinal);
         _features = features;
@@ -68,7 +74,14 @@ public sealed class FletHost
             .ToArray();
 
     public bool IsKnownType(string typeName) =>
-        Froglet.Runtime.FletTypeFacts.IsBuiltIn(typeName) || _nativeTypeNames.Contains(typeName);
+        Froglet.Runtime.FletTypeFacts.IsBuiltIn(typeName) || _nativeTypes.ContainsKey(typeName);
+
+    /// <summary>Gets the native types declared by a module, including empty types.</summary>
+    public IReadOnlyList<NativeTypeDescriptor> GetTypesForModule(string moduleName) =>
+        _nativeTypes.Values
+            .Where(type => string.Equals(type.ModuleName, moduleName, StringComparison.Ordinal))
+            .OrderBy(type => type.Name, StringComparer.Ordinal)
+            .ToArray();
 
     public bool TryGetModuleInfo(string moduleName, out FletModuleInfo? moduleInfo) =>
         _modules.TryGetValue(moduleName, out moduleInfo);
@@ -87,10 +100,69 @@ public sealed class FletHost
         .OrderBy(feature => feature.Name, StringComparer.Ordinal)
         .ToArray();
 
+    internal FletValue RegisterNativeObject<T>(string typeName, T value) where T : class
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
+        ArgumentNullException.ThrowIfNull(value);
+        if (!_nativeTypes.TryGetValue(typeName, out NativeTypeDescriptor? descriptor) ||
+            !descriptor.IsObjectBacked)
+        {
+            throw new InvalidOperationException($"Native object type '{typeName}' is not registered.");
+        }
+        if (!descriptor.AcceptsObject(value))
+        {
+            throw new InvalidOperationException(
+                $"CLR value '{typeof(T).FullName}' is not valid for native object type '{typeName}'.");
+        }
+
+        lock (_nativeObjectGate)
+        {
+            if (_nativeObjectsByValue.TryGetValue(value, out NativeObjectRegistration? existing))
+            {
+                if (!string.Equals(existing.TypeName, typeName, StringComparison.Ordinal))
+                {
+                    throw new InvalidOperationException(
+                        $"The CLR object is already registered as native type '{existing.TypeName}'.");
+                }
+                return FletValue.FromNativeObject(typeName, existing.Handle);
+            }
+
+            long handle = checked(_nativeObjectsByHandle.Count + 1L);
+            NativeObjectRegistration registration = new(typeName, handle, value);
+            _nativeObjectsByHandle.Add(handle, registration);
+            _nativeObjectsByValue.Add(value, registration);
+            return FletValue.FromNativeObject(typeName, handle);
+        }
+    }
+
+    internal T ResolveNativeObject<T>(string typeName, FletValue value) where T : class
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
+        if (value.Kind != FletValueKind.NativeObject ||
+            !string.Equals(value.NativeTypeName, typeName, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"Expected native object type '{typeName}'.");
+        }
+
+        lock (_nativeObjectGate)
+        {
+            if (!_nativeObjectsByHandle.TryGetValue(value.AsNativeHandle(), out NativeObjectRegistration? entry) ||
+                !string.Equals(entry.TypeName, typeName, StringComparison.Ordinal))
+            {
+                throw new InvalidOperationException(
+                    $"Native object handle '{value.AsNativeHandle()}' is not registered for type '{typeName}'.");
+            }
+            return entry.Value as T ?? throw new InvalidOperationException(
+                $"Native object type '{typeName}' is not compatible with CLR type '{typeof(T).FullName}'.");
+        }
+    }
+
     /// <summary>Gets the native events registered by a module.</summary>
     public IReadOnlyList<NativeEventDescriptor> GetEventsForModule(string moduleName) =>
         _eventsByName.Values
             .Where(eventDescriptor => string.Equals(eventDescriptor.ModuleName, moduleName, StringComparison.Ordinal))
             .OrderBy(eventDescriptor => eventDescriptor.Name, StringComparer.Ordinal)
             .ToArray();
+
+    private sealed record NativeObjectRegistration(string TypeName, long Handle, object Value);
 }

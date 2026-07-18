@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.Text;
@@ -7,6 +8,12 @@ namespace Froglet.Compilation.Il;
 
 public static class IlNativeCallOperations
 {
+    public static bool AreManagedReferencesSame<T>(ref T left, ref T right) =>
+        Unsafe.AreSame(ref left, ref right);
+
+    public static bool AreDynamicReferencesSame(FletValue left, FletValue right) =>
+        left.HasSameReferenceTarget(right);
+
     public static object? Invoke(
         FletHost host,
         int functionId,
@@ -63,6 +70,8 @@ public static class IlNativeCallOperations
 
     public static object? ToClrValue(FletValue value, string returnTypeName)
     {
+        if (FletTypeFacts.IsNullableType(returnTypeName))
+            return value;
         if (returnTypeName == FletTypeFacts.Void || value.Kind == FletValueKind.Null)
             return null;
         if (returnTypeName == FletTypeFacts.Bool)

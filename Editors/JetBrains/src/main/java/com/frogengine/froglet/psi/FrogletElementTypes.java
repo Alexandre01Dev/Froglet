@@ -43,6 +43,7 @@ public final class FrogletElementTypes {
     public static final IElementType EMIT_STATEMENT = new FrogletElementType("EMIT_STATEMENT");
     public static final IElementType INTERFACE_MODULE = new FrogletElementType("INTERFACE_MODULE");
     public static final IElementType NATIVE_FUNCTION = new FrogletElementType("NATIVE_FUNCTION");
+    public static final IElementType NATIVE_CONSTRUCTOR = new FrogletElementType("NATIVE_CONSTRUCTOR");
     public static final IElementType NATIVE_TYPE = new FrogletElementType("NATIVE_TYPE");
     public static final IElementType NATIVE_PROPERTY = new FrogletElementType("NATIVE_PROPERTY");
     public static final IElementType NATIVE_EVENT = new FrogletElementType("NATIVE_EVENT");

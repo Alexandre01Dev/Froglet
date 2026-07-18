@@ -629,7 +629,57 @@ public static class IlDynamicOperations
             values[0] = receiver;
             for (int index = 0; index < arguments.Count; index++)
                 values[index + 1] = arguments[index];
-            return InvokeNative(member.Implementation, member.QualifiedName, values, filePath, spanStart, spanLength);
+            List<(FletValue Reference, FletReferenceCell Cell)>? writeBacks =
+                PrepareNativeReferenceArguments(member.Parameters, values, hiddenArguments: 1);
+            FletValue result = InvokeNative(
+                member.Implementation,
+                member.QualifiedName,
+                values,
+                filePath,
+                spanStart,
+                spanLength);
+            if (writeBacks is not null)
+            {
+                foreach ((FletValue reference, FletReferenceCell cell) in writeBacks)
+                    StoreReference(reference, cell.Value);
+            }
+            return result;
+        }
+
+        private List<(FletValue Reference, FletReferenceCell Cell)>? PrepareNativeReferenceArguments(
+            IReadOnlyList<FletNativeParameterInfo> parameters,
+            FletValue[] arguments,
+            int hiddenArguments)
+        {
+            if (!parameters.Any(parameter => parameter.IsReference))
+                return null;
+
+            List<(FletValue Reference, FletReferenceCell Cell)> writeBacks = [];
+            List<(FletValue Reference, FletReferenceCell Cell)> cells = [];
+            for (int index = 0; index < parameters.Count; index++)
+            {
+                if (!parameters[index].IsReference)
+                    continue;
+                int argumentIndex = index + hiddenArguments;
+                if ((uint)argumentIndex >= (uint)arguments.Length)
+                    break;
+
+                FletValue reference = arguments[argumentIndex];
+                EnsureReference(reference);
+                if (reference.ReferenceKind == FletReferenceKind.External)
+                    continue;
+                FletReferenceCell? cell = cells
+                    .FirstOrDefault(candidate => reference.HasSameReferenceTarget(candidate.Reference))
+                    .Cell;
+                if (cell is null)
+                {
+                    cell = new FletReferenceCell(LoadReference(reference));
+                    cells.Add((reference, cell));
+                    writeBacks.Add((reference, cell));
+                }
+                arguments[argumentIndex] = FletValue.FromReferenceCell(cell);
+            }
+            return writeBacks;
         }
 
         public FletValue LoadReference(FletValue reference)

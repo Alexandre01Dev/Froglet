@@ -22,8 +22,15 @@ function parseInterface(source, filePath, priority = 0) {
     }
     if (token.text === "module") {
       advance(state);
-      const name = takeIdentifier(state);
-      moduleName = name?.text ?? "";
+      const segments = [];
+      const first = takeIdentifier(state);
+      if (first) segments.push(first.text);
+      while (take(state, ".")) {
+        const segment = takeIdentifier(state);
+        if (!segment) break;
+        segments.push(segment.text);
+      }
+      moduleName = segments.join(".");
       skipTo(state, ";");
       take(state, ";");
       state.pendingDocumentation = [];
@@ -81,6 +88,7 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
       priority
     );
     type.members = [];
+    type.constructor = undefined;
     if (!take(state, "{")) {
       return type;
     }
@@ -89,7 +97,8 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
       if (current(state)?.text === "native") {
         const member = parseNativeDeclaration(state, moduleName, name.text, source, filePath, priority);
         if (member) {
-          type.members.push(member);
+          if (member.kind === "constructor") type.constructor = member;
+          else type.members.push(member);
         }
       } else {
         advance(state);
@@ -107,7 +116,8 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
       return undefined;
     }
     take(state, ":");
-    const returnType = takeIdentifier(state)?.text ?? "Any";
+    let returnType = takeIdentifier(state)?.text ?? "Any";
+    if (take(state, "?")) returnType += "?";
     skipTo(state, ";");
     take(state, ";");
     const descriptor = descriptorBase(
@@ -125,6 +135,40 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
     descriptor.parameters = [];
     descriptor.isVariadic = false;
     descriptor.isWritable = parseDocumentation(documentationTokens).isWritable;
+    return descriptor;
+  }
+
+  if (declarationKind.text === "init") {
+    if (!take(state, "(")) {
+      return undefined;
+    }
+    const parameters = parseInterfaceParameters(state, documentationTokens);
+    take(state, ")");
+    skipTo(state, ";");
+    take(state, ";");
+    const docs = parseDocumentation(documentationTokens);
+    const ownerName = ownerType ?? "Any";
+    const declarationSignature = `init(${parameters.map(formatParameter).join(", ")})`;
+    const descriptor = descriptorBase(
+      "constructor",
+      moduleName,
+      ownerType,
+      { text: "init", start: declarationKind.start, end: declarationKind.end },
+      documentationTokens,
+      source,
+      filePath,
+      priority
+    );
+    descriptor.parameters = parameters.map((parameter) => ({
+      ...parameter,
+      description: docs.parameters.get(parameter.name)
+    }));
+    descriptor.isVariadic = parameters.some((parameter) => parameter.variadic);
+    descriptor.declarationSignature = declarationSignature;
+    descriptor.signature = `${ownerName}(${parameters.map(formatParameter).join(", ")}): ${ownerName}`;
+    descriptor.returnType = ownerName;
+    descriptor.mayAllocate = true;
+    descriptor.realTimeSafe = false;
     return descriptor;
   }
 
@@ -186,6 +230,7 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
   }
   const parameters = [];
   while (state.cursor < state.tokens.length && current(state)?.text !== ")") {
+    const reference = Boolean(take(state, "ref"));
     const parameterName = takeIdentifier(state);
     if (!parameterName) {
       advance(state);
@@ -193,16 +238,19 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
     }
     const optional = Boolean(take(state, "?"));
     take(state, ":");
-    const typeName = takeIdentifier(state)?.text ?? "Any";
+    let typeName = takeIdentifier(state)?.text ?? "Any";
+    if (take(state, "?")) typeName += "?";
     const variadic = Boolean(take(state, "..."));
-    parameters.push({ name: parameterName.text, type: typeName, optional, variadic });
+    parameters.push({ name: parameterName.text, type: typeName, optional, variadic,
+      reference, isReference: reference });
     if (!take(state, ",")) {
       break;
     }
   }
   take(state, ")");
   take(state, ":");
-  const returnType = takeIdentifier(state)?.text ?? "Any";
+  let returnType = takeIdentifier(state)?.text ?? "Any";
+  if (take(state, "?")) returnType += "?";
   skipTo(state, ";");
   take(state, ";");
 
@@ -294,6 +342,7 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
 
   const physicalFunctions = new Map();
   const physicalTypes = new Map();
+  const physicalConstructors = new Map();
   const physicalMembers = new Map();
   const physicalEvents = new Map();
   for (const module of modulesByName.values()) {
@@ -308,6 +357,7 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
     }
     for (const type of module.types) {
       physicalTypes.set(type.name, type);
+      if (type.constructor) physicalConstructors.set(type.name, type.constructor);
       for (const member of type.members) {
         physicalMembers.set(`${type.name}.${member.name}`, member);
       }
@@ -365,6 +415,11 @@ function createInterfaceIndex(files, fallbackLanguage = language) {
         kind: fallback?.kind ?? "native",
         documentation: physical.documentation || fallback?.documentation
       } : fallback;
+    },
+    getConstructor(typeName) {
+      const physical = physicalConstructors.get(typeName);
+      if (physical) return physical;
+      return physicalTypes.get(typeName)?.constructor;
     },
     getMember(typeName, name) {
       const physical = physicalMembers.get(`${typeName}.${name}`);
@@ -454,12 +509,16 @@ function parseSignatureParameters(signature) {
     return [];
   }
   return parameterText.split(",").map((entry) => {
-    const match = /^([\p{L}_][\p{L}\p{Nd}_]*)(\?)?:\s*([\p{L}_][\p{L}\p{Nd}_]*)(\.\.\.)?$/u.exec(entry.trim());
+    const match =
+      /^(ref\s+)?([\p{L}_][\p{L}\p{Nd}_]*)(\?)?:\s*([\p{L}_][\p{L}\p{Nd}_]*)(\?)?(\.\.\.)?$/u
+        .exec(entry.trim());
     return match ? {
-      name: match[1],
-      optional: Boolean(match[2]),
-      type: match[3],
-      variadic: Boolean(match[4])
+      name: match[2],
+      optional: Boolean(match[3]),
+      type: `${match[4]}${match[5] ? "?" : ""}`,
+      variadic: Boolean(match[6]),
+      reference: Boolean(match[1]),
+      isReference: Boolean(match[1])
     } : { name: entry.trim(), type: "Any" };
   });
 }
@@ -468,6 +527,7 @@ function parseInterfaceParameters(state, documentationTokens) {
   const parameters = [];
   const docs = parseDocumentation(documentationTokens);
   while (state.cursor < state.tokens.length && current(state)?.text !== ")") {
+    const reference = Boolean(take(state, "ref"));
     const parameterName = takeIdentifier(state);
     if (!parameterName) {
       advance(state);
@@ -476,13 +536,16 @@ function parseInterfaceParameters(state, documentationTokens) {
     const optional = Boolean(take(state, "?"));
     const hasColon = Boolean(take(state, ":"));
     const typeToken = hasColon ? takeIdentifier(state) : undefined;
-    const type = typeToken?.text ?? "Any";
+    let type = typeToken?.text ?? "Any";
+    if (take(state, "?")) type += "?";
     const variadic = Boolean(take(state, "..."));
     parameters.push({
       name: parameterName.text,
       type,
       optional,
       variadic,
+      reference,
+      isReference: reference,
       missingType: !hasColon,
       description: docs.parameters.get(parameterName.text)
     });
@@ -516,6 +579,10 @@ function resolveInterfaceSymbol(source, offset, interfaceIndex, symbols, importe
       descriptor = interfaceIndex.getFunction(qualifiedImport.module, token.text) ??
         interfaceIndex.getEvent(qualifiedImport.module, qualifiedImport.name ?? token.text) ??
         interfaceIndex.getEventByName(qualifiedImport.name ?? token.text);
+      if (!descriptor && qualifiedImport.kind === "native-type") {
+        const constructor = interfaceIndex.getConstructor(qualifiedImport.name ?? token.text);
+        if (constructor) descriptor = { ...constructor, name: token.text, kind: "constructor" };
+      }
     }
     if (descriptor) {
       return descriptor.physical ? interfaceTarget(descriptor) : undefined;
@@ -527,6 +594,12 @@ function resolveInterfaceSymbol(source, offset, interfaceIndex, symbols, importe
     descriptor = imported?.module
       ? interfaceIndex.getFunction(imported.module, token.text)
       : interfaceIndex.getFunctionByName(token.text) ?? interfaceIndex.getEventByName(token.text);
+    if (!descriptor) {
+      const constructor = interfaceIndex.getConstructor?.(token.text);
+      if (constructor) {
+        descriptor = { ...constructor, name: token.text, kind: "constructor" };
+      }
+    }
   } else if (tokens[tokenIndex - 1]?.text === "on" || tokens[tokenIndex - 1]?.text === "emit" ||
       tokens[tokenIndex - 1]?.text === ".") {
     const qualified = tokens[tokenIndex - 2]?.text === "."
@@ -576,7 +649,11 @@ function collectDocumentation(state) {
 }
 
 function formatParameter(parameter) {
-  return `${parameter.name}${parameter.optional ? "?" : ""}: ${parameter.type}${parameter.variadic ? "..." : ""}`;
+  const reference = parameter.reference ?? parameter.isReference ?? false;
+  const optional = parameter.optional ? "?" : "";
+  const type = parameter.type ?? parameter.typeName ?? "Any";
+  const variadic = parameter.variadic ? "..." : "";
+  return `${reference ? "ref " : ""}${parameter.name}${optional}: ${type}${variadic}`;
 }
 
 function moduleForType(typeName, modulesByName) {

@@ -7,6 +7,9 @@
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../Froglet.InterfaceModel/Froglet.InterfaceModel.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="Interfaces/*.fleti">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

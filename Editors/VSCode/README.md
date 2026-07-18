@@ -129,6 +129,14 @@ declaration found in the workspace, then a file listed in `froglet.interfacePath
 copy. Physical declarations provide native summaries, `@param` documentation, optional/variadic parameters, and
 real-time/allocation status. Generated descriptors continue to drive completion, hover, and signature help if no
 file can be read.
+The extension also indexes deterministic source-generator output under `obj/Froglet/interfaces/*.fleti` and gives it
+priority over shipped/canonical copies. The existing file watcher refreshes completions and diagnostics when those files
+are created or rewritten after a design-time build.
+The editor does not infer signatures from C# attributes. Shipped `.fleti` files and live host descriptors remain the
+native API source of truth; generator declaration failures are represented by FROGGEN101-FROGGEN114. Generated native
+types expose documented `native init(...)` constructor signatures; the `.fleti` declaration remains the navigation
+and signature-help source of truth. Physical native signatures preserve `ref` parameters, including the required
+call-site modifier and invariant scalar contract.
 
 Additional native libraries can provide declarations in the workspace or configure explicit paths:
 

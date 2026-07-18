@@ -173,8 +173,11 @@ public final class FrogletGeneratedSyntax {
         "module",
         "native",
         "fun",
+        "init",
         "type",
-        "property"
+        "property",
+        "event",
+        "ref"
     ),
         List.of(
             new InterfaceModule("std", "std.fleti", "Froglet/Interfaces/std.fleti"),
@@ -1314,7 +1317,10 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1415", "An abstract method cannot declare a body."),
         new DiagnosticInfo("FLET1416", "An interface method cannot declare a body."),
         new DiagnosticInfo("FLET1417", "A concrete function or method requires a body."),
-        new DiagnosticInfo("FLET1418", "An abstract function is allowed only in an abstract class or interface context."),
+        new DiagnosticInfo(
+            "FLET1418",
+            "An abstract function is allowed only in an abstract class or interface context."
+        ),
         new DiagnosticInfo("FLET1419", "An interface cannot declare a constructor."),
         new DiagnosticInfo("FLET1420", "Type inheritance contains a cycle."),
         new DiagnosticInfo("FLET1421", "A base class is unknown."),
@@ -1368,7 +1374,24 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET4005", "C# used an invalid or stale Froglet object handle."),
         new DiagnosticInfo("FLET4006", "C# method invocation has the wrong argument count."),
         new DiagnosticInfo("FLET4007", "C# attempted to invoke a Froglet VM that is already executing."),
-        new DiagnosticInfo("FLET5004", "Operation is not allowed in a real-time callback.")
+        new DiagnosticInfo("FLET5004", "Operation is not allowed in a real-time callback."),
+        new DiagnosticInfo("FROGGEN101", "Invalid Froglet native module declaration."),
+        new DiagnosticInfo("FROGGEN102", "Invalid Froglet native module metadata."),
+        new DiagnosticInfo("FROGGEN103", "Invalid Froglet native function declaration."),
+        new DiagnosticInfo("FROGGEN104", "Duplicate Froglet native function."),
+        new DiagnosticInfo("FROGGEN105", "Duplicate Froglet native module."),
+        new DiagnosticInfo(
+            "FROGGEN106",
+            "Generated Froglet interface output is malformed, conflicting, or could not be written."
+        ),
+        new DiagnosticInfo("FROGGEN107", "Invalid Froglet native type."),
+        new DiagnosticInfo("FROGGEN108", "Duplicate Froglet native type."),
+        new DiagnosticInfo("FROGGEN109", "Invalid Froglet native constructor."),
+        new DiagnosticInfo("FROGGEN110", "Duplicate Froglet native constructor."),
+        new DiagnosticInfo("FROGGEN111", "Invalid Froglet native member."),
+        new DiagnosticInfo("FROGGEN112", "Duplicate Froglet native member."),
+        new DiagnosticInfo("FROGGEN113", "Invalid Froglet native event."),
+        new DiagnosticInfo("FROGGEN114", "Duplicate Froglet native event.")
     );
 
     public static final List<Snippet> SNIPPETS = List.of(

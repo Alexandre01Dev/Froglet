@@ -556,6 +556,20 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                     .withTypeText(source, true)
                     .withTailText(" — " + type.documentation(), true));
             }
+            for (com.frogengine.froglet.psi.FrogletNativeDeclaration type :
+                FrogletInterfaceSupport.nativeTypes(file.getProject())) {
+                String name = type.getName();
+                if (name == null) continue;
+                com.frogengine.froglet.psi.FrogletNativeDeclaration constructor =
+                    FrogletInterfaceSupport.findConstructor(file.getProject(), name);
+                LookupElementBuilder element = LookupElementBuilder.create(name)
+                    .withTypeText("native type · generated .fleti", true);
+                if (constructor != null) {
+                    String signature = nativeConstructorSignature(name, constructor);
+                    element = element.withTailText(signature.substring(name.length()), true);
+                }
+                result.addElement(element);
+            }
             for (FrogletClassDeclaration type : FrogletClassSupport.classes(file)) {
                 if (type.getName() != null) {
                     String detail = type.isExported()
@@ -655,6 +669,72 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                 }
                 result.addElement(element);
             }
+            for (com.frogengine.froglet.psi.FrogletNativeDeclaration type :
+                FrogletInterfaceSupport.nativeTypes(file.getProject())) {
+                String name = type.getName();
+                if (name == null || FrogletClassSupport.findClass(file, name) != null) continue;
+                com.frogengine.froglet.psi.FrogletNativeDeclaration constructor =
+                    FrogletInterfaceSupport.findConstructor(file.getProject(), name);
+                if (constructor == null) continue;
+                String signature = nativeConstructorSignature(name, constructor);
+                LookupElementBuilder element = LookupElementBuilder.create(name)
+                    .withTailText(signature.substring(name.length()), true)
+                    .withTypeText("native constructor · generated .fleti · allocates", true);
+                if (realTimeContext) element = element.withStrikeoutness(true);
+                result.addElement(element);
+            }
+            for (String module : FrogletInterfaceSupport.registeredModules(file.getProject()).keySet()) {
+                for (com.frogengine.froglet.psi.FrogletNativeDeclaration declaration :
+                    FrogletInterfaceSupport.nativeFunctions(file.getProject(), module)) {
+                    String name = declaration.getName();
+                    if (name == null) continue;
+                    String signature = nativeFunctionSignature(declaration);
+                    LookupElementBuilder element = LookupElementBuilder.create(name)
+                        .withTailText(signature.substring(name.length()), true)
+                        .withTypeText(module + " · generated .fleti native function", true)
+                        .withPsiElement(declaration);
+                    result.addElement(element);
+                }
+            }
+        }
+
+        private static String nativeFunctionSignature(
+            com.frogengine.froglet.psi.FrogletNativeDeclaration declaration
+        ) {
+            return declaration.getText().replaceFirst("(?s).*?native\\s+fun\\s+", "")
+                .replace(";", "").trim();
+        }
+
+        private static List<FrogletSymbolScanner.ValueSymbol> nativeFunctionParameters(String signature) {
+            int open = signature.indexOf('(');
+            int close = signature.indexOf(')', open);
+            if (open < 0 || close <= open || signature.substring(open + 1, close).trim().isEmpty()) {
+                return List.of();
+            }
+            List<FrogletSymbolScanner.ValueSymbol> result = new ArrayList<>();
+            for (String raw : signature.substring(open + 1, close).split(",")) {
+                Matcher matcher = Pattern.compile(
+                    "(?s)(ref\\s+)?([\\p{L}_][\\p{L}\\p{Nd}_]*)(\\?)?\\s*:\\s*" +
+                        "([\\p{L}_][\\p{L}\\p{Nd}_]*)(\\?)?\\.?"
+                ).matcher(raw.trim());
+                if (!matcher.matches()) continue;
+                String type = matcher.group(4) + (matcher.group(5) == null ? "" : "?");
+                result.add(new FrogletSymbolScanner.ValueSymbol(matcher.group(2), type, true, false,
+                    matcher.group(1) != null));
+            }
+            return List.copyOf(result);
+        }
+
+        private static String nativeConstructorSignature(
+            String typeName,
+            com.frogengine.froglet.psi.FrogletNativeDeclaration constructor
+        ) {
+            String text = constructor.getText().replaceFirst("(?s).*?native\\s+init\\s*", "init")
+                .replace(";", "").trim();
+            int open = text.indexOf('(');
+            int close = text.indexOf(')', open);
+            String parameters = open >= 0 && close > open ? text.substring(open + 1, close).trim() : "";
+            return typeName + "(" + parameters + "): " + typeName;
         }
 
         private static void addSourceAutoImports(CompletionResultSet result, PsiFile file) {
@@ -752,6 +832,21 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                                 nativeSymbol.name(), nativeSymbol.parameters().stream().map(parameter ->
                                     new FrogletSymbolScanner.ValueSymbol(parameter.name(), parameter.type(), false, false)).toList(),
                                 nativeSymbol.returnType(), nativeSymbol.signature()));
+                        } else {
+                            com.frogengine.froglet.psi.FrogletNativeDeclaration declaration =
+                                FrogletInterfaceSupport
+                                    .nativeFunctions(file.getProject(), include.moduleName()).stream()
+                                    .filter(candidate -> imported.name().equals(candidate.getName()))
+                                    .findFirst().orElse(null);
+                            if (declaration != null) {
+                                String signature = nativeFunctionSignature(declaration);
+                                Matcher returnType = Pattern
+                                    .compile("\\)\\s*:\\s*([\\p{L}_][\\p{L}\\p{Nd}_]*\\??)")
+                                    .matcher(signature);
+                                functions.putIfAbsent(imported.name(), new FrogletSymbolScanner.FunctionSymbol(
+                                    imported.name(), nativeFunctionParameters(signature),
+                                    returnType.find() ? returnType.group(1) : "Any", signature));
+                            }
                         }
                     }
                 }
@@ -799,6 +894,33 @@ public final class FrogletCompletionContributor extends CompletionContributor {
                             .withTailText(nativeSymbol.signature().substring(nativeSymbol.name().length()), true)
                             .withTypeText(include.moduleName() + " · native", true));
                     } else {
+                        com.frogengine.froglet.psi.FrogletNativeDeclaration nativeFunction =
+                            FrogletInterfaceSupport.findFunction(
+                                file.getProject(),
+                                include.moduleName(),
+                                symbol.name()
+                            );
+                        if (nativeFunction != null) {
+                            String signature = nativeFunctionSignature(nativeFunction);
+                            result.addElement(LookupElementBuilder.create(symbol.name())
+                                .withTailText(signature.substring(symbol.name().length()), true)
+                                .withTypeText(include.moduleName() + " · generated .fleti native function", true));
+                            continue;
+                        }
+                        com.frogengine.froglet.psi.FrogletNativeDeclaration nativeType =
+                            FrogletInterfaceSupport.findType(file.getProject(), include.moduleName(), symbol.name());
+                        if (nativeType != null) {
+                            com.frogengine.froglet.psi.FrogletNativeDeclaration constructor =
+                                FrogletInterfaceSupport.findConstructor(file.getProject(), symbol.name());
+                            LookupElementBuilder element = LookupElementBuilder.create(symbol.name())
+                                .withTypeText(include.moduleName() + " · native type · generated .fleti", true);
+                            if (constructor != null) {
+                                String signature = nativeConstructorSignature(symbol.name(), constructor);
+                                element = element.withTailText(signature.substring(symbol.name().length()), true);
+                            }
+                            result.addElement(element);
+                            continue;
+                        }
                         FrogletGeneratedSyntax.EventSymbol eventSymbol = FrogletGeneratedSyntax.EVENT_SYMBOLS.stream()
                             .filter(candidate -> candidate.name().endsWith("." + symbol.name()) &&
                                 ((include.moduleName().equals("core") && candidate.name().startsWith("game.")) ||

@@ -191,6 +191,38 @@ public final class FrogletEntryFileParsingTest {
     }
 
     @Test
+    public void generatedNativeTypeConstructorsParseInsideInterfaceBodies() {
+        RecordingBuilder recording = new RecordingBuilder("""
+            module generated.math;
+            /// A handle-backed counter.
+            native type GeneratedCounter {
+                /// Creates a counter.
+                /// @param initialValue Initial value.
+                native init(initialValue: Int32);
+                native fun add(amount: Int32): Int32;
+                native fun addTo(ref value: Int32): Void;
+            native property value: Int32;
+            }
+            native fun accumulateRefs(ref first: Int32, ref second: Int32): Void;
+            native fun replaceCounter(ref counter: ManagedCounter): Void;
+            native fun echoCounter(counter: ManagedCounter): ManagedCounter;
+            native fun maybeCounter(counter: ManagedCounter?): ManagedCounter?;
+            native type ManagedCounter {
+                native init(initialValue: Int32);
+                native fun accumulate(ref first: Int32, ref second: Int32): Void;
+                native fun add(amount: Int32): Int32;
+                /// Writable: yes.
+                native property value: Int32;
+            }
+            """);
+        new FrogletParser().parse(FrogletParserDefinition.FILE, recording.builder());
+        assertTrue(recording.errors().toString(), recording.errors().isEmpty());
+        assertTrue(recording.completedTypes().contains(com.frogengine.froglet.psi.FrogletElementTypes.NATIVE_TYPE));
+        assertTrue(recording.completedTypes().contains(
+            com.frogengine.froglet.psi.FrogletElementTypes.NATIVE_CONSTRUCTOR));
+    }
+
+    @Test
     public void tryCatchFinallyAndThrowParseAsStatementsWithoutErrors() {
         String source = """
             on runtime.error(error: Error) {

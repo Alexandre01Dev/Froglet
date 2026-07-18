@@ -26,4 +26,15 @@ public final class FrogletParameterInfoHandlerTest {
         assertEquals("createPoint", call.name());
         assertEquals(1, call.parameterIndex());
     }
+
+    @Test
+    public void countsMultipleRefArgumentsAsIndependentParameters() {
+        String source = "accumulateRefs(ref first, ref second";
+
+        FrogletParameterInfoHandler.CallSite call =
+            FrogletParameterInfoHandler.findCall(source, source.length());
+
+        assertEquals("accumulateRefs", call.name());
+        assertEquals(1, call.parameterIndex());
+    }
 }

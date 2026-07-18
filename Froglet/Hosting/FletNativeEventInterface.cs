@@ -19,6 +19,10 @@ public sealed class FletNativeEventInterface
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(parameter.Name);
             ArgumentException.ThrowIfNullOrWhiteSpace(parameter.TypeName);
+            if (parameter.IsReference)
+            {
+                throw new ArgumentException("Native events cannot expose reference parameters.", nameof(parameters));
+            }
             if (parameter.IsOptional)
                 throw new ArgumentException("Event parameters cannot be optional.", nameof(parameters));
             if (!parameterNames.Add(parameter.Name))

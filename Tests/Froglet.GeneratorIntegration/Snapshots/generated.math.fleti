@@ -1,0 +1,108 @@
+module generated.math;
+
+/// Library version: 1.2.3
+/// Froglet API: V1
+
+/// Mutates two references while preserving CLR alias semantics.
+/// Real-time: unsafe. Allocation: possible.
+native fun accumulateRefs(ref first: Int32, ref second: Int32): Void;
+
+/// Adds an optional offset.
+/// Real-time: safe. Allocation: none.
+native fun addOffset(value: Int32, offset?: Int32): Int32;
+
+/// Adds an amount through an invariant Froglet ref argument.
+/// @param value Value updated in place.
+/// @param amount Amount added to the referenced value.
+/// Real-time: unsafe. Allocation: possible.
+native fun addRef(ref value: Int32, amount: Int32): Void;
+
+/// Clamps a value between two limits.
+/// @param value Value to clamp.
+/// @param minimum Lower inclusive limit.
+/// @param maximum Upper inclusive limit.
+/// Real-time: safe. Allocation: none.
+native fun clamp(value: Float64, minimum: Float64, maximum: Float64): Float64;
+
+/// Returns the provided text.
+/// Real-time: unsafe. Allocation: possible.
+native fun echo(text?: String?): String?;
+
+/// Returns the same registered counter instance.
+/// Real-time: unsafe. Allocation: possible.
+native fun echoCounter(counter: ManagedCounter): ManagedCounter;
+
+/// Returns a value only when requested.
+/// Real-time: safe. Allocation: none.
+native fun maybe(present: Bool, value: Int32): Int32?;
+
+/// Returns an optional registered counter instance.
+/// Real-time: unsafe. Allocation: possible.
+native fun maybeCounter(counter: ManagedCounter?): ManagedCounter?;
+
+/// Stores a value and returns no value.
+/// Real-time: safe. Allocation: none.
+native fun remember(value: Int32): Void;
+
+/// Returns the last remembered value.
+/// Real-time: safe. Allocation: none.
+native fun remembered(): Int32;
+
+/// Replaces a registered counter through an invariant object ref.
+/// Real-time: unsafe. Allocation: possible.
+native fun replaceCounter(ref counter: ManagedCounter): Void;
+
+/// Adds values using every supported fixed-width numeric adapter.
+/// Real-time: safe. Allocation: none.
+native fun scalarChecksum(int8: Int8, uint8: UInt8, int16: Int16, uint16: UInt16, int32: Int32, uint32: UInt32, int64: Int64, uint64: UInt64, float32: Float32, float64: Float64): Int64;
+
+/// Runs one generated native counter tick.
+/// @param step Amount added during the tick.
+/// Real-time: yes. Allocation during delivery: none.
+/// Emitter: native host.
+native event generated.math.tick(step: Int32);
+
+/// A handle-backed counter exposed without runtime reflection.
+native type GeneratedCounter {
+
+    /// Creates a counter with an initial value.
+    /// @param initialValue Initial counter value.
+    /// Real-time: unsafe. Allocation: possible.
+    native init(initialValue: Int32);
+
+    /// Adds an amount and returns the updated value.
+    /// @param amount Amount to add.
+    /// Real-time: safe. Allocation: none.
+    native fun add(amount: Int32): Int32;
+
+    /// Adds the counter value through an invariant Froglet ref argument.
+    /// @param value Value updated in place.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun addTo(ref value: Int32): Void;
+
+    /// Gets or sets the current counter value.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: yes.
+    native property value: Int32;
+}
+
+/// A counter backed directly by a registered CLR object.
+native type ManagedCounter {
+
+    /// Constructs a native ManagedCounter value.
+    /// Real-time: unsafe. Allocation: possible.
+    native init(initialValue: Int32);
+
+    /// Mutates two references using this counter value.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun accumulate(ref first: Int32, ref second: Int32): Void;
+
+    /// Adds an amount and returns the updated value.
+    /// Real-time: safe. Allocation: none.
+    native fun add(amount: Int32): Int32;
+
+    /// Gets the native value property.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: yes.
+    native property value: Int32;
+}

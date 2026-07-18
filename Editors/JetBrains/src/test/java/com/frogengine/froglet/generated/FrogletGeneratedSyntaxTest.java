@@ -14,6 +14,8 @@ public final class FrogletGeneratedSyntaxTest {
         assertEquals("include <qualified.module> as <alias>", FrogletGeneratedSyntax.INCLUDE_ALIAS_SYNTAX);
         assertEquals("use", FrogletGeneratedSyntax.USE_KEYWORD);
         assertTrue(FrogletGeneratedSyntax.ANNOTATION_NAMES.isEmpty());
+        assertTrue(FrogletGeneratedSyntax.INTERFACES.keywords().containsAll(
+            java.util.List.of("module", "native", "fun", "init", "type", "property", "event", "ref")));
     }
 
     @Test
@@ -89,7 +91,9 @@ public final class FrogletGeneratedSyntaxTest {
             "FLET1420", "FLET1421", "FLET1422", "FLET1423", "FLET1424", "FLET1425", "FLET1426",
             "FLET1427", "FLET1428", "FLET1435", "FLET1436", "FLET1437", "FLET1438",
             "FLET2005", "FLET2007", "FLET2008",
-            "FLET2504", "FLET2505", "FLET2506", "FLET4005", "FLET4006", "FLET4007"
+            "FLET2504", "FLET2505", "FLET2506", "FLET4005", "FLET4006", "FLET4007",
+            "FROGGEN107", "FROGGEN108", "FROGGEN109", "FROGGEN110", "FROGGEN111", "FROGGEN112",
+            "FROGGEN113", "FROGGEN114"
         )));
         assertEquals("ref", FrogletGeneratedSyntax.REFERENCES.keyword());
         assertTrue(FrogletGeneratedSyntax.REFERENCES.compoundMemberAndIndexAssignment());

@@ -482,7 +482,7 @@ internal sealed class DynamicMethodEmitter(
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CallNative:
-                EmitNativeCall(il, instruction, state, hostField!);
+                EmitNativeCall(il, instruction, state, hostField!, contextField);
                 break;
             case FletOpCode.CreateObject:
                 il.Emit(OpCodes.Ldsfld, contextField);
@@ -833,6 +833,18 @@ internal sealed class DynamicMethodEmitter(
         FlowState state,
         FieldBuilder contextField)
     {
+        string memberName = module.Constants[instruction.Operand].AsString();
+        NativeMemberDescriptor? descriptor = host?.GetMemberCandidates(memberName)
+            .Where(candidate => candidate.Kind == NativeMemberKind.Method &&
+                instruction.Operand2 >= candidate.MinimumArguments &&
+                instruction.Operand2 <= candidate.MaximumArguments)
+            .FirstOrDefault(candidate => candidate.Parameters.Any(parameter => parameter.IsReference));
+        if (descriptor is not null)
+        {
+            EmitNativeMethodWithReferences(il, instruction, state, contextField, descriptor);
+            return;
+        }
+
         EmitDynamicArray(il, state, instruction.Operand2);
         LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
         LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
@@ -844,6 +856,111 @@ internal sealed class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldloc, arguments);
         EmitSourceLocation(il, instruction);
         il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallNativeMethod)));
+    }
+
+    private void EmitNativeMethodWithReferences(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder contextField,
+        NativeMemberDescriptor descriptor)
+    {
+        int argumentCount = instruction.Operand2;
+        int argumentStart = state.Stack.Count - argumentCount;
+        LocalBuilder[] arguments = new LocalBuilder[argumentCount];
+        List<(LocalBuilder Reference, LocalBuilder Cell, IlValueType Element, LocalBuilder OwnsCell)> writeBacks = [];
+        for (int index = argumentCount - 1; index >= 0; index--)
+        {
+            IlValueType argumentType = state.Stack[argumentStart + index];
+            bool isReference = index < descriptor.Parameters.Count && descriptor.Parameters[index].IsReference;
+            if (isReference && argumentType.IsManagedReference)
+            {
+                LocalBuilder reference = il.DeclareLocal(argumentType.ClrType);
+                il.Emit(OpCodes.Stloc, reference);
+                LocalBuilder cell = il.DeclareLocal(typeof(FletReferenceCell));
+                LocalBuilder ownsCell = il.DeclareLocal(typeof(bool));
+                Label cellReady = il.DefineLabel();
+                foreach (var previous in writeBacks.Where(item => item.Element == argumentType.ElementType))
+                {
+                    Label nextCandidate = il.DefineLabel();
+                    il.Emit(OpCodes.Ldloc, reference);
+                    il.Emit(OpCodes.Ldloc, previous.Reference);
+                    il.Emit(
+                        OpCodes.Call,
+                        typeof(IlNativeCallOperations)
+                            .GetMethod(nameof(IlNativeCallOperations.AreManagedReferencesSame))!
+                            .MakeGenericMethod(argumentType.ElementType.ClrType));
+                    il.Emit(OpCodes.Brfalse, nextCandidate);
+                    il.Emit(OpCodes.Ldloc, previous.Cell);
+                    il.Emit(OpCodes.Stloc, cell);
+                    il.Emit(OpCodes.Ldc_I4_0);
+                    il.Emit(OpCodes.Stloc, ownsCell);
+                    il.Emit(OpCodes.Br, cellReady);
+                    il.MarkLabel(nextCandidate);
+                }
+                il.Emit(OpCodes.Ldloc, reference);
+                il.Emit(OpCodes.Ldobj, argumentType.ElementType.ClrType);
+                EmitConversion(il, argumentType.ElementType, IlValueType.Dynamic);
+                il.Emit(OpCodes.Newobj, typeof(FletReferenceCell).GetConstructor(new[] { typeof(FletValue) })!);
+                il.Emit(OpCodes.Stloc, cell);
+                il.Emit(OpCodes.Ldc_I4_1);
+                il.Emit(OpCodes.Stloc, ownsCell);
+                il.MarkLabel(cellReady);
+                il.Emit(OpCodes.Ldloc, cell);
+                il.Emit(OpCodes.Call, typeof(FletValue).GetMethod(nameof(FletValue.FromReferenceCell))!);
+                LocalBuilder bridgedReference = il.DeclareLocal(typeof(FletValue));
+                il.Emit(OpCodes.Stloc, bridgedReference);
+                arguments[index] = bridgedReference;
+                writeBacks.Add((reference, cell, argumentType.ElementType, ownsCell));
+                continue;
+            }
+
+            LocalBuilder argument = il.DeclareLocal(typeof(FletValue));
+            if (!argumentType.IsDynamicReference)
+                EmitConversion(il, argumentType, IlValueType.Dynamic);
+            il.Emit(OpCodes.Stloc, argument);
+            arguments[index] = argument;
+        }
+
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        IlValueType receiverType = state.Stack[argumentStart - 1];
+        EmitConversion(il, receiverType, IlValueType.Dynamic);
+        il.Emit(OpCodes.Stloc, receiver);
+        LocalBuilder argumentArray = il.DeclareLocal(typeof(FletValue[]));
+        il.Emit(OpCodes.Ldc_I4, argumentCount);
+        il.Emit(OpCodes.Newarr, typeof(FletValue));
+        il.Emit(OpCodes.Stloc, argumentArray);
+        for (int index = 0; index < arguments.Length; index++)
+        {
+            il.Emit(OpCodes.Ldloc, argumentArray);
+            il.Emit(OpCodes.Ldc_I4, index);
+            il.Emit(OpCodes.Ldloc, arguments[index]);
+            il.Emit(OpCodes.Stelem, typeof(FletValue));
+        }
+
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+        il.Emit(OpCodes.Ldloc, argumentArray);
+        EmitSourceLocation(il, instruction);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallNativeMethod)));
+        LocalBuilder result = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, result);
+
+        foreach ((LocalBuilder reference, LocalBuilder cell, IlValueType element, LocalBuilder ownsCell) in writeBacks)
+        {
+            Label skipWriteBack = il.DefineLabel();
+            il.Emit(OpCodes.Ldloc, ownsCell);
+            il.Emit(OpCodes.Brfalse, skipWriteBack);
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Ldloc, cell);
+            il.Emit(OpCodes.Callvirt, typeof(FletReferenceCell).GetProperty(nameof(FletReferenceCell.Value))!
+                .GetMethod!);
+            EmitConversion(il, IlValueType.Dynamic, element);
+            il.Emit(OpCodes.Stobj, element.ClrType);
+            il.MarkLabel(skipWriteBack);
+        }
+        il.Emit(OpCodes.Ldloc, result);
     }
 
     private void EmitObjectMethodCall(
@@ -904,9 +1021,15 @@ internal sealed class DynamicMethodEmitter(
         ILGenerator il,
         Instruction instruction,
         FlowState state,
-        FieldBuilder hostField)
+        FieldBuilder hostField,
+        FieldBuilder contextField)
     {
         NativeFunctionDescriptor descriptor = host!.GetFunction(instruction.Operand);
+        if (descriptor.Parameters.Any(parameter => parameter.IsReference))
+        {
+            EmitNativeCallWithReferences(il, instruction, state, hostField, contextField, descriptor);
+            return;
+        }
         int argumentCount = instruction.Operand2;
         int argumentStart = state.Stack.Count - argumentCount;
         LocalBuilder[] arguments = new LocalBuilder[argumentCount];
@@ -941,6 +1064,176 @@ internal sealed class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldloc, argumentArray);
         il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
 
+        TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType returnType);
+        if (returnType.IsVoid)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldnull);
+        }
+        else if (returnType.ClrType.IsValueType)
+        {
+            il.Emit(OpCodes.Unbox_Any, returnType.ClrType);
+        }
+        else
+        {
+            il.Emit(OpCodes.Castclass, returnType.ClrType);
+        }
+    }
+
+    private void EmitNativeCallWithReferences(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder hostField,
+        FieldBuilder contextField,
+        NativeFunctionDescriptor descriptor)
+    {
+        int argumentCount = instruction.Operand2;
+        int argumentStart = state.Stack.Count - argumentCount;
+        LocalBuilder[] arguments = new LocalBuilder[argumentCount];
+        List<(
+            LocalBuilder Reference,
+            LocalBuilder Cell,
+            IlValueType Element,
+            bool IsDynamic,
+            LocalBuilder OwnsCell)> writeBacks = [];
+        for (int index = argumentCount - 1; index >= 0; index--)
+        {
+            IlValueType argumentType = state.Stack[argumentStart + index];
+            bool isReference = index < descriptor.Parameters.Count && descriptor.Parameters[index].IsReference;
+            if (!isReference)
+            {
+                LocalBuilder boxedArgument = il.DeclareLocal(typeof(object));
+                if (argumentType.ClrType.IsValueType)
+                    il.Emit(OpCodes.Box, argumentType.ClrType);
+                il.Emit(OpCodes.Stloc, boxedArgument);
+                arguments[index] = boxedArgument;
+                continue;
+            }
+
+            LocalBuilder reference = il.DeclareLocal(argumentType.ClrType);
+            il.Emit(OpCodes.Stloc, reference);
+            LocalBuilder cell = il.DeclareLocal(typeof(FletReferenceCell));
+            LocalBuilder ownsCell = il.DeclareLocal(typeof(bool));
+            Label cellReady = il.DefineLabel();
+            foreach (var previous in writeBacks.Where(item =>
+                         item.IsDynamic == argumentType.IsDynamicReference &&
+                         item.Element == argumentType.ElementType))
+            {
+                Label nextCandidate = il.DefineLabel();
+                il.Emit(OpCodes.Ldloc, reference);
+                il.Emit(OpCodes.Ldloc, previous.Reference);
+                if (argumentType.IsDynamicReference)
+                {
+                    il.Emit(
+                        OpCodes.Call,
+                        typeof(IlNativeCallOperations)
+                            .GetMethod(nameof(IlNativeCallOperations.AreDynamicReferencesSame))!);
+                }
+                else
+                {
+                    il.Emit(
+                        OpCodes.Call,
+                        typeof(IlNativeCallOperations)
+                            .GetMethod(nameof(IlNativeCallOperations.AreManagedReferencesSame))!
+                            .MakeGenericMethod(argumentType.ElementType.ClrType));
+                }
+                il.Emit(OpCodes.Brfalse, nextCandidate);
+                il.Emit(OpCodes.Ldloc, previous.Cell);
+                il.Emit(OpCodes.Stloc, cell);
+                il.Emit(OpCodes.Ldc_I4_0);
+                il.Emit(OpCodes.Stloc, ownsCell);
+                il.Emit(OpCodes.Br, cellReady);
+                il.MarkLabel(nextCandidate);
+            }
+            if (argumentType.IsDynamicReference)
+            {
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldloc, reference);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.LoadReference)));
+            }
+            else
+            {
+                il.Emit(OpCodes.Ldloc, reference);
+                il.Emit(OpCodes.Ldobj, argumentType.ElementType.ClrType);
+                EmitConversion(il, argumentType.ElementType, IlValueType.Dynamic);
+            }
+            il.Emit(OpCodes.Newobj, typeof(FletReferenceCell).GetConstructor(new[] { typeof(FletValue) })!);
+            il.Emit(OpCodes.Stloc, cell);
+            il.Emit(OpCodes.Ldc_I4_1);
+            il.Emit(OpCodes.Stloc, ownsCell);
+            il.MarkLabel(cellReady);
+
+            il.Emit(OpCodes.Ldloc, cell);
+            il.Emit(OpCodes.Call, typeof(FletValue).GetMethod(nameof(FletValue.FromReferenceCell))!);
+            il.Emit(OpCodes.Box, typeof(FletValue));
+            LocalBuilder boxedReference = il.DeclareLocal(typeof(object));
+            il.Emit(OpCodes.Stloc, boxedReference);
+            arguments[index] = boxedReference;
+            writeBacks.Add((
+                reference,
+                cell,
+                argumentType.ElementType,
+                argumentType.IsDynamicReference,
+                ownsCell));
+        }
+
+        LocalBuilder argumentArray = il.DeclareLocal(typeof(object[]));
+        il.Emit(OpCodes.Ldc_I4, argumentCount);
+        il.Emit(OpCodes.Newarr, typeof(object));
+        il.Emit(OpCodes.Stloc, argumentArray);
+        for (int index = 0; index < arguments.Length; index++)
+        {
+            il.Emit(OpCodes.Ldloc, argumentArray);
+            il.Emit(OpCodes.Ldc_I4, index);
+            il.Emit(OpCodes.Ldloc, arguments[index]);
+            il.Emit(OpCodes.Stelem_Ref);
+        }
+
+        il.Emit(OpCodes.Ldsfld, hostField);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldstr, module.Sources[instruction.SourceIndex].FilePath);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Start);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
+        il.Emit(OpCodes.Ldstr, descriptor.ReturnTypeName ?? FletTypeFacts.Any);
+        il.Emit(OpCodes.Ldloc, argumentArray);
+        il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
+        LocalBuilder result = il.DeclareLocal(typeof(object));
+        il.Emit(OpCodes.Stloc, result);
+
+        foreach ((
+                     LocalBuilder reference,
+                     LocalBuilder cell,
+                     IlValueType element,
+                     bool isDynamic,
+                     LocalBuilder ownsCell) in writeBacks)
+        {
+            Label skipWriteBack = il.DefineLabel();
+            il.Emit(OpCodes.Ldloc, ownsCell);
+            il.Emit(OpCodes.Brfalse, skipWriteBack);
+            if (isDynamic)
+            {
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldloc, reference);
+                il.Emit(OpCodes.Ldloc, cell);
+                il.Emit(OpCodes.Callvirt, typeof(FletReferenceCell).GetProperty(nameof(FletReferenceCell.Value))!
+                    .GetMethod!);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.StoreReference)));
+                il.Emit(OpCodes.Pop);
+                il.MarkLabel(skipWriteBack);
+                continue;
+            }
+
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Ldloc, cell);
+            il.Emit(OpCodes.Callvirt, typeof(FletReferenceCell).GetProperty(nameof(FletReferenceCell.Value))!
+                .GetMethod!);
+            EmitConversion(il, IlValueType.Dynamic, element);
+            il.Emit(OpCodes.Stobj, element.ClrType);
+            il.MarkLabel(skipWriteBack);
+        }
+
+        il.Emit(OpCodes.Ldloc, result);
         TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType returnType);
         if (returnType.IsVoid)
         {

@@ -5,6 +5,7 @@ public sealed class FletModuleBuilder
     private readonly List<PendingNativeFunction> _functions = [];
     private readonly List<PendingNativeMember> _members = [];
     private readonly List<PendingNativeEvent> _events = [];
+    private readonly List<PendingNativeType> _types = [];
 
     internal FletModuleBuilder(FletModuleInfo info)
     {
@@ -18,6 +19,32 @@ public sealed class FletModuleBuilder
     internal IReadOnlyList<PendingNativeMember> Members => _members;
 
     internal IReadOnlyList<PendingNativeEvent> Events => _events;
+
+    internal IReadOnlyList<PendingNativeType> Types => _types;
+
+    /// <summary>Registers a source-visible native type, including types that currently have no members.</summary>
+    public void NativeType(string name, string? summary = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (_types.Any(type => string.Equals(type.Name, name, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException($"Native type '{name}' is already registered in module '{Info.Name}'.");
+        }
+
+        _types.Add(new PendingNativeType(name, summary, null));
+    }
+
+    /// <summary>Registers a source-visible native type backed by CLR object instances owned by this host.</summary>
+    public void NativeObjectType<T>(string name, string? summary = null) where T : class
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        if (_types.Any(type => string.Equals(type.Name, name, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException($"Native type '{name}' is already registered in module '{Info.Name}'.");
+        }
+
+        _types.Add(new PendingNativeType(name, summary, new NativeObjectTypeAdapter<T>()));
+    }
 
     /// <summary>Registers an event contract emitted by this native module.</summary>
     public void NativeEvent(string name, FletNativeEventInterface eventInterface)
@@ -57,7 +84,54 @@ public sealed class FletModuleBuilder
             realTimeSafe,
             mayAllocate,
             functionInterface,
-            implementation));
+            implementation,
+            null));
+    }
+
+    /// <summary>Registers the single constructor callable for a native type.</summary>
+    public void NativeConstructor(
+        string typeName,
+        int minimumArguments,
+        int maximumArguments,
+        FletNativeFunction implementation,
+        bool realTimeSafe = false,
+        bool mayAllocate = true,
+        FletNativeFunctionInterface? constructorInterface = null)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
+        ArgumentNullException.ThrowIfNull(implementation);
+        if (minimumArguments < 0)
+        {
+            throw new ArgumentOutOfRangeException(nameof(minimumArguments));
+        }
+        if (maximumArguments < minimumArguments)
+        {
+            throw new ArgumentOutOfRangeException(nameof(maximumArguments));
+        }
+        ValidateFunctionInterface(minimumArguments, maximumArguments, constructorInterface);
+        if (constructorInterface is not null &&
+            !string.Equals(constructorInterface.ReturnTypeName, typeName, StringComparison.Ordinal))
+        {
+            throw new ArgumentException(
+                "The native constructor interface return type must match typeName.",
+                nameof(constructorInterface));
+        }
+        if (_functions.Any(function => string.Equals(function.Name, typeName, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException(
+                $"Constructor or function '{typeName}' is already registered in module '{Info.Name}'.");
+        }
+        EnsureNativeType(typeName);
+
+        _functions.Add(new PendingNativeFunction(
+            typeName,
+            minimumArguments,
+            maximumArguments,
+            realTimeSafe,
+            mayAllocate,
+            constructorInterface,
+            implementation,
+            typeName));
     }
 
     private static void ValidateFunctionInterface(
@@ -147,6 +221,7 @@ public sealed class FletModuleBuilder
         ArgumentException.ThrowIfNullOrWhiteSpace(typeName);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(implementation);
+        EnsureNativeType(typeName);
 
         if (minimumArguments < 0)
             throw new ArgumentOutOfRangeException(nameof(minimumArguments));
@@ -172,6 +247,14 @@ public sealed class FletModuleBuilder
             memberInterface,
             implementation,
             setter));
+    }
+
+    private void EnsureNativeType(string typeName)
+    {
+        if (_types.All(type => !string.Equals(type.Name, typeName, StringComparison.Ordinal)))
+        {
+            _types.Add(new PendingNativeType(typeName, null, null));
+        }
     }
 
     private static void ValidateMemberInterface(
@@ -219,7 +302,8 @@ public sealed class FletModuleBuilder
         bool RealTimeSafe,
         bool MayAllocate,
         FletNativeFunctionInterface? Interface,
-        FletNativeFunction Implementation);
+        FletNativeFunction Implementation,
+        string? DeclaringTypeName);
 
     internal sealed record PendingNativeMember(
         string TypeName,
@@ -234,4 +318,9 @@ public sealed class FletModuleBuilder
         FletNativeFunction? Setter);
 
     internal sealed record PendingNativeEvent(string Name, FletNativeEventInterface Interface);
+
+    internal sealed record PendingNativeType(
+        string Name,
+        string? Summary,
+        INativeObjectTypeAdapter? ObjectAdapter);
 }

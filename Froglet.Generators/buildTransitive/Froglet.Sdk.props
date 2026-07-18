@@ -4,6 +4,25 @@
     <FrogletGeneratedNamespace Condition="'$(FrogletGeneratedNamespace)' == ''">
       Froglet.Generated
     </FrogletGeneratedNamespace>
+    <_FrogletObjPath>$(MSBuildProjectDirectory)/$(BaseIntermediateOutputPath)</_FrogletObjPath>
+    <_FrogletInterfacePath>$(_FrogletObjPath)Froglet/interfaces</_FrogletInterfacePath>
+    <_FrogletGeneratedPath>$(BaseIntermediateOutputPath)Froglet/generated</_FrogletGeneratedPath>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(EnableFrogletNativeInterfaceGeneration)' != 'false'">
+    <EmitCompilerGeneratedFiles>true</EmitCompilerGeneratedFiles>
+  </PropertyGroup>
+
+  <Choose>
+    <When Condition="'$(FrogletNativeInterfaceOutputPath)' == ''">
+      <PropertyGroup>
+        <FrogletNativeInterfaceOutputPath>$(_FrogletInterfacePath)</FrogletNativeInterfaceOutputPath>
+      </PropertyGroup>
+    </When>
+  </Choose>
+
+  <PropertyGroup Condition="'$(CompilerGeneratedFilesOutputPath)' == ''">
+    <CompilerGeneratedFilesOutputPath>$(_FrogletGeneratedPath)</CompilerGeneratedFilesOutputPath>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(EnableFrogletGenerator)' != 'false'">
