@@ -103,6 +103,7 @@ catch (Exception exception) when (exception is IOException or UnauthorizedAccess
 }
 
 FletHost host = new FletHostBuilder()
+            .AddStandardLoweringHandlers()
     .AddModule(new StandardFletModule(Console.Out), exposeGlobally: true)
     .Build();
 FletCompilationResult compilation = FletCompilation.Create(source, filePath).Compile(host);

@@ -1,5 +1,6 @@
 using System.Text;
 using Froglet.Diagnostics;
+using Froglet.Extensions;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
 using Froglet.Syntax;
@@ -92,13 +93,17 @@ internal sealed class SourceModuleGraphBuilder
     private readonly List<SourceText> _sources = [];
     private readonly Dictionary<string, FletFeatureManifest> _activeFeatures = new(StringComparer.Ordinal);
 
+    private readonly FletExtensionPipeline? _extensions;
+
     private SourceModuleGraphBuilder(
         SyntaxTree entryTree,
         FletHost host,
-        FletProjectSettings projectSettings)
+        FletProjectSettings projectSettings,
+        FletExtensionPipeline? extensions)
     {
         _host = host;
         _projectSettings = projectSettings;
+        _extensions = extensions;
         string entryPath = entryTree.Text.FilePath;
         if (!IsMemoryPath(entryPath))
             _sourceRoot = Path.GetDirectoryName(Path.GetFullPath(entryPath));
@@ -109,9 +114,10 @@ internal sealed class SourceModuleGraphBuilder
     public static SourceModuleGraphResult Build(
         SyntaxTree entryTree,
         FletHost host,
-        FletProjectSettings projectSettings)
+        FletProjectSettings projectSettings,
+        FletExtensionPipeline? extensions = null)
     {
-        SourceModuleGraphBuilder builder = new(entryTree, host, projectSettings);
+        SourceModuleGraphBuilder builder = new(entryTree, host, projectSettings, extensions);
         builder.ValidateAutoIncludes();
         builder.ValidateFeatureAuthorizations();
         if (builder._diagnostics.Count > 0)
@@ -571,11 +577,25 @@ internal sealed class SourceModuleGraphBuilder
         }
     }
 
+    private bool TryGetInstalledManifest(string featureName, out FletFeatureManifest? manifest)
+    {
+        if (_host.TryGetFeatureManifest(featureName, out manifest))
+            return true;
+        if (_extensions is not null &&
+            _extensions.Packages.TryGetFeature(featureName, out FletResolvedFeature? feature))
+        {
+            manifest = feature!.Manifest;
+            return true;
+        }
+        manifest = null;
+        return false;
+    }
+
     private void ValidateFeatureAuthorizations()
     {
         foreach (FletProjectFeatureAuthorization authorization in _projectSettings.AuthorizedFeatures)
         {
-            if (_host.TryGetFeatureManifest(authorization.Name, out _))
+            if (TryGetInstalledManifest(authorization.Name, out _))
                 continue;
 
             _diagnostics.Report(
@@ -607,7 +627,7 @@ internal sealed class SourceModuleGraphBuilder
                 continue;
             }
 
-            if (!_host.TryGetFeatureManifest(featureName, out FletFeatureManifest? manifest) || manifest is null)
+            if (!TryGetInstalledManifest(featureName, out FletFeatureManifest? manifest) || manifest is null)
             {
                 Report(
                     "FLET1601",
@@ -703,7 +723,7 @@ internal sealed class SourceModuleGraphBuilder
             return null;
         }
 
-        SyntaxTree tree = SyntaxTree.Parse(source, modulePath);
+        SyntaxTree tree = ParseModuleTree(source, modulePath);
         if (tree.Diagnostics.Count > 0)
         {
             _diagnostics.AddRange(tree.Diagnostics);
@@ -714,6 +734,13 @@ internal sealed class SourceModuleGraphBuilder
         _modulesByPath.Add(key, module);
         VisitModule(module, key);
         return module;
+    }
+
+    private SyntaxTree ParseModuleTree(string source, string modulePath)
+    {
+        if (_extensions is null || !_extensions.HasInstalledExtensions)
+            return SyntaxTree.Parse(source, modulePath);
+        return _extensions.ParseAndLower(SourceText.From(source, modulePath), _diagnostics);
     }
 
     private SourceModule? LoadIncludedModule(
@@ -740,7 +767,7 @@ internal sealed class SourceModuleGraphBuilder
             return null;
         }
 
-        SyntaxTree tree = SyntaxTree.Parse(source, modulePath);
+        SyntaxTree tree = ParseModuleTree(source, modulePath);
         if (tree.Diagnostics.Count > 0)
         {
             _diagnostics.AddRange(tree.Diagnostics);

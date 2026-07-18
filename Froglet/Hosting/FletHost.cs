@@ -37,6 +37,14 @@ public sealed class FletHost
         _features = features;
     }
 
+    /// <summary>The JSON language-extension packages installed on this host.</summary>
+    public IReadOnlyList<Froglet.Extensions.FletPackage> Packages { get; internal set; } =
+        Array.Empty<Froglet.Extensions.FletPackage>();
+
+    /// <summary>The explicitly registered lowering handlers, by stable id.</summary>
+    public IReadOnlyDictionary<string, Froglet.Extensions.IFletLoweringHandler> LoweringHandlers
+    { get; internal set; } = new Dictionary<string, Froglet.Extensions.IFletLoweringHandler>(StringComparer.Ordinal);
+
     public bool TryResolveFunction(string name, out NativeFunctionDescriptor? descriptor) =>
         _functionsByName.TryGetValue(name, out descriptor);
 

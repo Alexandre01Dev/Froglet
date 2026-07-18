@@ -32,6 +32,7 @@ internal static class FletProjectManifestLoader
         HashSet<string> includedModules = new(StringComparer.Ordinal);
         List<FletProjectFeatureAuthorization> features = [];
         HashSet<string> authorizedFeatures = new(StringComparer.Ordinal);
+        List<string> packageReferences = [];
         FletProjectStartup? startup = null;
         int lineStart = 0;
 
@@ -49,6 +50,7 @@ internal static class FletProjectManifestLoader
                 includedModules,
                 features,
                 authorizedFeatures,
+                packageReferences,
                 ref startup,
                 diagnostics);
             if (lineEnd == text.Length)
@@ -62,7 +64,7 @@ internal static class FletProjectManifestLoader
         if (diagnostics.Count > 0)
             return new FletProjectManifestResult(null, diagnostics.ToArray());
 
-        FletProjectManifest manifest = new(filePath, includes, features, startup);
+        FletProjectManifest manifest = new(filePath, includes, features, startup, packageReferences);
         return new FletProjectManifestResult(manifest, Array.Empty<Diagnostic>());
     }
 
@@ -94,6 +96,7 @@ internal static class FletProjectManifestLoader
         HashSet<string> includedModules,
         List<FletProjectFeatureAuthorization> features,
         HashSet<string> authorizedFeatures,
+        List<string> packageReferences,
         ref FletProjectStartup? startup,
         DiagnosticBag diagnostics)
     {
@@ -124,11 +127,36 @@ internal static class FletProjectManifestLoader
             return;
         }
 
+        if (string.Equals(parts[0], "package", StringComparison.Ordinal))
+        {
+            if (parts.Length != 2)
+            {
+                diagnostics.Report(
+                    "FLET1706",
+                    "Expected 'package <relative-path>' in the Froglet project manifest.",
+                    source,
+                    span);
+                return;
+            }
+            if (packageReferences.Contains(parts[1], StringComparer.Ordinal))
+            {
+                diagnostics.Report(
+                    "FLET1706",
+                    $"Package '{parts[1]}' is already installed by this project.",
+                    source,
+                    span);
+                return;
+            }
+            packageReferences.Add(parts[1]);
+            return;
+        }
+
         if (parts.Length != 2 || !string.Equals(parts[0], "include", StringComparison.Ordinal))
         {
             diagnostics.Report(
                 "FLET1501",
-                "Expected an 'include', 'feature', or 'startup' declaration in the Froglet project manifest.",
+                "Expected an 'include', 'feature', 'package', or 'startup' declaration " +
+                "in the Froglet project manifest.",
                 source,
                 span);
             return;

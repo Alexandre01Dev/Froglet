@@ -275,6 +275,14 @@ internal sealed class BytecodeCompiler
     {
         switch (statement)
         {
+            case ExtensionDeclarationSyntax or AnnotationStatementSyntax:
+                // The lowering boundary must eliminate every extension node; reaching one here is
+                // an internal pipeline failure, never a user error.
+                Report(
+                    "FLET1717",
+                    "Internal error: an extension syntax node survived the lowering boundary.",
+                    statement.Span);
+                break;
             case ImportDeclarationSyntax:
             case IncludeDeclarationSyntax:
             case UseDeclarationSyntax:

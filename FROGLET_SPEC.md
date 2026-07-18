@@ -1064,9 +1064,33 @@ when the manifest is unknown, unauthorized, requests an ungranted permission, la
 with another active feature, or is activated twice. `use` is legal only at module scope, emits no bytecode, and cannot
 download or execute an unregistered plugin. Embedded source trusts manifests explicitly registered by its host.
 
-`FletCompilationResult.Features` exposes the immutable union of successfully activated manifests. The current
-milestone establishes activation and permission metadata only; JSON package loading, annotation schemas, controlled
-parse shapes, and lowering are specified for later milestones.
+`FletCompilationResult.Features` exposes the immutable union of successfully activated manifests.
+
+JSON language-extension packages are implemented. A project installs a package with a manifest line
+`package <relative-path>` pointing at a `froglet-package.json` file (or a directory containing one) inside the
+project; embedded hosts install packages with `FletHostBuilder.AddPackage`. A package declares an id, a version, a
+minimum Froglet version, dependencies with minimum versions, and one or more independently activatable features.
+Each feature may declare controlled syntax shortcuts, annotations, diagnostics-producing validation, declarative
+lowering templates, references to registered lowering handlers, documentation, and snippets. Resolution is
+deterministic: duplicate packages or features (`FLET1705`), incompatible Froglet versions (`FLET1702`), missing or
+outdated dependencies (`FLET1703`), dependency cycles (`FLET1704`), and unsafe or unreadable package paths
+(`FLET1706`, `FLET1701`) are stable diagnostics. `use vendor.feature` activates an installed, authorized feature;
+before parsing, the compiler scans the module's `use` directives so activated keywords parse through controlled
+pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the exact `use`
+line to add. Keyword conflicts between two active manifests name both features (`FLET1707`) and reserved Froglet
+words are rejected as extension keywords (`FLET1708`).
+
+Activated syntaxes parse into intermediate extension nodes that never survive the lowering boundary: a pure,
+deterministic pass expands every extension into standard Froglet declarations (classes, structs, globals,
+functions, expression statements, or passthroughs with normalized metadata), preserving origin spans, enforcing
+declared contexts (`FLET1710`), bounding expansion depth (`FLET1711`), and rejecting generated-name collisions
+(`FLET1716`). Generic `@Name(arguments)` annotations belong to the base grammar; their names, targets, parameters,
+repeatability, documentation, metadata, and handlers come only from active manifests (`FLET1712`–`FLET1714`).
+Behavior beyond declarative lowering is reached exclusively through versioned handlers registered explicitly on the
+host by id; a manifest referencing an unknown, incompatible, or insufficiently authorized handler reports
+`FLET1715`. Handlers build ordinary Froglet nodes through an origin-anchored factory and cannot touch the lexer,
+the parser, the type checker, or any backend. The VM, the IL backend, and the future AOT backend compile only the
+lowered standard tree; no backend knows any extension keyword.
 
 The standalone runner accepts either a `.flet` or `.fletproj` input. A direct `.flet` remains an explicit entry and
 does not inherit the manifest startup selection. A `.fletproj` requires `startup`; `--root`, `--function`, and
@@ -1196,6 +1220,24 @@ FLET1504 auto-included native module is not registered by the host
 FLET1507 invalid feature authorization in froglet.fletproj
 FLET1508 duplicate feature authorization in froglet.fletproj
 FLET1601 feature manifest is not installed
+FLET1701 invalid package JSON document or schema violation
+FLET1702 package requires an incompatible Froglet version
+FLET1703 package dependency missing or below its minimum version
+FLET1704 package dependency cycle
+FLET1705 duplicate package id or duplicate feature across packages
+FLET1706 invalid, unsafe, duplicate, or unreadable package path
+FLET1707 syntax or annotation conflict between two active manifests
+FLET1708 invalid pattern or reserved word used as an extension keyword
+FLET1709 installed extension syntax used without its `use` activation
+FLET1710 extension syntax used in an invalid context
+FLET1711 extension lowering exceeded the maximum expansion depth
+FLET1712 annotation is not declared by any active manifest
+FLET1713 annotation target is missing or invalid
+FLET1714 invalid annotation arguments or non-repeatable duplication
+FLET1715 lowering handler unknown, version-incompatible, or not permitted
+FLET1716 generated declaration name collision
+FLET1717 internal: extension node survived the lowering boundary
+FLET1718 extension construct does not match its declared pattern
 FLET1602 feature is not authorized by froglet.fletproj
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module

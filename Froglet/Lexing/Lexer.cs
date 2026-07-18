@@ -263,6 +263,7 @@ public sealed class Lexer
                     ':' => SyntaxKind.ColonToken,
                     ',' => SyntaxKind.CommaToken,
                     ';' => SyntaxKind.SemicolonToken,
+                    '@' => SyntaxKind.AtToken,
                     _ => SyntaxKind.BadToken
                 };
                 _position++;

@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "id": "example.shortcuts",
+  "version": "1.0.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "documentation": "External language shortcuts demonstrating the JSON extension framework.",
+  "features": [
+    {
+      "name": "example.components",
+      "documentation": "component <Name> { fields } declares a plain data component class.",
+      "syntaxes": [
+        {
+          "id": "component",
+          "category": "typeDeclaration",
+          "contexts": ["topLevel"],
+          "documentation": "Declares a component type that lowers to a standard class.",
+          "snippet": "component ${1:Name} {\n\t$0\n}",
+          "pattern": [
+            { "kind": "keyword", "text": "component" },
+            { "kind": "identifier", "capture": "name" },
+            { "kind": "classBody", "capture": "body" }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "class",
+                "name": { "capture": "name" },
+                "body": { "capture": "body" },
+                "metadata": { "kind": "example.component" }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "example.storage",
+      "documentation": "shared <Type> <name> [= value]; declares project-shared storage.",
+      "syntaxes": [
+        {
+          "id": "shared",
+          "category": "topLevelDeclaration",
+          "contexts": ["topLevel"],
+          "documentation": "Declares a shared global that lowers to a standard global variable.",
+          "snippet": "shared ${1:Int} ${2:name};",
+          "pattern": [
+            { "kind": "keyword", "text": "shared" },
+            { "kind": "typeReference", "capture": "type" },
+            { "kind": "identifier", "capture": "name" },
+            {
+              "kind": "optional",
+              "elements": [
+                { "kind": "punctuation", "text": "=" },
+                { "kind": "expression", "capture": "value" }
+              ]
+            }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "global",
+                "type": { "capture": "type" },
+                "name": { "capture": "name" },
+                "initializer": { "capture": "value", "optional": true },
+                "metadata": { "kind": "example.shared" }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "example.singleton",
+      "permissions": ["declarative", "compiler"],
+      "documentation": "singleton class <Name> { members } adds a lazily created Instance() accessor.",
+      "syntaxes": [
+        {
+          "id": "singletonClass",
+          "category": "typeDeclaration",
+          "contexts": ["topLevel"],
+          "documentation": "Declares a singleton class with a generated static Instance() accessor.",
+          "snippet": "singleton class ${1:Name} {\n\t$0\n}",
+          "pattern": [
+            { "kind": "keyword", "text": "singleton" },
+            { "kind": "keyword", "text": "class" },
+            { "kind": "identifier", "capture": "name" },
+            { "kind": "classBody", "capture": "body" }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "class",
+                "name": { "capture": "name" },
+                "body": { "capture": "body" },
+                "handlers": [
+                  { "id": "froglet.lowering.lazyInstance", "version": "1.0" }
+                ],
+                "metadata": { "kind": "example.singleton" }
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "name": "example.annotations",
+      "permissions": ["declarative", "compiler"],
+      "documentation": "Annotations generating equality hooks and attaching category metadata.",
+      "annotations": [
+        {
+          "name": "GenerateEquality",
+          "targets": ["class", "struct"],
+          "repeatable": false,
+          "documentation": "Generates structural equals and hashCode over the declared fields.",
+          "handler": { "id": "froglet.lowering.generateEquality", "version": "1.0" }
+        },
+        {
+          "name": "Category",
+          "targets": ["class", "global", "function"],
+          "repeatable": false,
+          "documentation": "Attaches a normalized category metadata record to the declaration.",
+          "parameters": [
+            { "name": "Name", "type": "String", "required": true }
+          ],
+          "metadata": { "kind": "example.category" }
+        }
+      ]
+    }
+  ]
+}
