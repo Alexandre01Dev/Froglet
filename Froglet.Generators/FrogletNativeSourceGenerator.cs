@@ -140,6 +140,14 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
         DiagnosticSeverity.Error,
         true);
 
+    private static readonly DiagnosticDescriptor ContradictoryPolicy = new(
+        "FROGGEN115",
+        "Contradictory Froglet native policy",
+        "C# method '{0}' declares a contradictory real-time or allocation policy: {1}",
+        "Froglet",
+        DiagnosticSeverity.Error,
+        true);
+
     public void Initialize(IncrementalGeneratorInitializationContext context)
     {
         IncrementalValuesProvider<NativeModuleCandidate> modules = context.SyntaxProvider
@@ -564,6 +572,23 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
                 out string? reason))
         {
             return ReportInvalidConstructor(context, method, reason!);
+        }
+
+        if (GetNamedBool(attribute, "RealTimeSafe"))
+        {
+            return ReportContradictoryConstructorPolicy(
+                context,
+                method,
+                "construction allocates its handle or registered instance and is excluded from " +
+                "real-time callbacks, so a native constructor cannot declare RealTimeSafe = true");
+        }
+        if (!GetNamedBool(attribute, "MayAllocate", defaultValue: true))
+        {
+            return ReportContradictoryConstructorPolicy(
+                context,
+                method,
+                "construction allocates its handle or registered instance, so a native constructor " +
+                "must keep MayAllocate = true");
         }
 
         string? attributeSummary = GetNamedString(attribute, "Summary");
@@ -1920,6 +1945,19 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
     {
         context.ReportDiagnostic(Diagnostic.Create(
             InvalidConstructor,
+            method.Locations.FirstOrDefault(),
+            method.ToDisplayString(),
+            reason));
+        return null;
+    }
+
+    private static NativeConstructorModel? ReportContradictoryConstructorPolicy(
+        SourceProductionContext context,
+        IMethodSymbol method,
+        string reason)
+    {
+        context.ReportDiagnostic(Diagnostic.Create(
+            ContradictoryPolicy,
             method.Locations.FirstOrDefault(),
             method.ToDisplayString(),
             reason));

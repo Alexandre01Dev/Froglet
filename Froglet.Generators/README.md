@@ -113,4 +113,7 @@ to the analyzer, and no runtime reflection or assembly scanning is used.
 
 `FROGGEN101` through `FROGGEN105` report invalid or duplicate module/function declarations. `FROGGEN106` reports a
 failure while validating or writing the generated interface payload. `FROGGEN107` through `FROGGEN114` report
-invalid or duplicate native types, constructors, members, properties, and events.
+invalid or duplicate native types, constructors, members, properties, and events. `FROGGEN115` reports a
+contradictory real-time or allocation policy: native construction allocates its handle or registered instance and is
+excluded from real-time callbacks, so `[FletConstructor]` declarations cannot claim `RealTimeSafe = true` or
+`MayAllocate = false`.
