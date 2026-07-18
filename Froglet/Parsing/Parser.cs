@@ -1,19 +1,22 @@
 using Froglet.Diagnostics;
+using Froglet.Extensions;
 using Froglet.Lexing;
 using Froglet.Syntax;
 using Froglet.Text;
 
 namespace Froglet.Parsing;
 
-internal sealed class Parser
+internal sealed partial class Parser
 {
     private readonly SourceText _source;
     private readonly SyntaxToken[] _tokens;
+    private readonly FletActiveSyntaxSet _extensions;
     private int _position;
 
-    public Parser(SourceText source)
+    public Parser(SourceText source, FletActiveSyntaxSet? extensions = null)
     {
         _source = source;
+        _extensions = extensions ?? FletActiveSyntaxSet.Empty;
         Lexer lexer = new(source);
         _tokens = lexer.LexAll()
             .Where(token => token.Kind != SyntaxKind.BadToken)
@@ -95,6 +98,12 @@ internal sealed class Parser
 
         if (Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword or SyntaxKind.RefKeyword)
             return ParseVariableDeclaration();
+
+        if (Current.Kind == SyntaxKind.AtToken)
+            return ParseAnnotationStatement();
+
+        if (TryParseExtensionStatement(memberContext: false, out StatementSyntax? extensionStatement))
+            return extensionStatement!;
 
         if (IsTypeFirstVariableDeclarationStart())
             return ParseVariableDeclaration();
@@ -300,42 +309,7 @@ internal sealed class Parser
             }
         }
         SyntaxToken openBraceToken = MatchToken(SyntaxKind.OpenBraceToken);
-        List<StatementSyntax> members = [];
-        SkipSeparators();
-
-        while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
-        {
-            if (IsFunctionDeclarationStart())
-            {
-                members.Add(ParseFunctionDeclaration());
-            }
-            else if (Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword or
-                SyntaxKind.PrivateKeyword or SyntaxKind.ReadonlyKeyword or SyntaxKind.StaticKeyword ||
-                IsTypeFirstVariableDeclarationStart())
-            {
-                members.Add(ParseClassFieldDeclaration());
-            }
-            else if (Current.Kind == SyntaxKind.InitKeyword)
-            {
-                members.Add(ParseConstructorDeclaration());
-            }
-            else
-            {
-                Diagnostics.Report(
-                    "FLET1106",
-                    "A class body can contain only fields, a constructor, and methods.",
-                    _source,
-                    Current.Span);
-                members.Add(ParseStatement());
-            }
-
-            if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
-                SkipSeparators();
-            else if (Current.Kind != SyntaxKind.CloseBraceToken)
-                Diagnostics.Report("FLET1101", "Expected ';' or a line break between class members.",
-                    _source, Current.Span);
-        }
-
+        List<StatementSyntax> members = ParseClassBodyMembers();
         SyntaxToken closeBraceToken = MatchToken(SyntaxKind.CloseBraceToken);
         return new ClassDeclarationSyntax(
             abstractKeyword,
@@ -349,6 +323,54 @@ internal sealed class Parser
             openBraceToken,
             members,
             closeBraceToken);
+    }
+
+    private List<StatementSyntax> ParseClassBodyMembers()
+    {
+        List<StatementSyntax> members = [];
+        SkipSeparators();
+
+        while (Current.Kind is not SyntaxKind.CloseBraceToken and not SyntaxKind.EndOfFileToken)
+        {
+            members.Add(ParseClassMember());
+
+            if (Current.Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
+                SkipSeparators();
+            else if (Current.Kind != SyntaxKind.CloseBraceToken)
+                Diagnostics.Report("FLET1101", "Expected ';' or a line break between class members.",
+                    _source, Current.Span);
+        }
+
+        return members;
+    }
+
+    private StatementSyntax ParseClassMember()
+    {
+        if (IsFunctionDeclarationStart())
+            return ParseFunctionDeclaration();
+
+        if (Current.Kind == SyntaxKind.AtToken)
+            return ParseAnnotationStatement();
+
+        if (TryParseExtensionStatement(memberContext: true, out StatementSyntax? extensionMember))
+            return extensionMember!;
+
+        if (Current.Kind is SyntaxKind.VarKeyword or SyntaxKind.ConstKeyword or
+            SyntaxKind.PrivateKeyword or SyntaxKind.ReadonlyKeyword or SyntaxKind.StaticKeyword ||
+            IsTypeFirstVariableDeclarationStart())
+        {
+            return ParseClassFieldDeclaration();
+        }
+
+        if (Current.Kind == SyntaxKind.InitKeyword)
+            return ParseConstructorDeclaration();
+
+        Diagnostics.Report(
+            "FLET1106",
+            "A class body can contain only fields, a constructor, and methods.",
+            _source,
+            Current.Span);
+        return ParseStatement();
     }
 
     private InterfaceDeclarationSyntax ParseInterfaceDeclaration()
@@ -1207,6 +1229,9 @@ internal sealed class Parser
 
     private ExpressionSyntax ParsePrimaryExpression()
     {
+        if (TryParseExtensionExpression(out ExpressionSyntax? extensionExpression))
+            return extensionExpression!;
+
         int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken &&
             Peek(1).Kind == SyntaxKind.LessToken
                 ? GetTypeReferenceTokenLength(0)

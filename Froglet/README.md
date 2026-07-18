@@ -209,8 +209,48 @@ import core.createSprite;
 functions and classes also take priority, so an auto-include does not prevent a source file from declaring a symbol
 with the same name. Auto-includes are expanded and linked during compilation and add no runtime lookup cost.
 
-The manifest is intentionally small for now. A future compatible extension will describe downloadable libraries;
-online package resolution is not implemented yet.
+### JSON Language-Extension Packages
+
+A project can install external language shortcuts from JSON packages. A `package <relative-path>` manifest line
+points at a `froglet-package.json` inside the project (embedded hosts use `FletHostBuilder.AddPackage`), the
+`feature` lines authorize its features, and a source module activates one with `use`:
+
+```text
+# froglet.fletproj
+include std
+package example-shortcuts
+feature example.components
+feature example.singleton compiler
+```
+
+```flet
+use example.components;
+use example.singleton;
+
+component TestComponent {
+    Int health;
+}
+
+singleton class GameServices {
+    Int startedAt;
+}
+
+GameServices services = GameServices.Instance();
+```
+
+The keywords `component`, `shared`, and `singleton` are not part of Froglet: they come entirely from the example
+package's JSON manifests (`Examples/Froglet/packages`). Activated syntaxes parse through controlled pattern
+shapes, produce intermediate extension nodes, and a pure lowering pass expands them into standard Froglet
+declarations before semantic analysis — the VM, IL, and future AOT backends never see the original keyword.
+Annotations such as `@GenerateEquality` and `@Category(Name = "…")` are declared the same way. Behavior beyond
+declarative lowering goes through versioned handlers registered explicitly on the host
+(`FletHostBuilder.AddStandardLoweringHandlers()` registers the first-party lazy-instance and equality
+generators); a manifest can only reference already registered handler ids and never a reflection-loaded type.
+Packages, versions, dependencies, conflicts, and permissions are validated deterministically with the
+`FLET1701`–`FLET1718` diagnostic family. The JSON contract is documented by
+[`froglet-package.schema.json`](../Examples/Froglet/packages/froglet-package.schema.json).
+
+Online package resolution is not implemented; packages are local, explicit, and never downloaded implicitly.
 
 ### Generated C# Bindings
 

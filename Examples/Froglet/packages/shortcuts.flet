@@ -1,0 +1,24 @@
+use example.components;
+use example.storage;
+use example.singleton;
+
+component TestComponent {
+    Int health;
+}
+
+shared Int score;
+
+singleton class GameServices {
+    Int startedAt;
+}
+
+TestComponent first = TestComponent();
+first.health = 7;
+score = 41;
+score += 1;
+
+GameServices services = GameServices.Instance();
+Bool sameInstance = services == GameServices.Instance();
+print("component health", first.health);
+print("shared score", score);
+print("singleton stable", sameInstance);

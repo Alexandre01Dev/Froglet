@@ -43,6 +43,7 @@ public enum SyntaxKind
     ColonToken,
     CommaToken,
     SemicolonToken,
+    AtToken,
     VarKeyword,
     ConstKeyword,
     RefKeyword,
@@ -136,5 +137,7 @@ public enum SyntaxKind
     GenericConstructionExpression,
     ListExpression,
     MapEntry,
-    MapExpression
+    MapExpression,
+    ExtensionDeclaration,
+    AnnotationStatement
 }

@@ -12,14 +12,19 @@ public sealed class FletProjectManifest
         string filePath,
         IReadOnlyList<FletAutoInclude> autoIncludes,
         IReadOnlyList<FletProjectFeatureAuthorization> authorizedFeatures,
-        FletProjectStartup? startup)
+        FletProjectStartup? startup,
+        IReadOnlyList<string>? packageReferences = null)
     {
         FilePath = filePath;
         AutoIncludes = autoIncludes.Select(include => include.ModuleName).ToArray();
         Includes = autoIncludes;
         AuthorizedFeatures = authorizedFeatures;
         Startup = startup;
+        PackageReferences = packageReferences ?? Array.Empty<string>();
     }
+
+    /// <summary>Project-relative paths of installed JSON language-extension packages.</summary>
+    public IReadOnlyList<string> PackageReferences { get; }
 
     public string FilePath { get; }
 

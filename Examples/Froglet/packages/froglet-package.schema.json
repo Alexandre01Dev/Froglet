@@ -1,0 +1,200 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://frogengine.dev/schemas/froglet-package.schema.json",
+  "title": "Froglet language-extension package",
+  "description": "Schema v1: activatable feature manifests with syntax shortcuts, annotations, and lowerings.",
+  "type": "object",
+  "required": ["schemaVersion", "id", "version", "features"],
+  "properties": {
+    "schemaVersion": { "const": 1 },
+    "id": { "$ref": "#/$defs/qualifiedName" },
+    "version": { "$ref": "#/$defs/version" },
+    "froglet": {
+      "type": "object",
+      "properties": { "minimumVersion": { "$ref": "#/$defs/version" } }
+    },
+    "documentation": { "type": "string" },
+    "dependencies": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "minimumVersion"],
+        "properties": {
+          "id": { "$ref": "#/$defs/qualifiedName" },
+          "minimumVersion": { "$ref": "#/$defs/version" }
+        }
+      }
+    },
+    "features": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "$ref": "#/$defs/feature" }
+    }
+  },
+  "$defs": {
+    "qualifiedName": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$" },
+    "identifier": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+    "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+){0,3}$" },
+    "permission": { "enum": ["declarative", "runtime", "compiler", "native"] },
+    "handlerReference": {
+      "type": "object",
+      "required": ["id", "version"],
+      "properties": {
+        "id": { "$ref": "#/$defs/qualifiedName" },
+        "version": { "$ref": "#/$defs/version" }
+      }
+    },
+    "feature": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "name": { "$ref": "#/$defs/qualifiedName" },
+        "permissions": { "type": "array", "items": { "$ref": "#/$defs/permission" } },
+        "requiredModules": { "type": "array", "items": { "$ref": "#/$defs/qualifiedName" } },
+        "incompatibleFeatures": { "type": "array", "items": { "$ref": "#/$defs/qualifiedName" } },
+        "documentation": { "type": "string" },
+        "syntaxes": { "type": "array", "items": { "$ref": "#/$defs/syntax" } },
+        "annotations": { "type": "array", "items": { "$ref": "#/$defs/annotation" } }
+      }
+    },
+    "syntax": {
+      "type": "object",
+      "required": ["id", "category", "pattern", "lowering"],
+      "properties": {
+        "id": { "$ref": "#/$defs/identifier" },
+        "category": {
+          "enum": [
+            "topLevelDeclaration", "typeDeclaration", "memberDeclaration",
+            "modifier", "statement", "expressionHead", "annotation"
+          ]
+        },
+        "contexts": {
+          "type": "array",
+          "items": { "enum": ["topLevel", "classBody", "block", "expression"] }
+        },
+        "documentation": { "type": "string" },
+        "snippet": { "type": "string" },
+        "pattern": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/patternElement" }
+        },
+        "lowering": { "$ref": "#/$defs/lowering" }
+      }
+    },
+    "patternElement": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "keyword", "punctuation", "identifier", "qualifiedName", "typeReference",
+            "parameterList", "expression", "statement", "block", "classBody",
+            "memberDeclaration", "optional", "repeat", "choice"
+          ]
+        },
+        "text": { "type": "string" },
+        "capture": { "$ref": "#/$defs/identifier" },
+        "separator": { "type": "string" },
+        "maxCount": { "type": "integer", "minimum": 1, "maximum": 256 },
+        "elements": { "type": "array", "items": { "$ref": "#/$defs/patternElement" } }
+      }
+    },
+    "lowering": {
+      "type": "object",
+      "required": ["declarations"],
+      "properties": {
+        "declarations": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/loweredDeclaration" }
+        }
+      }
+    },
+    "loweredDeclaration": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": {
+          "enum": ["class", "struct", "global", "function", "expressionStatement", "passthrough"]
+        },
+        "name": { "$ref": "#/$defs/templateValue" },
+        "type": { "$ref": "#/$defs/templateValue" },
+        "body": { "$ref": "#/$defs/templateValue" },
+        "initializer": { "$ref": "#/$defs/templateValue" },
+        "parameters": { "$ref": "#/$defs/templateValue" },
+        "interfaces": { "type": "array", "items": { "$ref": "#/$defs/identifier" } },
+        "fields": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["type", "name"],
+            "properties": {
+              "type": { "$ref": "#/$defs/templateValue" },
+              "name": { "$ref": "#/$defs/templateValue" },
+              "static": { "type": "boolean" },
+              "private": { "type": "boolean" },
+              "default": { "$ref": "#/$defs/expressionTemplate" }
+            }
+          }
+        },
+        "handlers": { "type": "array", "items": { "$ref": "#/$defs/handlerReference" } },
+        "expression": { "$ref": "#/$defs/expressionTemplate" },
+        "passthroughCapture": { "$ref": "#/$defs/identifier" },
+        "metadata": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    },
+    "templateValue": {
+      "type": "object",
+      "properties": {
+        "capture": { "$ref": "#/$defs/identifier" },
+        "template": { "type": "string" },
+        "optional": { "type": "boolean" }
+      }
+    },
+    "expressionTemplate": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "enum": ["capture", "intLiteral", "stringTemplate", "call", "binary"] },
+        "capture": { "$ref": "#/$defs/identifier" },
+        "value": { "type": "integer" },
+        "template": { "type": "string" },
+        "name": { "$ref": "#/$defs/identifier" },
+        "operator": { "enum": ["+", "-", "*", "/", "%", "==", "!=", "&&", "||", "??"] },
+        "arguments": { "type": "array", "items": { "$ref": "#/$defs/expressionTemplate" } },
+        "left": { "$ref": "#/$defs/expressionTemplate" },
+        "right": { "$ref": "#/$defs/expressionTemplate" }
+      }
+    },
+    "annotation": {
+      "type": "object",
+      "required": ["name", "targets"],
+      "properties": {
+        "name": { "$ref": "#/$defs/identifier" },
+        "targets": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "enum": ["class", "struct", "global", "function"] }
+        },
+        "repeatable": { "type": "boolean" },
+        "documentation": { "type": "string" },
+        "parameters": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "type"],
+            "properties": {
+              "name": { "$ref": "#/$defs/identifier" },
+              "type": { "enum": ["String", "Int", "Bool", "Float"] },
+              "required": { "type": "boolean" },
+              "default": {}
+            }
+          }
+        },
+        "handler": { "$ref": "#/$defs/handlerReference" },
+        "metadata": { "type": "object", "additionalProperties": { "type": "string" } }
+      }
+    }
+  }
+}

@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 391 Froglet tests and 70 Core tests passing at the current checkpoint
+- [x] Test baseline: 412 Froglet tests and 70 Core tests passing at the current checkpoint
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -157,6 +157,41 @@ Primary evidence: `Froglet/Hosting`, `Core/Scripting/FrogletBindings`, event tes
 
 Primary evidence: the feature-manifest types under `Froglet`, project loading, and
 `Tests/Froglet.Tests/ProjectManifestTests.cs`.
+
+## JSON Language-Extension Packages
+
+- [x] Versioned `froglet-package.json` schema (schema version 1) with id, version, Froglet compatibility,
+  dependencies, documentation, and independently activatable features
+- [x] Manual, reflection-free JSON reading with precise per-path schema diagnostics and a stable content hash
+- [x] Project installation via `package <relative-path>` manifest lines with traversal-safe resolution, plus
+  embedded installation via `FletHostBuilder.AddPackage`
+- [x] Deterministic package resolution: duplicates, Froglet-version compatibility, dependency minimums, and
+  dependency cycles (`FLET1701`–`FLET1706`)
+- [x] `use`-driven activation of package features through the existing authorization pipeline, scanned before
+  parsing so activated keywords parse through controlled JSON-declared pattern shapes
+- [x] Pattern model: keyword, punctuation, identifier, qualifiedName, typeReference, parameterList, expression,
+  statement, block, classBody, memberDeclaration, optional, bounded repeat, and choice elements
+- [x] Categories: top-level declarations, type declarations, member declarations, modifiers, statements,
+  expression heads, and annotations
+- [x] Intermediate extension AST nodes with feature owner, syntax id, typed captures, and full source spans,
+  eliminated entirely by the lowering boundary (`FLET1717` guard plus structural tests)
+- [x] Pure declarative lowering to standard classes, structs, globals, functions, expression statements, and
+  passthroughs with normalized metadata, origin-anchored spans, context enforcement (`FLET1710`), expansion
+  depth limits (`FLET1711`), and generated-name collision checks (`FLET1716`)
+- [x] JSON-defined annotations with targets, typed parameters, defaults, repeatability, metadata records, and
+  validation diagnostics (`FLET1712`–`FLET1714`)
+- [x] Explicitly registered, versioned lowering handlers gated by project permissions (`FLET1715`), including
+  the first-party `froglet.lowering.lazyInstance` and `froglet.lowering.generateEquality` handlers
+- [x] Keyword conflict policy naming both manifests (`FLET1707`) and reserved-word rejection (`FLET1708`)
+- [x] Installed-but-unactivated keywords report the exact `use` line to add (`FLET1709`)
+- [x] External example package providing `component`, `shared`, and `singleton class` entirely from JSON, with
+  VM and typed-IL execution of the lowered programs and zero backend knowledge of any keyword
+- [x] Normalized extension metadata exposed on `FletCompilationResult.ExtensionMetadata`
+- [x] Deterministic repeated compilation (identical instructions and metadata) and content-hash invalidation
+
+Primary evidence: `Froglet/Extensions`, `Froglet/Parsing/Parser.Extensions.cs`,
+`Froglet/Syntax/ExtensionSyntaxNodes.cs`, `Examples/Froglet/packages`, and
+`Tests/Froglet.Tests/LanguageModdingTests.cs`.
 
 ## Native Hosting and Interface Contracts
 

@@ -1,0 +1,181 @@
+using Froglet.Hosting;
+
+namespace Froglet.Extensions;
+
+/// <summary>The Froglet language version used for package compatibility checks.</summary>
+public static class FletLanguageVersion
+{
+    public static Version Current { get; } = new(0, 1);
+}
+
+/// <summary>The grammar category a JSON-declared syntax extension plugs into.</summary>
+public enum FletSyntaxCategory
+{
+    TopLevelDeclaration,
+    TypeDeclaration,
+    MemberDeclaration,
+    Modifier,
+    Statement,
+    ExpressionHead,
+    Annotation
+}
+
+/// <summary>The contexts a syntax extension may appear in; enforced during lowering.</summary>
+[Flags]
+public enum FletSyntaxContexts
+{
+    None = 0,
+    TopLevel = 1 << 0,
+    ClassBody = 1 << 1,
+    Block = 1 << 2,
+    Expression = 1 << 3
+}
+
+/// <summary>The safe, versioned pattern element kinds a manifest may combine.</summary>
+public enum FletPatternElementKind
+{
+    Keyword,
+    Punctuation,
+    Identifier,
+    QualifiedName,
+    TypeReference,
+    ParameterList,
+    Expression,
+    Statement,
+    Block,
+    ClassBody,
+    MemberDeclaration,
+    Optional,
+    Repeat,
+    Choice
+}
+
+/// <summary>One element of a compiled-from-JSON syntax pattern.</summary>
+public sealed record FletPatternElement(
+    FletPatternElementKind Kind,
+    string? Text = null,
+    string? Capture = null,
+    IReadOnlyList<FletPatternElement>? Elements = null,
+    string? Separator = null,
+    int MaxCount = 0);
+
+/// <summary>A reference to an explicitly registered, versioned lowering handler.</summary>
+public sealed record FletHandlerReference(string Id, Version Version);
+
+/// <summary>A name or type source inside a lowering template: a capture or a literal template.</summary>
+public sealed record FletTemplateValue(string? Capture = null, string? Template = null, bool Optional = false);
+
+/// <summary>The declarative expression templates a lowering may build.</summary>
+public sealed record FletExpressionTemplate(
+    string Kind,
+    string? Capture = null,
+    string? Name = null,
+    string? Operator = null,
+    long IntegerValue = 0,
+    string? StringTemplate = null,
+    IReadOnlyList<FletExpressionTemplate>? Arguments = null,
+    FletExpressionTemplate? Left = null,
+    FletExpressionTemplate? Right = null);
+
+/// <summary>One generated field inside a lowered declaration.</summary>
+public sealed record FletFieldTemplate(
+    FletTemplateValue Type,
+    FletTemplateValue Name,
+    bool IsStatic = false,
+    bool IsPrivate = false,
+    FletExpressionTemplate? Default = null);
+
+/// <summary>One declaration produced by a declarative lowering.</summary>
+public sealed record FletDeclarationTemplate(
+    string Kind,
+    FletTemplateValue? Name = null,
+    FletTemplateValue? Type = null,
+    FletTemplateValue? Body = null,
+    FletTemplateValue? Initializer = null,
+    FletTemplateValue? Parameters = null,
+    IReadOnlyList<string>? Interfaces = null,
+    IReadOnlyList<FletFieldTemplate>? Fields = null,
+    IReadOnlyList<FletHandlerReference>? Handlers = null,
+    FletExpressionTemplate? Expression = null,
+    string? PassthroughCapture = null,
+    IReadOnlyDictionary<string, string>? Metadata = null);
+
+/// <summary>The complete declarative lowering of one syntax extension.</summary>
+public sealed record FletLoweringTemplate(IReadOnlyList<FletDeclarationTemplate> Declarations);
+
+/// <summary>One JSON-declared syntax extension owned by a feature manifest.</summary>
+public sealed record FletSyntaxExtension(
+    string Id,
+    FletSyntaxCategory Category,
+    FletSyntaxContexts Contexts,
+    IReadOnlyList<FletPatternElement> Pattern,
+    FletLoweringTemplate Lowering,
+    string? Documentation = null,
+    string? Snippet = null);
+
+/// <summary>One parameter of a JSON-declared annotation.</summary>
+public sealed record FletAnnotationParameter(
+    string Name,
+    string TypeName,
+    bool Required = false,
+    object? DefaultValue = null);
+
+/// <summary>The distinct annotation target kinds a manifest may declare.</summary>
+[Flags]
+public enum FletAnnotationTargets
+{
+    None = 0,
+    Class = 1 << 0,
+    Struct = 1 << 1,
+    Global = 1 << 2,
+    Function = 1 << 3
+}
+
+/// <summary>One JSON-declared annotation owned by a feature manifest.</summary>
+public sealed record FletAnnotationExtension(
+    string Name,
+    FletAnnotationTargets Targets,
+    IReadOnlyList<FletAnnotationParameter> Parameters,
+    bool Repeatable,
+    FletHandlerReference? Handler = null,
+    IReadOnlyDictionary<string, string>? Metadata = null,
+    string? Documentation = null);
+
+/// <summary>One independently activatable feature declared by a package.</summary>
+public sealed record FletPackageFeature(
+    string Name,
+    FletFeaturePermission Permissions,
+    IReadOnlyList<string> RequiredModules,
+    IReadOnlyList<string> IncompatibleFeatures,
+    IReadOnlyList<FletSyntaxExtension> Syntaxes,
+    IReadOnlyList<FletAnnotationExtension> Annotations,
+    string? Documentation = null)
+{
+    /// <summary>The equivalent installed manifest used by the ordinary activation pipeline.</summary>
+    public FletFeatureManifest ToManifest(Version packageVersion) => new(
+        Name,
+        packageVersion,
+        FletApiVersion.V1,
+        Permissions,
+        RequiredModules,
+        IncompatibleFeatures,
+        Documentation);
+}
+
+/// <summary>One declared dependency on another installed package.</summary>
+public sealed record FletPackageDependency(string Id, Version MinimumVersion);
+
+/// <summary>
+/// One installed JSON language-extension package. Instances are immutable, carry a stable content
+/// hash for deterministic caching, and never reference executable code: behavior beyond the
+/// declarative lowering model is reached only through registered handler identifiers.
+/// </summary>
+public sealed record FletPackage(
+    string Id,
+    Version Version,
+    Version MinimumFrogletVersion,
+    IReadOnlyList<FletPackageDependency> Dependencies,
+    IReadOnlyList<FletPackageFeature> Features,
+    string SourcePath,
+    string ContentHash,
+    string? Documentation = null);

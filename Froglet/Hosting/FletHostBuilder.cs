@@ -4,6 +4,9 @@ public sealed class FletHostBuilder
 {
     private readonly List<ModuleRegistration> _modules = [];
     private readonly List<FletFeatureManifest> _features = [];
+    private readonly List<Froglet.Extensions.FletPackage> _packages = [];
+    private readonly Dictionary<string, Froglet.Extensions.IFletLoweringHandler> _loweringHandlers =
+        new(StringComparer.Ordinal);
 
     public FletHostBuilder AddModule(IFletModule module, bool exposeGlobally = false)
     {
@@ -16,6 +19,31 @@ public sealed class FletHostBuilder
     {
         ArgumentNullException.ThrowIfNull(manifest);
         _features.Add(manifest);
+        return this;
+    }
+
+    /// <summary>Installs a validated JSON language-extension package for compilations on this host.</summary>
+    public FletHostBuilder AddPackage(Froglet.Extensions.FletPackage package)
+    {
+        ArgumentNullException.ThrowIfNull(package);
+        _packages.Add(package);
+        return this;
+    }
+
+    /// <summary>Registers the first-party lowering handlers shipped with Froglet, explicitly.</summary>
+    public FletHostBuilder AddStandardLoweringHandlers() => this
+        .AddLoweringHandler(new Froglet.Extensions.FletLazyInstanceLoweringHandler())
+        .AddLoweringHandler(new Froglet.Extensions.FletGenerateEqualityLoweringHandler());
+
+    /// <summary>
+    /// Registers a versioned lowering handler by its stable id. Registration is always explicit:
+    /// no reflection, no assembly scanning, and JSON manifests may only reference ids added here.
+    /// </summary>
+    public FletHostBuilder AddLoweringHandler(Froglet.Extensions.IFletLoweringHandler handler)
+    {
+        ArgumentNullException.ThrowIfNull(handler);
+        if (!_loweringHandlers.TryAdd(handler.Id, handler))
+            throw new InvalidOperationException($"Lowering handler '{handler.Id}' is already registered.");
         return this;
     }
 
@@ -126,7 +154,7 @@ public sealed class FletHostBuilder
             pair => pair.Key,
             pair => pair.Value.ToArray(),
             StringComparer.Ordinal);
-        return new FletHost(
+        FletHost host = new FletHost(
             functionsByName,
             functionsById.ToArray(),
             membersByType,
@@ -135,6 +163,11 @@ public sealed class FletHostBuilder
             eventsByName,
             moduleInfos,
             features);
+        host.Packages = _packages.ToArray();
+        host.LoweringHandlers = new Dictionary<string, Froglet.Extensions.IFletLoweringHandler>(
+            _loweringHandlers,
+            StringComparer.Ordinal);
+        return host;
     }
 
     private static void AddFunctionName(

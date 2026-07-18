@@ -53,14 +53,14 @@ public sealed class LexerTests
     [Fact]
     public void LexAll_ReportsUnexpectedCharactersWithEnglishDiagnostics()
     {
-        SourceText source = SourceText.From("var x = @;", "invalid.flet");
+        SourceText source = SourceText.From("var x = ~;", "invalid.flet");
         Lexer lexer = new(source);
 
         lexer.LexAll();
 
         var diagnostic = Assert.Single(lexer.Diagnostics);
         Assert.Equal("FLET1001", diagnostic.Code);
-        Assert.Equal("Unexpected character '@'.", diagnostic.Message);
+        Assert.Equal("Unexpected character '~'.", diagnostic.Message);
         Assert.Equal("invalid.flet", diagnostic.FilePath);
         Assert.Equal(1, diagnostic.Position.Line);
         Assert.Equal(9, diagnostic.Position.Column);

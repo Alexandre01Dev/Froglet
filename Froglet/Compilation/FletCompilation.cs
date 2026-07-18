@@ -1,3 +1,5 @@
+using Froglet.Diagnostics;
+using Froglet.Extensions;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
 using Froglet.Syntax;
@@ -24,9 +26,6 @@ public sealed class FletCompilation
     {
         ArgumentNullException.ThrowIfNull(host);
 
-        if (SyntaxTree.Diagnostics.Count > 0)
-            return new FletCompilationResult(null, SyntaxTree.Diagnostics);
-
         FletProjectSettings projectSettings;
         string entryPath = SyntaxTree.Text.FilePath;
         if (IsPhysicalSourceFile(entryPath))
@@ -44,12 +43,67 @@ public sealed class FletCompilation
             projectSettings = FletProjectSettings.ForEmbeddedSource();
         }
 
-        SourceModuleGraphResult graphResult = SourceModuleGraphBuilder.Build(SyntaxTree, host, projectSettings);
+        // Resolve installed JSON language-extension packages before any parsing decision: the
+        // entry's `use` directives select which installed syntaxes are active while parsing.
+        DiagnosticBag packageDiagnostics = new();
+        TextSpan packageSpan = new(0, 0);
+        List<FletPackage> installedPackages = [.. host.Packages];
+        if (projectSettings.PackageReferences.Count > 0 && projectSettings.ProjectDirectory is not null)
+        {
+            installedPackages.AddRange(FletPackageResolver.LoadProjectPackages(
+                projectSettings.PackageReferences,
+                projectSettings.ProjectDirectory,
+                packageDiagnostics,
+                SyntaxTree.Text,
+                packageSpan));
+        }
+        FletPackageSet packageSet = FletPackageResolver.Resolve(
+            installedPackages,
+            packageDiagnostics,
+            SyntaxTree.Text,
+            packageSpan);
+        if (packageDiagnostics.Count > 0)
+            return new FletCompilationResult(null, packageDiagnostics.ToArray());
+
+        FletExtensionPipeline? pipeline = null;
+        SyntaxTree entryTree = SyntaxTree;
+        if (packageSet.Features.Count > 0)
+        {
+            pipeline = new FletExtensionPipeline(packageSet, projectSettings, host.LoweringHandlers);
+            DiagnosticBag loweringDiagnostics = new();
+            entryTree = pipeline.ReparseAndLowerEntry(SyntaxTree, loweringDiagnostics);
+            if (entryTree.Diagnostics.Count > 0)
+                return new FletCompilationResult(null, entryTree.Diagnostics);
+            if (loweringDiagnostics.Count > 0)
+                return new FletCompilationResult(null, loweringDiagnostics.ToArray());
+        }
+        else if (SyntaxTree.Diagnostics.Count > 0)
+        {
+            return new FletCompilationResult(null, SyntaxTree.Diagnostics);
+        }
+
+        if (entryTree.Diagnostics.Count > 0)
+            return new FletCompilationResult(null, entryTree.Diagnostics);
+
+        SourceModuleGraphResult graphResult = SourceModuleGraphBuilder.Build(
+            entryTree,
+            host,
+            projectSettings,
+            pipeline);
         if (!graphResult.IsSuccess)
-            return new FletCompilationResult(null, graphResult.Diagnostics, graphResult.Graph?.Features);
+        {
+            return new FletCompilationResult(
+                null,
+                graphResult.Diagnostics,
+                graphResult.Graph?.Features,
+                pipeline?.Metadata);
+        }
 
         BytecodeCompiler compiler = new(graphResult.Graph!, host);
-        return compiler.Compile();
+        FletCompilationResult result = compiler.Compile();
+        return pipeline is null || pipeline.Metadata.Count == 0
+            ? result
+            : new FletCompilationResult(result.Module, result.Diagnostics, result.Features, pipeline.Metadata);
     }
 
     private static bool IsPhysicalSourceFile(string filePath)

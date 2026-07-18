@@ -13,6 +13,16 @@ Status convention:
 The complete positive inventory is maintained in `FROGLET_DELIVERED_FEATURES.md`. This roadmap is the authoritative
 source for remaining work and dependency order.
 
+## Reprioritization Notice
+
+The implementation order was deliberately changed on July 18, 2026: JSON-driven language modding and external
+syntax shortcuts are now the priority track. One delivered implementation replaces and regroups the former steps
+6 (JSON packages and deterministic resolution), 9 (controlled plugin/handler contracts), 10 (controlled parse
+hooks and the extension AST), and 11 (lowering, `use` shortcuts, and manifest-defined annotations). The generic
+framework is delivered and proven by three external example features (`component`, `shared`, `singleton class`);
+`core.ecs` is NOT delivered — it becomes an ordinary external package built on this framework, with no compiler
+changes required.
+
 ## Current Stage
 
 - [x] Code/test/document audit and phase-status correction.
@@ -61,9 +71,11 @@ Remaining major scope:
 - [ ] Broader package alias rules and native module type imports
 - [ ] Native primitive static members such as `Int.parse` and `Float.tryParse`
 - [x] Registered native-object shapes and alias-preserving multi-`ref` adapters, with VM/IL parity
-- [ ] JSON package/manifests and version resolution
-- [ ] Runtime/compiler/native executable plugin interfaces beyond feature permission metadata
-- [ ] JSON/package feature-manifest loading, annotation schemas, controlled parser hooks, and the lowering pipeline
+- [x] JSON packages with deterministic resolution, versions, dependencies, and permission validation
+- [x] Controlled parser hooks, the intermediate extension AST, declarative lowering, JSON-defined annotations,
+  and explicitly registered versioned lowering handlers
+- [ ] Runtime and native executable plugin interfaces beyond the compiler lowering-handler contract
+- [ ] `core.ecs` shipped as an external package on the delivered framework
 - [ ] Language server architecture
 - [ ] Final diagnostics pass
 - [ ] Full spec hardening
@@ -139,14 +151,18 @@ implementation and regression tests agreed.
 
 ### Phase 5 audit: Syntax Extensions and Lowering
 
-- Stage: activation foundation delivered; executable extension pipeline not started.
+- Stage: the generic JSON modding framework is delivered; first-party `core.ecs` remains a future package.
 - [x] Feature authorization, permissions, dependencies, conflicts, immutable activation, and `use`.
-- [ ] Package discovery, parse hooks, extension AST, lowering, annotations, and ECS sugar.
-- Evidence: `FletFeatureManifest`, `FletFeatureRegistry`, the project manifest loader, `use` syntax, and
-  `ProjectManifestTests.cs` implement authorization, permissions, dependencies, conflicts, and immutable activation.
-  No parse-hook registry, extension syntax nodes, generic annotation handlers, lowering pass, or ECS sugar exists.
-- [ ] Remaining acceptance criteria: JSON/package discovery, annotation schemas, controlled parse shapes, extension AST,
-  backend-neutral lowering, source mapping, then `component`, `system`, and `query` with VM/IL/AOT parity.
+- [x] JSON package discovery/resolution, controlled parse shapes, the intermediate extension AST,
+  backend-neutral declarative lowering with source mapping, JSON-defined annotations, and explicitly
+  registered versioned lowering handlers.
+- [ ] `core.ecs` (`component`, `system`, `query`) shipped as an external package on this framework.
+- Evidence: `Froglet/Extensions` (package model, JSON reader, resolver, active syntax set, pipeline, lowerer,
+  handlers), `Parser.Extensions.cs`, `ExtensionSyntaxNodes.cs`, the example package under
+  `Examples/Froglet/packages`, and `Tests/Froglet.Tests/LanguageModdingTests.cs` (21 tests, including VM/IL
+  parity for lowered programs and the extension-node boundary).
+- [ ] Remaining acceptance criteria: ship `core.ecs` as a package, extend the lowered-declaration templates as
+  package needs grow, and connect the shared editor consumption of package metadata.
 
 ### Phase 6 audit: Diagnostics Pass
 
