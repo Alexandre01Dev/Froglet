@@ -66,6 +66,10 @@ public sealed class AnalysisResult
 public sealed class FrogletAnalyzer
 {
     private readonly Lock _hostGate = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, FletHost> _hostsByProject =
+        new(StringComparer.Ordinal);
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Language.StandardLibraryIndex>
+        _librariesByProject = new(StringComparer.Ordinal);
     private FletHost? _host;
     private Language.StandardLibraryIndex? _library;
     private Engine.EngineAwareness? _engine;
@@ -130,6 +134,65 @@ public sealed class FrogletAnalyzer
     public Engine.EngineAwareness Engine => _engine ??= new Engine.EngineAwareness(Library);
 
     /// <summary>
+    /// The host to analyse a given file with: the standard library, plus whatever native
+    /// declarations the project's generated <c>.fleti</c> files describe.
+    /// </summary>
+    /// <remarks>
+    /// Keyed by the set of interface files rather than by the file being edited, so every
+    /// script in a project shares one host and a loose script still gets the plain one.
+    /// </remarks>
+    public FletHost HostFor(string sourceFilePath)
+    {
+        IReadOnlyList<string> interfaces = Froglet.LanguageServer.Engine.InterfaceFileReader.Discover(sourceFilePath);
+        if (interfaces.Count == 0)
+            return Host;
+
+        string key = string.Join('|', interfaces);
+
+        return _hostsByProject.GetOrAdd(key, _ =>
+        {
+            FletHostBuilder builder = new FletHostBuilder()
+                .AddStandardLoweringHandlers()
+                .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true);
+
+            foreach (string path in interfaces)
+            {
+                Froglet.LanguageServer.Engine.InterfaceModule? declarations =
+                    Froglet.LanguageServer.Engine.InterfaceFileReader.Read(path);
+
+                // `std` is already registered from the real module; adding it twice would
+                // throw, and the real one is better than a transcription of it.
+                if (declarations is null || declarations.ModuleName is "std")
+                    continue;
+
+                try
+                {
+                    builder.AddModule(new Froglet.LanguageServer.Engine.InterfaceBackedModule(declarations), exposeGlobally: true);
+                    ServerLog.Debug($"registered native module '{declarations.ModuleName}' from {Path.GetFileName(path)}");
+                }
+                catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+                {
+                    // A malformed or duplicated declaration must not stop the server; the file
+                    // is simply analysed without that module.
+                    ServerLog.Warning($"could not register '{path}': {exception.Message}");
+                }
+            }
+
+            return builder.Build();
+        });
+    }
+
+    /// <summary>The native surface available to a given file, interfaces included.</summary>
+    public Language.StandardLibraryIndex LibraryFor(string sourceFilePath)
+    {
+        FletHost host = HostFor(sourceFilePath);
+        return ReferenceEquals(host, _host)
+            ? Library
+            : _librariesByProject.GetOrAdd(
+                sourceFilePath, _ => Language.StandardLibraryIndex.Build(host));
+    }
+
+    /// <summary>
     /// Parses a buffer for an editor feature, with no semantic phase.
     /// </summary>
     /// <remarks>
@@ -138,7 +201,7 @@ public sealed class FrogletAnalyzer
     /// looked at.
     /// </remarks>
     public FletParseResult ParseForFeatures(TextDocumentState document) =>
-        FletSyntaxAnalysis.Parse(document.Content, document.FilePath, Host);
+        FletSyntaxAnalysis.Parse(document.Content, document.FilePath, HostFor(document.FilePath));
 
     /// <summary>Analyses a buffer and returns every diagnostic it produces.</summary>
     public AnalysisResult Analyze(TextDocumentState document, CancellationToken cancellationToken)
@@ -150,7 +213,8 @@ public sealed class FrogletAnalyzer
         // Parse first, and keep the tree whatever happens next. This is the tree the editor
         // features read: it exists for source that does not compile, which is precisely when
         // the user is asking for completion.
-        FletParseResult parse = FletSyntaxAnalysis.Parse(document.Content, document.FilePath, Host);
+        FletHost host = HostFor(document.FilePath);
+        FletParseResult parse = FletSyntaxAnalysis.Parse(document.Content, document.FilePath, host);
         IReadOnlyList<Diagnostic> diagnostics = parse.Diagnostics;
 
         // Gated on the *syntax* being sound, not on the parse result being spotless. A project
@@ -165,7 +229,7 @@ public sealed class FrogletAnalyzer
             {
                 FletCompilationResult result = FletCompilation
                     .Create(document.Content, document.FilePath)
-                    .Compile(Host);
+                    .Compile(host);
 
                 // The compilation repeats the project diagnostics it already knows about, so
                 // union rather than concatenate.

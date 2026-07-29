@@ -49,15 +49,21 @@ public sealed class LanguageFeatures
     public StandardLibraryIndex Library => _library;
 
     /// <summary>Completion at an offset.</summary>
-    public IReadOnlyList<CompletionEntry> Complete(SyntaxTree tree, int offset)
+    public IReadOnlyList<CompletionEntry> Complete(
+        SyntaxTree tree, int offset, StandardLibraryIndex? library = null)
     {
+        // The index is per document, not per server: two projects open at once may expose
+        // different native surfaces, and offering one project's engine functions inside the
+        // other's file would be worse than offering none.
+        library ??= _library;
+
         IReadOnlyList<SyntaxNode> path = SyntaxNavigator.PathTo(tree.Root, offset);
 
         // After a dot, the only sensible answers are members. Offering keywords and locals
         // there is what makes a completion list feel like it is guessing.
         MemberAccessExpressionSyntax? access = SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(path);
         if (access is not null && offset >= access.DotToken.Span.End)
-            return CompleteMembers(access);
+            return CompleteMembers(library);
 
         List<CompletionEntry> entries = [];
 
@@ -73,21 +79,23 @@ public sealed class LanguageFeatures
                 declaration.Name, ToCompletionKind(declaration.Kind), declaration.Detail, null));
         }
 
-        foreach (LibraryEntry entry in _library.Globals)
+        foreach (LibraryEntry entry in library.Globals)
         {
             entries.Add(new CompletionEntry(
                 entry.Name, ToCompletionKind(entry.Kind), entry.Signature, entry.Summary));
         }
 
-        foreach (LibraryEntry module in _library.Modules)
+        foreach (LibraryEntry module in library.Modules)
             entries.Add(new CompletionEntry(module.Name, CompletionEntryKind.Module, null, null));
 
         return Deduplicate(entries);
     }
 
     /// <summary>Hover information at an offset, or <see langword="null"/>.</summary>
-    public HoverInfo? Hover(SyntaxTree tree, int offset)
+    public HoverInfo? Hover(SyntaxTree tree, int offset, StandardLibraryIndex? library = null)
     {
+        library ??= _library;
+
         SyntaxToken? identifier = SyntaxNavigator.IdentifierAt(tree.Root, offset);
         if (identifier is null)
             return null;
@@ -106,7 +114,7 @@ public sealed class LanguageFeatures
                 identifier.Span);
         }
 
-        LibraryEntry? entry = _library.FindGlobal(identifier.Text) ?? _library.FindAnyMember(identifier.Text);
+        LibraryEntry? entry = library.FindGlobal(identifier.Text) ?? library.FindAnyMember(identifier.Text);
         if (entry is null)
             return null;
 
@@ -131,14 +139,14 @@ public sealed class LanguageFeatures
     /// <summary>The declarations of a document, as a tree.</summary>
     public IReadOnlyList<Declaration> Symbols(SyntaxTree tree) => DeclarationIndex.Build(tree.Root);
 
-    private IReadOnlyList<CompletionEntry> CompleteMembers(MemberAccessExpressionSyntax access)
+    private static IReadOnlyList<CompletionEntry> CompleteMembers(StandardLibraryIndex library)
     {
         // Without a type checker exposed for partial trees, the honest answer is every member
         // the host knows, deduplicated by name. It is broader than a typed list would be and
         // never wrong in the other direction — a member that exists is never withheld.
         List<CompletionEntry> entries = [];
 
-        foreach ((string typeName, IReadOnlyList<LibraryEntry> members) in _library.MembersByType)
+        foreach ((string typeName, IReadOnlyList<LibraryEntry> members) in library.MembersByType)
         {
             foreach (LibraryEntry member in members)
             {

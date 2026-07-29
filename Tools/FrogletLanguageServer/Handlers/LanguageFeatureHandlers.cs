@@ -55,6 +55,10 @@ public sealed class RequestContext
         return true;
     }
 
+    /// <summary>The native surface available to a document, engine interfaces included.</summary>
+    public StandardLibraryIndex LibraryFor(TextDocumentState document) =>
+        _analyzer.LibraryFor(document.FilePath);
+
     public static LspRange ToRange(TextDocumentState document, TextSpan span)
     {
         ((int Line, int Character) start, (int Line, int Character) end) = document.Coordinates.ToRange(span);
@@ -91,7 +95,7 @@ public sealed class CompletionRequestHandler(
         // useful answer — keywords and locals there would be noise.
         EngineSlot? slot = engine.SlotAt(tree, offset);
         IReadOnlyList<CompletionEntry> entries = slot is null
-            ? features.Complete(tree, offset)
+            ? features.Complete(tree, offset, context.LibraryFor(document))
             : engine.Complete(slot, engine.ProjectFor(document.FilePath));
 
         List<CompletionItem> items = entries
@@ -147,7 +151,7 @@ public sealed class HoverRequestHandler(RequestContext context, LanguageFeatures
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        HoverInfo? info = features.Hover(tree, offset);
+        HoverInfo? info = features.Hover(tree, offset, context.LibraryFor(document));
         if (info is null)
             return Task.FromResult<Hover?>(null);
 
