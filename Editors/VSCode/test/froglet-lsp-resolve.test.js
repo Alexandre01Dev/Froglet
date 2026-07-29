@@ -81,3 +81,49 @@ test("les versions se comparent par nombre, pas par texte", () => {
   assert.equal(atLeast("0.10.0", "0.9.0"), true);
   assert.equal(atLeast(undefined, "0.1.0"), false);
 });
+
+test("un serveur installé sur le PATH passe avant une compilation du dépôt", () => {
+  // La règle transversale : une compilation de développement ne doit jamais masquer
+  // silencieusement un serveur installé. C'est ce que dit le greffon Neovim, et ce que ce
+  // résolveur faisait à l'envers — VS Code lançait le binaire de développement là où les
+  // deux autres éditeurs lançaient l'installé.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-ordre-"));
+  try {
+    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
+    fs.mkdirSync(binary, { recursive: true });
+    fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
+
+    // Un « froglet-lsp » installé, sur un PATH fabriqué pour le test.
+    const installed = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-path-"));
+    try {
+      fs.writeFileSync(path.join(installed, "froglet-lsp"), "");
+
+      const resolved = resolveServer(root, "", { PATH: installed });
+
+      assert.equal(resolved.command, "froglet-lsp");
+      assert.equal(resolved.origin, "$PATH");
+    } finally {
+      fs.rmSync(installed, { recursive: true, force: true });
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("sans rien sur le PATH, la compilation du dépôt prend le relais", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-repli-"));
+  try {
+    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
+    fs.mkdirSync(binary, { recursive: true });
+    fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
+
+    const resolved = resolveServer(root, "", { PATH: "/chemin/vide/qui/n/existe/pas" });
+
+    assert.equal(resolved.command, "dotnet");
+    assert.equal(resolved.origin, "dépôt (développement)");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});

@@ -71,14 +71,54 @@ function resolveServer(workspacePath, configuredPath, environment) {
     return { ...commandFor(environment.FROGLET_LSP), origin: "$FROGLET_LSP" };
   }
 
+  // PATH AVANT la compilation du dépôt, comme le dit le commentaire ci-dessus et comme le fait
+  // le greffon Neovim. Les deux étaient inversés ici : sur une machine où « froglet-lsp » est
+  // installé ET où le dépôt est compilé, VS Code lançait la compilation de développement là où
+  // Neovim et le Studio lançaient l'installée — exactement le contraire de « le même fichier
+  // donne les mêmes réponses dans les trois ».
+  //
+  // Il n'y a pas d'`executable()` ici comme dans Vim, donc le PATH est parcouru à la main.
+  if (findOnPath("froglet-lsp", environment)) {
+    return { command: "froglet-lsp", args: ["--stdio"], origin: "$PATH" };
+  }
+
   const built = findRepositoryBuild(workspacePath);
   if (built) {
     return { command: "dotnet", args: [built, "--stdio"], origin: "dépôt (développement)" };
   }
 
-  // Laissé au PATH : si « froglet-lsp » n'y est pas, le démarrage échoue avec un message que
-  // l'utilisateur peut lire, ce qui vaut mieux qu'un silence.
+  // Rien de trouvé. On renvoie quand même la commande nue plutôt que null : le démarrage échoue
+  // alors avec un message qui NOMME ce qui a été tenté, ce qui vaut mieux qu'un silence.
   return { command: "froglet-lsp", args: ["--stdio"], origin: "$PATH" };
+}
+
+/**
+ * Cherche un exécutable sur le PATH.
+ * @param {string} name
+ * @param {Record<string, string|undefined>} environment
+ * @returns {string|null}
+ */
+function findOnPath(name, environment) {
+  const separator = process.platform === "win32" ? ";" : ":";
+  const suffixes = process.platform === "win32" ? [".exe", ".cmd", ""] : [""];
+
+  for (const directory of (environment.PATH || "").split(separator)) {
+    if (!directory) {
+      continue;
+    }
+
+    for (const suffix of suffixes) {
+      try {
+        if (fs.existsSync(path.join(directory, name + suffix))) {
+          return path.join(directory, name + suffix);
+        }
+      } catch {
+        // Un dossier du PATH illisible, c'est un dossier — pas la recherche.
+      }
+    }
+  }
+
+  return null;
 }
 
 /** Compare deux versions pointées. Vrai si `actual` vaut au moins `wanted`. */
@@ -101,4 +141,4 @@ function atLeast(actual, wanted) {
   return true;
 }
 
-module.exports = { commandFor, findRepositoryBuild, resolveServer, atLeast, MINIMUM_SERVER_VERSION };
+module.exports = { commandFor, findRepositoryBuild, findOnPath, resolveServer, atLeast, MINIMUM_SERVER_VERSION };
