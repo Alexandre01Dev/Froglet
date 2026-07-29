@@ -52,8 +52,15 @@ public sealed class DiagnosticsPublisher
                 continue;
             }
 
-            string uri = ToUri(filePath);
-            Publish(uri, diagnostics, coordinates, result.Document.Version, filePath == result.Document.FilePath);
+            // For the analysed document, echo back the URI the client sent, character for
+            // character. Rebuilding one from the path looks equivalent and is not: a client
+            // may spell a path the round trip does not reproduce — percent-encoded accents, a
+            // drive letter's case, or a symlinked temp directory — and the client matches
+            // diagnostics to buffers by exact URI. Rebuilding meant a real Neovim session
+            // showed no squiggles at all while the server believed it had published them.
+            bool isAnalysedDocument = string.Equals(filePath, result.Document.FilePath, StringComparison.Ordinal);
+            string uri = isAnalysedDocument ? result.Document.Uri : ToUri(filePath);
+            Publish(uri, diagnostics, coordinates, result.Document.Version, isAnalysedDocument);
 
             if (diagnostics.Count > 0)
                 published.Add(uri);

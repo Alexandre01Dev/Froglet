@@ -13,11 +13,13 @@ public sealed class FletParseResult
     internal FletParseResult(
         SyntaxTree syntaxTree,
         IReadOnlyList<Diagnostic> diagnostics,
+        IReadOnlyList<Diagnostic> projectDiagnostics,
         FletActiveSyntaxSet activeSyntax,
         FletProjectManifest? manifest)
     {
         SyntaxTree = syntaxTree;
         Diagnostics = diagnostics;
+        ProjectDiagnostics = projectDiagnostics;
         ActiveSyntax = activeSyntax;
         Manifest = manifest;
     }
@@ -27,6 +29,17 @@ public sealed class FletParseResult
 
     /// <summary>Parse diagnostics, plus any raised while reading the project manifest.</summary>
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
+
+    /// <summary>
+    /// Diagnostics about the <i>project</i> rather than about this file's syntax.
+    /// </summary>
+    /// <remarks>
+    /// Kept apart because they mean something different to a tool. A syntax error means the
+    /// tree cannot be trusted; a project error means the file is fine and its surroundings are
+    /// not. Conflating them makes a single bad manifest silence every other diagnostic in
+    /// every file of the project.
+    /// </remarks>
+    public IReadOnlyList<Diagnostic> ProjectDiagnostics { get; }
 
     /// <summary>The syntax extensions that were active for this parse.</summary>
     public FletActiveSyntaxSet ActiveSyntax { get; }
@@ -81,8 +94,9 @@ public static class FletSyntaxAnalysis
 
         SyntaxTree tree = SyntaxTree.Parse(source, activeSyntax);
 
-        List<Diagnostic> diagnostics = [.. tree.Diagnostics, .. projectDiagnostics];
-        return new FletParseResult(tree, diagnostics, activeSyntax, manifest);
+        Diagnostic[] project = projectDiagnostics.ToArray();
+        List<Diagnostic> diagnostics = [.. tree.Diagnostics, .. project];
+        return new FletParseResult(tree, diagnostics, project, activeSyntax, manifest);
     }
 
     private static FletProjectManifest? TryDiscoverManifest(

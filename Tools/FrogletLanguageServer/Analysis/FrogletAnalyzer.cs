@@ -5,6 +5,7 @@ using Froglet.Hosting;
 using Froglet.LanguageServer.Documents;
 using Froglet.StandardLibrary;
 using Froglet.Syntax;
+using Froglet.Text;
 
 namespace Froglet.LanguageServer.Analysis;
 
@@ -152,7 +153,11 @@ public sealed class FrogletAnalyzer
         FletParseResult parse = FletSyntaxAnalysis.Parse(document.Content, document.FilePath, Host);
         IReadOnlyList<Diagnostic> diagnostics = parse.Diagnostics;
 
-        if (diagnostics.Count == 0)
+        // Gated on the *syntax* being sound, not on the parse result being spotless. A project
+        // whose manifest cannot be satisfied is still a project whose files deserve analysing:
+        // gating on everything meant one bad manifest silenced every diagnostic in every file,
+        // and a real Studio project showed a completely blank editor.
+        if (parse.SyntaxTree.Diagnostics.Count == 0)
         {
             // Syntax is sound, so the semantic phases can say something useful. Running them
             // on a broken parse would only restate the syntax errors in a worse voice.
@@ -162,7 +167,11 @@ public sealed class FrogletAnalyzer
                     .Create(document.Content, document.FilePath)
                     .Compile(Host);
 
-                diagnostics = result.Diagnostics;
+                // The compilation repeats the project diagnostics it already knows about, so
+                // union rather than concatenate.
+                diagnostics = result.Diagnostics.Count == 0
+                    ? parse.ProjectDiagnostics
+                    : result.Diagnostics;
             }
             catch (Exception exception) when (exception is not OperationCanceledException)
             {
@@ -204,17 +213,52 @@ public sealed class FrogletAnalyzer
 
         foreach (Diagnostic diagnostic in diagnostics)
         {
-            string path = NormalizePath(diagnostic.FilePath, document.FilePath);
+            Diagnostic placed = Relocate(diagnostic, document);
+            string path = NormalizePath(placed.FilePath, document.FilePath);
+
             if (!grouped.TryGetValue(path, out List<Diagnostic>? list))
                 grouped[path] = list = [];
 
-            list.Add(diagnostic);
+            list.Add(placed);
         }
 
         return grouped.ToDictionary(
             pair => pair.Key,
             pair => (IReadOnlyList<Diagnostic>)pair.Value,
             StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// Re-anchors a diagnostic that belongs to another file onto the open document.
+    /// </summary>
+    /// <remarks>
+    /// A diagnostic carries offsets into <i>its own</i> file. Moving it to another file without
+    /// moving its span puts the squiggle at whatever happens to live at that offset here — a
+    /// manifest error landed in the middle of line 7 of a script, underlining the word "var".
+    /// It is re-anchored to the first character and its message names the file it really came
+    /// from, so the user can act on it.
+    /// </remarks>
+    private static Diagnostic Relocate(Diagnostic diagnostic, TextDocumentState document)
+    {
+        if (!IsProjectFile(diagnostic.FilePath))
+            return diagnostic;
+
+        TextSpan span = new(0, Math.Min(1, document.Text.Length));
+
+        return diagnostic with
+        {
+            FilePath = document.FilePath,
+            Span = span,
+            Position = document.Text.GetPosition(0),
+            Message = $"{Path.GetFileName(diagnostic.FilePath)} : {diagnostic.Message}",
+        };
+    }
+
+    /// <summary>Whether a path is a project manifest rather than a source file.</summary>
+    private static bool IsProjectFile(string path)
+    {
+        string extension = Path.GetExtension(path);
+        return extension is ".fletproj" or ".frogproj";
     }
 
     /// <summary>
@@ -231,6 +275,12 @@ public sealed class FrogletAnalyzer
             return documentPath;
 
         if (diagnosticPath.Length >= 2 && diagnosticPath[0] == '<' && diagnosticPath[^1] == '>')
+            return documentPath;
+
+        // A complaint about the project manifest belongs on the file the user is looking at.
+        // Left on the manifest's own URI it is invisible — nobody has froglet.fletproj open —
+        // while the script it silences shows nothing and looks perfectly fine.
+        if (IsProjectFile(diagnosticPath))
             return documentPath;
 
         try
