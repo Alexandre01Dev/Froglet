@@ -157,8 +157,20 @@ public sealed class LspTestClient : IAsyncDisposable
         },
     };
 
+    /// <summary>
+    /// How long a request or a notification may take before the harness calls it a failure.
+    /// </summary>
+    /// <remarks>
+    /// Generous on purpose. This is not the latency budget — that is measured separately, by
+    /// the server itself, in <c>froglet/introspect/analysis</c>. This is only the point at which
+    /// a hung server should be reported instead of hanging the suite, and setting it tight buys
+    /// nothing except flaky failures on a loaded machine.
+    /// </remarks>
+    public const int DefaultTimeoutMilliseconds = 90_000;
+
     /// <summary>Sends a request and waits for its response, failing on a JSON-RPC error.</summary>
-    public async Task<JsonElement> RequestAsync(string method, JsonNode? parameters, int timeoutMilliseconds = 30_000)
+    public async Task<JsonElement> RequestAsync(
+        string method, JsonNode? parameters, int timeoutMilliseconds = DefaultTimeoutMilliseconds)
     {
         int id = Interlocked.Increment(ref _nextRequestId);
         TaskCompletionSource<JsonElement> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -210,7 +222,7 @@ public sealed class LspTestClient : IAsyncDisposable
     public async Task<JsonElement> WaitForNotificationAsync(
         string method,
         Func<JsonElement, bool>? predicate = null,
-        int timeoutMilliseconds = 30_000)
+        int timeoutMilliseconds = DefaultTimeoutMilliseconds)
     {
         using CancellationTokenSource timeout = new(timeoutMilliseconds);
         List<JsonDocument> skipped = [];
