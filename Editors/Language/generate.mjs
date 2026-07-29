@@ -3,6 +3,8 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+import { generateDocumentationSite } from "./docs-site.mjs";
+
 const languageDirectory = path.dirname(fileURLToPath(import.meta.url));
 const editorsDirectory = path.dirname(languageDirectory);
 const repositoryDirectory = path.dirname(editorsDirectory);
@@ -25,6 +27,12 @@ const packagedInterfaceSources = new Map([...interfaceSources].map(([fileName, s
 ]));
 
 const outputs = new Map([
+  [
+    // The reference site is one more consumer of the same metadata, which is what puts it
+    // under the same drift check: if the language moves and the site does not, `--check` fails.
+    path.join(repositoryDirectory, "Docs/index.html"),
+    generateDocumentationSite(metadata)
+  ],
   [
     path.join(editorsDirectory, "JetBrains/src/main/resources/icons/frog_normal.ico"),
     frogIconIco

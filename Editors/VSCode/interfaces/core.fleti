@@ -40,6 +40,56 @@ native fun keyDown(key: String): Bool;
 /// Real-time: safe. Allocation: none.
 native fun keyPressed(key: String): Bool;
 
+/// Teleports the game's active camera (the scene camera when the scene has
+/// one, the window's otherwise).
+/// @param x World X.
+/// @param y World Y.
+/// @param z World Z.
+/// Real-time: safe. Allocation: none.
+native fun setCameraPosition(x: Number, y: Number, z: Number): Void;
+
+/// Sets the camera's look absolutely. The horizon never rolls.
+/// @param pitch Degrees, up positive.
+/// @param yaw Degrees, right positive.
+/// Real-time: safe. Allocation: none.
+native fun setCameraLook(pitch: Number, yaw: Number): Void;
+
+/// Turns the camera by a delta — mouse deltas feed straight in. Pitch is
+/// clamped short of straight up and straight down.
+/// @param pitch Degrees, up positive.
+/// @param yaw Degrees, right positive.
+/// Real-time: safe. Allocation: none.
+native fun turnCamera(pitch: Number, yaw: Number): Void;
+
+/// Walks the camera relative to its look: forward along the level look (a
+/// walk does not climb because the head looks up), right on the horizon, up
+/// worldwise.
+/// @param forward World units along the level look.
+/// @param right World units to the right.
+/// @param up World units upward.
+/// Real-time: safe. Allocation: none.
+native fun moveCamera(forward: Number, right: Number, up: Number): Void;
+
+/// The ground level under a world point: the top of the highest solid cell
+/// (cell volumes) or the surface height (height fields) — what a
+/// first-person walk stands on. Returns 0 when nothing solid lies there.
+/// @param x World X.
+/// @param z World Z.
+/// Real-time: safe. Allocation: none.
+native fun groundHeight(x: Number, z: Number): Float;
+
+/// Gets the active camera's world X.
+/// Real-time: safe. Allocation: none.
+native fun cameraX(): Float;
+
+/// Gets the active camera's world Y.
+/// Real-time: safe. Allocation: none.
+native fun cameraY(): Float;
+
+/// Gets the active camera's world Z.
+/// Real-time: safe. Allocation: none.
+native fun cameraZ(): Float;
+
 /// Gets the current mouse X coordinate.
 /// Real-time: safe. Allocation: none.
 native fun mouseX(): Float;

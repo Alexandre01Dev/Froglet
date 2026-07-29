@@ -1,0 +1,2802 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Froglet — référence du langage</title>
+<meta name="description" content="Référence générée du langage Froglet : mots-clés, types, API native, événements et diagnostics.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20viewBox%3D%220%200%2032%2032%22%20fill%3D%22none%22%3E%3Cellipse%20cx%3D%2216%22%20cy%3D%2220%22%20rx%3D%2212%22%20ry%3D%229%22%20fill%3D%22%233fa46a%22%2F%3E%3Ccircle%20cx%3D%229%22%20cy%3D%2210%22%20r%3D%225%22%20fill%3D%22%234cb87b%22%2F%3E%3Ccircle%20cx%3D%2223%22%20cy%3D%2210%22%20r%3D%225%22%20fill%3D%22%234cb87b%22%2F%3E%3Ccircle%20cx%3D%229%22%20cy%3D%2210%22%20r%3D%222.4%22%20fill%3D%22%2310241a%22%2F%3E%3Ccircle%20cx%3D%2223%22%20cy%3D%2210%22%20r%3D%222.4%22%20fill%3D%22%2310241a%22%2F%3E%3Ccircle%20cx%3D%229.9%22%20cy%3D%229.1%22%20r%3D%220.9%22%20fill%3D%22%23ffffff%22%2F%3E%3Ccircle%20cx%3D%2223.9%22%20cy%3D%229.1%22%20r%3D%220.9%22%20fill%3D%22%23ffffff%22%2F%3E%3Cpath%20d%3D%22M9%2021q7%205%2014%200%22%20stroke%3D%22%2310241a%22%20stroke-width%3D%221.8%22%20stroke-linecap%3D%22round%22%2F%3E%3C%2Fsvg%3E">
+<style>
+:root {
+  color-scheme: light dark;
+  --bg: #ffffff; --bg-soft: #f6f7f9; --bg-code: #f2f3f5;
+  --fg: #1c1e21; --fg-muted: #5c6169; --line: #e3e5e8;
+  --accent: #1f7a4d; --accent-soft: #e6f4ec;
+  --warn: #9a5b00; --warn-soft: #fdf2e0;
+  --radius: 10px;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #16181d; --bg-soft: #1d2026; --bg-code: #22262e;
+    --fg: #e8eaed; --fg-muted: #9aa1ac; --line: #2c313a;
+    --accent: #5fd39a; --accent-soft: #1b3a2b;
+    --warn: #e0a561; --warn-soft: #3a2d18;
+  }
+}
+:root[data-theme="light"] {
+  --bg: #ffffff; --bg-soft: #f6f7f9; --bg-code: #f2f3f5;
+  --fg: #1c1e21; --fg-muted: #5c6169; --line: #e3e5e8;
+  --accent: #1f7a4d; --accent-soft: #e6f4ec;
+  --warn: #9a5b00; --warn-soft: #fdf2e0;
+}
+:root[data-theme="dark"] {
+  --bg: #16181d; --bg-soft: #1d2026; --bg-code: #22262e;
+  --fg: #e8eaed; --fg-muted: #9aa1ac; --line: #2c313a;
+  --accent: #5fd39a; --accent-soft: #1b3a2b;
+  --warn: #e0a561; --warn-soft: #3a2d18;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; background: var(--bg); color: var(--fg);
+  font: 15px/1.6 ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+}
+code, pre { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+a { color: var(--accent); }
+.layout { display: grid; grid-template-columns: 250px minmax(0, 1fr); gap: 40px; max-width: 1180px; margin: 0 auto; padding: 0 24px; }
+aside { position: sticky; top: 0; align-self: start; height: 100vh; padding: 28px 0; overflow-y: auto; }
+.brand { display: flex; align-items: center; gap: 10px; font-weight: 650; font-size: 17px; margin-bottom: 4px; }
+.brand svg { width: 26px; height: 26px; flex: none; }
+.brand-sub { color: var(--fg-muted); font-size: 13px; margin: 0 0 20px 36px; }
+nav { display: flex; flex-direction: column; gap: 2px; }
+nav a { padding: 6px 10px; border-radius: 7px; text-decoration: none; color: var(--fg); font-size: 14px; }
+nav a:hover { background: var(--bg-soft); }
+nav a.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+main { padding: 28px 0 90px; min-width: 0; }
+.topbar { display: flex; gap: 12px; align-items: center; position: sticky; top: 0; z-index: 5;
+  background: var(--bg); padding: 14px 0; border-bottom: 1px solid var(--line); margin-bottom: 26px; }
+#search { flex: 1; padding: 10px 13px; border: 1px solid var(--line); border-radius: var(--radius);
+  background: var(--bg-soft); color: var(--fg); font-size: 14px; }
+#search:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+#theme { border: 1px solid var(--line); background: var(--bg-soft); color: var(--fg);
+  border-radius: var(--radius); padding: 9px 13px; cursor: pointer; font-size: 14px; }
+h1 { font-size: 30px; margin: 0 0 6px; letter-spacing: -0.02em; }
+h2 { font-size: 22px; margin: 46px 0 10px; padding-bottom: 8px; border-bottom: 1px solid var(--line); }
+h3 { font-size: 16px; margin: 22px 0 8px; }
+.lead { color: var(--fg-muted); margin: 0 0 18px; max-width: 68ch; }
+.note { color: var(--fg-muted); font-size: 13.5px; }
+.stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 18px 0 26px; }
+.stat { display: flex; flex-direction: column; gap: 2px; padding: 14px 16px; border: 1px solid var(--line);
+  border-radius: var(--radius); background: var(--bg-soft); text-decoration: none; color: var(--fg); }
+.stat:hover { border-color: var(--accent); }
+.stat-value { font-size: 24px; font-weight: 650; color: var(--accent); }
+.stat-label { font-size: 13px; color: var(--fg-muted); }
+.callout { border: 1px solid var(--line); border-left: 3px solid var(--accent); background: var(--bg-soft);
+  border-radius: var(--radius); padding: 14px 18px; margin: 16px 0; }
+.callout h3 { margin-top: 0; }
+.callout-prose { border-left-color: var(--warn); }
+.callout ul { margin: 8px 0 0; padding-left: 20px; }
+.callout li { margin: 3px 0; }
+.group { margin: 18px 0; }
+.chips { display: flex; flex-wrap: wrap; gap: 7px; }
+.chip { background: var(--bg-code); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; font-size: 13.5px; }
+.chip-muted { color: var(--fg-muted); opacity: 0.75; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(290px, 1fr)); gap: 12px; }
+.symbol { border: 1px solid var(--line); border-radius: var(--radius); padding: 14px 16px;
+  margin: 12px 0; background: var(--bg-soft); }
+.grid .symbol { margin: 0; }
+.symbol header { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.symbol h3 { margin: 0; font-size: 15.5px; }
+.anchor { text-decoration: none; }
+.anchor:hover::after { content: " #"; color: var(--fg-muted); }
+.subtitle { color: var(--fg-muted); font-size: 13px; }
+.badges { margin-left: auto; display: flex; gap: 5px; flex-wrap: wrap; }
+.badge { font-size: 11.5px; padding: 2px 7px; border-radius: 20px; border: 1px solid var(--line); white-space: nowrap; }
+.badge-safe { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.badge-warn { background: var(--warn-soft); color: var(--warn); border-color: transparent; }
+.badge-muted { color: var(--fg-muted); }
+.signature { background: var(--bg-code); border-radius: 7px; padding: 9px 12px; margin: 9px 0 0;
+  overflow-x: auto; font-size: 13.5px; }
+.signature code { white-space: pre; }
+.doc { margin: 9px 0 0; }
+.optional { color: var(--fg-muted); font-size: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+.params { margin-top: 11px; }
+th { text-align: left; color: var(--fg-muted); font-weight: 600; font-size: 12.5px;
+  text-transform: uppercase; letter-spacing: 0.03em; padding: 5px 8px; border-bottom: 1px solid var(--line); }
+td { padding: 6px 8px; border-bottom: 1px solid var(--line); vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+.type { color: var(--accent); }
+.diagnostics { border: 1px solid var(--line); border-radius: var(--radius); overflow: hidden; }
+.diagnostics td:first-child { white-space: nowrap; width: 1%; }
+.module { margin: 22px 0; }
+.count { font-size: 12px; color: var(--fg-muted); background: var(--bg-code);
+  border-radius: 20px; padding: 1px 8px; margin-left: 6px; font-weight: 400; }
+.table-wrap { overflow-x: auto; }
+[hidden] { display: none !important; }
+#empty { color: var(--fg-muted); padding: 30px 0; }
+footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--fg-muted); font-size: 13px; }
+@media (max-width: 880px) {
+  .layout { grid-template-columns: 1fr; gap: 0; }
+  aside { position: static; height: auto; padding: 20px 0 0; }
+  nav { flex-direction: row; flex-wrap: wrap; }
+}
+</style>
+</head>
+<body>
+<div class="layout">
+  <aside>
+    <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><ellipse cx="16" cy="20" rx="12" ry="9" fill="#3fa46a"/><circle cx="9" cy="10" r="5" fill="#4cb87b"/><circle cx="23" cy="10" r="5" fill="#4cb87b"/><circle cx="9" cy="10" r="2.4" fill="#10241a"/><circle cx="23" cy="10" r="2.4" fill="#10241a"/><circle cx="9.9" cy="9.1" r="0.9" fill="#ffffff"/><circle cx="23.9" cy="9.1" r="0.9" fill="#ffffff"/><path d="M9 21q7 5 14 0" stroke="#10241a" stroke-width="1.8" stroke-linecap="round"/></svg> Froglet</div>
+    <p class="brand-sub">Référence du langage</p>
+    <nav id="nav"><a href="#apercu">Aperçu</a><a href="#mots-cles">Mots-clés</a><a href="#operateurs">Opérateurs</a><a href="#types">Types</a><a href="#api-native">API native</a><a href="#membres">Membres de types</a><a href="#evenements">Événements</a><a href="#extraits">Extraits</a><a href="#diagnostics">Diagnostics</a></nav>
+  </aside>
+  <main>
+    <div class="topbar">
+      <input id="search" type="search" placeholder="Rechercher — appuyez sur /" aria-label="Rechercher dans la référence" autocomplete="off">
+      <button id="theme" type="button" aria-label="Changer de thème">Thème</button>
+    </div>
+    <h1>Référence du langage Froglet</h1>
+    <p class="lead">Le langage de script de FrogEngine. Cette page est générée à partir des mêmes
+    sources que le compilateur, les greffons d'éditeur et le serveur de langage.</p>
+    <p id="empty" hidden>Aucun résultat.</p>
+
+    <section id="apercu">
+      <h2>Aperçu</h2>
+      <div class="stats">
+        <a class="stat" href="#mots-cles">
+          <span class="stat-value">43</span>
+          <span class="stat-label">Mots-clés</span>
+        </a>
+        <a class="stat" href="#types">
+          <span class="stat-value">25</span>
+          <span class="stat-label">Types</span>
+        </a>
+        <a class="stat" href="#api-native">
+          <span class="stat-value">17</span>
+          <span class="stat-label">Fonctions natives</span>
+        </a>
+        <a class="stat" href="#membres">
+          <span class="stat-value">35</span>
+          <span class="stat-label">Membres de types</span>
+        </a>
+        <a class="stat" href="#evenements">
+          <span class="stat-value">4</span>
+          <span class="stat-label">Événements</span>
+        </a>
+        <a class="stat" href="#diagnostics">
+          <span class="stat-value">138</span>
+          <span class="stat-label">Diagnostics</span>
+        </a></div>
+      <div class="callout">
+        <h3>Cette page est générée</h3>
+        <p>Tout ce qui suit est produit à partir de <code>Editors/Language/froglet-language.json</code>
+        et des fichiers d'interface <code>.fleti</code> du moteur — les mêmes sources que lisent les
+        greffons d'éditeur et le serveur de langage. Une divergence entre cette page et le
+        compilateur fait échouer <code>node Editors/Language/generate.mjs --check</code>.</p>
+        <p class="note">Version du langage : <code>0.14-implemented</code> ·
+        schéma <code>14</code></p>
+      </div>
+      <div class="callout callout-prose">
+        <h3>Ce qui n'est pas ici</h3>
+        <p>Les explications — pourquoi le typage est graduel, pourquoi on construit avec
+        <code>ClassName(arguments)</code> et pas <code>new</code>, comment s'organisent les modules —
+        sont écrites à la main et ne se déduisent pas d'une table de symboles. Elles vivent dans le
+        dépôt :</p>
+        <ul>
+          <li><code>FROGLET_SPEC.md</code> — la spécification du langage</li>
+          <li><code>FROGLET_DELIVERED_FEATURES.md</code> — ce qui est réellement livré</li>
+          <li><code>FROGLET_PLUGIN_HANDOFF.md</code> — pour brancher un éditeur</li>
+        </ul>
+      </div>
+    </section>
+
+    <section id="mots-cles">
+      <h2>Mots-clés</h2>
+      <p class="lead">Les mots réservés que le compilateur reconnaît aujourd'hui.</p>
+      
+        <div class="group">
+          <h3>Contexte</h3>
+          <div class="chips"><code class="chip" data-search="super">super</code><code class="chip" data-search="this">this</code></div>
+        </div>
+        <div class="group">
+          <h3>Contrôle de flux</h3>
+          <div class="chips"><code class="chip" data-search="break">break</code><code class="chip" data-search="catch">catch</code><code class="chip" data-search="continue">continue</code><code class="chip" data-search="defer">defer</code><code class="chip" data-search="else">else</code><code class="chip" data-search="emit">emit</code><code class="chip" data-search="finally">finally</code><code class="chip" data-search="for">for</code><code class="chip" data-search="if">if</code><code class="chip" data-search="in">in</code><code class="chip" data-search="is">is</code><code class="chip" data-search="return">return</code><code class="chip" data-search="throw">throw</code><code class="chip" data-search="try">try</code><code class="chip" data-search="while">while</code></div>
+        </div>
+        <div class="group">
+          <h3>Déclaration</h3>
+          <div class="chips"><code class="chip" data-search="abstract">abstract</code><code class="chip" data-search="as">as</code><code class="chip" data-search="class">class</code><code class="chip" data-search="const">const</code><code class="chip" data-search="event">event</code><code class="chip" data-search="exclude">exclude</code><code class="chip" data-search="export">export</code><code class="chip" data-search="extends">extends</code><code class="chip" data-search="fun">fun</code><code class="chip" data-search="import">import</code><code class="chip" data-search="include">include</code><code class="chip" data-search="init">init</code><code class="chip" data-search="interface">interface</code><code class="chip" data-search="on">on</code><code class="chip" data-search="override">override</code><code class="chip" data-search="private">private</code><code class="chip" data-search="readonly">readonly</code><code class="chip" data-search="ref">ref</code><code class="chip" data-search="static">static</code><code class="chip" data-search="struct">struct</code><code class="chip" data-search="use">use</code><code class="chip" data-search="using">using</code><code class="chip" data-search="var">var</code></div>
+        </div>
+        <div class="group">
+          <h3>Littéraux</h3>
+          <div class="chips"><code class="chip" data-search="false">false</code><code class="chip" data-search="null">null</code><code class="chip" data-search="true">true</code></div>
+        </div>
+      
+        <div class="group">
+          <h3>Réservés pour plus tard</h3>
+          <p class="note">Ces mots sont réservés par la spécification mais <strong>ne sont pas
+          encore implémentés</strong>. Les utiliser comme identifiants est possible aujourd'hui
+          et cassera demain.</p>
+          <div class="chips"><code class="chip chip-muted" data-search="after">after</code><code class="chip chip-muted" data-search="async">async</code><code class="chip chip-muted" data-search="at">at</code><code class="chip chip-muted" data-search="await">await</code><code class="chip chip-muted" data-search="budget">budget</code><code class="chip chip-muted" data-search="enum">enum</code><code class="chip chip-muted" data-search="every">every</code><code class="chip chip-muted" data-search="match">match</code><code class="chip chip-muted" data-search="public">public</code><code class="chip chip-muted" data-search="task">task</code><code class="chip chip-muted" data-search="wait">wait</code><code class="chip chip-muted" data-search="when">when</code><code class="chip chip-muted" data-search="yield">yield</code></div>
+        </div>
+    </section>
+
+    <section id="operateurs">
+      <h2>Opérateurs et ponctuation</h2>
+      
+        <div class="group">
+          <h3>Affectation</h3>
+          <div class="chips"><code class="chip" data-search="-=">-=</code><code class="chip" data-search="??=">??=</code><code class="chip" data-search="*=">*=</code><code class="chip" data-search="/=">/=</code><code class="chip" data-search="%=">%=</code><code class="chip" data-search="+=">+=</code><code class="chip" data-search="=">=</code></div>
+        </div>
+        <div class="group">
+          <h3>Binaires</h3>
+          <div class="chips"><code class="chip" data-search="-">-</code><code class="chip" data-search="!=">!=</code><code class="chip" data-search="??">??</code><code class="chip" data-search="?.">?.</code><code class="chip" data-search="*">*</code><code class="chip" data-search="/">/</code><code class="chip" data-search="&amp;&amp;">&amp;&amp;</code><code class="chip" data-search="%">%</code><code class="chip" data-search="+">+</code><code class="chip" data-search="&lt;">&lt;</code><code class="chip" data-search="&lt;=">&lt;=</code><code class="chip" data-search="==">==</code><code class="chip" data-search="&gt;">&gt;</code><code class="chip" data-search="&gt;=">&gt;=</code><code class="chip" data-search="||">||</code></div>
+        </div>
+        <div class="group">
+          <h3>Intervalles</h3>
+          <div class="chips"><code class="chip" data-search="..">..</code></div>
+        </div>
+        <div class="group">
+          <h3>Unaires</h3>
+          <div class="chips"><code class="chip" data-search="-">-</code><code class="chip" data-search="!">!</code><code class="chip" data-search="+">+</code></div>
+        </div>
+      <div class="group">
+        <h3>Ponctuation</h3>
+        <div class="chips"><code class="chip" data-search=",">,</code><code class="chip" data-search=";">;</code><code class="chip" data-search=":">:</code><code class="chip" data-search=".">.</code><code class="chip" data-search="(">(</code><code class="chip" data-search=")">)</code><code class="chip" data-search="[">[</code><code class="chip" data-search="]">]</code><code class="chip" data-search="{">{</code><code class="chip" data-search="}">}</code><code class="chip" data-search="@">@</code></div>
+      </div>
+    </section>
+
+    <section id="types">
+      <h2>Types</h2>
+      <p class="lead">Froglet est à typage graduel : les annotations sont facultatives et
+      vérifiées statiquement dès qu'il y a assez d'information.</p>
+      <div class="grid">
+        <article class="symbol compact" id="type-any"
+                 data-search="any dynamic value; compatibility is deferred to runtime operations.">
+          <header>
+            <h3><a class="anchor" href="#type-any">Any</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Dynamic value; compatibility is deferred to runtime operations.</p>
+        </article>
+        <article class="symbol compact" id="type-bool"
+                 data-search="bool boolean value.">
+          <header>
+            <h3><a class="anchor" href="#type-bool">Bool</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Boolean value.</p>
+        </article>
+        <article class="symbol compact" id="type-byte"
+                 data-search="byte simple byte alias for uint8.">
+          <header>
+            <h3><a class="anchor" href="#type-byte">Byte</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Simple byte alias for UInt8.</p>
+        </article>
+        <article class="symbol compact" id="type-disposable"
+                 data-search="disposable resource cleanup contract. implementing classes must define dispose() with no parameters and may be used by using blocks.">
+          <header>
+            <h3><a class="anchor" href="#type-disposable">Disposable</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks.</p>
+        </article>
+        <article class="symbol compact" id="type-error"
+                 data-search="error extensible froglet error base type exposed to catch blocks and runtime.error handlers. user classes may extend error.">
+          <header>
+            <h3><a class="anchor" href="#type-error">Error</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Extensible Froglet error base type exposed to catch blocks and runtime.error handlers. User classes may extend Error.</p>
+        </article>
+        <article class="symbol compact" id="type-float"
+                 data-search="float simple floating-point alias for float64; accepts integer values.">
+          <header>
+            <h3><a class="anchor" href="#type-float">Float</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Simple floating-point alias for Float64; accepts integer values.</p>
+        </article>
+        <article class="symbol compact" id="type-float32"
+                 data-search="float32 32-bit floating-point value with checked narrowing boundaries.">
+          <header>
+            <h3><a class="anchor" href="#type-float32">Float32</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">32-bit floating-point value with checked narrowing boundaries.</p>
+        </article>
+        <article class="symbol compact" id="type-float64"
+                 data-search="float64 64-bit floating-point value; canonical representation of float.">
+          <header>
+            <h3><a class="anchor" href="#type-float64">Float64</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">64-bit floating-point value; canonical representation of Float.</p>
+        </article>
+        <article class="symbol compact" id="type-int"
+                 data-search="int simple signed integer alias for int64.">
+          <header>
+            <h3><a class="anchor" href="#type-int">Int</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Simple signed integer alias for Int64.</p>
+        </article>
+        <article class="symbol compact" id="type-int16"
+                 data-search="int16 signed 16-bit integer with checked boundaries.">
+          <header>
+            <h3><a class="anchor" href="#type-int16">Int16</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Signed 16-bit integer with checked boundaries.</p>
+        </article>
+        <article class="symbol compact" id="type-int32"
+                 data-search="int32 signed 32-bit integer with checked boundaries.">
+          <header>
+            <h3><a class="anchor" href="#type-int32">Int32</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Signed 32-bit integer with checked boundaries.</p>
+        </article>
+        <article class="symbol compact" id="type-int64"
+                 data-search="int64 signed 64-bit integer; canonical representation of int.">
+          <header>
+            <h3><a class="anchor" href="#type-int64">Int64</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Signed 64-bit integer; canonical representation of Int.</p>
+        </article>
+        <article class="symbol compact" id="type-int8"
+                 data-search="int8 signed 8-bit integer with checked boundaries.">
+          <header>
+            <h3><a class="anchor" href="#type-int8">Int8</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Signed 8-bit integer with checked boundaries.</p>
+        </article>
+        <article class="symbol compact" id="type-list"
+                 data-search="list mutable identity-based ordered collection.">
+          <header>
+            <h3><a class="anchor" href="#type-list">List</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Mutable identity-based ordered collection.</p>
+        </article>
+        <article class="symbol compact" id="type-map"
+                 data-search="map mutable identity-based insertion-ordered map.">
+          <header>
+            <h3><a class="anchor" href="#type-map">Map</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Mutable identity-based insertion-ordered map.</p>
+        </article>
+        <article class="symbol compact" id="type-null"
+                 data-search="null the null value.">
+          <header>
+            <h3><a class="anchor" href="#type-null">Null</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">The null value.</p>
+        </article>
+        <article class="symbol compact" id="type-number"
+                 data-search="number gradual numeric value accepting every concrete integer and floating-point type.">
+          <header>
+            <h3><a class="anchor" href="#type-number">Number</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Gradual numeric value accepting every concrete integer and floating-point type.</p>
+        </article>
+        <article class="symbol compact" id="type-optional"
+                 data-search="optional allocation-free explicit view of t? with hasvalue, value, and orelse presence operations.">
+          <header>
+            <h3><a class="anchor" href="#type-optional">Optional</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Allocation-free explicit view of T? with hasValue, value, and orElse presence operations.</p>
+        </article>
+        <article class="symbol compact" id="type-sprite"
+                 data-search="sprite opaque frogengine sprite engine object.">
+          <header>
+            <h3><a class="anchor" href="#type-sprite">Sprite</a></h3>
+            <div class="badges"><span class="badge badge-muted">natif</span></div>
+          </header>
+          <p class="doc">Opaque FrogEngine Sprite engine object.</p>
+        </article>
+        <article class="symbol compact" id="type-string"
+                 data-search="string immutable utf-16 string value.">
+          <header>
+            <h3><a class="anchor" href="#type-string">String</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Immutable UTF-16 String value.</p>
+        </article>
+        <article class="symbol compact" id="type-uint16"
+                 data-search="uint16 unsigned 16-bit integer with checked boundaries.">
+          <header>
+            <h3><a class="anchor" href="#type-uint16">UInt16</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Unsigned 16-bit integer with checked boundaries.</p>
+        </article>
+        <article class="symbol compact" id="type-uint32"
+                 data-search="uint32 unsigned 32-bit integer with checked boundaries.">
+          <header>
+            <h3><a class="anchor" href="#type-uint32">UInt32</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Unsigned 32-bit integer with checked boundaries.</p>
+        </article>
+        <article class="symbol compact" id="type-uint64"
+                 data-search="uint64 unsigned 64-bit integer; full-range values require the typed il/aot representation.">
+          <header>
+            <h3><a class="anchor" href="#type-uint64">UInt64</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Unsigned 64-bit integer; full-range values require the typed IL/AOT representation.</p>
+        </article>
+        <article class="symbol compact" id="type-uint8"
+                 data-search="uint8 unsigned 8-bit integer with checked boundaries.">
+          <header>
+            <h3><a class="anchor" href="#type-uint8">UInt8</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Unsigned 8-bit integer with checked boundaries.</p>
+        </article>
+        <article class="symbol compact" id="type-void"
+                 data-search="void function returns null and has no useful result.">
+          <header>
+            <h3><a class="anchor" href="#type-void">Void</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Function returns null and has no useful result.</p>
+        </article></div>
+    </section>
+
+    <section id="api-native">
+      <h2>API native</h2>
+      <p class="lead">Les fonctions que l'hôte expose au script. Chaque entrée vient du fichier
+      d'interface <code>.fleti</code> généré par le moteur : ce que vous lisez ici est
+      exactement ce que le compilateur accepte.</p>
+      
+      <div class="module">
+        <h3 id="module-core">Module <code>core</code>
+          <span class="count">16</span></h3>
+        
+      <article class="symbol" id="fn-createsprite" data-search="createsprite createsprite(x: number, y: number, texture?: any, layer?: int): sprite creates a sprite at the requested position and returns its engine object.">
+        <header>
+          <h3><a class="anchor" href="#fn-createsprite">createSprite</a></h3>
+          <span class="subtitle">→ Sprite</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite</code></pre>
+        <p class="doc">Creates a sprite at the requested position and returns its engine object.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>x</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Initial X coordinate.</td>
+          </tr>
+          <tr>
+            <td><code>y</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Initial Y coordinate.</td>
+          </tr>
+          <tr>
+            <td><code>texture</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Any</code></td>
+            <td>Texture path or null for an untextured sprite.</td>
+          </tr>
+          <tr>
+            <td><code>layer</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Int</code></td>
+            <td>Render layer index.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-destroysprite" data-search="destroysprite destroysprite(sprite: any): void destroys a sprite and releases its engine-side state.">
+        <header>
+          <h3><a class="anchor" href="#fn-destroysprite">destroySprite</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>destroySprite(sprite: Any): Void</code></pre>
+        <p class="doc">Destroys a sprite and releases its engine-side state.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>sprite</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Sprite object or legacy integer handle to destroy.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-keydown" data-search="keydown keydown(key: string): bool returns whether a keyboard key is currently held down.">
+        <header>
+          <h3><a class="anchor" href="#fn-keydown">keyDown</a></h3>
+          <span class="subtitle">→ Bool</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>keyDown(key: String): Bool</code></pre>
+        <p class="doc">Returns whether a keyboard key is currently held down.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">String</code></td>
+            <td>Engine key name such as LEFT or SPACE.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-keypressed" data-search="keypressed keypressed(key: string): bool returns whether a keyboard key was pressed during the current frame.">
+        <header>
+          <h3><a class="anchor" href="#fn-keypressed">keyPressed</a></h3>
+          <span class="subtitle">→ Bool</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>keyPressed(key: String): Bool</code></pre>
+        <p class="doc">Returns whether a keyboard key was pressed during the current frame.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">String</code></td>
+            <td>Engine key name such as LEFT or SPACE.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-mousex" data-search="mousex mousex(): float gets the current mouse x coordinate.">
+        <header>
+          <h3><a class="anchor" href="#fn-mousex">mouseX</a></h3>
+          <span class="subtitle">→ Float</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>mouseX(): Float</code></pre>
+        <p class="doc">Gets the current mouse X coordinate.</p>
+        
+      </article>
+      <article class="symbol" id="fn-mousey" data-search="mousey mousey(): float gets the current mouse y coordinate.">
+        <header>
+          <h3><a class="anchor" href="#fn-mousey">mouseY</a></h3>
+          <span class="subtitle">→ Float</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>mouseY(): Float</code></pre>
+        <p class="doc">Gets the current mouse Y coordinate.</p>
+        
+      </article>
+      <article class="symbol" id="fn-setbackground" data-search="setbackground setbackground(red: number, green: number, blue: number, alpha?: number): void sets the window clear color using normalized color channels.">
+        <header>
+          <h3><a class="anchor" href="#fn-setbackground">setBackground</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setBackground(red: Number, green: Number, blue: Number, alpha?: Number): Void</code></pre>
+        <p class="doc">Sets the window clear color using normalized color channels.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>red</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Red channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>green</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Green channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>blue</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Blue channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>alpha</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Number</code></td>
+            <td>Alpha channel from 0 to 1.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-setcolor" data-search="setcolor setcolor(sprite: any, red: number, green: number, blue: number, alpha?: number): void sets a sprite tint using normalized color channels.">
+        <header>
+          <h3><a class="anchor" href="#fn-setcolor">setColor</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setColor(sprite: Any, red: Number, green: Number, blue: Number, alpha?: Number): Void</code></pre>
+        <p class="doc">Sets a sprite tint using normalized color channels.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>sprite</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Sprite object or legacy integer handle to tint.</td>
+          </tr>
+          <tr>
+            <td><code>red</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Red channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>green</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Green channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>blue</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Blue channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>alpha</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Number</code></td>
+            <td>Alpha channel from 0 to 1.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-setposition" data-search="setposition setposition(sprite: any, x: number, y: number): void sets a sprite position.">
+        <header>
+          <h3><a class="anchor" href="#fn-setposition">setPosition</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setPosition(sprite: Any, x: Number, y: Number): Void</code></pre>
+        <p class="doc">Sets a sprite position.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>sprite</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Sprite object or legacy integer handle to move.</td>
+          </tr>
+          <tr>
+            <td><code>x</code></td>
+            <td><code class="type">Number</code></td>
+            <td>New X coordinate.</td>
+          </tr>
+          <tr>
+            <td><code>y</code></td>
+            <td><code class="type">Number</code></td>
+            <td>New Y coordinate.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-setrotation" data-search="setrotation setrotation(sprite: any, degrees: number): void sets a sprite rotation in degrees.">
+        <header>
+          <h3><a class="anchor" href="#fn-setrotation">setRotation</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setRotation(sprite: Any, degrees: Number): Void</code></pre>
+        <p class="doc">Sets a sprite rotation in degrees.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>sprite</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Sprite object or legacy integer handle to rotate.</td>
+          </tr>
+          <tr>
+            <td><code>degrees</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Clockwise rotation in degrees.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-setsize" data-search="setsize setsize(sprite: any, width: number, height: number): void sets a sprite size in pixels.">
+        <header>
+          <h3><a class="anchor" href="#fn-setsize">setSize</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setSize(sprite: Any, width: Number, height: Number): Void</code></pre>
+        <p class="doc">Sets a sprite size in pixels.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>sprite</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Sprite object or legacy integer handle to resize.</td>
+          </tr>
+          <tr>
+            <td><code>width</code></td>
+            <td><code class="type">Number</code></td>
+            <td>New width.</td>
+          </tr>
+          <tr>
+            <td><code>height</code></td>
+            <td><code class="type">Number</code></td>
+            <td>New height.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-setvisible" data-search="setvisible setvisible(sprite: any, visible: bool): void shows or hides a sprite.">
+        <header>
+          <h3><a class="anchor" href="#fn-setvisible">setVisible</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setVisible(sprite: Any, visible: Bool): Void</code></pre>
+        <p class="doc">Shows or hides a sprite.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>sprite</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Sprite object or legacy integer handle to update.</td>
+          </tr>
+          <tr>
+            <td><code>visible</code></td>
+            <td><code class="type">Bool</code></td>
+            <td>True to show the sprite.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-spritex" data-search="spritex spritex(sprite: any): float gets a sprite x coordinate.">
+        <header>
+          <h3><a class="anchor" href="#fn-spritex">spriteX</a></h3>
+          <span class="subtitle">→ Float</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>spriteX(sprite: Any): Float</code></pre>
+        <p class="doc">Gets a sprite X coordinate.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>sprite</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Sprite object or legacy integer handle to inspect.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-spritey" data-search="spritey spritey(sprite: any): float gets a sprite y coordinate.">
+        <header>
+          <h3><a class="anchor" href="#fn-spritey">spriteY</a></h3>
+          <span class="subtitle">→ Float</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>spriteY(sprite: Any): Float</code></pre>
+        <p class="doc">Gets a sprite Y coordinate.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>sprite</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Sprite object or legacy integer handle to inspect.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-windowheight" data-search="windowheight windowheight(): int gets the current window height in pixels.">
+        <header>
+          <h3><a class="anchor" href="#fn-windowheight">windowHeight</a></h3>
+          <span class="subtitle">→ Int</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>windowHeight(): Int</code></pre>
+        <p class="doc">Gets the current window height in pixels.</p>
+        
+      </article>
+      <article class="symbol" id="fn-windowwidth" data-search="windowwidth windowwidth(): int gets the current window width in pixels.">
+        <header>
+          <h3><a class="anchor" href="#fn-windowwidth">windowWidth</a></h3>
+          <span class="subtitle">→ Int</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>windowWidth(): Int</code></pre>
+        <p class="doc">Gets the current window width in pixels.</p>
+        
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="module-std">Module <code>std</code>
+          <span class="count">1</span></h3>
+        
+      <article class="symbol" id="fn-print" data-search="print print(values?: any...): void writes values to the host output separated by spaces.">
+        <header>
+          <h3><a class="anchor" href="#fn-print">print</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-muted">peut allouer</span><span class="badge badge-muted">variadique</span></div>
+        </header>
+        <pre class="signature"><code>print(values?: Any...): Void</code></pre>
+        <p class="doc">Writes values to the host output separated by spaces.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>values</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Any</code></td>
+            <td>Values to display.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+    </section>
+
+    <section id="membres">
+      <h2>Membres de types</h2>
+      
+      <div class="module">
+        <h3 id="membres-error"><code>Error</code>
+          <span class="count">3</span></h3>
+        
+      <article class="symbol" id="m-error-code" data-search="code code: string stable froglet error code, such as flet4000 for a thrown string.">
+        <header>
+          <h3><a class="anchor" href="#m-error-code">code</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>code: String</code></pre>
+        <p class="doc">Stable Froglet error code, such as FLET4000 for a thrown String.</p>
+        
+      </article>
+      <article class="symbol" id="m-error-filepath" data-search="filepath filepath: string source file path associated with the error.">
+        <header>
+          <h3><a class="anchor" href="#m-error-filepath">filePath</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>filePath: String</code></pre>
+        <p class="doc">Source file path associated with the error.</p>
+        
+      </article>
+      <article class="symbol" id="m-error-message" data-search="message message: string human-readable froglet error message.">
+        <header>
+          <h3><a class="anchor" href="#m-error-message">message</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>message: String</code></pre>
+        <p class="doc">Human-readable Froglet error message.</p>
+        
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-list"><code>List</code>
+          <span class="count">6</span></h3>
+        
+      <article class="symbol" id="m-list-add" data-search="add add(value: t): void appends a value to this list.">
+        <header>
+          <h3><a class="anchor" href="#m-list-add">add</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>add(value: T): Void</code></pre>
+        <p class="doc">Appends a value to this List.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Value to append.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-list-clear" data-search="clear clear(): void removes every value from this list.">
+        <header>
+          <h3><a class="anchor" href="#m-list-clear">clear</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>clear(): Void</code></pre>
+        <p class="doc">Removes every value from this List.</p>
+        
+      </article>
+      <article class="symbol" id="m-list-contains" data-search="contains contains(value: any): bool returns whether this list contains value.">
+        <header>
+          <h3><a class="anchor" href="#m-list-contains">contains</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>contains(value: Any): Bool</code></pre>
+        <p class="doc">Returns whether this List contains value.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Value to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-list-indexof" data-search="indexof indexof(value: any): int returns the first matching index or -1.">
+        <header>
+          <h3><a class="anchor" href="#m-list-indexof">indexOf</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>indexOf(value: Any): Int</code></pre>
+        <p class="doc">Returns the first matching index or -1.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Value to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-list-length" data-search="length length: int returns the number of values in this list.">
+        <header>
+          <h3><a class="anchor" href="#m-list-length">length</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>length: Int</code></pre>
+        <p class="doc">Returns the number of values in this List.</p>
+        
+      </article>
+      <article class="symbol" id="m-list-removeat" data-search="removeat removeat(index: int): t removes and returns the value at index.">
+        <header>
+          <h3><a class="anchor" href="#m-list-removeat">removeAt</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>removeAt(index: Int): T</code></pre>
+        <p class="doc">Removes and returns the value at index.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>index</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Zero-based index to remove.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-map"><code>Map</code>
+          <span class="count">6</span></h3>
+        
+      <article class="symbol" id="m-map-clear" data-search="clear clear(): void removes every entry from this map.">
+        <header>
+          <h3><a class="anchor" href="#m-map-clear">clear</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>clear(): Void</code></pre>
+        <p class="doc">Removes every entry from this Map.</p>
+        
+      </article>
+      <article class="symbol" id="m-map-containskey" data-search="containskey containskey(key: any): bool returns whether this map contains key.">
+        <header>
+          <h3><a class="anchor" href="#m-map-containskey">containsKey</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>containsKey(key: Any): Bool</code></pre>
+        <p class="doc">Returns whether this Map contains key.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-map-get" data-search="get get(key: any, fallback?: any): any returns the value for key, an optional fallback, or null.">
+        <header>
+          <h3><a class="anchor" href="#m-map-get">get</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>get(key: Any, fallback?: Any): Any</code></pre>
+        <p class="doc">Returns the value for key, an optional fallback, or null.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to read.</td>
+          </tr>
+          <tr>
+            <td><code>fallback</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Any</code></td>
+            <td>Value used when missing.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-map-length" data-search="length length: int returns the number of entries in this map.">
+        <header>
+          <h3><a class="anchor" href="#m-map-length">length</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>length: Int</code></pre>
+        <p class="doc">Returns the number of entries in this Map.</p>
+        
+      </article>
+      <article class="symbol" id="m-map-remove" data-search="remove remove(key: any): bool removes key and returns whether it existed.">
+        <header>
+          <h3><a class="anchor" href="#m-map-remove">remove</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>remove(key: Any): Bool</code></pre>
+        <p class="doc">Removes key and returns whether it existed.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to remove.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-map-set" data-search="set set(key: any, value: any): any stores a value for key and returns the value.">
+        <header>
+          <h3><a class="anchor" href="#m-map-set">set</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>set(key: Any, value: Any): Any</code></pre>
+        <p class="doc">Stores a value for key and returns the value.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to store.</td>
+          </tr>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Value to store.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-sprite"><code>Sprite</code>
+          <span class="count">9</span></h3>
+        
+      <article class="symbol" id="m-sprite-destroy" data-search="destroy destroy(): void destroys this sprite.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-destroy">destroy</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>destroy(): Void</code></pre>
+        <p class="doc">Destroys this sprite.</p>
+        
+      </article>
+      <article class="symbol" id="m-sprite-move" data-search="move move(deltax: number, deltay: number): void moves this sprite by a delta.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-move">move</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>move(deltaX: Number, deltaY: Number): Void</code></pre>
+        <p class="doc">Moves this sprite by a delta.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>deltaX</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Horizontal movement.</td>
+          </tr>
+          <tr>
+            <td><code>deltaY</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Vertical movement.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sprite-setcolor" data-search="setcolor setcolor(red: number, green: number, blue: number, alpha?: number): void sets this sprite tint using normalized channels.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-setcolor">setColor</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setColor(red: Number, green: Number, blue: Number, alpha?: Number): Void</code></pre>
+        <p class="doc">Sets this sprite tint using normalized channels.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>red</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Red channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>green</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Green channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>blue</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Blue channel from 0 to 1.</td>
+          </tr>
+          <tr>
+            <td><code>alpha</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Number</code></td>
+            <td>Alpha channel from 0 to 1.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sprite-setposition" data-search="setposition setposition(x: number, y: number): void sets this sprite position.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-setposition">setPosition</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setPosition(x: Number, y: Number): Void</code></pre>
+        <p class="doc">Sets this sprite position.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>x</code></td>
+            <td><code class="type">Number</code></td>
+            <td>New X coordinate.</td>
+          </tr>
+          <tr>
+            <td><code>y</code></td>
+            <td><code class="type">Number</code></td>
+            <td>New Y coordinate.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sprite-setrotation" data-search="setrotation setrotation(degrees: number): void sets this sprite clockwise rotation.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-setrotation">setRotation</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setRotation(degrees: Number): Void</code></pre>
+        <p class="doc">Sets this sprite clockwise rotation.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>degrees</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Clockwise rotation in degrees.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sprite-setsize" data-search="setsize setsize(width: number, height: number): void sets this sprite size in pixels.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-setsize">setSize</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setSize(width: Number, height: Number): Void</code></pre>
+        <p class="doc">Sets this sprite size in pixels.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>width</code></td>
+            <td><code class="type">Number</code></td>
+            <td>New width.</td>
+          </tr>
+          <tr>
+            <td><code>height</code></td>
+            <td><code class="type">Number</code></td>
+            <td>New height.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sprite-setvisible" data-search="setvisible setvisible(visible: bool): void shows or hides this sprite.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-setvisible">setVisible</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>setVisible(visible: Bool): Void</code></pre>
+        <p class="doc">Shows or hides this sprite.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>visible</code></td>
+            <td><code class="type">Bool</code></td>
+            <td>True to show the sprite.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sprite-x" data-search="x x: float gets this sprite x coordinate.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-x">x</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>x: Float</code></pre>
+        <p class="doc">Gets this sprite X coordinate.</p>
+        
+      </article>
+      <article class="symbol" id="m-sprite-y" data-search="y y: float gets this sprite y coordinate.">
+        <header>
+          <h3><a class="anchor" href="#m-sprite-y">y</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>y: Float</code></pre>
+        <p class="doc">Gets this sprite Y coordinate.</p>
+        
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-string"><code>String</code>
+          <span class="count">11</span></h3>
+        
+      <article class="symbol" id="m-string-contains" data-search="contains contains(search: string): bool returns whether this string contains search.">
+        <header>
+          <h3><a class="anchor" href="#m-string-contains">contains</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>contains(search: String): Bool</code></pre>
+        <p class="doc">Returns whether this String contains search.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>search</code></td>
+            <td><code class="type">String</code></td>
+            <td>Text to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-string-endswith" data-search="endswith endswith(suffix: string): bool returns whether this string ends with suffix.">
+        <header>
+          <h3><a class="anchor" href="#m-string-endswith">endsWith</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>endsWith(suffix: String): Bool</code></pre>
+        <p class="doc">Returns whether this String ends with suffix.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>suffix</code></td>
+            <td><code class="type">String</code></td>
+            <td>Suffix to test.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-string-indexof" data-search="indexof indexof(search: string): int returns the first ordinal index or -1.">
+        <header>
+          <h3><a class="anchor" href="#m-string-indexof">indexOf</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>indexOf(search: String): Int</code></pre>
+        <p class="doc">Returns the first ordinal index or -1.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>search</code></td>
+            <td><code class="type">String</code></td>
+            <td>Text to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-string-isempty" data-search="isempty isempty: bool returns whether the string has no characters.">
+        <header>
+          <h3><a class="anchor" href="#m-string-isempty">isEmpty</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>isEmpty: Bool</code></pre>
+        <p class="doc">Returns whether the String has no characters.</p>
+        
+      </article>
+      <article class="symbol" id="m-string-length" data-search="length length: int returns the number of utf-16 characters.">
+        <header>
+          <h3><a class="anchor" href="#m-string-length">length</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>length: Int</code></pre>
+        <p class="doc">Returns the number of UTF-16 characters.</p>
+        
+      </article>
+      <article class="symbol" id="m-string-replace" data-search="replace replace(search: string, replacement: string): string returns a new string with ordinal replacements.">
+        <header>
+          <h3><a class="anchor" href="#m-string-replace">replace</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>replace(search: String, replacement: String): String</code></pre>
+        <p class="doc">Returns a new String with ordinal replacements.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>search</code></td>
+            <td><code class="type">String</code></td>
+            <td>Text to replace.</td>
+          </tr>
+          <tr>
+            <td><code>replacement</code></td>
+            <td><code class="type">String</code></td>
+            <td>Replacement text.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-string-startswith" data-search="startswith startswith(prefix: string): bool returns whether this string starts with prefix.">
+        <header>
+          <h3><a class="anchor" href="#m-string-startswith">startsWith</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>startsWith(prefix: String): Bool</code></pre>
+        <p class="doc">Returns whether this String starts with prefix.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>prefix</code></td>
+            <td><code class="type">String</code></td>
+            <td>Prefix to test.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-string-substring" data-search="substring substring(start: int, length?: int): string returns a new string containing the requested range.">
+        <header>
+          <h3><a class="anchor" href="#m-string-substring">substring</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>substring(start: Int, length?: Int): String</code></pre>
+        <p class="doc">Returns a new String containing the requested range.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>start</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Zero-based start index.</td>
+          </tr>
+          <tr>
+            <td><code>length</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Int</code></td>
+            <td>Optional character count.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-string-tolower" data-search="tolower tolower(): string returns an invariant lowercase string.">
+        <header>
+          <h3><a class="anchor" href="#m-string-tolower">toLower</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>toLower(): String</code></pre>
+        <p class="doc">Returns an invariant lowercase String.</p>
+        
+      </article>
+      <article class="symbol" id="m-string-toupper" data-search="toupper toupper(): string returns an invariant uppercase string.">
+        <header>
+          <h3><a class="anchor" href="#m-string-toupper">toUpper</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>toUpper(): String</code></pre>
+        <p class="doc">Returns an invariant uppercase String.</p>
+        
+      </article>
+      <article class="symbol" id="m-string-trim" data-search="trim trim(): string returns a new string without surrounding whitespace.">
+        <header>
+          <h3><a class="anchor" href="#m-string-trim">trim</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>trim(): String</code></pre>
+        <p class="doc">Returns a new String without surrounding whitespace.</p>
+        
+      </article>
+      </div>
+    </section>
+
+    <section id="evenements">
+      <h2>Événements</h2>
+      <p class="lead">Déclarés avec <code>on</code>. L'hôte les émet ; le script y réagit.</p>
+      
+      <article class="symbol" id="ev-game-fixedupdate" data-search="game.fixedupdate on game.fixedupdate(step: float) runs for each fixed-step game update.">
+        <header>
+          <h3><a class="anchor" href="#ev-game-fixedupdate">game.fixedUpdate</a></h3>
+          
+          <div class="badges"><span class="badge badge-safe">temps réel</span></div>
+        </header>
+        <pre class="signature"><code>on game.fixedUpdate(step: Float)</code></pre>
+        <p class="doc">Runs for each fixed-step game update.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>step</code></td>
+            <td><code class="type">Float</code></td>
+            <td></td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="ev-game-start" data-search="game.start on game.start() runs once when the host dispatches game initialization.">
+        <header>
+          <h3><a class="anchor" href="#ev-game-start">game.start</a></h3>
+          
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span></div>
+        </header>
+        <pre class="signature"><code>on game.start()</code></pre>
+        <p class="doc">Runs once when the host dispatches game initialization.</p>
+        
+      </article>
+      <article class="symbol" id="ev-game-update" data-search="game.update on game.update(dt: float) runs for each variable-step game update.">
+        <header>
+          <h3><a class="anchor" href="#ev-game-update">game.update</a></h3>
+          
+          <div class="badges"><span class="badge badge-safe">temps réel</span></div>
+        </header>
+        <pre class="signature"><code>on game.update(dt: Float)</code></pre>
+        <p class="doc">Runs for each variable-step game update.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>dt</code></td>
+            <td><code class="type">Float</code></td>
+            <td></td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="ev-runtime-error" data-search="runtime.error on runtime.error(error: error) observes an uncaught froglet or vm error without suppressing the original failure.">
+        <header>
+          <h3><a class="anchor" href="#ev-runtime-error">runtime.error</a></h3>
+          
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span></div>
+        </header>
+        <pre class="signature"><code>on runtime.error(error: Error)</code></pre>
+        <p class="doc">Observes an uncaught Froglet or VM error without suppressing the original failure.</p>
+        
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>error</code></td>
+            <td><code class="type">Error</code></td>
+            <td></td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+    </section>
+
+    <section id="extraits">
+      <h2>Extraits</h2>
+      <p class="lead">Les constructions du langage, telles que les éditeurs les proposent.</p>
+      <div class="grid">
+        <article class="symbol" id="snip-abstractclass"
+                 data-search="abstractclass abstract class declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-abstractclass">abstractclass</a></h3>
+            <span class="subtitle">Abstract class declaration</span>
+          </header>
+          <pre class="signature"><code>abstract class Name extends BaseClass: Interface {
+    abstract fun method(parameters): Void
+
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-abstractfun"
+                 data-search="abstractfun abstract method declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-abstractfun">abstractfun</a></h3>
+            <span class="subtitle">Abstract method declaration</span>
+          </header>
+          <pre class="signature"><code>abstract fun name(parameters): Void</code></pre>
+        </article>
+        <article class="symbol" id="snip-break"
+                 data-search="break exit the innermost loop">
+          <header>
+            <h3><a class="anchor" href="#snip-break">break</a></h3>
+            <span class="subtitle">Exit the innermost loop</span>
+          </header>
+          <pre class="signature"><code>break;</code></pre>
+        </article>
+        <article class="symbol" id="snip-class"
+                 data-search="class class declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-class">class</a></h3>
+            <span class="subtitle">Class declaration</span>
+          </header>
+          <pre class="signature"><code>class Name {
+    var field: Any = null;
+
+    init(parameters) {
+        
+    }
+
+    fun method(parameters): Void {
+        
+    }
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-coalesce"
+                 data-search="coalesce nullable fallback expression">
+          <header>
+            <h3><a class="anchor" href="#snip-coalesce">coalesce</a></h3>
+            <span class="subtitle">Nullable fallback expression</span>
+          </header>
+          <pre class="signature"><code>optional ?? fallback</code></pre>
+        </article>
+        <article class="symbol" id="snip-coalesceassign"
+                 data-search="coalesceassign assign fallback to an optional variable when null">
+          <header>
+            <h3><a class="anchor" href="#snip-coalesceassign">coalesceassign</a></h3>
+            <span class="subtitle">Assign fallback to an optional variable when null</span>
+          </header>
+          <pre class="signature"><code>optionalVariable ??= fallback;</code></pre>
+        </article>
+        <article class="symbol" id="snip-continue"
+                 data-search="continue continue the innermost loop">
+          <header>
+            <h3><a class="anchor" href="#snip-continue">continue</a></h3>
+            <span class="subtitle">Continue the innermost loop</span>
+          </header>
+          <pre class="signature"><code>continue;</code></pre>
+        </article>
+        <article class="symbol" id="snip-defer"
+                 data-search="defer run an expression when the current scope exits">
+          <header>
+            <h3><a class="anchor" href="#snip-defer">defer</a></h3>
+            <span class="subtitle">Run an expression when the current scope exits</span>
+          </header>
+          <pre class="signature"><code>defer resource.dispose();</code></pre>
+        </article>
+        <article class="symbol" id="snip-else"
+                 data-search="else else block">
+          <header>
+            <h3><a class="anchor" href="#snip-else">else</a></h3>
+            <span class="subtitle">Else block</span>
+          </header>
+          <pre class="signature"><code>else {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-equalshashcode"
+                 data-search="equalshashcode paired class equality and hash hooks">
+          <header>
+            <h3><a class="anchor" href="#snip-equalshashcode">equalshashcode</a></h3>
+            <span class="subtitle">Paired class equality and hash hooks</span>
+          </header>
+          <pre class="signature"><code>fun equals(other: ClassName): Bool {
+    return true;
+}
+
+fun hashCode(): Int {
+    return 0;
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-exportclass"
+                 data-search="exportclass entry class exported for c# bindings">
+          <header>
+            <h3><a class="anchor" href="#snip-exportclass">exportclass</a></h3>
+            <span class="subtitle">Entry class exported for C# bindings</span>
+          </header>
+          <pre class="signature"><code>export class Name {
+    var field: Any = null;
+
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-exportfun"
+                 data-search="exportfun exported function declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-exportfun">exportfun</a></h3>
+            <span class="subtitle">Exported function declaration</span>
+          </header>
+          <pre class="signature"><code>export fun name(parameters): ReturnType {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-exportglobal"
+                 data-search="exportglobal typed entry global exported for c# bindings">
+          <header>
+            <h3><a class="anchor" href="#snip-exportglobal">exportglobal</a></h3>
+            <span class="subtitle">Typed entry global exported for C# bindings</span>
+          </header>
+          <pre class="signature"><code>export Type name = value;</code></pre>
+        </article>
+        <article class="symbol" id="snip-for"
+                 data-search="for collection iteration">
+          <header>
+            <h3><a class="anchor" href="#snip-for">for</a></h3>
+            <span class="subtitle">Collection iteration</span>
+          </header>
+          <pre class="signature"><code>for (item in collection) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-forrange"
+                 data-search="forrange integer range iteration">
+          <header>
+            <h3><a class="anchor" href="#snip-forrange">forrange</a></h3>
+            <span class="subtitle">Integer range iteration</span>
+          </header>
+          <pre class="signature"><code>for (index in 0..end step amount) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-fun"
+                 data-search="fun function declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-fun">fun</a></h3>
+            <span class="subtitle">Function declaration</span>
+          </header>
+          <pre class="signature"><code>fun name(parameters) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-hashcodeequals"
+                 data-search="hashcodeequals paired class hash and equality hooks">
+          <header>
+            <h3><a class="anchor" href="#snip-hashcodeequals">hashcodeequals</a></h3>
+            <span class="subtitle">Paired class hash and equality hooks</span>
+          </header>
+          <pre class="signature"><code>fun equals(other: ClassName): Bool {
+    return true;
+}
+
+fun hashCode(): Int {
+    return 0;
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-if"
+                 data-search="if if block">
+          <header>
+            <h3><a class="anchor" href="#snip-if">if</a></h3>
+            <span class="subtitle">If block</span>
+          </header>
+          <pre class="signature"><code>if (condition) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-ifelse"
+                 data-search="ifelse if/else block">
+          <header>
+            <h3><a class="anchor" href="#snip-ifelse">ifelse</a></h3>
+            <span class="subtitle">If/else block</span>
+          </header>
+          <pre class="signature"><code>if (condition) {
+    
+} else {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-import"
+                 data-search="import import exported function">
+          <header>
+            <h3><a class="anchor" href="#snip-import">import</a></h3>
+            <span class="subtitle">Import exported function</span>
+          </header>
+          <pre class="signature"><code>import module.symbol;</code></pre>
+        </article>
+        <article class="symbol" id="snip-importall"
+                 data-search="importall wildcard import">
+          <header>
+            <h3><a class="anchor" href="#snip-importall">importall</a></h3>
+            <span class="subtitle">Wildcard import</span>
+          </header>
+          <pre class="signature"><code>import module.*;</code></pre>
+        </article>
+        <article class="symbol" id="snip-importgroup"
+                 data-search="importgroup grouped import">
+          <header>
+            <h3><a class="anchor" href="#snip-importgroup">importgroup</a></h3>
+            <span class="subtitle">Grouped import</span>
+          </header>
+          <pre class="signature"><code>import module.{symbols};</code></pre>
+        </article>
+        <article class="symbol" id="snip-init"
+                 data-search="init class constructor">
+          <header>
+            <h3><a class="anchor" href="#snip-init">init</a></h3>
+            <span class="subtitle">Class constructor</span>
+          </header>
+          <pre class="signature"><code>init(parameters) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-interface"
+                 data-search="interface interface declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-interface">interface</a></h3>
+            <span class="subtitle">Interface declaration</span>
+          </header>
+          <pre class="signature"><code>interface Name: BaseInterface {
+    fun method(parameters): Void
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-isbind"
+                 data-search="isbind test and bind a narrowed value">
+          <header>
+            <h3><a class="anchor" href="#snip-isbind">isbind</a></h3>
+            <span class="subtitle">Test and bind a narrowed value</span>
+          </header>
+          <pre class="signature"><code>if (value is Type typedValue) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-listempty"
+                 data-search="listempty empty typed list construction">
+          <header>
+            <h3><a class="anchor" href="#snip-listempty">listempty</a></h3>
+            <span class="subtitle">Empty typed List construction</span>
+          </header>
+          <pre class="signature"><code>List&lt;Type&gt;()</code></pre>
+        </article>
+        <article class="symbol" id="snip-ongamefixedupdate"
+                 data-search="ongamefixedupdate game.fixedupdate event">
+          <header>
+            <h3><a class="anchor" href="#snip-ongamefixedupdate">ongamefixedupdate</a></h3>
+            <span class="subtitle">game.fixedUpdate event</span>
+          </header>
+          <pre class="signature"><code>on game.fixedUpdate(step: Float) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-ongamestart"
+                 data-search="ongamestart game.start event">
+          <header>
+            <h3><a class="anchor" href="#snip-ongamestart">ongamestart</a></h3>
+            <span class="subtitle">game.start event</span>
+          </header>
+          <pre class="signature"><code>on game.start() {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-ongameupdate"
+                 data-search="ongameupdate game.update event">
+          <header>
+            <h3><a class="anchor" href="#snip-ongameupdate">ongameupdate</a></h3>
+            <span class="subtitle">game.update event</span>
+          </header>
+          <pre class="signature"><code>on game.update(dt: Float) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-privatefield"
+                 data-search="privatefield private mutable class field">
+          <header>
+            <h3><a class="anchor" href="#snip-privatefield">privatefield</a></h3>
+            <span class="subtitle">Private mutable class field</span>
+          </header>
+          <pre class="signature"><code>private var name: Type = value;</code></pre>
+        </article>
+        <article class="symbol" id="snip-readonlyfield"
+                 data-search="readonlyfield constructor-initialized readonly class field">
+          <header>
+            <h3><a class="anchor" href="#snip-readonlyfield">readonlyfield</a></h3>
+            <span class="subtitle">Constructor-initialized readonly class field</span>
+          </header>
+          <pre class="signature"><code>readonly name: Type = value;</code></pre>
+        </article>
+        <article class="symbol" id="snip-require"
+                 data-search="require require an optional value or throw a structured error">
+          <header>
+            <h3><a class="anchor" href="#snip-require">require</a></h3>
+            <span class="subtitle">Require an optional value or throw a structured Error</span>
+          </header>
+          <pre class="signature"><code>value ?? throw Error(&quot;VALUE_REQUIRED&quot;, &quot;value is required&quot;);</code></pre>
+        </article>
+        <article class="symbol" id="snip-rethrow"
+                 data-search="rethrow rethrow the current caught error">
+          <header>
+            <h3><a class="anchor" href="#snip-rethrow">rethrow</a></h3>
+            <span class="subtitle">Rethrow the current caught Error</span>
+          </header>
+          <pre class="signature"><code>throw;</code></pre>
+        </article>
+        <article class="symbol" id="snip-safeaccess"
+                 data-search="safeaccess safely access an optional receiver">
+          <header>
+            <h3><a class="anchor" href="#snip-safeaccess">safeaccess</a></h3>
+            <span class="subtitle">Safely access an optional receiver</span>
+          </header>
+          <pre class="signature"><code>value?.member</code></pre>
+        </article>
+        <article class="symbol" id="snip-staticfield"
+                 data-search="staticfield static class or struct field">
+          <header>
+            <h3><a class="anchor" href="#snip-staticfield">staticfield</a></h3>
+            <span class="subtitle">Static class or struct field</span>
+          </header>
+          <pre class="signature"><code>static Type name = value;</code></pre>
+        </article>
+        <article class="symbol" id="snip-staticfun"
+                 data-search="staticfun static class or struct function">
+          <header>
+            <h3><a class="anchor" href="#snip-staticfun">staticfun</a></h3>
+            <span class="subtitle">Static class or struct function</span>
+          </header>
+          <pre class="signature"><code>static fun name(parameters): Void {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-struct"
+                 data-search="struct value type declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-struct">struct</a></h3>
+            <span class="subtitle">Value type declaration</span>
+          </header>
+          <pre class="signature"><code>struct Name: Interface {
+    Type field = value;
+
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-throw"
+                 data-search="throw throw a froglet error expression">
+          <header>
+            <h3><a class="anchor" href="#snip-throw">throw</a></h3>
+            <span class="subtitle">Throw a Froglet error expression</span>
+          </header>
+          <pre class="signature"><code>throw &quot;message&quot;;</code></pre>
+        </article>
+        <article class="symbol" id="snip-tostring"
+                 data-search="tostring class tostring hook">
+          <header>
+            <h3><a class="anchor" href="#snip-tostring">tostring</a></h3>
+            <span class="subtitle">Class toString hook</span>
+          </header>
+          <pre class="signature"><code>fun toString(): String {
+    return &quot;ClassName&quot;;
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-trycatch"
+                 data-search="trycatch catch a froglet error or custom error subclass">
+          <header>
+            <h3><a class="anchor" href="#snip-trycatch">trycatch</a></h3>
+            <span class="subtitle">Catch a Froglet Error or custom Error subclass</span>
+          </header>
+          <pre class="signature"><code>try {
+    
+} catch (error: Error) {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-tryfinally"
+                 data-search="tryfinally run cleanup after normal or exceptional completion">
+          <header>
+            <h3><a class="anchor" href="#snip-tryfinally">tryfinally</a></h3>
+            <span class="subtitle">Run cleanup after normal or exceptional completion</span>
+          </header>
+          <pre class="signature"><code>try {
+    
+} finally {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-typeconst"
+                 data-search="typeconst type-first constant declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-typeconst">typeconst</a></h3>
+            <span class="subtitle">Type-first constant declaration</span>
+          </header>
+          <pre class="signature"><code>const Type name = value;</code></pre>
+        </article>
+        <article class="symbol" id="snip-typevar"
+                 data-search="typevar type-first variable declaration">
+          <header>
+            <h3><a class="anchor" href="#snip-typevar">typevar</a></h3>
+            <span class="subtitle">Type-first variable declaration</span>
+          </header>
+          <pre class="signature"><code>Type name = value;</code></pre>
+        </article>
+        <article class="symbol" id="snip-using"
+                 data-search="using scoped resource with automatic dispose() cleanup">
+          <header>
+            <h3><a class="anchor" href="#snip-using">using</a></h3>
+            <span class="subtitle">Scoped resource with automatic dispose() cleanup</span>
+          </header>
+          <pre class="signature"><code>using Resource resource = Resource() {
+    
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-valuehooks"
+                 data-search="valuehooks all class value-method hooks">
+          <header>
+            <h3><a class="anchor" href="#snip-valuehooks">valuehooks</a></h3>
+            <span class="subtitle">All class value-method hooks</span>
+          </header>
+          <pre class="signature"><code>fun toString(): String {
+    return &quot;ClassName&quot;;
+}
+
+fun equals(other: ClassName): Bool {
+    return true;
+}
+
+fun hashCode(): Int {
+    return 0;
+}</code></pre>
+        </article>
+        <article class="symbol" id="snip-while"
+                 data-search="while while loop">
+          <header>
+            <h3><a class="anchor" href="#snip-while">while</a></h3>
+            <span class="subtitle">While loop</span>
+          </header>
+          <pre class="signature"><code>while (condition) {
+    
+}</code></pre>
+        </article></div>
+    </section>
+
+    <section id="diagnostics">
+      <h2>Diagnostics</h2>
+      <p class="lead">Chaque code que le compilateur peut produire. C'est le code que l'éditeur
+      affiche à côté du soulignement.</p>
+      <table class="diagnostics">
+        <thead><tr><th>Code</th><th>Signification</th></tr></thead>
+        <tbody>
+          <tr id="diag-flet1102"
+              data-search="flet1102 expected an expression.">
+            <td><code><a class="anchor" href="#diag-flet1102">FLET1102</a></code></td>
+            <td>Expected an expression.</td>
+          </tr>
+          <tr id="diag-flet1105"
+              data-search="flet1105 grouped import cannot be empty.">
+            <td><code><a class="anchor" href="#diag-flet1105">FLET1105</a></code></td>
+            <td>Grouped import cannot be empty.</td>
+          </tr>
+          <tr id="diag-flet1106"
+              data-search="flet1106 unsupported declaration in a class body.">
+            <td><code><a class="anchor" href="#diag-flet1106">FLET1106</a></code></td>
+            <td>Unsupported declaration in a class body.</td>
+          </tr>
+          <tr id="diag-flet1107"
+              data-search="flet1107 invalid assignment target.">
+            <td><code><a class="anchor" href="#diag-flet1107">FLET1107</a></code></td>
+            <td>Invalid assignment target.</td>
+          </tr>
+          <tr id="diag-flet1202"
+              data-search="flet1202 undefined value name.">
+            <td><code><a class="anchor" href="#diag-flet1202">FLET1202</a></code></td>
+            <td>Undefined value name.</td>
+          </tr>
+          <tr id="diag-flet1204"
+              data-search="flet1204 undefined function.">
+            <td><code><a class="anchor" href="#diag-flet1204">FLET1204</a></code></td>
+            <td>Undefined function.</td>
+          </tr>
+          <tr id="diag-flet1205"
+              data-search="flet1205 function, method, or constructor argument count mismatch.">
+            <td><code><a class="anchor" href="#diag-flet1205">FLET1205</a></code></td>
+            <td>Function, method, or constructor argument count mismatch.</td>
+          </tr>
+          <tr id="diag-flet1206"
+              data-search="flet1206 assignment to a constant.">
+            <td><code><a class="anchor" href="#diag-flet1206">FLET1206</a></code></td>
+            <td>Assignment to a constant.</td>
+          </tr>
+          <tr id="diag-flet1214"
+              data-search="flet1214 unknown annotation type.">
+            <td><code><a class="anchor" href="#diag-flet1214">FLET1214</a></code></td>
+            <td>Unknown annotation type.</td>
+          </tr>
+          <tr id="diag-flet1215"
+              data-search="flet1215 annotated variable or field assignment contract mismatch.">
+            <td><code><a class="anchor" href="#diag-flet1215">FLET1215</a></code></td>
+            <td>Annotated variable or field assignment contract mismatch.</td>
+          </tr>
+          <tr id="diag-flet1216"
+              data-search="flet1216 statically known call argument type mismatch.">
+            <td><code><a class="anchor" href="#diag-flet1216">FLET1216</a></code></td>
+            <td>Statically known call argument type mismatch.</td>
+          </tr>
+          <tr id="diag-flet1217"
+              data-search="flet1217 statically known function return type mismatch.">
+            <td><code><a class="anchor" href="#diag-flet1217">FLET1217</a></code></td>
+            <td>Statically known function return type mismatch.</td>
+          </tr>
+          <tr id="diag-flet1218"
+              data-search="flet1218 annotated receiver type does not expose the requested member.">
+            <td><code><a class="anchor" href="#diag-flet1218">FLET1218</a></code></td>
+            <td>Annotated receiver type does not expose the requested member.</td>
+          </tr>
+          <tr id="diag-flet1219"
+              data-search="flet1219 statically known for-loop collection is not a list or map.">
+            <td><code><a class="anchor" href="#diag-flet1219">FLET1219</a></code></td>
+            <td>Statically known for-loop collection is not a List or Map.</td>
+          </tr>
+          <tr id="diag-flet1220"
+              data-search="flet1220 statically known range start, end, or step is not an int.">
+            <td><code><a class="anchor" href="#diag-flet1220">FLET1220</a></code></td>
+            <td>Statically known range start, end, or step is not an Int.</td>
+          </tr>
+          <tr id="diag-flet1221"
+              data-search="flet1221 statically known range step is zero.">
+            <td><code><a class="anchor" href="#diag-flet1221">FLET1221</a></code></td>
+            <td>Statically known range step is zero.</td>
+          </tr>
+          <tr id="diag-flet1222"
+              data-search="flet1222 break is used outside a loop.">
+            <td><code><a class="anchor" href="#diag-flet1222">FLET1222</a></code></td>
+            <td>break is used outside a loop.</td>
+          </tr>
+          <tr id="diag-flet1223"
+              data-search="flet1223 continue is used outside a loop.">
+            <td><code><a class="anchor" href="#diag-flet1223">FLET1223</a></code></td>
+            <td>continue is used outside a loop.</td>
+          </tr>
+          <tr id="diag-flet1224"
+              data-search="flet1224 statically known operator operand type mismatch.">
+            <td><code><a class="anchor" href="#diag-flet1224">FLET1224</a></code></td>
+            <td>Statically known operator operand type mismatch.</td>
+          </tr>
+          <tr id="diag-flet1225"
+              data-search="flet1225 unsupported generic type shape.">
+            <td><code><a class="anchor" href="#diag-flet1225">FLET1225</a></code></td>
+            <td>Unsupported generic type shape.</td>
+          </tr>
+          <tr id="diag-flet1226"
+              data-search="flet1226 statically incompatible typed list mutation.">
+            <td><code><a class="anchor" href="#diag-flet1226">FLET1226</a></code></td>
+            <td>Statically incompatible typed List mutation.</td>
+          </tr>
+          <tr id="diag-flet1227"
+              data-search="flet1227 statically non-int list index or slice bound.">
+            <td><code><a class="anchor" href="#diag-flet1227">FLET1227</a></code></td>
+            <td>Statically non-Int List index or slice bound.</td>
+          </tr>
+          <tr id="diag-flet1228"
+              data-search="flet1228 invalid ref alias scope or const ref alias.">
+            <td><code><a class="anchor" href="#diag-flet1228">FLET1228</a></code></td>
+            <td>Invalid ref alias scope or const ref alias.</td>
+          </tr>
+          <tr id="diag-flet1229"
+              data-search="flet1229 event parameters cannot be ref.">
+            <td><code><a class="anchor" href="#diag-flet1229">FLET1229</a></code></td>
+            <td>Event parameters cannot be ref.</td>
+          </tr>
+          <tr id="diag-flet1230"
+              data-search="flet1230 ref argument types are invariant.">
+            <td><code><a class="anchor" href="#diag-flet1230">FLET1230</a></code></td>
+            <td>Ref argument types are invariant.</td>
+          </tr>
+          <tr id="diag-flet1231"
+              data-search="flet1231 invalid, constant, or read-only ref target.">
+            <td><code><a class="anchor" href="#diag-flet1231">FLET1231</a></code></td>
+            <td>Invalid, constant, or read-only ref target.</td>
+          </tr>
+          <tr id="diag-flet1233"
+              data-search="flet1233 missing or unexpected ref argument modifier.">
+            <td><code><a class="anchor" href="#diag-flet1233">FLET1233</a></code></td>
+            <td>Missing or unexpected ref argument modifier.</td>
+          </tr>
+          <tr id="diag-flet1234"
+              data-search="flet1234 numeric literal is outside the declared type range.">
+            <td><code><a class="anchor" href="#diag-flet1234">FLET1234</a></code></td>
+            <td>Numeric literal is outside the declared type range.</td>
+          </tr>
+          <tr id="diag-flet1235"
+              data-search="flet1235 invalid nullable type suffix or nullable type shape.">
+            <td><code><a class="anchor" href="#diag-flet1235">FLET1235</a></code></td>
+            <td>Invalid nullable type suffix or nullable type shape.</td>
+          </tr>
+          <tr id="diag-flet1237"
+              data-search="flet1237 a catch parameter cannot use ref.">
+            <td><code><a class="anchor" href="#diag-flet1237">FLET1237</a></code></td>
+            <td>A catch parameter cannot use ref.</td>
+          </tr>
+          <tr id="diag-flet1238"
+              data-search="flet1238 a catch parameter must have type error or an error subclass.">
+            <td><code><a class="anchor" href="#diag-flet1238">FLET1238</a></code></td>
+            <td>A catch parameter must have type Error or an Error subclass.</td>
+          </tr>
+          <tr id="diag-flet1240"
+              data-search="flet1240 bare throw is allowed only inside a catch block.">
+            <td><code><a class="anchor" href="#diag-flet1240">FLET1240</a></code></td>
+            <td>Bare throw is allowed only inside a catch block.</td>
+          </tr>
+          <tr id="diag-flet1242"
+              data-search="flet1242 an is binding is only available as a direct if or while condition.">
+            <td><code><a class="anchor" href="#diag-flet1242">FLET1242</a></code></td>
+            <td>An is binding is only available as a direct if or while condition.</td>
+          </tr>
+          <tr id="diag-flet1243"
+              data-search="flet1243 a using resource must implement disposable.">
+            <td><code><a class="anchor" href="#diag-flet1243">FLET1243</a></code></td>
+            <td>A using resource must implement Disposable.</td>
+          </tr>
+          <tr id="diag-flet1244"
+              data-search="flet1244 a safe member access cannot be assigned or used as a ref target.">
+            <td><code><a class="anchor" href="#diag-flet1244">FLET1244</a></code></td>
+            <td>A safe member access cannot be assigned or used as a ref target.</td>
+          </tr>
+          <tr id="diag-flet1245"
+              data-search="flet1245 optional member access requires ?. or a non-null flow check.">
+            <td><code><a class="anchor" href="#diag-flet1245">FLET1245</a></code></td>
+            <td>Optional member access requires ?. or a non-null flow check.</td>
+          </tr>
+          <tr id="diag-flet1260"
+              data-search="flet1260 duplicate event contract.">
+            <td><code><a class="anchor" href="#diag-flet1260">FLET1260</a></code></td>
+            <td>Duplicate event contract.</td>
+          </tr>
+          <tr id="diag-flet1261"
+              data-search="flet1261 event contract parameters require types.">
+            <td><code><a class="anchor" href="#diag-flet1261">FLET1261</a></code></td>
+            <td>Event contract parameters require types.</td>
+          </tr>
+          <tr id="diag-flet1262"
+              data-search="flet1262 event is not available in this module.">
+            <td><code><a class="anchor" href="#diag-flet1262">FLET1262</a></code></td>
+            <td>Event is not available in this module.</td>
+          </tr>
+          <tr id="diag-flet1263"
+              data-search="flet1263 event parameter or argument count mismatch.">
+            <td><code><a class="anchor" href="#diag-flet1263">FLET1263</a></code></td>
+            <td>Event parameter or argument count mismatch.</td>
+          </tr>
+          <tr id="diag-flet1264"
+              data-search="flet1264 event handler parameter type mismatch.">
+            <td><code><a class="anchor" href="#diag-flet1264">FLET1264</a></code></td>
+            <td>Event handler parameter type mismatch.</td>
+          </tr>
+          <tr id="diag-flet1265"
+              data-search="flet1265 native events cannot be emitted by froglet.">
+            <td><code><a class="anchor" href="#diag-flet1265">FLET1265</a></code></td>
+            <td>Native events cannot be emitted by Froglet.</td>
+          </tr>
+          <tr id="diag-flet1266"
+              data-search="flet1266 event handlers cannot return a value.">
+            <td><code><a class="anchor" href="#diag-flet1266">FLET1266</a></code></td>
+            <td>Event handlers cannot return a value.</td>
+          </tr>
+          <tr id="diag-flet1267"
+              data-search="flet1267 an imported source event can only be emitted by its declaring module.">
+            <td><code><a class="anchor" href="#diag-flet1267">FLET1267</a></code></td>
+            <td>An imported source event can only be emitted by its declaring module.</td>
+          </tr>
+          <tr id="diag-flet1301"
+              data-search="flet1301 invalid source import or source import without an entry file path.">
+            <td><code><a class="anchor" href="#diag-flet1301">FLET1301</a></code></td>
+            <td>Invalid source import or source import without an entry file path.</td>
+          </tr>
+          <tr id="diag-flet1302"
+              data-search="flet1302 imported source module cannot be read.">
+            <td><code><a class="anchor" href="#diag-flet1302">FLET1302</a></code></td>
+            <td>Imported source module cannot be read.</td>
+          </tr>
+          <tr id="diag-flet1303"
+              data-search="flet1303 source import cycle.">
+            <td><code><a class="anchor" href="#diag-flet1303">FLET1303</a></code></td>
+            <td>Source import cycle.</td>
+          </tr>
+          <tr id="diag-flet1304"
+              data-search="flet1304 duplicate exported name.">
+            <td><code><a class="anchor" href="#diag-flet1304">FLET1304</a></code></td>
+            <td>Duplicate exported name.</td>
+          </tr>
+          <tr id="diag-flet1305"
+              data-search="flet1305 only functions can be exported.">
+            <td><code><a class="anchor" href="#diag-flet1305">FLET1305</a></code></td>
+            <td>Only functions can be exported.</td>
+          </tr>
+          <tr id="diag-flet1306"
+              data-search="flet1306 imported source or native symbol is missing or private.">
+            <td><code><a class="anchor" href="#diag-flet1306">FLET1306</a></code></td>
+            <td>Imported source or native symbol is missing or private.</td>
+          </tr>
+          <tr id="diag-flet1307"
+              data-search="flet1307 imported module contains an event or executable top-level statement.">
+            <td><code><a class="anchor" href="#diag-flet1307">FLET1307</a></code></td>
+            <td>Imported module contains an event or executable top-level statement.</td>
+          </tr>
+          <tr id="diag-flet1308"
+              data-search="flet1308 duplicate or conflicting local import name.">
+            <td><code><a class="anchor" href="#diag-flet1308">FLET1308</a></code></td>
+            <td>Duplicate or conflicting local import name.</td>
+          </tr>
+          <tr id="diag-flet1309"
+              data-search="flet1309 import or export is outside module scope.">
+            <td><code><a class="anchor" href="#diag-flet1309">FLET1309</a></code></td>
+            <td>Import or export is outside module scope.</td>
+          </tr>
+          <tr id="diag-flet1310"
+              data-search="flet1310 distinct imported source types share the same declared name.">
+            <td><code><a class="anchor" href="#diag-flet1310">FLET1310</a></code></td>
+            <td>Distinct imported source types share the same declared name.</td>
+          </tr>
+          <tr id="diag-flet1401"
+              data-search="flet1401 invalid class placement or class member.">
+            <td><code><a class="anchor" href="#diag-flet1401">FLET1401</a></code></td>
+            <td>Invalid class placement or class member.</td>
+          </tr>
+          <tr id="diag-flet1402"
+              data-search="flet1402 duplicate class or class member.">
+            <td><code><a class="anchor" href="#diag-flet1402">FLET1402</a></code></td>
+            <td>Duplicate class or class member.</td>
+          </tr>
+          <tr id="diag-flet1403"
+              data-search="flet1403 missing field or method, or unknown class receiver for field assignment.">
+            <td><code><a class="anchor" href="#diag-flet1403">FLET1403</a></code></td>
+            <td>Missing field or method, or unknown class receiver for field assignment.</td>
+          </tr>
+          <tr id="diag-flet1404"
+              data-search="flet1404 cannot assign to a constant field.">
+            <td><code><a class="anchor" href="#diag-flet1404">FLET1404</a></code></td>
+            <td>Cannot assign to a constant field.</td>
+          </tr>
+          <tr id="diag-flet1405"
+              data-search="flet1405 class field default must be a literal.">
+            <td><code><a class="anchor" href="#diag-flet1405">FLET1405</a></code></td>
+            <td>Class field default must be a literal.</td>
+          </tr>
+          <tr id="diag-flet1407"
+              data-search="flet1407 constructor declaration is outside a class.">
+            <td><code><a class="anchor" href="#diag-flet1407">FLET1407</a></code></td>
+            <td>Constructor declaration is outside a class.</td>
+          </tr>
+          <tr id="diag-flet1408"
+              data-search="flet1408 constructor returns an explicit value.">
+            <td><code><a class="anchor" href="#diag-flet1408">FLET1408</a></code></td>
+            <td>Constructor returns an explicit value.</td>
+          </tr>
+          <tr id="diag-flet1409"
+              data-search="flet1409 invalid tostring, equals, or hashcode signature.">
+            <td><code><a class="anchor" href="#diag-flet1409">FLET1409</a></code></td>
+            <td>Invalid toString, equals, or hashCode signature.</td>
+          </tr>
+          <tr id="diag-flet1410"
+              data-search="flet1410 equals and hashcode must be declared together.">
+            <td><code><a class="anchor" href="#diag-flet1410">FLET1410</a></code></td>
+            <td>equals and hashCode must be declared together.</td>
+          </tr>
+          <tr id="diag-flet1411"
+              data-search="flet1411 private field is accessed outside its declaring class.">
+            <td><code><a class="anchor" href="#diag-flet1411">FLET1411</a></code></td>
+            <td>Private field is accessed outside its declaring class.</td>
+          </tr>
+          <tr id="diag-flet1412"
+              data-search="flet1412 readonly field is written or referenced outside its declaring class.">
+            <td><code><a class="anchor" href="#diag-flet1412">FLET1412</a></code></td>
+            <td>Readonly field is written or referenced outside its declaring class.</td>
+          </tr>
+          <tr id="diag-flet1413"
+              data-search="flet1413 a class field cannot combine const and readonly.">
+            <td><code><a class="anchor" href="#diag-flet1413">FLET1413</a></code></td>
+            <td>A class field cannot combine const and readonly.</td>
+          </tr>
+          <tr id="diag-flet1415"
+              data-search="flet1415 an abstract method cannot declare a body.">
+            <td><code><a class="anchor" href="#diag-flet1415">FLET1415</a></code></td>
+            <td>An abstract method cannot declare a body.</td>
+          </tr>
+          <tr id="diag-flet1416"
+              data-search="flet1416 an interface method cannot declare a body.">
+            <td><code><a class="anchor" href="#diag-flet1416">FLET1416</a></code></td>
+            <td>An interface method cannot declare a body.</td>
+          </tr>
+          <tr id="diag-flet1417"
+              data-search="flet1417 a concrete function or method requires a body.">
+            <td><code><a class="anchor" href="#diag-flet1417">FLET1417</a></code></td>
+            <td>A concrete function or method requires a body.</td>
+          </tr>
+          <tr id="diag-flet1418"
+              data-search="flet1418 an abstract function is allowed only in an abstract class or interface context.">
+            <td><code><a class="anchor" href="#diag-flet1418">FLET1418</a></code></td>
+            <td>An abstract function is allowed only in an abstract class or interface context.</td>
+          </tr>
+          <tr id="diag-flet1419"
+              data-search="flet1419 an interface cannot declare a constructor.">
+            <td><code><a class="anchor" href="#diag-flet1419">FLET1419</a></code></td>
+            <td>An interface cannot declare a constructor.</td>
+          </tr>
+          <tr id="diag-flet1420"
+              data-search="flet1420 type inheritance contains a cycle.">
+            <td><code><a class="anchor" href="#diag-flet1420">FLET1420</a></code></td>
+            <td>Type inheritance contains a cycle.</td>
+          </tr>
+          <tr id="diag-flet1421"
+              data-search="flet1421 a base class is unknown.">
+            <td><code><a class="anchor" href="#diag-flet1421">FLET1421</a></code></td>
+            <td>A base class is unknown.</td>
+          </tr>
+          <tr id="diag-flet1422"
+              data-search="flet1422 an interface cannot be extended as a class.">
+            <td><code><a class="anchor" href="#diag-flet1422">FLET1422</a></code></td>
+            <td>An interface cannot be extended as a class.</td>
+          </tr>
+          <tr id="diag-flet1423"
+              data-search="flet1423 an implemented or inherited interface is unknown.">
+            <td><code><a class="anchor" href="#diag-flet1423">FLET1423</a></code></td>
+            <td>An implemented or inherited interface is unknown.</td>
+          </tr>
+          <tr id="diag-flet1424"
+              data-search="flet1424 a type in an interface list is not an interface.">
+            <td><code><a class="anchor" href="#diag-flet1424">FLET1424</a></code></td>
+            <td>A type in an interface list is not an interface.</td>
+          </tr>
+          <tr id="diag-flet1425"
+              data-search="flet1425 an overriding or implementing method does not match its inherited signature.">
+            <td><code><a class="anchor" href="#diag-flet1425">FLET1425</a></code></td>
+            <td>An overriding or implementing method does not match its inherited signature.</td>
+          </tr>
+          <tr id="diag-flet1426"
+              data-search="flet1426 a concrete class does not implement an inherited abstract method.">
+            <td><code><a class="anchor" href="#diag-flet1426">FLET1426</a></code></td>
+            <td>A concrete class does not implement an inherited abstract method.</td>
+          </tr>
+          <tr id="diag-flet1427"
+              data-search="flet1427 an interface cannot be instantiated.">
+            <td><code><a class="anchor" href="#diag-flet1427">FLET1427</a></code></td>
+            <td>An interface cannot be instantiated.</td>
+          </tr>
+          <tr id="diag-flet1428"
+              data-search="flet1428 an abstract class cannot be instantiated.">
+            <td><code><a class="anchor" href="#diag-flet1428">FLET1428</a></code></td>
+            <td>An abstract class cannot be instantiated.</td>
+          </tr>
+          <tr id="diag-flet1430"
+              data-search="flet1430 an override method does not match an inherited method.">
+            <td><code><a class="anchor" href="#diag-flet1430">FLET1430</a></code></td>
+            <td>An override method does not match an inherited method.</td>
+          </tr>
+          <tr id="diag-flet1431"
+              data-search="flet1431 an interface method cannot use the override modifier.">
+            <td><code><a class="anchor" href="#diag-flet1431">FLET1431</a></code></td>
+            <td>An interface method cannot use the override modifier.</td>
+          </tr>
+          <tr id="diag-flet1432"
+              data-search="flet1432 the override modifier is only valid on class methods.">
+            <td><code><a class="anchor" href="#diag-flet1432">FLET1432</a></code></td>
+            <td>The override modifier is only valid on class methods.</td>
+          </tr>
+          <tr id="diag-flet1433"
+              data-search="flet1433 an abstract inherited method cannot be called through super.">
+            <td><code><a class="anchor" href="#diag-flet1433">FLET1433</a></code></td>
+            <td>An abstract inherited method cannot be called through super.</td>
+          </tr>
+          <tr id="diag-flet1434"
+              data-search="flet1434 no inherited method is available through super.">
+            <td><code><a class="anchor" href="#diag-flet1434">FLET1434</a></code></td>
+            <td>No inherited method is available through super.</td>
+          </tr>
+          <tr id="diag-flet1435"
+              data-search="flet1435 a concrete disposable class must implement dispose() with no parameters.">
+            <td><code><a class="anchor" href="#diag-flet1435">FLET1435</a></code></td>
+            <td>A concrete Disposable class must implement dispose() with no parameters.</td>
+          </tr>
+          <tr id="diag-flet1436"
+              data-search="flet1436 a struct cannot be abstract or extend a base class.">
+            <td><code><a class="anchor" href="#diag-flet1436">FLET1436</a></code></td>
+            <td>A struct cannot be abstract or extend a base class.</td>
+          </tr>
+          <tr id="diag-flet1437"
+              data-search="flet1437 a static method cannot be abstract or override an instance method.">
+            <td><code><a class="anchor" href="#diag-flet1437">FLET1437</a></code></td>
+            <td>A static method cannot be abstract or override an instance method.</td>
+          </tr>
+          <tr id="diag-flet1438"
+              data-search="flet1438 a type does not expose the requested static member.">
+            <td><code><a class="anchor" href="#diag-flet1438">FLET1438</a></code></td>
+            <td>A type does not expose the requested static member.</td>
+          </tr>
+          <tr id="diag-flet1501"
+              data-search="flet1501 invalid froglet.fletproj declaration or native module name.">
+            <td><code><a class="anchor" href="#diag-flet1501">FLET1501</a></code></td>
+            <td>Invalid froglet.fletproj declaration or native module name.</td>
+          </tr>
+          <tr id="diag-flet1502"
+              data-search="flet1502 duplicate project auto-include.">
+            <td><code><a class="anchor" href="#diag-flet1502">FLET1502</a></code></td>
+            <td>Duplicate project auto-include.</td>
+          </tr>
+          <tr id="diag-flet1503"
+              data-search="flet1503 project manifest cannot be read.">
+            <td><code><a class="anchor" href="#diag-flet1503">FLET1503</a></code></td>
+            <td>Project manifest cannot be read.</td>
+          </tr>
+          <tr id="diag-flet1504"
+              data-search="flet1504 auto-included native module is not registered by the host.">
+            <td><code><a class="anchor" href="#diag-flet1504">FLET1504</a></code></td>
+            <td>Auto-included native module is not registered by the host.</td>
+          </tr>
+          <tr id="diag-flet1505"
+              data-search="flet1505 invalid project startup declaration or unsafe startup file path.">
+            <td><code><a class="anchor" href="#diag-flet1505">FLET1505</a></code></td>
+            <td>Invalid project startup declaration or unsafe startup file path.</td>
+          </tr>
+          <tr id="diag-flet1506"
+              data-search="flet1506 duplicate project startup declaration.">
+            <td><code><a class="anchor" href="#diag-flet1506">FLET1506</a></code></td>
+            <td>Duplicate project startup declaration.</td>
+          </tr>
+          <tr id="diag-flet1507"
+              data-search="flet1507 invalid project feature authorization declaration.">
+            <td><code><a class="anchor" href="#diag-flet1507">FLET1507</a></code></td>
+            <td>Invalid project feature authorization declaration.</td>
+          </tr>
+          <tr id="diag-flet1508"
+              data-search="flet1508 duplicate project feature authorization.">
+            <td><code><a class="anchor" href="#diag-flet1508">FLET1508</a></code></td>
+            <td>Duplicate project feature authorization.</td>
+          </tr>
+          <tr id="diag-flet1601"
+              data-search="flet1601 the requested feature manifest is not installed.">
+            <td><code><a class="anchor" href="#diag-flet1601">FLET1601</a></code></td>
+            <td>The requested feature manifest is not installed.</td>
+          </tr>
+          <tr id="diag-flet1602"
+              data-search="flet1602 the requested feature is not authorized by the project.">
+            <td><code><a class="anchor" href="#diag-flet1602">FLET1602</a></code></td>
+            <td>The requested feature is not authorized by the project.</td>
+          </tr>
+          <tr id="diag-flet1603"
+              data-search="flet1603 the requested feature requires an ungranted permission.">
+            <td><code><a class="anchor" href="#diag-flet1603">FLET1603</a></code></td>
+            <td>The requested feature requires an ungranted permission.</td>
+          </tr>
+          <tr id="diag-flet1604"
+              data-search="flet1604 the requested feature requires a missing include module.">
+            <td><code><a class="anchor" href="#diag-flet1604">FLET1604</a></code></td>
+            <td>The requested feature requires a missing include module.</td>
+          </tr>
+          <tr id="diag-flet1605"
+              data-search="flet1605 the requested feature is incompatible with another active feature.">
+            <td><code><a class="anchor" href="#diag-flet1605">FLET1605</a></code></td>
+            <td>The requested feature is incompatible with another active feature.</td>
+          </tr>
+          <tr id="diag-flet1606"
+              data-search="flet1606 the feature is used more than once in this source module.">
+            <td><code><a class="anchor" href="#diag-flet1606">FLET1606</a></code></td>
+            <td>The feature is used more than once in this source module.</td>
+          </tr>
+          <tr id="diag-flet2001"
+              data-search="flet2001 runtime operator operand type mismatch.">
+            <td><code><a class="anchor" href="#diag-flet2001">FLET2001</a></code></td>
+            <td>Runtime operator operand type mismatch.</td>
+          </tr>
+          <tr id="diag-flet2005"
+              data-search="flet2005 runtime annotated variable or parameter type mismatch.">
+            <td><code><a class="anchor" href="#diag-flet2005">FLET2005</a></code></td>
+            <td>Runtime annotated variable or parameter type mismatch.</td>
+          </tr>
+          <tr id="diag-flet2006"
+              data-search="flet2006 runtime annotated return type mismatch.">
+            <td><code><a class="anchor" href="#diag-flet2006">FLET2006</a></code></td>
+            <td>Runtime annotated return type mismatch.</td>
+          </tr>
+          <tr id="diag-flet2007"
+              data-search="flet2007 runtime call expected or rejected a ref argument.">
+            <td><code><a class="anchor" href="#diag-flet2007">FLET2007</a></code></td>
+            <td>Runtime call expected or rejected a ref argument.</td>
+          </tr>
+          <tr id="diag-flet2008"
+              data-search="flet2008 runtime reference target is stale.">
+            <td><code><a class="anchor" href="#diag-flet2008">FLET2008</a></code></td>
+            <td>Runtime reference target is stale.</td>
+          </tr>
+          <tr id="diag-flet2401"
+              data-search="flet2401 invalid runtime object or field access.">
+            <td><code><a class="anchor" href="#diag-flet2401">FLET2401</a></code></td>
+            <td>Invalid runtime object or field access.</td>
+          </tr>
+          <tr id="diag-flet2402"
+              data-search="flet2402 runtime assignment to a constant field.">
+            <td><code><a class="anchor" href="#diag-flet2402">FLET2402</a></code></td>
+            <td>Runtime assignment to a constant field.</td>
+          </tr>
+          <tr id="diag-flet2403"
+              data-search="flet2403 runtime typed-field mismatch.">
+            <td><code><a class="anchor" href="#diag-flet2403">FLET2403</a></code></td>
+            <td>Runtime typed-field mismatch.</td>
+          </tr>
+          <tr id="diag-flet2501"
+              data-search="flet2501 invalid or out-of-bounds list index.">
+            <td><code><a class="anchor" href="#diag-flet2501">FLET2501</a></code></td>
+            <td>Invalid or out-of-bounds List index.</td>
+          </tr>
+          <tr id="diag-flet2502"
+              data-search="flet2502 missing map key during direct indexed access.">
+            <td><code><a class="anchor" href="#diag-flet2502">FLET2502</a></code></td>
+            <td>Missing Map key during direct indexed access.</td>
+          </tr>
+          <tr id="diag-flet2503"
+              data-search="flet2503 value is not indexable or iterable as a list or map.">
+            <td><code><a class="anchor" href="#diag-flet2503">FLET2503</a></code></td>
+            <td>Value is not indexable or iterable as a List or Map.</td>
+          </tr>
+          <tr id="diag-flet2504"
+              data-search="flet2504 collection mutation was detected during iteration.">
+            <td><code><a class="anchor" href="#diag-flet2504">FLET2504</a></code></td>
+            <td>Collection mutation was detected during iteration.</td>
+          </tr>
+          <tr id="diag-flet2505"
+              data-search="flet2505 dynamic range step is zero.">
+            <td><code><a class="anchor" href="#diag-flet2505">FLET2505</a></code></td>
+            <td>Dynamic range step is zero.</td>
+          </tr>
+          <tr id="diag-flet2506"
+              data-search="flet2506 dynamic list slice step is zero.">
+            <td><code><a class="anchor" href="#diag-flet2506">FLET2506</a></code></td>
+            <td>Dynamic List slice step is zero.</td>
+          </tr>
+          <tr id="diag-flet3002"
+              data-search="flet3002 invalid native function or member arguments, including string bounds.">
+            <td><code><a class="anchor" href="#diag-flet3002">FLET3002</a></code></td>
+            <td>Invalid native function or member arguments, including String bounds.</td>
+          </tr>
+          <tr id="diag-flet3003"
+              data-search="flet3003 unknown legacy sprite handle.">
+            <td><code><a class="anchor" href="#diag-flet3003">FLET3003</a></code></td>
+            <td>Unknown legacy Sprite handle.</td>
+          </tr>
+          <tr id="diag-flet3004"
+              data-search="flet3004 receiver type does not expose the requested property or method.">
+            <td><code><a class="anchor" href="#diag-flet3004">FLET3004</a></code></td>
+            <td>Receiver type does not expose the requested property or method.</td>
+          </tr>
+          <tr id="diag-flet4005"
+              data-search="flet4005 c# used an invalid or stale froglet object handle.">
+            <td><code><a class="anchor" href="#diag-flet4005">FLET4005</a></code></td>
+            <td>C# used an invalid or stale Froglet object handle.</td>
+          </tr>
+          <tr id="diag-flet4006"
+              data-search="flet4006 c# method invocation has the wrong argument count.">
+            <td><code><a class="anchor" href="#diag-flet4006">FLET4006</a></code></td>
+            <td>C# method invocation has the wrong argument count.</td>
+          </tr>
+          <tr id="diag-flet4007"
+              data-search="flet4007 c# attempted to invoke a froglet vm that is already executing.">
+            <td><code><a class="anchor" href="#diag-flet4007">FLET4007</a></code></td>
+            <td>C# attempted to invoke a Froglet VM that is already executing.</td>
+          </tr>
+          <tr id="diag-flet5004"
+              data-search="flet5004 operation is not allowed in a real-time callback.">
+            <td><code><a class="anchor" href="#diag-flet5004">FLET5004</a></code></td>
+            <td>Operation is not allowed in a real-time callback.</td>
+          </tr>
+          <tr id="diag-froggen101"
+              data-search="froggen101 invalid froglet native module declaration.">
+            <td><code><a class="anchor" href="#diag-froggen101">FROGGEN101</a></code></td>
+            <td>Invalid Froglet native module declaration.</td>
+          </tr>
+          <tr id="diag-froggen102"
+              data-search="froggen102 invalid froglet native module metadata.">
+            <td><code><a class="anchor" href="#diag-froggen102">FROGGEN102</a></code></td>
+            <td>Invalid Froglet native module metadata.</td>
+          </tr>
+          <tr id="diag-froggen103"
+              data-search="froggen103 invalid froglet native function declaration.">
+            <td><code><a class="anchor" href="#diag-froggen103">FROGGEN103</a></code></td>
+            <td>Invalid Froglet native function declaration.</td>
+          </tr>
+          <tr id="diag-froggen104"
+              data-search="froggen104 duplicate froglet native function.">
+            <td><code><a class="anchor" href="#diag-froggen104">FROGGEN104</a></code></td>
+            <td>Duplicate Froglet native function.</td>
+          </tr>
+          <tr id="diag-froggen105"
+              data-search="froggen105 duplicate froglet native module.">
+            <td><code><a class="anchor" href="#diag-froggen105">FROGGEN105</a></code></td>
+            <td>Duplicate Froglet native module.</td>
+          </tr>
+          <tr id="diag-froggen106"
+              data-search="froggen106 generated froglet interface output is malformed, conflicting, or could not be written.">
+            <td><code><a class="anchor" href="#diag-froggen106">FROGGEN106</a></code></td>
+            <td>Generated Froglet interface output is malformed, conflicting, or could not be written.</td>
+          </tr>
+          <tr id="diag-froggen107"
+              data-search="froggen107 invalid froglet native type.">
+            <td><code><a class="anchor" href="#diag-froggen107">FROGGEN107</a></code></td>
+            <td>Invalid Froglet native type.</td>
+          </tr>
+          <tr id="diag-froggen108"
+              data-search="froggen108 duplicate froglet native type.">
+            <td><code><a class="anchor" href="#diag-froggen108">FROGGEN108</a></code></td>
+            <td>Duplicate Froglet native type.</td>
+          </tr>
+          <tr id="diag-froggen109"
+              data-search="froggen109 invalid froglet native constructor.">
+            <td><code><a class="anchor" href="#diag-froggen109">FROGGEN109</a></code></td>
+            <td>Invalid Froglet native constructor.</td>
+          </tr>
+          <tr id="diag-froggen110"
+              data-search="froggen110 duplicate froglet native constructor.">
+            <td><code><a class="anchor" href="#diag-froggen110">FROGGEN110</a></code></td>
+            <td>Duplicate Froglet native constructor.</td>
+          </tr>
+          <tr id="diag-froggen111"
+              data-search="froggen111 invalid froglet native member.">
+            <td><code><a class="anchor" href="#diag-froggen111">FROGGEN111</a></code></td>
+            <td>Invalid Froglet native member.</td>
+          </tr>
+          <tr id="diag-froggen112"
+              data-search="froggen112 duplicate froglet native member.">
+            <td><code><a class="anchor" href="#diag-froggen112">FROGGEN112</a></code></td>
+            <td>Duplicate Froglet native member.</td>
+          </tr>
+          <tr id="diag-froggen113"
+              data-search="froggen113 invalid froglet native event.">
+            <td><code><a class="anchor" href="#diag-froggen113">FROGGEN113</a></code></td>
+            <td>Invalid Froglet native event.</td>
+          </tr>
+          <tr id="diag-froggen114"
+              data-search="froggen114 duplicate froglet native event.">
+            <td><code><a class="anchor" href="#diag-froggen114">FROGGEN114</a></code></td>
+            <td>Duplicate Froglet native event.</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+    <footer>
+      Généré par <code>node Editors/Language/generate.mjs</code> —
+      ne pas modifier à la main. Version du langage
+      <code>0.14-implemented</code>.
+    </footer>
+  </main>
+</div>
+<script>
+(() => {
+  "use strict";
+
+  // Theme: follow the system by default, remember an explicit choice.
+  const root = document.documentElement;
+  const stored = localStorage.getItem("froglet-docs-theme");
+  if (stored) root.dataset.theme = stored;
+  document.getElementById("theme").addEventListener("click", () => {
+    const dark = root.dataset.theme
+      ? root.dataset.theme === "dark"
+      : matchMedia("(prefers-color-scheme: dark)").matches;
+    root.dataset.theme = dark ? "light" : "dark";
+    localStorage.setItem("froglet-docs-theme", root.dataset.theme);
+  });
+
+  // Search filters anything carrying data-search, then hides sections left empty, so the
+  // page never shows a heading with nothing under it.
+  const search = document.getElementById("search");
+  const empty = document.getElementById("empty");
+  const items = [...document.querySelectorAll("[data-search]")];
+  const sections = [...document.querySelectorAll("main section")];
+
+  const apply = () => {
+    const query = search.value.trim().toLowerCase();
+    if (!query) {
+      for (const item of items) item.hidden = false;
+      for (const section of sections) section.hidden = false;
+      for (const group of document.querySelectorAll(".group, .module")) group.hidden = false;
+      empty.hidden = true;
+      return;
+    }
+
+    for (const item of items) {
+      item.hidden = !item.dataset.search.includes(query);
+    }
+    for (const group of document.querySelectorAll(".group, .module")) {
+      group.hidden = !group.querySelector("[data-search]:not([hidden])");
+    }
+    let visible = 0;
+    for (const section of sections) {
+      const has = section.querySelector("[data-search]:not([hidden])");
+      section.hidden = !has;
+      if (has) visible++;
+    }
+    empty.hidden = visible > 0;
+  };
+
+  search.addEventListener("input", apply);
+  addEventListener("keydown", (event) => {
+    if (event.key === "/" && document.activeElement !== search) {
+      event.preventDefault();
+      search.focus();
+    } else if (event.key === "Escape" && document.activeElement === search) {
+      search.value = "";
+      apply();
+      search.blur();
+    }
+  });
+
+  // Highlight the section currently on screen.
+  const links = new Map([...document.querySelectorAll("#nav a")]
+    .map((link) => [link.getAttribute("href").slice(1), link]));
+  const observer = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      for (const link of links.values()) link.classList.remove("active");
+      links.get(entry.target.id)?.classList.add("active");
+    }
+  }, { rootMargin: "-15% 0px -75% 0px" });
+  for (const section of sections) observer.observe(section);
+})();
+</script>
+</body>
+</html>
