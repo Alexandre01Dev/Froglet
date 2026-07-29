@@ -1,6 +1,7 @@
 using Froglet.Compilation;
 using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Documents;
+using Froglet.LanguageServer.Engine;
 using Froglet.LanguageServer.Language;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -62,7 +63,8 @@ public sealed class RequestContext
 }
 
 /// <summary>Answers <c>textDocument/completion</c>.</summary>
-public sealed class CompletionRequestHandler(RequestContext context, LanguageFeatures features)
+public sealed class CompletionRequestHandler(
+    RequestContext context, LanguageFeatures features, EngineAwareness engine)
     : ICompletionHandler
 {
     public CompletionRegistrationOptions GetRegistrationOptions(
@@ -85,7 +87,14 @@ public sealed class CompletionRequestHandler(RequestContext context, LanguageFea
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        List<CompletionItem> items = features.Complete(tree, offset)
+        // Inside a string argument the engine understands, the scene's own names are the only
+        // useful answer — keywords and locals there would be noise.
+        EngineSlot? slot = engine.SlotAt(tree, offset);
+        IReadOnlyList<CompletionEntry> entries = slot is null
+            ? features.Complete(tree, offset)
+            : engine.Complete(slot, engine.ProjectFor(document.FilePath));
+
+        List<CompletionItem> items = entries
             .Select(entry => new CompletionItem
             {
                 Label = entry.Label,

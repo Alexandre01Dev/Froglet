@@ -67,6 +67,7 @@ public sealed class FrogletAnalyzer
     private readonly Lock _hostGate = new();
     private FletHost? _host;
     private Language.StandardLibraryIndex? _library;
+    private Engine.EngineAwareness? _engine;
 
     /// <summary>
     /// The compilation host, built once and reused.
@@ -124,6 +125,9 @@ public sealed class FrogletAnalyzer
     public Language.StandardLibraryIndex Library =>
         _library ??= Language.StandardLibraryIndex.Build(Host);
 
+    /// <summary>Knowledge of the Studio project a file belongs to.</summary>
+    public Engine.EngineAwareness Engine => _engine ??= new Engine.EngineAwareness(Library);
+
     /// <summary>
     /// Parses a buffer for an editor feature, with no semantic phase.
     /// </summary>
@@ -171,10 +175,20 @@ public sealed class FrogletAnalyzer
             }
         }
 
+        // Diagnostics no generic language server could produce: a script naming an asset the
+        // project does not contain.
+        List<Diagnostic> combined = [.. diagnostics];
+        foreach ((Froglet.Text.TextSpan span, string message) in
+                 Engine.MissingAssets(parse.SyntaxTree, Engine.ProjectFor(document.FilePath)))
+        {
+            combined.Add(new Diagnostic(
+                "FROG2001", message, document.FilePath, span, document.Text.GetPosition(span.Start)));
+        }
+
         TimeSpan duration = Stopwatch.GetElapsedTime(start);
         cancellationToken.ThrowIfCancellationRequested();
 
-        return new AnalysisResult(document, GroupByFile(document, diagnostics), parse.SyntaxTree, duration);
+        return new AnalysisResult(document, GroupByFile(document, combined), parse.SyntaxTree, duration);
     }
 
     private static IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> GroupByFile(

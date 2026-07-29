@@ -60,7 +60,8 @@ try
             // Resolved lazily: building the library index forces the host, and that cost
             // belongs to the warm-up rather than to server construction.
             .AddSingleton(provider => new LanguageFeatures(
-                provider.GetRequiredService<FrogletAnalyzer>().Library)))
+                provider.GetRequiredService<FrogletAnalyzer>().Library))
+            .AddSingleton(provider => provider.GetRequiredService<FrogletAnalyzer>().Engine))
         .WithHandler<DocumentSyncHandler>()
         .WithHandler<CompletionRequestHandler>()
         .WithHandler<HoverRequestHandler>()
