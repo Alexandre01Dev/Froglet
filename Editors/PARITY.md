@@ -78,14 +78,41 @@ sauvegardés, déjà listé dans `LSP_SERVER_HANDOFF.md`.
 
 ---
 
-## JetBrains — non audité
+## JetBrains — décision d'API prise, migration **non faite**
 
-`Editors/JetBrains` n'a **pas** été audité, et son greffon n'a **pas** été migré. Le travail
-reste entier, et la question d'API (LSP4IJ contre l'API LSP propriétaire, réservée aux IDE
-payants) reste à trancher.
+### La décision : **l'API LSP native de la plateforme**, pas LSP4IJ
 
-Ce qui est déjà acquis pour ce chantier-là : **le contrat**. Le serveur parle du LSP standard
-sur stdio, la résolution du serveur et la politique de version sont fixées et identiques pour
-les trois éditeurs (voir `Editors/Neovim/lua/froglet/server.lua`, qui est la référence
-d'implémentation), et le présent document donne la méthode : inventorier, comparer, ne
-supprimer qu'après.
+Le prompt demandait d'évaluer **LSP4IJ** en premier, parce que la plateforme JetBrains ne
+publie son API LSP que dans les IDE **payants**. Le fait décisif est dans
+`Editors/JetBrains/build.gradle.kts` :
+
+```kotlin
+rider("2025.3")
+```
+
+Le greffon cible **Rider**, un IDE **commercial**. L'API `com.intellij.platform.lsp` y est donc
+**disponible**, et LSP4IJ — qui existe précisément pour contourner son absence dans les
+éditions Community — n'apporterait qu'une dépendance tierce supplémentaire.
+
+**Décision** : utiliser `com.intellij.platform.lsp` (`LspServerSupportProvider`).
+
+**Condition qui la renverserait**, à surveiller : si le greffon doit un jour viser IntelliJ IDEA
+Community, PyCharm Community ou Android Studio, l'API native n'y est pas et **LSP4IJ redevient
+le bon choix**. C'est la seule question à reposer, et elle se pose au moment où `sinceBuild` ou
+la cible d'IDE change — pas avant.
+
+### État : non migré
+
+`Editors/JetBrains` (105 fichiers Kotlin/Java, 1,4 Mo) n'a **pas** été audité point par point ni
+migré. Il faudra, dans l'ordre :
+
+1. dresser son inventaire comme ci-dessus pour VS Code ;
+2. brancher `LspServerSupportProvider` sur `froglet-lsp`, avec **la même résolution de serveur**
+   que les deux autres greffons (voir `Editors/Neovim/lua/froglet/server.lua` et
+   `Editors/VSCode/src/froglet-lsp-resolve.js`) ;
+3. ne retirer l'indexation maison **qu'après** vérification de parité — et les trois points qui
+   bloquent VS Code bloqueront très probablement JetBrains de la même façon.
+
+Ce qui est acquis : **le contrat**. Le serveur parle le LSP standard sur stdio, la résolution du
+serveur et la politique de version sont fixées et identiques pour les trois éditeurs, et le
+présent document donne la méthode : inventorier, comparer, ne supprimer qu'après.
