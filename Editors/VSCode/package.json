@@ -33,7 +33,7 @@
     "generate:check": "node ../Language/generate.mjs --check",
     "metadata:test": "node ../Language/test-metadata.mjs",
     "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
-    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-language-service.js && node --check src/froglet-interfaces.js && node --check src/froglet-collections.js && node --check src/froglet-type-diagnostics.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && npm test",
+    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-interfaces.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && node --check src/froglet-lsp-client.js && node --check src/froglet-lsp-resolve.js && npm test",
     "package": "npx @vscode/vsce package"
   },
   "contributes": {

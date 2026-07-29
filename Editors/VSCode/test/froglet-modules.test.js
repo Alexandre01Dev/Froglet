@@ -995,14 +995,11 @@ Inventory inventory;
 Inventory? optionalInventory;
 `;
   const index = createModuleIndex([{ path: path.join(root, "main.flet"), source }], root);
-  const typeDiagnostics = require("../src/froglet-type-diagnostics").collectTypeDiagnostics(
-    source, path.join(root, "main.flet"), new Map(), index.modules[0].classes
-  );
 
   assert.ok(index.diagnostics.some((entry) => entry.code === "FLET1234" && entry.message.includes("MissingField.name")));
   assert.equal(index.diagnostics.some((entry) => entry.message.includes("Profile.name")), false);
-  assert.ok(typeDiagnostics.some((entry) => entry.code === "FLET1234" && entry.message.includes("Inventory")));
-  assert.equal(typeDiagnostics.some((entry) => entry.message.includes("optionalInventory")), false);
+  // Les assertions sur collectTypeDiagnostics ont disparu avec le vérificateur de types maison :
+  // FLET1234 sur un constructeur est désormais produit par le compilateur, via froglet-lsp.
 });
 
 test("const is immutable while readonly is writable inside its declaring class", () => {

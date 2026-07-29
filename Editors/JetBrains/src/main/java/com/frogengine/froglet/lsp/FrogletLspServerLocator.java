@@ -1,0 +1,162 @@
+package com.frogengine.froglet.lsp;
+
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.project.Project;
+import java.io.File;
+import java.nio.file.Path;
+import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import org.jetbrains.annotations.NotNull;
+import org.jetbrains.annotations.Nullable;
+
+/**
+ * Finds {@code froglet-lsp} and decides what to do about its version.
+ *
+ * <p>This is the third implementation of one rule, and it is deliberately a literal translation
+ * of the other two — {@code Editors/Neovim/lua/froglet/server.lua} and
+ * {@code Editors/VSCode/src/froglet-lsp-resolve.js}. The three editors share no language, so the
+ * rule cannot be shared as code; what can be shared is the behaviour, and a difference between
+ * them would mean the same problem reported three times in three different shapes.
+ */
+public final class FrogletLspServerLocator {
+
+    private static final Logger LOG = Logger.getInstance(FrogletLspServerLocator.class);
+
+    /** Minimum server version this plugin was written against. */
+    public static final String MINIMUM_SERVER_VERSION = "0.1.0";
+
+    /** The registry key a user can set to point at a specific server. */
+    public static final String PATH_SETTING = "froglet.lsp.path";
+
+    /** How the server was found, for the log and for troubleshooting. */
+    public record Resolved(@NotNull List<String> command, @NotNull String origin) {}
+
+    private FrogletLspServerLocator() {}
+
+    /**
+     * Resolves the server command. First match wins:
+     *
+     * <ol>
+     *   <li>the {@code froglet.lsp.path} registry setting — the user said so explicitly;</li>
+     *   <li>{@code $FROGLET_LSP} — how a team pins one version for everyone;</li>
+     *   <li>{@code froglet-lsp} on {@code PATH} — an installed release;</li>
+     *   <li>a build inside the repository — <b>development only, and last</b>, so that a local
+     *       build can never silently shadow an installed server.</li>
+     * </ol>
+     */
+    public static @Nullable Resolved resolve(@NotNull Project project) {
+        String configured = System.getProperty(PATH_SETTING, "");
+        if (!configured.isBlank()) {
+            return new Resolved(commandFor(configured), "propriété " + PATH_SETTING);
+        }
+
+        String fromEnvironment = System.getenv("FROGLET_LSP");
+        if (fromEnvironment != null && !fromEnvironment.isBlank()) {
+            return new Resolved(commandFor(fromEnvironment), "$FROGLET_LSP");
+        }
+
+        String onPath = findOnPath();
+        if (onPath != null) {
+            return new Resolved(commandFor(onPath), "$PATH");
+        }
+
+        String basePath = project.getBasePath();
+        String built = basePath == null ? null : findRepositoryBuild(Paths.get(basePath));
+        if (built != null) {
+            return new Resolved(commandFor(built), "dépôt (développement)");
+        }
+
+        LOG.info("froglet-lsp introuvable : ni " + PATH_SETTING + ", ni $FROGLET_LSP, ni PATH, ni build local.");
+        return null;
+    }
+
+    /**
+     * Builds the command for a user-supplied path.
+     *
+     * <p>{@code dotnet build} produces no native launcher here, so what a user has in hand after
+     * following the README is a {@code .dll}. Accepting both spellings costs one branch and
+     * removes the likeliest cause of "it says the server is missing" when it is right there.
+     */
+    public static @NotNull List<String> commandFor(@NotNull String target) {
+        List<String> command = new ArrayList<>();
+        if (target.endsWith(".dll")) {
+            command.add("dotnet");
+        }
+        command.add(target);
+        command.add("--stdio");
+        return command;
+    }
+
+    private static @Nullable String findOnPath() {
+        String path = System.getenv("PATH");
+        if (path == null) {
+            return null;
+        }
+
+        for (String directory : path.split(File.pathSeparator)) {
+            File candidate = new File(directory, "froglet-lsp");
+            if (candidate.isFile() && candidate.canExecute()) {
+                return candidate.getAbsolutePath();
+            }
+        }
+
+        return null;
+    }
+
+    /** Walks up looking for a server built inside this repository. */
+    public static @Nullable String findRepositoryBuild(@NotNull Path start) {
+        for (Path directory = start.toAbsolutePath(); directory != null; directory = directory.getParent()) {
+            if (!directory.resolve("FrogEngine.sln").toFile().isFile()) {
+                continue;
+            }
+
+            for (String configuration : new String[] {"Debug", "Release"}) {
+                Path candidate = directory
+                    .resolve("Tools").resolve("FrogletLanguageServer").resolve("bin")
+                    .resolve(configuration).resolve("net10.0").resolve("FrogletLanguageServer.dll");
+
+                if (candidate.toFile().isFile()) {
+                    return candidate.toString();
+                }
+            }
+
+            return null;
+        }
+
+        return null;
+    }
+
+    /**
+     * Whether {@code actual} is at least {@code wanted}, compared number by number.
+     *
+     * <p>String comparison would call 0.9.0 newer than 0.10.0.
+     */
+    public static boolean atLeast(@Nullable String actual, @NotNull String wanted) {
+        if (actual == null || actual.isBlank()) {
+            return false;
+        }
+
+        int[] left = numbersIn(actual);
+        int[] right = numbersIn(wanted);
+
+        for (int index = 0; index < Math.max(left.length, right.length); index++) {
+            int a = index < left.length ? left[index] : 0;
+            int b = index < right.length ? right[index] : 0;
+            if (a != b) {
+                return a > b;
+            }
+        }
+
+        return true;
+    }
+
+    private static int[] numbersIn(String version) {
+        List<Integer> numbers = new ArrayList<>();
+        java.util.regex.Matcher matcher = java.util.regex.Pattern.compile("\\d+").matcher(version);
+        while (matcher.find()) {
+            numbers.add(Integer.parseInt(matcher.group()));
+        }
+        return numbers.stream().mapToInt(Integer::intValue).toArray();
+    }
+}

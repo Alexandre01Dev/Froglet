@@ -3,6 +3,7 @@ using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Engine;
 using Froglet.LanguageServer.Language;
+using Froglet.LanguageServer.Workspace;
 using Froglet.Syntax;
 using Froglet.Text;
 using MediatR;
@@ -58,6 +59,13 @@ public sealed class RequestContext
     /// <summary>The native surface available to a document, engine interfaces included.</summary>
     public StandardLibraryIndex LibraryFor(TextDocumentState document) =>
         _analyzer.LibraryFor(document.FilePath);
+
+    /// <summary>Converts a workspace hit's span using the coordinates of the file it lives in.</summary>
+    public static LspRange ToRange(WorkspaceHit hit)
+    {
+        ((int Line, int Character) start, (int Line, int Character) end) = hit.Coordinates.ToRange(hit.Span);
+        return new LspRange(new Position(start.Line, start.Character), new Position(end.Line, end.Character));
+    }
 
     public static LspRange ToRange(TextDocumentState document, TextSpan span)
     {
@@ -172,7 +180,8 @@ public sealed class HoverRequestHandler(RequestContext context, LanguageFeatures
 }
 
 /// <summary>Answers <c>textDocument/definition</c>.</summary>
-public sealed class DefinitionRequestHandler(RequestContext context, LanguageFeatures features)
+public sealed class DefinitionRequestHandler(
+    RequestContext context, LanguageFeatures features, WorkspaceIndex workspace)
     : IDefinitionHandler
 {
     public DefinitionRegistrationOptions GetRegistrationOptions(
@@ -189,15 +198,32 @@ public sealed class DefinitionRequestHandler(RequestContext context, LanguageFea
 
         cancellationToken.ThrowIfCancellationRequested();
 
+        // The open file first: a local shadowing an exported name is the user's intent, and
+        // jumping into another file would be confidently wrong.
         TextSpan? span = features.Definition(tree, offset);
-        if (span is null)
+        if (span is not null)
+        {
+            return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks(new Location
+            {
+                Uri = request.TextDocument.Uri,
+                Range = RequestContext.ToRange(document, span.Value),
+            }));
+        }
+
+        SyntaxToken? identifier = SyntaxNavigator.IdentifierAt(tree.Root, offset);
+        if (identifier is null)
             return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks());
 
-        return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks(new Location
-        {
-            Uri = request.TextDocument.Uri,
-            Range = RequestContext.ToRange(document, span.Value),
-        }));
+        List<LocationOrLocationLink> elsewhere = workspace
+            .FindDeclarations(document.FilePath, identifier.Text)
+            .Select(hit => new LocationOrLocationLink(new Location
+            {
+                Uri = DocumentUri.Parse(hit.Uri),
+                Range = RequestContext.ToRange(hit),
+            }))
+            .ToList();
+
+        return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks(elsewhere));
     }
 }
 

@@ -4,11 +4,68 @@ using Froglet.LanguageServer.Language;
 
 namespace Froglet.LanguageServer.Engine;
 
+/// <summary>One declared parameter of a native function, member or event.</summary>
+public sealed record InterfaceParameter(string Name, string TypeName, bool IsOptional, string? Description);
+
 /// <summary>Everything one <c>.fleti</c> interface file declares.</summary>
 public sealed record InterfaceModule(
     string ModuleName,
     IReadOnlyList<LibraryEntry> Globals,
-    IReadOnlyDictionary<string, IReadOnlyList<LibraryEntry>> MembersByType);
+    IReadOnlyDictionary<string, IReadOnlyList<LibraryEntry>> MembersByType)
+{
+    /// <summary>
+    /// Parameters of each declared name, keyed by <c>name</c> or <c>Type.member</c>.
+    /// </summary>
+    /// <remarks>
+    /// Kept beside the entries rather than re-derived from the formatted signature: registering
+    /// a native event needs real parameter names and types, and re-splitting a display string
+    /// to get them back is how the two drift apart.
+    /// </remarks>
+    public Dictionary<string, IReadOnlyList<InterfaceParameter>> ParametersByName { get; } =
+        new(StringComparer.Ordinal);
+
+    /// <summary>Documentation of each declared name, keyed the same way.</summary>
+    public Dictionary<string, string> SummaryByName { get; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>Parses a declared parameter list such as <c>x: Number, texture?: Any</c>.</summary>
+public static class InterfaceParameters
+{
+    public static IReadOnlyList<InterfaceParameter> Parse(string declaration, IReadOnlyDictionary<string, string> docs)
+    {
+        string inside = declaration.Trim();
+        if (inside.Length == 0)
+            return [];
+
+        List<InterfaceParameter> parameters = [];
+
+        foreach (string part in inside.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            string text = part;
+            string name = text;
+            string type = "Any";
+
+            int colon = text.IndexOf(':');
+            if (colon > 0)
+            {
+                name = text[..colon].Trim();
+                type = text[(colon + 1)..].Trim();
+            }
+
+            bool optional = name.EndsWith('?') || type.EndsWith('?');
+            name = name.TrimEnd('?').Trim();
+            type = type.TrimEnd('?').Trim();
+
+            if (name.Length == 0)
+                continue;
+
+            parameters.Add(new InterfaceParameter(
+                name, type.Length == 0 ? "Any" : type, optional, docs.GetValueOrDefault(name)));
+        }
+
+        return parameters;
+    }
+}
 
 /// <summary>
 /// Reads the generated <c>.fleti</c> interface files that describe a host's native surface.
@@ -77,8 +134,10 @@ public static class InterfaceFileReader
         Dictionary<string, List<LibraryEntry>> members = new(StringComparer.Ordinal);
 
         StringBuilder documentation = new();
+        Dictionary<string, string> parameterDocs = new(StringComparer.Ordinal);
         string? currentType = null;
         int depth = 0;
+        InterfaceModule result = new(fallbackModuleName, [], new Dictionary<string, IReadOnlyList<LibraryEntry>>());
 
         foreach (string raw in text.Split('\n'))
         {
@@ -88,7 +147,21 @@ public static class InterfaceFileReader
             // Doc comments accumulate until the declaration they belong to consumes them.
             if (trimmed.StartsWith("///", StringComparison.Ordinal))
             {
-                documentation.AppendLine(trimmed[3..].Trim());
+                string comment = trimmed[3..].Trim();
+
+                // `@param nom Description.` documents one parameter; the rest documents the
+                // declaration itself.
+                if (comment.StartsWith("@param ", StringComparison.Ordinal))
+                {
+                    string[] split = comment[7..].Split(' ', 2);
+                    if (split.Length == 2)
+                        parameterDocs[split[0].Trim()] = split[1].Trim();
+                }
+                else
+                {
+                    documentation.AppendLine(comment);
+                }
+
                 continue;
             }
 
@@ -130,9 +203,16 @@ public static class InterfaceFileReader
             if (EventPattern.Match(line) is { Success: true } @event)
             {
                 string name = @event.Groups["name"].Value;
+                string summary = Take(documentation) ?? $"Native event '{name}'.";
+
+                result.ParametersByName[name] =
+                    InterfaceParameters.Parse(@event.Groups["parameters"].Value, parameterDocs);
+                result.SummaryByName[name] = summary;
+                parameterDocs.Clear();
+
                 globals.Add(new LibraryEntry(
                     name, moduleName, LibraryEntryKind.Event,
-                    $"{name}({@event.Groups["parameters"].Value.Trim()})", Take(documentation), null, null));
+                    $"{name}({@event.Groups["parameters"].Value.Trim()})", summary, null, null));
                 continue;
             }
 
@@ -140,6 +220,10 @@ public static class InterfaceFileReader
             {
                 string name = function.Groups["name"].Value;
                 string returns = function.Groups["returns"].Value;
+
+                result.ParametersByName[name] =
+                    InterfaceParameters.Parse(function.Groups["parameters"].Value, parameterDocs);
+                parameterDocs.Clear();
 
                 globals.Add(new LibraryEntry(
                     name,
@@ -154,15 +238,23 @@ public static class InterfaceFileReader
             }
 
             documentation.Clear();
+            parameterDocs.Clear();
         }
 
-        return new InterfaceModule(
+        InterfaceModule parsed = new(
             moduleName,
             globals,
             members.ToDictionary(
                 pair => pair.Key,
                 pair => (IReadOnlyList<LibraryEntry>)pair.Value,
                 StringComparer.Ordinal));
+
+        foreach ((string key, IReadOnlyList<InterfaceParameter> value) in result.ParametersByName)
+            parsed.ParametersByName[key] = value;
+        foreach ((string key, string value) in result.SummaryByName)
+            parsed.SummaryByName[key] = value;
+
+        return parsed;
     }
 
     private static void AddMember(
@@ -221,6 +313,36 @@ public static class InterfaceFileReader
     /// paths from client settings take precedence over both and are passed in separately.
     /// </remarks>
     public static IReadOnlyList<string> Discover(string sourceFilePath)
+    {
+        // Cached per directory: this walks the tree upward and enumerates files, and it is
+        // called on every analysis — that is, on every keystroke. Doing the file system work
+        // each time showed up as the analysis budget wobbling under load.
+        string directoryKey;
+        try
+        {
+            directoryKey = Path.GetDirectoryName(Path.GetFullPath(sourceFilePath)) ?? sourceFilePath;
+        }
+        catch (Exception exception) when (exception is ArgumentException or NotSupportedException
+                                              or PathTooLongException)
+        {
+            return [];
+        }
+
+        return DiscoveryCache.GetOrAdd(directoryKey, DiscoverUncached);
+    }
+
+    /// <summary>
+    /// Interface files found per directory.
+    /// </summary>
+    /// <remarks>
+    /// Never invalidated on purpose: which <c>.fleti</c> files a project has changes when the
+    /// project is rebuilt, not while someone types, and a server restart is the natural moment
+    /// to notice. Watching for it would cost more than it is worth.
+    /// </remarks>
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<string>>
+        DiscoveryCache = new(StringComparer.Ordinal);
+
+    private static IReadOnlyList<string> DiscoverUncached(string sourceFilePath)
     {
         List<string> found = [];
 

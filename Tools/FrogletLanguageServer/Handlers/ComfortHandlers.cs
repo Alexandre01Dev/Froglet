@@ -1,5 +1,6 @@
 using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Language;
+using Froglet.LanguageServer.Workspace;
 using Froglet.Syntax;
 using Froglet.Text;
 using OmniSharp.Extensions.LanguageServer.Protocol;
@@ -68,7 +69,8 @@ public sealed class SemanticTokensRequestHandler(RequestContext context)
 }
 
 /// <summary>Answers <c>textDocument/references</c>.</summary>
-public sealed class ReferencesRequestHandler(RequestContext context) : IReferencesHandler
+public sealed class ReferencesRequestHandler(RequestContext context, WorkspaceIndex workspace)
+    : IReferencesHandler
 {
     public ReferenceRegistrationOptions GetRegistrationOptions(
         ReferenceCapability capability, ClientCapabilities clientCapabilities) =>
@@ -84,11 +86,17 @@ public sealed class ReferencesRequestHandler(RequestContext context) : IReferenc
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        List<Location> locations = ReferenceFinder.FindAll(tree, offset)
-            .Select(span => new Location
+        SyntaxToken? identifier = SyntaxNavigator.IdentifierAt(tree.Root, offset);
+        if (identifier is null)
+            return Task.FromResult<LocationContainer?>(new LocationContainer());
+
+        // Across the whole project, reading open buffers rather than their saved versions.
+        List<Location> locations = workspace
+            .FindReferences(document.FilePath, identifier.Text)
+            .Select(hit => new Location
             {
-                Uri = request.TextDocument.Uri,
-                Range = RequestContext.ToRange(document, span),
+                Uri = DocumentUri.Parse(hit.Uri),
+                Range = RequestContext.ToRange(hit),
             })
             .ToList();
 
@@ -97,7 +105,8 @@ public sealed class ReferencesRequestHandler(RequestContext context) : IReferenc
 }
 
 /// <summary>Answers <c>textDocument/rename</c> and <c>textDocument/prepareRename</c>.</summary>
-public sealed class RenameRequestHandler(RequestContext context) : IRenameHandler
+public sealed class RenameRequestHandler(RequestContext context, WorkspaceIndex workspace)
+    : IRenameHandler
 {
     public RenameRegistrationOptions GetRegistrationOptions(
         RenameCapability capability, ClientCapabilities clientCapabilities) =>
@@ -121,25 +130,29 @@ public sealed class RenameRequestHandler(RequestContext context) : IRenameHandle
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        IReadOnlyList<TextSpan> spans = ReferenceFinder.FindAll(tree, offset);
-        if (spans.Count == 0)
+        SyntaxToken? identifier = SyntaxNavigator.IdentifierAt(tree.Root, offset);
+        if (identifier is null)
             return Task.FromResult<WorkspaceEdit?>(null);
 
-        List<TextEdit> edits = spans
-            .Select(span => new TextEdit
-            {
-                Range = RequestContext.ToRange(document, span),
-                NewText = request.NewName,
-            })
-            .ToList();
+        IReadOnlyList<WorkspaceHit> hits = workspace.FindReferences(document.FilePath, identifier.Text);
+        if (hits.Count == 0)
+            return Task.FromResult<WorkspaceEdit?>(null);
 
-        return Task.FromResult<WorkspaceEdit?>(new WorkspaceEdit
-        {
-            Changes = new Dictionary<DocumentUri, IEnumerable<TextEdit>>
-            {
-                [request.TextDocument.Uri] = edits,
-            },
-        });
+        // Grouped per file: a rename that touched three files and reported one would leave the
+        // project half-renamed and compiling nowhere.
+        Dictionary<DocumentUri, IEnumerable<TextEdit>> changes = hits
+            .GroupBy(hit => hit.Uri, StringComparer.Ordinal)
+            .ToDictionary(
+                group => DocumentUri.Parse(group.Key),
+                group => (IEnumerable<TextEdit>)group
+                    .Select(hit => new TextEdit
+                    {
+                        Range = RequestContext.ToRange(hit),
+                        NewText = request.NewName,
+                    })
+                    .ToList());
+
+        return Task.FromResult<WorkspaceEdit?>(new WorkspaceEdit { Changes = changes });
     }
 }
 

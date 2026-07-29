@@ -1,0 +1,87 @@
+package com.frogengine.froglet.lsp;
+
+import com.frogengine.froglet.FrogletFileType;
+import com.frogengine.froglet.FrogletInterfaceFileType;
+import com.intellij.execution.configurations.GeneralCommandLine;
+import com.intellij.openapi.diagnostic.Logger;
+import com.intellij.openapi.project.Project;
+import com.intellij.openapi.vfs.VirtualFile;
+import com.intellij.platform.lsp.api.LspServerSupportProvider;
+import com.intellij.platform.lsp.api.ProjectWideLspServerDescriptor;
+import java.util.List;
+import org.jetbrains.annotations.NotNull;
+
+/**
+ * Connects the IDE to {@code froglet-lsp}.
+ *
+ * <p><b>Why the platform API rather than LSP4IJ.</b> JetBrains ships {@code
+ * com.intellij.platform.lsp} only in its commercial IDEs, which is why LSP4IJ exists. This plugin
+ * targets {@code rider("2025.3")} — a commercial IDE — so the API is available and LSP4IJ would
+ * only add a third-party dependency to work around a problem that does not apply here. The
+ * condition that would reverse this decision is recorded in {@code Editors/PARITY.md}: targeting
+ * IntelliJ IDEA Community, PyCharm Community or Android Studio, where the API is absent.
+ */
+public final class FrogletLspServerSupportProvider implements LspServerSupportProvider {
+
+    private static final Logger LOG = Logger.getInstance(FrogletLspServerSupportProvider.class);
+
+    @Override
+    public void fileOpened(
+        @NotNull Project project,
+        @NotNull VirtualFile file,
+        @NotNull LspServerStarter starter) {
+
+        if (!isFroglet(file)) {
+            return;
+        }
+
+        FrogletLspServerLocator.Resolved resolved = FrogletLspServerLocator.resolve(project);
+        if (resolved == null) {
+            // Silence here would look like a broken plugin. The log names the four places
+            // looked at, which is what a user needs in order to fix it.
+            LOG.warn(
+                "froglet-lsp est introuvable ; les diagnostics et la complétion resteront muets. "
+                + "Renseignez la propriété " + FrogletLspServerLocator.PATH_SETTING
+                + ", la variable FROGLET_LSP, ou placez « froglet-lsp » dans le PATH.");
+            return;
+        }
+
+        starter.ensureServerStarted(new FrogletLspServerDescriptor(project, resolved));
+    }
+
+    private static boolean isFroglet(@NotNull VirtualFile file) {
+        return file.getFileType() instanceof FrogletFileType
+            || file.getFileType() instanceof FrogletInterfaceFileType;
+    }
+
+    /** One server per project, which is what the server itself assumes. */
+    private static final class FrogletLspServerDescriptor extends ProjectWideLspServerDescriptor {
+
+        private final FrogletLspServerLocator.Resolved resolved;
+
+        FrogletLspServerDescriptor(@NotNull Project project, @NotNull FrogletLspServerLocator.Resolved resolved) {
+            super(project, "Froglet");
+            this.resolved = resolved;
+        }
+
+        @Override
+        public boolean isSupportedFile(@NotNull VirtualFile file) {
+            return isFroglet(file);
+        }
+
+        @Override
+        public @NotNull GeneralCommandLine createCommandLine() {
+            List<String> command = resolved.command();
+            LOG.info("froglet-lsp : " + String.join(" ", command) + " (source : " + resolved.origin() + ")");
+
+            GeneralCommandLine commandLine = new GeneralCommandLine(command);
+            String basePath = getProject().getBasePath();
+            if (basePath != null) {
+                commandLine.setWorkDirectory(basePath);
+            }
+
+            commandLine.setCharset(java.nio.charset.StandardCharsets.UTF_8);
+            return commandLine;
+        }
+    }
+}

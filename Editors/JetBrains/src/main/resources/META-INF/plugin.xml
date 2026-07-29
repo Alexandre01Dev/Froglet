@@ -9,8 +9,20 @@
 
     <depends>com.intellij.modules.platform</depends>
     <depends>com.intellij.modules.lang</depends>
+    <!-- API LSP de la plateforme : présente dans les IDE commerciaux, ce que Rider est.
+         Voir Editors/PARITY.md pour la décision et ce qui la renverserait. -->
+    <depends>com.intellij.modules.ultimate</depends>
 
     <extensions defaultExtensionNs="com.intellij">
+        <!-- Diagnostics, complétion, survol, signature, définition, références, renommage,
+             symboles et coloration sémantique viennent tous de froglet-lsp. Ce qui reste
+             ci-dessous ne relève pas d'un serveur de langage : types de fichiers et analyse
+             syntaxique (nécessaires au PSI), coloration de repli, formatage (le serveur n'en
+             propose pas : aucun style canonique dans FROGLET_SPEC.md), fichiers .fletproj (hors
+             du sélecteur du serveur), intentions, génération et exécution.
+             Inventaire de parité : Editors/PARITY.md -->
+        <platform.lsp.serverSupportProvider
+            implementation="com.frogengine.froglet.lsp.FrogletLspServerSupportProvider"/>
         <writingAccessProvider
             implementation="com.frogengine.froglet.interfaces.FrogletInterfaceWritingAccessProvider"/>
         <fileType
@@ -57,52 +69,16 @@
         <langCodeStyleSettingsProvider
             implementation="com.frogengine.froglet.formatting.FrogletLanguageCodeStyleSettingsProvider"/>
         <completion.contributor
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.completion.FrogletCompletionContributor"/>
-        <completion.contributor
             language="FrogletProject"
             implementationClass="com.frogengine.froglet.project.FrogletProjectCompletionContributor"/>
-        <lang.parameterInfo
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.completion.FrogletParameterInfoHandler"/>
-        <lang.documentationProvider
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.documentation.FrogletDocumentationProvider"/>
-        <psi.referenceContributor
-            language="Froglet"
-            implementation="com.frogengine.froglet.navigation.FrogletReferenceContributor"/>
         <psi.referenceContributor
             language="FrogletProject"
             implementation="com.frogengine.froglet.project.FrogletProjectReferenceContributor"/>
-        <lang.findUsagesProvider
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.navigation.FrogletFindUsagesProvider"/>
         <gotoDeclarationHandler
             implementation="com.frogengine.froglet.navigation.FrogletCSharpBindingGotoDeclarationHandler"/>
         <annotator
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.modules.FrogletModuleAnnotator"/>
-        <annotator
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.modules.FrogletEventAnnotator"/>
-        <annotator
             language="FrogletProject"
             implementationClass="com.frogengine.froglet.project.FrogletProjectAnnotator"/>
-        <annotator
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.classes.FrogletClassAnnotator"/>
-        <annotator
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.collections.FrogletCollectionAnnotator"/>
-        <annotator
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.collections.FrogletRangeAnnotator"/>
-        <annotator
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.completion.FrogletTypeAnnotator"/>
-        <annotator
-            language="Froglet"
-            implementationClass="com.frogengine.froglet.control.FrogletLoopControlAnnotator"/>
         <intentionAction>
             <language>Froglet</language>
             <className>com.frogengine.froglet.intentions.AddInferredTypeAnnotationIntention</className>

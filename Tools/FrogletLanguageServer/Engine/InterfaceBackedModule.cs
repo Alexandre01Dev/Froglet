@@ -48,9 +48,9 @@ public sealed class InterfaceBackedModule : IFletModule
                     module.NativeFunction(entry.Name, minimum, maximum, NotRunnable);
                     break;
 
-                // Events are declared with a full interface object this reader does not
-                // reconstruct. Leaving them out costs an `on` handler its validation and costs
-                // nothing else; inventing an interface would risk contradicting the engine.
+                case LibraryEntryKind.Event:
+                    RegisterEvent(module, entry);
+                    break;
             }
         }
 
@@ -61,6 +61,43 @@ public sealed class InterfaceBackedModule : IFletModule
                 (int minimum, int maximum) = CountParameters(member.Signature);
                 module.NativeMethod(typeName, member.Name, minimum, maximum, NotRunnable);
             }
+        }
+    }
+
+    /// <summary>
+    /// Registers a native event so that <c>on game.update(dt: Float)</c> compiles.
+    /// </summary>
+    /// <remarks>
+    /// Skipped at first, on the grounds that inventing an interface might contradict the engine.
+    /// A screenshot of a real Neovim session settled that: <b>every</b> engine script begins with
+    /// an <c>on game.update</c> handler, and every one of them was underlined. The declaration is
+    /// in the interface file — name, parameter names, parameter types — so nothing is invented.
+    /// </remarks>
+    private void RegisterEvent(FletModuleBuilder module, LibraryEntry entry)
+    {
+        IReadOnlyList<InterfaceParameter> parameters =
+            _declarations.ParametersByName.GetValueOrDefault(entry.Name, []);
+
+        List<FletNativeParameterInfo> declared = parameters
+            .Select(parameter => new FletNativeParameterInfo(
+                parameter.Name,
+                parameter.TypeName,
+                // The platform rejects optional event parameters outright; an interface file
+                // should never declare one, and forcing it through would throw at registration.
+                IsOptional: false,
+                parameter.Description))
+            .ToList();
+
+        try
+        {
+            module.NativeEvent(entry.Name, new FletNativeEventInterface(
+                _declarations.SummaryByName.GetValueOrDefault(entry.Name, $"Native event '{entry.Name}'."),
+                declared));
+        }
+        catch (ArgumentException exception)
+        {
+            // A declaration the platform refuses is worth a line in the log, not a dead server.
+            ServerLog.Warning($"could not register the event '{entry.Name}': {exception.Message}");
         }
     }
 
