@@ -4,6 +4,7 @@ using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.LanguageServer.Documents;
 using Froglet.StandardLibrary;
+using Froglet.Syntax;
 
 namespace Froglet.LanguageServer.Analysis;
 
@@ -13,10 +14,12 @@ public sealed class AnalysisResult
     public AnalysisResult(
         TextDocumentState document,
         IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> diagnosticsByFile,
+        SyntaxTree syntaxTree,
         TimeSpan duration)
     {
         Document = document;
         DiagnosticsByFile = diagnosticsByFile;
+        SyntaxTree = syntaxTree;
         Duration = duration;
     }
 
@@ -28,6 +31,16 @@ public sealed class AnalysisResult
     /// imported file, and those belong to that file's URI, not to the one being typed in.
     /// </summary>
     public IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> DiagnosticsByFile { get; }
+
+    /// <summary>
+    /// The tree, parsed with the project's active syntax set.
+    /// </summary>
+    /// <remarks>
+    /// Present even when compilation failed outright. Every feature from increment 5 onward —
+    /// completion, hover, definition, symbols — reads this rather than the compiler's output,
+    /// because those features are wanted exactly when the code does not compile.
+    /// </remarks>
+    public SyntaxTree SyntaxTree { get; }
 
     /// <summary>How long the analysis took — the number the 50 ms target is measured against.</summary>
     public TimeSpan Duration { get; }
@@ -105,29 +118,40 @@ public sealed class FrogletAnalyzer
         cancellationToken.ThrowIfCancellationRequested();
 
         long start = Stopwatch.GetTimestamp();
-        IReadOnlyList<Diagnostic> diagnostics;
 
-        try
-        {
-            FletCompilationResult result = FletCompilation
-                .Create(document.Content, document.FilePath)
-                .Compile(Host);
+        // Parse first, and keep the tree whatever happens next. This is the tree the editor
+        // features read: it exists for source that does not compile, which is precisely when
+        // the user is asking for completion.
+        FletParseResult parse = FletSyntaxAnalysis.Parse(document.Content, document.FilePath, Host);
+        IReadOnlyList<Diagnostic> diagnostics = parse.Diagnostics;
 
-            diagnostics = result.Diagnostics;
-        }
-        catch (Exception exception) when (exception is not OperationCanceledException)
+        if (diagnostics.Count == 0)
         {
-            // A crash in the front-end must never take the server down with it. Until the
-            // parser is made resilient (increment 4), half-typed code can still throw, and the
-            // right behaviour is to report nothing for this keystroke and keep serving.
-            ServerLog.Warning($"analysis of {document.FilePath} threw: {exception.GetType().Name}: {exception.Message}");
-            diagnostics = [];
+            // Syntax is sound, so the semantic phases can say something useful. Running them
+            // on a broken parse would only restate the syntax errors in a worse voice.
+            try
+            {
+                FletCompilationResult result = FletCompilation
+                    .Create(document.Content, document.FilePath)
+                    .Compile(Host);
+
+                diagnostics = result.Diagnostics;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                // A crash in a semantic phase must never take the server down with it: the
+                // syntax tree is still good, so the editor keeps working with what it has.
+                ServerLog.Warning(
+                    $"semantic analysis of {document.FilePath} threw: " +
+                    $"{exception.GetType().Name}: {exception.Message}");
+                diagnostics = [];
+            }
         }
 
         TimeSpan duration = Stopwatch.GetElapsedTime(start);
         cancellationToken.ThrowIfCancellationRequested();
 
-        return new AnalysisResult(document, GroupByFile(document, diagnostics), duration);
+        return new AnalysisResult(document, GroupByFile(document, diagnostics), parse.SyntaxTree, duration);
     }
 
     private static IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> GroupByFile(

@@ -1,0 +1,164 @@
+using Froglet.Diagnostics;
+using Froglet.Extensions;
+using Froglet.Hosting;
+using Froglet.ProjectSystem;
+using Froglet.Syntax;
+using Froglet.Text;
+
+namespace Froglet.Compilation;
+
+/// <summary>The outcome of parsing one source file for tooling.</summary>
+public sealed class FletParseResult
+{
+    internal FletParseResult(
+        SyntaxTree syntaxTree,
+        IReadOnlyList<Diagnostic> diagnostics,
+        FletActiveSyntaxSet activeSyntax,
+        FletProjectManifest? manifest)
+    {
+        SyntaxTree = syntaxTree;
+        Diagnostics = diagnostics;
+        ActiveSyntax = activeSyntax;
+        Manifest = manifest;
+    }
+
+    /// <summary>The tree, always present even when the source is riddled with errors.</summary>
+    public SyntaxTree SyntaxTree { get; }
+
+    /// <summary>Parse diagnostics, plus any raised while reading the project manifest.</summary>
+    public IReadOnlyList<Diagnostic> Diagnostics { get; }
+
+    /// <summary>The syntax extensions that were active for this parse.</summary>
+    public FletActiveSyntaxSet ActiveSyntax { get; }
+
+    /// <summary>The project manifest that governed the parse, when one was found.</summary>
+    public FletProjectManifest? Manifest { get; }
+}
+
+/// <summary>
+/// Parsing for tools rather than for code generation.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <see cref="FletCompilation"/> answers "does this program compile"; it stops at the first
+/// failing phase and hands back a lowered tree. An editor needs the opposite: a tree for
+/// source that does <b>not</b> compile, shaped the way the user actually wrote it.
+/// </para>
+/// <para>
+/// Two differences from the compilation path matter, and both are deliberate:
+/// </para>
+/// <list type="bullet">
+/// <item><b>No lowering.</b> Lowering rewrites extension syntax into core syntax. That is
+/// right for producing bytecode and wrong for an editor, where hovering an extension
+/// construct should describe what was written, not what it became.</item>
+/// <item><b>Nothing is fatal.</b> A broken manifest or an unresolvable package yields
+/// diagnostics and a parse with whatever syntax could be established, rather than no tree at
+/// all.</item>
+/// </list>
+/// <para>
+/// What it keeps is the part that must not be reimplemented: the project manifest is
+/// discovered and the <see cref="FletActiveSyntaxSet"/> is built from the project's real
+/// packages, so a file in a project that enables a syntax extension is parsed with that
+/// extension.
+/// </para>
+/// </remarks>
+public static class FletSyntaxAnalysis
+{
+    /// <summary>Parses a buffer the way an editor needs it parsed.</summary>
+    /// <param name="text">The buffer contents — the editor's text, not the file's.</param>
+    /// <param name="filePath">Where the buffer lives, used to find the project manifest.</param>
+    /// <param name="host">The host whose packages are available, or <see langword="null"/>.</param>
+    public static FletParseResult Parse(string text, string filePath, FletHost? host = null)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+
+        SourceText source = SourceText.From(text, filePath);
+        DiagnosticBag projectDiagnostics = new();
+
+        FletProjectManifest? manifest = TryDiscoverManifest(filePath, projectDiagnostics, source);
+        FletActiveSyntaxSet activeSyntax = TryBuildActiveSyntax(source, manifest, host, projectDiagnostics);
+
+        SyntaxTree tree = SyntaxTree.Parse(source, activeSyntax);
+
+        List<Diagnostic> diagnostics = [.. tree.Diagnostics, .. projectDiagnostics];
+        return new FletParseResult(tree, diagnostics, activeSyntax, manifest);
+    }
+
+    private static FletProjectManifest? TryDiscoverManifest(
+        string filePath,
+        DiagnosticBag diagnostics,
+        SourceText source)
+    {
+        try
+        {
+            string full = Path.GetFullPath(filePath);
+            if (!File.Exists(full))
+                return null;
+
+            FletProjectManifestResult result = FletProjectManifest.Discover(full);
+            diagnostics.AddRange(result.Diagnostics);
+            return result.Manifest;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                              or ArgumentException or NotSupportedException)
+        {
+            // An unreadable project is a reason to parse with default syntax, not a reason to
+            // give the editor nothing.
+            diagnostics.Report("FLET1901", $"Could not read the project: {exception.Message}",
+                source, new TextSpan(0, 0));
+            return null;
+        }
+    }
+
+    private static FletActiveSyntaxSet TryBuildActiveSyntax(
+        SourceText source,
+        FletProjectManifest? manifest,
+        FletHost? host,
+        DiagnosticBag diagnostics)
+    {
+        if (manifest is null && host is null)
+            return FletActiveSyntaxSet.Empty;
+
+        try
+        {
+            FletProjectSettings settings = manifest is null
+                ? FletProjectSettings.WithDefaultStandardLibrary(source)
+                : FletProjectSettings.FromManifest(manifest);
+
+            List<FletPackage> packages = host is null ? [] : [.. host.Packages];
+            if (settings.PackageReferences.Count > 0 && settings.ProjectDirectory is not null)
+            {
+                packages.AddRange(FletPackageResolver.LoadProjectPackages(
+                    settings.PackageReferences, settings.ProjectDirectory, diagnostics, source, new TextSpan(0, 0)));
+            }
+
+            FletPackageSet packageSet = FletPackageResolver.Resolve(
+                packages, diagnostics, source, new TextSpan(0, 0));
+
+            if (packageSet.Features.Count == 0)
+                return FletActiveSyntaxSet.Empty;
+
+            // Only the features this file actually asks for with `use`, exactly as the
+            // compilation pipeline decides it.
+            List<FletResolvedFeature> active = [];
+            foreach (string useName in FletUseScanner.ScanUseDirectives(source).Distinct(StringComparer.Ordinal))
+            {
+                if (packageSet.TryGetFeature(useName, out FletResolvedFeature? feature) && feature is not null)
+                    active.Add(feature);
+            }
+
+            return active.Count == 0
+                ? FletActiveSyntaxSet.Empty
+                : FletActiveSyntaxSet.Create(active, packageSet, diagnostics, source, new TextSpan(0, 0));
+        }
+        catch (Exception exception)
+        {
+            // Same principle: a bad extension set degrades to core syntax rather than to a
+            // blank editor.
+            diagnostics.Report("FLET1902", $"Could not establish the active syntax: {exception.Message}",
+                source, new TextSpan(0, 0));
+            return FletActiveSyntaxSet.Empty;
+        }
+    }
+}

@@ -7,6 +7,40 @@ public abstract class SyntaxNode
     public abstract SyntaxKind Kind { get; }
 
     public abstract TextSpan Span { get; }
+
+    /// <summary>The child nodes of this node, in declaration order.</summary>
+    /// <remarks>
+    /// <para>
+    /// Any tool that works on the tree rather than compiling it — go to definition, document
+    /// symbols, semantic highlighting, "what is under the cursor" — needs to walk children
+    /// generically. Without this, every such tool has to switch over every node type and gets
+    /// silently wrong the day a node type is added.
+    /// </para>
+    /// <para>
+    /// The traversal is derived by reflection over the public properties each node declares,
+    /// cached per type on first use. Hand-written overrides on every node class would be
+    /// faster to execute and slower to keep true: a new property would simply be forgotten,
+    /// and nothing would fail. Here, adding a property adds a child.
+    /// </para>
+    /// </remarks>
+    public virtual IEnumerable<SyntaxNode> GetChildren() => SyntaxNodeChildren.Of(this);
+
+    /// <summary>This node and every node beneath it, parents before children.</summary>
+    public IEnumerable<SyntaxNode> DescendantsAndSelf()
+    {
+        Stack<SyntaxNode> pending = new();
+        pending.Push(this);
+
+        while (pending.Count > 0)
+        {
+            SyntaxNode node = pending.Pop();
+            yield return node;
+
+            // Pushed in reverse so that siblings come back out in declaration order.
+            foreach (SyntaxNode child in node.GetChildren().Reverse())
+                pending.Push(child);
+        }
+    }
 }
 
 public abstract class StatementSyntax : SyntaxNode;
