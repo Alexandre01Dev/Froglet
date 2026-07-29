@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- The tests drive the server as a real child process over stdio, so they need the
+         executable built but must not link against it. -->
+    <ProjectReference Include="..\..\Tools\FrogletLanguageServer\FrogletLanguageServer.csproj"
+                      ReferenceOutputAssembly="false" />
+    <ProjectReference Include="..\..\Froglet\Froglet.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Content Include="..\..\Examples\Froglet\**\*.flet"
+             Link="Examples\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="..\..\Examples\Froglet\**\*.fletproj"
+             Link="Examples\%(RecursiveDir)%(Filename)%(Extension)"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
