@@ -1,0 +1,196 @@
+using Froglet.Syntax;
+using Froglet.Text;
+
+namespace Froglet.LanguageServer.Language;
+
+/// <summary>What kind of thing a declaration declares.</summary>
+public enum DeclarationKind
+{
+    Variable,
+    Constant,
+    Function,
+    Method,
+    Constructor,
+    Class,
+    Struct,
+    Interface,
+    Parameter,
+    Event,
+    Field,
+    Import,
+}
+
+/// <summary>One named thing declared in a source file.</summary>
+public sealed record Declaration(
+    string Name,
+    DeclarationKind Kind,
+    TextSpan NameSpan,
+    TextSpan FullSpan,
+    string? Detail,
+    IReadOnlyList<Declaration> Children)
+{
+    /// <summary>Declarations visible from within this one's body, e.g. a function's parameters.</summary>
+    public IReadOnlyList<Declaration> Scoped { get; init; } = [];
+}
+
+/// <summary>
+/// Walks a syntax tree and collects everything it declares.
+/// </summary>
+/// <remarks>
+/// One walk answers three questions the editor asks separately — the document outline, what to
+/// offer in completion, and where a name is defined. Deriving them from a single index keeps
+/// the three answers consistent; computing them independently is how an outline and a
+/// "go to definition" end up disagreeing about the same file.
+/// </remarks>
+public static class DeclarationIndex
+{
+    /// <summary>Collects the top-level declarations of a compilation unit, nested ones included.</summary>
+    public static IReadOnlyList<Declaration> Build(SyntaxNode root) => Collect(root);
+
+    /// <summary>Every declaration in the file, flattened, outermost first.</summary>
+    public static IEnumerable<Declaration> Flatten(IEnumerable<Declaration> declarations)
+    {
+        foreach (Declaration declaration in declarations)
+        {
+            yield return declaration;
+
+            foreach (Declaration nested in Flatten(declaration.Children))
+                yield return nested;
+
+            foreach (Declaration scoped in declaration.Scoped)
+                yield return scoped;
+        }
+    }
+
+    /// <summary>
+    /// Declarations in scope at an offset: the file's own, plus the parameters and locals of
+    /// every declaration whose body encloses that offset.
+    /// </summary>
+    public static IEnumerable<Declaration> InScopeAt(IReadOnlyList<Declaration> declarations, int offset)
+    {
+        foreach (Declaration declaration in declarations)
+        {
+            yield return declaration;
+
+            if (!SyntaxNavigator.Contains(declaration.FullSpan, offset))
+                continue;
+
+            foreach (Declaration scoped in declaration.Scoped)
+                yield return scoped;
+
+            foreach (Declaration nested in InScopeAt(declaration.Children, offset))
+                yield return nested;
+        }
+    }
+
+    private static List<Declaration> Collect(SyntaxNode node)
+    {
+        List<Declaration> declarations = [];
+
+        foreach (SyntaxNode child in node.GetChildren())
+        {
+            Declaration? declaration = Describe(child);
+
+            if (declaration is not null)
+                declarations.Add(declaration);
+            else
+                declarations.AddRange(Collect(child));
+        }
+
+        return declarations;
+    }
+
+    private static Declaration? Describe(SyntaxNode node) => node switch
+    {
+        FunctionDeclarationSyntax function => new Declaration(
+            function.Identifier.Text,
+            function.IsStatic ? DeclarationKind.Function : DeclarationKind.Method,
+            function.Identifier.Span,
+            function.Span,
+            FormatSignature(function),
+            function.Body is null ? [] : Collect(function.Body))
+        {
+            Scoped = [.. function.Parameters.Select(DescribeParameter)],
+        },
+
+        ClassDeclarationSyntax type => new Declaration(
+            type.Identifier.Text,
+            type.IsStruct ? DeclarationKind.Struct : DeclarationKind.Class,
+            type.Identifier.Span,
+            type.Span,
+            type.BaseType is null ? null : $"extends {DescribeType(type.BaseType)}",
+            CollectMembers(type)),
+
+        InterfaceDeclarationSyntax contract => new Declaration(
+            contract.Identifier.Text,
+            DeclarationKind.Interface,
+            contract.Identifier.Span,
+            contract.Span,
+            null,
+            Collect(contract)),
+
+        VariableDeclarationSyntax variable when variable.Identifier.Text.Length > 0 => new Declaration(
+            variable.Identifier.Text,
+            variable.Keyword?.Kind == SyntaxKind.ConstKeyword
+                ? DeclarationKind.Constant
+                : DeclarationKind.Variable,
+            variable.Identifier.Span,
+            variable.Span,
+            variable.Type is null ? null : DescribeType(variable.Type),
+            []),
+
+        EventDeclarationSyntax @event when @event.PathSegments.Count > 0 => new Declaration(
+            string.Join(".", @event.PathSegments.Select(segment => segment.Text)),
+            DeclarationKind.Event,
+            @event.PathSegments[^1].Span,
+            @event.Span,
+            null,
+            Collect(@event.Body))
+        {
+            Scoped = [.. @event.Parameters.Select(DescribeParameter)],
+        },
+
+        _ => null,
+    };
+
+    private static List<Declaration> CollectMembers(ClassDeclarationSyntax type)
+    {
+        List<Declaration> members = [];
+
+        foreach (StatementSyntax member in type.Members)
+        {
+            Declaration? declaration = Describe(member);
+            if (declaration is null)
+                continue;
+
+            // A variable declared directly in a class body is a field, not a local.
+            members.Add(declaration.Kind == DeclarationKind.Variable
+                ? declaration with { Kind = DeclarationKind.Field }
+                : declaration);
+        }
+
+        return members;
+    }
+
+    private static Declaration DescribeParameter(ParameterSyntax parameter) => new(
+        parameter.Identifier.Text,
+        DeclarationKind.Parameter,
+        parameter.Identifier.Span,
+        parameter.Span,
+        parameter.Type is null ? null : DescribeType(parameter.Type),
+        []);
+
+    private static string FormatSignature(FunctionDeclarationSyntax function)
+    {
+        string parameters = string.Join(", ", function.Parameters.Select(parameter =>
+            parameter.Type is null
+                ? parameter.Identifier.Text
+                : $"{parameter.Identifier.Text}: {DescribeType(parameter.Type)}"));
+
+        string returns = function.ReturnType is null ? string.Empty : $": {DescribeType(function.ReturnType)}";
+        return $"({parameters}){returns}";
+    }
+
+    private static string DescribeType(TypeReferenceSyntax type) =>
+        type.NameToken.Text.Length > 0 ? type.NameToken.Text : "?";
+}

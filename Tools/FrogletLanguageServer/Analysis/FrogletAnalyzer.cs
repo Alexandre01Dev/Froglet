@@ -66,6 +66,7 @@ public sealed class FrogletAnalyzer
 {
     private readonly Lock _hostGate = new();
     private FletHost? _host;
+    private Language.StandardLibraryIndex? _library;
 
     /// <summary>
     /// The compilation host, built once and reused.
@@ -111,6 +112,28 @@ public sealed class FrogletAnalyzer
             ServerLog.Warning($"warm-up failed: {exception.GetType().Name}: {exception.Message}");
         }
     }
+
+    /// <summary>
+    /// The host's native surface, indexed once for completion and hover.
+    /// </summary>
+    /// <remarks>
+    /// Read from the live host rather than from generated <c>.fleti</c> files on disk, so what
+    /// the editor offers is what the compiler will accept — with no generation step in between
+    /// that could be out of date.
+    /// </remarks>
+    public Language.StandardLibraryIndex Library =>
+        _library ??= Language.StandardLibraryIndex.Build(Host);
+
+    /// <summary>
+    /// Parses a buffer for an editor feature, with no semantic phase.
+    /// </summary>
+    /// <remarks>
+    /// Completion, hover and definition need the tree and nothing else, and they need it on
+    /// the buffer as it stands right now rather than on whatever the debounced analysis last
+    /// looked at.
+    /// </remarks>
+    public FletParseResult ParseForFeatures(TextDocumentState document) =>
+        FletSyntaxAnalysis.Parse(document.Content, document.FilePath, Host);
 
     /// <summary>Analyses a buffer and returns every diagnostic it produces.</summary>
     public AnalysisResult Analyze(TextDocumentState document, CancellationToken cancellationToken)

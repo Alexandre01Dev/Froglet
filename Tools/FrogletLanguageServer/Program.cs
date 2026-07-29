@@ -2,6 +2,7 @@ using Froglet.LanguageServer;
 using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Handlers;
+using Froglet.LanguageServer.Language;
 using Microsoft.Extensions.DependencyInjection;
 using OmniSharp.Extensions.JsonRpc;
 using OmniSharp.Extensions.LanguageServer.Protocol.Server;
@@ -37,6 +38,7 @@ DocumentStore documents = new();
 DocumentChangeBroker broker = new();
 FrogletAnalyzer analyzer = new();
 AnalysisStatistics statistics = new();
+RequestContext requestContext = new(documents, analyzer);
 IntrospectionEndpoints introspection = new(documents, statistics);
 
 try
@@ -52,8 +54,18 @@ try
         .WithServices(services => services
             .AddSingleton(options)
             .AddSingleton(documents)
-            .AddSingleton(broker))
+            .AddSingleton(broker)
+            .AddSingleton(analyzer)
+            .AddSingleton(requestContext)
+            // Resolved lazily: building the library index forces the host, and that cost
+            // belongs to the warm-up rather than to server construction.
+            .AddSingleton(provider => new LanguageFeatures(
+                provider.GetRequiredService<FrogletAnalyzer>().Library)))
         .WithHandler<DocumentSyncHandler>()
+        .WithHandler<CompletionRequestHandler>()
+        .WithHandler<HoverRequestHandler>()
+        .WithHandler<DefinitionRequestHandler>()
+        .WithHandler<DocumentSymbolRequestHandler>()
         .OnRequest<IntrospectDocumentParams, IntrospectDocumentResult>(
             IntrospectionEndpoints.DocumentMethod,
             request => Task.FromResult(introspection.Describe(request)))
