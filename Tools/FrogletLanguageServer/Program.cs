@@ -1,5 +1,8 @@
 using Froglet.LanguageServer;
+using Froglet.LanguageServer.Documents;
+using Froglet.LanguageServer.Handlers;
 using Microsoft.Extensions.DependencyInjection;
+using OmniSharp.Extensions.JsonRpc;
 using OmniSharp.Extensions.LanguageServer.Protocol.Server;
 using OmniSharp.Extensions.LanguageServer.Server;
 
@@ -29,6 +32,10 @@ if (options.ShowVersion)
 ServerLog.Configure(options.LogLevel, options.LogFile, writeToStandardError: true);
 ServerLog.Information($"{FrogletServerInfo.Name} {FrogletServerInfo.Version} starting on stdio");
 
+DocumentStore documents = new();
+DocumentChangeBroker broker = new();
+IntrospectionEndpoints introspection = new(documents);
+
 try
 {
     LanguageServer server = await LanguageServer.From(builder => builder
@@ -39,12 +46,35 @@ try
             Name = FrogletServerInfo.Name,
             Version = FrogletServerInfo.Version,
         })
-        .WithServices(services => services.AddSingleton(options))
+        .WithServices(services => services
+            .AddSingleton(options)
+            .AddSingleton(documents)
+            .AddSingleton(broker))
+        .WithHandler<DocumentSyncHandler>()
+        .OnRequest<IntrospectDocumentParams, IntrospectDocumentResult>(
+            IntrospectionEndpoints.DocumentMethod,
+            request => Task.FromResult(introspection.Describe(request)))
         .OnInitialize((_, request, _) =>
         {
             ServerLog.Information(
                 $"initialize from client '{request.ClientInfo?.Name ?? "<unknown>"}' " +
                 $"{request.ClientInfo?.Version ?? string.Empty} rootUri={request.RootUri?.ToString() ?? "<none>"}");
+
+            // Positions stay UTF-16: the protocol layer offers no way to announce anything
+            // else, and a server that silently used another encoding would be off by a column
+            // on the first accented character. Warn if the client cannot speak it.
+            IReadOnlyList<string> offered = request.Capabilities?.General?.PositionEncodings
+                ?.Select(encoding => encoding.ToString()).ToArray() ?? [];
+
+            if (offered.Count > 0 && !offered.Contains(PositionEncodingNames.Utf16))
+            {
+                ServerLog.Warning(
+                    $"client offers position encodings [{string.Join(", ", offered)}] but not " +
+                    $"'{PositionEncodingNames.Utf16}'; the server uses UTF-16 regardless and " +
+                    "columns may be off on non-ASCII text");
+            }
+
+            documents.Encoding = PositionEncoding.Utf16;
             return Task.CompletedTask;
         })
         .OnInitialized((_, _, _, _) =>

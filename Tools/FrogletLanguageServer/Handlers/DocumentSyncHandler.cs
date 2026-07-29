@@ -1,0 +1,104 @@
+using Froglet.LanguageServer.Documents;
+using MediatR;
+using OmniSharp.Extensions.LanguageServer.Protocol;
+using OmniSharp.Extensions.LanguageServer.Protocol.Client.Capabilities;
+using OmniSharp.Extensions.LanguageServer.Protocol.Document;
+using OmniSharp.Extensions.LanguageServer.Protocol.Models;
+using OmniSharp.Extensions.LanguageServer.Protocol.Server.Capabilities;
+
+namespace Froglet.LanguageServer.Handlers;
+
+/// <summary>
+/// Keeps <see cref="DocumentStore"/> in step with the client's buffers.
+/// </summary>
+/// <remarks>
+/// Full-content synchronisation on purpose: it is obviously correct, and the prompt's own
+/// order of business is to measure before optimising. Incremental sync becomes worth its
+/// extra failure modes only if a measurement says so.
+/// </remarks>
+public sealed class DocumentSyncHandler : TextDocumentSyncHandlerBase
+{
+    private readonly DocumentStore _documents;
+    private readonly DocumentChangeBroker _broker;
+
+    public DocumentSyncHandler(DocumentStore documents, DocumentChangeBroker broker)
+    {
+        _documents = documents;
+        _broker = broker;
+    }
+
+    /// <summary>Documents this server claims, by extension.</summary>
+    public static TextDocumentSelector Selector { get; } = new(
+        new TextDocumentFilter { Pattern = "**/*.flet" },
+        new TextDocumentFilter { Pattern = "**/*.fleti" });
+
+    public override TextDocumentAttributes GetTextDocumentAttributes(DocumentUri uri) =>
+        new(uri, FrogletServerInfo.LanguageId);
+
+    public override async Task<Unit> Handle(DidOpenTextDocumentParams request, CancellationToken cancellationToken)
+    {
+        TextDocumentItem item = request.TextDocument;
+        TextDocumentState state = _documents.Open(
+            item.Uri.ToString(),
+            item.Uri.GetFileSystemPath(),
+            item.LanguageId,
+            item.Version ?? 0,
+            item.Text);
+
+        ServerLog.Debug($"didOpen {state.FilePath} v{state.Version} ({state.Content.Length} units)");
+        await _broker.NotifyChangedAsync(state, cancellationToken);
+        return Unit.Value;
+    }
+
+    public override async Task<Unit> Handle(DidChangeTextDocumentParams request, CancellationToken cancellationToken)
+    {
+        // Full synchronisation: the last change carries the whole document.
+        TextDocumentContentChangeEvent? change = request.ContentChanges.LastOrDefault();
+        if (change is null)
+            return Unit.Value;
+
+        string uri = request.TextDocument.Uri.ToString();
+        TextDocumentState? state = _documents.Replace(uri, request.TextDocument.Version ?? 0, change.Text);
+
+        if (state is null)
+        {
+            // A change for a document we never saw opened. Racing a close is the benign case;
+            // logging it is how we would notice a client that skips didOpen.
+            ServerLog.Warning($"didChange for a document that is not open: {uri}");
+            return Unit.Value;
+        }
+
+        ServerLog.Trace($"didChange {state.FilePath} v{state.Version} ({state.Content.Length} units)");
+        await _broker.NotifyChangedAsync(state, cancellationToken);
+        return Unit.Value;
+    }
+
+    public override Task<Unit> Handle(DidSaveTextDocumentParams request, CancellationToken cancellationToken)
+    {
+        // Nothing to do: the buffer already held the truth before the save, and still does.
+        ServerLog.Trace($"didSave {request.TextDocument.Uri}");
+        return Unit.Task;
+    }
+
+    public override async Task<Unit> Handle(DidCloseTextDocumentParams request, CancellationToken cancellationToken)
+    {
+        string uri = request.TextDocument.Uri.ToString();
+        TextDocumentState? closed = _documents.Close(uri);
+        ServerLog.Debug($"didClose {uri}");
+
+        if (closed is not null)
+            await _broker.NotifyClosedAsync(closed, cancellationToken);
+
+        return Unit.Value;
+    }
+
+    protected override TextDocumentSyncRegistrationOptions CreateRegistrationOptions(
+        TextSynchronizationCapability capability,
+        ClientCapabilities clientCapabilities) =>
+        new()
+        {
+            DocumentSelector = Selector,
+            Change = TextDocumentSyncKind.Full,
+            Save = new SaveOptions { IncludeText = false },
+        };
+}

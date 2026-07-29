@@ -13,10 +13,9 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- The tests drive the server as a real child process over stdio, so they need the
-         executable built but must not link against it. -->
-    <ProjectReference Include="..\..\Tools\FrogletLanguageServer\FrogletLanguageServer.csproj"
-                      ReferenceOutputAssembly="false" />
+    <!-- Referenced both ways on purpose: the protocol tests drive the server as a real child
+         process over stdio, while the position arithmetic is unit-tested in process. -->
+    <ProjectReference Include="..\..\Tools\FrogletLanguageServer\FrogletLanguageServer.csproj" />
     <ProjectReference Include="..\..\Froglet\Froglet.csproj" />
   </ItemGroup>
 
