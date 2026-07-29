@@ -66,6 +66,10 @@ try
         .WithHandler<HoverRequestHandler>()
         .WithHandler<DefinitionRequestHandler>()
         .WithHandler<DocumentSymbolRequestHandler>()
+        .WithHandler<SemanticTokensRequestHandler>()
+        .WithHandler<ReferencesRequestHandler>()
+        .WithHandler<RenameRequestHandler>()
+        .WithHandler<SignatureHelpRequestHandler>()
         .OnRequest<IntrospectDocumentParams, IntrospectDocumentResult>(
             IntrospectionEndpoints.DocumentMethod,
             request => Task.FromResult(introspection.Describe(request)))

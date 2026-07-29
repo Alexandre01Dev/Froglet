@@ -83,6 +83,7 @@ public static class SyntaxNavigator
             {
                 NameExpressionSyntax name => name.IdentifierToken,
                 MemberAccessExpressionSyntax access => access.NameToken,
+                AssignmentExpressionSyntax assignment => assignment.IdentifierToken,
                 FunctionDeclarationSyntax function => function.Identifier,
                 ClassDeclarationSyntax type => type.Identifier,
                 InterfaceDeclarationSyntax contract => contract.Identifier,

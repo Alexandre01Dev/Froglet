@@ -45,6 +45,9 @@ public sealed class LanguageFeatures
 
     public LanguageFeatures(StandardLibraryIndex library) => _library = library;
 
+    /// <summary>The host's native surface, shared with the features that need it directly.</summary>
+    public StandardLibraryIndex Library => _library;
+
     /// <summary>Completion at an offset.</summary>
     public IReadOnlyList<CompletionEntry> Complete(SyntaxTree tree, int offset)
     {
