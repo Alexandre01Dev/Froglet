@@ -1,3 +1,4 @@
+using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Documents;
 
 namespace Froglet.LanguageServer.Handlers;
@@ -65,10 +66,32 @@ public sealed class IntrospectDocumentResult
 public sealed class IntrospectionEndpoints
 {
     public const string DocumentMethod = "froglet/introspect/document";
+    public const string AnalysisMethod = "froglet/introspect/analysis";
 
     private readonly DocumentStore _documents;
+    private readonly AnalysisStatistics _statistics;
 
-    public IntrospectionEndpoints(DocumentStore documents) => _documents = documents;
+    public IntrospectionEndpoints(DocumentStore documents, AnalysisStatistics statistics)
+    {
+        _documents = documents;
+        _statistics = statistics;
+    }
+
+    /// <summary>Reports how long analysing a document has been taking.</summary>
+    public IntrospectAnalysisResult DescribeAnalysis(IntrospectAnalysisParams request)
+    {
+        AnalysisTiming? timing = _statistics.TryGet(request.Uri);
+
+        return timing is null
+            ? new IntrospectAnalysisResult()
+            : new IntrospectAnalysisResult
+            {
+                Runs = timing.Runs,
+                LastMilliseconds = timing.LastMilliseconds,
+                MaxMilliseconds = timing.MaxMilliseconds,
+                AverageMilliseconds = timing.AverageMilliseconds,
+            };
+    }
 
     public IntrospectDocumentResult Describe(IntrospectDocumentParams request)
     {
@@ -107,4 +130,27 @@ public sealed class IntrospectionEndpoints
 
         return result;
     }
+}
+
+/// <summary>Request payload for <c>froglet/introspect/analysis</c>.</summary>
+public sealed class IntrospectAnalysisParams
+{
+    /// <summary>URI of the document whose analysis timings are wanted.</summary>
+    public string Uri { get; set; } = string.Empty;
+}
+
+/// <summary>Reply payload for <c>froglet/introspect/analysis</c>.</summary>
+public sealed class IntrospectAnalysisResult
+{
+    /// <summary>How many analyses of this document have completed.</summary>
+    public int Runs { get; set; }
+
+    /// <summary>Duration of the most recent analysis, in milliseconds.</summary>
+    public double LastMilliseconds { get; set; }
+
+    /// <summary>Slowest analysis of this document so far.</summary>
+    public double MaxMilliseconds { get; set; }
+
+    /// <summary>Mean over every completed analysis.</summary>
+    public double AverageMilliseconds { get; set; }
 }

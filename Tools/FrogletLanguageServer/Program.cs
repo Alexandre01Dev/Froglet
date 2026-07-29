@@ -1,4 +1,5 @@
 using Froglet.LanguageServer;
+using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Documents;
 using Froglet.LanguageServer.Handlers;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,7 +35,9 @@ ServerLog.Information($"{FrogletServerInfo.Name} {FrogletServerInfo.Version} sta
 
 DocumentStore documents = new();
 DocumentChangeBroker broker = new();
-IntrospectionEndpoints introspection = new(documents);
+FrogletAnalyzer analyzer = new();
+AnalysisStatistics statistics = new();
+IntrospectionEndpoints introspection = new(documents, statistics);
 
 try
 {
@@ -54,6 +57,9 @@ try
         .OnRequest<IntrospectDocumentParams, IntrospectDocumentResult>(
             IntrospectionEndpoints.DocumentMethod,
             request => Task.FromResult(introspection.Describe(request)))
+        .OnRequest<IntrospectAnalysisParams, IntrospectAnalysisResult>(
+            IntrospectionEndpoints.AnalysisMethod,
+            request => Task.FromResult(introspection.DescribeAnalysis(request)))
         .OnInitialize((_, request, _) =>
         {
             ServerLog.Information(
@@ -75,6 +81,10 @@ try
             }
 
             documents.Encoding = PositionEncoding.Utf16;
+
+            // Off the typing path: the user is still opening a file while this runs.
+            _ = Task.Run(analyzer.WarmUp);
+
             return Task.CompletedTask;
         })
         .OnInitialized((_, _, _, _) =>
@@ -87,6 +97,24 @@ try
             ServerLog.Information("server started");
             return Task.CompletedTask;
         }));
+
+    // Wired after construction on purpose: publishing needs the finished server, and the
+    // sync handler that feeds it was built before the server existed. The broker is the seam.
+    DiagnosticsPublisher publisher = new(server, documents);
+    await using AnalysisScheduler scheduler = new(analyzer, statistics, publisher.PublishAsync);
+
+    broker.Changed = (document, _) =>
+    {
+        scheduler.Schedule(document);
+        return Task.CompletedTask;
+    };
+
+    broker.Closed = (document, _) =>
+    {
+        scheduler.Cancel(document.Uri);
+        publisher.Clear(document);
+        return Task.CompletedTask;
+    };
 
     await server.WaitForExit;
     ServerLog.Information("exit");
