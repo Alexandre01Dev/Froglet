@@ -1,0 +1,83 @@
+"use strict";
+
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const os = require("node:os");
+const path = require("node:path");
+const { test } = require("node:test");
+
+const {
+  atLeast,
+  commandFor,
+  findRepositoryBuild,
+  resolveServer,
+} = require("../src/froglet-lsp-resolve");
+
+// Ces tests décrivent le contrat partagé par les trois greffons. Il est écrit deux fois — ici
+// et dans Editors/Neovim/lua/froglet/server.lua — parce que les deux éditeurs n'ont pas de
+// langage commun ; ils doivent donc se comporter pareil, et c'est ce qui est vérifié.
+
+test("un chemin .dll est lancé avec dotnet", () => {
+  assert.deepEqual(commandFor("/x/FrogletLanguageServer.dll"), {
+    command: "dotnet",
+    args: ["/x/FrogletLanguageServer.dll", "--stdio"],
+  });
+});
+
+test("un exécutable est lancé tel quel", () => {
+  assert.deepEqual(commandFor("/usr/local/bin/froglet-lsp"), {
+    command: "/usr/local/bin/froglet-lsp",
+    args: ["--stdio"],
+  });
+});
+
+test("le réglage explicite l'emporte sur tout le reste", () => {
+  const resolved = resolveServer("/tmp", "/reglage/froglet-lsp", { FROGLET_LSP: "/env/froglet-lsp" });
+  assert.equal(resolved.command, "/reglage/froglet-lsp");
+  assert.equal(resolved.origin, "réglage froglet.lsp.path");
+});
+
+test("la variable d'environnement passe avant la détection", () => {
+  const resolved = resolveServer("/tmp", "", { FROGLET_LSP: "/env/S.dll" });
+  assert.equal(resolved.command, "dotnet");
+  assert.equal(resolved.origin, "$FROGLET_LSP");
+});
+
+test("sans rien de configuré, le PATH est le dernier recours", () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-vide-"));
+  try {
+    const resolved = resolveServer(empty, "", {});
+    assert.equal(resolved.command, "froglet-lsp");
+    assert.equal(resolved.origin, "$PATH");
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test("une compilation du dépôt est trouvée en remontant", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-depot-"));
+  try {
+    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
+    fs.mkdirSync(binary, { recursive: true });
+    fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
+
+    const nested = path.join(root, "Examples", "Projet", "Scripts");
+    fs.mkdirSync(nested, { recursive: true });
+
+    assert.equal(
+      findRepositoryBuild(nested),
+      path.join(binary, "FrogletLanguageServer.dll"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("les versions se comparent par nombre, pas par texte", () => {
+  assert.equal(atLeast("0.1.0", "0.1.0"), true);
+  assert.equal(atLeast("0.0.9", "0.1.0"), false);
+  assert.equal(atLeast("1.2", "0.1.0"), true);
+  // 10 est plus récent que 9, ce qu'une comparaison de chaînes se tromperait à dire.
+  assert.equal(atLeast("0.10.0", "0.9.0"), true);
+  assert.equal(atLeast(undefined, "0.1.0"), false);
+});

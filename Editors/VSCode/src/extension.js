@@ -56,8 +56,41 @@ const {
   isTypeCompletionPosition,
   parameterLabel
 } = require("./froglet-language-service");
+const lspClient = require("./froglet-lsp-client");
+
+/**
+ * Le serveur de langage porte-t-il déjà cette responsabilité ?
+ *
+ * Les fournisseurs hérités restent enregistrés pour ce que le serveur ne couvre pas encore —
+ * aller-à-la-définition et références inter-fichiers, renommage inter-fichiers, formatage —
+ * et se taisent pour le reste dès que le serveur répond. Voir Editors/PARITY.md : rien n'est
+ * supprimé tant que la parité n'est pas vérifiée point par point.
+ */
+function serverOwns(feature) {
+  if (!lspClient.current()) {
+    return false;
+  }
+
+  return [
+    "diagnostics",
+    "completion",
+    "hover",
+    "signatureHelp",
+    "documentSymbol",
+    "semanticTokens",
+  ].includes(feature);
+}
 
 function activate(context) {
+  const lspOutput = vscode.window.createOutputChannel("Froglet Language Server");
+  context.subscriptions.push(lspOutput);
+
+  // Démarré sans attendre : les fournisseurs hérités fonctionnent pendant ce temps et se
+  // retirent d'eux-mêmes une fois le serveur en place.
+  lspClient.start(context, lspOutput).catch((error) => {
+    lspOutput.appendLine(`froglet-lsp : démarrage impossible — ${error.message}`);
+  });
+
   const moduleDiagnostics = vscode.languages.createDiagnosticCollection("froglet-modules");
   const projectDiagnostics = vscode.languages.createDiagnosticCollection("froglet-project");
   const moduleDiagnosticState = createDiagnosticRefreshState();
@@ -1773,10 +1806,12 @@ function completion(label, kind, detail, documentation) {
   return item;
 }
 
-function deactivate() {
+async function deactivate() {
+  await lspClient.stop();
 }
 
 module.exports = {
   activate,
-  deactivate
+  deactivate,
+  serverOwns
 };

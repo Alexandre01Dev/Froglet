@@ -40,6 +40,29 @@
     "configuration": {
       "title": "Froglet",
       "properties": {
+        "froglet.lsp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "description": "Utiliser le serveur de langage Froglet (diagnostics, complétion, survol, symboles, coloration sémantique). Désactivez-le pour revenir aux fournisseurs internes de l'extension."
+        },
+        "froglet.lsp.path": {
+          "type": "string",
+          "default": "",
+          "description": "Chemin de froglet-lsp. Un chemin finissant par .dll est lancé avec « dotnet ». Vide : la variable FROGLET_LSP, puis une compilation du dépôt, puis le PATH."
+        },
+        "froglet.lsp.logLevel": {
+          "type": "string",
+          "default": "information",
+          "enum": [
+            "trace",
+            "debug",
+            "information",
+            "warning",
+            "error",
+            "none"
+          ],
+          "description": "Verbosité du journal du serveur, visible dans la sortie « Froglet Language Server »."
+        },
         "froglet.entryFile": {
           "type": "string",
           "default": "",
@@ -66,7 +89,10 @@
         },
         "froglet.runner.defaultMode": {
           "type": "string",
-          "enum": ["vm", "il"],
+          "enum": [
+            "vm",
+            "il"
+          ],
           "default": "vm",
           "scope": "resource",
           "description": "Initially selected mode in the Froglet run action."
@@ -91,7 +117,14 @@
         },
         "froglet.runner.arguments": {
           "type": "array",
-          "items": { "type": ["string", "number", "boolean", "null"] },
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
           "default": [],
           "scope": "resource",
           "description": "Default repeatable VM/IL function or event --arg scalar values. Objects, Lists, Maps, and ref values require the C# API."
@@ -105,7 +138,14 @@
         },
         "froglet.runner.ilArguments": {
           "type": "array",
-          "items": { "type": ["string", "number", "boolean", "null"] },
+          "items": {
+            "type": [
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
           "default": [],
           "scope": "resource",
           "description": "Legacy strict IL argument setting. Use froglet.runner.arguments for both VM and IL.",
@@ -120,7 +160,11 @@
         },
         "froglet.runner.ilBudgetMode": {
           "type": "string",
-          "enum": ["off", "safe", "exact"],
+          "enum": [
+            "off",
+            "safe",
+            "exact"
+          ],
           "enumDescriptions": [
             "Recommended performance default: no generated IL counter, wrapper, or checks.",
             "Low-overhead approximate checks at function entries and taken backward loop edges.",
@@ -209,8 +253,13 @@
       },
       {
         "id": "froglet-project",
-        "aliases": ["Froglet Project", "froglet-project"],
-        "filenames": ["froglet.fletproj"],
+        "aliases": [
+          "Froglet Project",
+          "froglet-project"
+        ],
+        "filenames": [
+          "froglet.fletproj"
+        ],
         "icon": {
           "light": "./icons/frog_normal.png",
           "dark": "./icons/frog_normal.png"
@@ -240,5 +289,8 @@
         "path": "./snippets/froglet.json"
       }
     ]
+  },
+  "dependencies": {
+    "vscode-languageclient": "^9.0.1"
   }
 }
