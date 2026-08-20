@@ -377,6 +377,27 @@ public static class InterfaceFileReader
             // No interfaces is a normal state for a loose script.
         }
 
+        // First-party interfaces travel with the server. They are a fallback
+        // for fresh/external Studio projects, which do not have obj/Froglet yet.
+        // Project-generated contracts remain in the list and take precedence
+        // during module loading; Distinct removes a copied duplicate.
+        try
+        {
+            string bundled = Path.Combine(AppContext.BaseDirectory, "interfaces");
+            if (Directory.Exists(bundled))
+            {
+                var existingNames = found.Select(Path.GetFileName)
+                    .ToHashSet(StringComparer.OrdinalIgnoreCase);
+                found.AddRange(Directory.GetFiles(bundled, "*.fleti")
+                    .Where(path => !existingNames.Contains(Path.GetFileName(path))));
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                              or ArgumentException or NotSupportedException)
+        {
+            // Missing bundled contracts is reported by normal diagnostics.
+        }
+
         return found.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
     }
 }

@@ -17,4 +17,16 @@
   <ItemGroup>
     <ProjectReference Include="../../Froglet/Froglet.csproj" />
   </ItemGroup>
+
+  <!-- A standalone Studio project has no generated interface directory yet.
+       Ship the first-party contracts beside the server so core/std/studio
+       symbols never turn into a wall of false "undefined" diagnostics. -->
+  <ItemGroup>
+    <Content Include="../../Froglet/Interfaces/std.fleti" Link="interfaces/std.fleti"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Core/Scripting/FrogletBindings/Interfaces/core.fleti" Link="interfaces/core.fleti"
+             CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Studio/FrogStudio.Kernel/Scripting/Interfaces/studio.fleti" Link="interfaces/studio.fleti"
+             CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
