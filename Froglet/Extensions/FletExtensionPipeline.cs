@@ -1,3 +1,4 @@
+using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
@@ -20,10 +21,16 @@ internal sealed class FletExtensionPipeline(
     IReadOnlyDictionary<string, IFletLoweringHandler> handlers)
 {
     private readonly List<FletExtensionMetadataRecord> _metadata = [];
+    private readonly List<FletAppliedSuppression> _suppressions = [];
+    private readonly List<Diagnostic> _allowDiagnostics = [];
 
     public FletPackageSet Packages { get; } = packages;
 
     public IReadOnlyList<FletExtensionMetadataRecord> Metadata => _metadata;
+
+    public IReadOnlyList<FletAppliedSuppression> Suppressions => _suppressions;
+
+    public IReadOnlyList<Diagnostic> AllowDiagnostics => _allowDiagnostics;
 
     public bool HasInstalledExtensions => Packages.Features.Count > 0;
 
@@ -36,7 +43,12 @@ internal sealed class FletExtensionPipeline(
     {
         FletActiveSyntaxSet activeSet = CreateModuleSyntaxSet(source, loweringDiagnostics);
         SyntaxTree tree = SyntaxTree.Parse(source, activeSet);
-        return LowerTree(tree, activeSet, loweringDiagnostics);
+        FletAllowProcessingResult allows = FletAllowAnnotationProcessor.Collect(tree);
+        _suppressions.AddRange(allows.Suppressions);
+        _allowDiagnostics.AddRange(allows.Diagnostics);
+        return !HasInstalledExtensions && !FletExtensionLowerer.ContainsExtensionNodes(tree)
+            ? tree
+            : LowerTree(tree, activeSet, loweringDiagnostics);
     }
 
     /// <summary>
@@ -45,9 +57,22 @@ internal sealed class FletExtensionPipeline(
     /// </summary>
     public SyntaxTree ReparseAndLowerEntry(SyntaxTree entryTree, DiagnosticBag loweringDiagnostics)
     {
-        if (!HasInstalledExtensions)
+        if (!HasInstalledExtensions && !FletExtensionLowerer.ContainsExtensionNodes(entryTree))
             return entryTree;
         return ParseAndLower(entryTree.Text, loweringDiagnostics);
+    }
+
+    /// <summary>Builds a detached extension-lowered syntax snapshot for one analyzer callback.</summary>
+    public SyntaxTree CreateAnalyzerSnapshot(SourceText source)
+    {
+        DiagnosticBag diagnostics = new();
+        FletActiveSyntaxSet activeSet = CreateModuleSyntaxSet(source, diagnostics);
+        SyntaxTree tree = SyntaxTree.Parse(source, activeSet);
+        if (!HasInstalledExtensions && !FletExtensionLowerer.ContainsExtensionNodes(tree))
+            return tree;
+
+        Dictionary<string, FletFeaturePermission> granted = BuildGrantedPermissions(activeSet);
+        return FletExtensionLowerer.Lower(tree, activeSet, granted, handlers, diagnostics, out _);
     }
 
     private FletActiveSyntaxSet CreateModuleSyntaxSet(SourceText source, DiagnosticBag diagnostics)
@@ -74,12 +99,7 @@ internal sealed class FletExtensionPipeline(
         FletActiveSyntaxSet activeSet,
         DiagnosticBag loweringDiagnostics)
     {
-        Dictionary<string, FletFeaturePermission> granted = new(StringComparer.Ordinal);
-        foreach (FletActiveSyntax syntax in activeSet.Syntaxes)
-            AddGrantedPermissions(granted, syntax.FeatureName);
-        foreach (FletActiveAnnotation annotation in activeSet.Annotations)
-            AddGrantedPermissions(granted, annotation.FeatureName);
-
+        Dictionary<string, FletFeaturePermission> granted = BuildGrantedPermissions(activeSet);
         SyntaxTree lowered = FletExtensionLowerer.Lower(
             tree,
             activeSet,
@@ -89,6 +109,16 @@ internal sealed class FletExtensionPipeline(
             out IReadOnlyList<FletExtensionMetadataRecord> metadata);
         _metadata.AddRange(metadata);
         return lowered;
+    }
+
+    private Dictionary<string, FletFeaturePermission> BuildGrantedPermissions(FletActiveSyntaxSet activeSet)
+    {
+        Dictionary<string, FletFeaturePermission> granted = new(StringComparer.Ordinal);
+        foreach (FletActiveSyntax syntax in activeSet.Syntaxes)
+            AddGrantedPermissions(granted, syntax.FeatureName);
+        foreach (FletActiveAnnotation annotation in activeSet.Annotations)
+            AddGrantedPermissions(granted, annotation.FeatureName);
+        return granted;
     }
 
     private void AddGrantedPermissions(Dictionary<string, FletFeaturePermission> granted, string featureName)

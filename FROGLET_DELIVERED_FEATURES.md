@@ -202,6 +202,24 @@ Primary evidence: `Froglet/Extensions`, `Froglet/Parsing/Parser.Extensions.cs`,
 `Froglet/Syntax/ExtensionSyntaxNodes.cs`, `Examples/Froglet/packages`, and
 `Tests/Froglet.Tests/LanguageModdingTests.cs`.
 
+## Host-Registered Analyzers and Suppressions
+
+- [x] Explicit `FletHostBuilder.AddAnalyzer(IFletAnalyzer)` registration, executed in stable registration order
+- [x] Analyzer context with detached, extension-lowered compilation snapshots or active-syntax parse snapshots,
+  conservative declaration type facts, and linked-syntax state; analyzer mutations cannot reach compiler trees
+- [x] Structured analyzer diagnostics: code, message, severity, help, notes, and multi-edit fixes
+- [x] Same analyzer runner used by normal compilation and `FletSyntaxAnalysis` / LSP analysis
+- [x] Built-in `@allow(CODE, reason: "…")` targets the next class, function or variable and requires a non-empty
+  string reason; only matching analyzer diagnostics within that declaration can be suppressed
+- [x] Compiler/core diagnostics are not suppressible; unused valid directives are `FLET2720`, malformed or missing
+  reasons are `FLET2721`, invalid targets are `FLET2722`, and analyzer exceptions are `FLET2700`
+- [x] Actually applied suppressions are exposed on compilation, syntax-analysis, and LSP analysis results
+
+Primary evidence: `Froglet/Hosting/IFletAnalyzer.cs`, `Froglet/Compilation/FletAnalyzerRunner.cs`,
+`Froglet/Compilation/FletAllowAnnotationProcessor.cs`, and `Tests/Froglet.Tests/FletAnalyzerTests.cs`.
+The reserved `FLET27xx` range belongs to analyzer/suppression infrastructure; the `LF` ranges in the LillyFrame
+prompt are not Froglet diagnostic codes.
+
 ## Native Hosting and Interface Contracts
 
 - [x] Manual `IFletModule` and `FletModuleBuilder` registration API

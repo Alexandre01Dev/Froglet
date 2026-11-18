@@ -12,12 +12,14 @@ public sealed class FletCompilationResult
         BytecodeModule? module,
         IReadOnlyList<Diagnostic> diagnostics,
         FletFeatureRegistry? features = null,
-        IReadOnlyList<FletExtensionMetadataRecord>? extensionMetadata = null)
+        IReadOnlyList<FletExtensionMetadataRecord>? extensionMetadata = null,
+        IReadOnlyList<FletAppliedSuppression>? appliedSuppressions = null)
     {
         Module = module;
         Diagnostics = diagnostics;
         Features = features ?? FletFeatureRegistry.Empty;
         ExtensionMetadata = extensionMetadata ?? Array.Empty<FletExtensionMetadataRecord>();
+        AppliedSuppressions = appliedSuppressions ?? Array.Empty<FletAppliedSuppression>();
     }
 
     public BytecodeModule? Module { get; }
@@ -29,7 +31,11 @@ public sealed class FletCompilationResult
     /// <summary>Normalized metadata records produced by extension syntaxes and annotations.</summary>
     public IReadOnlyList<FletExtensionMetadataRecord> ExtensionMetadata { get; }
 
-    public bool IsSuccess => Module is not null && Diagnostics.Count == 0;
+    /// <summary>Valid allow directives that actually suppressed host-analyzer findings.</summary>
+    public IReadOnlyList<FletAppliedSuppression> AppliedSuppressions { get; }
+
+    public bool IsSuccess => Module is not null &&
+        Diagnostics.All(diagnostic => diagnostic.Severity != FletDiagnosticSeverity.Error);
 
     /// <summary>The project manifest that governed the compilation, when one was found and parsed.</summary>
     public FletProjectManifest? Manifest { get; private init; }
@@ -56,11 +62,14 @@ public sealed class FletCompilationResult
         return false;
     }
 
+    internal FletCompilationResult WithAnalyzerDiagnostics(FletAnalyzerRunResult analysis) =>
+        new(Module, [.. Diagnostics, .. analysis.Diagnostics], Features, ExtensionMetadata, analysis.AppliedSuppressions);
+
     internal FletCompilationResult WithProject(
         FletProjectManifest? manifest,
         bool isStrictSource,
         IReadOnlyList<FletProviderModuleInfo>? providerModules) =>
-        new(Module, Diagnostics, Features, ExtensionMetadata)
+        new(Module, Diagnostics, Features, ExtensionMetadata, AppliedSuppressions)
         {
             Manifest = manifest,
             IsStrictSource = isStrictSource,

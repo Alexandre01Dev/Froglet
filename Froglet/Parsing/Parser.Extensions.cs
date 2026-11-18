@@ -296,12 +296,25 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.OpenParenthesisToken)
         {
             openParenthesis = NextToken();
+            if (string.Equals(string.Join('.', pathSegments.Select(segment => segment.Text)), "allow",
+                    StringComparison.Ordinal))
+            {
+                ExpressionSyntax code = ParseExpression();
+                SyntaxToken codeName = new(SyntaxKind.IdentifierToken, code.Span.Start, "code");
+                SyntaxToken codeEquals = new(SyntaxKind.EqualsToken, code.Span.Start, string.Empty);
+                arguments.Add(new AnnotationArgumentSyntax(codeName, codeEquals, code));
+                if (Current.Kind == SyntaxKind.CommaToken)
+                    NextToken();
+            }
+
             while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
             {
                 SyntaxToken name = MatchToken(SyntaxKind.IdentifierToken);
-                SyntaxToken equals = MatchToken(SyntaxKind.EqualsToken);
+                SyntaxToken separator = Current.Kind is SyntaxKind.ColonToken or SyntaxKind.EqualsToken
+                    ? NextToken()
+                    : MatchToken(SyntaxKind.EqualsToken);
                 ExpressionSyntax value = ParseExpression();
-                arguments.Add(new AnnotationArgumentSyntax(name, equals, value));
+                arguments.Add(new AnnotationArgumentSyntax(name, separator, value));
                 if (Current.Kind != SyntaxKind.CommaToken)
                     break;
                 NextToken();

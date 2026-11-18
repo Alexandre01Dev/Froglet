@@ -1040,7 +1040,7 @@ internal sealed class SourceModuleGraphBuilder
 
     private SyntaxTree ParseModuleTree(string source, string modulePath)
     {
-        if (_extensions is null || !_extensions.HasInstalledExtensions)
+        if (_extensions is null)
             return SyntaxTree.Parse(source, modulePath);
         return _extensions.ParseAndLower(SourceText.From(source, modulePath), _diagnostics);
     }

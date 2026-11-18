@@ -16,12 +16,14 @@ public sealed class AnalysisResult
         TextDocumentState document,
         IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> diagnosticsByFile,
         SyntaxTree syntaxTree,
-        TimeSpan duration)
+        TimeSpan duration,
+        IReadOnlyList<FletAppliedSuppression>? appliedSuppressions = null)
     {
         Document = document;
         DiagnosticsByFile = diagnosticsByFile;
         SyntaxTree = syntaxTree;
         Duration = duration;
+        AppliedSuppressions = appliedSuppressions ?? Array.Empty<FletAppliedSuppression>();
     }
 
     /// <summary>The snapshot that was analysed.</summary>
@@ -45,6 +47,9 @@ public sealed class AnalysisResult
 
     /// <summary>How long the analysis took — the number the 50 ms target is measured against.</summary>
     public TimeSpan Duration { get; }
+
+    /// <summary>Valid allow directives that suppressed host-analyzer findings.</summary>
+    public IReadOnlyList<FletAppliedSuppression> AppliedSuppressions { get; }
 }
 
 /// <summary>
@@ -237,6 +242,7 @@ public sealed class FrogletAnalyzer
         FletHost host = HostFor(document.FilePath);
         FletParseResult parse = FletSyntaxAnalysis.Parse(document.Content, document.FilePath, host);
         IReadOnlyList<Diagnostic> diagnostics = parse.Diagnostics;
+        IReadOnlyList<FletAppliedSuppression> appliedSuppressions = parse.AppliedSuppressions;
 
         // Gated on the *syntax* being sound, not on the parse result being spotless. A project
         // whose manifest cannot be satisfied is still a project whose files deserve analysing:
@@ -251,6 +257,7 @@ public sealed class FrogletAnalyzer
                 FletCompilationResult result = FletCompilation
                     .Create(document.Content, document.FilePath)
                     .Compile(host);
+                appliedSuppressions = result.AppliedSuppressions;
 
                 // The compilation repeats the project diagnostics it already knows about, so
                 // union rather than concatenate.
@@ -282,7 +289,8 @@ public sealed class FrogletAnalyzer
         TimeSpan duration = Stopwatch.GetElapsedTime(start);
         cancellationToken.ThrowIfCancellationRequested();
 
-        return new AnalysisResult(document, GroupByFile(document, combined), parse.SyntaxTree, duration);
+        return new AnalysisResult(
+            document, GroupByFile(document, combined), parse.SyntaxTree, duration, appliedSuppressions);
     }
 
     private static IReadOnlyDictionary<string, IReadOnlyList<Diagnostic>> GroupByFile(

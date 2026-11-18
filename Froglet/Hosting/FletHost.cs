@@ -57,6 +57,9 @@ public sealed class FletHost
     public IReadOnlyList<Froglet.ProjectSystem.IFletManifestDirectiveProvider> ManifestDirectiveProviders
     { get; internal set; } = Array.Empty<Froglet.ProjectSystem.IFletManifestDirectiveProvider>();
 
+    /// <summary>Host-registered analyzers, in deterministic registration order.</summary>
+    public IReadOnlyList<IFletAnalyzer> Analyzers { get; internal set; } = Array.Empty<IFletAnalyzer>();
+
     /// <summary>Generated modules keyed by provider and root, reused while their input hash is unchanged.</summary>
     internal FletGeneratedModuleCache GeneratedModules { get; } = new();
 

@@ -758,7 +758,8 @@ Stack trace:
 | Range | Category |
 |---|---|
 | `FLET1xxx` | lexing, syntax, and validation |
-| `FLET2xxx` | Froglet runtime errors |
+| `FLET2xxx` except `FLET27xx` | Froglet runtime errors |
+| `FLET27xx` | host analyzers and suppression directives |
 | `FLET3xxx` | bindings and engine errors |
 | `FLET4xxx` | modules and files |
 | `FLET5xxx` | real-time constraints and budgets |
@@ -774,6 +775,41 @@ remain valid at compile time and retain their runtime type checks (`FLET2001`).
 mutation, and `FLET1227` reports a statically non-`Int` List index or slice bound. Typed Map key/value mismatches use
 the ordinary assignment diagnostic `FLET1215`. `FLET1006` reports an unterminated string interpolation, and `FLET1109`
 reports an empty `${}` interpolation.
+
+### Host analyzers and allow annotations (FLET27xx)
+
+Hosts may register `IFletAnalyzer` instances explicitly with `FletHostBuilder.AddAnalyzer`. An analyzer receives a
+per-invocation, detached syntax snapshot, conservative public declaration type facts, and whether the snapshot came
+from the linked compilation graph. It returns structured diagnostics (code, message, severity, help, notes and fixes
+containing file/span/replacement edits). Analyzers run in host registration order and source-module graph order from
+compilation, and on the active extension-aware parse from `FletSyntaxAnalysis`; mutating a snapshot cannot change the
+AST used by the compiler or another analyzer. The analyzer API does not expose backend objects or mutation hooks.
+
+A diagnostic may be suppressed only when it was returned by an analyzer. Parser, project, linking and compiler
+diagnostics remain visible even if an `@allow` names the same code. Put an allow directly before a class, function or
+variable declaration:
+
+```flet
+@allow(FLET2801, reason: "This generated adapter is intentionally broad.")
+fun adapt(value: Any): String {
+    return String(value)
+}
+```
+
+The reason must be a non-empty string literal. An allow applies to analyzer diagnostics with that exact code whose
+source span falls within the following declaration. A directive that matches nothing is reported and does not count
+as an applied suppression; compilation/analysis results expose the directives that did suppress findings. Supported
+codes are:
+
+| Code | Meaning |
+|---|---|
+| `FLET2700` | A registered analyzer threw; compilation continues with other analyzers. |
+| `FLET2720` | An allow directive was unused. |
+| `FLET2721` | An allow directive is malformed or has no non-empty reason. |
+| `FLET2722` | An allow directive does not directly precede a supported declaration. |
+
+`FLET27xx` is reserved for the analyzer and suppression infrastructure; these are Froglet diagnostic codes (not the
+`LF` ranges used by LillyFrame).
 
 ## 13. Minimal Standard Library
 
