@@ -140,7 +140,18 @@ const score = 10;
 const label = if (score &gt; 0) "vivant" else "à terre";
 print(label);</code></pre>
         <p>Valeurs par défaut et arguments nommés fonctionnent sur les fonctions, méthodes et constructeurs Froglet ; natives, collections, événements et <code>Error</code> restent positionnels. Les arguments explicites sont évalués une fois dans l’ordre écrit. Une expression <code>if</code> exige <code>else</code>, évalue une branche et vérifie que les types des deux branches sont compatibles.</p>
-        <p>Les fonctions de premier niveau, appels en avant et récursion sont livrés. Fonctions imbriquées et fermetures ne le sont pas : le chantier A2 est repris en parallèle, pas intégré ici.</p>
+        <p>Les fonctions anonymes et les fermetures sont désormais livrées sur cette branche. Une fermeture partage une cellule avec sa variable capturée ; chaque itération de boucle crée bien sa propre cellule. La récursion locale fonctionne, mais pas les références avant déclaration ni la récursion mutuelle locale.</p>
+        <pre><code class="language-flet" data-froglet-test="closure-capture" data-expected="1 2&#10;">fun makeCounter() {
+    var count = 0;
+    return fun() {
+        count += 1;
+        return count;
+    };
+}
+
+var counter = makeCounter();
+print(counter(), counter());</code></pre>
+        <p>La VM exécute les valeurs fonctionnelles. L’IL typé retombe explicitement sur la VM pour les closures et les appels de fonctions stockées (<code>FLETIL1405</code>). Capturer un alias ou un paramètre <code>ref</code> est refusé pour préserver sa durée de vie ; les appels par valeur fonctionnelle n’acceptent pas encore les arguments nommés ou les défauts.</p>
       </section>
 
       <section class="chapter" id="children" data-chapter>
@@ -326,8 +337,8 @@ fun adapt(value: Any): String {
             <caption>État du code — ce tableau suit l’inventaire livré, pas les promesses de la spécification.</caption>
             <thead><tr><th scope="col">État</th><th scope="col">Ce que cela signifie sur cette branche</th></tr></thead>
             <tbody>
-              <tr><th scope="row"><span class="badge badge-live">Intégré</span></th><td>Lexer, parser, AST, validations, bytecode, VM ; langage graduel, objets, événements, modules ; IL dynamique étendu avec repli explicite ; liaisons natives et interfaces <code>.fleti</code> ; analyseurs hôte ; paquets JSON et lowering contrôlé. L’inventaire indique 693 tests Froglet réussis au point d’audit A4/A5/A6 — état de développement, pas une version 0.2 stable.</td></tr>
-              <tr><th scope="row"><span class="badge badge-progress">En stabilisation</span></th><td>Fermetures (chantier A2 repris en parallèle, pas encore intégré dans cette base). L’IL dynamique reste un étage avancé-bêta avec des replis explicites ; l’édition stricte n’est implémentée que par morceaux.</td></tr>
+              <tr><th scope="row"><span class="badge badge-live">Intégré</span></th><td>Lexer, parser, AST, validations, bytecode, VM ; langage graduel, objets, événements, modules, closures ; IL dynamique étendu avec repli explicite ; liaisons natives et interfaces <code>.fleti</code> ; analyseurs hôte ; paquets JSON et lowering contrôlé. L’inventaire indique 799 tests Froglet réussis après A2 — état de développement, pas une version 0.2 stable.</td></tr>
+              <tr><th scope="row"><span class="badge badge-progress">En stabilisation</span></th><td>Les closures s’exécutent dans la VM ; les closures et appels par valeur fonctionnelle retombent sur la VM en IL typé (<code>FLETIL1405</code>). L’IL dynamique reste un étage avancé-bêta ; l’édition stricte n’est implémentée que par morceaux.</td></tr>
               <tr><th scope="row"><span class="badge badge-planned">Planifié</span></th><td>Backend AOT persistant, chargement de bytecode sérialisé <code>.fbc</code>, langage serveur partagé, <code>Result</code>/<code>match</code>, <code>enum</code> utilisateur, coroutines et <code>async/await</code>, backends Froglet JavaScript/WASM, mode strict général, plugins exécutables et ECS de première partie. Aucun de ces éléments ne doit être utilisé comme s’il était livré.</td></tr>
             </tbody>
           </table>

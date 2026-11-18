@@ -44,9 +44,10 @@ future AOT parity milestone before the corresponding roadmap phase is complete.
 - dimensioned literals for Length, Duration, and Angle, with unit-aware arithmetic;
 - host-registered source/generated module providers and pluggable analyzers.
 
-Functions support positional and named arguments, plus constant defaults for trailing parameters. User-defined
-functions and classes do not yet support generics. Nested functions and closures are planned but are not implemented;
-`ref` aliases remain explicit mutable references, not closure captures.
+Functions support positional and named arguments, constant defaults for trailing parameters, anonymous functions, and
+closures that capture local variables by reference. Local recursion is supported, but local forward/mutual recursion is
+not. Captured `ref` aliases and parameters are conservatively rejected. User-defined functions/classes do not yet
+support generics; closures and function-value calls use the VM fallback in typed IL (`FLETIL1405`).
 
 ## Events
 
