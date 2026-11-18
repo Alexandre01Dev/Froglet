@@ -122,8 +122,13 @@ Primary evidence: `Froglet/Compilation`, `Froglet/Runtime`, `Tests/Froglet.Tests
 - [x] Typed startup arguments
 - [x] Deterministic CLI overrides for root, function, and event startup
 - [x] Matching VM/IL project initialization and startup behavior
+- [x] Host source module providers: `include "file.ext" as alias` loads a typed constant module
+- [x] Host generated module providers (virtual source modules with declared inputs for caching)
+- [x] `edition gradual|strict` manifest declaration and `strict;` file header (recorded, no semantics yet)
+- [x] Host-claimed manifest directives with typed configuration results
 
-Primary evidence: `Froglet/ProjectSystem`, `Tools/FrogletCli`, `Tests/Froglet.Tests/ProjectManifestTests.cs`,
+Primary evidence: `Froglet/ProjectSystem`, `Froglet/Hosting/FletModuleProviders.cs`, `Tools/FrogletCli`,
+`Tests/Froglet.Tests/ProjectManifestTests.cs`, `Tests/Froglet.Tests/ModuleProviderTests.cs`,
 `Tests/Froglet.Tests/FrogletCommandRunnerTests.cs`, and `Examples/Froglet`.
 
 ## Events
