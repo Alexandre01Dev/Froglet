@@ -1,0 +1,16 @@
+fun fail() {
+    throw "missing player";
+}
+
+fun run(): Int {
+    try {
+        fail();
+        return 1;
+    }
+    catch (error: Error) {
+        print(error.code, error.message);
+        return 2;
+    }
+}
+
+print(run());

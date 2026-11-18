@@ -1,0 +1,5 @@
+on runtime.error(error: Error) {
+    print("global", error.code, error.message);
+}
+
+throw "window unavailable";

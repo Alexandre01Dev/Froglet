@@ -1,0 +1,14 @@
+last 60
+without last [10, 20, 30, 40, 50]
+last three [40, 50, 60]
+reversed [60, 50, 40, 30, 20, 10]
+every second reversed [60, 40, 20]
+inventory 3 potion
+indexed 0 key
+indexed 1 potion
+indexed 2 coin
+item key
+item potion
+item coin
+score froggy 12
+score toad 7

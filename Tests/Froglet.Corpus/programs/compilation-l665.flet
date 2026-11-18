@@ -1,0 +1,15 @@
+class SaveError extends Error {
+    String savePath;
+}
+
+try {
+    try {
+        throw Error("NETWORK", "offline");
+    }
+    catch (error: SaveError) {
+        print("wrong");
+    }
+}
+catch (error: Error) {
+    print(error is Error, error is SaveError, error.code);
+}

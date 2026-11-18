@@ -1,0 +1,3 @@
+exclude std;
+import std.print;
+print("explicit");

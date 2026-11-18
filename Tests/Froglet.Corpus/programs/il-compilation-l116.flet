@@ -1,0 +1,7 @@
+try {
+    Any zero = 0;
+    print(10 / zero);
+}
+catch (error: Error) {
+    print(error.code);
+}

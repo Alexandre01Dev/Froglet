@@ -1,0 +1,21 @@
+// defer runs at the end of its current scope. The last deferred expression runs first.
+fun loadLevel(): Int {
+    defer print("Releasing level cache");
+    defer print("Saving level state");
+    print("Loading level");
+    return 1;
+}
+
+class TemporaryResource : Disposable {
+    fun dispose(): Int {
+        print("Resource disposed");
+        return 0;
+    }
+}
+
+// using owns the resource inside its body and calls dispose() automatically.
+using TemporaryResource resource = TemporaryResource() {
+    print("Using temporary resource");
+}
+
+print("Level result", loadLevel());

@@ -1,0 +1,13 @@
+fun run(): Int {
+    try {
+        List<Int> values = [];
+        Int value = values[0];
+        return value;
+    }
+    catch (error: Error) {
+        print(error.code);
+        return 3;
+    }
+}
+
+print(run());

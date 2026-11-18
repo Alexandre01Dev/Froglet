@@ -1,0 +1,12 @@
+class Entity {
+    fun describe(): String { return "entity"; }
+}
+
+class Player extends Entity {
+    override fun describe(): String {
+        return super.describe() + ":player";
+    }
+}
+
+Player player = Player();
+print(player.describe());

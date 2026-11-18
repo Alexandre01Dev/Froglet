@@ -1,0 +1,49 @@
+// Nullable values and safe implicit defaults.
+
+class Inventory {
+    List<String> items;
+}
+
+class Profile {
+    var name: String;
+    init() {
+        this.name = "frog";
+    }
+}
+
+class SeededInventory {
+    List<String> items;
+
+    // A parameterized init removes the implicit init().
+    init(firstItem: String) {
+        this.items = List<String>();
+        this.items.add(firstItem);
+    }
+}
+
+
+
+Int score;
+Float speed;
+Bool enabled;
+Int? missing;
+List<Int> numbers;
+Map scores;
+Inventory first;
+Inventory second;
+Profile profile;
+SeededInventory seeded = SeededInventory("elixir");
+
+
+numbers.add(score + 5);
+first.items.add("potion");
+scores["frog"] = numbers[0];
+
+print("defaults", score, speed, enabled, missing == null);
+missing ??= 8;
+Int recovered = missing ?? 0;
+print("profile", profile.name);
+print("collections", numbers.length, numbers[0], first.items.length, second.items.length);
+print("score", scores["frog"]);
+print("seeded", seeded.items[0]);
+print("coalesced", recovered);

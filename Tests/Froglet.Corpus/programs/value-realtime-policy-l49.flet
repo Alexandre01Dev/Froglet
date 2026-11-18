@@ -1,0 +1,9 @@
+class Base {
+    fun toString(): String { return "base"; }
+}
+
+class Child extends Base {
+    override fun toString(): String { return "child"; }
+}
+
+print(Child());

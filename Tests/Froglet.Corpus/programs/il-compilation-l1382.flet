@@ -1,0 +1,5 @@
+Optional<Int> missing;
+Optional<Int> present = Optional<Int>(5);
+Map<String, Int> scores = Map<String, Int>();
+scores["frog"] = present.orElse(0);
+print(missing.hasValue, present.hasValue, present.value, scores["frog"]);

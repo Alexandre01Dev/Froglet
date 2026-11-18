@@ -1,0 +1,15 @@
+fun countCleanups(): Int {
+    Int count = 0;
+    for (value in 0..4) {
+        defer count += 1;
+        if (value == 1) {
+            continue;
+        }
+        if (value == 2) {
+            break;
+        }
+    }
+    return count;
+}
+
+print(countCleanups());
