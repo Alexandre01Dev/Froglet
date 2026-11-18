@@ -37,10 +37,16 @@ future AOT parity milestone before the corresponding roadmap phase is complete.
 - mutable `List` and insertion-ordered `Map` values with indexing and member operations;
 - opaque native objects with property reads and method calls;
 - transitive rejection of non-real-time native calls from update callbacks;
-- structured compile-time diagnostics and source-mapped runtime errors.
+- structured compile-time diagnostics and source-mapped runtime errors;
+- compile-time named arguments and constant defaults on Froglet functions, methods, and constructors;
+- value-producing `if ... else` expressions and same-line child-builder blocks;
+- `${...}` string interpolation with left-to-right evaluation;
+- dimensioned literals for Length, Duration, and Angle, with unit-aware arithmetic;
+- host-registered source/generated module providers and pluggable analyzers.
 
-Functions currently have fixed arity. Default parameters, named arguments, user-defined generics, nested functions,
-and closures are planned but are not implemented yet.
+Functions support positional and named arguments, plus constant defaults for trailing parameters. User-defined
+functions and classes do not yet support generics. Nested functions and closures are planned but are not implemented;
+`ref` aliases remain explicit mutable references, not closure captures.
 
 ## Events
 
@@ -196,7 +202,9 @@ The C# host installs manifests with `FletHostBuilder.AddFeature(...)`. A manifes
 permissions, required `include` modules, and incompatible features. `use` performs no runtime work and cannot grant
 permissions or download code. In-memory compilations treat explicit host registration as authorization because the
 embedding application is the project boundary. `FletCompilationResult.Features` exposes the immutable active
-registry. JSON/package loading, annotation schemas, and syntax lowering are not implemented yet.
+registry. Host-registered JSON language-extension packages, annotation schemas, declarative syntax lowering, source
+module providers, and analyzer hooks are implemented. Resolution is local and explicit: Froglet does not download
+packages, and this does not make arbitrary native plugin code sandboxed.
 
 An individual source file can remove one project auto-include:
 
@@ -580,9 +588,9 @@ Strings are immutable values, not Java-style wrapper objects. They support natur
 | `substring`, `replace`, `trim` | new String | no |
 | `toUpper`, `toLower` | new invariant-case String | no |
 
-Allocating String methods are rejected in `game.update` and `game.fixedUpdate`. String interpolation, indexing, and
-parsing conversions are not implemented yet. Nullable and `is Type binding` narrowing are implemented for the
-current object model.
+Allocating String methods are rejected in `game.update` and `game.fixedUpdate`. Interpolation (`${expression}`),
+String indexing, and slicing are implemented; parsing conversions are not. Nullable and `is Type binding` narrowing
+are implemented for the current object model.
 
 ## Collections
 
