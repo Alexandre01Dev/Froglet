@@ -1139,10 +1139,10 @@ Froglet stays agnostic of foreign file formats and generated code. A host extend
 explicitly registered provider kinds; nothing is discovered or loaded implicitly.
 
 **Source module providers.** `FletHostBuilder.AddSourceModuleProvider(IFletSourceModuleProvider)` claims file
-extensions such as `.fstyl`. A string-path include loads such a file as a typed constant module:
+extensions such as `.moss`. A string-path include loads such a file as a typed constant module:
 
 ```flet
-include "styles/main.fstyl" as s;
+include "styles/main.moss" as s;
 var padding = s.card.padding;
 ```
 
