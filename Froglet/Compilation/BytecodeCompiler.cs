@@ -2516,6 +2516,9 @@ internal sealed partial class BytecodeCompiler
             case LiteralExpressionSyntax literal:
                 Emit(OpCode.LoadConstant, AddConstant(ToFletValue(literal.Value)), literal.Span);
                 break;
+            case InterpolatedStringExpressionSyntax interpolatedString:
+                CompileInterpolatedStringExpression(interpolatedString);
+                break;
             case NameExpressionSyntax name:
                 CompileNameExpression(name);
                 break;
@@ -2951,6 +2954,62 @@ internal sealed partial class BytecodeCompiler
         }
 
         CompileExpression(expression);
+    }
+
+    private void CompileInterpolatedStringExpression(InterpolatedStringExpressionSyntax interpolatedString)
+    {
+        bool hasValue = false;
+        bool reportedMissingStringConversion = false;
+        bool hasStringConversion = TryResolveNativeFunction("str", out NativeFunctionDescriptor? stringConversion) &&
+            stringConversion is not null;
+
+        foreach (InterpolatedStringPartSyntax part in interpolatedString.Parts)
+        {
+            if (part is InterpolatedStringTextPartSyntax text)
+            {
+                if (text.Value.Length == 0)
+                    continue;
+
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.FromString(text.Value)), text.Span);
+            }
+            else if (part is InterpolatedStringExpressionPartSyntax expressionPart)
+            {
+                CompileExpression(expressionPart.Expression);
+                if (hasStringConversion)
+                {
+                    _instructions.Add(new Instruction(
+                        OpCode.CallNative,
+                        stringConversion!.Id,
+                        1,
+                        expressionPart.Expression.Span,
+                        _currentModule.Source.SourceIndex));
+                }
+                else
+                {
+                    if (!reportedMissingStringConversion)
+                    {
+                        Report(
+                            "FLET1204",
+                            "String interpolation requires the standard 'str' conversion function.",
+                            expressionPart.Span);
+                        reportedMissingStringConversion = true;
+                    }
+                    Emit(OpCode.Pop, expressionPart.Expression.Span);
+                    Emit(OpCode.LoadConstant, AddConstant(FletValue.FromString(string.Empty)), expressionPart.Span);
+                }
+            }
+            else
+            {
+                continue;
+            }
+
+            if (hasValue)
+                Emit(OpCode.Add, part.Span);
+            hasValue = true;
+        }
+
+        if (!hasValue)
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.FromString(string.Empty)), interpolatedString.Span);
     }
 
     private void CompileListExpression(ListExpressionSyntax list)
@@ -4792,6 +4851,7 @@ internal sealed partial class BytecodeCompiler
         NameExpressionSyntax or MemberAccessExpressionSyntax
             when TryInferConstantType(expression, out string constantType) => constantType,
         LiteralExpressionSyntax literal => TypeAnalysisFacts.InferLiteralType(literal.Value),
+        InterpolatedStringExpressionSyntax => FletTypeFacts.String,
         ReferenceExpressionSyntax reference => InferExpressionType(reference.Target),
         NamedArgumentSyntax named => InferExpressionType(named.Expression),
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>

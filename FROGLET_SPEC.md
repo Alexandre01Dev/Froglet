@@ -561,11 +561,19 @@ From highest to lowest precedence:
 
 ## 8. Strings and Collections
 
-Strings use double quotes and support common escapes. Interpolation uses `${expression}`. Strings are immutable.
+Strings use double quotes and support common escapes. `${expression}` interpolates an expression; `\$` produces a
+literal dollar sign, while a `$` not followed by `{` is literal. Interpolation expressions support nested braces and
+quoted strings, including nested interpolated strings. An empty `${}` and an interpolation without a closing `}` are
+compile-time errors. Strings are immutable.
+
+Interpolation evaluates each expression once, from left to right, converts it with the standard `str(value)` display
+conversion, and concatenates the resulting String parts. `str` uses the same display semantics as `print`, including
+`null`, invariant numeric formatting, and an object's `toString()` hook. Interpolation is not real-time safe because
+conversion and concatenation may allocate.
 
 The current reference implementation provides `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`,
 `substring`, `replace`, `trim`, `toUpper`, and `toLower`. Search operations are ordinal. Methods that produce a new
-String are not real-time safe. Interpolation and indexing remain planned work.
+String are not real-time safe. String indexing remains planned work.
 
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`, and
 `clear`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`; `-1` selects the
@@ -764,7 +772,8 @@ remain valid at compile time and retain their runtime type checks (`FLET2001`).
 
 `FLET1225` reports an unsupported generic type shape. `FLET1226` reports a statically incompatible `List<T>`
 mutation, and `FLET1227` reports a statically non-`Int` List index or slice bound. Typed Map key/value mismatches use
-the ordinary assignment diagnostic `FLET1215`.
+the ordinary assignment diagnostic `FLET1215`. `FLET1006` reports an unterminated string interpolation, and `FLET1109`
+reports an empty `${}` interpolation.
 
 ## 13. Minimal Standard Library
 
@@ -772,6 +781,7 @@ Global functions:
 
 ```text
 print(value...)
+str(value)
 typeOf(value)
 len(value)
 Int(value)
@@ -1428,7 +1438,11 @@ listLiteral     = "[", [expression, {",", expression}], "]" ;
 mapLiteral      = "{", [mapEntry, {",", mapEntry}], "}" ;
 mapEntry        = mapKey, ":", expression ;
 mapKey          = IDENTIFIER | expression ;
-literal         = INTEGER | FLOAT | UNIT_NUMBER | STRING | "true" | "false" | "null" ;
+stringLiteral   = '"', {stringCharacter | escapeSequence | interpolation}, '"' ;
+stringCharacter = ? any non-quote, non-backslash, non-line-break character except `$` before `{` ? ;
+escapeSequence  = "\n" | "\r" | "\t" | "\"" | "\\" | "\$" ;
+interpolation   = "${", expression, "}" ;
+literal         = INTEGER | FLOAT | UNIT_NUMBER | stringLiteral | "true" | "false" | "null" ;
 separators      = {NEWLINE | ";"} ;
 ```
 
