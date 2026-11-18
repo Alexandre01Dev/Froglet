@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 839 Froglet tests passing after typed enum and variant-match work
+- [x] Test baseline: 840 Froglet tests passing after typed enum and variant-match work, including guide snippet coverage
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
