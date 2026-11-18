@@ -1,40 +1,38 @@
-# Docs
+# Documentation Froglet
 
-`index.html` est la **référence générée** du langage Froglet. Un seul fichier, sans dépendance
-externe : il s'ouvre depuis le disque, en `file://`, ou depuis n'importe quel hébergement
-statique, et il fonctionne hors ligne.
+Le site propose deux points d’entrée en français :
 
-## Ne pas le modifier à la main
+- [`index.html`](index.html) — **index de référence généré** : mots-clés, opérateurs, signatures d’API, membres, événements, extraits et diagnostics présents dans les métadonnées sélectionnées.
+- [`guide/index.html`](guide/index.html) — **guide explicatif écrit à la main** : fonctionnement du langage, exemples, intégration hôte et état honnête des fonctionnalités.
 
-Il est produit par le générateur qui alimente déjà les greffons d'éditeur :
+Le guide utilise seulement HTML sémantique, CSS local et un petit script JavaScript local. Il s’ouvre depuis `file://`, fonctionne hors ligne et ne charge ni CDN, ni police, ni kit d’interface. Pour publier les deux pages, copier tout le dossier `Docs/`, pas seulement ses fichiers HTML : les styles et le script du guide sont dans `guide/`.
+
+## Référence générée
+
+Ne pas modifier `Docs/index.html` directement. Il est produit par :
 
 ```bash
 node Editors/Language/generate.mjs
 ```
 
-Ses sources sont `Editors/Language/froglet-language.json` et les fichiers d'interface `.fleti`
-du moteur — **les mêmes que lisent les greffons et le serveur de langage**. C'est ce qui garantit
-que la page ne peut pas dériver en silence :
+La référence consomme `Editors/Language/froglet-language.json` et les fichiers `.fleti` sélectionnés. Ces métadonnées servent d’index aux outils ; elles ne sont ni l’inventaire complet du compilateur, ni une preuve que chaque contrat respecte toutes les sémantiques d’exécution ou chaque backend. À l’instantané décrit ici, les compteurs affichent 25 types et 138 diagnostics répertoriés, mais ils omettent notamment les types d’unités et les diagnostics `FLET27xx` et `FLET1801`.
+
+La commande de vérification :
 
 ```bash
 node Editors/Language/generate.mjs --check
 ```
 
-échoue si le langage a bougé et pas la page. `npm test` dans `Editors/VSCode` lance déjà cette
-vérification.
+compare les artefacts générés avec les entrées de métadonnées et d’interfaces. Elle détecte une dérive de génération ; **elle ne teste pas le compilateur Froglet et ne certifie pas l’exhaustivité ou la conformité sémantique**. `npm test` dans `Editors/VSCode` lance cette même vérification de génération.
 
-## Ce qu'il contient, et ce qu'il ne contient pas
+## Guide explicatif
 
-**Généré** : mots-clés, opérateurs, types, API native par module, membres de types, événements,
-extraits, et les 138 codes de diagnostic.
+Le guide est maintenu manuellement dans `Docs/guide/index.html`, `styles.css` et `guide.js`. Il faut y distinguer l’implémentation intégrée des propositions de conception :
 
-**Non généré, et volontairement** : les explications. Pourquoi le typage est graduel, pourquoi on
-construit avec `ClassName(arguments)` plutôt qu'avec `new`, comment s'organisent les modules — ça
-s'écrit à la main et ça ne se déduit pas d'une table de symboles. Ces textes restent dans
-`FROGLET_SPEC.md`, `FROGLET_DELIVERED_FEATURES.md` et `FROGLET_PLUGIN_HANDOFF.md`, où ils sont
-relus. La page y renvoie.
+1. `FROGLET_DELIVERED_FEATURES.md`, avec les tests et le code correspondants, est la référence positive du comportement livré.
+2. `FROGLET_SPEC.md` décrit aussi des cibles et peut inclure des éléments futurs.
+3. Le roadmap contient des sections historiques ou contradictoires ; ne pas l’utiliser seul comme état des fonctionnalités.
 
-## Publier
+À cet instantané de développement, l’inventaire rapporte 693 tests Froglet réussis au point d’audit A4/A5/A6. Ce nombre n’annonce pas une version 0.2 stable. Les fermetures A2, `async/await`, `Result`/`match`, les backends Froglet JS/WASM, le chargement `.fbc` et l’AOT persistant ne doivent pas être présentés comme disponibles tant qu’ils ne sont pas intégrés et vérifiés sur la branche courante.
 
-Le fichier est autonome : le déposer tel quel suffit (GitHub Pages, un bucket, un dossier
-`public/`). Aucun script de construction, aucune dépendance à installer.
+Le guide renvoie à la [référence générée](index.html), à l’[inventaire livré](../FROGLET_DELIVERED_FEATURES.md), à la [spécification](../FROGLET_SPEC.md) et au [roadmap](../FROGLET_IMPLEMENTATION_ROADMAP.md). Les liens du dépôt fonctionnent depuis l’arborescence locale et les vues du dépôt ; une publication qui ne contient que `Docs/` ne peut pas fournir les fichiers Markdown situés à la racine.
