@@ -90,7 +90,9 @@
         <p class="chapter-index">03 / Premiers pas</p>
         <h2>Syntaxe, variables et contrôle</h2>
         <p>Les instructions se terminent souvent à la fin de la ligne : le point-virgule est facultatif. Les commentaires commencent par <code>//</code>. <code>var</code> crée une liaison modifiable ; <code>const</code> une liaison qui ne peut plus être réaffectée. Les portées sont lexicales, délimitées par les fonctions et les blocs.</p>
-        <pre><code class="language-flet">var score = 0;
+        <!-- Executable snippets: quoted data-froglet-test IDs and data-expected stdout, with LF encoded as &#10;.
+             Code must be standalone, HTML-escaped plain text (no nested markup). See DocsGuideSnippetTests. -->
+        <pre><code class="language-flet" data-froglet-test="variables-control-flow" data-expected="score 10&#10;0&#10;1&#10;2&#10;">var score = 0;
 const Int bonus = 10;
 score += bonus;
 
@@ -127,14 +129,16 @@ if (selectedScore != null) {
         <p class="chapter-index">05 / Calcul et fonctions</p>
         <h2>Opérateurs, fonctions et arguments nommés</h2>
         <p>Froglet fournit arithmétique, comparaisons, égalité, plage <code>..</code>, logique et affectations composées. La priorité va des appels et accès membres au unaire, arithmétique, plage, comparaisons, égalité, <code>&amp;&amp;</code>, <code>||</code>, <code>??</code>, puis affectation. Les trois opérateurs logiques court-circuitent ; <code>?.</code> protège l’accès nullable. Les appels Froglet acceptent types, valeurs par défaut et arguments nommés ; les arguments explicites sont évalués une fois dans l’ordre d’écriture.</p>
-        <pre><code class="language-flet">fun move(x: Int, y: Int, dx: Int = 0, dy: Int = 0): Int {
+        <pre><code class="language-flet" data-froglet-test="named-default-args-if-expression" data-expected="97&#10;1023&#10;vivant&#10;">fun move(x: Int, y: Int, dx: Int = 0, dy: Int = 0): Int {
     return (x + dx) * 100 + (y + dy);
 }
 
 print(move(1, 2, dy: -5));
 print(move(dy: 3, x: 10, y: 20));
 
-const label = if (score &gt; 0) "vivant" else "à terre";</code></pre>
+const score = 10;
+const label = if (score &gt; 0) "vivant" else "à terre";
+print(label);</code></pre>
         <p>Valeurs par défaut et arguments nommés fonctionnent sur les fonctions, méthodes et constructeurs Froglet ; natives, collections, événements et <code>Error</code> restent positionnels. Les arguments explicites sont évalués une fois dans l’ordre écrit. Une expression <code>if</code> exige <code>else</code>, évalue une branche et vérifie que les types des deux branches sont compatibles.</p>
         <p>Les fonctions de premier niveau, appels en avant et récursion sont livrés. Fonctions imbriquées et fermetures ne le sont pas : le chantier A2 est repris en parallèle, pas intégré ici.</p>
       </section>
@@ -143,7 +147,7 @@ const label = if (score &gt; 0) "vivant" else "à terre";</code></pre>
         <p class="chapter-index">06 / Construction de valeurs</p>
         <h2>Blocs enfants : une convention Froglet</h2>
         <p>Un appel de fonction, de méthode ou de constructeur peut recevoir un bloc final en tant qu’argument nommé <code>children</code>. Pense à une liste d’éléments préparée à côté de l’appel : ce n’est ni du JSX, ni une balise, ni une syntaxe spécifique à l’interface.</p>
-        <pre><code class="language-flet">fun column(children: List): List { return children; }
+        <pre><code class="language-flet" data-froglet-test="child-blocks" data-expected="[Inventaire, Potion, 0, 1]&#10;">fun column(children: List): List { return children; }
 
 var result = column() {
     const heading = "Inventaire"; // déclaration de portée, pas un enfant
@@ -159,11 +163,14 @@ print(result);</code></pre>
         <p class="chapter-index">07 / Données textuelles et dimensionnelles</p>
         <h2>Chaînes interpolées et unités</h2>
         <p>Les chaînes doubles sont immuables. <code>${expression}</code> évalue l’expression une fois, de gauche à droite, avec l’affichage de <code>str</code>. Accolades et chaînes imbriquées sont reconnues ; <code>\$</code> échappe le dollar. Les recherches sont ordinales ; les transformations allouent et l’indexation reste indisponible.</p>
-        <pre><code class="language-flet">var name: String = "Frog";
+        <pre><code class="language-flet" data-froglet-test="interpolation-units" data-expected="Bonjour Frog — score 42&#10;0.75 16px&#10;true&#10;">var name: String = "Frog";
 var greeting = "Bonjour ${name} — score ${42}";
 var elapsed = 250ms + 0.5s;
 var rotation = 90deg + 0.25turn;
-var width = 12px + 4px;</code></pre>
+var width = 12px + 4px;
+print(greeting);
+print(elapsed, width);
+print(rotation == 180deg);</code></pre>
         <p>Les unités de durée (<code>ms</code>, <code>s</code>, <code>min</code>) sont normalisées en secondes ; les angles (<code>deg</code>, <code>rad</code>, <code>turn</code>) en radians, avec des types distincts. Les longueurs (<code>px</code>, <code>em</code>, <code>rem</code>, <code>vw</code>, <code>vh</code>, <code>%</code>, <code>fr</code>) conservent leur unité : Froglet ne les convertit pas sans contexte de mise en page. On peut additionner des unités compatibles et multiplier par un scalaire. <code>5 % 2</code> est le modulo ; <code>50%</code> une longueur.</p>
       </section>
 
@@ -171,7 +178,7 @@ var width = 12px + 4px;</code></pre>
         <p class="chapter-index">08 / Collections</p>
         <h2>Listes et maps</h2>
         <p><code>List&lt;T&gt;</code> est une liste mutable ordonnée ; <code>Map&lt;K, V&gt;</code> est une map mutable qui conserve l’ordre d’insertion. Les littéraux infèrent souvent leurs éléments ; expliciter les paramètres génériques rend les contrats de bibliothèque plus clairs. Les collections mutables sont invariantes : une liste d’entiers ne devient pas une liste de valeurs quelconques que l’on pourrait remplir avec du texte.</p>
-        <pre><code class="language-flet">List&lt;String&gt; inventory = ["key", "potion"];
+        <pre><code class="language-flet" data-froglet-test="collections" data-expected="key&#10;potion&#10;coin&#10;froggy 12&#10;toad 7&#10;">List&lt;String&gt; inventory = ["key", "potion"];
 inventory.add("coin");
 var lastItem = inventory[-1];
 
@@ -188,7 +195,7 @@ for (name in scores) { print(name, scores[name]); }</code></pre>
         <p class="chapter-index">09 / Modèle objet</p>
         <h2>Structs, classes et interfaces</h2>
         <p>Une <code>struct</code> se copie ; une <code>class</code> a une identité et se construit par <code>Type()</code>, sans <code>new</code>. Les classes offrent champs, <code>init</code>, méthodes, statiques, héritage simple et interfaces ; <code>override</code> valide un remplacement et <code>super</code> appelle la base.</p>
-        <pre><code class="language-flet">struct Vec2 {
+        <pre><code class="language-flet" data-froglet-test="objects-structs" data-expected="5&#10;">struct Vec2 {
     Float x = 0.0;
     Float y = 0.0;
     fun translate(dx: Float, dy: Float): Void {
@@ -222,7 +229,7 @@ class Button : Action {
         <p class="chapter-index">10 / Fiabilité et ressources</p>
         <h2>Erreurs, defer et using</h2>
         <p><code>Error</code> contient code, message et fichier. On peut créer des sous-classes, lancer avec <code>throw</code>, intercepter par type dans des clauses <code>catch</code> ordonnées, puis nettoyer avec <code>finally</code>. Les diagnostics de compilation ont des codes et positions stables ; une compilation en erreur ne s’exécute pas.</p>
-        <pre><code class="language-flet">class SaveError extends Error {
+        <pre><code class="language-flet" data-froglet-test="errors-cleanup" data-expected="saves/slot-1.json&#10;tentative terminée&#10;nettoyage différé&#10;dans le scope&#10;ressource libérée&#10;">class SaveError extends Error {
     String savePath;
 }
 
