@@ -1,0 +1,38 @@
+struct Point {
+    Int x = 0;
+    Int y = 0;
+    fun move(dx: Int, dy: Int): Void {
+        this.x += dx;
+        this.y += dy;
+    }
+}
+
+class Sequence {
+    private static Int value = 0;
+    static fun next(): Int {
+        Sequence.value += 1;
+        return Sequence.value;
+    }
+}
+
+fun moveCopy(value: Point): Void { value.move(10, 10); }
+fun moveRef(ref value: Point): Void { value.move(2, 3); }
+
+Point original;
+original.move(1, 1);
+Point copy = original;
+Any boxed = original;
+Map saved = {(original): "saved"};
+List<Point> points = [copy];
+for (point in points) { point.move(20, 20); }
+for (key in saved) {
+    if (key is Point pointKey) { pointKey.move(30, 30); }
+}
+original.move(5, 5);
+moveCopy(original);
+Point boxedCopy = boxed;
+Point stored = points[0];
+print(original.x, original.y, copy.x, copy.y, boxedCopy.x, boxedCopy.y, stored.x, stored.y, saved[copy]);
+moveRef(ref original);
+print(original.x, original.y, original == copy, copy == Point());
+print(Sequence.next(), Sequence.next());

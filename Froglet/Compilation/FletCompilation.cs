@@ -26,13 +26,27 @@ public sealed class FletCompilation
     {
         ArgumentNullException.ThrowIfNull(host);
 
+        FletProjectManifest? manifest = null;
+        IReadOnlyList<FletProviderModuleInfo>? providerModules = null;
+        FletCompilationResult result = CompileCore(host, ref manifest, ref providerModules);
+        return result.WithProject(manifest, SyntaxTree.IsStrict, providerModules);
+    }
+
+    private FletCompilationResult CompileCore(
+        FletHost host,
+        ref FletProjectManifest? manifest,
+        ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
+    {
         FletProjectSettings projectSettings;
         string entryPath = SyntaxTree.Text.FilePath;
         if (IsPhysicalSourceFile(entryPath))
         {
-            FletProjectManifestResult manifestResult = FletProjectManifest.Discover(entryPath);
+            FletProjectManifestResult manifestResult = FletProjectManifest.Discover(
+                entryPath,
+                host.ManifestDirectiveProviders);
             if (!manifestResult.IsSuccess)
                 return new FletCompilationResult(null, manifestResult.Diagnostics);
+            manifest = manifestResult.Manifest;
 
             projectSettings = manifestResult.Manifest is null
                 ? FletProjectSettings.WithDefaultStandardLibrary(SyntaxTree.Text)
@@ -90,6 +104,7 @@ public sealed class FletCompilation
             host,
             projectSettings,
             pipeline);
+        providerModules = graphResult.Graph?.ProviderModules ?? graphResult.ProviderModules;
         if (!graphResult.IsSuccess)
         {
             return new FletCompilationResult(

@@ -8,8 +8,12 @@ internal sealed class FletProjectSettings(
     IReadOnlyList<FletProjectFeatureAuthorization> authorizedFeatures,
     bool authorizeRegisteredFeatures,
     IReadOnlyList<string>? packageReferences = null,
-    string? projectDirectory = null)
+    string? projectDirectory = null,
+    FletProjectManifest? manifest = null)
 {
+    /// <summary>The manifest these settings come from, when one was found.</summary>
+    public FletProjectManifest? Manifest { get; } = manifest;
+
     public bool EnforceAutoIncludes { get; } = enforceAutoIncludes;
 
     public IReadOnlyList<FletAutoInclude> AutoIncludes { get; } = autoIncludes;
@@ -42,5 +46,6 @@ internal sealed class FletProjectSettings(
         manifest.AuthorizedFeatures,
         authorizeRegisteredFeatures: false,
         manifest.PackageReferences,
-        Path.GetDirectoryName(Path.GetFullPath(manifest.FilePath)));
+        Path.GetDirectoryName(Path.GetFullPath(manifest.FilePath)),
+        manifest);
 }

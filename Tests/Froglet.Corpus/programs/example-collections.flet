@@ -1,0 +1,29 @@
+List<String> inventory = ["key", "potion"];
+inventory.add("coin");
+
+List numbers = [10, 20, 30, 40, 50, 60];
+print("last", numbers[-1]);
+print("without last", numbers[:-1]);
+print("last three", numbers[-3:]);
+print("reversed", numbers[::-1]);
+print("every second reversed", numbers[::-2]);
+
+Map scores = {
+    froggy: 10,
+    toad: 7,
+};
+scores["froggy"] = 12;
+
+print("inventory", inventory.length, inventory[1]);
+
+for (index in 0..inventory.length) {
+    print("indexed", index, inventory[index]);
+}
+
+for (item in inventory) {
+    print("item", item);
+}
+
+for (name in scores) {
+    print("score", name, scores[name]);
+}

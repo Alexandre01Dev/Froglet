@@ -1115,6 +1115,46 @@ project directory to discover. `exclude` can still hide one of those globally ex
 is reserved for future downloadable-library declarations, but package fetching and version resolution are not yet
 implemented.
 
+### 15.1.1 Host Module Providers, Editions, and Manifest Directives
+
+Froglet stays agnostic of foreign file formats and generated code. A host extends module resolution with three
+explicitly registered provider kinds; nothing is discovered or loaded implicitly.
+
+**Source module providers.** `FletHostBuilder.AddSourceModuleProvider(IFletSourceModuleProvider)` claims file
+extensions such as `.fstyl`. A string-path include loads such a file as a typed constant module:
+
+```flet
+include "styles/main.fstyl" as s;
+var padding = s.card.padding;
+```
+
+The provider receives the absolute path, the text and the project directory, and returns either diagnostics
+(mapped to the included file) or a `FletConstantModule`: named exports holding constant values (numbers, strings,
+booleans, null, lists, maps, nested members) with a declared Froglet type and a source span. Member access is
+resolved statically: an unknown member reports `FLET1284` with the available members, and a constant member
+cannot be called or assigned (`FLET1285`). Lists and maps are materialised fresh at every use. The string-path
+form of `include` also accepts a `.flet` file and then behaves like the dotted form. An empty path reports
+`FLET1190`, an unclaimed extension `FLET1280`, a missing alias `FLET1281`, a failing provider `FLET1282`, an
+unreadable file `FLET1302`; export names must be unique identifiers (`FLET1283`).
+
+**Generated module providers.** `AddGeneratedModuleProvider(IFletGeneratedModuleProvider)` produces Froglet
+*source* for a virtual module name (for example `routes`) from the project. The generated module compiles like any
+source module under a virtual path, so its diagnostics point there; a provider failure is reported at the
+requesting include (`FLET1286`). The provider declares its inputs (paths and globs plus a content hash) so tools
+such as the language server can cache the result until an input changes.
+
+**Editions.** A manifest may declare `edition gradual` or `edition strict` (default `gradual`; a malformed line
+reports `FLET1509`, a second declaration `FLET1510`), and a source file may start with a `strict;` header. Both are
+recorded on the compilation result and the syntax tree. They carry no semantics yet: the strict rule set is a
+separate phase.
+
+**Manifest directives.** `AddManifestDirectiveProvider(IFletManifestDirectiveProvider)` claims the first word of
+manifest lines (for example `web`, `server`, `db`). All claimed lines of a manifest are passed, in order, to the
+provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
+compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
+`startup`, `edition`) cannot be claimed, and a first word no provider claims is still rejected with `FLET1501`, so
+existing manifests parse exactly as before.
+
 ### 15.2 C# Binding Exports
 
 The entry module may export classes and typed global variables in addition to source functions:

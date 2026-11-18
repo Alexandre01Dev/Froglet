@@ -1,0 +1,4 @@
+Int? value;
+value ??= 7;
+value ??= 9;
+print(value ?? 0);

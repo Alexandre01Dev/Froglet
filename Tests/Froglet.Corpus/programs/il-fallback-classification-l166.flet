@@ -1,0 +1,5 @@
+fun describe(value) {
+    return value;
+}
+
+print(describe(21), describe("frog"));

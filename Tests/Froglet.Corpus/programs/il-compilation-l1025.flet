@@ -1,0 +1,10 @@
+class Counter {
+    var value: Int = 5;
+    fun reset(): Void {
+        this.value = 0;
+    }
+}
+
+Counter counter = Counter();
+counter.reset();
+print(counter.value);

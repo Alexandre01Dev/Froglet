@@ -1,0 +1,11 @@
+try {
+    try {
+        throw "connection lost";
+    }
+    catch (error: Error) {
+        throw;
+    }
+}
+catch (error: Error) {
+    print(error.code, error.message);
+}

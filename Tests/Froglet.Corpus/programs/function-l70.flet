@@ -1,0 +1,6 @@
+fun add(left, right) {
+    var result = left + right;
+    return result;
+}
+
+print(add(20, 22));

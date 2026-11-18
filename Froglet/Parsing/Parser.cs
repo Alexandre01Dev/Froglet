@@ -38,6 +38,7 @@ internal sealed partial class Parser
     {
         List<StatementSyntax> statements = [];
         SkipSeparators();
+        SyntaxToken? strictDirective = TryParseStrictHeader();
 
         while (Current.Kind != SyntaxKind.EndOfFileToken)
         {
@@ -58,7 +59,7 @@ internal sealed partial class Parser
             }
         }
 
-        return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken));
+        return new CompilationUnitSyntax(statements, MatchToken(SyntaxKind.EndOfFileToken), strictDirective);
     }
 
     private StatementSyntax ParseStatement()
@@ -188,6 +189,9 @@ internal sealed partial class Parser
     private IncludeDeclarationSyntax ParseIncludeDeclaration()
     {
         SyntaxToken includeKeyword = MatchToken(SyntaxKind.IncludeKeyword);
+        if (Current.Kind == SyntaxKind.StringToken)
+            return ParsePathIncludeDeclaration(includeKeyword);
+
         List<SyntaxToken> pathSegments = [MatchToken(SyntaxKind.IdentifierToken)];
         List<SyntaxToken> dotTokens = [];
         while (Current.Kind == SyntaxKind.DotToken)

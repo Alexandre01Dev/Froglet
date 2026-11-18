@@ -89,7 +89,7 @@ public static class FletSyntaxAnalysis
         SourceText source = SourceText.From(text, filePath);
         DiagnosticBag projectDiagnostics = new();
 
-        FletProjectManifest? manifest = TryDiscoverManifest(filePath, projectDiagnostics, source);
+        FletProjectManifest? manifest = TryDiscoverManifest(filePath, projectDiagnostics, source, host);
         FletActiveSyntaxSet activeSyntax = TryBuildActiveSyntax(source, manifest, host, projectDiagnostics);
 
         SyntaxTree tree = SyntaxTree.Parse(source, activeSyntax);
@@ -102,7 +102,8 @@ public static class FletSyntaxAnalysis
     private static FletProjectManifest? TryDiscoverManifest(
         string filePath,
         DiagnosticBag diagnostics,
-        SourceText source)
+        SourceText source,
+        FletHost? host)
     {
         try
         {
@@ -110,7 +111,7 @@ public static class FletSyntaxAnalysis
             if (!File.Exists(full))
                 return null;
 
-            FletProjectManifestResult result = FletProjectManifest.Discover(full);
+            FletProjectManifestResult result = FletProjectManifest.Discover(full, host?.ManifestDirectiveProviders);
             diagnostics.AddRange(result.Diagnostics);
             return result.Manifest;
         }

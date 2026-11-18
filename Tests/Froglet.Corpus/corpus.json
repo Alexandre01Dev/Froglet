@@ -1,0 +1,575 @@
+{
+  "formatVersion": 1,
+  "programs": [
+    {
+      "id": "class-value-method-l14",
+      "path": "programs/class-value-method-l14.flet",
+      "entry": "script",
+      "expected": "expected/class-value-method-l14.out",
+      "source": "Tests/Froglet.Tests/ClassValueMethodTests.cs:14",
+      "il": "match"
+    },
+    {
+      "id": "collection-l336",
+      "path": "programs/collection-l336.flet",
+      "entry": "script",
+      "expected": "expected/collection-l336.out",
+      "source": "Tests/Froglet.Tests/CollectionTests.cs:336",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l123",
+      "path": "programs/compilation-l123.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l123.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:123",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l18",
+      "path": "programs/compilation-l18.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l18.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:18",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l187",
+      "path": "programs/compilation-l187.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l187.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:187",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l220",
+      "path": "programs/compilation-l220.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l220.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:220",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l249",
+      "path": "programs/compilation-l249.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l249.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:249",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l299",
+      "path": "programs/compilation-l299.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l299.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:299",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l345",
+      "path": "programs/compilation-l345.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l345.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:345",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l381",
+      "path": "programs/compilation-l381.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l381.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:381",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l416",
+      "path": "programs/compilation-l416.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l416.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:416",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l446",
+      "path": "programs/compilation-l446.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l446.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:446",
+      "il": "divergent:different-output, threw FletIlThrownException"
+    },
+    {
+      "id": "compilation-l477",
+      "path": "programs/compilation-l477.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l477.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:477",
+      "expectedErrorCode": "FLET4000",
+      "il": "divergent:different-output, threw FletIlThrownException"
+    },
+    {
+      "id": "compilation-l500",
+      "path": "programs/compilation-l500.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l500.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:500",
+      "expectedErrorCode": "SaveError",
+      "il": "divergent:different-output, threw FletIlThrownException"
+    },
+    {
+      "id": "compilation-l527",
+      "path": "programs/compilation-l527.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l527.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:527",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l555",
+      "path": "programs/compilation-l555.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l555.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:555",
+      "il": "divergent:different-output, threw FletIlThrownException"
+    },
+    {
+      "id": "compilation-l581",
+      "path": "programs/compilation-l581.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l581.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:581",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l602",
+      "path": "programs/compilation-l602.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l602.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:602",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l631",
+      "path": "programs/compilation-l631.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l631.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:631",
+      "il": "divergent:different-output, threw InvalidOperationException"
+    },
+    {
+      "id": "compilation-l665",
+      "path": "programs/compilation-l665.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l665.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:665",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l695",
+      "path": "programs/compilation-l695.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l695.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:695",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l723",
+      "path": "programs/compilation-l723.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l723.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:723",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l759",
+      "path": "programs/compilation-l759.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l759.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:759",
+      "il": "match"
+    },
+    {
+      "id": "compilation-l805",
+      "path": "programs/compilation-l805.flet",
+      "entry": "script",
+      "expected": "expected/compilation-l805.out",
+      "source": "Tests/Froglet.Tests/CompilationTests.cs:805",
+      "il": "match"
+    },
+    {
+      "id": "example-classes",
+      "path": "programs/example-classes.flet",
+      "entry": "script",
+      "expected": "expected/example-classes.out",
+      "source": "Examples/Froglet/classes.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-collections",
+      "path": "programs/example-collections.flet",
+      "entry": "script",
+      "expected": "expected/example-collections.out",
+      "source": "Examples/Froglet/collections.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-control-flow",
+      "path": "programs/example-control-flow.flet",
+      "entry": "script",
+      "expected": "expected/example-control-flow.out",
+      "source": "Examples/Froglet/control_flow.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-error-handling",
+      "path": "programs/example-error-handling.flet",
+      "entry": "script",
+      "expected": "expected/example-error-handling.out",
+      "source": "Examples/Froglet/error_handling.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-functions",
+      "path": "programs/example-functions.flet",
+      "entry": "script",
+      "expected": "expected/example-functions.out",
+      "source": "Examples/Froglet/functions.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-hello",
+      "path": "programs/example-hello.flet",
+      "entry": "script",
+      "expected": "expected/example-hello.out",
+      "source": "Examples/Froglet/hello.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-modules",
+      "path": "programs/example-modules/main.flet",
+      "entry": "multi-file",
+      "expected": "expected/example-modules.out",
+      "source": "Examples/Froglet/modules/",
+      "il": "match"
+    },
+    {
+      "id": "example-nullability-defaults",
+      "path": "programs/example-nullability-defaults.flet",
+      "entry": "script",
+      "expected": "expected/example-nullability-defaults.out",
+      "source": "Examples/Froglet/nullability_defaults.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-optional-collections",
+      "path": "programs/example-optional-collections.flet",
+      "entry": "script",
+      "expected": "expected/example-optional-collections.out",
+      "source": "Examples/Froglet/optional_collections.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-qualified-modules",
+      "path": "programs/example-qualified-modules/main.flet",
+      "entry": "multi-file",
+      "expected": "expected/example-qualified-modules.out",
+      "source": "Examples/Froglet/qualified_modules/",
+      "il": "match"
+    },
+    {
+      "id": "example-resource-cleanup",
+      "path": "programs/example-resource-cleanup.flet",
+      "entry": "script",
+      "expected": "expected/example-resource-cleanup.out",
+      "source": "Examples/Froglet/resource_cleanup.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-source-events",
+      "path": "programs/example-source-events.flet",
+      "entry": "script",
+      "expected": "expected/example-source-events.out",
+      "source": "Examples/Froglet/source_events.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-structs-static",
+      "path": "programs/example-structs-static.flet",
+      "entry": "script",
+      "expected": "expected/example-structs-static.out",
+      "source": "Examples/Froglet/structs_static.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-type-modules",
+      "path": "programs/example-type-modules/main.flet",
+      "entry": "multi-file",
+      "expected": "expected/example-type-modules.out",
+      "source": "Examples/Froglet/type_modules/",
+      "il": "match"
+    },
+    {
+      "id": "fixture-inheritance",
+      "path": "programs/fixture-inheritance.flet",
+      "entry": "script",
+      "expected": "expected/fixture-inheritance.out",
+      "source": "Editors/VSCode/test/fixtures/classes/inheritance.flet",
+      "il": "match"
+    },
+    {
+      "id": "function-l100",
+      "path": "programs/function-l100.flet",
+      "entry": "script",
+      "expected": "expected/function-l100.out",
+      "source": "Tests/Froglet.Tests/FunctionTests.cs:100",
+      "il": "match"
+    },
+    {
+      "id": "function-l125",
+      "path": "programs/function-l125.flet",
+      "entry": "script",
+      "expected": "expected/function-l125.out",
+      "source": "Tests/Froglet.Tests/FunctionTests.cs:125",
+      "il": "match"
+    },
+    {
+      "id": "function-l157",
+      "path": "programs/function-l157.flet",
+      "entry": "script",
+      "expected": "expected/function-l157.out",
+      "source": "Tests/Froglet.Tests/FunctionTests.cs:157",
+      "il": "match"
+    },
+    {
+      "id": "function-l183",
+      "path": "programs/function-l183.flet",
+      "entry": "script",
+      "expected": "expected/function-l183.out",
+      "source": "Tests/Froglet.Tests/FunctionTests.cs:183",
+      "il": "match"
+    },
+    {
+      "id": "function-l211",
+      "path": "programs/function-l211.flet",
+      "entry": "script",
+      "expected": "expected/function-l211.out",
+      "source": "Tests/Froglet.Tests/FunctionTests.cs:211",
+      "il": "match"
+    },
+    {
+      "id": "function-l70",
+      "path": "programs/function-l70.flet",
+      "entry": "script",
+      "expected": "expected/function-l70.out",
+      "source": "Tests/Froglet.Tests/FunctionTests.cs:70",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l1025",
+      "path": "programs/il-compilation-l1025.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l1025.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:1025",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l1054",
+      "path": "programs/il-compilation-l1054.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l1054.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:1054",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l1093",
+      "path": "programs/il-compilation-l1093.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l1093.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:1093",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l116",
+      "path": "programs/il-compilation-l116.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l116.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:116",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l1352",
+      "path": "programs/il-compilation-l1352.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l1352.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:1352",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l1382",
+      "path": "programs/il-compilation-l1382.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l1382.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:1382",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l1406",
+      "path": "programs/il-compilation-l1406.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l1406.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:1406",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l1453",
+      "path": "programs/il-compilation-l1453.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l1453.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:1453",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l265",
+      "path": "programs/il-compilation-l265.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l265.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:265",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l631",
+      "path": "programs/il-compilation-l631.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l631.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:631",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l676",
+      "path": "programs/il-compilation-l676.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l676.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:676",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l701",
+      "path": "programs/il-compilation-l701.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l701.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:701",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l735",
+      "path": "programs/il-compilation-l735.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l735.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:735",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l736",
+      "path": "programs/il-compilation-l736.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l736.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:736",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l737",
+      "path": "programs/il-compilation-l737.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l737.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:737",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l738",
+      "path": "programs/il-compilation-l738.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l738.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:738",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l739",
+      "path": "programs/il-compilation-l739.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l739.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:739",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l911",
+      "path": "programs/il-compilation-l911.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l911.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:911",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l963",
+      "path": "programs/il-compilation-l963.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l963.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:963",
+      "il": "match"
+    },
+    {
+      "id": "il-compilation-l994",
+      "path": "programs/il-compilation-l994.flet",
+      "entry": "script",
+      "expected": "expected/il-compilation-l994.out",
+      "source": "Tests/Froglet.Tests/IlCompilationTests.cs:994",
+      "il": "match"
+    },
+    {
+      "id": "il-fallback-classification-l166",
+      "path": "programs/il-fallback-classification-l166.flet",
+      "entry": "script",
+      "expected": "expected/il-fallback-classification-l166.out",
+      "source": "Tests/Froglet.Tests/IlFallbackClassificationTests.cs:166",
+      "il": "match"
+    },
+    {
+      "id": "module-l462",
+      "path": "programs/module-l462.flet",
+      "entry": "script",
+      "expected": "expected/module-l462.out",
+      "source": "Tests/Froglet.Tests/ModuleTests.cs:462",
+      "il": "match"
+    },
+    {
+      "id": "project-manifest-l193",
+      "path": "programs/project-manifest-l193.flet",
+      "entry": "script",
+      "expected": "expected/project-manifest-l193.out",
+      "source": "Tests/Froglet.Tests/ProjectManifestTests.cs:193",
+      "il": "match"
+    },
+    {
+      "id": "range-l29",
+      "path": "programs/range-l29.flet",
+      "entry": "script",
+      "expected": "expected/range-l29.out",
+      "source": "Tests/Froglet.Tests/RangeTests.cs:29",
+      "il": "match"
+    },
+    {
+      "id": "type-annotation-l80",
+      "path": "programs/type-annotation-l80.flet",
+      "entry": "script",
+      "expected": "expected/type-annotation-l80.out",
+      "source": "Tests/Froglet.Tests/TypeAnnotationTests.cs:80",
+      "il": "match"
+    },
+    {
+      "id": "value-realtime-policy-l49",
+      "path": "programs/value-realtime-policy-l49.flet",
+      "entry": "script",
+      "expected": "expected/value-realtime-policy-l49.out",
+      "source": "Tests/Froglet.Tests/ValueRealtimePolicyTests.cs:49",
+      "il": "match"
+    }
+  ]
+}

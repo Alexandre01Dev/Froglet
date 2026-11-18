@@ -72,12 +72,14 @@ public sealed class IncludeDeclarationSyntax(
     IReadOnlyList<SyntaxToken> pathSegments,
     IReadOnlyList<SyntaxToken> dotTokens,
     SyntaxToken? asKeyword = null,
-    SyntaxToken? alias = null) : StatementSyntax
+    SyntaxToken? alias = null,
+    SyntaxToken? pathLiteral = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.IncludeDeclaration;
 
     public SyntaxToken IncludeKeyword { get; } = includeKeyword;
 
+    /// <summary>The dotted module name segments; empty for the string-path form.</summary>
     public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments;
 
     public IReadOnlyList<SyntaxToken> DotTokens { get; } = dotTokens;
@@ -86,13 +88,25 @@ public sealed class IncludeDeclarationSyntax(
 
     public SyntaxToken? Alias { get; } = alias;
 
-    public string ModuleQualifiedName => string.Join('.', PathSegments.Select(segment => segment.Text));
+    /// <summary>The string literal of <c>include "styles/main.fstyl" as s</c>, when that form is used.</summary>
+    public SyntaxToken? PathLiteral { get; } = pathLiteral;
+
+    /// <summary>True for <c>include "relative/path.ext"</c>.</summary>
+    public bool IsPathInclude => PathLiteral is not null;
+
+    /// <summary>The decoded relative path of a string-path include.</summary>
+    public string? FilePath => PathLiteral?.Value as string;
+
+    /// <summary>The dotted module name, or the relative path of a string-path include.</summary>
+    public string ModuleQualifiedName => PathLiteral is not null
+        ? FilePath ?? string.Empty
+        : string.Join('.', PathSegments.Select(segment => segment.Text));
 
     public bool IsAliased => Alias is not null;
 
     public override TextSpan Span => TextSpan.FromBounds(
         IncludeKeyword.Span.Start,
-        (Alias ?? PathSegments[^1]).Span.End);
+        (Alias ?? PathLiteral ?? (PathSegments.Count > 0 ? PathSegments[^1] : IncludeKeyword)).Span.End);
 }
 
 public sealed class ImportDeclarationSyntax(
@@ -258,13 +272,21 @@ public sealed class InterfaceDeclarationSyntax(
 
 public sealed class CompilationUnitSyntax(
     IReadOnlyList<StatementSyntax> statements,
-    SyntaxToken endOfFileToken) : SyntaxNode
+    SyntaxToken endOfFileToken,
+    SyntaxToken? strictDirective = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.CompilationUnit;
 
     public IReadOnlyList<StatementSyntax> Statements { get; } = statements;
 
     public SyntaxToken EndOfFileToken { get; } = endOfFileToken;
+
+    /// <summary>The <c>strict</c> word of a <c>strict;</c> file header, when present.</summary>
+    /// <remarks>Parsed and stored only: the strict edition has no semantics yet.</remarks>
+    public SyntaxToken? StrictDirective { get; } = strictDirective;
+
+    /// <summary>True when the file opts into the strict edition with a <c>strict;</c> header.</summary>
+    public bool IsStrict => StrictDirective is not null;
 
     public override TextSpan Span => Statements.Count == 0
         ? EndOfFileToken.Span

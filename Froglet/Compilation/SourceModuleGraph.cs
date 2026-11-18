@@ -15,14 +15,19 @@ internal sealed class SourceModuleGraph
         IReadOnlyList<SourceModule> modules,
         IReadOnlyList<SourceText> sources,
         bool enforceAutoIncludes,
-        FletFeatureRegistry features)
+        FletFeatureRegistry features,
+        IReadOnlyList<FletProviderModuleInfo>? providerModules = null)
     {
         Entry = entry;
         Modules = modules;
         Sources = sources;
         EnforceAutoIncludes = enforceAutoIncludes;
         Features = features;
+        ProviderModules = providerModules ?? Array.Empty<FletProviderModuleInfo>();
     }
+
+    /// <summary>Provider-backed modules (constant and generated) the graph depends on.</summary>
+    public IReadOnlyList<FletProviderModuleInfo> ProviderModules { get; }
 
     public SourceModule Entry { get; }
 
@@ -59,6 +64,38 @@ internal sealed class SourceModule
     public HashSet<string> ExcludedAutoIncludes { get; } = new(StringComparer.Ordinal);
 
     public Dictionary<string, FletFeatureManifest> ActiveFeatures { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>Constant modules included by string path, by alias.</summary>
+    public Dictionary<string, ConstantModuleBinding> ConstantModules { get; } = new(StringComparer.Ordinal);
+}
+
+/// <summary>A constant module bound to an alias by <c>include "file.ext" as alias</c>.</summary>
+internal sealed class ConstantModuleBinding
+{
+    public ConstantModuleBinding(string alias, FletConstantModule module, string filePath, TextSpan includeSpan)
+    {
+        Alias = alias;
+        Module = module;
+        FilePath = filePath;
+        IncludeSpan = includeSpan;
+        Root = new FletConstantExport(
+            alias,
+            module.Exports.Count == 0 ? FletConstantValue.FromMap([]) : null,
+            module.TypeName,
+            includeSpan,
+            module.Exports);
+    }
+
+    public string Alias { get; }
+
+    public FletConstantModule Module { get; }
+
+    public string FilePath { get; }
+
+    public TextSpan IncludeSpan { get; }
+
+    /// <summary>The module itself as an export whose members are the module exports.</summary>
+    public FletConstantExport Root { get; }
 }
 
 internal sealed record ResolvedModuleImport(
@@ -72,9 +109,14 @@ internal sealed record ResolvedModuleImport(
 
 internal sealed class SourceModuleGraphResult(
     SourceModuleGraph? graph,
-    IReadOnlyList<Diagnostic> diagnostics)
+    IReadOnlyList<Diagnostic> diagnostics,
+    IReadOnlyList<FletProviderModuleInfo>? providerModules = null)
 {
     public SourceModuleGraph? Graph { get; } = graph;
+
+    /// <summary>Provider modules read before the graph failed, so tools can still watch their inputs.</summary>
+    public IReadOnlyList<FletProviderModuleInfo> ProviderModules { get; } =
+        providerModules ?? graph?.ProviderModules ?? Array.Empty<FletProviderModuleInfo>();
 
     public IReadOnlyList<Diagnostic> Diagnostics { get; } = diagnostics;
 
@@ -92,6 +134,8 @@ internal sealed class SourceModuleGraphBuilder
     private readonly List<SourceModule> _dependencyOrder = [];
     private readonly List<SourceText> _sources = [];
     private readonly Dictionary<string, FletFeatureManifest> _activeFeatures = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, FletConstantModule?> _constantModulesByPath = new(StringComparer.Ordinal);
+    private readonly List<FletProviderModuleInfo> _providerModules = [];
 
     private readonly FletExtensionPipeline? _extensions;
 
@@ -125,14 +169,15 @@ internal sealed class SourceModuleGraphBuilder
 
         SourceModule entry = builder.LoadEntry(entryTree);
         if (builder._diagnostics.Count > 0)
-            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray());
+            return new SourceModuleGraphResult(null, builder._diagnostics.ToArray(), builder._providerModules);
 
         SourceModuleGraph graph = new(
             entry,
             builder._dependencyOrder,
             builder._sources,
             projectSettings.EnforceAutoIncludes,
-            new FletFeatureRegistry(builder._activeFeatures.Values));
+            new FletFeatureRegistry(builder._activeFeatures.Values),
+            builder._providerModules);
         return new SourceModuleGraphResult(graph, Array.Empty<Diagnostic>());
     }
 
@@ -259,23 +304,32 @@ internal sealed class SourceModuleGraphBuilder
 
         if (TryResolveNativeImport(module, import, importedNames))
             return;
-        if (_sourceRoot is null)
-        {
-            Report(
-                "FLET1301",
-                "Source imports require an entry file path.",
-                module,
-                import.Span);
-            return;
-        }
 
         string[] moduleSegments = import.IsGrouped || import.IsWildcard
             ? import.PathSegments.Select(segment => segment.Text).ToArray()
             : import.PathSegments.Take(import.PathSegments.Count - 1).Select(segment => segment.Text).ToArray();
         string moduleName = string.Join('.', moduleSegments);
-        string modulePath = Path.GetFullPath(
-            Path.Combine(_sourceRoot, Path.Combine(moduleSegments) + ".flet"));
-        SourceModule? target = LoadImportedModule(modulePath, module, import);
+        SourceModule? target;
+        if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
+        {
+            target = LoadGeneratedModule(generator, module, import.Span);
+        }
+        else
+        {
+            if (_sourceRoot is null)
+            {
+                Report(
+                    "FLET1301",
+                    "Source imports require an entry file path.",
+                    module,
+                    import.Span);
+                return;
+            }
+
+            string modulePath = Path.GetFullPath(
+                Path.Combine(_sourceRoot, Path.Combine(moduleSegments) + ".flet"));
+            target = LoadImportedModule(modulePath, module, import);
+        }
         if (target is null)
             return;
 
@@ -317,6 +371,12 @@ internal sealed class SourceModuleGraphBuilder
         if (alias is not null && !ReserveModuleAlias(module, include, alias, importedNames))
             return;
 
+        if (include.IsPathInclude)
+        {
+            ResolvePathInclude(module, include, alias, importedNames);
+            return;
+        }
+
         if (_host.TryGetModuleInfo(moduleName, out _))
         {
             foreach (NativeFunctionDescriptor function in _host.GetFunctionsForModule(moduleName)
@@ -350,23 +410,41 @@ internal sealed class SourceModuleGraphBuilder
             return;
         }
 
-        if (_sourceRoot is null)
+        SourceModule? target;
+        if (_host.GeneratedModuleProviders.TryGetValue(moduleName, out IFletGeneratedModuleProvider? generator))
         {
-            Report(
-                "FLET1301",
-                "Source includes require an entry file path.",
-                module,
-                include.Span);
-            return;
+            target = LoadGeneratedModule(generator, module, include.Span);
         }
+        else
+        {
+            if (_sourceRoot is null)
+            {
+                Report(
+                    "FLET1301",
+                    "Source includes require an entry file path.",
+                    module,
+                    include.Span);
+                return;
+            }
 
-        string modulePath = Path.GetFullPath(
-            Path.Combine(_sourceRoot, Path.Combine(include.PathSegments.Select(segment => segment.Text).ToArray())) +
-            ".flet");
-        SourceModule? target = LoadIncludedModule(modulePath, module, include);
+            string modulePath = Path.GetFullPath(
+                Path.Combine(_sourceRoot, Path.Combine(include.PathSegments.Select(segment => segment.Text).ToArray())) +
+                ".flet");
+            target = LoadIncludedModule(modulePath, module, include);
+        }
         if (target is null)
             return;
 
+        AddSourceModuleExports(module, include, alias, target, importedNames);
+    }
+
+    private void AddSourceModuleExports(
+        SourceModule module,
+        IncludeDeclarationSyntax include,
+        string? alias,
+        SourceModule target,
+        HashSet<string> importedNames)
+    {
         foreach (string symbolName in target.Exports.Keys.OrderBy(name => name, StringComparer.Ordinal))
         {
             AddIncludedImport(
@@ -381,6 +459,230 @@ internal sealed class SourceModuleGraphBuilder
                 importedNames);
         }
     }
+
+    /// <summary>Resolves <c>include "relative/path.ext" [as alias]</c>, relative to the including file.</summary>
+    private void ResolvePathInclude(
+        SourceModule module,
+        IncludeDeclarationSyntax include,
+        string? alias,
+        HashSet<string> importedNames)
+    {
+        string relativePath = include.FilePath ?? string.Empty;
+        TextSpan pathSpan = include.PathLiteral!.Span;
+        string includingPath = module.SyntaxTree.Text.FilePath;
+        string? baseDirectory = IsMemoryPath(includingPath)
+            ? _sourceRoot
+            : Path.GetDirectoryName(Path.GetFullPath(includingPath));
+        if (relativePath.Length == 0 || Path.IsPathRooted(relativePath) || relativePath.Contains(':'))
+        {
+            Report("FLET1190", "An include path must be a non-empty relative file path.", module, pathSpan);
+            return;
+        }
+        if (baseDirectory is null)
+        {
+            Report("FLET1301", "Source includes require an entry file path.", module, include.Span);
+            return;
+        }
+
+        string fullPath = Path.GetFullPath(Path.Combine(baseDirectory, relativePath));
+        string extension = Path.GetExtension(fullPath);
+        if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase))
+        {
+            SourceModule? target = LoadIncludedModule(fullPath, module, include);
+            if (target is not null)
+                AddSourceModuleExports(module, include, alias, target, importedNames);
+            return;
+        }
+
+        if (!_host.SourceModuleProviders.TryGetValue(extension, out IFletSourceModuleProvider? provider))
+        {
+            string claimed = _host.SourceModuleProviders.Count == 0
+                ? "no extension is claimed by this host"
+                : "claimed extensions: " + string.Join(", ", _host.SourceModuleProviders.Keys
+                    .Order(StringComparer.OrdinalIgnoreCase));
+            Report(
+                "FLET1280",
+                $"No source module provider handles '{(extension.Length == 0 ? relativePath : extension)}' files " +
+                $"({claimed}).",
+                module,
+                pathSpan);
+            return;
+        }
+
+        if (alias is null)
+        {
+            Report(
+                "FLET1281",
+                $"A constant module needs an alias: include \"{relativePath}\" as name.",
+                module,
+                include.Span);
+            return;
+        }
+
+        FletConstantModule? constantModule = LoadConstantModule(provider, fullPath, module, include);
+        if (constantModule is null)
+            return;
+
+        module.ConstantModules[alias] = new ConstantModuleBinding(alias, constantModule, fullPath, include.Span);
+    }
+
+    private FletConstantModule? LoadConstantModule(
+        IFletSourceModuleProvider provider,
+        string fullPath,
+        SourceModule includingModule,
+        IncludeDeclarationSyntax include)
+    {
+        string key = CanonicalKey(fullPath);
+        if (_constantModulesByPath.TryGetValue(key, out FletConstantModule? cached))
+            return cached;
+
+        string text;
+        try
+        {
+            text = File.ReadAllText(fullPath, Encoding.UTF8);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            Report("FLET1302", $"Unable to read included file '{fullPath}'.", includingModule, include.Span);
+            _constantModulesByPath[key] = null;
+            return null;
+        }
+
+        SourceText source = SourceText.From(text, fullPath);
+        FletSourceModuleResult result;
+        try
+        {
+            result = provider.Load(new FletSourceModuleRequest(fullPath, text, _projectSettings.ProjectDirectory));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Report(
+                "FLET1282",
+                $"Source module provider for '{Path.GetExtension(fullPath)}' failed on '{fullPath}': " +
+                exception.Message,
+                includingModule,
+                include.Span);
+            _constantModulesByPath[key] = null;
+            return null;
+        }
+
+        int before = _diagnostics.Count;
+        foreach (FletProviderDiagnostic diagnostic in result.Diagnostics)
+            FletProviderDiagnosticMapper.Report(diagnostic, source, _diagnostics);
+
+        FletConstantModule? module = result.Module;
+        if (module is not null)
+            ValidateConstantExports(module.Exports, source, new HashSet<FletConstantExport>());
+        if (_diagnostics.Count > before)
+            module = null;
+
+        _providerModules.Add(new FletProviderModuleInfo(include.ModuleQualifiedName, fullPath, false, null));
+        _constantModulesByPath[key] = module;
+        return module;
+    }
+
+    private void ValidateConstantExports(
+        IReadOnlyList<FletConstantExport> exports,
+        SourceText source,
+        HashSet<FletConstantExport> visiting)
+    {
+        HashSet<string> names = new(StringComparer.Ordinal);
+        foreach (FletConstantExport export in exports)
+        {
+            TextSpan span = TextSpan.FromBounds(
+                Math.Clamp(export.Span.Start, 0, source.Length),
+                Math.Clamp(export.Span.End, Math.Clamp(export.Span.Start, 0, source.Length), source.Length));
+            if (!IsIdentifier(export.Name))
+            {
+                _diagnostics.Report("FLET1283", $"Export name '{export.Name}' is not a Froglet identifier.", source, span);
+                continue;
+            }
+            if (!names.Add(export.Name))
+            {
+                _diagnostics.Report("FLET1283", $"Export '{export.Name}' is declared more than once.", source, span);
+                continue;
+            }
+            if (!visiting.Add(export))
+            {
+                _diagnostics.Report("FLET1283", $"Export '{export.Name}' contains itself.", source, span);
+                continue;
+            }
+            ValidateConstantExports(export.Members, source, visiting);
+            visiting.Remove(export);
+        }
+    }
+
+    private SourceModule? LoadGeneratedModule(
+        IFletGeneratedModuleProvider provider,
+        SourceModule requestingModule,
+        TextSpan requestSpan)
+    {
+        FletGeneratedModuleContext context = new(
+            _projectSettings.ProjectDirectory,
+            _sourceRoot,
+            _projectSettings.Manifest);
+        FletGeneratedModuleInputs inputs;
+        FletGeneratedModuleResult result;
+        try
+        {
+            inputs = provider.GetInputs(context);
+            result = _host.GeneratedModules.GetOrGenerate(
+                provider.ModuleName,
+                context.RootDirectory,
+                inputs.ContentHash,
+                () => provider.Generate(context));
+        }
+        catch (Exception exception) when (exception is not OutOfMemoryException)
+        {
+            Report(
+                "FLET1286",
+                $"Generated module provider '{provider.ModuleName}' failed: {exception.Message}",
+                requestingModule,
+                requestSpan);
+            return null;
+        }
+
+        string virtualPath = string.IsNullOrWhiteSpace(result.VirtualPath)
+            ? $"<generated:{provider.ModuleName}>"
+            : result.VirtualPath;
+        string key = CanonicalKey(virtualPath);
+        if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
+        {
+            if (_visitStates.TryGetValue(key, out VisitState state) && state == VisitState.Visiting)
+                Report("FLET1303", $"Import cycle detected through '{virtualPath}'.", requestingModule, requestSpan);
+            return existing;
+        }
+
+        if (result.Source is null)
+        {
+            foreach (FletProviderDiagnostic diagnostic in result.Diagnostics)
+            {
+                if (diagnostic.FilePath is null)
+                    Report(diagnostic.Code, diagnostic.Message, requestingModule, requestSpan);
+                else
+                    FletProviderDiagnosticMapper.Report(diagnostic, requestingModule.SyntaxTree.Text, _diagnostics);
+            }
+            return null;
+        }
+
+        _providerModules.Add(new FletProviderModuleInfo(provider.ModuleName, virtualPath, true, inputs));
+        SyntaxTree tree = ParseModuleTree(result.Source, virtualPath);
+        if (tree.Diagnostics.Count > 0)
+        {
+            _diagnostics.AddRange(tree.Diagnostics);
+            return null;
+        }
+
+        SourceModule module = CreateModule(tree, isEntry: false);
+        _modulesByPath.Add(key, module);
+        VisitModule(module, key);
+        return module;
+    }
+
+    private static bool IsIdentifier(string value) =>
+        value.Length > 0 &&
+        (char.IsLetter(value[0]) || value[0] == '_') &&
+        value.Skip(1).All(character => char.IsLetterOrDigit(character) || character == '_');
 
     private bool ReserveModuleAlias(
         SourceModule module,
