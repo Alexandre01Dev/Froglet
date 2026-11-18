@@ -6,8 +6,8 @@ namespace Froglet.Parsing;
 internal sealed partial class Parser
 {
     /// <summary>
-    /// Parses an optional <c>strict;</c> file header. It must be the first statement and is only stored on the
-    /// compilation unit; the strict edition has no semantics yet.
+    /// Parses an optional <c>strict;</c> file header. It must be the first statement and is stored on the
+    /// compilation unit.
     /// </summary>
     private SyntaxToken? TryParseStrictHeader()
     {

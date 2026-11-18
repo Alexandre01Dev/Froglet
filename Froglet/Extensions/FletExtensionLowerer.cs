@@ -1101,6 +1101,18 @@ public sealed class FletExtensionLowerer
                     ? binary
                     : new BinaryExpressionSyntax(left, binary.OperatorToken, right);
             }
+            case IfExpressionSyntax conditional:
+            {
+                ExpressionSyntax condition = RewriteExpression(conditional.Condition, depth);
+                ExpressionSyntax thenValue = RewriteExpression(conditional.ThenExpression, depth);
+                ExpressionSyntax elseValue = RewriteExpression(conditional.ElseExpression, depth);
+                return ReferenceEquals(condition, conditional.Condition) &&
+                    ReferenceEquals(thenValue, conditional.ThenExpression) &&
+                    ReferenceEquals(elseValue, conditional.ElseExpression)
+                    ? conditional
+                    : new IfExpressionSyntax(conditional.IfKeyword, conditional.OpenParenthesisToken, condition,
+                        conditional.CloseParenthesisToken, thenValue, conditional.ElseKeyword, elseValue);
+            }
             case ParenthesizedExpressionSyntax parenthesized:
             {
                 ExpressionSyntax inner = RewriteExpression(parenthesized.Expression, depth);

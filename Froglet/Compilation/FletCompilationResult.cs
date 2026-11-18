@@ -40,10 +40,10 @@ public sealed class FletCompilationResult
     /// <summary>The project manifest that governed the compilation, when one was found and parsed.</summary>
     public FletProjectManifest? Manifest { get; private init; }
 
-    /// <summary>The project edition (<see cref="FletEdition.Gradual"/> without a manifest). No semantics yet.</summary>
+    /// <summary>The project edition (<see cref="FletEdition.Gradual"/> without a manifest).</summary>
     public FletEdition Edition => Manifest?.Edition ?? FletEdition.Gradual;
 
-    /// <summary>True when the entry file starts with a <c>strict;</c> header. No semantics yet.</summary>
+    /// <summary>True when the entry file starts with a <c>strict;</c> header.</summary>
     public bool IsStrictSource { get; private init; }
 
     /// <summary>

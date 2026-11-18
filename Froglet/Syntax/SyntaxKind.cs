@@ -144,5 +144,6 @@ public enum SyntaxKind
     InterpolatedStringToken,
     InterpolatedStringExpression,
     InterpolatedStringTextPart,
-    InterpolatedStringExpressionPart
+    InterpolatedStringExpressionPart,
+    IfExpression
 }

@@ -121,7 +121,7 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.OpenBraceToken)
             return ParseBlockStatement();
 
-        if (Current.Kind == SyntaxKind.IfKeyword)
+        if (Current.Kind == SyntaxKind.IfKeyword && IsIfStatementStart())
             return ParseIfStatement();
 
         if (Current.Kind == SyntaxKind.WhileKeyword)
@@ -1104,6 +1104,7 @@ internal sealed partial class Parser
             return target;
 
         SyntaxToken equalsToken = NextToken();
+        SkipIfExpressionContinuation();
         ExpressionSyntax right = ParseExpression();
         if (target is NameExpressionSyntax name)
             return new AssignmentExpressionSyntax(name.IdentifierToken, equalsToken, right);
@@ -1140,6 +1141,7 @@ internal sealed partial class Parser
         else if (unaryPrecedence != 0 && unaryPrecedence >= parentPrecedence)
         {
             SyntaxToken operatorToken = NextToken();
+            SkipIfExpressionContinuation();
             ExpressionSyntax operand = ParseBinaryExpression(unaryPrecedence);
             left = new UnaryExpressionSyntax(operatorToken, operand);
         }
@@ -1166,6 +1168,7 @@ internal sealed partial class Parser
                 break;
 
             SyntaxToken operatorToken = NextToken();
+            SkipIfExpressionContinuation();
             ExpressionSyntax right = ParseBinaryExpression(precedence);
             left = new BinaryExpressionSyntax(left, operatorToken, right);
         }
@@ -1254,6 +1257,11 @@ internal sealed partial class Parser
 
     private ExpressionSyntax ParsePrimaryExpression()
     {
+        if (Current.Kind == SyntaxKind.IfKeyword)
+        {
+            return ParseIfExpression();
+        }
+
         if (TryParseExtensionExpression(out ExpressionSyntax? extensionExpression))
             return extensionExpression!;
 

@@ -557,7 +557,13 @@ From highest to lowest precedence:
 | Fallback | `??` |
 | Assignment | `=`, `+=`, `-=`, `*=`, `/=`, `%=` |
 
-`&&`, `||`, and `??` short-circuit. `start..end` includes `start` and excludes `end`.
+`&&`, `||`, and `??` short-circuit. `a ?? b` evaluates `a` once and evaluates `b` only if `a` is `null`; false,
+zero, and other non-null values are retained. For `a: T?`, the fallback must be compatible with `T` (or `T?`
+if it can be null). The expression has type `T` when the fallback is statically non-null and `T?` when the fallback
+is statically nullable or `null`. A statically `Null` left operand takes the type of the fallback, while a dynamic
+operand can leave the result type dynamic. A statically non-optional left operand is rejected (`FLET1236`).
+
+`start..end` includes `start` and excludes `end`.
 
 ## 8. Strings and Collections
 
@@ -627,6 +633,28 @@ for (i in 10..0 step -2) {
 }
 
 ```
+
+A conditional can also be used as a value:
+
+```flet
+const label = if (health > 0) "alive" else "defeated";
+return if (ready) start() else wait();
+```
+
+An `if` expression requires parentheses around the condition and an `else` branch. Both branches are expressions,
+not statement blocks. Branches may contain other `if` expressions; an `else` belongs to the nearest unmatched
+`if`. Line breaks are allowed between clauses, just inside the condition's parentheses, and after the arithmetic,
+logical, and assignment operators within the clauses. At statement start, a brace after the condition still opens
+an `if` statement block, whose `else` is optional. Map literals can be branches in a value context such as an
+initializer, or can be parenthesized to disambiguate a bare expression statement.
+
+The condition is evaluated once; only the selected branch is evaluated at runtime. Conditions use truthiness in
+`gradual` code and must produce `Bool` in `strict` code. A direct `x != null` test or `is Type name` binding can
+refine the then branch just as it does for an `if` statement. Both branches are checked at compile time. Equal
+branch types are kept; compatible numeric branches use the existing numeric promotion rules. Joining `null` with
+`T` produces `T?`, and a throwing branch does not constrain the type of the other branch. Incompatible branches
+are rejected. Parenthesize the entire conditional to apply a trailing operator to its result instead of to its
+`else` value.
 
 Range starts are inclusive and ends are exclusive. Bounds and the optional step are evaluated once. The default step
 is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and variables may still use that name.
@@ -774,7 +802,8 @@ remain valid at compile time and retain their runtime type checks (`FLET2001`).
 `FLET1225` reports an unsupported generic type shape. `FLET1226` reports a statically incompatible `List<T>`
 mutation, and `FLET1227` reports a statically non-`Int` List index or slice bound. Typed Map key/value mismatches use
 the ordinary assignment diagnostic `FLET1215`. `FLET1006` reports an unterminated string interpolation, and `FLET1109`
-reports an empty `${}` interpolation.
+reports an empty `${}` interpolation. `FLET1110` reports a missing `else` in an `if` expression, `FLET1299` reports
+incompatible branch types, and `FLET1801` reports a non-`Bool` condition in a strict `if` expression.
 
 ### Host analyzers and allow annotations (FLET27xx)
 
@@ -1209,8 +1238,8 @@ such as the language server can cache the result until an input changes.
 
 **Editions.** A manifest may declare `edition gradual` or `edition strict` (default `gradual`; a malformed line
 reports `FLET1509`, a second declaration `FLET1510`), and a source file may start with a `strict;` header. Both are
-recorded on the compilation result and the syntax tree. They carry no semantics yet: the strict rule set is a
-separate phase.
+recorded on the compilation result and the syntax tree. Either form requires `Bool` conditions in `if` expressions
+(§9); the broader strict rule set is a separate phase.
 
 **Manifest directives.** `AddManifestDirectiveProvider(IFletManifestDirectiveProvider)` claims the first word of
 manifest lines (for example `web`, `server`, `db`). All claimed lines of a manifest are passed, in order, to the
@@ -1464,10 +1493,14 @@ sliceAccess     = "[", [expression], ":", [expression], [":", [expression]], "]"
 primary         = literal
                 | IDENTIFIER
                 | resultConstructor
+                | ifExpression
                 | listLiteral
                 | mapLiteral
                 | anonymousFunction
                 | "(", expression, ")" ;
+ifExpression    = "if", lineBreaks, "(", lineBreaks, expression, lineBreaks, ")",
+                  lineBreaks, expression, lineBreaks, "else", lineBreaks, expression ;
+lineBreaks      = {NEWLINE} ;
 resultConstructor = ("Ok" | "Err"), "(", expression, ")" ;
 anonymousFunction = "fun", "(", [parameters], ")", [":", typeRef], block ;
 listLiteral     = "[", [expression, {",", expression}], "]" ;
@@ -1481,6 +1514,9 @@ interpolation   = "${", expression, "}" ;
 literal         = INTEGER | FLOAT | UNIT_NUMBER | stringLiteral | "true" | "false" | "null" ;
 separators      = {NEWLINE | ";"} ;
 ```
+
+At statement start, a brace after the `if` header gives `ifStatement` priority over an expression statement.
+Within an `ifExpression` clause, a line break after a unary, binary, or assignment operator continues that clause.
 
 ### 16.1 Struct and Static Semantics
 

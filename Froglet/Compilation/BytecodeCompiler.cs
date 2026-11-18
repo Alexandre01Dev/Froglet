@@ -2,6 +2,7 @@ using Froglet.Bytecode;
 using Froglet.Compilation.Semantics;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
+using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -31,10 +32,11 @@ internal sealed partial class BytecodeCompiler
     private int _catchDepth;
     private int _temporaryCounter;
 
-    public BytecodeCompiler(SourceModuleGraph sourceGraph, FletHost host)
+    public BytecodeCompiler(SourceModuleGraph sourceGraph, FletHost host, FletEdition edition)
     {
         _sourceGraph = sourceGraph;
         _host = host;
+        _edition = edition;
         foreach (SourceModule sourceModule in sourceGraph.Modules)
             _modules.Add(sourceModule, new ModuleState(sourceModule));
         _currentModule = _modules[sourceGraph.Entry];
@@ -2281,6 +2283,11 @@ internal sealed partial class BytecodeCompiler
         }
 
         CompileExpression(condition);
+        return GetNonNullConditionBinding(condition);
+    }
+
+    private ConditionBinding? GetNonNullConditionBinding(ExpressionSyntax condition)
+    {
         if (!TryGetNonNullRefinement(condition, out string? name, out VariableSymbol? symbol))
             return null;
         string staticType = symbol!.TypeName ?? symbol.InferredTypeName ?? FletTypeFacts.Any;
@@ -2543,6 +2550,9 @@ internal sealed partial class BytecodeCompiler
                 break;
             case ParenthesizedExpressionSyntax parenthesized:
                 CompileExpression(parenthesized.Expression);
+                break;
+            case IfExpressionSyntax conditional:
+                CompileIfExpression(conditional);
                 break;
             case MemberAccessExpressionSyntax memberAccess:
                 CompileMemberAccessExpression(memberAccess);
@@ -3218,26 +3228,7 @@ internal sealed partial class BytecodeCompiler
         string rightType = InferExpressionType(binary.Right);
         if (operatorKind == SyntaxKind.QuestionQuestionToken)
         {
-            if (leftType != FletTypeFacts.Any && !FletTypeFacts.IsNullableType(leftType) &&
-                leftType != FletTypeFacts.Null)
-            {
-                Report(
-                    "FLET1236",
-                    $"The left side of '??' must be optional, but found '{leftType}'.",
-                    binary.Left.Span);
-                return;
-            }
-
-            string expectedType = FletTypeFacts.GetNonNullableTypeName(leftType);
-            if (expectedType != FletTypeFacts.Any &&
-                rightType != FletTypeFacts.Any &&
-                !IsTypeAssignableTo(rightType, expectedType))
-            {
-                Report(
-                    "FLET1215",
-                    $"The fallback of '??' must be assignable to '{expectedType}', but found '{rightType}'.",
-                    binary.Right.Span);
-            }
+            ValidateCoalescingOperands(binary, leftType, rightType);
             return;
         }
         if (leftType == FletTypeFacts.Any || rightType == FletTypeFacts.Any)
@@ -4082,6 +4073,11 @@ internal sealed partial class BytecodeCompiler
             case ParenthesizedExpressionSyntax parenthesized:
                 ValidateRealTimeExpression(parenthesized.Expression, visitedFunctions);
                 break;
+            case IfExpressionSyntax conditional:
+                ValidateRealTimeExpression(conditional.Condition, visitedFunctions);
+                ValidateRealTimeExpression(conditional.ThenExpression, visitedFunctions);
+                ValidateRealTimeExpression(conditional.ElseExpression, visitedFunctions);
+                break;
             case ReferenceExpressionSyntax reference:
                 ValidateRealTimeExpression(reference.Target, visitedFunctions);
                 break;
@@ -4862,6 +4858,7 @@ internal sealed partial class BytecodeCompiler
         MemberAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
         IndexAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
         ParenthesizedExpressionSyntax parenthesized => InferExpressionType(parenthesized.Expression),
+        IfExpressionSyntax conditional => InferIfExpressionType(conditional),
         UnaryExpressionSyntax { OperatorToken.Kind: SyntaxKind.BangToken } => FletTypeFacts.Bool,
         UnaryExpressionSyntax unary => InferExpressionType(unary.Operand),
         BinaryExpressionSyntax binary => InferBinaryType(binary),
@@ -5050,10 +5047,7 @@ internal sealed partial class BytecodeCompiler
     {
         if (binary.OperatorToken.Kind == SyntaxKind.QuestionQuestionToken)
         {
-            string coalescingLeft = InferExpressionType(binary.Left);
-            return FletTypeFacts.IsNullableType(coalescingLeft)
-                ? FletTypeFacts.GetNonNullableTypeName(coalescingLeft)
-                : InferExpressionType(binary.Right);
+            return InferCoalescingType(binary);
         }
         if (binary.OperatorToken.Kind is SyntaxKind.EqualsEqualsToken or SyntaxKind.BangEqualsToken or
             SyntaxKind.LessToken or SyntaxKind.LessOrEqualsToken or SyntaxKind.GreaterToken or
