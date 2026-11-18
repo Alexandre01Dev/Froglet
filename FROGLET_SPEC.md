@@ -448,8 +448,9 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Result` (planned) | recoverable success or failure | `Ok(value)` |
 | `Error` | structured error data | `FileError("missing")` |
 
-User-defined enums (plain and data-carrying), immutable records and `with`, newtypes, user-defined generics,
-`ReadList<T>`, `ReadMap<K, V>`, contextual enum members, and `Result<T, E>` are planned, not implemented.
+A narrow non-generic subset of user-defined plain and positional-payload enums, enum matching, and contextual enum
+members is implemented in §9. Immutable records and `with`, newtypes, user-defined generics, `ReadList<T>`,
+`ReadMap<K, V>`, and `Result<T, E>` remain planned, not implemented.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
 uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
@@ -692,26 +693,55 @@ branch types are kept; compatible numeric branches use the existing numeric prom
 are rejected. Parenthesize the entire conditional to apply a trailing operator to its result instead of to its
 `else` value.
 
-A `match` can be a statement or an expression. The implemented patterns are signed numeric, String, `true`,
-`false`, and `null` literals, or `_` (wildcard):
+`enum` declarations define closed, non-generic sum types with plain or positional-payload variants:
+
+```flet
+enum Direction { North, South, East, West }
+enum Load { Idle, Ready(Int), Failed(String) }
+
+Direction heading = Direction.North;
+Load current = Load.Ready(3);
+var name = str(heading); // "North"
+```
+
+Each enum constructor produces a typed value. Equality compares enum type, variant, and payload values; display and
+`str()` use the variant name for plain cases and `Variant(payload, ...)` for data-carrying cases. Payload arguments are
+checked against their declared types. Generic enums, named payload fields, records, and enum imports are not part of this
+slice.
+
+A `match` can be a statement or an expression. It accepts signed numeric, String, `true`, `false`, and `null` literals,
+`_`, enum variants, and nested payload patterns:
 
 ```flet
 var label = match (score) { 0 => "none", 1 => "one", _ => "many" };
-match (ready) { true => { start(); }, false => { wait(); } }
+fun describe(load: Load): String {
+    return match (load) {
+        Load.Idle => "idle",
+        Load.Ready(value) => str(value),
+        Load.Failed(message) => message
+    };
+}
 ```
 
-The parenthesized subject is evaluated once. Arms are tested in source order using ordinary `==` equality and only the
-first matching body executes. Commas, semicolons, or newlines separate arms. Statement arms can be expressions or blocks;
-expression arms are expressions (parenthesize a Map literal in statement position). The first arm must be present to
-disambiguate `match(...) { children }`, which continues to be a normal call with a child block. A wildcard is required
-unless the subject is statically `Bool` and both Boolean literals are covered (`FLET1250`). That Boolean subject is
-checked at runtime before the compiler relies on its exhaustiveness. Other patterns and destructuring are not yet
-implemented (unsupported patterns in an already-recognized match report `FLET1111`); enum exhaustiveness and
-match-based type narrowing are planned. Match expression arm types
-are joined like `if` expressions, including numeric widening and nullable results; incompatible types report `FLET1251`.
-The constructor definite-assignment and catch-termination analyses recognize wildcard coverage, but conservatively do not
-prove Boolean-only coverage. Existing IL branches implement supported matches; incompatible CLR stack joins and closures
-use their existing structured VM fallbacks.
+Patterns may use `Direction.North`, contextual `.North` when the subject type is known, and `Load.Ready(value)` for
+payload binding/destructuring. Expression shorthand `.North` is inferred from an expected enum type in typed variable
+initializers/assignments, class-field assignments, positional function arguments, and explicit function returns;
+record contexts are not implemented. Nested enum and literal patterns are supported; bindings and `_` cover a payload. A closed
+enum match is exhaustive when every declared variant is covered by a whole-variant pattern (plain case, or payloads
+covered only by bindings/`_`); otherwise it reports `FLET1254`. `_` remains allowed. Duplicate or unreachable arms report
+`FLET1255`; unknown or mismatched variants/constructors report `FLET1253`; payload pattern arity reports `FLET1256`;
+invalid or duplicate enum declarations/variants report `FLET1252`. A match on a gradual/open subject still requires `_`
+(`FLET1250`), as does a non-Bool literal match. A statically `Bool` subject may omit `_` when both Boolean literals are
+covered, and is checked at runtime before the compiler relies on that exhaustiveness.
+
+The parenthesized subject is evaluated once. Arms are tested in source order and only the first matching body executes.
+Commas, semicolons, or newlines separate arms. Statement arms can be expressions or blocks; expression arms are
+expressions (parenthesize a Map literal in statement position). The first arm must be present to disambiguate
+`match(...) { children }`, which continues to be a normal call with a child block. Match expression arm types are joined
+like `if` expressions, including numeric widening and nullable results; incompatible types report `FLET1251`. The
+constructor definite-assignment and catch-termination analyses recognize wildcard coverage, but conservatively do not
+prove Boolean-only or enum-only coverage. The VM supports enum construction and matching. Dynamic IL supports only enums whose variants are all plain; data-carrying enum construction or matching uses the
+structured VM fallback. Match-based type narrowing is not implemented.
 
 Range starts are inclusive and ends are exclusive. Bounds and the optional step are evaluated once. The default step
 is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and variables may still use that name.
@@ -899,6 +929,11 @@ Stack trace:
 
 The parser recovers when safe so one analysis can report multiple errors. No code runs while source diagnostics exist.
 An event failure is reported once rather than every frame.
+
+`FLET1252` reports duplicate enum type/variant declarations; `FLET1253` reports unknown, mismatched, or invalid enum
+variants/constructors; `FLET1254` reports a non-exhaustive match on a closed enum; `FLET1255` reports duplicate or
+unreachable match arms; `FLET1256` reports enum payload-pattern arity mismatches. `FLET1250` covers matches that lack a
+wildcard or recognized closed Bool/enum coverage, and `FLET1251` reports incompatible match-expression arm types.
 
 `FLET1224` reports an operator whose operands are statically known to be incompatible. Operators involving `Any`
 remain valid at compile time and retain their runtime type checks (`FLET2001`).

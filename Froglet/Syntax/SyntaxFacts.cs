@@ -38,6 +38,7 @@ public static class SyntaxFacts
         "class" => SyntaxKind.ClassKeyword,
         "struct" => SyntaxKind.StructKeyword,
         "interface" => SyntaxKind.InterfaceKeyword,
+        "enum" => SyntaxKind.EnumKeyword,
         "extends" => SyntaxKind.ExtendsKeyword,
         "init" => SyntaxKind.InitKeyword,
         "private" => SyntaxKind.PrivateKeyword,

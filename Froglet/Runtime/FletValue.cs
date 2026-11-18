@@ -92,6 +92,13 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal static FletValue FromError(FletRuntimeError value) =>
         new(FletValueKind.Error, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
 
+    internal static FletValue FromEnum(string enumName, string variantName, IReadOnlyList<FletValue> payload) =>
+        new(FletValueKind.Enum, collectionValue: new FletEnumValue(enumName, variantName, payload.ToArray()));
+
+    internal FletEnumValue AsEnum() => Kind == FletValueKind.Enum
+        ? (FletEnumValue)_collection!
+        : throw new InvalidOperationException($"Expected Enum, found {Kind}.");
+
     internal static FletValue FromClosure(FletClosure value) =>
         new(FletValueKind.Function, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
 
@@ -279,6 +286,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.Error => $"Error({AsError().Code}): {AsError().Message}",
         FletValueKind.Reference => "<ref>",
         FletValueKind.Function => "<function>",
+        FletValueKind.Enum => AsEnum().ToDisplayString(),
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
     };
 
@@ -301,6 +309,7 @@ public readonly struct FletValue : IEquatable<FletValue>
                 FletValueKind.List or FletValueKind.Map or FletValueKind.Function =>
                     ReferenceEquals(_collection, other._collection),
                 FletValueKind.Error => Equals(_collection, other._collection),
+                FletValueKind.Enum => AsEnum().Equals(other.AsEnum()),
                 FletValueKind.Reference => ReferenceEquals(_object, other._object) &&
                     ReferenceEquals(_collection, other._collection) &&
                     ReferenceEquals(_referenceMember, other._referenceMember) &&
@@ -333,6 +342,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
             FletValueKind.Error or FletValueKind.Function => _collection!.GetHashCode(),
+            FletValueKind.Enum => AsEnum().GetHashCode(),
             FletValueKind.Reference => HashCode.Combine(
                 Kind,
                 _referenceKind,

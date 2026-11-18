@@ -68,5 +68,8 @@ public enum OpCode : byte
     CreateUpvalueReference,
     CallValue,
     FreshLocalCell,
-    FreshGlobalCell
+    FreshGlobalCell,
+    MakeEnum,
+    IsEnumVariant,
+    GetEnumPayload
 }

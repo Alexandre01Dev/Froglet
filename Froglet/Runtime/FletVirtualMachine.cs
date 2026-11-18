@@ -433,6 +433,21 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         if (error is not null)
                             throw new FletVmErrorException(error);
                         break;
+                    case OpCode.MakeEnum:
+                        error = ExecuteMakeEnum(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.IsEnumVariant:
+                        error = ExecuteIsEnumVariant(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.GetEnumPayload:
+                        error = ExecuteGetEnumPayload(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
                     case OpCode.CreateError:
                         error = ExecuteCreateError(instruction);
                         if (error is not null)

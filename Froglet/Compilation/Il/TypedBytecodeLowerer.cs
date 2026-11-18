@@ -653,6 +653,45 @@ internal sealed class TypedBytecodeLowerer(
                 if (!TryTransferNativeCall(function, instruction, state, out failureReason))
                     return false;
                 break;
+            case OpCode.MakeEnum:
+                if ((uint)instruction.Operand >= (uint)_module.Enums.Count ||
+                    (uint)instruction.Operand2 >= (uint)_module.Enums[instruction.Operand].Variants.Count)
+                {
+                    failureReason = Fallback(FletIlFallbackCode.InvalidMetadataReference,
+                        $"Function '{function.Name}' constructs an invalid enum variant.", function, instruction);
+                    return false;
+                }
+                FletEnumDefinition enumDefinition = _module.Enums[instruction.Operand];
+                if (enumDefinition.Variants.Any(variant => variant.PayloadTypes.Count != 0))
+                {
+                    failureReason = Fallback(FletIlFallbackCode.UnsupportedOpcode,
+                        "Data-carrying enum values require the VM backend.", function, instruction);
+                    return false;
+                }
+                state.Stack.Add(IlValueType.FromDynamic(enumDefinition.Name));
+                break;
+            case OpCode.IsEnumVariant:
+                if ((uint)instruction.Operand >= (uint)_module.Enums.Count ||
+                    (uint)instruction.Operand2 >= (uint)_module.Enums[instruction.Operand].Variants.Count)
+                {
+                    failureReason = Fallback(FletIlFallbackCode.InvalidMetadataReference,
+                        $"Function '{function.Name}' matches an invalid enum variant.", function, instruction);
+                    return false;
+                }
+                if (_module.Enums[instruction.Operand].Variants.Any(variant => variant.PayloadTypes.Count != 0))
+                {
+                    failureReason = Fallback(FletIlFallbackCode.UnsupportedOpcode,
+                        "Matching a data-carrying enum requires the VM backend.", function, instruction);
+                    return false;
+                }
+                if (!TryPopDynamic(function, instruction, state, out _, out failureReason))
+                    return false;
+                state.Stack.Add(IlValueType.Boolean);
+                break;
+            case OpCode.GetEnumPayload:
+                failureReason = Fallback(FletIlFallbackCode.UnsupportedOpcode,
+                    "Enum payload extraction requires the VM backend.", function, instruction);
+                return false;
             case OpCode.CreateObject:
                 if ((uint)instruction.Operand >= (uint)_module.Classes.Count)
                 {

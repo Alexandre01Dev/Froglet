@@ -2,22 +2,25 @@ using Froglet.Text;
 
 namespace Froglet.Syntax;
 
-/// <summary>A literal or wildcard arm of a match. Exactly one of Value and Body is present.</summary>
+/// <summary>A literal, wildcard, or enum-variant arm of a match. Exactly one of Value and Body is present.</summary>
 public sealed class MatchArmSyntax(
     ExpressionSyntax? pattern,
     SyntaxToken? wildcard,
     SyntaxToken arrow,
     ExpressionSyntax? value,
-    BlockStatementSyntax? body) : SyntaxNode
+    BlockStatementSyntax? body,
+    MatchPatternSyntax? variantPattern = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.MatchArm;
     public ExpressionSyntax? Pattern { get; } = pattern;
     public SyntaxToken? Wildcard { get; } = wildcard;
+    public MatchPatternSyntax? VariantPattern { get; } = variantPattern;
     public SyntaxToken Arrow { get; } = arrow;
     public ExpressionSyntax? Value { get; } = value;
     public BlockStatementSyntax? Body { get; } = body;
     public override TextSpan Span => TextSpan.FromBounds(
-        Pattern?.Span.Start ?? Wildcard!.Span.Start, Body?.Span.End ?? Value!.Span.End);
+        Pattern?.Span.Start ?? Wildcard?.Span.Start ?? VariantPattern!.Span.Start,
+        Body?.Span.End ?? Value!.Span.End);
 }
 
 /// <summary>A match used as a statement, with expression or block arms.</summary>

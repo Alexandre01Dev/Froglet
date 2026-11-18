@@ -1,0 +1,61 @@
+using Froglet.Bytecode;
+
+namespace Froglet.Runtime;
+
+public sealed partial class FletVirtualMachine
+{
+    private FletRuntimeError? ExecuteMakeEnum(Instruction instruction)
+    {
+        if ((uint)instruction.Operand >= (uint)_module.Enums.Count)
+            return Error("FLET9016", "Enum construction bytecode references an invalid enum.", instruction.Span);
+        FletEnumDefinition definition = _module.Enums[instruction.Operand];
+        if ((uint)instruction.Operand2 >= (uint)definition.Variants.Count)
+            return Error("FLET9016", "Enum construction bytecode references an invalid variant.", instruction.Span);
+        FletEnumVariantDefinition variant = definition.Variants[instruction.Operand2];
+        if (_stackPointer < variant.PayloadTypes.Count)
+            return Error("FLET9016", "Enum construction bytecode has an invalid stack shape.", instruction.Span);
+        FletValue[] payload = new FletValue[variant.PayloadTypes.Count];
+        for (int index = payload.Length - 1; index >= 0; index--)
+            payload[index] = Pop();
+        for (int index = 0; index < payload.Length; index++)
+        {
+            if (!FletTypeFacts.IsValueAssignableTo(payload[index], variant.PayloadTypes[index]))
+            {
+                return Error("FLET2005",
+                    $"Enum variant '{definition.Name}.{variant.Name}' expects '{variant.PayloadTypes[index]}', " +
+                    $"found '{FletTypeFacts.GetTypeName(payload[index])}'.", instruction.Span);
+            }
+        }
+        Push(FletValue.FromEnum(definition.Name, variant.Name, payload));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteIsEnumVariant(Instruction instruction)
+    {
+        if ((uint)instruction.Operand >= (uint)_module.Enums.Count ||
+            (uint)instruction.Operand2 >= (uint)_module.Enums[instruction.Operand].Variants.Count)
+        {
+            return Error("FLET9016", "Enum match bytecode references an invalid variant.", instruction.Span);
+        }
+        FletEnumDefinition definition = _module.Enums[instruction.Operand];
+        string variantName = definition.Variants[instruction.Operand2].Name;
+        FletValue subject = Pop();
+        bool matches = subject.Kind == FletValueKind.Enum &&
+            string.Equals(subject.AsEnum().EnumName, definition.Name, StringComparison.Ordinal) &&
+            string.Equals(subject.AsEnum().VariantName, variantName, StringComparison.Ordinal);
+        Push(FletValue.FromBoolean(matches));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteGetEnumPayload(Instruction instruction)
+    {
+        FletValue subject = Pop();
+        if (subject.Kind != FletValueKind.Enum ||
+            (uint)instruction.Operand >= (uint)subject.AsEnum().Payload.Count)
+        {
+            return Error("FLET2001", "Enum payload access does not match the selected variant.", instruction.Span);
+        }
+        Push(subject.AsEnum().Payload[instruction.Operand]);
+        return null;
+    }
+}

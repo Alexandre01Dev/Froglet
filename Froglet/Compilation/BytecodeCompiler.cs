@@ -23,6 +23,7 @@ internal sealed partial class BytecodeCompiler
     private readonly Dictionary<SourceModule, ModuleState> _modules = [];
     private readonly List<FunctionBuilder> _functionBuilders = [];
     private readonly List<ClassBuilder> _classBuilders = [];
+    private readonly List<EnumBuilder> _enumBuilders = [];
     private readonly Dictionary<EventContractIdentity, List<FunctionBuilder>> _sourceEventHandlers = [];
     private readonly List<FunctionBuilder> _eventBuilders = [];
     private readonly List<LoopContext> _loopContexts = [];
@@ -58,6 +59,9 @@ internal sealed partial class BytecodeCompiler
                     case InterfaceDeclarationSyntax interfaceDeclaration:
                         PredeclareInterface(interfaceDeclaration, statement is ExportDeclarationSyntax);
                         break;
+                    case EnumDeclarationSyntax enumDeclaration:
+                        PredeclareEnum(enumDeclaration, statement is ExportDeclarationSyntax);
+                        break;
                 }
             }
         }
@@ -90,6 +94,9 @@ internal sealed partial class BytecodeCompiler
                         break;
                     case InterfaceDeclarationSyntax interfaceDeclaration:
                         DeclareInterfaceMembers(interfaceDeclaration);
+                        break;
+                    case EnumDeclarationSyntax enumDeclaration:
+                        ValidateEnumDeclaration(enumDeclaration);
                         break;
                 }
             }
@@ -146,6 +153,7 @@ internal sealed partial class BytecodeCompiler
             BuildExportedGlobals(),
             _functionBuilders.Select(function => function.ToFunction()).ToArray(),
             _classBuilders.Select(classBuilder => classBuilder.ToClass()).ToArray(),
+            _enumBuilders.Select(enumBuilder => enumBuilder.ToDefinition()).ToArray(),
             _eventBuilders.Select(function => function.ToEventHandler()).ToArray());
         return new FletCompilationResult(module, Array.Empty<Diagnostic>(), _sourceGraph.Features);
     }
@@ -318,6 +326,8 @@ internal sealed partial class BytecodeCompiler
             case InterfaceDeclarationSyntax interfaceDeclaration:
                 CompileInterfaceDeclaration(interfaceDeclaration);
                 break;
+            case EnumDeclarationSyntax:
+                break;
             case EventContractDeclarationSyntax eventContract:
                 CompileEventContractDeclaration(eventContract);
                 break;
@@ -444,6 +454,7 @@ internal sealed partial class BytecodeCompiler
         if (typeName == FletTypeFacts.List && FletTypeFacts.IsListType(inferredExpressionType))
             typeName = inferredExpressionType;
         bool isKnownReferenceType = _currentModule.Classes.ContainsKey(inferredExpressionType) ||
+            TryResolveEnum(inferredExpressionType, out _) ||
             _host.IsKnownType(inferredExpressionType) && !FletTypeFacts.IsBuiltIn(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.String ||
             FletTypeFacts.IsFunctionType(inferredExpressionType) ||
@@ -490,7 +501,7 @@ internal sealed partial class BytecodeCompiler
     {
         if (variable.Initializer is ExpressionSyntax initializer)
         {
-            CompileExpression(initializer);
+            CompileExpression(initializer, variable.Type?.Name);
             ValidateExpressionType(initializer, variable.Type, "variable", variable.Identifier.Text);
             return InferExpressionType(initializer);
         }
@@ -838,9 +849,9 @@ internal sealed partial class BytecodeCompiler
     private void PredeclareClass(ClassDeclarationSyntax declaration, bool isExported)
     {
         string name = declaration.Identifier.Text;
-        if (_currentModule.Classes.ContainsKey(name))
+        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name))
         {
-            Report("FLET1402", $"Class '{name}' is already declared.", declaration.Identifier.Span);
+            Report("FLET1402", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;
         }
 
@@ -863,9 +874,9 @@ internal sealed partial class BytecodeCompiler
     private void PredeclareInterface(InterfaceDeclarationSyntax declaration, bool isExported)
     {
         string name = declaration.Identifier.Text;
-        if (_currentModule.Classes.ContainsKey(name))
+        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name))
         {
-            Report("FLET1402", $"Interface '{name}' is already declared.", declaration.Identifier.Span);
+            Report("FLET1402", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;
         }
 
@@ -1923,7 +1934,7 @@ internal sealed partial class BytecodeCompiler
             string expressionType = InferExpressionType(returnStatement.Expression);
             ValidateReturnType(expressionType, returnStatement.Expression.Span);
             _currentFunction.ObserveReturnType(expressionType);
-            CompileExpression(returnStatement.Expression);
+            CompileExpression(returnStatement.Expression, _currentFunction.ReturnType?.Name);
             EmitCopyIfStruct(
                 SelectCopyType(_currentFunction.ReturnType?.Name, expressionType),
                 returnStatement.Expression.Span);
@@ -2558,7 +2569,7 @@ internal sealed partial class BytecodeCompiler
         Report("FLET1220", $"A range {role} must be an Int, but this expression is '{typeName}'.", expression.Span);
     }
 
-    private void CompileExpression(ExpressionSyntax expression)
+    private void CompileExpression(ExpressionSyntax expression, string? expectedType = null)
     {
         switch (expression)
         {
@@ -2597,13 +2608,16 @@ internal sealed partial class BytecodeCompiler
                 CompileIndexAssignmentExpression(indexAssignment);
                 break;
             case ParenthesizedExpressionSyntax parenthesized:
-                CompileExpression(parenthesized.Expression);
+                CompileExpression(parenthesized.Expression, expectedType);
                 break;
             case IfExpressionSyntax conditional:
                 CompileIfExpression(conditional);
                 break;
             case MatchExpressionSyntax match:
-                CompileMatch(match.Subject, match.Arms, match.Span, valueRequired: true);
+                CompileMatch(match.Subject, match.Arms, match.Span, valueRequired: true, expectedType: expectedType);
+                break;
+            case ContextualMemberAccessExpressionSyntax contextualMember:
+                CompileContextualEnumMember(contextualMember, expectedType);
                 break;
             case MemberAccessExpressionSyntax memberAccess:
                 CompileMemberAccessExpression(memberAccess);
@@ -2705,7 +2719,7 @@ internal sealed partial class BytecodeCompiler
         string assignedType;
         if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
         {
-            CompileExpression(assignment.Expression);
+            CompileExpression(assignment.Expression, symbol.TypeName);
             assignedType = InferExpressionType(assignment.Expression);
         }
         else
@@ -2774,7 +2788,7 @@ internal sealed partial class BytecodeCompiler
         int keepExistingValue = EmitJump(OpCode.JumpIfFalse, assignment.Span);
 
         Emit(OpCode.Pop, assignment.Span);
-        CompileExpression(assignment.Expression);
+        CompileExpression(assignment.Expression, targetType);
         string assignedType = InferExpressionType(assignment.Expression);
         ValidateTypeCompatibility(
             assignedType,
@@ -2962,7 +2976,7 @@ internal sealed partial class BytecodeCompiler
         string assignedType;
         if (operatorToken.Kind == SyntaxKind.EqualsToken)
         {
-            CompileExpression(expression);
+            CompileExpression(expression, targetType);
             assignedType = InferExpressionType(expression);
         }
         else
@@ -3338,6 +3352,8 @@ internal sealed partial class BytecodeCompiler
     {
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
+            if (CompileEnumConstructor(call, memberAccess))
+                return;
             if (ReportConstantMemberMisuse(memberAccess, "called"))
             {
                 foreach (ExpressionSyntax argument in call.Arguments)
@@ -3627,6 +3643,12 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileMemberAccessExpression(MemberAccessExpressionSyntax memberAccess)
     {
+        if (TryGetEnumVariant(memberAccess, out EnumBuilder? enumBuilder, out int enumVariantIndex) &&
+            enumBuilder is not null)
+        {
+            CompileEnumMember(memberAccess, enumBuilder, enumVariantIndex);
+            return;
+        }
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
         {
@@ -4455,7 +4477,8 @@ internal sealed partial class BytecodeCompiler
 
         if (type.BaseName.Length > 0 &&
             !_host.IsKnownType(type.BaseName) &&
-            !_currentModule.Classes.ContainsKey(type.BaseName))
+            !_currentModule.Classes.ContainsKey(type.BaseName) &&
+            !TryResolveEnum(type.BaseName, out _))
         {
             Report("FLET1214", $"Unknown type '{type.BaseName}'.", type.NameToken.Span);
         }
@@ -4754,7 +4777,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        CompileExpression(argument);
+        CompileExpression(argument, targetType);
         EmitCopyIfStruct(SelectCopyType(targetType, InferExpressionType(argument)), argument.Span);
     }
 
@@ -4981,7 +5004,7 @@ internal sealed partial class BytecodeCompiler
         IndexAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
         ParenthesizedExpressionSyntax parenthesized => InferExpressionType(parenthesized.Expression),
         IfExpressionSyntax conditional => InferIfExpressionType(conditional),
-        MatchExpressionSyntax match => InferMatchExpressionType(match.Arms),
+        MatchExpressionSyntax match => InferMatchExpressionType(match.Subject, match.Arms),
         UnaryExpressionSyntax { OperatorToken.Kind: SyntaxKind.BangToken } => FletTypeFacts.Bool,
         UnaryExpressionSyntax unary => InferExpressionType(unary.Operand),
         BinaryExpressionSyntax binary => InferBinaryType(binary),
@@ -4989,6 +5012,9 @@ internal sealed partial class BytecodeCompiler
         IsExpressionSyntax => FletTypeFacts.Bool,
         GenericConstructionExpressionSyntax construction => construction.Type.Name,
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
+        CallExpressionSyntax { Target: MemberAccessExpressionSyntax enumMember }
+            when TryGetEnumVariant(enumMember, out EnumBuilder? enumBuilder, out _) && enumBuilder is not null =>
+            enumBuilder.Name,
         CallExpressionSyntax { Target: NameExpressionSyntax name }
             when name.IdentifierToken.Text == FletTypeFacts.Error => FletTypeFacts.Error,
         CallExpressionSyntax { Target: NameExpressionSyntax name }
@@ -5017,6 +5043,8 @@ internal sealed partial class BytecodeCompiler
 
     private string InferMemberAccessType(MemberAccessExpressionSyntax memberAccess)
     {
+        if (TryGetEnumVariant(memberAccess, out EnumBuilder? enumBuilder, out _) && enumBuilder is not null)
+            return enumBuilder.Name;
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
             return InferFunctionType(function.Parameters, function.ReturnType);
@@ -5726,6 +5754,8 @@ internal sealed partial class BytecodeCompiler
         public Dictionary<string, ClassBuilder> Classes { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, ClassBuilder> LocalClasses { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, EnumBuilder> Enums { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, VariableSymbol> GlobalScope { get; } = new(StringComparer.Ordinal);
     }

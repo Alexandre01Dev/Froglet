@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 826 Froglet tests passing after A7 literal-match groundwork and documentation snippet test
+- [x] Test baseline: 839 Froglet tests passing after typed enum and variant-match work
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -51,7 +51,13 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Value-producing `if (...) ... else ...` expressions with branch type joining and lazy evaluation
 - [x] Contextual parenthesized `match` statements and expressions with literal/wildcard arms, one-time subject
   evaluation, first-match execution, Bool/wildcard exhaustiveness, and expression type joins
-- [ ] Match variants, destructuring, enum exhaustiveness, match-based narrowing, and the rest of A7's type system
+- [x] Closed, non-generic user enums with plain and positional-payload variants; typed construction, equality, display,
+  `str`, contextual `.Member` in annotated variable/field assignment, function-argument, and return contexts, and VM execution
+- [x] Enum-variant match arms with nested literal/variant patterns, payload bindings/destructuring, duplicate/unreachable
+  diagnostics, and closed-variant exhaustiveness; dynamic IL supports all-plain enums, with explicit VM fallback for
+  data-carrying enum construction/matching
+- [ ] Match-based type narrowing, enums in generic/record/import contexts, Result/`?`, records/`with`, generic types,
+  newtypes, ReadList/ReadMap, and the rest of A7
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns

@@ -78,6 +78,7 @@ public enum SyntaxKind
     ClassKeyword,
     StructKeyword,
     InterfaceKeyword,
+    EnumKeyword,
     ExtendsKeyword,
     InitKeyword,
     PrivateKeyword,
@@ -152,5 +153,11 @@ public enum SyntaxKind
     AnonymousFunctionExpression,
     MatchStatement,
     MatchExpression,
-    MatchArm
+    MatchArm,
+    EnumDeclaration,
+    EnumVariant,
+    ContextualMemberAccessExpression,
+    MatchBindingPattern,
+    MatchWildcardPattern,
+    MatchLiteralPattern
 }

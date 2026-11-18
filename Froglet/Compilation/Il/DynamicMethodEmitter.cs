@@ -489,6 +489,20 @@ internal sealed class DynamicMethodEmitter(
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObject)));
                 break;
+            case FletOpCode.MakeEnum:
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeEnum)));
+                break;
+            case FletOpCode.IsEnumVariant:
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsEnumVariant)));
+                break;
+            case FletOpCode.GetEnumPayload:
+                throw new InvalidOperationException("Enum payload extraction reached IL despite the structured fallback.");
             case FletOpCode.GetObjectField:
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand2);

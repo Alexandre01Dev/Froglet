@@ -62,7 +62,7 @@ public sealed class MatchTests
     public void Execute_ExpressionTypeJoiningAndUnreachableArms()
     {
         using FletVirtualMachine vm = Start(Compile("""
-            var first = match (true) { _ => 3, true => 4 };
+            var first = match (true) { false => 4, _ => 3 };
             Float widened = match (true) { true => 3, false => 4.5 };
             Int? maybe = match (false) { true => 7, false => null };
             """));
@@ -249,6 +249,160 @@ public sealed class MatchTests
         using FletVirtualMachine vm = Start(compilation);
         Assert.Equal(FletValue.FromInteger(7), vm.InvokeFunction("pick", [FletValue.True]).Value);
         Assert.Equal(FletValue.Null, vm.InvokeFunction("pick", [FletValue.False]).Value);
+    }
+
+    [Fact]
+    public void Execute_PlainEnumsAreTypedComparableAndDisplayTheirVariantName()
+    {
+        using FletVirtualMachine vm = Start(Compile("""
+            enum Direction { North, South, East, West }
+            Direction north = Direction.North;
+            var equal = north == Direction.North;
+            var label = str(north);
+            """));
+        AssertGlobal(vm, "equal", FletValue.True);
+        AssertGlobal(vm, "label", FletValue.FromString("North"));
+        Assert.True(vm.TryGetGlobal("north", out FletValue value));
+        Assert.Equal("North", value.ToDisplayString());
+        Assert.Equal("Direction", FletTypeFacts.GetTypeName(value));
+    }
+
+    [Fact]
+    public void Execute_EnumContextualShorthandFlowsThroughStorageArgumentsAndReturns()
+    {
+        using FletVirtualMachine vm = Start(Compile("""
+            enum Direction { North, South, East, West }
+            class Compass {
+                Direction heading;
+                init() { this.heading = .North; }
+            }
+            fun turn(direction: Direction): Direction { return .South; }
+            fun home(): Direction { return .North; }
+            fun score(direction: Direction): Int {
+                return match (direction) { .North => 1, .South => 2, .East => 3, .West => 4 };
+            }
+            Direction start = .North;
+            var changed = turn(.East);
+            var returned = home();
+            var scoreValue = score(.West);
+            var compass = Compass();
+            compass.heading = .West;
+            var fieldValue = compass.heading;
+            """));
+        Assert.True(vm.TryGetGlobal("start", out FletValue start));
+        Assert.Equal("North", start.ToDisplayString());
+        Assert.True(vm.TryGetGlobal("changed", out FletValue changed));
+        Assert.Equal("South", changed.ToDisplayString());
+        Assert.True(vm.TryGetGlobal("returned", out FletValue returned));
+        Assert.Equal("North", returned.ToDisplayString());
+        AssertGlobal(vm, "scoreValue", FletValue.FromInteger(4));
+        Assert.True(vm.TryGetGlobal("fieldValue", out FletValue fieldValue));
+        Assert.Equal("West", fieldValue.ToDisplayString());
+    }
+
+    [Theory]
+    [InlineData("enum Direction { North, South }\nfun pick(d: Direction): String { return match (d) { Direction.North => \"n\" }; }", "FLET1254")]
+    [InlineData("enum Direction { North, South }\nfun pick(d: Direction): Int { return match (d) { Direction.North => 1, Direction.North => 2, Direction.South => 3 }; }", "FLET1255")]
+    [InlineData("enum Direction { North, South }\nfun pick(d: Direction): Int { return match (d) { Direction.North => 1, Direction.East => 2, _ => 3 }; }", "FLET1253")]
+    [InlineData("enum Load { Ready(Int) }\nfun pick(v: Load): Int { return match (v) { Load.Ready() => 1 }; }", "FLET1256")]
+    [InlineData("var x = match (1) { _ => 2, 1 => 3 };", "FLET1255")]
+    [InlineData("var x = match (true) { true => 1, true => 2, false => 3 };", "FLET1255")]
+    public void Compile_ReportsEnumMatchDiagnostics(string source, string code)
+    {
+        FletCompilationResult result = FletCompilation.Create(source).Compile(Host);
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == code);
+        Assert.Null(result.Module);
+    }
+
+    [Fact]
+    public void Execute_DataEnumsMatchNestedPatternsAndBindPayloads()
+    {
+        using FletVirtualMachine vm = Start(Compile("""
+            enum Inner { Value(Int) }
+            enum Load { Idle, Ready(Int), Failed(String), Nested(Inner) }
+            fun describe(load: Load): String {
+                return match (load) {
+                    Load.Idle => "idle",
+                    Load.Ready(value) => str(value),
+                    Load.Failed(message) => message,
+                    Load.Nested(Inner.Value(7)) => "seven",
+                    Load.Nested(other) => str(other)
+                };
+            }
+            fun numeric(load: Load): Int {
+                return match (load) {
+                    Load.Idle => 0,
+                    Load.Ready(value) => value,
+                    Load.Failed(_) => -1,
+                    Load.Nested(_) => -2
+                };
+            }
+            var ready = describe(Load.Ready(42));
+            var failed = describe(Load.Failed("oops"));
+            var nested = describe(Load.Nested(Inner.Value(7)));
+            var idle = describe(Load.Idle);
+            var extracted = numeric(Load.Ready(13));
+            var sameValue = Load.Ready(13) == Load.Ready(13);
+            var differentValue = Load.Ready(13) != Load.Ready(14);
+            """));
+        AssertGlobal(vm, "ready", FletValue.FromString("42"));
+        AssertGlobal(vm, "failed", FletValue.FromString("oops"));
+        AssertGlobal(vm, "nested", FletValue.FromString("seven"));
+        AssertGlobal(vm, "idle", FletValue.FromString("idle"));
+        AssertGlobal(vm, "extracted", FletValue.FromInteger(13));
+        AssertGlobal(vm, "sameValue", FletValue.True);
+        AssertGlobal(vm, "differentValue", FletValue.True);
+    }
+
+    [Fact]
+    public void Execute_EnumStatementArmsDestructureAndPreserveSingleEvaluation()
+    {
+        using FletVirtualMachine vm = Start(Compile("""
+            enum Load { Idle, Ready(Int), Failed(String) }
+            var trace = 0;
+            fun getLoad(): Load { trace += 1; return Load.Ready(9); }
+            match (getLoad()) {
+                Load.Idle => { trace = 99; },
+                Load.Ready(number) => { trace += number; },
+                Load.Failed(message) => { trace = 100; }
+            }
+            """));
+        AssertGlobal(vm, "trace", FletValue.FromInteger(10));
+    }
+
+    [Theory]
+    [InlineData("North", 1L)]
+    [InlineData("South", 2L)]
+    public void Il_PlainEnumMatchMatchesVm(string variant, long expected)
+    {
+        FletCompilationResult compilation = Compile("""
+            enum Direction { North, South }
+            Direction north = Direction.North;
+            Direction south = Direction.South;
+            fun pick(direction: Direction): Int {
+                return match (direction) { Direction.North => 1, Direction.South => 2 };
+            }
+            """);
+        using FletVirtualMachine vm = Start(compilation);
+        Assert.True(vm.TryGetGlobal(variant.ToLowerInvariant(), out FletValue argument));
+        FletExecutionResult value = vm.InvokeFunction("pick", [argument]);
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("pick");
+        Assert.True(value.IsSuccess, value.Error?.ToString());
+        Assert.True(il.IsSuccess, il.FailureReason);
+        Assert.Equal(expected, value.Value.AsInteger());
+        Assert.Equal(expected, il.Function!.CreateDelegate<Func<FletValue, long>>()(argument));
+    }
+
+    [Fact]
+    public void Il_DataEnumOperationsUseExplicitVmFallback()
+    {
+        FletCompilationResult compilation = Compile("""
+            enum Load { Idle, Ready(Int) }
+            fun pick(load: Load): Int { return match (load) { Load.Idle => 0, Load.Ready(_) => 1 }; }
+            """);
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("pick");
+        Assert.False(il.IsSuccess);
+        Assert.Equal(FletIlFallbackCode.UnsupportedOpcode, il.Reason?.Code);
     }
 
     private static FletCompilationResult Compile(string source)

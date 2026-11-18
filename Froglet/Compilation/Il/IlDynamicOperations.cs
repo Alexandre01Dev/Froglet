@@ -83,6 +83,12 @@ public static class IlDynamicOperations
 
     public static bool Equals(FletValue left, FletValue right) => left.Equals(right);
 
+    public static FletValue MakeEnum(int contextId, int enumId, int variantIndex) =>
+        Contexts[contextId].MakeEnum(enumId, variantIndex);
+
+    public static bool IsEnumVariant(FletValue value, int contextId, int enumId, int variantIndex) =>
+        Contexts[contextId].IsEnumVariant(value, enumId, variantIndex);
+
     public static FletValue Binary(int opCode, FletValue left, FletValue right)
     {
         OpCode operation = (OpCode)opCode;
@@ -645,6 +651,34 @@ public static class IlDynamicOperations
             if (classDefinition.IsAbstract)
                 throw new InvalidOperationException($"FLET2401: Abstract class '{classDefinition.Name}' cannot be instantiated.");
             return FletValue.FromObject(new FletObject(this, classDefinition, _nextIdentity++));
+        }
+
+        public FletValue MakeEnum(int enumId, int variantIndex)
+        {
+            if ((uint)enumId >= (uint)module.Enums.Count ||
+                (uint)variantIndex >= (uint)module.Enums[enumId].Variants.Count)
+            {
+                throw new InvalidOperationException("Invalid enum metadata in dynamic IL.");
+            }
+            FletEnumDefinition definition = module.Enums[enumId];
+            FletEnumVariantDefinition variant = definition.Variants[variantIndex];
+            if (variant.PayloadTypes.Count != 0)
+                throw new InvalidOperationException("Data-carrying enum values require VM fallback.");
+            return FletValue.FromEnum(definition.Name, variant.Name, []);
+        }
+
+        public bool IsEnumVariant(FletValue value, int enumId, int variantIndex)
+        {
+            if ((uint)enumId >= (uint)module.Enums.Count ||
+                (uint)variantIndex >= (uint)module.Enums[enumId].Variants.Count)
+            {
+                throw new InvalidOperationException("Invalid enum metadata in dynamic IL.");
+            }
+            FletEnumDefinition definition = module.Enums[enumId];
+            return value.Kind == FletValueKind.Enum &&
+                string.Equals(value.AsEnum().EnumName, definition.Name, StringComparison.Ordinal) &&
+                string.Equals(value.AsEnum().VariantName, definition.Variants[variantIndex].Name,
+                    StringComparison.Ordinal);
         }
 
         public FletValue CreateList(IEnumerable<FletValue> values) =>

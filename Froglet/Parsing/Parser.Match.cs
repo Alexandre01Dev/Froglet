@@ -1,4 +1,5 @@
 using Froglet.Syntax;
+using Froglet.Text;
 
 namespace Froglet.Parsing;
 
@@ -32,20 +33,56 @@ internal sealed partial class Parser
             return false;
         while (Peek(offset).Kind is SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken)
             offset++;
-        if (Peek(offset).Kind is SyntaxKind.MinusToken or SyntaxKind.PlusToken)
-            offset++;
         SyntaxToken pattern = Peek(offset);
-        if (pattern.Kind == SyntaxKind.IdentifierToken)
+        if (pattern.Kind == SyntaxKind.IdentifierToken && pattern.Text == "_" &&
+            (_extensions.TryGetSyntaxes("_", out _) || _extensions.TryGetInactiveKeywordFeature("_", out _)))
         {
-            // A package can give `_ => ...` an existing meaning in a child block.
-            if (pattern.Text != "_" || _extensions.TryGetSyntaxes("_", out _) ||
-                _extensions.TryGetInactiveKeywordFeature("_", out _))
-                return false;
-        }
-        else if (pattern.Kind is not (SyntaxKind.NumberToken or SyntaxKind.StringToken or
-                     SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or SyntaxKind.NullKeyword))
             return false;
-        return Peek(offset + 1).Kind == SyntaxKind.ArrowToken;
+        }
+        return IsPatternFollowedByArrow(offset);
+    }
+
+    private bool IsPatternFollowedByArrow(int offset)
+    {
+        if (Peek(offset).Kind == SyntaxKind.DotToken)
+        {
+            offset += 2;
+        }
+        else if (Peek(offset).Kind == SyntaxKind.IdentifierToken)
+        {
+            offset++;
+            if (Peek(offset).Kind == SyntaxKind.DotToken)
+                offset += 2;
+        }
+        else if (Peek(offset).Kind is SyntaxKind.MinusToken or SyntaxKind.PlusToken)
+        {
+            offset += 2;
+        }
+        else if (Peek(offset).Kind is SyntaxKind.NumberToken or SyntaxKind.StringToken or
+                 SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or SyntaxKind.NullKeyword)
+        {
+            offset++;
+        }
+        else
+        {
+            return false;
+        }
+
+        if (Peek(offset).Kind == SyntaxKind.OpenParenthesisToken)
+        {
+            int depth = 0;
+            do
+            {
+                SyntaxKind kind = Peek(offset++).Kind;
+                if (kind == SyntaxKind.EndOfFileToken)
+                    return false;
+                if (kind == SyntaxKind.OpenParenthesisToken)
+                    depth++;
+                else if (kind == SyntaxKind.CloseParenthesisToken)
+                    depth--;
+            } while (depth > 0);
+        }
+        return Peek(offset).Kind == SyntaxKind.ArrowToken;
     }
 
     private MatchStatementSyntax ParseMatchStatement()
@@ -80,8 +117,14 @@ internal sealed partial class Parser
             int start = _position;
             ExpressionSyntax? pattern = null;
             SyntaxToken? wildcard = null;
-            if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "_")
+            MatchPatternSyntax? variantPattern = null;
+            if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "_" &&
+                !_extensions.TryGetSyntaxes("_", out _) && !_extensions.TryGetInactiveKeywordFeature("_", out _))
                 wildcard = NextToken();
+            else if (Current.Kind == SyntaxKind.DotToken ||
+                     Current.Kind == SyntaxKind.IdentifierToken &&
+                     (Peek(1).Kind is SyntaxKind.DotToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.ArrowToken))
+                variantPattern = ParseEnumVariantPattern(topLevel: true);
             else if (Current.Kind is SyntaxKind.NumberToken or SyntaxKind.StringToken or
                      SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or SyntaxKind.NullKeyword)
                 pattern = new LiteralExpressionSyntax(NextToken());
@@ -90,7 +133,8 @@ internal sealed partial class Parser
                 pattern = new UnaryExpressionSyntax(NextToken(), new LiteralExpressionSyntax(NextToken()));
             else
             {
-                Diagnostics.Report("FLET1111", "A match pattern must be a literal or '_'.", _source, Current.Span);
+                Diagnostics.Report("FLET1111", "A match pattern must be a literal, enum variant, or '_'.", _source,
+                    Current.Span);
                 pattern = new LiteralExpressionSyntax(NextToken());
             }
             SyntaxToken arrow = MatchToken(SyntaxKind.ArrowToken);
@@ -98,11 +142,11 @@ internal sealed partial class Parser
             BlockStatementSyntax? body = allowBlocks && Current.Kind == SyntaxKind.OpenBraceToken
                 ? ParseBlockStatement() : null;
             ExpressionSyntax? value = body is null ? ParseExpression() : null;
-            arms.Add(new MatchArmSyntax(pattern, wildcard, arrow, value, body));
+            arms.Add(new MatchArmSyntax(pattern, wildcard, arrow, value, body, variantPattern));
             if (Current.Kind == SyntaxKind.CommaToken)
                 NextToken();
             else if (Current.Kind is not (SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken or
-                     SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+                      SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
                 Diagnostics.Report("FLET1101", "Expected a comma, ';', or a line break between match arms.",
                     _source, Current.Span);
             SkipSeparators();
@@ -111,5 +155,82 @@ internal sealed partial class Parser
         }
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
         return (keyword, open, subject, close, openBrace, arms, closeBrace);
+    }
+
+    private EnumVariantPatternSyntax ParseEnumVariantPattern(bool topLevel)
+    {
+        SyntaxToken? enumName = null;
+        if (Current.Kind == SyntaxKind.DotToken)
+        {
+            NextToken();
+        }
+        else
+        {
+            SyntaxToken firstName = MatchToken(SyntaxKind.IdentifierToken);
+            if (Current.Kind == SyntaxKind.DotToken)
+            {
+                enumName = firstName;
+                NextToken();
+            }
+            else if (!topLevel && Current.Kind != SyntaxKind.OpenParenthesisToken)
+            {
+                return new EnumVariantPatternSyntax(null, firstName, [], firstName.Span);
+            }
+            else if (!topLevel && Current.Kind == SyntaxKind.ArrowToken)
+            {
+                return new EnumVariantPatternSyntax(null, firstName, [], firstName.Span);
+            }
+            else
+            {
+                // A bare top-level name is an enum variant shorthand; a nested bare name binds.
+                if (!topLevel)
+                    return new EnumVariantPatternSyntax(null, firstName, [], firstName.Span);
+                SyntaxToken? variant = firstName;
+                return new EnumVariantPatternSyntax(null, variant, [], firstName.Span);
+            }
+        }
+
+        SyntaxToken variantName = MatchToken(SyntaxKind.IdentifierToken);
+        List<MatchPatternSyntax> payload = [];
+        int end = variantName.Span.End;
+        if (Current.Kind == SyntaxKind.OpenParenthesisToken)
+        {
+            NextToken();
+            SkipLineBreaks();
+            while (Current.Kind is not (SyntaxKind.CloseParenthesisToken or SyntaxKind.EndOfFileToken))
+            {
+                payload.Add(ParseNestedMatchPattern());
+                SkipLineBreaks();
+                if (Current.Kind != SyntaxKind.CommaToken)
+                    break;
+                NextToken();
+                SkipLineBreaks();
+            }
+            SyntaxToken close = MatchToken(SyntaxKind.CloseParenthesisToken);
+            end = close.Span.End;
+        }
+        return new EnumVariantPatternSyntax(enumName, variantName, payload,
+            TextSpan.FromBounds(enumName?.Span.Start ?? variantName.Span.Start, end));
+    }
+
+    private MatchPatternSyntax ParseNestedMatchPattern()
+    {
+        if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "_")
+            return new MatchWildcardPatternSyntax(NextToken());
+        if (Current.Kind == SyntaxKind.DotToken ||
+            Current.Kind == SyntaxKind.IdentifierToken &&
+            (Peek(1).Kind is SyntaxKind.DotToken or SyntaxKind.OpenParenthesisToken))
+            return ParseEnumVariantPattern(topLevel: false);
+        if (Current.Kind is SyntaxKind.NumberToken or SyntaxKind.StringToken or
+            SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or SyntaxKind.NullKeyword)
+            return new MatchLiteralPatternSyntax(new LiteralExpressionSyntax(NextToken()));
+        if (Current.Kind is SyntaxKind.PlusToken or SyntaxKind.MinusToken && Peek(1).Kind == SyntaxKind.NumberToken)
+            return new MatchLiteralPatternSyntax(new UnaryExpressionSyntax(NextToken(),
+                new LiteralExpressionSyntax(NextToken())));
+        if (Current.Kind == SyntaxKind.IdentifierToken)
+            return new MatchBindingPatternSyntax(NextToken());
+        Diagnostics.Report("FLET1111", "Expected an enum payload binding, literal, or nested variant pattern.",
+            _source, Current.Span);
+        return new MatchWildcardPatternSyntax(NextToken());
     }
 }

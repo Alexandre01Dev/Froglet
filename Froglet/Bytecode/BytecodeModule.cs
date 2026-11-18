@@ -13,6 +13,7 @@ public sealed class BytecodeModule
         FletExportedGlobal[] exportedGlobals,
         FletFunction[] functions,
         FletClass[] classes,
+        FletEnumDefinition[] enums,
         FletEventHandler[] eventHandlers)
     {
         if (sources.Length == 0)
@@ -25,6 +26,7 @@ public sealed class BytecodeModule
         ExportedGlobals = exportedGlobals;
         Functions = functions;
         Classes = classes;
+        Enums = enums;
         EventHandlers = eventHandlers;
     }
 
@@ -43,6 +45,8 @@ public sealed class BytecodeModule
     public IReadOnlyList<FletFunction> Functions { get; }
 
     public IReadOnlyList<FletClass> Classes { get; }
+
+    public IReadOnlyList<FletEnumDefinition> Enums { get; }
 
     public IReadOnlyList<FletEventHandler> EventHandlers { get; }
 }

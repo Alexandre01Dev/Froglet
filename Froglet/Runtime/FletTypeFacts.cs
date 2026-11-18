@@ -277,6 +277,7 @@ public static partial class FletTypeFacts
         FletValueKind.Error => Error,
         FletValueKind.Reference => "Ref",
         FletValueKind.Function => "Function",
+        FletValueKind.Enum => value.AsEnum().EnumName,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 

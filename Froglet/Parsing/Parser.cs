@@ -101,6 +101,9 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.InterfaceKeyword)
             return ParseInterfaceDeclaration();
 
+        if (Current.Kind == SyntaxKind.EnumKeyword)
+            return ParseEnumDeclaration();
+
         if (Current.Kind == SyntaxKind.InitKeyword)
         {
             return ParseConstructorDeclaration();
@@ -384,6 +387,46 @@ internal sealed partial class Parser
             _source,
             Current.Span);
         return ParseStatement();
+    }
+
+    private EnumDeclarationSyntax ParseEnumDeclaration()
+    {
+        SyntaxToken keyword = MatchToken(SyntaxKind.EnumKeyword);
+        SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
+        List<EnumVariantSyntax> variants = [];
+        SkipSeparators();
+        while (Current.Kind is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+        {
+            SyntaxToken name = MatchToken(SyntaxKind.IdentifierToken);
+            List<TypeReferenceSyntax> payload = [];
+            if (Current.Kind == SyntaxKind.OpenParenthesisToken)
+            {
+                NextToken();
+                SkipLineBreaks();
+                while (Current.Kind is not (SyntaxKind.CloseParenthesisToken or SyntaxKind.EndOfFileToken))
+                {
+                    payload.Add(ParseTypeReference());
+                    SkipLineBreaks();
+                    if (Current.Kind != SyntaxKind.CommaToken)
+                        break;
+                    NextToken();
+                    SkipLineBreaks();
+                }
+                MatchToken(SyntaxKind.CloseParenthesisToken);
+            }
+            int end = payload.Count == 0 ? name.Span.End : Current.Span.Start;
+            variants.Add(new EnumVariantSyntax(name, payload, TextSpan.FromBounds(name.Span.Start, end)));
+            if (Current.Kind == SyntaxKind.CommaToken)
+                NextToken();
+            else if (Current.Kind is not (SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken or
+                         SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+                Diagnostics.Report("FLET1101", "Expected a comma, ';', or a line break between enum variants.",
+                    _source, Current.Span);
+            SkipSeparators();
+        }
+        SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
+        return new EnumDeclarationSyntax(keyword, identifier, openBrace, variants, closeBrace);
     }
 
     private InterfaceDeclarationSyntax ParseInterfaceDeclaration()
@@ -1284,6 +1327,12 @@ internal sealed partial class Parser
         {
             TypeReferenceSyntax type = ParseTypeReference();
             return ParseGenericConstructionExpression(type);
+        }
+
+        if (Current.Kind == SyntaxKind.DotToken && Peek(1).Kind == SyntaxKind.IdentifierToken)
+        {
+            SyntaxToken dot = NextToken();
+            return new ContextualMemberAccessExpressionSyntax(dot, NextToken());
         }
 
         if (Current.Kind == SyntaxKind.OpenBracketToken)
