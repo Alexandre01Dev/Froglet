@@ -129,8 +129,11 @@ internal sealed partial class BytecodeCompiler
         EmitDeferredScope(_deferredScopes[^1]);
         Emit(OpCode.Halt, _sourceGraph.Entry.SyntaxTree.Root.EndOfFileToken.Span);
 
-        foreach (FunctionBuilder function in _functionBuilders)
-            CompileFunction(function);
+        for (int functionIndex = 0; functionIndex < _functionBuilders.Count; functionIndex++)
+            CompileFunction(_functionBuilders[functionIndex]);
+
+        PatchCapturedLoopCells();
+        ValidateRealTimeClosureBytecode();
 
         if (_diagnostics.Count > 0)
             return new FletCompilationResult(null, _diagnostics.ToArray(), _sourceGraph.Features);
@@ -440,6 +443,7 @@ internal sealed partial class BytecodeCompiler
         bool isKnownReferenceType = _currentModule.Classes.ContainsKey(inferredExpressionType) ||
             _host.IsKnownType(inferredExpressionType) && !FletTypeFacts.IsBuiltIn(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.String ||
+            FletTypeFacts.IsFunctionType(inferredExpressionType) ||
             FletTypeFacts.IsListType(inferredExpressionType) ||
             FletTypeFacts.IsMapType(inferredExpressionType) ||
             FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _);
@@ -458,6 +462,7 @@ internal sealed partial class BytecodeCompiler
                 typeName,
                 inferredTypeName,
                 KnownLengthUnit: knownLengthUnit));
+            ReserveFreshLoopCell(currentScope[name], variable.Span);
             Emit(OpCode.StoreLocal, localSlot, variable.Span);
             return;
         }
@@ -473,6 +478,8 @@ internal sealed partial class BytecodeCompiler
             KnownLengthUnit: knownLengthUnit);
         currentScope.Add(name, symbol);
         _globalNames.Add(isTopLevel ? name : $"$local:{slot}:{name}");
+        if (_loopContexts.Count > 0)
+            ReserveFreshLoopCell(symbol, variable.Span, includeGlobal: true);
         Emit(OpCode.StoreGlobal, slot, variable.Span);
     }
 
@@ -661,9 +668,12 @@ internal sealed partial class BytecodeCompiler
                 return;
             }
 
-            OpCode opCode = symbol.Storage == VariableStorage.Local
-                ? OpCode.CreateLocalReference
-                : OpCode.CreateGlobalReference;
+            OpCode opCode = symbol.Storage switch
+            {
+                VariableStorage.Local => OpCode.CreateLocalReference,
+                VariableStorage.Upvalue => OpCode.CreateUpvalueReference,
+                _ => OpCode.CreateGlobalReference
+            };
             Emit(opCode, symbol.Slot, name.Span);
             return;
         }
@@ -1784,7 +1794,7 @@ internal sealed partial class BytecodeCompiler
         if (_currentFunction is null && _scopes.Count == 1)
             return;
 
-        Report("FLET1208", "Nested functions and closures are not supported yet.", function.Span);
+        CompileLocalFunction(function);
     }
 
     private void CompileEventDeclaration(EventDeclarationSyntax eventDeclaration)
@@ -1802,6 +1812,8 @@ internal sealed partial class BytecodeCompiler
         _deferredScopes.Clear();
         _finallyScopes.Clear();
         _scopes.Add(_currentModule.GlobalScope);
+        if (function.EnclosingScopes is not null)
+            _scopes.AddRange(function.EnclosingScopes);
         _deferredScopes.Add([]);
         function.EntryPoint = _instructions.Count;
         int parameterOffset = function.DeclaringClass is null || function.IsStatic ? 0 : 1;
@@ -2070,6 +2082,7 @@ internal sealed partial class BytecodeCompiler
 
         int catchEntry = _instructions.Count;
         PatchEnterTry(enterTry, catchEntry);
+        ReserveFreshLoopCell(errorSymbol, tryStatement.CatchClauses[0].ErrorParameter.Span, includeGlobal: true);
         EmitStore(errorSymbol, tryStatement.CatchClauses[0].ErrorParameter.Span);
         EmitDeferredScope(tryDeferred);
 
@@ -2299,6 +2312,7 @@ internal sealed partial class BytecodeCompiler
             ValidateTypeReference(typeTest.Type);
             VariableSymbol binding = AllocateTemporary("type-binding", typeTest.Type.Name);
             CompileExpression(typeTest.Expression);
+            ReserveFreshLoopCell(binding, typeTest.BindingIdentifier.Span, includeGlobal: true);
             EmitStore(binding, typeTest.BindingIdentifier.Span);
             EmitLoad(binding, typeTest.BindingIdentifier.Span);
             Emit(OpCode.TypeIs, AddConstant(FletValue.FromString(typeTest.Type.Name)), typeTest.Span);
@@ -2405,6 +2419,7 @@ internal sealed partial class BytecodeCompiler
         EmitLoad(version, forStatement.Collection.Span);
         Emit(OpCode.GetIterationItem, forStatement.Identifier.Span);
         EmitCopyIfStruct(itemType, forStatement.Identifier.Span);
+        ReserveFreshLoopCell(item, forStatement.Identifier.Span, includeGlobal: true);
         EmitStore(item, forStatement.Identifier.Span);
         CompileBlockStatement(forStatement.Body);
         _scopes.RemoveAt(_scopes.Count - 1);
@@ -2468,6 +2483,7 @@ internal sealed partial class BytecodeCompiler
         VariableSymbol item = AllocateTemporary("range-item", FletTypeFacts.Int);
         loopScope.Add(forStatement.Identifier.Text, item);
         EmitLoad(index, forStatement.Identifier.Span);
+        ReserveFreshLoopCell(item, forStatement.Identifier.Span, includeGlobal: true);
         EmitStore(item, forStatement.Identifier.Span);
         CompileBlockStatement(forStatement.Body);
         _scopes.RemoveAt(_scopes.Count - 1);
@@ -2552,6 +2568,9 @@ internal sealed partial class BytecodeCompiler
             case NameExpressionSyntax name:
                 CompileNameExpression(name);
                 break;
+            case AnonymousFunctionExpressionSyntax anonymous:
+                CompileAnonymousFunction(anonymous);
+                break;
             case NamedArgumentSyntax named:
                 CompileStrayNamedArgument(named);
                 break;
@@ -2634,8 +2653,7 @@ internal sealed partial class BytecodeCompiler
     {
         if (TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) && symbol is not null)
         {
-            OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.LoadLocal : OpCode.LoadGlobal;
-            Emit(opCode, symbol.Slot, name.Span);
+            EmitLoad(symbol, name.Span);
             if (symbol.IsReference)
                 Emit(OpCode.LoadReference, name.Span);
             return;
@@ -2643,6 +2661,12 @@ internal sealed partial class BytecodeCompiler
 
         if (TryCompileConstantName(name))
             return;
+
+        if (TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) && function is not null)
+        {
+            Emit(OpCode.MakeClosure, function.Id, name.Span);
+            return;
+        }
 
         Report("FLET1202", $"Undefined name '{name.IdentifierToken.Text}'.", name.Span);
         Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), name.Span);
@@ -2710,8 +2734,7 @@ internal sealed partial class BytecodeCompiler
         {
             if (valueRequired)
                 Emit(OpCode.Duplicate, assignment.Span);
-            OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.StoreLocal : OpCode.StoreGlobal;
-            Emit(opCode, symbol.Slot, assignment.Span);
+            EmitStore(symbol, assignment.Span);
         }
     }
 
@@ -3324,15 +3347,29 @@ internal sealed partial class BytecodeCompiler
                 CompileQualifiedModuleCall(call, qualifiedName, memberAccess.Span);
                 return;
             }
-            CompileMemberMethodCall(call, memberAccess);
+            if (FletTypeFacts.IsFunctionType(InferMemberAccessType(memberAccess)))
+                CompileCallValue(call);
+            else
+                CompileMemberMethodCall(call, memberAccess);
             return;
         }
 
         if (call.Target is not NameExpressionSyntax name)
         {
-            Report("FLET1203", "Only direct function calls are supported in this compiler milestone.",
-                call.Target.Span);
-            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            string targetType = InferExpressionType(call.Target);
+            if (targetType != FletTypeFacts.Any && !FletTypeFacts.IsFunctionType(targetType))
+            {
+                Report("FLET1203", "The called expression is not a function value.", call.Target.Span);
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+                return;
+            }
+            CompileCallValue(call);
+            return;
+        }
+
+        if (TryLookupVariable(name.IdentifierToken.Text, out _))
+        {
+            CompileCallValue(call);
             return;
         }
 
@@ -3584,6 +3621,12 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileMemberAccessExpression(MemberAccessExpressionSyntax memberAccess)
     {
+        if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
+            TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
+        {
+            Emit(OpCode.MakeClosure, function.Id, memberAccess.Span);
+            return;
+        }
         if (TryCompileConstantMemberAccess(memberAccess))
             return;
         if (memberAccess.IsSafe)
@@ -4390,6 +4433,13 @@ internal sealed partial class BytecodeCompiler
     {
         if (type is null)
             return;
+        if (type.IsFunction)
+        {
+            foreach (TypeReferenceSyntax parameterType in type.TypeArguments)
+                ValidateTypeReference(parameterType);
+            ValidateTypeReference(type.FunctionReturnType);
+            return;
+        }
 
         if (type.BaseName.Length > 0 &&
             !_host.IsKnownType(type.BaseName) &&
@@ -4909,6 +4959,9 @@ internal sealed partial class BytecodeCompiler
         ChildBlockSyntax => FletTypeFacts.List,
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
+        NameExpressionSyntax name when TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) &&
+            function is not null => InferFunctionType(function.Parameters, function.ReturnType),
+        AnonymousFunctionExpressionSyntax anonymous => InferFunctionType(anonymous.Parameters, anonymous.ReturnType),
         AssignmentExpressionSyntax assignment
             when TryLookupVariable(assignment.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? InferExpressionType(assignment.Expression),
@@ -4922,6 +4975,7 @@ internal sealed partial class BytecodeCompiler
         ThrowExpressionSyntax => FletTypeFacts.Never,
         IsExpressionSyntax => FletTypeFacts.Bool,
         GenericConstructionExpressionSyntax construction => construction.Type.Name,
+        CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: NameExpressionSyntax name }
             when name.IdentifierToken.Text == FletTypeFacts.Error => FletTypeFacts.Error,
         CallExpressionSyntax { Target: NameExpressionSyntax name }
@@ -4950,6 +5004,9 @@ internal sealed partial class BytecodeCompiler
 
     private string InferMemberAccessType(MemberAccessExpressionSyntax memberAccess)
     {
+        if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
+            TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
+            return InferFunctionType(function.Parameters, function.ReturnType);
         string explicitOptionalType = InferExpressionType(memberAccess.Receiver);
         if (FletTypeFacts.TryGetOptionalValueType(explicitOptionalType, out string optionalValueType))
         {
@@ -5391,7 +5448,15 @@ internal sealed partial class BytecodeCompiler
         for (int index = _scopes.Count - 1; index >= 0; index--)
         {
             if (_scopes[index].TryGetValue(name, out symbol))
+            {
+                if (_currentFunction is not null && symbol.Storage == VariableStorage.Global &&
+                    _loopGlobalSlots.Contains(symbol.Slot))
+                    symbol = CaptureGlobalVariable(_currentFunction, symbol);
+                else if (symbol.Owner is not null && _currentFunction is not null &&
+                    !ReferenceEquals(symbol.Owner, _currentFunction))
+                    symbol = CaptureVariable(_currentFunction, symbol);
                 return true;
+            }
         }
 
         symbol = null;
@@ -5418,19 +5483,25 @@ internal sealed partial class BytecodeCompiler
 
     private void EmitLoad(VariableSymbol symbol, TextSpan span)
     {
-        OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.LoadLocal : OpCode.LoadGlobal;
+        OpCode opCode = symbol.Storage switch
+        {
+            VariableStorage.Local => OpCode.LoadLocal,
+            VariableStorage.Upvalue => OpCode.LoadUpvalue,
+            _ => OpCode.LoadGlobal
+        };
         Emit(opCode, symbol.Slot, span);
     }
 
-    private void EmitRawLoad(VariableSymbol symbol, TextSpan span)
-    {
-        OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.LoadLocal : OpCode.LoadGlobal;
-        Emit(opCode, symbol.Slot, span);
-    }
+    private void EmitRawLoad(VariableSymbol symbol, TextSpan span) => EmitLoad(symbol, span);
 
     private void EmitStore(VariableSymbol symbol, TextSpan span)
     {
-        OpCode opCode = symbol.Storage == VariableStorage.Local ? OpCode.StoreLocal : OpCode.StoreGlobal;
+        OpCode opCode = symbol.Storage switch
+        {
+            VariableStorage.Local => OpCode.StoreLocal,
+            VariableStorage.Upvalue => OpCode.StoreUpvalue,
+            _ => OpCode.StoreGlobal
+        };
         Emit(opCode, symbol.Slot, span);
     }
 
@@ -5508,7 +5579,7 @@ internal sealed partial class BytecodeCompiler
     {
         if (receiver is NameExpressionSyntax { IdentifierToken.Text: "this" })
         {
-            classBuilder = _currentFunction?.DeclaringClass ?? _currentValidationFunction?.DeclaringClass;
+            classBuilder = GetLexicalDeclaringClass();
             if (classBuilder is not null)
                 return true;
         }
@@ -5539,7 +5610,7 @@ internal sealed partial class BytecodeCompiler
         out ClassBuilder? baseClass,
         out MethodBuilder? method)
     {
-        ClassBuilder? declaringClass = _currentFunction?.DeclaringClass ?? _currentValidationFunction?.DeclaringClass;
+        ClassBuilder? declaringClass = GetLexicalDeclaringClass();
         baseClass = declaringClass?.BaseClass;
         if (baseClass is null)
         {
@@ -5609,7 +5680,8 @@ internal sealed partial class BytecodeCompiler
     private enum VariableStorage : byte
     {
         Global,
-        Local
+        Local,
+        Upvalue
     }
 
     private sealed record VariableSymbol(
@@ -5619,7 +5691,8 @@ internal sealed partial class BytecodeCompiler
         string? TypeName,
         string? InferredTypeName,
         bool IsReference = false,
-        LengthUnit? KnownLengthUnit = null);
+        LengthUnit? KnownLengthUnit = null,
+        FunctionBuilder? Owner = null);
 
     private sealed record ConditionBinding(string Name, VariableSymbol Symbol);
 
@@ -5670,6 +5743,9 @@ internal sealed partial class BytecodeCompiler
 
         public BlockStatementSyntax Body { get; } = body;
 
+        public bool MayCreateClosures { get; } = body.DescendantsAndSelf().Any(node =>
+            node is AnonymousFunctionExpressionSyntax or FunctionDeclarationSyntax);
+
         public ModuleState Module { get; } = module;
 
         public TypeReferenceSyntax? ReturnType { get; } = returnType;
@@ -5691,6 +5767,16 @@ internal sealed partial class BytecodeCompiler
         public int LocalCount { get; set; }
 
         public int NextLocalSlot { get; set; }
+
+        public FunctionBuilder? Parent { get; set; }
+
+        public List<Dictionary<string, VariableSymbol>>? EnclosingScopes { get; set; }
+
+        public HashSet<int> CapturedLocals { get; } = [];
+
+        public List<FletCapture> Captures { get; } = [];
+
+        public Dictionary<(int FunctionId, int Slot), int> CaptureSlots { get; } = [];
 
         public string InferredReturnTypeName { get; private set; } = FletTypeFacts.Void;
 
@@ -5733,7 +5819,11 @@ internal sealed partial class BytecodeCompiler
                 EntryPoint,
                 parameters.ToArray(),
                 LocalCount,
-                IsConstructor ? DeclaringClass!.Name : ReturnType?.Name ?? InferredReturnTypeName);
+                IsConstructor ? DeclaringClass!.Name : ReturnType?.Name ?? InferredReturnTypeName)
+            {
+                CapturedLocals = CapturedLocals.Order().ToArray(),
+                Captures = Captures.ToArray()
+            };
         }
 
         public FletEventHandler ToEventHandler() => new(
@@ -5973,10 +6063,22 @@ internal sealed partial class BytecodeCompiler
     }
 
     private bool CanAccessField(FieldBuilder field, ClassBuilder classBuilder) =>
-        !field.IsPrivate || ReferenceEquals(_currentFunction?.DeclaringClass, field.DeclaringType);
+        !field.IsPrivate || ReferenceEquals(GetLexicalDeclaringClass(), field.DeclaringType);
 
     private bool CanWriteField(FieldBuilder field, ClassBuilder classBuilder) =>
-        !field.IsReadOnly || ReferenceEquals(_currentFunction?.DeclaringClass, field.DeclaringType);
+        !field.IsReadOnly || ReferenceEquals(GetLexicalDeclaringClass(), field.DeclaringType);
+
+    private ClassBuilder? GetLexicalDeclaringClass()
+    {
+        for (FunctionBuilder? function = _currentFunction ?? _currentValidationFunction;
+             function is not null;
+             function = function.Parent)
+        {
+            if (function.DeclaringClass is not null)
+                return function.DeclaringClass;
+        }
+        return null;
+    }
 
     private sealed class LoopContext(int? continueTarget, int deferredScopeCount, int finallyScopeCount)
     {

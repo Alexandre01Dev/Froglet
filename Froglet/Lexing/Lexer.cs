@@ -437,6 +437,10 @@ public sealed class Lexer
                 kind = SyntaxKind.PercentEqualsToken;
                 _position += 2;
                 break;
+            case '=' when Peek(1) == '>':
+                kind = SyntaxKind.ArrowToken;
+                _position += 2;
+                break;
             case '=' when Peek(1) == '=':
                 kind = SyntaxKind.EqualsEqualsToken;
                 _position += 2;

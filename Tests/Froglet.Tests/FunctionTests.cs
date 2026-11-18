@@ -243,23 +243,32 @@ public sealed class FunctionTests
     }
 
     [Fact]
-    public void Compile_ReportsDuplicateParametersAndNestedFunctions()
+    public void Compile_ReportsDuplicateParameters()
     {
-        const string source = """
-            fun outer(value, value) {
-                fun inner() {
-                    return 1;
-                }
-                return value;
-            }
-            """;
-
         FletCompilationResult compilation = FletCompilation
-            .Create(source)
+            .Create("fun outer(value, value) { return value; }")
             .Compile(CreateHost(TextWriter.Null));
 
-        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1208");
         Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1209");
+    }
+
+    [Fact]
+    public void Execute_NestedFunctionCapturesOuterParameter()
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        FletCompilationResult compilation = FletCompilation.Create("""
+            fun outer(value) {
+                fun inner() { return value; }
+                return inner;
+            }
+            var f = outer(42);
+            print(f());
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult result = new FletVirtualMachine(compilation.Module!, host).Execute();
+        Assert.True(result.IsSuccess, result.Error?.ToString());
+        Assert.Equal($"42{Environment.NewLine}", output.ToString());
     }
 
     private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()

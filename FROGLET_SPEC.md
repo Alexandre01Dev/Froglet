@@ -525,7 +525,11 @@ These forms have the same type-checking behavior. Type-first declarations provid
 removing the concise inferred form used for local values.
 
 Scope is lexical. Blocks and functions create scopes. Assignment targets the nearest declaration, and assigning an
-undeclared name raises `NameError`. Closures capture outer variables by reference.
+undeclared name raises `NameError`. Closures capture outer variables by reference in shared heap cells; sibling and
+transitively nested closures observe the same mutations, even after the creating function returns. Noncaptured locals
+remain ordinary frame slots. Each `for` iteration has a fresh loop-variable cell when captured, as do captured local
+declarations reached repeatedly. Module globals are shared by the runtime. Closure values belong to the VM instance
+that created them and cannot be invoked in another instance.
 
 ```haxe
 var count = 0;
@@ -557,8 +561,11 @@ the host.
 
 Ref annotations are invariant. `Int` is not compatible with `ref Float`, despite ordinary Int-to-Float widening,
 because the callee could write a Float into Int storage. Untyped refs remain dynamic and are validated when used.
-The VM representation for script variables, object fields, and native properties is allocation-free. C# generated
-bindings use an external reference cell and copy its final value back to the C# `ref` argument.
+Ordinary uncaptured VM local references are allocation-free; captured locals use heap cells, which also serve `ref`
+arguments targeting them. C# generated bindings use an external reference cell and copy its final value back to the
+C# `ref` argument. A closure may not capture a `ref` alias or a `ref` parameter (`FLET1287`), even if it is invoked
+immediately; escape analysis is not yet implemented. Capturing the underlying ordinary local and passing it as `ref`
+inside the closure is supported.
 
 ## 7. Operators
 
@@ -698,6 +705,26 @@ move(player, 10, dy: -5);
 ```
 
 A function without explicit `return` returns `null`.
+
+Anonymous functions are values: `fun(x: Int): Int { return x + 1; }` or `fun(x) => x + 1`.
+Named functions can also be used as values, and nested named declarations produce closures (including self-recursion).
+A local function is visible after its declaration and in its own body; local forward and mutual recursion are not yet
+supported. Values can be returned, placed in collections, passed to functions, and stored for non-real-time event
+handlers. Calling a non-function value fails with `FLET2028`; wrong indirect-call arity fails with `FLET2029`.
+
+Function type references use `fun(Int, String): T`. Signatures are invariant; a fully annotated lambda or named
+function can be checked statically, while values flowing through `Any` are checked against the exact runtime signature.
+Unannotated parameter or result types are not inferred from an expected functional type. A nested named function's
+local binding is dynamic unless explicitly assigned to a functional type; its arity and parameter types are then
+checked at runtime. Function type syntax does not express `ref` parameters or a nullable function value;
+`Optional<fun(...): T>` can represent the latter. Indirect calls
+accept positional arguments only: named arguments and omitted defaults remain available only to statically resolved
+calls. Lambda and nested-function parameter defaults are not supported. Dynamic calls and closure creation are
+conservatively rejected in real-time callbacks (`FLET5004`).
+
+The VM executes function values and closure cells. The typed IL backend intentionally reports `FLETIL1405` for closure
+bytecode, captured locals or function-type signatures and falls back to the VM; unrelated functions remain eligible for
+IL. Function values preserve identity, not structural equality.
 
 Defaults and named arguments are bound entirely at compile time for calls to statically resolved Froglet functions,
 methods (instance, static, `super`) and constructors. A call is rewritten into a positional call in parameter order,
@@ -1531,7 +1558,8 @@ functionDecl    = "fun", IDENTIFIER, "(", [parameters], ")",
                   [":", typeRef], block ;
 parameters      = parameter, {",", parameter} ;
 parameter       = ["ref"], IDENTIFIER, [":", typeRef], ["=", expression] ;
-typeRef         = IDENTIFIER, ["<", typeRef, {",", typeRef}, ">"] ;
+typeRef         = IDENTIFIER, ["<", typeRef, {",", typeRef}, ">"], ["?"]
+                | "fun", "(", [typeRef, {",", typeRef}], ")", ":", typeRef ;
 
 statement       = block
                 | ifStatement
@@ -1605,7 +1633,7 @@ ifExpression    = "if", lineBreaks, "(", lineBreaks, expression, lineBreaks, ")"
                   lineBreaks, expression, lineBreaks, "else", lineBreaks, expression ;
 lineBreaks      = {NEWLINE} ;
 resultConstructor = ("Ok" | "Err"), "(", expression, ")" ;
-anonymousFunction = "fun", "(", [parameters], ")", [":", typeRef], block ;
+anonymousFunction = "fun", "(", [parameters], ")", [":", typeRef], (block | "=>", expression) ;
 listLiteral     = "[", [expression, {",", expression}], "]" ;
 mapLiteral      = "{", [mapEntry, {",", mapEntry}], "}" ;
 mapEntry        = mapKey, ":", expression ;

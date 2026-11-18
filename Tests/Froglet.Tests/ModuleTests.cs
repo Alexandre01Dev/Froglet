@@ -246,6 +246,26 @@ public sealed class ModuleTests
     }
 
     [Fact]
+    public void CompileAndExecute_QualifiedSourceFunctionsAreValues()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.math as math;
+            var f: fun(Int, Int): Int = math.add;
+            Int result = f(20, 22);
+            """);
+        project.Write("game/math.flet", "export fun add(a: Int, b: Int): Int { return a + b; }");
+        FletHost host = CreateStandardHost();
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("result", out FletValue result));
+        Assert.Equal(FletValue.FromInteger(42), result);
+    }
+
+    [Fact]
     public void CompileAndExecute_UnaliasedIncludeExposesSourceExportsGlobally()
     {
         using TemporaryModuleProject project = new();

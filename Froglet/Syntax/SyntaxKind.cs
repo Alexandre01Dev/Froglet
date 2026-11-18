@@ -147,5 +147,7 @@ public enum SyntaxKind
     InterpolatedStringExpressionPart,
     ChildBlock,
     IfExpression,
-    UnitNumberToken
+    UnitNumberToken,
+    ArrowToken,
+    AnonymousFunctionExpression
 }

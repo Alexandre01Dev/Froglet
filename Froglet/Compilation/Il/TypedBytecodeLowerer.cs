@@ -20,10 +20,31 @@ internal sealed class TypedBytecodeLowerer(
     {
         typedFunction = null;
         failureReason = null;
+        int endPoint = loweredModule.GetExtentEnd(function.EntryPoint);
+        Instruction? closureInstruction = null;
+        for (int index = function.EntryPoint; index >= 0 && index < endPoint && index < _module.Instructions.Count;
+             index++)
+        {
+            Instruction candidate = _module.Instructions[index];
+            if (candidate.OpCode is OpCode.MakeClosure or OpCode.LoadUpvalue or OpCode.StoreUpvalue or
+                OpCode.CreateUpvalueReference or OpCode.CallValue or OpCode.FreshLocalCell or OpCode.FreshGlobalCell)
+            {
+                closureInstruction = candidate;
+                break;
+            }
+        }
+        if (function.Captures.Count != 0 || function.CapturedLocals.Count != 0 || closureInstruction is not null ||
+            function.ReturnTypeName?.Contains("fun(", StringComparison.Ordinal) == true ||
+            function.Parameters.Any(parameter => parameter.TypeName?.Contains("fun(", StringComparison.Ordinal) == true))
+        {
+            failureReason = Fallback(FletIlFallbackCode.ClosureUnsupported,
+                "Function values and captured cells require the VM.", function,
+                closureInstruction ?? EntryInstruction(function));
+            return false;
+        }
         if (!TryGetSignature(function, out IlValueType[] parameterTypes, out IlValueType returnType, out failureReason))
             return false;
 
-        int endPoint = loweredModule.GetExtentEnd(function.EntryPoint);
         FlowState?[] states = new FlowState?[endPoint - function.EntryPoint];
         IlValueType?[] initialLocals = new IlValueType?[function.LocalCount];
         IlValueType?[] initialGlobals = knownGlobalTypes is null
@@ -211,6 +232,16 @@ internal sealed class TypedBytecodeLowerer(
         failureReason = null;
         switch (instruction.OpCode)
         {
+            case OpCode.MakeClosure:
+            case OpCode.LoadUpvalue:
+            case OpCode.StoreUpvalue:
+            case OpCode.CreateUpvalueReference:
+            case OpCode.CallValue:
+            case OpCode.FreshLocalCell:
+            case OpCode.FreshGlobalCell:
+                failureReason = Fallback(FletIlFallbackCode.ClosureUnsupported,
+                    "Function values and captured cells require the VM.", function, instruction);
+                return false;
             case OpCode.LoadConstant:
                 if (!TryGetConstantType(function, instruction, out IlValueType constantType, out failureReason))
                     return false;
@@ -1131,9 +1162,12 @@ internal sealed class TypedBytecodeLowerer(
             FletValueKind.String or FletValueKind.Null)
             return true;
 
-        FletIlFallbackCode fallbackCode = value.Kind is FletValueKind.Length or FletValueKind.LengthUnit
-            ? FletIlFallbackCode.DimensionalValueUnsupported
-            : FletIlFallbackCode.UnsupportedConstantKind;
+        FletIlFallbackCode fallbackCode = value.Kind switch
+        {
+            FletValueKind.Length or FletValueKind.LengthUnit => FletIlFallbackCode.DimensionalValueUnsupported,
+            FletValueKind.Function => FletIlFallbackCode.ClosureUnsupported,
+            _ => FletIlFallbackCode.UnsupportedConstantKind
+        };
         failureReason = Fallback(
             fallbackCode,
             $"Constant kind '{value.Kind}' is not supported by the typed IL backend yet.",

@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 693 Froglet tests passing after A4/A5/A6 integration
+- [x] Test baseline: 735 Froglet tests passing with A2 closures
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -23,7 +23,8 @@ not imply that every future backend or ecosystem integration is complete.
 - [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
 - [x] Interpolated strings with nested expressions, nested strings/braces, and escaped dollar signs
 - [x] Stack-based bytecode VM with source-mapped runtime failures
-- [x] All declared bytecode opcodes, including child accumulation, have dynamic IL lowering cases
+- [x] All declared bytecode opcodes have explicit typed-IL handling; closure opcodes intentionally fall back to the VM
+  with `FLETIL1405`
 - [x] Whole-module compilation for module initialization, functions, and event handlers
 - [x] Explicit VM selection when dynamic code is unavailable or IL inference rejects a module
 - [x] Structured, source-mapped IL fallback reasons with stable `FLETIL` codes, categories, and support levels
@@ -49,6 +50,12 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `if`, `else`, `while`, and `for`/`in` iteration
 - [x] Value-producing `if (...) ... else ...` expressions with branch type joining and lazy evaluation
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
+- [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
+- [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns
+- [x] Indirect positional calls, invariant `fun(...): T` contracts, and VM event callbacks holding closures
+- [x] Conservative `FLET1287` rejection of all captured `ref` aliases/parameters and `FLETIL1405` fallback
+- [ ] Local forward/mutual recursion, contextual lambda type inference, nullable `fun` suffixes, and named/default
+  arguments on function values (see `FROGLET_SPEC.md` §10 for current boundaries)
 - [x] Positional parameters, typed parameters and returns, trailing optional parameters, and explicit `ref`
 - [x] Constant default parameter values and compile-time named arguments for functions, methods, and constructors
 - [x] Same-line trailing child-builder blocks with scoped locals, conditional/loop collection, recursive List splicing,
@@ -66,7 +73,7 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
 `Tests/Froglet.Tests/UnitLiteralTests.cs`, `Tests/Froglet.Tests/CollectionTests.cs`,
 `Tests/Froglet.Tests/NamedArgumentTests.cs`, `Tests/Froglet.Tests/IfExpressionTests.cs`,
-`Tests/Froglet.Tests/ChildBlockTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
+`Tests/Froglet.Tests/ClosureTests.cs`, `Tests/Froglet.Tests/ChildBlockTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
 
 ## Type System and Nullability
 

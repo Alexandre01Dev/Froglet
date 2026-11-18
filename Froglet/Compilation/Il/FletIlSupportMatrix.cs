@@ -13,9 +13,10 @@ public sealed record FletIlSupportEntry(
     string Description);
 
 /// <summary>
-/// The authoritative matrix of typed-IL support. Every declared bytecode opcode has a lowering
-/// case, so <see cref="SupportedOpcodes"/> lists the complete opcode set; a future opcode without
-/// a lowering case surfaces as <see cref="FletIlFallbackCode.UnsupportedOpcode"/> instead of an
+/// The authoritative matrix of typed-IL support. Every declared bytecode opcode has an explicit
+/// handling case, including intentional VM fallbacks. For compatibility <see cref="SupportedOpcodes"/>
+/// lists those handled opcodes; a future opcode without a case surfaces as
+/// <see cref="FletIlFallbackCode.UnsupportedOpcode"/> instead of an
 /// undocumented failure. Every <see cref="FletIlFallbackCode"/> owns exactly one entry describing
 /// its category, cross-backend support level, and affected construct.
 /// </summary>
@@ -28,7 +29,7 @@ public static class FletIlSupportMatrix
     public static IReadOnlyList<FletIlSupportEntry> Entries { get; } =
         EntriesByCode.Values.OrderBy(entry => (int)entry.Code).ToArray();
 
-    /// <summary>Every declared bytecode opcode; each one has a typed IL lowering case today.</summary>
+    /// <summary>Every declared opcode handled by typed IL, including explicit VM fallback cases.</summary>
     public static IReadOnlyList<OpCode> SupportedOpcodes { get; } = Enum.GetValues<OpCode>();
 
     public static FletIlSupportEntry GetEntry(FletIlFallbackCode code) =>
@@ -209,8 +210,8 @@ public static class FletIlSupportMatrix
             FletIlFallbackCategory.Construct,
             FletIlSupportLevel.TemporarilyLimited,
             "bytecode opcode",
-            "The opcode has no typed IL lowering case. Every currently declared opcode is covered; " +
-            "this code guards future opcodes."),
+            "The opcode has no typed IL handling case. Declared opcodes are either lowered or explicitly " +
+            "routed to the VM; this code guards future opcodes."),
         Entry(
             FletIlFallbackCode.UnsupportedConstantKind,
             FletIlFallbackCategory.Construct,
@@ -230,6 +231,12 @@ public static class FletIlSupportMatrix
             "dimensional unit value",
             "Length and LengthUnit use a VM-native value representation not yet lowered by typed IL; the VM " +
             "preserves the same unit-aware behavior."),
+        Entry(
+            FletIlFallbackCode.ClosureUnsupported,
+            FletIlFallbackCategory.Construct,
+            FletIlSupportLevel.TemporarilyLimited,
+            "function values and closures",
+            "Function values and captured cells execute in the VM; typed IL does not lower them yet."),
         Entry(
             FletIlFallbackCode.NativeHostMissing,
             FletIlFallbackCategory.NativeInterop,

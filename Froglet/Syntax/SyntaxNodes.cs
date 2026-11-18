@@ -613,7 +613,11 @@ public sealed class TypeReferenceSyntax(
     SyntaxToken? greaterToken = null,
     SyntaxToken? questionToken = null,
     IReadOnlyList<SyntaxToken>? pathSegments = null,
-    IReadOnlyList<SyntaxToken>? dotTokens = null) : SyntaxNode
+    IReadOnlyList<SyntaxToken>? dotTokens = null,
+    SyntaxToken? functionOpenToken = null,
+    SyntaxToken? functionCloseToken = null,
+    SyntaxToken? functionColonToken = null,
+    TypeReferenceSyntax? functionReturnType = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.TypeReference;
 
@@ -633,18 +637,25 @@ public sealed class TypeReferenceSyntax(
 
     public SyntaxToken? QuestionToken { get; } = questionToken;
 
+    public SyntaxToken? FunctionOpenToken { get; } = functionOpenToken;
+    public SyntaxToken? FunctionCloseToken { get; } = functionCloseToken;
+    public SyntaxToken? FunctionColonToken { get; } = functionColonToken;
+    public TypeReferenceSyntax? FunctionReturnType { get; } = functionReturnType;
+    public bool IsFunction => FunctionOpenToken is not null;
     public bool IsNullable => QuestionToken is not null;
 
     public string BaseName => string.Join('.', PathSegments.Select(segment => segment.Text));
 
-    public string Name => (TypeArguments.Count == 0
-        ? BaseName
-        : $"{BaseName}<{string.Join(", ", TypeArguments.Select(argument => argument.Name))}>") +
-        (IsNullable ? "?" : string.Empty);
+    public string Name => IsFunction
+        ? $"fun({string.Join(", ", TypeArguments.Select(argument => argument.Name))}): {FunctionReturnType!.Name}"
+        : (TypeArguments.Count == 0
+            ? BaseName
+            : $"{BaseName}<{string.Join(", ", TypeArguments.Select(argument => argument.Name))}>") +
+            (IsNullable ? "?" : string.Empty);
 
     public override TextSpan Span => TextSpan.FromBounds(
         NameToken.Span.Start,
-        QuestionToken?.Span.End ?? GreaterToken?.Span.End ?? PathSegments[^1].Span.End);
+        FunctionReturnType?.Span.End ?? QuestionToken?.Span.End ?? GreaterToken?.Span.End ?? PathSegments[^1].Span.End);
 }
 
 public sealed class ParameterSyntax(

@@ -1034,6 +1034,18 @@ public sealed class FletExtensionLowerer
     {
         switch (expression)
         {
+            case AnonymousFunctionExpressionSyntax anonymous:
+            {
+                BlockStatementSyntax? body = anonymous.Body is null
+                    ? null : (BlockStatementSyntax)RewriteStatement(anonymous.Body, depth);
+                ExpressionSyntax? value = anonymous.ExpressionBody is null
+                    ? null : RewriteExpression(anonymous.ExpressionBody, depth);
+                return ReferenceEquals(body, anonymous.Body) && ReferenceEquals(value, anonymous.ExpressionBody)
+                    ? anonymous
+                    : new AnonymousFunctionExpressionSyntax(anonymous.FunKeyword, anonymous.OpenParenthesisToken,
+                        anonymous.Parameters, anonymous.CloseParenthesisToken, anonymous.ReturnTypeColonToken,
+                        anonymous.ReturnType, body, anonymous.ArrowToken, value);
+            }
             case ExtensionExpressionSyntax extension:
             {
                 FletDeclarationTemplate? template = extension.Definition.Lowering.Declarations
