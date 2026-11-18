@@ -1,0 +1,17 @@
+class Resource : Disposable {
+    fun dispose(): Int {
+        print("disposed");
+        return 0;
+    }
+}
+
+try {
+    defer print("outer cleanup");
+    using Resource resource = Resource() {
+        defer print("inner cleanup");
+        throw Error("FAILED", "operation failed");
+    }
+}
+catch (error: Error) {
+    print("caught", error.code);
+}

@@ -7,6 +7,73 @@ public sealed class FletHostBuilder
     private readonly List<Froglet.Extensions.FletPackage> _packages = [];
     private readonly Dictionary<string, Froglet.Extensions.IFletLoweringHandler> _loweringHandlers =
         new(StringComparer.Ordinal);
+    private readonly Dictionary<string, IFletSourceModuleProvider> _sourceModuleProviders =
+        new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, IFletGeneratedModuleProvider> _generatedModuleProviders =
+        new(StringComparer.Ordinal);
+    private readonly List<Froglet.ProjectSystem.IFletManifestDirectiveProvider> _manifestDirectiveProviders = [];
+
+    /// <summary>
+    /// Registers a provider turning files with its claimed extensions into typed constant modules for
+    /// <c>include "path.ext" as alias</c>. <c>.flet</c> cannot be claimed.
+    /// </summary>
+    public FletHostBuilder AddSourceModuleProvider(IFletSourceModuleProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        if (provider.Extensions is null || provider.Extensions.Count == 0)
+            throw new ArgumentException("A source module provider must claim at least one extension.", nameof(provider));
+
+        foreach (string extension in provider.Extensions)
+        {
+            if (string.IsNullOrWhiteSpace(extension) || extension[0] != '.' || extension.Length < 2 ||
+                extension.IndexOfAny(['/', '\\', ' ']) >= 0)
+            {
+                throw new ArgumentException($"Invalid source module extension '{extension}'.", nameof(provider));
+            }
+            if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException("The '.flet' extension belongs to Froglet itself.", nameof(provider));
+            if (_sourceModuleProviders.ContainsKey(extension))
+                throw new InvalidOperationException($"Extension '{extension}' is already claimed by another provider.");
+        }
+
+        foreach (string extension in provider.Extensions)
+            _sourceModuleProviders.Add(extension, provider);
+        return this;
+    }
+
+    /// <summary>Registers a provider generating a Froglet source module under a virtual module name.</summary>
+    public FletHostBuilder AddGeneratedModuleProvider(IFletGeneratedModuleProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        string name = provider.ModuleName;
+        if (string.IsNullOrWhiteSpace(name) || !name.Split('.').All(IsIdentifier))
+            throw new ArgumentException($"Invalid generated module name '{name}'.", nameof(provider));
+        if (!_generatedModuleProviders.TryAdd(name, provider))
+            throw new InvalidOperationException($"Generated module '{name}' is already registered.");
+        return this;
+    }
+
+    /// <summary>
+    /// Registers a provider claiming manifest lines whose first word is its keyword (for example <c>web</c>).
+    /// </summary>
+    public FletHostBuilder AddManifestDirectiveProvider(Froglet.ProjectSystem.IFletManifestDirectiveProvider provider)
+    {
+        ArgumentNullException.ThrowIfNull(provider);
+        if (!Froglet.ProjectSystem.FletProjectManifestLoader.IsClaimableKeyword(provider.Keyword))
+            throw new ArgumentException($"Manifest keyword '{provider.Keyword}' cannot be claimed.", nameof(provider));
+        if (_manifestDirectiveProviders.Any(existing =>
+                string.Equals(existing.Keyword, provider.Keyword, StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException($"Manifest keyword '{provider.Keyword}' is already claimed.");
+        }
+        _manifestDirectiveProviders.Add(provider);
+        return this;
+    }
+
+    private static bool IsIdentifier(string value) =>
+        value.Length > 0 &&
+        (char.IsLetter(value[0]) || value[0] == '_') &&
+        value.Skip(1).All(character => char.IsLetterOrDigit(character) || character == '_');
 
     public FletHostBuilder AddModule(IFletModule module, bool exposeGlobally = false)
     {
@@ -163,7 +230,23 @@ public sealed class FletHostBuilder
             eventsByName,
             moduleInfos,
             features);
+        foreach (string generatedName in _generatedModuleProviders.Keys)
+        {
+            if (moduleNames.Contains(generatedName))
+            {
+                throw new InvalidOperationException(
+                    $"Generated module '{generatedName}' conflicts with a registered native module.");
+            }
+        }
+
         host.Packages = _packages.ToArray();
+        host.SourceModuleProviders = new Dictionary<string, IFletSourceModuleProvider>(
+            _sourceModuleProviders,
+            StringComparer.OrdinalIgnoreCase);
+        host.GeneratedModuleProviders = new Dictionary<string, IFletGeneratedModuleProvider>(
+            _generatedModuleProviders,
+            StringComparer.Ordinal);
+        host.ManifestDirectiveProviders = _manifestDirectiveProviders.ToArray();
         host.LoweringHandlers = new Dictionary<string, Froglet.Extensions.IFletLoweringHandler>(
             _loweringHandlers,
             StringComparer.Ordinal);

@@ -1,0 +1,19 @@
+struct Point {
+    Int x = 0;
+    fun add(value: Int): Void { this.x += value; }
+}
+class Sequence {
+    static Int value = 0;
+    static fun next(): Int {
+        Sequence.value += 1;
+        return Sequence.value;
+    }
+}
+Point left;
+left.add(4);
+Point right = left;
+Any boxed = left;
+right.add(3);
+left.add(1);
+Point unboxed = boxed;
+print(left.x, right.x, unboxed.x, left == right, Sequence.next(), Sequence.next());

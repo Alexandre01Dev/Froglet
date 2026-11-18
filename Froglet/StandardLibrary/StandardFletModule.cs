@@ -33,6 +33,18 @@ public sealed class StandardFletModule : IFletModule
                 [new FletNativeParameterInfo("values", FletTypeFacts.Any, true, "Values to display.")],
                 isVariadic: true));
 
+        module.NativeFunction(
+            "str",
+            1,
+            1,
+            Stringify,
+            realTimeSafe: false,
+            mayAllocate: true,
+            functionInterface: new FletNativeFunctionInterface(
+                "Converts a value to its Froglet display String.",
+                FletTypeFacts.String,
+                [Parameter("value", FletTypeFacts.Any, "Value to convert.")]));
+
         RegisterStringMembers(module);
         RegisterListMembers(module);
         RegisterMapMembers(module);
@@ -132,6 +144,9 @@ public sealed class StandardFletModule : IFletModule
         module.NativeProperty(FletTypeFacts.Error, "filePath", ErrorFilePath, true, false,
             Property("Source file where the error originated.", FletTypeFacts.String));
     }
+
+    private static FletCallResult Stringify(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromString(arguments[0].ToDisplayString()));
 
     private FletCallResult Print(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
     {

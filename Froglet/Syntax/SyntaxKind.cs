@@ -139,5 +139,10 @@ public enum SyntaxKind
     MapEntry,
     MapExpression,
     ExtensionDeclaration,
-    AnnotationStatement
+    AnnotationStatement,
+    NamedArgument,
+    InterpolatedStringToken,
+    InterpolatedStringExpression,
+    InterpolatedStringTextPart,
+    InterpolatedStringExpressionPart
 }

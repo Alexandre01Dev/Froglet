@@ -1,0 +1,12 @@
+fun requireValue(value: Int?): Int {
+    Int required = value ?? throw Error("VALUE_REQUIRED", "value is required");
+    return required;
+}
+
+print(requireValue(12));
+try {
+    Int missing = requireValue(null);
+}
+catch (error: Error) {
+    print(error.code, error.message);
+}

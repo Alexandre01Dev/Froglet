@@ -1,0 +1,22 @@
+class Inventory {
+    var items: List<Int> = [];
+}
+
+class Profile {
+    var name: String;
+
+    init() {
+        this.name = "frog";
+    }
+}
+
+Int score;
+Float speed;
+Bool enabled;
+Int? missing;
+List<Int> values;
+Inventory first;
+Inventory second;
+Profile profile;
+first.items.add(10);
+print(score, speed, enabled, missing == null, values.length, first.items.length, second.items.length, profile.name);

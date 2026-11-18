@@ -1,0 +1,33 @@
+class PlayerKey {
+    readonly id: Int = 0;
+
+    init(id: Int) {
+        this.id = id;
+    }
+
+    fun toString(): String {
+        return "player-key";
+    }
+
+    fun equals(other: PlayerKey): Bool {
+        return this.id == other.id;
+    }
+
+    fun hashCode(): Int {
+        return this.id;
+    }
+}
+
+PlayerKey first = PlayerKey(7);
+PlayerKey equivalent = PlayerKey(7);
+PlayerKey different = PlayerKey(8);
+Map values = {};
+values[first] = "frog";
+values[equivalent] = "toad";
+List<PlayerKey> keys = [first];
+var same = first == equivalent;
+var other = first != different;
+var value = values[equivalent];
+var count = values.length;
+var contains = keys.contains(equivalent);
+print(first);

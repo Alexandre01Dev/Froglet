@@ -72,12 +72,14 @@ public sealed class IncludeDeclarationSyntax(
     IReadOnlyList<SyntaxToken> pathSegments,
     IReadOnlyList<SyntaxToken> dotTokens,
     SyntaxToken? asKeyword = null,
-    SyntaxToken? alias = null) : StatementSyntax
+    SyntaxToken? alias = null,
+    SyntaxToken? pathLiteral = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.IncludeDeclaration;
 
     public SyntaxToken IncludeKeyword { get; } = includeKeyword;
 
+    /// <summary>The dotted module name segments; empty for the string-path form.</summary>
     public IReadOnlyList<SyntaxToken> PathSegments { get; } = pathSegments;
 
     public IReadOnlyList<SyntaxToken> DotTokens { get; } = dotTokens;
@@ -86,13 +88,25 @@ public sealed class IncludeDeclarationSyntax(
 
     public SyntaxToken? Alias { get; } = alias;
 
-    public string ModuleQualifiedName => string.Join('.', PathSegments.Select(segment => segment.Text));
+    /// <summary>The string literal of <c>include "styles/main.fstyl" as s</c>, when that form is used.</summary>
+    public SyntaxToken? PathLiteral { get; } = pathLiteral;
+
+    /// <summary>True for <c>include "relative/path.ext"</c>.</summary>
+    public bool IsPathInclude => PathLiteral is not null;
+
+    /// <summary>The decoded relative path of a string-path include.</summary>
+    public string? FilePath => PathLiteral?.Value as string;
+
+    /// <summary>The dotted module name, or the relative path of a string-path include.</summary>
+    public string ModuleQualifiedName => PathLiteral is not null
+        ? FilePath ?? string.Empty
+        : string.Join('.', PathSegments.Select(segment => segment.Text));
 
     public bool IsAliased => Alias is not null;
 
     public override TextSpan Span => TextSpan.FromBounds(
         IncludeKeyword.Span.Start,
-        (Alias ?? PathSegments[^1]).Span.End);
+        (Alias ?? PathLiteral ?? (PathSegments.Count > 0 ? PathSegments[^1] : IncludeKeyword)).Span.End);
 }
 
 public sealed class ImportDeclarationSyntax(
@@ -258,13 +272,21 @@ public sealed class InterfaceDeclarationSyntax(
 
 public sealed class CompilationUnitSyntax(
     IReadOnlyList<StatementSyntax> statements,
-    SyntaxToken endOfFileToken) : SyntaxNode
+    SyntaxToken endOfFileToken,
+    SyntaxToken? strictDirective = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.CompilationUnit;
 
     public IReadOnlyList<StatementSyntax> Statements { get; } = statements;
 
     public SyntaxToken EndOfFileToken { get; } = endOfFileToken;
+
+    /// <summary>The <c>strict</c> word of a <c>strict;</c> file header, when present.</summary>
+    /// <remarks>Parsed and stored only: the strict edition has no semantics yet.</remarks>
+    public SyntaxToken? StrictDirective { get; } = strictDirective;
+
+    /// <summary>True when the file opts into the strict edition with a <c>strict;</c> header.</summary>
+    public bool IsStrict => StrictDirective is not null;
 
     public override TextSpan Span => Statements.Count == 0
         ? EndOfFileToken.Span
@@ -629,7 +651,9 @@ public sealed class ParameterSyntax(
     SyntaxToken identifier,
     SyntaxToken? colonToken = null,
     TypeReferenceSyntax? type = null,
-    SyntaxToken? refKeyword = null) : SyntaxNode
+    SyntaxToken? refKeyword = null,
+    SyntaxToken? equalsToken = null,
+    ExpressionSyntax? defaultValue = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.Parameter;
 
@@ -643,9 +667,17 @@ public sealed class ParameterSyntax(
 
     public TypeReferenceSyntax? Type { get; } = type;
 
+    /// <summary>The <c>=</c> introducing a default value, when the parameter declares one.</summary>
+    public SyntaxToken? EqualsToken { get; } = equalsToken;
+
+    /// <summary>The constant default value expression (<c>b: Int = 2</c>), or null for a required parameter.</summary>
+    public ExpressionSyntax? DefaultValue { get; } = defaultValue;
+
+    public bool HasDefault => DefaultValue is not null;
+
     public override TextSpan Span => TextSpan.FromBounds(
         RefKeyword?.Span.Start ?? Identifier.Span.Start,
-        Type?.Span.End ?? Identifier.Span.End);
+        DefaultValue?.Span.End ?? Type?.Span.End ?? Identifier.Span.End);
 }
 
 public sealed class FunctionDeclarationSyntax(
@@ -820,6 +852,41 @@ public sealed class LiteralExpressionSyntax(SyntaxToken literalToken) : Expressi
     public object? Value => LiteralToken.Value;
 
     public override TextSpan Span => LiteralToken.Span;
+}
+
+public abstract class InterpolatedStringPartSyntax : SyntaxNode;
+
+public sealed class InterpolatedStringTextPartSyntax(string value, TextSpan span) : InterpolatedStringPartSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.InterpolatedStringTextPart;
+
+    public string Value { get; } = value;
+
+    public override TextSpan Span { get; } = span;
+}
+
+public sealed class InterpolatedStringExpressionPartSyntax(
+    ExpressionSyntax expression,
+    TextSpan span) : InterpolatedStringPartSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.InterpolatedStringExpressionPart;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public override TextSpan Span { get; } = span;
+}
+
+public sealed class InterpolatedStringExpressionSyntax(
+    SyntaxToken interpolatedStringToken,
+    IReadOnlyList<InterpolatedStringPartSyntax> parts) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.InterpolatedStringExpression;
+
+    public SyntaxToken InterpolatedStringToken { get; } = interpolatedStringToken;
+
+    public IReadOnlyList<InterpolatedStringPartSyntax> Parts { get; } = parts;
+
+    public override TextSpan Span => InterpolatedStringToken.Span;
 }
 
 public sealed class NameExpressionSyntax(SyntaxToken identifierToken) : ExpressionSyntax

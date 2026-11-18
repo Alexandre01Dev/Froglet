@@ -1,0 +1,17 @@
+class Player {
+    String name = "frog";
+
+    fun label(): String {
+        return this.name + " player";
+    }
+}
+
+Player? player;
+print(player?.name ?? "Unknown");
+print(player?.label() ?? "No player");
+player = Player();
+print(player?.name ?? "Unknown");
+print(player?.label() ?? "No player");
+if (player != null) {
+    print(player.name, player.label());
+}

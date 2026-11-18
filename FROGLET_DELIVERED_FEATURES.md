@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 412 Froglet tests and 70 Core tests passing at the current checkpoint
+- [x] Test baseline: 604 Froglet tests passing at the current checkpoint
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -21,6 +21,7 @@ not imply that every future backend or ecosystem integration is complete.
 
 - [x] UTF-8 `.flet` source text and source-span tracking
 - [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
+- [x] Interpolated strings with nested expressions, nested strings/braces, and escaped dollar signs
 - [x] Stack-based bytecode VM with source-mapped runtime failures
 - [x] All 59 declared bytecode opcodes have dynamic IL lowering cases
 - [x] Whole-module compilation for module initialization, functions, and event handlers
@@ -48,13 +49,16 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `if`, `else`, `while`, and `for`/`in` iteration
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Positional parameters, typed parameters and returns, trailing optional parameters, and explicit `ref`
+- [x] Constant default parameter values and compile-time named arguments for functions, methods, and constructors
 - [x] `return`, `break`, and `continue`
 - [x] Immutable String member access
+- [x] `${expression}` string interpolation with left-to-right evaluation and standard `str` display conversion
 - [x] Mutable typed and gradual Lists and Maps
 - [x] Allocation-free `Optional<T>` view over nullable values
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
-`Tests/Froglet.Tests/CollectionTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
+`Tests/Froglet.Tests/CollectionTests.cs`, `Tests/Froglet.Tests/NamedArgumentTests.cs`, and
+`Tests/Froglet.Tests/TypeAnnotationTests.cs`.
 
 ## Type System and Nullability
 
@@ -122,8 +126,13 @@ Primary evidence: `Froglet/Compilation`, `Froglet/Runtime`, `Tests/Froglet.Tests
 - [x] Typed startup arguments
 - [x] Deterministic CLI overrides for root, function, and event startup
 - [x] Matching VM/IL project initialization and startup behavior
+- [x] Host source module providers: `include "file.ext" as alias` loads a typed constant module
+- [x] Host generated module providers (virtual source modules with declared inputs for caching)
+- [x] `edition gradual|strict` manifest declaration and `strict;` file header (recorded, no semantics yet)
+- [x] Host-claimed manifest directives with typed configuration results
 
-Primary evidence: `Froglet/ProjectSystem`, `Tools/FrogletCli`, `Tests/Froglet.Tests/ProjectManifestTests.cs`,
+Primary evidence: `Froglet/ProjectSystem`, `Froglet/Hosting/FletModuleProviders.cs`, `Tools/FrogletCli`,
+`Tests/Froglet.Tests/ProjectManifestTests.cs`, `Tests/Froglet.Tests/ModuleProviderTests.cs`,
 `Tests/Froglet.Tests/FrogletCommandRunnerTests.cs`, and `Examples/Froglet`.
 
 ## Events

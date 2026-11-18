@@ -13,7 +13,9 @@ public sealed class FletProjectManifest
         IReadOnlyList<FletAutoInclude> autoIncludes,
         IReadOnlyList<FletProjectFeatureAuthorization> authorizedFeatures,
         FletProjectStartup? startup,
-        IReadOnlyList<string>? packageReferences = null)
+        IReadOnlyList<string>? packageReferences = null,
+        FletEdition edition = FletEdition.Gradual,
+        IReadOnlyDictionary<string, object?>? directives = null)
     {
         FilePath = filePath;
         AutoIncludes = autoIncludes.Select(include => include.ModuleName).ToArray();
@@ -21,6 +23,31 @@ public sealed class FletProjectManifest
         AuthorizedFeatures = authorizedFeatures;
         Startup = startup;
         PackageReferences = packageReferences ?? Array.Empty<string>();
+        Edition = edition;
+        Directives = directives ?? new Dictionary<string, object?>(StringComparer.Ordinal);
+    }
+
+    /// <summary>The project edition from <c>edition gradual|strict</c>; <see cref="FletEdition.Gradual"/> by default.</summary>
+    /// <remarks>Stored only: the strict edition has no semantics yet.</remarks>
+    public FletEdition Edition { get; }
+
+    /// <summary>
+    /// The typed objects returned by the host's manifest directive providers, by claimed keyword. Every
+    /// registered provider has an entry, also when the manifest has no line for it.
+    /// </summary>
+    public IReadOnlyDictionary<string, object?> Directives { get; }
+
+    /// <summary>Gets the typed object a manifest directive provider returned for <paramref name="keyword"/>.</summary>
+    public bool TryGetDirective<T>(string keyword, out T? value) where T : class
+    {
+        ArgumentNullException.ThrowIfNull(keyword);
+        if (Directives.TryGetValue(keyword, out object? found) && found is T typed)
+        {
+            value = typed;
+            return true;
+        }
+        value = null;
+        return false;
     }
 
     /// <summary>Project-relative paths of installed JSON language-extension packages.</summary>
@@ -42,11 +69,31 @@ public sealed class FletProjectManifest
         return FletProjectManifestLoader.Discover(sourceFilePath);
     }
 
+    /// <summary>Discovers the nearest manifest, parsing prefixed directives with the given providers.</summary>
+    public static FletProjectManifestResult Discover(
+        string sourceFilePath,
+        IReadOnlyList<IFletManifestDirectiveProvider>? directiveProviders)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sourceFilePath);
+        return FletProjectManifestLoader.Discover(sourceFilePath, directiveProviders);
+    }
+
     public static FletProjectManifestResult Parse(string text, string filePath = DefaultFileName)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
         return FletProjectManifestLoader.Parse(text, filePath);
+    }
+
+    /// <summary>Parses a manifest, handing lines whose first word a provider claims to that provider.</summary>
+    public static FletProjectManifestResult Parse(
+        string text,
+        string filePath,
+        IReadOnlyList<IFletManifestDirectiveProvider>? directiveProviders)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        return FletProjectManifestLoader.Parse(text, filePath, directiveProviders);
     }
 }
 

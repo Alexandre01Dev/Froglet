@@ -1,0 +1,31 @@
+class SaveError extends Error {
+    String savePath;
+}
+
+String trace = "";
+
+fun run(mode: Int): Int {
+    try {
+        trace += "T";
+        if (mode == 1) {
+            throw SaveError("slot.flet");
+        }
+        if (mode == 2) {
+            throw Error("OTHER", "other failure");
+        }
+        return 10;
+    }
+    catch (error: SaveError) {
+        trace += "S";
+        return 20;
+    }
+    catch (error: Error) {
+        trace += "E";
+        return 30;
+    }
+    finally {
+        trace += "F";
+    }
+}
+
+print(run(0), run(1), run(2), trace);

@@ -1,0 +1,4 @@
+include game.math as math;
+var value = 9;
+
+print(value, "is odd", math.isOdd(value));

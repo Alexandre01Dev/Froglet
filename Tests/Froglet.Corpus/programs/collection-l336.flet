@@ -1,0 +1,17 @@
+fun sum(values) {
+    var total = 0;
+    for (value in values) {
+        total = total + value;
+    }
+    return total;
+}
+
+List names = ["frog", "toad"];
+for (name in names) {
+    print("list", name);
+}
+Map scores = {frog: 4, toad: 7};
+for (key in scores) {
+    print("map", key, scores[key]);
+}
+var total = sum([2, 3, 5]);

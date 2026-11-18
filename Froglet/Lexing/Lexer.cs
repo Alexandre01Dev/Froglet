@@ -9,11 +9,21 @@ namespace Froglet.Lexing;
 public sealed class Lexer
 {
     private readonly SourceText _source;
+    private readonly int _limit;
     private int _position;
 
-    public Lexer(SourceText source)
+    public Lexer(SourceText source) : this(source, 0, source?.Length ?? 0)
+    {
+    }
+
+    private Lexer(SourceText source, int start, int limit)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
+        if (start < 0 || limit < start || limit > source.Length)
+            throw new ArgumentOutOfRangeException(nameof(start));
+
+        _position = start;
+        _limit = limit;
     }
 
     public DiagnosticBag Diagnostics { get; } = new();
@@ -23,7 +33,7 @@ public sealed class Lexer
     private char Peek(int offset)
     {
         int index = _position + offset;
-        return index >= _source.Length ? '\0' : _source[index];
+        return index >= _limit ? '\0' : _source[index];
     }
 
     public SyntaxToken Lex()
@@ -115,21 +125,71 @@ public sealed class Lexer
     private SyntaxToken LexString()
     {
         int start = _position++;
-        StringBuilder value = new();
+        int textStart = _position;
+        StringBuilder textValue = new();
+        List<InterpolatedStringTokenPart> parts = [];
+        bool isInterpolated = false;
         bool terminated = false;
+        bool interpolationTerminated = true;
 
         while (Current != '\0' && Current is not '\r' and not '\n')
         {
             if (Current == '"')
             {
+                if (isInterpolated)
+                    FlushTextPart();
                 _position++;
                 terminated = true;
                 break;
             }
 
+            if (Current == '$' && Peek(1) == '{')
+            {
+                isInterpolated = true;
+                FlushTextPart();
+                int interpolationStart = _position;
+                _position += 2;
+                int expressionStart = _position;
+                int closeBrace = FindInterpolationCloseBrace(expressionStart);
+                if (closeBrace < 0)
+                {
+                    Diagnostics.Report(
+                        "FLET1006",
+                        "Unterminated string interpolation; expected '}'.",
+                        _source,
+                        new TextSpan(interpolationStart, 2));
+                    parts.Add(new InterpolatedStringExpressionTokenPart(
+                        [new SyntaxToken(SyntaxKind.EndOfFileToken, _limit, string.Empty)],
+                        new TextSpan(expressionStart, 0),
+                        TextSpan.FromBounds(interpolationStart, expressionStart)));
+                    _position = _limit;
+                    interpolationTerminated = false;
+                    break;
+                }
+
+                Lexer expressionLexer = new(_source, expressionStart, closeBrace);
+                IReadOnlyList<SyntaxToken> expressionTokens = expressionLexer.LexAll();
+                Diagnostics.AddRange(expressionLexer.Diagnostics);
+                _position = closeBrace + 1;
+                parts.Add(new InterpolatedStringExpressionTokenPart(
+                    expressionTokens,
+                    TextSpan.FromBounds(expressionStart, closeBrace),
+                    TextSpan.FromBounds(interpolationStart, _position)));
+                textStart = _position;
+                continue;
+            }
+
             if (Current == '\\')
             {
+                int escapeStart = _position;
                 _position++;
+                if (Current == '$')
+                {
+                    textValue.Append('$');
+                    _position++;
+                    continue;
+                }
+
                 char escaped = Current switch
                 {
                     'n' => '\n',
@@ -147,13 +207,13 @@ public sealed class Lexer
                         ? "Unterminated escape sequence."
                         : $"Unknown escape sequence '\\{Current}'.";
                     Diagnostics.Report("FLET1003", message, _source,
-                        new TextSpan(Math.Max(start, _position - 1), escapeLength));
+                        new TextSpan(escapeStart, escapeLength));
                     if (Current != '\0')
-                        value.Append(Current);
+                        textValue.Append(Current);
                 }
                 else
                 {
-                    value.Append(escaped);
+                    textValue.Append(escaped);
                 }
 
                 if (Current != '\0')
@@ -161,18 +221,67 @@ public sealed class Lexer
                 continue;
             }
 
-            value.Append(Current);
+            textValue.Append(Current);
             _position++;
         }
 
-        if (!terminated)
+        if (isInterpolated)
+            FlushTextPart();
+        if (!terminated && interpolationTerminated)
         {
             Diagnostics.Report("FLET1004", "Unterminated string literal.", _source,
                 TextSpan.FromBounds(start, _position));
         }
 
-        string text = _source.GetText(TextSpan.FromBounds(start, _position));
-        return new SyntaxToken(SyntaxKind.StringToken, start, text, value.ToString());
+        string tokenText = _source.GetText(TextSpan.FromBounds(start, _position));
+        if (isInterpolated)
+        {
+            return new SyntaxToken(
+                SyntaxKind.InterpolatedStringToken,
+                start,
+                tokenText,
+                new InterpolatedStringTokenValue(parts));
+        }
+
+        return new SyntaxToken(SyntaxKind.StringToken, start, tokenText, textValue.ToString());
+
+        void FlushTextPart()
+        {
+            if (textValue.Length == 0)
+            {
+                textStart = _position;
+                return;
+            }
+
+            parts.Add(new InterpolatedStringTextTokenPart(
+                textValue.ToString(),
+                TextSpan.FromBounds(textStart, _position)));
+            textValue.Clear();
+            textStart = _position;
+        }
+    }
+
+    private int FindInterpolationCloseBrace(int expressionStart)
+    {
+        Lexer scanner = new(_source, expressionStart, _limit);
+        int nestedBraces = 0;
+        while (true)
+        {
+            SyntaxToken token = scanner.Lex();
+            if (token.Kind is SyntaxKind.EndOfFileToken or SyntaxKind.NewLineToken)
+                return -1;
+
+            if (token.Kind == SyntaxKind.OpenBraceToken)
+            {
+                nestedBraces++;
+            }
+            else if (token.Kind == SyntaxKind.CloseBraceToken)
+            {
+                if (nestedBraces == 0)
+                    return token.Position;
+                nestedBraces--;
+            }
+        }
     }
 
     private SyntaxToken LexPunctuation(int start)

@@ -1,0 +1,14 @@
+interface IAction {
+    fun action(): Void;
+}
+
+class Action : IAction {
+    fun action(): Void {
+        print("action");
+    }
+}
+
+Action? missing;
+missing?.action();
+Action? present = Action();
+present?.action();

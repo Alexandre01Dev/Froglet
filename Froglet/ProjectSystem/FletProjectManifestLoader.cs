@@ -7,7 +7,9 @@ namespace Froglet.ProjectSystem;
 
 internal static class FletProjectManifestLoader
 {
-    public static FletProjectManifestResult Discover(string sourceFilePath)
+    public static FletProjectManifestResult Discover(
+        string sourceFilePath,
+        IReadOnlyList<IFletManifestDirectiveProvider>? providers = null)
     {
         string fullSourcePath = Path.GetFullPath(sourceFilePath);
         string? directoryPath = Path.GetDirectoryName(fullSourcePath);
@@ -15,7 +17,7 @@ internal static class FletProjectManifestLoader
         {
             string manifestPath = Path.Combine(directoryPath, FletProjectManifest.DefaultFileName);
             if (File.Exists(manifestPath))
-                return Read(manifestPath);
+                return Read(manifestPath, providers);
 
             DirectoryInfo? parent = Directory.GetParent(directoryPath);
             directoryPath = parent?.FullName;
@@ -24,9 +26,15 @@ internal static class FletProjectManifestLoader
         return new FletProjectManifestResult(null, Array.Empty<Diagnostic>());
     }
 
-    public static FletProjectManifestResult Parse(string text, string filePath)
+    public static FletProjectManifestResult Parse(
+        string text,
+        string filePath,
+        IReadOnlyList<IFletManifestDirectiveProvider>? providers = null)
     {
         SourceText source = SourceText.From(text, filePath);
+        Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword = IndexProviders(providers);
+        Dictionary<string, List<FletManifestDirective>> claimed = new(StringComparer.Ordinal);
+        FletEdition? edition = null;
         DiagnosticBag diagnostics = new();
         List<FletAutoInclude> includes = [];
         HashSet<string> includedModules = new(StringComparer.Ordinal);
@@ -52,6 +60,9 @@ internal static class FletProjectManifestLoader
                 authorizedFeatures,
                 packageReferences,
                 ref startup,
+                ref edition,
+                providersByKeyword,
+                claimed,
                 diagnostics);
             if (lineEnd == text.Length)
                 break;
@@ -61,19 +72,132 @@ internal static class FletProjectManifestLoader
                 lineStart++;
         }
 
+        Dictionary<string, object?> directives = RunDirectiveProviders(
+            source,
+            providersByKeyword,
+            claimed,
+            diagnostics);
+
         if (diagnostics.Count > 0)
             return new FletProjectManifestResult(null, diagnostics.ToArray());
 
-        FletProjectManifest manifest = new(filePath, includes, features, startup, packageReferences);
+        FletProjectManifest manifest = new(
+            filePath,
+            includes,
+            features,
+            startup,
+            packageReferences,
+            edition ?? FletEdition.Gradual,
+            directives);
         return new FletProjectManifestResult(manifest, Array.Empty<Diagnostic>());
     }
 
-    private static FletProjectManifestResult Read(string manifestPath)
+    private static Dictionary<string, IFletManifestDirectiveProvider> IndexProviders(
+        IReadOnlyList<IFletManifestDirectiveProvider>? providers)
+    {
+        Dictionary<string, IFletManifestDirectiveProvider> byKeyword = new(StringComparer.Ordinal);
+        if (providers is null)
+            return byKeyword;
+
+        foreach (IFletManifestDirectiveProvider provider in providers)
+        {
+            if (!byKeyword.TryAdd(provider.Keyword, provider))
+            {
+                throw new InvalidOperationException(
+                    $"Manifest directive '{provider.Keyword}' is claimed by more than one provider.");
+            }
+        }
+        return byKeyword;
+    }
+
+    /// <summary>Whether a host may claim a manifest first word.</summary>
+    internal static bool IsClaimableKeyword(string keyword) =>
+        IsIdentifier(keyword) && !BuiltInKeywords.Contains(keyword);
+
+    private static readonly HashSet<string> BuiltInKeywords = new(StringComparer.Ordinal)
+    {
+        "include", "feature", "package", "startup", "edition"
+    };
+
+    private static Dictionary<string, object?> RunDirectiveProviders(
+        SourceText source,
+        Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword,
+        Dictionary<string, List<FletManifestDirective>> claimed,
+        DiagnosticBag diagnostics)
+    {
+        Dictionary<string, object?> values = new(StringComparer.Ordinal);
+        string? projectDirectory = IsMemoryPath(source.FilePath)
+            ? null
+            : Path.GetDirectoryName(Path.GetFullPath(source.FilePath));
+        FletManifestDirectiveContext context = new(source.FilePath, projectDirectory);
+        foreach ((string keyword, IFletManifestDirectiveProvider provider) in providersByKeyword
+                     .OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            IReadOnlyList<FletManifestDirective> lines = claimed.TryGetValue(keyword, out List<FletManifestDirective>? found)
+                ? found
+                : Array.Empty<FletManifestDirective>();
+            TextSpan anchor = lines.Count > 0 ? lines[0].Span : new TextSpan(0, 0);
+            FletManifestDirectiveResult result;
+            try
+            {
+                result = provider.Parse(context, lines);
+            }
+            catch (Exception exception) when (exception is not OutOfMemoryException)
+            {
+                diagnostics.Report(
+                    "FLET1511",
+                    $"Manifest directive provider '{keyword}' failed: {exception.Message}",
+                    source,
+                    anchor);
+                continue;
+            }
+
+            foreach (FletProviderDiagnostic diagnostic in result.Diagnostics)
+                ReportProviderDiagnostic(diagnostic, source, diagnostics);
+            values[keyword] = result.Value;
+        }
+        return values;
+    }
+
+    private static void ReportProviderDiagnostic(
+        FletProviderDiagnostic diagnostic,
+        SourceText source,
+        DiagnosticBag diagnostics)
+    {
+        TextSpan span = ClampSpan(diagnostic.Span, source.Length);
+        if (diagnostic.FilePath is null ||
+            string.Equals(diagnostic.FilePath, source.FilePath, StringComparison.Ordinal))
+        {
+            diagnostics.Report(diagnostic.Code, diagnostic.Message, source, span);
+            return;
+        }
+
+        diagnostics.AddRange([new Diagnostic(
+            diagnostic.Code,
+            diagnostic.Message,
+            diagnostic.FilePath,
+            diagnostic.Span,
+            new TextPosition(1, 1))]);
+    }
+
+    private static TextSpan ClampSpan(TextSpan span, int length)
+    {
+        int start = Math.Clamp(span.Start, 0, length);
+        int end = Math.Clamp(span.End, start, length);
+        return TextSpan.FromBounds(start, end);
+    }
+
+    private static bool IsMemoryPath(string path) =>
+        path.Length >= 2 && path[0] == '<' && path[^1] == '>';
+
+    private static FletProjectManifestResult Read(
+        string manifestPath,
+        IReadOnlyList<IFletManifestDirectiveProvider>? providers)
     {
         try
         {
             string text = File.ReadAllText(manifestPath, Encoding.UTF8);
-            return Parse(text, manifestPath);
+            return Parse(text, manifestPath, providers);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
@@ -98,6 +222,9 @@ internal static class FletProjectManifestLoader
         HashSet<string> authorizedFeatures,
         List<string> packageReferences,
         ref FletProjectStartup? startup,
+        ref FletEdition? edition,
+        Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword,
+        Dictionary<string, List<FletManifestDirective>> claimed,
         DiagnosticBag diagnostics)
     {
         string line = source.GetText(TextSpan.FromBounds(lineStart, lineEnd));
@@ -124,6 +251,27 @@ internal static class FletProjectManifestLoader
         if (string.Equals(parts[0], "feature", StringComparison.Ordinal))
         {
             ParseFeature(parts, source, span, features, authorizedFeatures, diagnostics);
+            return;
+        }
+
+        if (string.Equals(parts[0], "edition", StringComparison.Ordinal))
+        {
+            ParseEdition(parts, source, span, ref edition, diagnostics);
+            return;
+        }
+
+        if (providersByKeyword.ContainsKey(parts[0]))
+        {
+            if (!claimed.TryGetValue(parts[0], out List<FletManifestDirective>? lines))
+            {
+                lines = [];
+                claimed.Add(parts[0], lines);
+            }
+            lines.Add(new FletManifestDirective(
+                parts[0],
+                source.GetPosition(lineStart).Line,
+                Tokenize(line, lineStart),
+                span));
             return;
         }
 
@@ -155,7 +303,7 @@ internal static class FletProjectManifestLoader
         {
             diagnostics.Report(
                 "FLET1501",
-                "Expected an 'include', 'feature', 'package', or 'startup' declaration " +
+                "Expected an 'include', 'feature', 'package', 'startup', or 'edition' declaration " +
                 "in the Froglet project manifest.",
                 source,
                 span);
@@ -184,6 +332,56 @@ internal static class FletProjectManifestLoader
             moduleName,
             source,
             new TextSpan(lineStart + Math.Max(0, moduleOffset), moduleName.Length)));
+    }
+
+    private static IReadOnlyList<FletManifestToken> Tokenize(string line, int lineStart)
+    {
+        string content = line.TrimEnd();
+        if (content.EndsWith(';'))
+            content = content[..^1];
+
+        List<FletManifestToken> tokens = [];
+        int index = 0;
+        while (index < content.Length)
+        {
+            while (index < content.Length && char.IsWhiteSpace(content[index]))
+                index++;
+            int start = index;
+            while (index < content.Length && !char.IsWhiteSpace(content[index]))
+                index++;
+            if (index > start)
+                tokens.Add(new FletManifestToken(content[start..index], new TextSpan(lineStart + start, index - start)));
+        }
+        return tokens;
+    }
+
+    private static void ParseEdition(
+        IReadOnlyList<string> parts,
+        SourceText source,
+        TextSpan span,
+        ref FletEdition? edition,
+        DiagnosticBag diagnostics)
+    {
+        if (edition is not null)
+        {
+            diagnostics.Report("FLET1510", "The project already declares an edition.", source, span);
+            return;
+        }
+
+        FletEdition? parsed = parts.Count == 2
+            ? parts[1] switch
+            {
+                "gradual" => FletEdition.Gradual,
+                "strict" => FletEdition.Strict,
+                _ => null
+            }
+            : null;
+        if (parsed is null)
+        {
+            diagnostics.Report("FLET1509", "Expected 'edition gradual' or 'edition strict'.", source, span);
+            return;
+        }
+        edition = parsed;
     }
 
     private static void ParseFeature(

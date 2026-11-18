@@ -561,11 +561,19 @@ From highest to lowest precedence:
 
 ## 8. Strings and Collections
 
-Strings use double quotes and support common escapes. Interpolation uses `${expression}`. Strings are immutable.
+Strings use double quotes and support common escapes. `${expression}` interpolates an expression; `\$` produces a
+literal dollar sign, while a `$` not followed by `{` is literal. Interpolation expressions support nested braces and
+quoted strings, including nested interpolated strings. An empty `${}` and an interpolation without a closing `}` are
+compile-time errors. Strings are immutable.
+
+Interpolation evaluates each expression once, from left to right, converts it with the standard `str(value)` display
+conversion, and concatenates the resulting String parts. `str` uses the same display semantics as `print`, including
+`null`, invariant numeric formatting, and an object's `toString()` hook. Interpolation is not real-time safe because
+conversion and concatenation may allocate.
 
 The current reference implementation provides `length`, `isEmpty`, `contains`, `startsWith`, `endsWith`, `indexOf`,
 `substring`, `replace`, `trim`, `toUpper`, and `toLower`. Search operations are ordinal. Methods that produce a new
-String are not real-time safe. Interpolation and indexing remain planned work.
+String are not real-time safe. String indexing remains planned work.
 
 Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`, and
 `clear`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`; `-1` selects the
@@ -639,7 +647,25 @@ fun move(entity, dx: Float, dy: Float = 0) {
 move(player, 10, dy: -5);
 ```
 
-Invalid arity raises `ArityError`. A function without explicit `return` returns `null`.
+A function without explicit `return` returns `null`.
+
+Defaults and named arguments are bound entirely at compile time for calls to statically resolved Froglet functions,
+methods (instance, static, `super`) and constructors. A call is rewritten into a positional call in parameter order,
+and each omitted optional parameter receives its default expression at the call site, so the bytecode and both
+backends only ever see positional calls:
+
+- Positional arguments come first; a positional argument after a named one is `FLET1292`.
+- An unknown name is `FLET1290` (with a "did you mean" suggestion), a parameter supplied twice `FLET1291`, and a
+  missing required parameter `FLET1293`. Other arity mistakes remain `FLET1205`, which now describes the accepted
+  range ("between 1 and 3").
+- Arguments are evaluated in parameter order. This differs from source order only when named arguments are written
+  out of order.
+- A default must be a constant expression: a literal, `null`, a negated numeric literal, or a list or map literal of
+  constants (`FLET1295`). List and map defaults are allocated afresh at each call. A required parameter cannot follow
+  an optional one (`FLET1296`); `ref` parameters and event handler parameters cannot declare defaults (`FLET1298`);
+  a default must match the parameter type (`FLET1216`).
+- Native functions, `Error(...)` and implicit Error constructors take positional arguments only (`FLET1294`). A named
+  argument passed anywhere else that cannot bind names — collection methods, event emission — is `FLET1297`.
 
 Native events use `on`:
 
@@ -746,7 +772,8 @@ remain valid at compile time and retain their runtime type checks (`FLET2001`).
 
 `FLET1225` reports an unsupported generic type shape. `FLET1226` reports a statically incompatible `List<T>`
 mutation, and `FLET1227` reports a statically non-`Int` List index or slice bound. Typed Map key/value mismatches use
-the ordinary assignment diagnostic `FLET1215`.
+the ordinary assignment diagnostic `FLET1215`. `FLET1006` reports an unterminated string interpolation, and `FLET1109`
+reports an empty `${}` interpolation.
 
 ## 13. Minimal Standard Library
 
@@ -754,6 +781,7 @@ Global functions:
 
 ```text
 print(value...)
+str(value)
 typeOf(value)
 len(value)
 Int(value)
@@ -1115,6 +1143,46 @@ project directory to discover. `exclude` can still hide one of those globally ex
 is reserved for future downloadable-library declarations, but package fetching and version resolution are not yet
 implemented.
 
+### 15.1.1 Host Module Providers, Editions, and Manifest Directives
+
+Froglet stays agnostic of foreign file formats and generated code. A host extends module resolution with three
+explicitly registered provider kinds; nothing is discovered or loaded implicitly.
+
+**Source module providers.** `FletHostBuilder.AddSourceModuleProvider(IFletSourceModuleProvider)` claims file
+extensions such as `.moss`. A string-path include loads such a file as a typed constant module:
+
+```flet
+include "styles/main.moss" as s;
+var padding = s.card.padding;
+```
+
+The provider receives the absolute path, the text and the project directory, and returns either diagnostics
+(mapped to the included file) or a `FletConstantModule`: named exports holding constant values (numbers, strings,
+booleans, null, lists, maps, nested members) with a declared Froglet type and a source span. Member access is
+resolved statically: an unknown member reports `FLET1284` with the available members, and a constant member
+cannot be called or assigned (`FLET1285`). Lists and maps are materialised fresh at every use. The string-path
+form of `include` also accepts a `.flet` file and then behaves like the dotted form. An empty path reports
+`FLET1190`, an unclaimed extension `FLET1280`, a missing alias `FLET1281`, a failing provider `FLET1282`, an
+unreadable file `FLET1302`; export names must be unique identifiers (`FLET1283`).
+
+**Generated module providers.** `AddGeneratedModuleProvider(IFletGeneratedModuleProvider)` produces Froglet
+*source* for a virtual module name (for example `routes`) from the project. The generated module compiles like any
+source module under a virtual path, so its diagnostics point there; a provider failure is reported at the
+requesting include (`FLET1286`). The provider declares its inputs (paths and globs plus a content hash) so tools
+such as the language server can cache the result until an input changes.
+
+**Editions.** A manifest may declare `edition gradual` or `edition strict` (default `gradual`; a malformed line
+reports `FLET1509`, a second declaration `FLET1510`), and a source file may start with a `strict;` header. Both are
+recorded on the compilation result and the syntax tree. They carry no semantics yet: the strict rule set is a
+separate phase.
+
+**Manifest directives.** `AddManifestDirectiveProvider(IFletManifestDirectiveProvider)` claims the first word of
+manifest lines (for example `web`, `server`, `db`). All claimed lines of a manifest are passed, in order, to the
+provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
+compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
+`startup`, `edition`) cannot be claimed, and a first word no provider claims is still rejected with `FLET1501`, so
+existing manifests parse exactly as before.
+
 ### 15.2 C# Binding Exports
 
 The entry module may export classes and typed global variables in addition to source functions:
@@ -1352,7 +1420,7 @@ unary           = [("!" | "+" | "-")], unary | postfix ;
 postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | "?"} ;
 call            = "(", [arguments], ")" ;
 arguments       = argument, {",", argument} ;
-argument        = ["ref"], expression ;
+argument        = [IDENTIFIER, ":"], ["ref"], expression ;
 memberAccess    = ".", IDENTIFIER ;
 indexAccess     = "[", expression, "]" ;
 sliceAccess     = "[", [expression], ":", [expression], [":", [expression]], "]" ;
@@ -1370,7 +1438,11 @@ listLiteral     = "[", [expression, {",", expression}], "]" ;
 mapLiteral      = "{", [mapEntry, {",", mapEntry}], "}" ;
 mapEntry        = mapKey, ":", expression ;
 mapKey          = IDENTIFIER | expression ;
-literal         = INTEGER | FLOAT | UNIT_NUMBER | STRING | "true" | "false" | "null" ;
+stringLiteral   = '"', {stringCharacter | escapeSequence | interpolation}, '"' ;
+stringCharacter = ? any non-quote, non-backslash, non-line-break character except `$` before `{` ? ;
+escapeSequence  = "\n" | "\r" | "\t" | "\"" | "\\" | "\$" ;
+interpolation   = "${", expression, "}" ;
+literal         = INTEGER | FLOAT | UNIT_NUMBER | stringLiteral | "true" | "false" | "null" ;
 separators      = {NEWLINE | ";"} ;
 ```
 
