@@ -139,5 +139,6 @@ public enum SyntaxKind
     MapEntry,
     MapExpression,
     ExtensionDeclaration,
-    AnnotationStatement
+    AnnotationStatement,
+    NamedArgument
 }

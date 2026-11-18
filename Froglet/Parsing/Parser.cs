@@ -814,7 +814,7 @@ internal sealed partial class Parser
         List<ExpressionSyntax> arguments = [];
         while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
         {
-            arguments.Add(ParseExpression());
+            arguments.Add(ParseCallArgument());
             if (Current.Kind != SyntaxKind.CommaToken)
                 break;
             NextToken();
@@ -1007,11 +1007,23 @@ internal sealed partial class Parser
     {
         SyntaxToken? refKeyword = Current.Kind == SyntaxKind.RefKeyword ? NextToken() : null;
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
-        if (Current.Kind != SyntaxKind.ColonToken)
-            return new ParameterSyntax(identifier, refKeyword: refKeyword);
+        SyntaxToken? colonToken = null;
+        TypeReferenceSyntax? type = null;
+        if (Current.Kind == SyntaxKind.ColonToken)
+        {
+            colonToken = NextToken();
+            type = ParseTypeReference();
+        }
 
-        SyntaxToken colonToken = NextToken();
-        return new ParameterSyntax(identifier, colonToken, ParseTypeReference(), refKeyword);
+        SyntaxToken? equalsToken = null;
+        ExpressionSyntax? defaultValue = null;
+        if (Current.Kind == SyntaxKind.EqualsToken)
+        {
+            equalsToken = NextToken();
+            defaultValue = ParseBinaryExpression();
+        }
+
+        return new ParameterSyntax(identifier, colonToken, type, refKeyword, equalsToken, defaultValue);
     }
 
     private TypeReferenceSyntax ParseTypeReference()
@@ -1214,7 +1226,7 @@ internal sealed partial class Parser
 
             while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
             {
-                arguments.Add(ParseExpression());
+                arguments.Add(ParseCallArgument());
                 if (Current.Kind != SyntaxKind.CommaToken)
                     break;
                 NextToken();
@@ -1280,7 +1292,7 @@ internal sealed partial class Parser
         List<ExpressionSyntax> arguments = [];
         while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
         {
-            arguments.Add(ParseExpression());
+            arguments.Add(ParseCallArgument());
             if (Current.Kind != SyntaxKind.CommaToken)
                 break;
             NextToken();
