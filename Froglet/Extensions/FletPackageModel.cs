@@ -6,6 +6,11 @@ namespace Froglet.Extensions;
 public static class FletLanguageVersion
 {
     public static Version Current { get; } = new(0, 1);
+
+    internal static bool Supports(Version minimum) => Normalize(minimum) <= Normalize(Current);
+
+    private static Version Normalize(Version version) => new(
+        version.Major, version.Minor, Math.Max(0, version.Build), Math.Max(0, version.Revision));
 }
 
 /// <summary>The grammar category a JSON-declared syntax extension plugs into.</summary>
@@ -163,7 +168,13 @@ public sealed record FletPackageFeature(
 }
 
 /// <summary>One declared dependency on another installed package.</summary>
-public sealed record FletPackageDependency(string Id, Version MinimumVersion);
+public sealed record FletPackageDependency(string Id, Version MinimumVersion)
+{
+    /// <summary>Optional SemVer constraint; absent means the legacy inclusive minimum.</summary>
+    public string? Constraint { get; init; }
+
+    internal string EffectiveConstraint => Constraint ?? $">={MinimumVersion}";
+}
 
 /// <summary>
 /// One installed JSON language-extension package. Instances are immutable, carry a stable content
@@ -178,4 +189,8 @@ public sealed record FletPackage(
     IReadOnlyList<FletPackageFeature> Features,
     string SourcePath,
     string ContentHash,
-    string? Documentation = null);
+    string? Documentation = null)
+{
+    /// <summary>Full SemVer text; the existing Version property remains available to hosts.</summary>
+    public string SemanticVersion { get; init; } = Version.ToString();
+}

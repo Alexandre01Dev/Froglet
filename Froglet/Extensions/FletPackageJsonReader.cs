@@ -54,7 +54,19 @@ public static class FletPackageJsonReader
             if (id is not null && !FletFeatureNameFacts.IsQualifiedName(id))
                 errors.Add($"id '{id}' is not a valid qualified package identifier");
 
-            Version? version = ReadVersion(root, "version", errors, required: true);
+            string? versionText = ReadString(root, "version", errors, required: true);
+            FletSemanticVersion? semanticVersion = null;
+            Version? version = null;
+            if (versionText is not null)
+            {
+                if (FletSemanticVersion.TryParse(versionText, out semanticVersion))
+                    version = Version.TryParse(versionText.Contains('.') ? versionText : versionText + ".0", out Version? legacy)
+                        ? legacy : semanticVersion.SystemVersion;
+                else if (Version.TryParse(versionText, out Version? legacyVersion))
+                    version = legacyVersion; // Preserve pre-A20 System.Version packages in the explicit installation API.
+                else
+                    errors.Add($"'version' has invalid SemVer version '{versionText}'");
+            }
             Version minimumFroglet = ReadFrogletCompatibility(root, errors);
             string? documentation = ReadString(root, "documentation", errors, required: false);
             List<FletPackageDependency> dependencies = ReadDependencies(root, errors);
@@ -75,7 +87,7 @@ public static class FletPackageJsonReader
                     features,
                     sourcePath,
                     contentHash,
-                    documentation),
+                    documentation) { SemanticVersion = semanticVersion?.ToString() ?? versionText! },
                 errors);
         }
     }
@@ -111,7 +123,16 @@ public static class FletPackageJsonReader
                 continue;
             }
             string? id = ReadString(entry, "id", errors, required: true, path: "dependencies");
-            Version? minimum = ReadVersion(entry, "minimumVersion", errors, required: true, path: "dependencies");
+            bool hasConstraint = entry.TryGetProperty("version", out _);
+            bool hasMinimum = entry.TryGetProperty("minimumVersion", out _);
+            if (hasConstraint && hasMinimum)
+                errors.Add("dependencies must specify either 'version' or 'minimumVersion', not both");
+            string? constraint = hasConstraint
+                ? ReadString(entry, "version", errors, required: true, path: "dependencies") : null;
+            if (constraint is not null && !FletVersionConstraint.TryParse(constraint, out _))
+                errors.Add($"dependencies.version has invalid constraint '{constraint}'");
+            Version? minimum = hasConstraint ? new Version(0, 0) :
+                ReadVersion(entry, "minimumVersion", errors, required: true, path: "dependencies");
             if (id is null || minimum is null)
                 continue;
             if (!FletFeatureNameFacts.IsQualifiedName(id))
@@ -124,7 +145,7 @@ public static class FletPackageJsonReader
                 errors.Add($"dependency '{id}' is declared more than once");
                 continue;
             }
-            dependencies.Add(new FletPackageDependency(id, minimum));
+            dependencies.Add(new FletPackageDependency(id, minimum) { Constraint = constraint });
         }
         return dependencies;
     }
