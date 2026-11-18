@@ -70,8 +70,29 @@ public sealed class FrogletAnalyzer
         new(StringComparer.Ordinal);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Language.StandardLibraryIndex>
         _librariesByProject = new(StringComparer.Ordinal);
+    private readonly Action<FletHostBuilder>? _configureHost;
     private FletHost? _host;
     private Language.StandardLibraryIndex? _library;
+
+    /// <summary>Creates an analyzer with the standard host.</summary>
+    public FrogletAnalyzer()
+    {
+    }
+
+    /// <summary>
+    /// Creates an analyzer whose hosts are extended by <paramref name="configureHost"/> — for example to register
+    /// source module, generated module, or manifest directive providers, which then apply to every analysis.
+    /// </summary>
+    public FrogletAnalyzer(Action<FletHostBuilder>? configureHost)
+    {
+        _configureHost = configureHost;
+    }
+
+    private FletHostBuilder Configure(FletHostBuilder builder)
+    {
+        _configureHost?.Invoke(builder);
+        return builder;
+    }
     private Engine.EngineAwareness? _engine;
 
     /// <summary>
@@ -87,9 +108,9 @@ public sealed class FrogletAnalyzer
         {
             lock (_hostGate)
             {
-                return _host ??= new FletHostBuilder()
+                return _host ??= Configure(new FletHostBuilder()
                     .AddStandardLoweringHandlers()
-                    .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+                    .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true))
                     .Build();
             }
         }
@@ -178,7 +199,7 @@ public sealed class FrogletAnalyzer
                 }
             }
 
-            return builder.Build();
+            return Configure(builder).Build();
         });
     }
 

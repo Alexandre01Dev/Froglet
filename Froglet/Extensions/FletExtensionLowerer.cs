@@ -66,7 +66,7 @@ public sealed class FletExtensionLowerer
             FletSyntaxContexts.TopLevel,
             depth: 0);
         metadata = lowerer._metadata;
-        CompilationUnitSyntax root = new(statements, tree.Root.EndOfFileToken);
+        CompilationUnitSyntax root = new(statements, tree.Root.EndOfFileToken, tree.Root.StrictDirective);
         return SyntaxTree.FromLoweredRoot(tree.Text, root, tree.Diagnostics);
     }
 

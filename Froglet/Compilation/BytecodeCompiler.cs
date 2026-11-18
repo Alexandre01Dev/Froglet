@@ -8,7 +8,7 @@ using Froglet.Text;
 
 namespace Froglet.Compilation;
 
-internal sealed class BytecodeCompiler
+internal sealed partial class BytecodeCompiler
 {
     private readonly SourceModuleGraph _sourceGraph;
     private readonly FletHost _host;
@@ -2595,6 +2595,9 @@ internal sealed class BytecodeCompiler
             return;
         }
 
+        if (TryCompileConstantName(name))
+            return;
+
         Report("FLET1202", $"Undefined name '{name.IdentifierToken.Text}'.", name.Span);
         Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), name.Span);
     }
@@ -2749,6 +2752,13 @@ internal sealed class BytecodeCompiler
         bool valueRequired = true)
     {
         MemberAccessExpressionSyntax target = assignment.Target;
+        if (ReportConstantMemberMisuse(target, "assigned"))
+        {
+            CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
+            return;
+        }
         if (target.IsSafe)
         {
             Report("FLET1244", "A safe member access cannot be assigned.", target.Span);
@@ -3213,6 +3223,16 @@ internal sealed class BytecodeCompiler
     {
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
+            if (ReportConstantMemberMisuse(memberAccess, "called"))
+            {
+                foreach (ExpressionSyntax argument in call.Arguments)
+                {
+                    CompileExpression(argument);
+                    Emit(OpCode.Pop, argument.Span);
+                }
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+                return;
+            }
             if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName))
             {
                 CompileQualifiedModuleCall(call, qualifiedName, memberAccess.Span);
@@ -3473,6 +3493,8 @@ internal sealed class BytecodeCompiler
 
     private void CompileMemberAccessExpression(MemberAccessExpressionSyntax memberAccess)
     {
+        if (TryCompileConstantMemberAccess(memberAccess))
+            return;
         if (memberAccess.IsSafe)
         {
             CompileSafeMemberAccess(memberAccess);
@@ -4739,6 +4761,8 @@ internal sealed class BytecodeCompiler
 
     private string InferExpressionType(ExpressionSyntax expression) => expression switch
     {
+        NameExpressionSyntax or MemberAccessExpressionSyntax
+            when TryInferConstantType(expression, out string constantType) => constantType,
         LiteralExpressionSyntax literal => TypeAnalysisFacts.InferLiteralType(literal.Value),
         ReferenceExpressionSyntax reference => InferExpressionType(reference.Target),
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
