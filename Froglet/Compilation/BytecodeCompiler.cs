@@ -790,6 +790,7 @@ internal sealed partial class BytecodeCompiler
             _currentModule,
             function.ReturnType);
         ValidateParameters(function.Parameters);
+        ValidateParameterDefaults(function.Parameters, allowDefaults: true);
         ValidateTypeReference(function.ReturnType);
         _currentModule.LocalFunctions.Add(name, builder);
         _currentModule.Functions.Add(name, builder);
@@ -1379,6 +1380,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         ValidateParameters(method.Parameters);
+        ValidateParameterDefaults(method.Parameters, allowDefaults: true);
         ValidateTypeReference(method.ReturnType);
         if (method.IsAbstract && method.HasBody)
             Report("FLET1415", $"Abstract method '{classBuilder.Name}.{name}' cannot declare a body.", method.Span);
@@ -1448,6 +1450,7 @@ internal sealed partial class BytecodeCompiler
             declaringClass: classBuilder,
             isConstructor: true);
         ValidateParameters(constructor.Parameters);
+        ValidateParameterDefaults(constructor.Parameters, allowDefaults: true);
         classBuilder.Constructor = builder;
         _functionBuilders.Add(builder);
     }
@@ -1566,6 +1569,7 @@ internal sealed partial class BytecodeCompiler
             isRealTime: contract?.IsRealTime ?? false,
             parameterTypeNames: parameterTypes.Select(typeName => (string?)typeName).ToArray());
         ValidateParameters(eventDeclaration.Parameters);
+        ValidateParameterDefaults(eventDeclaration.Parameters, allowDefaults: false);
         foreach (ParameterSyntax parameter in eventDeclaration.Parameters.Where(parameter => parameter.IsReference))
         {
             Report(
@@ -2515,6 +2519,9 @@ internal sealed partial class BytecodeCompiler
             case NameExpressionSyntax name:
                 CompileNameExpression(name);
                 break;
+            case NamedArgumentSyntax named:
+                CompileStrayNamedArgument(named);
+                break;
             case ReferenceExpressionSyntax reference:
                 Report(
                     "FLET1233",
@@ -3253,6 +3260,7 @@ internal sealed partial class BytecodeCompiler
         string functionName = name.IdentifierToken.Text;
         if (functionName == FletTypeFacts.Error)
         {
+            call = RejectNamedArguments(call, "'Error' takes positional arguments only.");
             if (call.Arguments.Count is < 1 or > 2)
             {
                 Report("FLET1205", "Error expects a message or code and message.", call.Span);
@@ -3274,13 +3282,13 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
         {
+            call = BindCallArguments(call, fletFunction.Parameters, $"Function '{functionName}'", out bool missing);
             int fletArgumentCount = call.Arguments.Count;
-            int parameterCount = fletFunction.Parameters.Count;
-            if (fletArgumentCount != parameterCount)
+            if (!missing && !IsArityValid(call, fletFunction.Parameters))
             {
                 Report("FLET1205",
-                    $"Function '{functionName}' expects {parameterCount} argument(s), " +
-                    $"but received {fletArgumentCount}.",
+                    $"Function '{functionName}' expects {DescribeExpectedArguments(fletFunction.Parameters)} " +
+                    $"argument(s), but received {fletArgumentCount}.",
                     call.Span);
             }
 
@@ -3304,6 +3312,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        call = RejectNamedArguments(call, "native functions take positional arguments only.");
         int argumentCount = call.Arguments.Count;
         if (argumentCount < function.MinimumArguments || argumentCount > function.MaximumArguments)
         {
@@ -3337,14 +3346,14 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
         {
+            call = BindCallArguments(call, fletFunction.Parameters, $"Function '{functionName}'", out bool missing);
             int argumentCount = call.Arguments.Count;
-            int parameterCount = fletFunction.Parameters.Count;
-            if (argumentCount != parameterCount)
+            if (!missing && !IsArityValid(call, fletFunction.Parameters))
             {
                 Report(
                     "FLET1205",
-                    $"Function '{functionName}' expects {parameterCount} argument(s), " +
-                    $"but received {argumentCount}.",
+                    $"Function '{functionName}' expects {DescribeExpectedArguments(fletFunction.Parameters)} " +
+                    $"argument(s), but received {argumentCount}.",
                     call.Span);
             }
 
@@ -3366,6 +3375,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        call = RejectNamedArguments(call, "native functions take positional arguments only.");
         int nativeArgumentCount = call.Arguments.Count;
         if (nativeArgumentCount < function.MinimumArguments || nativeArgumentCount > function.MaximumArguments)
         {
@@ -3412,13 +3422,14 @@ internal sealed partial class BytecodeCompiler
             CompileImplicitErrorConstructor(call, classBuilder);
             return;
         }
-        int parameterCount = constructor?.Parameters.Count ?? 0;
-        if (call.Arguments.Count != parameterCount)
+        IReadOnlyList<ParameterSyntax> constructorParameters = constructor?.Parameters ?? [];
+        call = BindCallArguments(call, constructorParameters, $"Constructor '{visibleTypeName}'", out bool missing);
+        if (!missing && !IsArityValid(call, constructorParameters))
         {
             Report(
                 "FLET1205",
-                $"Constructor '{visibleTypeName}' expects {parameterCount} argument(s), " +
-                $"but received {call.Arguments.Count}.",
+                $"Constructor '{visibleTypeName}' expects {DescribeExpectedArguments(constructorParameters)} " +
+                $"argument(s), but received {call.Arguments.Count}.",
                 call.Span);
         }
 
@@ -3445,6 +3456,7 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileImplicitErrorConstructor(CallExpressionSyntax call, ClassBuilder classBuilder)
     {
+        call = RejectNamedArguments(call, "implicit Error constructors take positional arguments only.");
         FieldBuilder[] fields = classBuilder.DeclaredFields.Values.ToArray();
         if (call.Arguments.Count != fields.Length)
         {
@@ -3750,12 +3762,17 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        if (call.Arguments.Count != method.Parameters.Count)
+        call = BindCallArguments(
+            call,
+            method.Parameters,
+            $"Method '{classBuilder.Name}.{memberAccess.NameToken.Text}'",
+            out bool missing);
+        if (!missing && !IsArityValid(call, method.Parameters))
         {
             Report(
                 "FLET1205",
-                $"Method '{memberAccess.NameToken.Text}' expects {method.Parameters.Count} argument(s), " +
-                $"but received {call.Arguments.Count}.",
+                $"Method '{memberAccess.NameToken.Text}' expects {DescribeExpectedArguments(method.Parameters)} " +
+                $"argument(s), but received {call.Arguments.Count}.",
                 call.Span);
         }
 
@@ -3783,10 +3800,16 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
             return;
         }
-        if (call.Arguments.Count != method.Parameters.Count)
+        call = BindCallArguments(
+            call,
+            method.Parameters,
+            $"Static method '{classBuilder.Name}.{method.Name}'",
+            out bool missingStatic);
+        if (!missingStatic && !IsArityValid(call, method.Parameters))
         {
             Report("FLET1205", $"Static method '{classBuilder.Name}.{method.Name}' expects " +
-                $"{method.Parameters.Count} argument(s), but received {call.Arguments.Count}.", call.Span);
+                $"{DescribeExpectedArguments(method.Parameters)} argument(s), but received {call.Arguments.Count}.",
+                call.Span);
         }
         CompileFunctionArguments(call, method.Parameters, method.DeclaringType.Module);
         ValidateFunctionArguments(call, method.Parameters, method.DeclaringType.Module);
@@ -3828,6 +3851,11 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        call = BindCallArguments(
+            call,
+            method.Implementation.Parameters,
+            $"Method 'super.{memberAccess.NameToken.Text}'",
+            out _);
         EmitLoad(thisSymbol, memberAccess.Receiver.Span);
         CompileFunctionArguments(call, method.Implementation);
         ValidateFunctionArguments(call, method.Implementation);
@@ -4765,6 +4793,7 @@ internal sealed partial class BytecodeCompiler
             when TryInferConstantType(expression, out string constantType) => constantType,
         LiteralExpressionSyntax literal => TypeAnalysisFacts.InferLiteralType(literal.Value),
         ReferenceExpressionSyntax reference => InferExpressionType(reference.Target),
+        NamedArgumentSyntax named => InferExpressionType(named.Expression),
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
         AssignmentExpressionSyntax assignment

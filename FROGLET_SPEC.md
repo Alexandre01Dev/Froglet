@@ -639,7 +639,25 @@ fun move(entity, dx: Float, dy: Float = 0) {
 move(player, 10, dy: -5);
 ```
 
-Invalid arity raises `ArityError`. A function without explicit `return` returns `null`.
+A function without explicit `return` returns `null`.
+
+Defaults and named arguments are bound entirely at compile time for calls to statically resolved Froglet functions,
+methods (instance, static, `super`) and constructors. A call is rewritten into a positional call in parameter order,
+and each omitted optional parameter receives its default expression at the call site, so the bytecode and both
+backends only ever see positional calls:
+
+- Positional arguments come first; a positional argument after a named one is `FLET1292`.
+- An unknown name is `FLET1290` (with a "did you mean" suggestion), a parameter supplied twice `FLET1291`, and a
+  missing required parameter `FLET1293`. Other arity mistakes remain `FLET1205`, which now describes the accepted
+  range ("between 1 and 3").
+- Arguments are evaluated in parameter order. This differs from source order only when named arguments are written
+  out of order.
+- A default must be a constant expression: a literal, `null`, a negated numeric literal, or a list or map literal of
+  constants (`FLET1295`). List and map defaults are allocated afresh at each call. A required parameter cannot follow
+  an optional one (`FLET1296`); `ref` parameters and event handler parameters cannot declare defaults (`FLET1298`);
+  a default must match the parameter type (`FLET1216`).
+- Native functions, `Error(...)` and implicit Error constructors take positional arguments only (`FLET1294`). A named
+  argument passed anywhere else that cannot bind names — collection methods, event emission — is `FLET1297`.
 
 Native events use `on`:
 
@@ -1392,7 +1410,7 @@ unary           = [("!" | "+" | "-")], unary | postfix ;
 postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | "?"} ;
 call            = "(", [arguments], ")" ;
 arguments       = argument, {",", argument} ;
-argument        = ["ref"], expression ;
+argument        = [IDENTIFIER, ":"], ["ref"], expression ;
 memberAccess    = ".", IDENTIFIER ;
 indexAccess     = "[", expression, "]" ;
 sliceAccess     = "[", [expression], ":", [expression], [":", [expression]], "]" ;
