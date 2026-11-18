@@ -126,7 +126,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
 <div class="layout">
   <aside>
     <div class="brand"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none"><ellipse cx="16" cy="20" rx="12" ry="9" fill="#3fa46a"/><circle cx="9" cy="10" r="5" fill="#4cb87b"/><circle cx="23" cy="10" r="5" fill="#4cb87b"/><circle cx="9" cy="10" r="2.4" fill="#10241a"/><circle cx="23" cy="10" r="2.4" fill="#10241a"/><circle cx="9.9" cy="9.1" r="0.9" fill="#ffffff"/><circle cx="23.9" cy="9.1" r="0.9" fill="#ffffff"/><path d="M9 21q7 5 14 0" stroke="#10241a" stroke-width="1.8" stroke-linecap="round"/></svg> Froglet</div>
-    <p class="brand-sub">Référence du langage</p>
+    <p class="brand-sub">Référence générée · <a href="guide/index.html">Guide explicatif</a></p>
     <nav id="nav"><a href="#apercu">Aperçu</a><a href="#mots-cles">Mots-clés</a><a href="#operateurs">Opérateurs</a><a href="#types">Types</a><a href="#api-native">API native</a><a href="#membres">Membres de types</a><a href="#evenements">Événements</a><a href="#extraits">Extraits</a><a href="#diagnostics">Diagnostics</a></nav>
   </aside>
   <main>
@@ -135,8 +135,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       <button id="theme" type="button" aria-label="Changer de thème">Thème</button>
     </div>
     <h1>Référence du langage Froglet</h1>
-    <p class="lead">Le langage de script de FrogEngine. Cette page est générée à partir des mêmes
-    sources que le compilateur, les greffons d'éditeur et le serveur de langage.</p>
+    <p class="lead">Le langage de script de FrogEngine. Cette page indexe des métadonnées de langage et des contrats natifs ; elle n'est ni exhaustive ni une preuve de conformité sémantique.</p>
     <p id="empty" hidden>Aucun résultat.</p>
 
     <section id="apercu">
@@ -144,54 +143,56 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       <div class="stats">
         <a class="stat" href="#mots-cles">
           <span class="stat-value">43</span>
-          <span class="stat-label">Mots-clés</span>
+          <span class="stat-label">Mots-clés indexés</span>
         </a>
         <a class="stat" href="#types">
           <span class="stat-value">25</span>
-          <span class="stat-label">Types</span>
+          <span class="stat-label">Types indexés ici</span>
         </a>
         <a class="stat" href="#api-native">
           <span class="stat-value">17</span>
-          <span class="stat-label">Fonctions natives</span>
+          <span class="stat-label">Fonctions natives indexées</span>
         </a>
         <a class="stat" href="#membres">
           <span class="stat-value">35</span>
-          <span class="stat-label">Membres de types</span>
+          <span class="stat-label">Membres de types indexés</span>
         </a>
         <a class="stat" href="#evenements">
           <span class="stat-value">4</span>
-          <span class="stat-label">Événements</span>
+          <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
           <span class="stat-value">138</span>
-          <span class="stat-label">Diagnostics</span>
+          <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
-        <h3>Cette page est générée</h3>
-        <p>Tout ce qui suit est produit à partir de <code>Editors/Language/froglet-language.json</code>
-        et des fichiers d'interface <code>.fleti</code> du moteur — les mêmes sources que lisent les
-        greffons d'éditeur et le serveur de langage. Une divergence entre cette page et le
-        compilateur fait échouer <code>node Editors/Language/generate.mjs --check</code>.</p>
-        <p class="note">Version du langage : <code>0.14-implemented</code> ·
-        schéma <code>14</code></p>
+        <h3>Un index de métadonnées, pas un oracle du compilateur</h3>
+        <p>Cette page est générée depuis <code>Editors/Language/froglet-language.json</code> et les
+        interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
+        vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
+        conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
+        <p class="note">Les 25 types et 138 diagnostics affichés sont les entrées de ces métadonnées,
+        pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
+        <code>FLET1801</code> n'y figurent pas. Version d'index :
+        <code>0.14-implemented</code> · schéma
+        <code>14</code></p>
       </div>
       <div class="callout callout-prose">
-        <h3>Ce qui n'est pas ici</h3>
-        <p>Les explications — pourquoi le typage est graduel, pourquoi on construit avec
-        <code>ClassName(arguments)</code> et pas <code>new</code>, comment s'organisent les modules —
-        sont écrites à la main et ne se déduisent pas d'une table de symboles. Elles vivent dans le
-        dépôt :</p>
+        <h3>Guide et état des fonctionnalités</h3>
+        <p>Les explications de syntaxe et les exemples sont dans le guide en français. Pour savoir si
+        une capacité est réellement livrée, consultez d'abord l'inventaire positif et les tests ; la
+        spécification peut décrire du travail futur.</p>
         <ul>
-          <li><code>FROGLET_SPEC.md</code> — la spécification du langage</li>
-          <li><code>FROGLET_DELIVERED_FEATURES.md</code> — ce qui est réellement livré</li>
-          <li><code>FROGLET_PLUGIN_HANDOFF.md</code> — pour brancher un éditeur</li>
+          <li><a href="guide/index.html">Guide Froglet — explications, exemples et état actuel</a></li>
+          <li><a href="../FROGLET_DELIVERED_FEATURES.md"><code>FROGLET_DELIVERED_FEATURES.md</code> — état livré</a></li>
+          <li><a href="../FROGLET_SPEC.md"><code>FROGLET_SPEC.md</code> — conception, parfois prospective</a></li>
         </ul>
       </div>
     </section>
 
     <section id="mots-cles">
       <h2>Mots-clés</h2>
-      <p class="lead">Les mots réservés que le compilateur reconnaît aujourd'hui.</p>
+      <p class="lead">Les mots réservés répertoriés dans les métadonnées de langage consommées par les éditeurs.</p>
       
         <div class="group">
           <h3>Contexte</h3>
@@ -453,9 +454,9 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
 
     <section id="api-native">
       <h2>API native</h2>
-      <p class="lead">Les fonctions que l'hôte expose au script. Chaque entrée vient du fichier
-      d'interface <code>.fleti</code> généré par le moteur : ce que vous lisez ici est
-      exactement ce que le compilateur accepte.</p>
+      <p class="lead">Les déclarations d'API native présentes dans les métadonnées et interfaces
+      <code>.fleti</code> sélectionnées. Elles décrivent des contrats source-visibles ; leur présence
+      ne prouve ni disponibilité dans chaque hôte ni conformité de toute la sémantique du compilateur.</p>
       
       <div class="module">
         <h3 id="module-core">Module <code>core</code>
@@ -2020,8 +2021,8 @@ fun hashCode(): Int {
 
     <section id="diagnostics">
       <h2>Diagnostics</h2>
-      <p class="lead">Chaque code que le compilateur peut produire. C'est le code que l'éditeur
-      affiche à côté du soulignement.</p>
+      <p class="lead">Codes répertoriés dans les métadonnées consommées par les éditeurs — liste
+      partielle, et non inventaire exhaustif du compilateur. L'inventaire livré et les tests font foi.</p>
       <table class="diagnostics">
         <thead><tr><th>Code</th><th>Signification</th></tr></thead>
         <tbody>

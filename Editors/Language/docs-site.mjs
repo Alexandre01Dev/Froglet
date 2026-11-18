@@ -1,14 +1,13 @@
-// Generates the Froglet reference site from the reviewed language metadata.
+// Generates an index of Froglet syntax and native-interface metadata for the reference site.
 //
-// This is one more consumer of `froglet-language.json` and the `.fleti` interfaces — the same
-// source the editors and the language server read. It deliberately does not extract anything
-// itself: a documentation site with its own parser is a fourth place for the language to be
-// described, and the whole point of the recent work was to stop having those.
+// This page consumes `froglet-language.json` and the selected `.fleti` interfaces. It is a
+// metadata view for readers and editor tooling, not a complete compiler inventory or a semantic
+// conformance proof: `--check` compares generated outputs with these metadata inputs only.
+// Runtime availability and implemented behavior must be checked against code, tests, and
+// `FROGLET_DELIVERED_FEATURES.md`.
 //
-// It also deliberately does not generate prose. `FROGLET_SPEC.md` and its siblings are written
-// by a person, and the parts worth reading — why gradual typing, why `ClassName(args)` and not
-// `new` — cannot be derived from a symbol table. The site links to them and generates the
-// reference.
+// Explanatory prose lives in the hand-written French guide and the source documents. It cannot be
+// safely inferred from a symbol table.
 //
 // The output is a single self-contained file: no CDN, no fonts, no scripts from anywhere. It
 // opens from disk, from a file:// URL, or from any static host, and it works offline.
@@ -122,7 +121,7 @@ function keywordSection(metadata) {
   return `
     <section id="mots-cles">
       <h2>Mots-clés</h2>
-      <p class="lead">Les mots réservés que le compilateur reconnaît aujourd'hui.</p>
+      <p class="lead">Les mots réservés répertoriés dans les métadonnées de langage consommées par les éditeurs.</p>
       ${groups}
       ${future ? `
         <div class="group">
@@ -212,9 +211,9 @@ function nativeApiSection(metadata) {
   return `
     <section id="api-native">
       <h2>API native</h2>
-      <p class="lead">Les fonctions que l'hôte expose au script. Chaque entrée vient du fichier
-      d'interface <code>.fleti</code> généré par le moteur : ce que vous lisez ici est
-      exactement ce que le compilateur accepte.</p>
+      <p class="lead">Les déclarations d'API native présentes dans les métadonnées et interfaces
+      <code>.fleti</code> sélectionnées. Elles décrivent des contrats source-visibles ; leur présence
+      ne prouve ni disponibilité dans chaque hôte ni conformité de toute la sémantique du compilateur.</p>
       ${modules}
     </section>`;
 }
@@ -304,8 +303,8 @@ function diagnosticSection(metadata) {
   return `
     <section id="diagnostics">
       <h2>Diagnostics</h2>
-      <p class="lead">Chaque code que le compilateur peut produire. C'est le code que l'éditeur
-      affiche à côté du soulignement.</p>
+      <p class="lead">Codes répertoriés dans les métadonnées consommées par les éditeurs — liste
+      partielle, et non inventaire exhaustif du compilateur. L'inventaire livré et les tests font foi.</p>
       <table class="diagnostics">
         <thead><tr><th>Code</th><th>Signification</th></tr></thead>
         <tbody>${rows}
@@ -316,12 +315,12 @@ function diagnosticSection(metadata) {
 
 function overviewSection(metadata, counts) {
   const cards = [
-    ["Mots-clés", counts.keywords, "#mots-cles"],
-    ["Types", counts.types, "#types"],
-    ["Fonctions natives", counts.natives, "#api-native"],
-    ["Membres de types", counts.members, "#membres"],
-    ["Événements", counts.events, "#evenements"],
-    ["Diagnostics", counts.diagnostics, "#diagnostics"],
+    ["Mots-clés indexés", counts.keywords, "#mots-cles"],
+    ["Types indexés ici", counts.types, "#types"],
+    ["Fonctions natives indexées", counts.natives, "#api-native"],
+    ["Membres de types indexés", counts.members, "#membres"],
+    ["Événements indexés", counts.events, "#evenements"],
+    ["Diagnostics listés ici", counts.diagnostics, "#diagnostics"],
   ].map(([label, value, href]) => `
         <a class="stat" href="${href}">
           <span class="stat-value">${value}</span>
@@ -333,24 +332,26 @@ function overviewSection(metadata, counts) {
       <h2>Aperçu</h2>
       <div class="stats">${cards}</div>
       <div class="callout">
-        <h3>Cette page est générée</h3>
-        <p>Tout ce qui suit est produit à partir de <code>Editors/Language/froglet-language.json</code>
-        et des fichiers d'interface <code>.fleti</code> du moteur — les mêmes sources que lisent les
-        greffons d'éditeur et le serveur de langage. Une divergence entre cette page et le
-        compilateur fait échouer <code>node Editors/Language/generate.mjs --check</code>.</p>
-        <p class="note">Version du langage : <code>${escapeHtml(metadata.languageVersion)}</code> ·
-        schéma <code>${escapeHtml(String(metadata.schemaVersion))}</code></p>
+        <h3>Un index de métadonnées, pas un oracle du compilateur</h3>
+        <p>Cette page est générée depuis <code>Editors/Language/froglet-language.json</code> et les
+        interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
+        vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
+        conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
+        <p class="note">Les ${counts.types} types et ${counts.diagnostics} diagnostics affichés sont les entrées de ces métadonnées,
+        pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
+        <code>FLET1801</code> n'y figurent pas. Version d'index :
+        <code>${escapeHtml(metadata.languageVersion)}</code> · schéma
+        <code>${escapeHtml(String(metadata.schemaVersion))}</code></p>
       </div>
       <div class="callout callout-prose">
-        <h3>Ce qui n'est pas ici</h3>
-        <p>Les explications — pourquoi le typage est graduel, pourquoi on construit avec
-        <code>ClassName(arguments)</code> et pas <code>new</code>, comment s'organisent les modules —
-        sont écrites à la main et ne se déduisent pas d'une table de symboles. Elles vivent dans le
-        dépôt :</p>
+        <h3>Guide et état des fonctionnalités</h3>
+        <p>Les explications de syntaxe et les exemples sont dans le guide en français. Pour savoir si
+        une capacité est réellement livrée, consultez d'abord l'inventaire positif et les tests ; la
+        spécification peut décrire du travail futur.</p>
         <ul>
-          <li><code>FROGLET_SPEC.md</code> — la spécification du langage</li>
-          <li><code>FROGLET_DELIVERED_FEATURES.md</code> — ce qui est réellement livré</li>
-          <li><code>FROGLET_PLUGIN_HANDOFF.md</code> — pour brancher un éditeur</li>
+          <li><a href="guide/index.html">Guide Froglet — explications, exemples et état actuel</a></li>
+          <li><a href="../FROGLET_DELIVERED_FEATURES.md"><code>FROGLET_DELIVERED_FEATURES.md</code> — état livré</a></li>
+          <li><a href="../FROGLET_SPEC.md"><code>FROGLET_SPEC.md</code> — conception, parfois prospective</a></li>
         </ul>
       </div>
     </section>`;
@@ -529,7 +530,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
 <div class="layout">
   <aside>
     <div class="brand">${FROG_SVG} Froglet</div>
-    <p class="brand-sub">Référence du langage</p>
+    <p class="brand-sub">Référence générée · <a href="guide/index.html">Guide explicatif</a></p>
     <nav id="nav">${navigation}</nav>
   </aside>
   <main>
@@ -538,8 +539,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       <button id="theme" type="button" aria-label="Changer de thème">Thème</button>
     </div>
     <h1>Référence du langage Froglet</h1>
-    <p class="lead">Le langage de script de FrogEngine. Cette page est générée à partir des mêmes
-    sources que le compilateur, les greffons d'éditeur et le serveur de langage.</p>
+    <p class="lead">Le langage de script de FrogEngine. Cette page indexe des métadonnées de langage et des contrats natifs ; elle n'est ni exhaustive ni une preuve de conformité sémantique.</p>
     <p id="empty" hidden>Aucun résultat.</p>
 ${overviewSection(metadata, counts)}
 ${keywordSection(metadata)}
