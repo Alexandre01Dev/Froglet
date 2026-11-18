@@ -1,4 +1,5 @@
 using System.Globalization;
+using Froglet.Bytecode;
 using Froglet.Hosting;
 
 namespace Froglet.Runtime;
@@ -94,6 +95,13 @@ public readonly struct FletValue : IEquatable<FletValue>
 
     internal static FletValue FromEnum(string enumName, string variantName, IReadOnlyList<FletValue> payload) =>
         new(FletValueKind.Enum, collectionValue: new FletEnumValue(enumName, variantName, payload.ToArray()));
+
+    internal static FletValue FromRecord(FletRecordDefinition definition, IReadOnlyList<FletValue> fields) =>
+        new(FletValueKind.Record, collectionValue: new FletRecordValue(definition, fields));
+
+    internal FletRecordValue AsRecord() => Kind == FletValueKind.Record
+        ? (FletRecordValue)_collection!
+        : throw new InvalidOperationException($"Expected Record, found {Kind}.");
 
     internal FletEnumValue AsEnum() => Kind == FletValueKind.Enum
         ? (FletEnumValue)_collection!
@@ -287,6 +295,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.Reference => "<ref>",
         FletValueKind.Function => "<function>",
         FletValueKind.Enum => AsEnum().ToDisplayString(),
+        FletValueKind.Record => FormatRecord(AsRecord(), visited),
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
     };
 
@@ -310,6 +319,7 @@ public readonly struct FletValue : IEquatable<FletValue>
                     ReferenceEquals(_collection, other._collection),
                 FletValueKind.Error => Equals(_collection, other._collection),
                 FletValueKind.Enum => AsEnum().Equals(other.AsEnum()),
+                FletValueKind.Record => AsRecord().Equals(other.AsRecord()),
                 FletValueKind.Reference => ReferenceEquals(_object, other._object) &&
                     ReferenceEquals(_collection, other._collection) &&
                     ReferenceEquals(_referenceMember, other._referenceMember) &&
@@ -343,6 +353,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
             FletValueKind.Error or FletValueKind.Function => _collection!.GetHashCode(),
             FletValueKind.Enum => AsEnum().GetHashCode(),
+            FletValueKind.Record => AsRecord().GetHashCode(),
             FletValueKind.Reference => HashCode.Combine(
                 Kind,
                 _referenceKind,
@@ -385,6 +396,16 @@ public readonly struct FletValue : IEquatable<FletValue>
         LengthUnit.Fr => "fr",
         _ => throw new InvalidOperationException($"Unknown LengthUnit value '{unit}'.")
     };
+
+    private static string FormatRecord(FletRecordValue value, HashSet<object> visited)
+    {
+        if (!visited.Add(value))
+            return "<cycle>";
+        string result = $"{value.RecordName}(" +
+            string.Join(", ", value.Fields.Select(field => field.ToDisplayString(visited))) + ")";
+        visited.Remove(value);
+        return result;
+    }
 
     private static string FormatList(FletList value, HashSet<object> visited)
     {

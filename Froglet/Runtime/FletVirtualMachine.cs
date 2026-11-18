@@ -448,6 +448,26 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         if (error is not null)
                             throw new FletVmErrorException(error);
                         break;
+                    case OpCode.MakeRecord:
+                        error = ExecuteMakeRecord(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.CopyRecord:
+                        error = ExecuteCopyRecord(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.GetRecordField:
+                        error = ExecuteGetRecordField(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.UpdateRecordField:
+                        error = ExecuteUpdateRecordField(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
                     case OpCode.CreateError:
                         error = ExecuteCreateError(instruction);
                         if (error is not null)

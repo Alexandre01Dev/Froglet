@@ -1156,6 +1156,22 @@ public sealed class FletExtensionLowerer
                         inner,
                         parenthesized.CloseParenthesisToken);
             }
+            case RecordWithExpressionSyntax withExpression:
+            {
+                ExpressionSyntax receiver = RewriteExpression(withExpression.Receiver, depth);
+                NamedArgumentSyntax[] updates = withExpression.Updates.Select(update =>
+                {
+                    ExpressionSyntax value = RewriteExpression(update.Expression, depth);
+                    return ReferenceEquals(value, update.Expression)
+                        ? update
+                        : new NamedArgumentSyntax(update.NameToken, update.ColonToken, value);
+                }).ToArray();
+                return ReferenceEquals(receiver, withExpression.Receiver) &&
+                    updates.SequenceEqual(withExpression.Updates)
+                    ? withExpression
+                    : new RecordWithExpressionSyntax(receiver, withExpression.WithKeyword, withExpression.OpenBrace,
+                        updates, withExpression.CloseBrace);
+            }
             case MemberAccessExpressionSyntax memberAccess:
             {
                 ExpressionSyntax receiver = RewriteExpression(memberAccess.Receiver, depth);

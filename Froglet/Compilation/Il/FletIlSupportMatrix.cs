@@ -238,6 +238,12 @@ public static class FletIlSupportMatrix
             "function values and closures",
             "Function values and captured cells execute in the VM; typed IL does not lower them yet."),
         Entry(
+            FletIlFallbackCode.RecordUnsupported,
+            FletIlFallbackCategory.Construct,
+            FletIlSupportLevel.TemporarilyLimited,
+            "immutable record value",
+            "Immutable record construction, field access, and copy-with updates require the VM backend."),
+        Entry(
             FletIlFallbackCode.NativeHostMissing,
             FletIlFallbackCategory.NativeInterop,
             FletIlSupportLevel.Rejected,

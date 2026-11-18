@@ -14,6 +14,7 @@ public sealed class BytecodeModule
         FletFunction[] functions,
         FletClass[] classes,
         FletEnumDefinition[] enums,
+        FletRecordDefinition[] records,
         FletEventHandler[] eventHandlers)
     {
         if (sources.Length == 0)
@@ -27,6 +28,7 @@ public sealed class BytecodeModule
         Functions = functions;
         Classes = classes;
         Enums = enums;
+        Records = records;
         EventHandlers = eventHandlers;
     }
 
@@ -47,6 +49,8 @@ public sealed class BytecodeModule
     public IReadOnlyList<FletClass> Classes { get; }
 
     public IReadOnlyList<FletEnumDefinition> Enums { get; }
+
+    public IReadOnlyList<FletRecordDefinition> Records { get; }
 
     public IReadOnlyList<FletEventHandler> EventHandlers { get; }
 }

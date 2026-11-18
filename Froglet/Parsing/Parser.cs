@@ -104,6 +104,9 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.EnumKeyword)
             return ParseEnumDeclaration();
 
+        if (IsRecordDeclarationStart())
+            return ParseRecordDeclaration();
+
         if (Current.Kind == SyntaxKind.InitKeyword)
         {
             return ParseConstructorDeclaration();
@@ -387,6 +390,37 @@ internal sealed partial class Parser
             _source,
             Current.Span);
         return ParseStatement();
+    }
+
+    private bool IsRecordDeclarationStart() =>
+        Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "record" &&
+        Peek(1).Kind == SyntaxKind.IdentifierToken && Peek(2).Kind == SyntaxKind.OpenBraceToken;
+
+    private RecordDeclarationSyntax ParseRecordDeclaration()
+    {
+        SyntaxToken sourceKeyword = NextToken();
+        SyntaxToken keyword = new(
+            SyntaxKind.RecordKeyword, sourceKeyword.Position, sourceKeyword.Text, sourceKeyword.Value);
+        SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
+        List<RecordFieldSyntax> fields = [];
+        SkipSeparators();
+        while (Current.Kind is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+        {
+            SyntaxToken name = MatchToken(SyntaxKind.IdentifierToken);
+            SyntaxToken colon = MatchToken(SyntaxKind.ColonToken);
+            TypeReferenceSyntax type = ParseTypeReference();
+            fields.Add(new RecordFieldSyntax(name, colon, type));
+            if (Current.Kind == SyntaxKind.CommaToken)
+                NextToken();
+            else if (Current.Kind is not (SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken or
+                         SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+                Diagnostics.Report("FLET1101", "Expected a comma or line break between record fields.",
+                    _source, Current.Span);
+            SkipSeparators();
+        }
+        SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
+        return new RecordDeclarationSyntax(keyword, identifier, openBrace, fields, closeBrace);
     }
 
     private EnumDeclarationSyntax ParseEnumDeclaration()
@@ -1232,13 +1266,43 @@ internal sealed partial class Parser
         SyntaxKind.SlashEqualsToken or
         SyntaxKind.PercentEqualsToken;
 
+    private bool IsRecordWithStart() =>
+        Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "with" &&
+        Peek(1).Kind == SyntaxKind.OpenBraceToken;
+
     private ExpressionSyntax ParsePostfixExpression()
     {
         ExpressionSyntax expression = ParsePrimaryExpression();
 
         while (Current.Kind is SyntaxKind.DotToken or SyntaxKind.QuestionDotToken or SyntaxKind.QuestionToken or
-               SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
+               SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken || IsRecordWithStart())
         {
+            if (IsRecordWithStart())
+            {
+                SyntaxToken sourceWithKeyword = NextToken();
+                SyntaxToken withKeyword = new(
+                    SyntaxKind.WithKeyword, sourceWithKeyword.Position, sourceWithKeyword.Text, sourceWithKeyword.Value);
+                SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
+                List<NamedArgumentSyntax> updates = [];
+                SkipSeparators();
+                while (Current.Kind is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+                {
+                    SyntaxToken field = MatchToken(SyntaxKind.IdentifierToken);
+                    SyntaxToken colon = MatchToken(SyntaxKind.ColonToken);
+                    updates.Add(new NamedArgumentSyntax(field, colon, ParseExpression()));
+                    if (Current.Kind == SyntaxKind.CommaToken)
+                        NextToken();
+                    else if (Current.Kind is not (SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken or
+                                 SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+                        Diagnostics.Report("FLET1101", "Expected a comma or line break between record updates.",
+                            _source, Current.Span);
+                    SkipSeparators();
+                }
+                SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
+                expression = new RecordWithExpressionSyntax(expression, withKeyword, openBrace, updates, closeBrace);
+                continue;
+            }
+
             if (Current.Kind == SyntaxKind.QuestionToken)
             {
                 expression = new ResultPropagationExpressionSyntax(expression, NextToken());

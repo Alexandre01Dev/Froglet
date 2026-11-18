@@ -440,6 +440,7 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `LengthUnit` | enum used by `Length.unit` | `length.unit` |
 | `String` | Unicode string | `"frog"` |
 | `Object` | identity-based Froglet class instance | `Enemy()` |
+| user `record` | nongeneric immutable, structurally comparable record value | `Person(name: "Ada", age: 37)` |
 | `List` | mutable ordered list | `[1, 2, 3]` |
 | `Map` | mutable ordered map | `{name: "Kat"}` |
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
@@ -451,8 +452,9 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 A narrow non-generic subset of user-defined plain and positional-payload enums, enum matching, and contextual enum
 members is implemented in §9. The built-in `Result<T, E>` is also implemented; its type arguments flow through static
 inference and source-module signatures, while its immutable runtime payload uses the data-enum representation. `Result`
-is reserved and cannot be redeclared or constructed as a user-defined generic type. Immutable records and `with`,
-generic user-defined types, newtypes, and `ReadList<T>` / `ReadMap<K, V>` remain planned, not implemented.
+is reserved and cannot be redeclared or constructed as a user-defined generic type. Nongeneric immutable user records
+and copy-with updates are implemented as described in §16.2. Generic user-defined types, newtypes, `ReadList<T>` /
+`ReadMap<K, V>`, and match-based type narrowing remain planned, not implemented.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
 uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
@@ -519,7 +521,8 @@ speed = "fast";  // TypeError: expected Float.
 ## 6. Variables and Scope
 
 `var` declares a mutable variable. `const` declares a value that must be initialized immediately and cannot be
-reassigned.
+reassigned. User-defined record fields are immutable independently of whether the local variable holding the record
+uses `var` or `const`; use the record's `with` expression to create an updated value.
 
 Froglet supports both name-first and type-first declarations. `var` is optional when a type appears first, while
 `const` remains explicit:
@@ -708,8 +711,8 @@ var name = str(heading); // "North"
 
 Each enum constructor produces a typed value. Equality compares enum type, variant, and payload values; display and
 `str()` use the variant name for plain cases and `Variant(payload, ...)` for data-carrying cases. Payload arguments are
-checked against their declared types. Generic user enums, named payload fields, records, and enum imports are not part of
-this slice.
+checked against their declared types. Generic user enums, named payload fields, and enum imports are not part of this
+enum slice; nongeneric immutable records are described in §16.2.
 
 `Result<T, E>` is a built-in typed sum with the data variants `Ok(T)` and `Err(E)`. The unqualified constructors
 `Ok(value)` and `Err(error)` infer the active payload type; an expected `Result<T, E>` context checks the active payload
@@ -736,7 +739,8 @@ payload binding/destructuring. `Result<T, E>` additionally accepts unqualified `
 (and explicit `Result.Ok(...)` / `Result.Err(...)` patterns), in both match statements and expressions. Result payload
 bindings receive the corresponding `T` or `E` static type. Expression shorthand `.North` is inferred from an expected enum
 type in typed variable initializers/assignments, class-field assignments, positional function arguments, and explicit
-function returns; record contexts are not implemented. Nested enum and literal patterns are supported; bindings and `_`
+function returns; record constructor and `with` field values also provide typed enum contexts. Nested enum and literal
+patterns are supported; bindings and `_`
 cover a payload. A closed enum match is exhaustive when every declared variant is covered by a whole-variant pattern
 (plain case, or payloads covered only by bindings/`_`); Result therefore requires both `Ok` and `Err`, unless `_` is
 present. Otherwise it reports `FLET1254`. Duplicate or unreachable arms report `FLET1255`; unknown or mismatched
@@ -912,8 +916,9 @@ Programming errors are fatal and include `SyntaxError`, `NameError`, `TypeError`
 `IndexError`, `MatchError`, `NativeError`, and `PanicError`.
 
 `defer` runs at scope exit, including normal return, `?` propagation, and fatal failure. Deferred actions run in reverse
-order. The built-in Result and propagation behavior described above is implemented; records, generic user types, newtypes,
-and read-only views remain future A7 work.
+order. The built-in Result and propagation behavior described above is implemented, as are nongeneric immutable records
+(§16.2). Generic user types, newtypes, `ReadList<T>` / `ReadMap<K, V>`, read-only views, and match-based type narrowing
+remain future A7 work.
 
 ## 12. Diagnostics
 
@@ -1518,7 +1523,7 @@ implemented for primitives, nullable values, mutable collections, structs, and d
 By default, instances use identity equality and a stable VM-assigned identity hash; mutable fields do not
 participate in that default hash. Class allocation is forbidden in real-time callbacks, while existing instances
 and bounded methods can be used there. Inheritance plus imported/exported source classes are implemented. Constructor
-overloads and records remain future work.
+overloads remain future work; immutable records are described in §16.2.
 
 Classes may override their default value behavior with `toString(): String`,
 `equals(other: ClassName): Bool`, and `hashCode(): Int`. The signatures are exact, and `equals` plus `hashCode` must
@@ -1610,7 +1615,7 @@ FLET4013 per-invocation budget does not match the generated IL module budget
 
 ```ebnf
 program         = separators, { declaration, separators } ;
-declaration     = importDecl | includeDecl | excludeDecl | exportDecl | classDecl | structDecl |
+declaration     = importDecl | includeDecl | excludeDecl | exportDecl | classDecl | structDecl | recordDecl |
                   variableDecl | functionDecl | statement ;
 
 importDecl      = "import", modulePath, ".", importSelection ;
@@ -1618,12 +1623,15 @@ includeDecl     = "include", modulePath, ["as", IDENTIFIER] ;
 excludeDecl     = "exclude", modulePath ;
 modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
 importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;
-exportDecl      = "export", (functionDecl | classDecl | structDecl | variableDecl) ;
+exportDecl      = "export", (functionDecl | classDecl | structDecl | recordDecl | variableDecl) ;
 classDecl       = ["abstract"], "class", IDENTIFIER,
                   ["extends", typeRef], [":", typeRef, {",", typeRef}], "{", separators,
                   {classMember, separators}, "}" ;
 structDecl      = "struct", IDENTIFIER, [":", typeRef, {",", typeRef}], "{", separators,
                   {classMember, separators}, "}" ;
+recordDecl      = "record", IDENTIFIER, "{", separators,
+                  [recordField, {("," | NEWLINE | ";"), separators, recordField}], [separators], "}" ;
+recordField     = IDENTIFIER, ":", typeRef ;
 classMember     = {"private" | "readonly" | "static"}, variableDecl |
                   constructorDecl | {"abstract" | "override" | "static"}, functionDecl ;
 constructorDecl = "init", "(", [parameters], ")", block ;
@@ -1673,7 +1681,13 @@ matchStatementArm = matchPattern, "=>", (block | expression) ;
 matchExpression = "match", "(", expression, ")", "{", separators,
                   matchValueArm, {matchSeparator, matchValueArm}, [matchSeparator], "}" ;
 matchValueArm   = matchPattern, "=>", expression ;
-matchPattern    = ["+" | "-"], (INTEGER | FLOAT) | STRING | "true" | "false" | "null" | "_" ;
+matchPattern    = ["+" | "-"], (INTEGER | FLOAT) | STRING | "true" | "false" | "null"
+                | enumVariantPattern | "_" ;
+enumVariantPattern = qualifiedVariant | contextualVariant | unqualifiedVariant ;
+qualifiedVariant = IDENTIFIER, ".", IDENTIFIER, [enumPayload] ;
+contextualVariant = ".", IDENTIFIER, [enumPayload] ;
+unqualifiedVariant = IDENTIFIER, [enumPayload] ;
+enumPayload     = "(", [matchPattern, {",", matchPattern}], ")" ;
 matchSeparator  = ",", separators | (NEWLINE | ";"), separators ;
 returnStatement = "return", [expression] ;
 breakStatement  = "break" ;
@@ -1692,7 +1706,10 @@ range           = additive, ["..", additive] ;
 additive        = multiplicative, {("+" | "-"), multiplicative} ;
 multiplicative  = unary, {("*" | "/" | "%"), unary} ;
 unary           = [("!" | "+" | "-")], unary | postfix ;
-postfix         = primary, {call | memberAccess | indexAccess | sliceAccess} ;
+postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | recordWith} ;
+recordWith      = "with", "{", separators,
+                  [recordUpdate, {matchSeparator, recordUpdate}, [matchSeparator]], "}" ;
+recordUpdate    = IDENTIFIER, ":", expression ;
 call            = "(", [arguments], ")", [childBlock] ;
 childBlock      = "{", separators, {childItem, separators}, "}" ;
 childItem       = expression | initializedLocal | childIf | childFor ;
@@ -1737,9 +1754,12 @@ The optional `childBlock` attaches only when its opening brace is on the same ph
 parenthesis and the call is not in a statement header. Separators between child items follow ordinary block rules.
 An expression beginning with a map literal in statement position must be parenthesized to distinguish it from a block.
 
-`match` is contextual and recognized only when the first arm starts with a literal or `_` followed by `=>`;
-this keeps existing `match(...) { children }` calls intact. At statement start, match arms may contain blocks; in a value
-context they contain expressions only. `Ok`/`Err` patterns and postfix `?` remain future syntax.
+`match` is contextual and recognized only when the first arm starts with a literal, enum/Result variant, or `_`
+followed by `=>`; this keeps existing `match(...) { children }` calls intact. At statement start, match arms may contain
+blocks; in a value context they contain expressions only. Enum and `Ok`/`Err` patterns, including payload binding, and
+postfix `?` are implemented. Record values can be carried as enum or Result payloads; records do not yet have a
+field-pattern syntax. `record` is contextual: it starts a declaration only when followed by a type name and `{`.
+`with` is contextual as a postfix copy-update before `{`, so both words remain usable as identifiers elsewhere.
 
 At statement start, a brace after the `if` header gives `ifStatement` priority over an expression statement.
 Within an `ifExpression` clause, a line break after a unary, binary, or assignment operator continues that clause.
@@ -1760,7 +1780,31 @@ not use `abstract` or `extends`.
 to one Froglet runtime, not process-global C# state. Static methods have no `this`, are not inherited, and cannot be
 abstract or override an instance method. VM and dynamic IL execution follow the same rules.
 
-### 16.2 Unit Values
+### 16.2 Immutable Record Values
+
+User-defined records are nongeneric immutable value types with required, explicitly typed fields. A record body contains
+only field declarations; it has no constructor body, methods, inheritance, field defaults, or setters. Construction uses
+every field exactly once with named values. Field names and value types are checked at compile time, and annotated or
+dynamic boundaries check the runtime record type and field values:
+
+```flet
+record Person { name: String, age: Int }
+Person ada = Person(name: "Ada", age: 37);
+var older = ada with { age: 38 };
+```
+
+A local can be reassigned, but a field cannot be assigned or passed by `ref`. `with { field: value }` returns a fresh
+record value, including for an empty update. Unknown or repeated field names and incompatible values are compile errors;
+the source value is unchanged. Record equality and hashing compare the record type and field values structurally. Display
+uses `RecordName(value, ...)` in declaration-field order. This also makes record values suitable as map keys.
+
+Record immutability is shallow. Record fields cannot be rebound, and nested `struct` values retain their value-copy
+boundaries when records are built or read. Reference-like field values such as `List`, `Map`, Froglet class objects, and
+native objects are shared, not recursively frozen or cloned; mutating a referenced collection/object is still observable
+through every record that holds it. Typed IL does not lower record construction, field access, or updates yet and returns
+the explicit `FLETIL1406` (`RecordUnsupported`) fallback; the VM supports this record subset.
+
+### 16.3 Unit Values
 
 `Duration`, `Angle`, `Length`, and `LengthUnit` are built-in static types. `ms`, `s`, and `min` literals normalize to
 seconds; `deg`, `rad`, and `turn` literals normalize to radians. `px`, `em`, `rem`, `vw`, `vh`, `%`, and `fr` remain

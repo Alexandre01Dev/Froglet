@@ -692,6 +692,13 @@ internal sealed class TypedBytecodeLowerer(
                 failureReason = Fallback(FletIlFallbackCode.UnsupportedOpcode,
                     "Enum payload extraction requires the VM backend.", function, instruction);
                 return false;
+            case OpCode.MakeRecord:
+            case OpCode.CopyRecord:
+            case OpCode.GetRecordField:
+            case OpCode.UpdateRecordField:
+                failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                    "Immutable record values require the VM backend.", function, instruction);
+                return false;
             case OpCode.CreateObject:
                 if ((uint)instruction.Operand >= (uint)_module.Classes.Count)
                 {

@@ -213,6 +213,7 @@ internal sealed class SourceModuleGraphBuilder
                     EventContractDeclarationSyntax eventContract => eventContract.Identifier.Text,
                     ClassDeclarationSyntax classDeclaration => classDeclaration.Identifier.Text,
                     InterfaceDeclarationSyntax interfaceDeclaration => interfaceDeclaration.Identifier.Text,
+                    RecordDeclarationSyntax recordDeclaration => recordDeclaration.Identifier.Text,
                     _ => null
                 };
                 if (exportName is not null)
@@ -235,7 +236,7 @@ internal sealed class SourceModuleGraphBuilder
 
                 Report(
                     "FLET1305",
-                    "Only functions, event contracts, classes, structs, and interfaces can be exported " +
+                    "Only functions, event contracts, classes, structs, records, and interfaces can be exported " +
                     "between source modules; variables can be exported from the entry module for C# interop.",
                     module,
                     export.Span);
@@ -250,7 +251,8 @@ internal sealed class SourceModuleGraphBuilder
                 not FunctionDeclarationSyntax and
                 not EventContractDeclarationSyntax and
                 not ClassDeclarationSyntax and
-                not InterfaceDeclarationSyntax)
+                not InterfaceDeclarationSyntax and
+                not RecordDeclarationSyntax)
             {
                 string message = statement is EventDeclarationSyntax
                     ? "Event declarations are only allowed in the entry module."

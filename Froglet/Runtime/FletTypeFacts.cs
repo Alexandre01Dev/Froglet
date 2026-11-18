@@ -281,6 +281,7 @@ public static partial class FletTypeFacts
         FletValueKind.Reference => "Ref",
         FletValueKind.Function => "Function",
         FletValueKind.Enum => value.AsEnum().EnumName,
+        FletValueKind.Record => value.AsRecord().RecordName,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 
@@ -330,6 +331,8 @@ public static partial class FletTypeFacts
         }
         if (value.Kind == FletValueKind.Object)
             return value.AsObject().ClassDefinition.IsAssignableTo(targetTypeName);
+        if (value.Kind == FletValueKind.Record)
+            return value.AsRecord().IsType(targetTypeName);
 
         return IsTypeAssignableTo(GetTypeName(value), targetTypeName);
     }

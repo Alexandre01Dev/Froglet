@@ -71,5 +71,9 @@ public enum OpCode : byte
     FreshGlobalCell,
     MakeEnum,
     IsEnumVariant,
-    GetEnumPayload
+    GetEnumPayload,
+    MakeRecord,
+    CopyRecord,
+    GetRecordField,
+    UpdateRecordField
 }

@@ -50,6 +50,32 @@ public sealed class ModuleTests
     }
 
     [Fact]
+    public void Compile_ImportsAndUsesExportedImmutableRecords()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            import models.people.{Person, rename};
+            Person ada = Person(name: "Ada", age: 37);
+            Person older = rename(ada);
+            export String name = older.name;
+            """);
+        project.Write("models/people.flet", """
+            export record Person { name: String, age: Int }
+            export fun rename(person: Person): Person {
+                return person with { age: person.age + 1 };
+            }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, CreateStandardHost());
+        FletExecutionResult execution = vm.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("name", out FletValue name));
+        Assert.Equal(FletValue.FromString("Ada"), name);
+    }
+
+    [Fact]
     public void Parse_ExposesModuleIncludesAndAliases()
     {
         SyntaxTree tree = SyntaxTree.Parse("include game.math as math;");
