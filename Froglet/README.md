@@ -588,9 +588,9 @@ Strings are immutable values, not Java-style wrapper objects. They support natur
 | `substring`, `replace`, `trim` | new String | no |
 | `toUpper`, `toLower` | new invariant-case String | no |
 
-Allocating String methods are rejected in `game.update` and `game.fixedUpdate`. Interpolation (`${expression}`),
-String indexing, and slicing are implemented; parsing conversions are not. Nullable and `is Type binding` narrowing
-are implemented for the current object model.
+Allocating String methods are rejected in `game.update` and `game.fixedUpdate`. Interpolation (`${expression}`) is
+implemented; String indexing and slicing remain planned, while List indexing and slicing are supported. Parsing
+conversions are not implemented. Nullable and `is Type binding` narrowing are implemented for the current object model.
 
 ## Collections
 
