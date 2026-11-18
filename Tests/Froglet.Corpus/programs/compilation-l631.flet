@@ -1,0 +1,17 @@
+class SaveError extends Error {
+    String savePath;
+}
+
+try {
+    throw SaveError("saves/slot-1.json");
+}
+catch (error: SaveError) {
+    print(error.savePath);
+}
+
+try {
+    throw SaveError("saves/slot-2.json");
+}
+catch (error: Error) {
+    print(error is SaveError, error.code, error.message);
+}

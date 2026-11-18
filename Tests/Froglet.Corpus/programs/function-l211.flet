@@ -1,0 +1,2 @@
+fun noValue() { var temporary = 1; }
+print(noValue());

@@ -1,0 +1,13 @@
+class SaveError extends Error {
+    String savePath;
+}
+
+fun describe(error: Error): String {
+    if (error is SaveError saveError) {
+        return saveError.savePath;
+    }
+    return error.code;
+}
+
+print(describe(SaveError("slot-3.json")));
+print(describe(Error("NETWORK", "offline")));

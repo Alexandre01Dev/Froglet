@@ -1,0 +1,9 @@
+class Counter { var value: Int = 5; }
+fun addTen(ref value: Int): Void { value += 10; }
+Int globalValue = 1;
+Counter counter = Counter();
+List<Int> values = [2];
+addTen(ref globalValue);
+addTen(ref counter.value);
+addTen(ref values[0]);
+print(globalValue, counter.value, values[0]);

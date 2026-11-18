@@ -1,0 +1,8 @@
+fun descend(value) {
+    if (value == 0) {
+        return value;
+    }
+    return descend(value - 1);
+}
+
+print(descend(80), descend(80));

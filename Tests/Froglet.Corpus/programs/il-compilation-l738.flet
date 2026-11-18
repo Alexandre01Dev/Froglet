@@ -1,0 +1,1 @@
+Map values = { frog: 1 }; values["frog"] = 2; print(values);

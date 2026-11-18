@@ -1,0 +1,6 @@
+try {
+    throw Error("VALUE_REQUIRED", "value is required");
+}
+catch (error: Error) {
+    print(error.code, error.message);
+}

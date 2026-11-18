@@ -1,0 +1,20 @@
+interface Named {
+    fun name(): String
+}
+
+abstract class Entity : Named {
+    abstract fun speed(): Int
+
+    fun describe(): String {
+        return this.name() + ":fast";
+    }
+}
+
+class Frog extends Entity {
+    fun name(): String { return "frog"; }
+    fun speed(): Int { return 9; }
+}
+
+Named named = Frog();
+Entity entity = Frog();
+print(named.name(), entity.speed(), entity.describe());

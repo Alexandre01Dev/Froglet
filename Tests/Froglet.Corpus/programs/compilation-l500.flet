@@ -1,0 +1,9 @@
+class SaveError extends Error {
+    String savePath;
+}
+
+on runtime.error(error: Error) {
+    print(error is SaveError, error.code, error.message);
+}
+
+throw SaveError("saves/slot-3.json");

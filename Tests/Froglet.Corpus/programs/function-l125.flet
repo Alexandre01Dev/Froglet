@@ -1,0 +1,15 @@
+fun isEven(value) {
+    if (value == 0) {
+        return true;
+    }
+    return isOdd(value - 1);
+}
+
+fun isOdd(value) {
+    if (value == 0) {
+        return false;
+    }
+    return isEven(value - 1);
+}
+
+print(isEven(10), isOdd(10));

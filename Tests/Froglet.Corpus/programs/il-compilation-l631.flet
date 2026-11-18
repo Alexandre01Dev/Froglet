@@ -1,0 +1,25 @@
+class Inventory {
+    var items: List<Int>;
+
+    init() {
+        this.items = List<Int>();
+    }
+}
+
+class Profile {
+    var name: String;
+
+    init() {
+        this.name = "frog";
+    }
+}
+
+Int score;
+Int? missing;
+List<Int> values;
+Inventory first;
+Inventory second;
+Profile profile;
+values.add(score + 2);
+first.items.add(values[0]);
+print(missing == null, values[0], first.items.length, second.items.length, profile.name);

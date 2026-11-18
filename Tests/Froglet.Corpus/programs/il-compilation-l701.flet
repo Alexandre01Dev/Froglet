@@ -1,0 +1,7 @@
+Int score = 1;
+addScore(4);
+print(score);
+
+fun addScore(amount: Int): Void {
+    score = score + amount;
+}

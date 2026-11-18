@@ -1,0 +1,18 @@
+class Resource : Disposable {
+    fun dispose(): Int {
+        print("disposed");
+        return 0;
+    }
+}
+
+fun value(): Int {
+    defer print("first");
+    defer print("second");
+    return 7;
+}
+
+using Resource resource = Resource() {
+    print("using");
+}
+
+print(value());

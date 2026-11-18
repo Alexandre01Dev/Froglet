@@ -1,0 +1,12 @@
+class Key {
+    var value: Int = 0;
+    init(value: Int) { this.value = value; }
+    fun equals(other: Key): Bool { return this.value == other.value; }
+    fun hashCode(): Int { return this.value; }
+    fun toString(): String { return "Key"; }
+}
+Key first = Key(7);
+Key second = Key(7);
+Map values = { seed: 0 };
+values[first] = 10;
+print(first, first == second, values[second]);

@@ -1,0 +1,11 @@
+Int? available = 7;
+Int required = available ?? throw Error("VALUE_REQUIRED", "value is required");
+print(required);
+
+Int? missing;
+try {
+    missing ?? throw Error("VALUE_REQUIRED", "value is required");
+}
+catch (error: Error) {
+    print(error.code);
+}
