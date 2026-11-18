@@ -67,6 +67,23 @@ internal static class ControlFlowAnalyzer
                     [.. thenFlow.Continuing, .. elseFlow.Continuing],
                     [.. thenFlow.Returning, .. elseFlow.Returning]);
             }
+            case MatchStatementSyntax match:
+            {
+                List<HashSet<string>> continuing = [];
+                List<HashSet<string>> returning = [];
+                foreach (MatchArmSyntax arm in match.Arms)
+                {
+                    StatementSyntax body = arm.Body is not null
+                        ? arm.Body : new ExpressionStatementSyntax(arm.Value!);
+                    ConstructorFlow flow = AnalyzeConstructorStatement(body, inputState, requiredFields);
+                    continuing.AddRange(flow.Continuing);
+                    returning.AddRange(flow.Returning);
+                }
+                // The analyzer has no type context to prove Bool exhaustiveness.
+                if (!match.Arms.Any(arm => arm.Wildcard is not null))
+                    continuing.Add(CloneInitializedFields(inputState));
+                return new ConstructorFlow(continuing, returning);
+            }
             case ReturnStatementSyntax:
                 return new ConstructorFlow([], [CloneInitializedFields(inputState)]);
             case ThrowStatementSyntax:
@@ -182,6 +199,8 @@ internal static class ControlFlowAnalyzer
         BlockStatementSyntax block => block.Statements.Any(DefinitelyTerminates),
         IfStatementSyntax { ElseStatement: not null } conditional =>
             DefinitelyTerminates(conditional.ThenStatement) && DefinitelyTerminates(conditional.ElseStatement!),
+        MatchStatementSyntax match when match.Arms.Any(arm => arm.Wildcard is not null) =>
+            match.Arms.All(arm => arm.Body is not null && DefinitelyTerminates(arm.Body)),
         TryStatementSyntax tryStatement when tryStatement.FinallyClause is not null &&
                                               DefinitelyTerminates(tryStatement.FinallyClause.Body) => true,
         TryStatementSyntax tryStatement when tryStatement.CatchClauses.Count > 0 =>

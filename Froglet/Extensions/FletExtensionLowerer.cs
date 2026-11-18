@@ -1018,6 +1018,10 @@ public sealed class FletExtensionLowerer
                         arguments,
                         emitStatement.CloseParenthesisToken);
             }
+            case MatchStatementSyntax match:
+                return new MatchStatementSyntax(match.Keyword, match.OpenParenthesis,
+                    RewriteExpression(match.Subject, depth), match.CloseParenthesis, match.OpenBrace,
+                    RewriteMatchArms(match.Arms, depth), match.CloseBrace);
             case ExpressionStatementSyntax expressionStatement:
             {
                 ExpressionSyntax expression = RewriteExpression(expressionStatement.Expression, depth);
@@ -1029,6 +1033,11 @@ public sealed class FletExtensionLowerer
                 return statement;
         }
     }
+
+    private IReadOnlyList<MatchArmSyntax> RewriteMatchArms(IReadOnlyList<MatchArmSyntax> arms, int depth) =>
+        arms.Select(arm => new MatchArmSyntax(arm.Pattern, arm.Wildcard, arm.Arrow,
+            arm.Value is null ? null : RewriteExpression(arm.Value, depth),
+            arm.Body is null ? null : (BlockStatementSyntax)RewriteStatement(arm.Body, depth))).ToArray();
 
     private ExpressionSyntax RewriteExpression(ExpressionSyntax expression, int depth)
     {
@@ -1113,6 +1122,10 @@ public sealed class FletExtensionLowerer
                     ? binary
                     : new BinaryExpressionSyntax(left, binary.OperatorToken, right);
             }
+            case MatchExpressionSyntax match:
+                return new MatchExpressionSyntax(match.Keyword, match.OpenParenthesis,
+                    RewriteExpression(match.Subject, depth), match.CloseParenthesis, match.OpenBrace,
+                    RewriteMatchArms(match.Arms, depth), match.CloseBrace);
             case IfExpressionSyntax conditional:
             {
                 ExpressionSyntax condition = RewriteExpression(conditional.Condition, depth);

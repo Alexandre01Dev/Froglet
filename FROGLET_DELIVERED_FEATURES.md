@@ -49,6 +49,9 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Arithmetic, comparison, equality, logical, coalescing, indexing, slicing, and member expressions
 - [x] `if`, `else`, `while`, and `for`/`in` iteration
 - [x] Value-producing `if (...) ... else ...` expressions with branch type joining and lazy evaluation
+- [x] Contextual parenthesized `match` statements and expressions with literal/wildcard arms, one-time subject
+  evaluation, first-match execution, Bool/wildcard exhaustiveness, and expression type joins
+- [ ] Match variants, destructuring, enum exhaustiveness, match-based narrowing, and the rest of A7's type system
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns
@@ -73,6 +76,7 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
 `Tests/Froglet.Tests/UnitLiteralTests.cs`, `Tests/Froglet.Tests/CollectionTests.cs`,
 `Tests/Froglet.Tests/NamedArgumentTests.cs`, `Tests/Froglet.Tests/IfExpressionTests.cs`,
+`Tests/Froglet.Tests/MatchTests.cs`,
 `Tests/Froglet.Tests/ClosureTests.cs`, `Tests/Froglet.Tests/ChildBlockTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
 
 ## Type System and Nullability
@@ -307,6 +311,8 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
 - [x] VM execution of the implemented language surface
 - [x] Typed dynamic IL execution for whole modules
 - [x] VM/IL parity for collections, loops, objects, inheritance, statics, refs, events, errors, and native calls
+- [x] Literal/wildcard match lowered to existing VM/IL branches; nullable joins and closures use existing structured
+  `ControlFlowStackMismatch` and `ClosureUnsupported` fallbacks when required
 - [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL falls back with FLETIL1404 for
   inline Length/LengthUnit constants it cannot yet lower
 - [x] Shared backend-neutral runtime export handles

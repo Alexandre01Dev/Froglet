@@ -121,6 +121,9 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.OpenBraceToken)
             return ParseBlockStatement();
 
+        if (IsMatchStart())
+            return ParseMatchStatement();
+
         if (Current.Kind == SyntaxKind.IfKeyword && IsIfStatementStart())
             return ParseIfStatement();
 
@@ -1259,6 +1262,9 @@ internal sealed partial class Parser
 
     private ExpressionSyntax ParsePrimaryExpression()
     {
+        if (IsMatchStart())
+            return ParseMatchExpression();
+
         if (Current.Kind == SyntaxKind.FunKeyword)
             return ParseAnonymousFunction();
 

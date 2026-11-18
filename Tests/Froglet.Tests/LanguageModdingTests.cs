@@ -473,6 +473,47 @@ public sealed class LanguageModdingTests
     }
 
     [Fact]
+    public void Compile_ExtensionsInsideMatchSubjectsAndArmsAreLowered()
+    {
+        const string source = """
+            use test.tools;
+            var value = match (twice 1) { 2 => twice 21, _ => 0 };
+            match (value) { 42 => { log value; }, _ => { log 0; } }
+            """;
+        StringWriter output = new();
+        FletHost host = CreateHost(output, [CategoriesPackageJson]);
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult result = vm.Execute();
+        Assert.True(result.IsSuccess, result.Error?.ToString());
+        Assert.Equal($"42{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
+    public void Compile_MatchChildBlockRetainsExtensionWildcardMeaning()
+    {
+        string package = CategoriesPackageJson.Replace(
+            "{ \"kind\": \"keyword\", \"text\": \"twice\" },",
+            "{ \"kind\": \"keyword\", \"text\": \"_\" }, { \"kind\": \"punctuation\", \"text\": \"=>\" },",
+            StringComparison.Ordinal);
+        const string source = """
+            use test.tools;
+            fun match(x, children: List): Int { return children[0]; }
+            var value = match(1) { _ => 21; };
+            print(value);
+            """;
+        StringWriter output = new();
+        FletHost host = CreateHost(output, [package]);
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult result = vm.Execute();
+        Assert.True(result.IsSuccess, result.Error?.ToString());
+        Assert.Equal($"42{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
     public void Lowering_RemovesEveryExtensionNodeAndPreservesSpans()
     {
         FletPackage package = FletPackageJsonReader.Read(ShortcutsPackageJson, "shortcuts.json").Package!;

@@ -149,5 +149,8 @@ public enum SyntaxKind
     IfExpression,
     UnitNumberToken,
     ArrowToken,
-    AnonymousFunctionExpression
+    AnonymousFunctionExpression,
+    MatchStatement,
+    MatchExpression,
+    MatchArm
 }

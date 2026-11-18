@@ -406,8 +406,12 @@ Reserved future words are:
 
 ```text
 async await yield task wait after every
-at budget persist state goto enum public match
+at budget persist state goto enum public
 ```
+
+`match` is contextual: it remains an ordinary identifier except when a parenthesized subject is followed by a
+brace whose first arm begins with a literal or `_` and `=>`. Installed syntax extensions owning `match` take
+priority, as do extensions owning `_` when the first arm is a wildcard. See §9 for the implemented subset.
 
 Comments use `//` for one line. Multi-line comments use the conventional slash-star delimiters and are not nested.
 
@@ -441,8 +445,11 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
-| `Result` | recoverable success or failure | `Ok(value)` |
+| `Result` (planned) | recoverable success or failure | `Ok(value)` |
 | `Error` | structured error data | `FileError("missing")` |
+
+User-defined enums (plain and data-carrying), immutable records and `with`, newtypes, user-defined generics,
+`ReadList<T>`, `ReadMap<K, V>`, contextual enum members, and `Result<T, E>` are planned, not implemented.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
 uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
@@ -574,7 +581,7 @@ From highest to lowest precedence:
 | Category | Operators |
 |---|---|
 | Access and call | `.`, `[]`, `()` |
-| Error propagation | postfix `?` |
+| Error propagation (planned) | postfix `?` |
 | Unary | `!`, `-`, `+` |
 | Multiplicative | `*`, `/`, `%` |
 | Additive | `+`, `-` |
@@ -684,6 +691,27 @@ branch types are kept; compatible numeric branches use the existing numeric prom
 `T` produces `T?`, and a throwing branch does not constrain the type of the other branch. Incompatible branches
 are rejected. Parenthesize the entire conditional to apply a trailing operator to its result instead of to its
 `else` value.
+
+A `match` can be a statement or an expression. The implemented patterns are signed numeric, String, `true`,
+`false`, and `null` literals, or `_` (wildcard):
+
+```flet
+var label = match (score) { 0 => "none", 1 => "one", _ => "many" };
+match (ready) { true => { start(); }, false => { wait(); } }
+```
+
+The parenthesized subject is evaluated once. Arms are tested in source order using ordinary `==` equality and only the
+first matching body executes. Commas, semicolons, or newlines separate arms. Statement arms can be expressions or blocks;
+expression arms are expressions (parenthesize a Map literal in statement position). The first arm must be present to
+disambiguate `match(...) { children }`, which continues to be a normal call with a child block. A wildcard is required
+unless the subject is statically `Bool` and both Boolean literals are covered (`FLET1250`). That Boolean subject is
+checked at runtime before the compiler relies on its exhaustiveness. Other patterns and destructuring are not yet
+implemented (unsupported patterns in an already-recognized match report `FLET1111`); enum exhaustiveness and
+match-based type narrowing are planned. Match expression arm types
+are joined like `if` expressions, including numeric widening and nullable results; incompatible types report `FLET1251`.
+The constructor definite-assignment and catch-termination analyses recognize wildcard coverage, but conservatively do not
+prove Boolean-only coverage. Existing IL branches implement supported matches; incompatible CLR stack joins and closures
+use their existing structured VM fallbacks.
 
 Range starts are inclusive and ends are exclusive. Bounds and the optional step are evaluated once. The default step
 is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and variables may still use that name.
@@ -837,7 +865,8 @@ Programming errors are fatal and include `SyntaxError`, `NameError`, `TypeError`
 `defer` runs at scope exit, including return, `Err` propagation, and fatal failure. Deferred actions run in reverse
 order.
 
-`Result<T, E>`, postfix propagation, and `match` remain planned rather than part of the current executable subset.
+`Result<T, E>`, `Ok`/`Err`, postfix propagation, and Result destructuring remain planned rather than part of the
+current executable subset. The literal/wildcard subset of `match` is implemented as described in §9.
 
 ## 12. Diagnostics
 
@@ -1583,13 +1612,14 @@ eventStatement  = "on", eventPath, ["(", [eventParameters], ")"],
                   ["when", expression], block ;
 eventPath       = IDENTIFIER, {".", IDENTIFIER} ;
 eventParameters = IDENTIFIER, {",", IDENTIFIER} ;
-matchStatement  = "match", expression, "{", separators,
-                  {matchArm, separators}, "}" ;
-matchArm        = pattern, "=>", (block | expression) ;
-pattern         = "Ok", "(", IDENTIFIER, ")"
-                | "Err", "(", IDENTIFIER, ")"
-                | literal
-                | "_" ;
+matchStatement  = "match", "(", expression, ")", "{", separators,
+                  matchStatementArm, {matchSeparator, matchStatementArm}, [matchSeparator], "}" ;
+matchStatementArm = matchPattern, "=>", (block | expression) ;
+matchExpression = "match", "(", expression, ")", "{", separators,
+                  matchValueArm, {matchSeparator, matchValueArm}, [matchSeparator], "}" ;
+matchValueArm   = matchPattern, "=>", expression ;
+matchPattern    = ["+" | "-"], (INTEGER | FLOAT) | STRING | "true" | "false" | "null" | "_" ;
+matchSeparator  = ",", separators | (NEWLINE | ";"), separators ;
 returnStatement = "return", [expression] ;
 breakStatement  = "break" ;
 continueStatement = "continue" ;
@@ -1607,7 +1637,7 @@ range           = additive, ["..", additive] ;
 additive        = multiplicative, {("+" | "-"), multiplicative} ;
 multiplicative  = unary, {("*" | "/" | "%"), unary} ;
 unary           = [("!" | "+" | "-")], unary | postfix ;
-postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | "?"} ;
+postfix         = primary, {call | memberAccess | indexAccess | sliceAccess} ;
 call            = "(", [arguments], ")", [childBlock] ;
 childBlock      = "{", separators, {childItem, separators}, "}" ;
 childItem       = expression | initializedLocal | childIf | childFor ;
@@ -1623,8 +1653,8 @@ sliceAccess     = "[", [expression], ":", [expression], [":", [expression]], "]"
 
 primary         = literal
                 | IDENTIFIER
-                | resultConstructor
                 | ifExpression
+                | matchExpression
                 | listLiteral
                 | mapLiteral
                 | anonymousFunction
@@ -1632,7 +1662,6 @@ primary         = literal
 ifExpression    = "if", lineBreaks, "(", lineBreaks, expression, lineBreaks, ")",
                   lineBreaks, expression, lineBreaks, "else", lineBreaks, expression ;
 lineBreaks      = {NEWLINE} ;
-resultConstructor = ("Ok" | "Err"), "(", expression, ")" ;
 anonymousFunction = "fun", "(", [parameters], ")", [":", typeRef], (block | "=>", expression) ;
 listLiteral     = "[", [expression, {",", expression}], "]" ;
 mapLiteral      = "{", [mapEntry, {",", mapEntry}], "}" ;
@@ -1652,6 +1681,10 @@ separators      = {NEWLINE | ";"} ;
 The optional `childBlock` attaches only when its opening brace is on the same physical line as the call's closing
 parenthesis and the call is not in a statement header. Separators between child items follow ordinary block rules.
 An expression beginning with a map literal in statement position must be parenthesized to distinguish it from a block.
+
+`match` is contextual and recognized only when the first arm starts with a literal or `_` followed by `=>`;
+this keeps existing `match(...) { children }` calls intact. At statement start, match arms may contain blocks; in a value
+context they contain expressions only. `Ok`/`Err` patterns and postfix `?` remain future syntax.
 
 At statement start, a brace after the `if` header gives `ifStatement` priority over an expression statement.
 Within an `ifExpression` clause, a line break after a unary, binary, or assignment operator continues that clause.

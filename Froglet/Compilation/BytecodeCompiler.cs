@@ -336,6 +336,9 @@ internal sealed partial class BytecodeCompiler
             case IfStatementSyntax ifStatement:
                 CompileIfStatement(ifStatement);
                 break;
+            case MatchStatementSyntax match:
+                CompileMatch(match.Subject, match.Arms, match.Span, valueRequired: false);
+                break;
             case WhileStatementSyntax whileStatement:
                 CompileWhileStatement(whileStatement);
                 break;
@@ -2599,6 +2602,9 @@ internal sealed partial class BytecodeCompiler
             case IfExpressionSyntax conditional:
                 CompileIfExpression(conditional);
                 break;
+            case MatchExpressionSyntax match:
+                CompileMatch(match.Subject, match.Arms, match.Span, valueRequired: true);
+                break;
             case MemberAccessExpressionSyntax memberAccess:
                 CompileMemberAccessExpression(memberAccess);
                 break;
@@ -4078,6 +4084,9 @@ internal sealed partial class BytecodeCompiler
             case ExpressionStatementSyntax expressionStatement:
                 ValidateRealTimeExpression(expressionStatement.Expression, visitedFunctions);
                 break;
+            case MatchStatementSyntax match:
+                ValidateRealTimeMatch(match.Subject, match.Arms, visitedFunctions);
+                break;
             case IfStatementSyntax ifStatement:
                 ValidateRealTimeExpression(ifStatement.Condition, visitedFunctions);
                 ValidateRealTimeStatement(ifStatement.ThenStatement, visitedFunctions);
@@ -4159,6 +4168,9 @@ internal sealed partial class BytecodeCompiler
                 break;
             case ParenthesizedExpressionSyntax parenthesized:
                 ValidateRealTimeExpression(parenthesized.Expression, visitedFunctions);
+                break;
+            case MatchExpressionSyntax match:
+                ValidateRealTimeMatch(match.Subject, match.Arms, visitedFunctions);
                 break;
             case IfExpressionSyntax conditional:
                 ValidateRealTimeExpression(conditional.Condition, visitedFunctions);
@@ -4969,6 +4981,7 @@ internal sealed partial class BytecodeCompiler
         IndexAssignmentExpressionSyntax assignment => InferExpressionType(assignment.Expression),
         ParenthesizedExpressionSyntax parenthesized => InferExpressionType(parenthesized.Expression),
         IfExpressionSyntax conditional => InferIfExpressionType(conditional),
+        MatchExpressionSyntax match => InferMatchExpressionType(match.Arms),
         UnaryExpressionSyntax { OperatorToken.Kind: SyntaxKind.BangToken } => FletTypeFacts.Bool,
         UnaryExpressionSyntax unary => InferExpressionType(unary.Operand),
         BinaryExpressionSyntax binary => InferBinaryType(binary),
