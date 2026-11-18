@@ -12,6 +12,7 @@ public readonly struct FletValue : IEquatable<FletValue>
     private readonly object? _collection;
     private readonly NativeMemberDescriptor? _referenceMember;
     private readonly FletReferenceKind _referenceKind;
+    private readonly Length _length;
 
     private FletValue(
         FletValueKind kind,
@@ -21,7 +22,8 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletObject? objectValue = null,
         object? collectionValue = null,
         NativeMemberDescriptor? referenceMember = null,
-        FletReferenceKind referenceKind = default)
+        FletReferenceKind referenceKind = default,
+        Length lengthValue = default)
     {
         Kind = kind;
         _integer = integer;
@@ -31,6 +33,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         _collection = collectionValue;
         _referenceMember = referenceMember;
         _referenceKind = referenceKind;
+        _length = lengthValue;
     }
 
     public static FletValue Null { get; } = new(FletValueKind.Null);
@@ -46,6 +49,24 @@ public readonly struct FletValue : IEquatable<FletValue>
     public static FletValue FromBoolean(bool value) => value ? True : False;
 
     public static FletValue FromFloat(double value) => new(FletValueKind.Float, floatValue: value);
+
+    /// <summary>Creates a context-preserving Froglet Length value.</summary>
+    public static FletValue FromLength(Length value)
+    {
+        if (!double.IsFinite(value.Value))
+            throw new ArgumentOutOfRangeException(nameof(value), "A Length value must be finite.");
+        if (!Enum.IsDefined(value.Unit))
+            throw new ArgumentOutOfRangeException(nameof(value), "A Length value must use a supported unit.");
+        return new FletValue(FletValueKind.Length, lengthValue: value);
+    }
+
+    /// <summary>Creates a LengthUnit enum value.</summary>
+    public static FletValue FromLengthUnit(LengthUnit value)
+    {
+        if (!Enum.IsDefined(value))
+            throw new ArgumentOutOfRangeException(nameof(value));
+        return new FletValue(FletValueKind.LengthUnit, integer: (long)value);
+    }
 
     public static FletValue FromString(string value) =>
         new(FletValueKind.String, stringValue: value ?? throw new ArgumentNullException(nameof(value)));
@@ -130,6 +151,16 @@ public readonly struct FletValue : IEquatable<FletValue>
     public string AsString() => Kind == FletValueKind.String
         ? _string!
         : throw new InvalidOperationException($"Expected String, found {Kind}.");
+
+    /// <summary>Gets the inline Length struct carried by this value.</summary>
+    public Length AsLength() => Kind == FletValueKind.Length
+        ? _length
+        : throw new InvalidOperationException($"Expected Length, found {Kind}.");
+
+    /// <summary>Gets the LengthUnit enum carried by this value.</summary>
+    public LengthUnit AsLengthUnit() => Kind == FletValueKind.LengthUnit
+        ? (LengthUnit)_integer
+        : throw new InvalidOperationException($"Expected LengthUnit, found {Kind}.");
 
     public string NativeTypeName => Kind == FletValueKind.NativeObject
         ? _string!
@@ -230,6 +261,9 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.Bool => _integer != 0 ? "true" : "false",
         FletValueKind.Integer => _integer.ToString(CultureInfo.InvariantCulture),
         FletValueKind.Float => _float.ToString("G", CultureInfo.InvariantCulture),
+        FletValueKind.Length =>
+            $"{_length.Value.ToString("G", CultureInfo.InvariantCulture)}{_length.UnitText}",
+        FletValueKind.LengthUnit => LengthUnitText((LengthUnit)_integer),
         FletValueKind.String => _string!,
         FletValueKind.NativeObject => $"<{_string} #{_integer}>",
         FletValueKind.Object => _object!.Owner.GetObjectDisplayString(_object),
@@ -250,6 +284,8 @@ public readonly struct FletValue : IEquatable<FletValue>
                 FletValueKind.Bool => _integer == other._integer,
                 FletValueKind.Integer => _integer == other._integer,
                 FletValueKind.Float => _float.Equals(other._float),
+                FletValueKind.Length => _length.Equals(other._length),
+                FletValueKind.LengthUnit => _integer == other._integer,
                 FletValueKind.String => string.Equals(_string, other._string, StringComparison.Ordinal),
                 FletValueKind.NativeObject =>
                     _integer == other._integer && string.Equals(_string, other._string, StringComparison.Ordinal),
@@ -281,6 +317,8 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Null => 0,
             FletValueKind.Bool => HashCode.Combine(Kind, _integer),
             FletValueKind.String => StringComparer.Ordinal.GetHashCode(_string!),
+            FletValueKind.Length => _length.GetHashCode(),
+            FletValueKind.LengthUnit => HashCode.Combine(Kind, _integer),
             FletValueKind.NativeObject => HashCode.Combine(Kind, _integer, _string),
             FletValueKind.Object => _object!.Owner.GetObjectHashCode(_object),
             FletValueKind.List => StableIdentityHash(AsList().Identity),
@@ -316,6 +354,18 @@ public readonly struct FletValue : IEquatable<FletValue>
     };
 
     private static int StableIdentityHash(long identity) => unchecked((int)(identity ^ (identity >> 32)));
+
+    private static string LengthUnitText(LengthUnit unit) => unit switch
+    {
+        LengthUnit.Px => "px",
+        LengthUnit.Em => "em",
+        LengthUnit.Rem => "rem",
+        LengthUnit.Vw => "vw",
+        LengthUnit.Vh => "vh",
+        LengthUnit.Percent => "%",
+        LengthUnit.Fr => "fr",
+        _ => throw new InvalidOperationException($"Unknown LengthUnit value '{unit}'.")
+    };
 
     private static string FormatList(FletList value, HashSet<object> visited)
     {

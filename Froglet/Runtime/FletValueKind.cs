@@ -12,5 +12,7 @@ public enum FletValueKind : byte
     List,
     Map,
     Error,
-    Reference
+    Reference,
+    Length,
+    LengthUnit
 }

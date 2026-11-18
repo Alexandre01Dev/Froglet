@@ -1297,7 +1297,7 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.InterpolatedStringToken)
             return ParseInterpolatedStringExpression(NextToken());
 
-        if (Current.Kind is SyntaxKind.NumberToken or SyntaxKind.StringToken or
+        if (Current.Kind is SyntaxKind.NumberToken or SyntaxKind.UnitNumberToken or SyntaxKind.StringToken or
             SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or SyntaxKind.NullKeyword)
             return new LiteralExpressionSyntax(NextToken());
 

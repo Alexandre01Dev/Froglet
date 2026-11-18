@@ -1131,8 +1131,11 @@ internal sealed class TypedBytecodeLowerer(
             FletValueKind.String or FletValueKind.Null)
             return true;
 
+        FletIlFallbackCode fallbackCode = value.Kind is FletValueKind.Length or FletValueKind.LengthUnit
+            ? FletIlFallbackCode.DimensionalValueUnsupported
+            : FletIlFallbackCode.UnsupportedConstantKind;
         failureReason = Fallback(
-            FletIlFallbackCode.UnsupportedConstantKind,
+            fallbackCode,
             $"Constant kind '{value.Kind}' is not supported by the typed IL backend yet.",
             function,
             instruction);

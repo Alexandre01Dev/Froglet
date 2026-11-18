@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 666 Froglet tests passing after A4/A5 integration
+- [x] Test baseline: 693 Froglet tests passing after A4/A5/A6 integration
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -56,12 +56,17 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `return`, `break`, and `continue`
 - [x] Immutable String member access
 - [x] `${expression}` string interpolation with left-to-right evaluation and standard `str` display conversion
+- [x] Adjacent `px`, `em`, `rem`, `vw`, `vh`, `%`, `fr`, `ms`, `s`, `min`, `deg`, `rad`, and `turn` numeric
+  unit literals, preserving source units while normalizing Duration to seconds and Angle to radians
+- [x] `%` unit-versus-modulo lexer lookahead, including whitespace, digit, identifier, and parenthesis cases
+- [x] Same-dimension arithmetic, scalar scaling, Length-unit checks, and FLET1246/FLET1247 diagnostics
 - [x] Mutable typed and gradual Lists and Maps
 - [x] Allocation-free `Optional<T>` view over nullable values
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
-`Tests/Froglet.Tests/CollectionTests.cs`, `Tests/Froglet.Tests/NamedArgumentTests.cs`,
-`Tests/Froglet.Tests/IfExpressionTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
+`Tests/Froglet.Tests/UnitLiteralTests.cs`, `Tests/Froglet.Tests/CollectionTests.cs`,
+`Tests/Froglet.Tests/NamedArgumentTests.cs`, `Tests/Froglet.Tests/IfExpressionTests.cs`,
+`Tests/Froglet.Tests/ChildBlockTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
 
 ## Type System and Nullability
 
@@ -73,11 +78,13 @@ Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLi
 - [x] Required initializers for `const`, `ref`, untyped, and non-defaultable non-nullable declarations
 - [x] Independent mutable collection defaults for each object instance
 - [x] Typed `List<T>` and `Map<K, V>` construction, access, mutation, and invariant compatibility
+- [x] Statically distinct `Duration`/`Angle` types and allocation-free inline `Length { value, unit }` values
 - [x] Constructor definite assignment across `try`, catches, `finally`, returns, and throws
 - [x] Promotion of direct `try` declarations only when every catch path terminates
 
-Primary evidence: `Froglet/Runtime/FletTypeFacts.cs`, `Froglet/Compilation/BytecodeCompiler.cs`,
-`Tests/Froglet.Tests/TypeAnnotationTests.cs`, and `Tests/Froglet.Tests/CollectionTests.cs`.
+Primary evidence: `Froglet/Runtime/FletTypeFacts.cs`, `Froglet/Runtime/Length.cs`,
+`Froglet/Compilation/BytecodeCompiler.cs`, `Tests/Froglet.Tests/TypeAnnotationTests.cs`,
+`Tests/Froglet.Tests/UnitLiteralTests.cs`, and `Tests/Froglet.Tests/CollectionTests.cs`.
 
 ## Object and Value Models
 
@@ -290,6 +297,8 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
 - [x] VM execution of the implemented language surface
 - [x] Typed dynamic IL execution for whole modules
 - [x] VM/IL parity for collections, loops, objects, inheritance, statics, refs, events, errors, and native calls
+- [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL falls back with FLETIL1404 for
+  inline Length/LengthUnit constants it cannot yet lower
 - [x] Shared backend-neutral runtime export handles
 - [x] Shared module artifacts for initialization and event handlers
 - [x] Non-graphical Froglet examples validated in VM and typed IL

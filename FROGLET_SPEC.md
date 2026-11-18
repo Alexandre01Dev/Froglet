@@ -272,15 +272,19 @@ The compiler transforms tasks into bytecode state machines.
 
 | Domain | Literals |
 |---|---|
-| Duration | `250ms`, `2s`, `1min` |
-| Frequency | `60hz` |
-| Angle | `90deg`, `1.57rad` |
-| 2D distance | `32px` |
-| 3D distance | `2m`, `25cm` |
-| Speed | `300px/s`, `8m/s` |
+| Duration | `250ms`, `2s`, `1min` (normalized to seconds) |
+| Angle | `90deg`, `1.57rad`, `0.25turn` (normalized to radians) |
+| Length | `32px`, `1.5em`, `1rem`, `50vw`, `25vh`, `40%`, `2fr` |
 
-Constant units are normalized by the compiler without allocating VM objects. A unit mismatch known at compile time
-produces a diagnostic.
+These are numeric literals with an adjacent, recognized unit suffix. `Duration` and `Angle` are distinct static types
+whose runtime payload is a `Float`; conversion to seconds or radians happens while lexing/compiling the literal.
+`Length` is an inline value `{ value: Float, unit: LengthUnit }`. Its value keeps its original unit because resolving
+`em`, `rem`, viewport units, percentages, or fractions requires layout context that the compiler does not have.
+
+Addition and subtraction require matching dimensions; Length values additionally require the same unit. A statically
+known mismatch reports `FLET1246`. A dimensional value may be multiplied by a scalar, and divided by a scalar on the
+right; other dimensional operations report `FLET1247`. There is no implicit viewport/font conversion or general
+`calc()` evaluation. When a Length's unit is not statically known, the VM performs the same-unit check at runtime.
 
 ### 2.7 Memory and Garbage Collection
 
@@ -378,6 +382,13 @@ win.run();
 
 Froglet is case-sensitive. Identifiers start with a Unicode letter or `_`, followed by letters, digits, or `_`.
 
+A unit literal is a numeric literal immediately followed by one recognized suffix: `px`, `em`, `rem`, `vw`, `vh`,
+`%`, `fr`, `ms`, `s`, `min`, `deg`, `rad`, or `turn`. The suffix is part of the numeric token, not an identifier
+that may be appended after parsing. Named suffixes must end at an identifier boundary. For `%`, the percent sign is
+a length suffix only when immediately adjacent to the number and the next character is not a digit, identifier-start
+character, or `(`. Otherwise it is the modulo operator: `5 % 2`, `5%2`, `5%foo`, and `5%(x)` all keep `%` as
+modulo; `50%` is a length literal.
+
 Recommended naming is `camelCase` for values and functions, `PascalCase` for types, and `UPPER_SNAKE_CASE` for
 global constants when appropriate.
 
@@ -419,6 +430,10 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Float` / `Float64` | 64-bit floating point | `3.14` |
 | `Float32` | 32-bit floating point | `Float32 dt = 0.016` |
 | `Number` | gradual supertype for all numeric values | `var value: Number = 42` |
+| `Duration` | statically distinct time quantity; runtime `Float` stores seconds | `250ms` |
+| `Angle` | statically distinct angle; runtime `Float` stores radians | `90deg` |
+| `Length` | inline `{ value: Float, unit: LengthUnit }` value | `32px` |
+| `LengthUnit` | enum used by `Length.unit` | `length.unit` |
 | `String` | Unicode string | `"frog"` |
 | `Object` | identity-based Froglet class instance | `Enemy()` |
 | `List` | mutable ordered list | `[1, 2, 3]` |
@@ -461,6 +476,13 @@ The current reference implementation stores a native type name and a positive 64
 `object.property`; native methods are called with `object.method(arguments)`.
 
 ### 5.1 Math Value Types
+
+A6 adds the unit-bearing value types `Duration`, `Angle`, `Length`, and `LengthUnit`. `Duration` and `Angle` keep
+separate static identities even though both are erased to `Float` payloads in the VM (seconds and radians respectively).
+They do not implicitly convert to `Float`, `Number`, or one another. `Length` is represented by the VM as a value, not
+an allocated/dynamic wrapper, with `value: Float` and `unit: LengthUnit`; its Froglet properties are `length.value` and
+`length.unit`. `LengthUnit` enumerates `px`, `em`, `rem`, `vw`, `vh`, `%`, and `fr`. Unit metadata remains attached to
+the Length value so the host can resolve context-dependent CSS units later.
 
 Performance-critical math types are VM-native value types implemented in C#, not ordinary Froglet classes and not
 opaque engine-object handles. The planned core set is `Vec2`, `Vec3`, `Vec4`, `Quaternion`, `Color`, `Rect`, and
@@ -827,9 +849,11 @@ remain valid at compile time and retain their runtime type checks (`FLET2001`).
 
 `FLET1225` reports an unsupported generic type shape. `FLET1226` reports a statically incompatible `List<T>`
 mutation, and `FLET1227` reports a statically non-`Int` List index or slice bound. Typed Map key/value mismatches use
-the ordinary assignment diagnostic `FLET1215`. `FLET1006` reports an unterminated string interpolation, and `FLET1109`
-reports an empty `${}` interpolation. `FLET1110` reports a missing `else` in an `if` expression, `FLET1299` reports
-incompatible branch types, and `FLET1801` reports a non-`Bool` condition in a strict `if` expression.
+the ordinary assignment diagnostic `FLET1215`. `FLET1246` reports incompatible dimensional types or statically known
+Length units; `FLET1247` reports an unsupported operation on a dimensional value. `FLET1006` reports an unterminated
+string interpolation, and `FLET1109` reports an empty `${}` interpolation. `FLET1110` reports a missing `else` in an
+`if` expression, `FLET1299` reports incompatible branch types, and `FLET1801` reports a non-`Bool` condition in a
+strict `if` expression.
 
 ### Host analyzers and allow annotations (FLET27xx)
 
@@ -1544,6 +1568,9 @@ stringCharacter = ? any non-quote, non-backslash, non-line-break character excep
 escapeSequence  = "\n" | "\r" | "\t" | "\"" | "\\" | "\$" ;
 interpolation   = "${", expression, "}" ;
 literal         = INTEGER | FLOAT | UNIT_NUMBER | stringLiteral | "true" | "false" | "null" ;
+UNIT_NUMBER     = (INTEGER | FLOAT), UNIT_SUFFIX ;
+UNIT_SUFFIX     = "px" | "em" | "rem" | "vw" | "vh" | "%" | "fr"
+                | "ms" | "s" | "min" | "deg" | "rad" | "turn" ;
 separators      = {NEWLINE | ";"} ;
 ```
 
@@ -1553,6 +1580,11 @@ An expression beginning with a map literal in statement position must be parenth
 
 At statement start, a brace after the `if` header gives `ifStatement` priority over an expression statement.
 Within an `ifExpression` clause, a line break after a unary, binary, or assignment operator continues that clause.
+
+`UNIT_NUMBER` is a single lexer token. A leading `-` remains a unary operator, so `-3s` parses as negation of the
+unit literal `3s`. The `%` suffix uses the lookahead rule in §4; when it does not qualify as a suffix, `%` is the
+multiplicative modulo operator. Unit literals are recognized only in this numeric-token position and never by
+postfix identifier parsing.
 
 ### 16.1 Struct and Static Semantics
 
@@ -1564,6 +1596,22 @@ not use `abstract` or `extends`.
 `static` fields and methods belong to a class or struct and are accessed as `Type.member`. Static storage is scoped
 to one Froglet runtime, not process-global C# state. Static methods have no `this`, are not inherited, and cannot be
 abstract or override an instance method. VM and dynamic IL execution follow the same rules.
+
+### 16.2 Unit Values
+
+`Duration`, `Angle`, `Length`, and `LengthUnit` are built-in static types. `ms`, `s`, and `min` literals normalize to
+seconds; `deg`, `rad`, and `turn` literals normalize to radians. `px`, `em`, `rem`, `vw`, `vh`, `%`, and `fr` remain
+in their written Length unit. Duration and Angle values are represented by Float at runtime but do not statically
+assign to Float, Number, or one another. Because they are erased, runtime `typeOf` reports `Float` and a gradual `Any`
+boundary cannot distinguish Duration from Angle; annotated source expressions remain statically checked. Length is stored
+as the inline value `Length { value: Float, unit: LengthUnit }`; `length.value` and `length.unit` expose those fields.
+
+`+` and `-` accept two values of the same dimensional type; for Length their units must also agree. `*` accepts one
+scalar and one dimensional value, while `/` accepts a dimensional left operand and scalar right operand. Unit-aware
+operations preserve the dimension and Length unit. No relative-unit conversion is attempted without viewport, font, or
+container context. Statically known mismatches use `FLET1246`/`FLET1247`; when a mutable or dynamic Length's unit is
+unknown, the VM checks it at runtime and reports `FLET2001` on a mismatch. Typed IL reports `FLETIL1404` and uses the
+VM fallback for Length and LengthUnit values not yet supported by its value lowering.
 
 ## 17. Out of Scope for Froglet 0.1
 

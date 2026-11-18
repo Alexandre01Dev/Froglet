@@ -106,21 +106,137 @@ public sealed class Lexer
             _position++;
         }
 
-        string text = _source.GetText(TextSpan.FromBounds(start, _position));
+        int numericEnd = _position;
+        string numberText = _source.GetText(TextSpan.FromBounds(start, numericEnd));
+        bool hasUnit = TryGetUnitSuffix(out string unit, out UnitLiteralDimension dimension);
+        if (hasUnit)
+            _position += unit.Length;
+
         if (hasDecimalPoint)
         {
-            if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double floatValue))
-                return new SyntaxToken(SyntaxKind.NumberToken, start, text, floatValue);
+            if (double.TryParse(numberText, NumberStyles.Float, CultureInfo.InvariantCulture, out double floatValue) &&
+                double.IsFinite(floatValue))
+            {
+                return CreateNumericToken(start, numberText, hasUnit, unit, dimension, floatValue);
+            }
         }
-        else if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long integerValue))
+        else if (long.TryParse(numberText, NumberStyles.Integer, CultureInfo.InvariantCulture, out long integerValue))
         {
-            return new SyntaxToken(SyntaxKind.NumberToken, start, text, integerValue);
+            return CreateNumericToken(start, numberText, hasUnit, unit, dimension, integerValue);
         }
 
+        string text = _source.GetText(TextSpan.FromBounds(start, _position));
         Diagnostics.Report("FLET1002", $"Invalid numeric literal '{text}'.", _source,
             TextSpan.FromBounds(start, _position));
         return new SyntaxToken(SyntaxKind.NumberToken, start, text, 0L);
     }
+
+    private SyntaxToken CreateNumericToken(
+        int start,
+        string numberText,
+        bool hasUnit,
+        string unit,
+        UnitLiteralDimension dimension,
+        double originalValue)
+    {
+        if (!hasUnit)
+        {
+            if (numberText.IndexOf('.') >= 0)
+                return new SyntaxToken(SyntaxKind.NumberToken, start, numberText, originalValue);
+
+            long integerValue = long.Parse(numberText, NumberStyles.Integer, CultureInfo.InvariantCulture);
+            return new SyntaxToken(SyntaxKind.NumberToken, start, numberText, integerValue);
+        }
+
+        double normalizedValue = dimension switch
+        {
+            UnitLiteralDimension.Duration when unit == "ms" => originalValue / 1000d,
+            UnitLiteralDimension.Duration when unit == "min" => originalValue * 60d,
+            UnitLiteralDimension.Duration => originalValue,
+            UnitLiteralDimension.Angle when unit == "deg" => originalValue * (Math.PI / 180d),
+            UnitLiteralDimension.Angle when unit == "turn" => originalValue * (Math.PI * 2d),
+            UnitLiteralDimension.Angle => originalValue,
+            _ => originalValue
+        };
+        string text = _source.GetText(TextSpan.FromBounds(start, _position));
+        if (!double.IsFinite(normalizedValue))
+        {
+            Diagnostics.Report("FLET1002", $"Invalid numeric literal '{text}': normalized value is out of range.",
+                _source, TextSpan.FromBounds(start, _position));
+            normalizedValue = 0;
+        }
+
+        return new SyntaxToken(
+            SyntaxKind.UnitNumberToken,
+            start,
+            text,
+            new UnitLiteralTokenValue(originalValue, unit, normalizedValue, dimension));
+    }
+
+    private bool TryGetUnitSuffix(out string unit, out UnitLiteralDimension dimension)
+    {
+        string? candidate = Current switch
+        {
+            't' => "turn",
+            'r' when Peek(1) == 'e' => "rem",
+            'r' => "rad",
+            'd' => "deg",
+            'm' when Peek(1) == 'i' => "min",
+            'm' => "ms",
+            'v' when Peek(1) == 'w' => "vw",
+            'v' => "vh",
+            'p' => "px",
+            'e' => "em",
+            'f' => "fr",
+            's' => "s",
+            _ => null
+        };
+        if (candidate is not null && MatchesAtPosition(candidate) &&
+            !IsIdentifierContinuation(Peek(candidate.Length)))
+        {
+            unit = candidate;
+            dimension = candidate switch
+            {
+                "px" or "em" or "rem" or "vw" or "vh" or "fr" => UnitLiteralDimension.Length,
+                "ms" or "s" or "min" => UnitLiteralDimension.Duration,
+                "deg" or "rad" or "turn" => UnitLiteralDimension.Angle,
+                _ => throw new InvalidOperationException($"Unknown unit suffix '{candidate}'.")
+            };
+            return true;
+        }
+
+        if (Current == '%')
+        {
+            char following = Peek(1);
+            if (!char.IsDigit(following) && !char.IsLetter(following) && following != '_' && following != '(')
+            {
+                unit = "%";
+                dimension = UnitLiteralDimension.Length;
+                return true;
+            }
+        }
+
+        unit = string.Empty;
+        dimension = default;
+        return false;
+    }
+
+    private bool MatchesAtPosition(string text)
+    {
+        if (_position + text.Length > _limit)
+            return false;
+
+        for (int index = 0; index < text.Length; index++)
+        {
+            if (_source[_position + index] != text[index])
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsIdentifierContinuation(char character) =>
+        char.IsLetterOrDigit(character) || character == '_';
 
     private SyntaxToken LexString()
     {

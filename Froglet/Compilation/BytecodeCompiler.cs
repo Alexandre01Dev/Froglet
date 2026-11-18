@@ -3,6 +3,7 @@ using Froglet.Compilation.Semantics;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.ProjectSystem;
+using Froglet.Lexing;
 using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -429,6 +430,10 @@ internal sealed partial class BytecodeCompiler
             EmitTypeCheck(variable.Type, variable.Identifier.Span);
 
         bool isReadOnly = variable.Keyword?.Kind == SyntaxKind.ConstKeyword;
+        LengthUnit? knownLengthUnit = isReadOnly && variable.Initializer is not null &&
+            TryGetKnownLengthUnit(variable.Initializer, out LengthUnit literalUnit)
+                ? literalUnit
+                : null;
         string? typeName = variable.Type?.Name;
         if (typeName == FletTypeFacts.List && FletTypeFacts.IsListType(inferredExpressionType))
             typeName = inferredExpressionType;
@@ -438,9 +443,10 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.IsListType(inferredExpressionType) ||
             FletTypeFacts.IsMapType(inferredExpressionType) ||
             FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _);
-        string? inferredTypeName = isKnownReferenceType
-            ? inferredExpressionType
-            : null;
+        string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
+            inferredExpressionType == FletTypeFacts.LengthUnit
+                ? inferredExpressionType
+                : null;
         EmitCopyIfStruct(SelectCopyType(typeName ?? inferredTypeName, inferredExpressionType), variable.Span);
         if (_currentFunction is not null)
         {
@@ -450,7 +456,8 @@ internal sealed partial class BytecodeCompiler
                 isReadOnly,
                 VariableStorage.Local,
                 typeName,
-                inferredTypeName));
+                inferredTypeName,
+                KnownLengthUnit: knownLengthUnit));
             Emit(OpCode.StoreLocal, localSlot, variable.Span);
             return;
         }
@@ -462,7 +469,8 @@ internal sealed partial class BytecodeCompiler
             isReadOnly,
             VariableStorage.Global,
             typeName,
-            inferredTypeName);
+            inferredTypeName,
+            KnownLengthUnit: knownLengthUnit);
         currentScope.Add(name, symbol);
         _globalNames.Add(isTopLevel ? name : $"$local:{slot}:{name}");
         Emit(OpCode.StoreGlobal, slot, variable.Span);
@@ -522,6 +530,16 @@ internal sealed partial class BytecodeCompiler
                 ? FletValue.FromFloat(0)
                 : FletValue.FromInteger(0);
             Emit(OpCode.LoadConstant, AddConstant(zero), span);
+            return baseTypeName;
+        }
+        if (baseTypeName is FletTypeFacts.Duration or FletTypeFacts.Angle)
+        {
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.FromFloat(0)), span);
+            return baseTypeName;
+        }
+        if (baseTypeName == FletTypeFacts.Length)
+        {
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.FromLength(default)), span);
             return baseTypeName;
         }
         if (baseTypeName == FletTypeFacts.Bool)
@@ -3202,7 +3220,8 @@ internal sealed partial class BytecodeCompiler
         }
 
         string operandType = InferExpressionType(unary.Operand);
-        if (operandType == FletTypeFacts.Any || operandType == FletTypeFacts.Number)
+        if (operandType == FletTypeFacts.Any || operandType == FletTypeFacts.Number ||
+            IsDimensionalType(operandType))
         {
             return;
         }
@@ -3227,13 +3246,15 @@ internal sealed partial class BytecodeCompiler
     private void ValidateBinaryOperator(BinaryExpressionSyntax binary)
     {
         SyntaxKind operatorKind = binary.OperatorToken.Kind;
+        string leftType = InferExpressionType(binary.Left);
+        string rightType = InferExpressionType(binary.Right);
+        if (ValidateUnitBinaryOperator(binary, leftType, rightType))
+            return;
         if (operatorKind is SyntaxKind.EqualsEqualsToken or SyntaxKind.BangEqualsToken)
         {
             return;
         }
 
-        string leftType = InferExpressionType(binary.Left);
-        string rightType = InferExpressionType(binary.Right);
         if (operatorKind == SyntaxKind.QuestionQuestionToken)
         {
             ValidateCoalescingOperands(binary, leftType, rightType);
@@ -3573,6 +3594,21 @@ internal sealed partial class BytecodeCompiler
         if (CompileOptionalMemberAccess(memberAccess))
             return;
         ValidateNonNullableReceiver(memberAccess);
+
+        if (InferExpressionType(memberAccess.Receiver) == FletTypeFacts.Length)
+        {
+            string lengthMember = memberAccess.NameToken.Text;
+            if (lengthMember is "value" or "unit")
+            {
+                CompileExpression(memberAccess.Receiver);
+                Emit(OpCode.GetNativeProperty, AddConstant(FletValue.FromString(lengthMember)), memberAccess.Span);
+                return;
+            }
+
+            Report("FLET1218", $"Type 'Length' has no property '{lengthMember}'.", memberAccess.NameToken.Span);
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+            return;
+        }
 
         if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? staticType) && staticType is not null)
         {
@@ -4939,6 +4975,15 @@ internal sealed partial class BytecodeCompiler
         }
 
         string receiverType = InferExpressionType(memberAccess.Receiver);
+        if (receiverType == FletTypeFacts.Length)
+        {
+            return memberAccess.NameToken.Text switch
+            {
+                "value" => TypeAnalysisFacts.MakeSafeResultType(FletTypeFacts.Float, memberAccess.IsSafe),
+                "unit" => TypeAnalysisFacts.MakeSafeResultType(FletTypeFacts.LengthUnit, memberAccess.IsSafe),
+                _ => FletTypeFacts.Any
+            };
+        }
         string runtimeReceiverType = FletTypeFacts.GetRuntimeTypeName(receiverType);
         if (_host.TryResolveMember(
                 runtimeReceiverType,
@@ -5084,6 +5129,8 @@ internal sealed partial class BytecodeCompiler
         {
             return FletTypeFacts.String;
         }
+        if (TryInferDimensionalBinaryType(binary, left, right, out string dimensionalType))
+            return dimensionalType;
         if (FletTypeFacts.TryPromoteNumericTypes(left, right, out FletNumericType? promotedType))
             return FletTypeFacts.GetPromotedTypeName(left, right, promotedType!);
         if (FletTypeFacts.IsNumericType(left) && FletTypeFacts.IsNumericType(right))
@@ -5217,6 +5264,7 @@ internal sealed partial class BytecodeCompiler
         null => FletValue.Null,
         long integer => FletValue.FromInteger(integer),
         double floatValue => FletValue.FromFloat(floatValue),
+        UnitLiteralTokenValue unitLiteral => ToUnitLiteralValue(unitLiteral),
         bool boolValue => FletValue.FromBoolean(boolValue),
         string stringValue => FletValue.FromString(stringValue),
         _ => throw new InvalidOperationException($"Unsupported literal value type '{value.GetType().Name}'.")
@@ -5570,7 +5618,8 @@ internal sealed partial class BytecodeCompiler
         VariableStorage Storage,
         string? TypeName,
         string? InferredTypeName,
-        bool IsReference = false);
+        bool IsReference = false,
+        LengthUnit? KnownLengthUnit = null);
 
     private sealed record ConditionBinding(string Name, VariableSymbol Symbol);
 

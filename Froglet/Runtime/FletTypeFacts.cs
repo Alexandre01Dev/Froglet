@@ -20,6 +20,10 @@ public static class FletTypeFacts
     public const string Float32 = "Float32";
     public const string Float64 = "Float64";
     public const string Number = "Number";
+    public const string Duration = "Duration";
+    public const string Angle = "Angle";
+    public const string Length = "Length";
+    public const string LengthUnit = "LengthUnit";
     public const string String = "String";
     public const string List = "List";
     public const string Map = "Map";
@@ -80,8 +84,9 @@ public static class FletTypeFacts
             return true;
 
         string nonNullableTypeName = GetNonNullableTypeName(typeName);
-        return nonNullableTypeName is Any or Null or Bool or Number or String or List or Map or Optional or Void or Error or
-            Disposable ||
+        return nonNullableTypeName is
+            Any or Null or Bool or Number or String or List or Map or Optional or Void or Error or
+            Disposable or Duration or Angle or Length or LengthUnit ||
             TryGetNumericType(nonNullableTypeName, out _) ||
             TryGetListElementType(nonNullableTypeName, out _) ||
             TryGetMapTypes(nonNullableTypeName, out _, out _);
@@ -260,6 +265,8 @@ public static class FletTypeFacts
         FletValueKind.Bool => Bool,
         FletValueKind.Integer => Int,
         FletValueKind.Float => Float,
+        FletValueKind.Length => Length,
+        FletValueKind.LengthUnit => LengthUnit,
         FletValueKind.String => String,
         FletValueKind.NativeObject => value.NativeTypeName,
         FletValueKind.Object => value.ObjectTypeName,
@@ -282,6 +289,12 @@ public static class FletTypeFacts
             return value.Kind != FletValueKind.Null;
         if (targetTypeName == Number)
             return value.Kind is FletValueKind.Integer or FletValueKind.Float;
+        if (targetTypeName is Duration or Angle)
+            return value.Kind == FletValueKind.Float;
+        if (targetTypeName == Length)
+            return value.Kind == FletValueKind.Length;
+        if (targetTypeName == LengthUnit)
+            return value.Kind == FletValueKind.LengthUnit;
         if (TryGetNumericType(targetTypeName, out FletNumericType? targetNumericType))
         {
             return value.Kind switch
