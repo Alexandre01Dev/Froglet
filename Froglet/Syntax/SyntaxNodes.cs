@@ -854,6 +854,41 @@ public sealed class LiteralExpressionSyntax(SyntaxToken literalToken) : Expressi
     public override TextSpan Span => LiteralToken.Span;
 }
 
+public abstract class InterpolatedStringPartSyntax : SyntaxNode;
+
+public sealed class InterpolatedStringTextPartSyntax(string value, TextSpan span) : InterpolatedStringPartSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.InterpolatedStringTextPart;
+
+    public string Value { get; } = value;
+
+    public override TextSpan Span { get; } = span;
+}
+
+public sealed class InterpolatedStringExpressionPartSyntax(
+    ExpressionSyntax expression,
+    TextSpan span) : InterpolatedStringPartSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.InterpolatedStringExpressionPart;
+
+    public ExpressionSyntax Expression { get; } = expression;
+
+    public override TextSpan Span { get; } = span;
+}
+
+public sealed class InterpolatedStringExpressionSyntax(
+    SyntaxToken interpolatedStringToken,
+    IReadOnlyList<InterpolatedStringPartSyntax> parts) : ExpressionSyntax
+{
+    public override SyntaxKind Kind => SyntaxKind.InterpolatedStringExpression;
+
+    public SyntaxToken InterpolatedStringToken { get; } = interpolatedStringToken;
+
+    public IReadOnlyList<InterpolatedStringPartSyntax> Parts { get; } = parts;
+
+    public override TextSpan Span => InterpolatedStringToken.Span;
+}
+
 public sealed class NameExpressionSyntax(SyntaxToken identifierToken) : ExpressionSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.NameExpression;

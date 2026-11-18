@@ -24,6 +24,15 @@ internal sealed partial class Parser
         Diagnostics.AddRange(lexer.Diagnostics);
     }
 
+    private Parser(SourceText source, IReadOnlyList<SyntaxToken> tokens, FletActiveSyntaxSet extensions)
+    {
+        _source = source;
+        _extensions = extensions;
+        _tokens = tokens
+            .Where(token => token.Kind != SyntaxKind.BadToken)
+            .ToArray();
+    }
+
     public DiagnosticBag Diagnostics { get; } = new();
 
     private SyntaxToken Current => Peek(0);
@@ -1276,6 +1285,9 @@ internal sealed partial class Parser
             return new ParenthesizedExpressionSyntax(open, expression, close);
         }
 
+        if (Current.Kind == SyntaxKind.InterpolatedStringToken)
+            return ParseInterpolatedStringExpression(NextToken());
+
         if (Current.Kind is SyntaxKind.NumberToken or SyntaxKind.StringToken or
             SyntaxKind.TrueKeyword or SyntaxKind.FalseKeyword or SyntaxKind.NullKeyword)
             return new LiteralExpressionSyntax(NextToken());
@@ -1288,6 +1300,57 @@ internal sealed partial class Parser
             _source, unexpected.Span);
         return new LiteralExpressionSyntax(new SyntaxToken(SyntaxKind.NumberToken,
             unexpected.Position, string.Empty, 0L));
+    }
+
+    private InterpolatedStringExpressionSyntax ParseInterpolatedStringExpression(SyntaxToken token)
+    {
+        InterpolatedStringTokenValue value = (InterpolatedStringTokenValue)token.Value!;
+        List<InterpolatedStringPartSyntax> parts = [];
+        foreach (InterpolatedStringTokenPart part in value.Parts)
+        {
+            switch (part)
+            {
+                case InterpolatedStringTextTokenPart text:
+                    parts.Add(new InterpolatedStringTextPartSyntax(text.Value, text.Span));
+                    break;
+                case InterpolatedStringExpressionTokenPart interpolation:
+                {
+                    Parser expressionParser = new(_source, interpolation.Tokens, _extensions);
+                    ExpressionSyntax expression;
+                    if (expressionParser.Current.Kind == SyntaxKind.EndOfFileToken)
+                    {
+                        Diagnostics.Report(
+                            "FLET1109",
+                            "A string interpolation requires an expression between '${' and '}'.",
+                            _source,
+                            interpolation.Span);
+                        expression = new LiteralExpressionSyntax(new SyntaxToken(
+                            SyntaxKind.NumberToken,
+                            interpolation.ExpressionSpan.Start,
+                            "0",
+                            0L));
+                    }
+                    else
+                    {
+                        expression = expressionParser.ParseExpression();
+                        if (expressionParser.Current.Kind != SyntaxKind.EndOfFileToken)
+                        {
+                            expressionParser.Diagnostics.Report(
+                                "FLET1102",
+                                "Expected the end of the string interpolation expression.",
+                                _source,
+                                expressionParser.Current.Span);
+                        }
+                    }
+
+                    Diagnostics.AddRange(expressionParser.Diagnostics);
+                    parts.Add(new InterpolatedStringExpressionPartSyntax(expression, interpolation.Span));
+                    break;
+                }
+            }
+        }
+
+        return new InterpolatedStringExpressionSyntax(token, parts);
     }
 
     private GenericConstructionExpressionSyntax ParseGenericConstructionExpression(TypeReferenceSyntax type)
