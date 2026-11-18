@@ -88,6 +88,8 @@ public static class IlDynamicOperations
         OpCode operation = (OpCode)opCode;
         if (operation == OpCode.Add && left.Kind == FletValueKind.String && right.Kind == FletValueKind.String)
             return FletValue.FromString(left.AsString() + right.AsString());
+        if (left.Kind == FletValueKind.Length || right.Kind == FletValueKind.Length)
+            return LengthBinary(operation, left, right);
         if (!IsNumber(left) || !IsNumber(right))
             throw new InvalidOperationException($"FLET2001: Operator '{operation}' requires numeric operands.");
         if (operation is OpCode.Divide or OpCode.Remainder && right.AsFloat() == 0)
@@ -119,15 +121,76 @@ public static class IlDynamicOperations
         });
     }
 
+    private static FletValue LengthBinary(OpCode operation, FletValue left, FletValue right)
+    {
+        if (left.Kind == FletValueKind.Length && right.Kind == FletValueKind.Length &&
+            operation is OpCode.Add or OpCode.Subtract)
+        {
+            Length leftLength = left.AsLength();
+            Length rightLength = right.AsLength();
+            if (leftLength.Unit != rightLength.Unit)
+                throw new InvalidOperationException("FLET2001: Length arithmetic requires matching units.");
+            double result = operation == OpCode.Add
+                ? leftLength.Value + rightLength.Value
+                : leftLength.Value - rightLength.Value;
+            return MakeLength(result, leftLength.Unit);
+        }
+
+        if (left.Kind == FletValueKind.Length && IsNumber(right) &&
+            operation is OpCode.Multiply or OpCode.Divide)
+        {
+            Length length = left.AsLength();
+            double scalar = right.AsFloat();
+            if (operation == OpCode.Divide && scalar == 0)
+                throw new DivideByZeroException("FLET2002: Division by zero.");
+            double result = operation == OpCode.Multiply
+                ? length.Value * scalar
+                : length.Value / scalar;
+            return MakeLength(result, length.Unit);
+        }
+
+        if (right.Kind == FletValueKind.Length && IsNumber(left) && operation == OpCode.Multiply)
+        {
+            Length length = right.AsLength();
+            return MakeLength(left.AsFloat() * length.Value, length.Unit);
+        }
+
+        throw new InvalidOperationException("FLET2001: Invalid dimensional arithmetic.");
+    }
+
+    private static FletValue MakeLength(double value, LengthUnit unit)
+    {
+        if (!double.IsFinite(value))
+            throw new OverflowException("FLET2003: Length arithmetic overflow.");
+        return FletValue.FromLength(new Length(value, unit));
+    }
+
     public static FletValue Negate(FletValue value) => value.Kind switch
     {
         FletValueKind.Integer => FletValue.FromInteger(checked(-value.AsInteger())),
         FletValueKind.Float => FletValue.FromFloat(-value.AsFloat()),
+        FletValueKind.Length => FletValue.FromLength(
+            new Length(-value.AsLength().Value, value.AsLength().Unit)),
         _ => throw new InvalidOperationException("FLET2001: Unary '-' requires a number.")
     };
 
     public static bool Compare(int opCode, FletValue left, FletValue right)
     {
+        if (left.Kind == FletValueKind.Length && right.Kind == FletValueKind.Length)
+        {
+            Length leftLength = left.AsLength();
+            Length rightLength = right.AsLength();
+            if (leftLength.Unit != rightLength.Unit)
+                throw new InvalidOperationException("FLET2001: Length comparison requires matching units.");
+            return (OpCode)opCode switch
+            {
+                OpCode.Less => leftLength.Value < rightLength.Value,
+                OpCode.LessOrEqual => leftLength.Value <= rightLength.Value,
+                OpCode.Greater => leftLength.Value > rightLength.Value,
+                OpCode.GreaterOrEqual => leftLength.Value >= rightLength.Value,
+                _ => throw new InvalidOperationException("Unsupported dimensional comparison.")
+            };
+        }
         if (!IsNumber(left) || !IsNumber(right))
             throw new InvalidOperationException("FLET2001: Comparison requires numeric operands.");
         double leftValue = left.AsFloat();

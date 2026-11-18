@@ -1,3 +1,4 @@
+using Froglet.Lexing;
 using Froglet.Runtime;
 
 namespace Froglet.Compilation.Semantics;
@@ -36,6 +37,9 @@ internal static class TypeAnalysisFacts
         null => FletTypeFacts.Null,
         long => FletTypeFacts.Int,
         double => FletTypeFacts.Float,
+        UnitLiteralTokenValue { Dimension: UnitLiteralDimension.Length } => FletTypeFacts.Length,
+        UnitLiteralTokenValue { Dimension: UnitLiteralDimension.Duration } => FletTypeFacts.Duration,
+        UnitLiteralTokenValue { Dimension: UnitLiteralDimension.Angle } => FletTypeFacts.Angle,
         bool => FletTypeFacts.Bool,
         string => FletTypeFacts.String,
         _ => FletTypeFacts.Any

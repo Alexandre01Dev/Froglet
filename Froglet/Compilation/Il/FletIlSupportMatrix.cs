@@ -224,6 +224,13 @@ public static class FletIlSupportMatrix
             "Error construction",
             "Error construction arguments must be String or dynamic values in typed IL."),
         Entry(
+            FletIlFallbackCode.DimensionalValueUnsupported,
+            FletIlFallbackCategory.Construct,
+            FletIlSupportLevel.TemporarilyLimited,
+            "dimensional unit value",
+            "Length and LengthUnit use a VM-native value representation not yet lowered by typed IL; the VM " +
+            "preserves the same unit-aware behavior."),
+        Entry(
             FletIlFallbackCode.NativeHostMissing,
             FletIlFallbackCategory.NativeInterop,
             FletIlSupportLevel.Rejected,

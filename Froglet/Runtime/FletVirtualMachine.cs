@@ -1070,6 +1070,9 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             return null;
         }
 
+        if (left.Kind == FletValueKind.Length || right.Kind == FletValueKind.Length)
+            return ExecuteLengthBinary(opCode, left, right, span);
+
         if (!IsNumber(left) || !IsNumber(right))
         {
             return Error("FLET2001",
@@ -1119,6 +1122,62 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         }
     }
 
+    private FletRuntimeError? ExecuteLengthBinary(OpCode opCode, FletValue left, FletValue right, TextSpan span)
+    {
+        if (left.Kind == FletValueKind.Length && right.Kind == FletValueKind.Length &&
+            opCode is OpCode.Add or OpCode.Subtract)
+        {
+            Length leftLength = left.AsLength();
+            Length rightLength = right.AsLength();
+            if (leftLength.Unit != rightLength.Unit)
+            {
+                return Error(
+                    "FLET2001",
+                    $"Length arithmetic requires matching units, found '{leftLength.UnitText}' and " +
+                    $"'{rightLength.UnitText}'.",
+                    span);
+            }
+
+            double result = opCode == OpCode.Add
+                ? leftLength.Value + rightLength.Value
+                : leftLength.Value - rightLength.Value;
+            if (!double.IsFinite(result))
+                return Error("FLET2003", "Length arithmetic overflow.", span);
+            Push(FletValue.FromLength(new Length(result, leftLength.Unit)));
+            return null;
+        }
+
+        if (left.Kind == FletValueKind.Length && IsNumber(right) &&
+            opCode is OpCode.Multiply or OpCode.Divide)
+        {
+            double scalar = right.AsFloat();
+            if (opCode == OpCode.Divide && scalar == 0)
+                return Error("FLET2002", "Division by zero.", span);
+            Length length = left.AsLength();
+            double result = opCode == OpCode.Multiply ? length.Value * scalar : length.Value / scalar;
+            if (!double.IsFinite(result))
+                return Error("FLET2003", "Length arithmetic overflow.", span);
+            Push(FletValue.FromLength(new Length(result, length.Unit)));
+            return null;
+        }
+
+        if (right.Kind == FletValueKind.Length && IsNumber(left) && opCode == OpCode.Multiply)
+        {
+            Length length = right.AsLength();
+            double result = left.AsFloat() * length.Value;
+            if (!double.IsFinite(result))
+                return Error("FLET2003", "Length arithmetic overflow.", span);
+            Push(FletValue.FromLength(new Length(result, length.Unit)));
+            return null;
+        }
+
+        return Error(
+            "FLET2001",
+            $"Operator '{Display(opCode)}' is not defined for '{FletTypeFacts.GetTypeName(left)}' and " +
+            $"'{FletTypeFacts.GetTypeName(right)}'.",
+            span);
+    }
+
     private FletRuntimeError? ExecuteNegate(TextSpan span)
     {
         FletValue value = Pop();
@@ -1126,6 +1185,12 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         {
             switch (value.Kind)
             {
+                case FletValueKind.Length:
+                {
+                    Length length = value.AsLength();
+                    Push(FletValue.FromLength(new Length(-length.Value, length.Unit)));
+                    return null;
+                }
                 case FletValueKind.Integer:
                     Push(FletValue.FromInteger(checked(-value.AsInteger())));
                     return null;
@@ -1154,6 +1219,24 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     {
         FletValue right = Pop();
         FletValue left = Pop();
+        if (left.Kind == FletValueKind.Length && right.Kind == FletValueKind.Length)
+        {
+            Length leftLength = left.AsLength();
+            Length rightLength = right.AsLength();
+            if (leftLength.Unit != rightLength.Unit)
+            {
+                return Error("FLET2001", "Length comparison requires matching units.", span);
+            }
+            Push(FletValue.FromBoolean(opCode switch
+            {
+                OpCode.Less => leftLength.Value < rightLength.Value,
+                OpCode.LessOrEqual => leftLength.Value <= rightLength.Value,
+                OpCode.Greater => leftLength.Value > rightLength.Value,
+                OpCode.GreaterOrEqual => leftLength.Value >= rightLength.Value,
+                _ => throw new InvalidOperationException($"Unsupported comparison opcode '{opCode}'.")
+            }));
+            return null;
+        }
         if (!IsNumber(left) || !IsNumber(right))
         {
             return Error("FLET2001",
@@ -2073,6 +2156,24 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         string receiverType = FletTypeFacts.GetTypeName(receiver);
 
         string memberName = _module.Constants[instruction.Operand].AsString();
+        if (expectedKind == NativeMemberKind.Property && argumentCount == 0 &&
+            receiver.Kind == FletValueKind.Length)
+        {
+            FletValue lengthMember = memberName switch
+            {
+                "value" => FletValue.FromFloat(receiver.AsLength().Value),
+                "unit" => FletValue.FromLengthUnit(receiver.AsLength().Unit),
+                _ => FletValue.Null
+            };
+            if (memberName is "value" or "unit")
+            {
+                Array.Clear(_stack, receiverIndex, valueCount);
+                _stackPointer = receiverIndex;
+                Push(lengthMember);
+                return null;
+            }
+        }
+
         if (expectedKind == NativeMemberKind.Property && argumentCount == 0 &&
             receiver.Kind == FletValueKind.Object &&
             receiver.AsObject().ClassDefinition.IsAssignableTo(FletTypeFacts.Error) &&
