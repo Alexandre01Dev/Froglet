@@ -246,6 +246,30 @@ public sealed class ModuleTests
     }
 
     [Fact]
+    public void CompileAndExecute_SourceModuleInterfacesPreserveResultTypeArguments()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include game.api as api;
+            var result = api.load();
+            var value = match (result) { Ok(number) => number, Err(message) => -1 };
+            """);
+        project.Write("game/api.flet", """
+            export fun load(): Result<Int, String> { return Ok(42); }
+            """);
+        FletHost host = CreateStandardHost();
+
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("value", out FletValue value));
+        Assert.Equal(FletValue.FromInteger(42), value);
+    }
+
+    [Fact]
     public void CompileAndExecute_QualifiedSourceFunctionsAreValues()
     {
         using TemporaryModuleProject project = new();

@@ -10,6 +10,12 @@ internal sealed partial class BytecodeCompiler
     private void PredeclareEnum(EnumDeclarationSyntax declaration, bool isExported)
     {
         string name = declaration.Identifier.Text;
+        if (name == FletTypeFacts.Result)
+        {
+            Report("FLET1257", "Result is a built-in type and cannot be declared by user code.",
+                declaration.Identifier.Span);
+            return;
+        }
         if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name))
         {
             Report("FLET1252", $"Type '{name}' is already declared.", declaration.Identifier.Span);
@@ -40,8 +46,15 @@ internal sealed partial class BytecodeCompiler
         }
     }
 
-    private bool TryResolveEnum(string name, out EnumBuilder? builder) =>
-        _currentModule.Enums.TryGetValue(name, out builder);
+    private bool TryResolveEnum(string name, out EnumBuilder? builder)
+    {
+        if (!FletTypeFacts.IsNullableType(name) &&
+            FletTypeFacts.TryGetResultTypes(name, out _, out _))
+        {
+            name = FletTypeFacts.Result;
+        }
+        return _currentModule.Enums.TryGetValue(name, out builder);
+    }
 
     private bool TryResolveEnumVariant(string enumName, string variantName, out EnumBuilder? enumBuilder,
         out int variantIndex)
@@ -81,6 +94,17 @@ internal sealed partial class BytecodeCompiler
     {
         if (!TryGetEnumVariant(member, out EnumBuilder? enumBuilder, out int variantIndex) || enumBuilder is null)
             return false;
+        if (enumBuilder.IsBuiltInResult)
+        {
+            Report("FLET1253", "Use the unqualified Ok(value) or Err(error) Result constructor.", call.Span);
+            foreach (ExpressionSyntax argument in call.Arguments)
+            {
+                CompileValueArgument(argument);
+                Emit(OpCode.Pop, argument.Span);
+            }
+            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return true;
+        }
         FletEnumVariantDefinition variant = enumBuilder.Variants[variantIndex];
         call = RejectNamedArguments(call, "enum variant constructors take positional arguments only.");
         if (call.Arguments.Count != variant.PayloadTypes.Count)
@@ -140,15 +164,25 @@ internal sealed partial class BytecodeCompiler
     private void EmitEnumInstruction(OpCode opCode, int enumId, int variantIndex, TextSpan span) =>
         _instructions.Add(new Instruction(opCode, enumId, variantIndex, span, _currentModule.Source.SourceIndex));
 
-    private sealed class EnumBuilder(int id, string name, EnumDeclarationSyntax declaration,
-        ModuleState module, bool isExported)
+    private sealed class EnumBuilder(int id, string name, EnumDeclarationSyntax? declaration,
+        ModuleState module, bool isExported, bool isBuiltInResult = false)
     {
         public int Id { get; } = id;
         public string Name { get; } = name;
-        public EnumDeclarationSyntax Declaration { get; } = declaration;
+        public EnumDeclarationSyntax? Declaration { get; } = declaration;
         public ModuleState Module { get; } = module;
         public bool IsExported { get; } = isExported;
+        public bool IsBuiltInResult { get; } = isBuiltInResult;
         public List<FletEnumVariantDefinition> Variants { get; } = [];
+
+        public static EnumBuilder CreateResult(int id, ModuleState module)
+        {
+            EnumBuilder result = new(id, FletTypeFacts.Result, null, module, isExported: true,
+                isBuiltInResult: true);
+            result.Variants.Add(new FletEnumVariantDefinition("Ok", [FletTypeFacts.Any + "?"]));
+            result.Variants.Add(new FletEnumVariantDefinition("Err", [FletTypeFacts.Any + "?"]));
+            return result;
+        }
 
         public void AddVariant(EnumVariantSyntax variant)
         {

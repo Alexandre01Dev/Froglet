@@ -1236,9 +1236,15 @@ internal sealed partial class Parser
     {
         ExpressionSyntax expression = ParsePrimaryExpression();
 
-        while (Current.Kind is SyntaxKind.DotToken or SyntaxKind.QuestionDotToken or
+        while (Current.Kind is SyntaxKind.DotToken or SyntaxKind.QuestionDotToken or SyntaxKind.QuestionToken or
                SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken)
         {
+            if (Current.Kind == SyntaxKind.QuestionToken)
+            {
+                expression = new ResultPropagationExpressionSyntax(expression, NextToken());
+                continue;
+            }
+
             if (Current.Kind is SyntaxKind.DotToken or SyntaxKind.QuestionDotToken)
             {
                 SyntaxToken dotToken = NextToken();

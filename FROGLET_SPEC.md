@@ -445,12 +445,14 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
-| `Result` (planned) | recoverable success or failure | `Ok(value)` |
+| `Result<T, E>` | built-in success/error sum value, statically parameterized and runtime-erased to `Result` | `Ok(value)` |
 | `Error` | structured error data | `FileError("missing")` |
 
 A narrow non-generic subset of user-defined plain and positional-payload enums, enum matching, and contextual enum
-members is implemented in §9. Immutable records and `with`, newtypes, user-defined generics, `ReadList<T>`,
-`ReadMap<K, V>`, and `Result<T, E>` remain planned, not implemented.
+members is implemented in §9. The built-in `Result<T, E>` is also implemented; its type arguments flow through static
+inference and source-module signatures, while its immutable runtime payload uses the data-enum representation. `Result`
+is reserved and cannot be redeclared or constructed as a user-defined generic type. Immutable records and `with`,
+generic user-defined types, newtypes, and `ReadList<T>` / `ReadMap<K, V>` remain planned, not implemented.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
 uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
@@ -582,7 +584,7 @@ From highest to lowest precedence:
 | Category | Operators |
 |---|---|
 | Access and call | `.`, `[]`, `()` |
-| Error propagation (planned) | postfix `?` |
+| Error propagation | postfix `?` |
 | Unary | `!`, `-`, `+` |
 | Multiplicative | `*`, `/`, `%` |
 | Additive | `+`, `-` |
@@ -706,8 +708,14 @@ var name = str(heading); // "North"
 
 Each enum constructor produces a typed value. Equality compares enum type, variant, and payload values; display and
 `str()` use the variant name for plain cases and `Variant(payload, ...)` for data-carrying cases. Payload arguments are
-checked against their declared types. Generic enums, named payload fields, records, and enum imports are not part of this
-slice.
+checked against their declared types. Generic user enums, named payload fields, records, and enum imports are not part of
+this slice.
+
+`Result<T, E>` is a built-in typed sum with the data variants `Ok(T)` and `Err(E)`. The unqualified constructors
+`Ok(value)` and `Err(error)` infer the active payload type; an expected `Result<T, E>` context checks the active payload
+against its corresponding type argument. `Result` is reserved, takes exactly two type arguments, and is not a user-defined
+generic-type facility. Runtime values use the same immutable enum representation as positional-payload enums; their
+runtime type name is `Result`, with generic arguments retained in compiler and module-signature type facts.
 
 A `match` can be a statement or an expression. It accepts signed numeric, String, `true`, `false`, and `null` literals,
 `_`, enum variants, and nested payload patterns:
@@ -724,24 +732,28 @@ fun describe(load: Load): String {
 ```
 
 Patterns may use `Direction.North`, contextual `.North` when the subject type is known, and `Load.Ready(value)` for
-payload binding/destructuring. Expression shorthand `.North` is inferred from an expected enum type in typed variable
-initializers/assignments, class-field assignments, positional function arguments, and explicit function returns;
-record contexts are not implemented. Nested enum and literal patterns are supported; bindings and `_` cover a payload. A closed
-enum match is exhaustive when every declared variant is covered by a whole-variant pattern (plain case, or payloads
-covered only by bindings/`_`); otherwise it reports `FLET1254`. `_` remains allowed. Duplicate or unreachable arms report
-`FLET1255`; unknown or mismatched variants/constructors report `FLET1253`; payload pattern arity reports `FLET1256`;
-invalid or duplicate enum declarations/variants report `FLET1252`. A match on a gradual/open subject still requires `_`
-(`FLET1250`), as does a non-Bool literal match. A statically `Bool` subject may omit `_` when both Boolean literals are
-covered, and is checked at runtime before the compiler relies on that exhaustiveness.
+payload binding/destructuring. `Result<T, E>` additionally accepts unqualified `Ok(value)` and `Err(error)` patterns
+(and explicit `Result.Ok(...)` / `Result.Err(...)` patterns), in both match statements and expressions. Result payload
+bindings receive the corresponding `T` or `E` static type. Expression shorthand `.North` is inferred from an expected enum
+type in typed variable initializers/assignments, class-field assignments, positional function arguments, and explicit
+function returns; record contexts are not implemented. Nested enum and literal patterns are supported; bindings and `_`
+cover a payload. A closed enum match is exhaustive when every declared variant is covered by a whole-variant pattern
+(plain case, or payloads covered only by bindings/`_`); Result therefore requires both `Ok` and `Err`, unless `_` is
+present. Otherwise it reports `FLET1254`. Duplicate or unreachable arms report `FLET1255`; unknown or mismatched
+variants/constructors report `FLET1253`; payload pattern arity reports `FLET1256`; invalid or duplicate enum
+declarations/variants report `FLET1252`. A match on a gradual/open subject still requires `_` (`FLET1250`), as does a
+non-Bool literal match. A statically `Bool` subject may omit `_` when both Boolean literals are covered, and is checked
+at runtime before the compiler relies on that exhaustiveness.
 
 The parenthesized subject is evaluated once. Arms are tested in source order and only the first matching body executes.
 Commas, semicolons, or newlines separate arms. Statement arms can be expressions or blocks; expression arms are
 expressions (parenthesize a Map literal in statement position). The first arm must be present to disambiguate
 `match(...) { children }`, which continues to be a normal call with a child block. Match expression arm types are joined
-like `if` expressions, including numeric widening and nullable results; incompatible types report `FLET1251`. The
-constructor definite-assignment and catch-termination analyses recognize wildcard coverage, but conservatively do not
-prove Boolean-only or enum-only coverage. The VM supports enum construction and matching. Dynamic IL supports only enums whose variants are all plain; data-carrying enum construction or matching uses the
-structured VM fallback. Match-based type narrowing is not implemented.
+like `if` expressions, including numeric widening, nullable results, and covariant `Result<T, E>` arguments; incompatible
+types report `FLET1251`. The constructor definite-assignment and catch-termination analyses recognize wildcard coverage,
+but conservatively do not prove Boolean-only or enum-only coverage. The VM supports enum and Result construction and
+matching. Dynamic IL explicitly falls back to the VM with `FLETIL1401` for data-carrying enum operations, including
+Result operations. Match-based type narrowing is not implemented.
 
 Range starts are inclusive and ends are exclusive. Bounds and the optional step are evaluated once. The default step
 is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and variables may still use that name.
@@ -858,32 +870,39 @@ A declaration made directly in a `try` body is visible afterward only when every
 throws. Constructor definite-assignment analysis follows `try`, every `catch`, and `finally`; a required field must
 be initialized on every normal constructor exit. `defer` and `using` clean up on normal and exceptional exits.
 
-The future recoverable-error layer will use values:
+Recoverable results use the built-in sum type:
 
 ```text
-Result = Ok(value) | Err(error)
+Result<T, E> = Ok(T) | Err(E)
 ```
 
-The postfix `?` unwraps `Ok` or immediately returns the same `Err` from the current function.
+`Ok(value)` and `Err(error)` construct values; expected `Result<T, E>` contexts check the active payload. Postfix `?`
+requires a `Result<T, E>` operand and a function with an explicit `Result<U, Eout>` return type. It evaluates its
+operand once, yields the `Ok` payload with static type `T`, or returns `Err(error)` immediately from the current function.
+The operand's error type must be assignable to `Eout`; the error payload is checked against `Eout` at runtime where a
+dynamic `Any` is involved. A statically `Any` operand uses a runtime Result/payload check. `?` is error propagation,
+not null coalescing, and does not evaluate later expressions on the Err path.
 
-```haxe
-fun loadLevel(path): Result {
+```flet
+fun loadLevel(path: String): Result<Level, Error> {
     var content = File.read(path)?;
     var data = Json.parse(content)?;
     return Ok(Level(data));
 }
 ```
 
-`match` handles results:
+`match` handles results in statements and expressions:
 
-```haxe
-match loadLevel("levels/world.json") {
-    Ok(level) => game.level = level
-    Err(error) => print("Unable to load level: ${error.message}")
+```flet
+match (loadLevel("levels/world.json")) {
+    Ok(level) => { game.level = level; },
+    Err(error) => { print("Unable to load level: ${error.message}"); }
 }
 ```
 
-Helpers are `or(value)`, `orNull()`, `must()`, and `context(message)`.
+A Result match must cover `Ok` and `Err` unless it has `_`. `?` uses the ordinary return cleanup path: `defer` actions
+run in reverse order and active `finally` blocks run before the propagated Err is returned. Existing helpers such as
+`or(value)`, `orNull()`, `must()`, and `context(message)` are not implied by this implementation slice.
 
 Recoverable errors are immutable data with `kind`, `message`, `context`, `cause`, source location, and stack.
 Initial error kinds include `FileError`, `FormatError`, `AssetError`, `ImportError`, `EngineError`,
@@ -892,11 +911,9 @@ Initial error kinds include `FileError`, `FormatError`, `AssetError`, `ImportErr
 Programming errors are fatal and include `SyntaxError`, `NameError`, `TypeError`, `ArityError`, `KeyError`,
 `IndexError`, `MatchError`, `NativeError`, and `PanicError`.
 
-`defer` runs at scope exit, including return, `Err` propagation, and fatal failure. Deferred actions run in reverse
-order.
-
-`Result<T, E>`, `Ok`/`Err`, postfix propagation, and Result destructuring remain planned rather than part of the
-current executable subset. The literal/wildcard subset of `match` is implemented as described in §9.
+`defer` runs at scope exit, including normal return, `?` propagation, and fatal failure. Deferred actions run in reverse
+order. The built-in Result and propagation behavior described above is implemented; records, generic user types, newtypes,
+and read-only views remain future A7 work.
 
 ## 12. Diagnostics
 
@@ -932,8 +949,11 @@ An event failure is reported once rather than every frame.
 
 `FLET1252` reports duplicate enum type/variant declarations; `FLET1253` reports unknown, mismatched, or invalid enum
 variants/constructors; `FLET1254` reports a non-exhaustive match on a closed enum; `FLET1255` reports duplicate or
-unreachable match arms; `FLET1256` reports enum payload-pattern arity mismatches. `FLET1250` covers matches that lack a
-wildcard or recognized closed Bool/enum coverage, and `FLET1251` reports incompatible match-expression arm types.
+unreachable match arms; `FLET1256` reports enum payload-pattern arity mismatches. `FLET1257` prevents user declarations
+of the built-in `Result`; `FLET1258` reports a missing or invalid Result generic arity. `FLET1250` covers matches that
+lack a wildcard or recognized closed Bool/enum coverage, and `FLET1251` reports incompatible match-expression arm types.
+`FLET1268` reports postfix `?` outside an explicitly Result-returning function or on a statically non-Result operand;
+`FLET1269` reports an error type that cannot propagate to the enclosing Result error type.
 
 `FLET1224` reports an operator whose operands are statically known to be incompatible. Operators involving `Any`
 remain valid at compile time and retain their runtime type checks (`FLET2001`).

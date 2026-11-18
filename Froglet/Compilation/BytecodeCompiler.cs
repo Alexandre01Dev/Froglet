@@ -66,6 +66,7 @@ internal sealed partial class BytecodeCompiler
             }
         }
 
+        RegisterBuiltInResultEnum();
         LinkTypeImports();
 
         foreach (SourceModule sourceModule in _sourceGraph.Modules)
@@ -849,6 +850,12 @@ internal sealed partial class BytecodeCompiler
     private void PredeclareClass(ClassDeclarationSyntax declaration, bool isExported)
     {
         string name = declaration.Identifier.Text;
+        if (name == FletTypeFacts.Result)
+        {
+            Report("FLET1257", "Result is a built-in type and cannot be declared by user code.",
+                declaration.Identifier.Span);
+            return;
+        }
         if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name))
         {
             Report("FLET1402", $"Type '{name}' is already declared.", declaration.Identifier.Span);
@@ -874,6 +881,12 @@ internal sealed partial class BytecodeCompiler
     private void PredeclareInterface(InterfaceDeclarationSyntax declaration, bool isExported)
     {
         string name = declaration.Identifier.Text;
+        if (name == FletTypeFacts.Result)
+        {
+            Report("FLET1257", "Result is a built-in type and cannot be declared by user code.",
+                declaration.Identifier.Span);
+            return;
+        }
         if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name))
         {
             Report("FLET1402", $"Type '{name}' is already declared.", declaration.Identifier.Span);
@@ -2616,6 +2629,9 @@ internal sealed partial class BytecodeCompiler
             case MatchExpressionSyntax match:
                 CompileMatch(match.Subject, match.Arms, match.Span, valueRequired: true, expectedType: expectedType);
                 break;
+            case ResultPropagationExpressionSyntax propagation:
+                CompileResultPropagation(propagation);
+                break;
             case ContextualMemberAccessExpressionSyntax contextualMember:
                 CompileContextualEnumMember(contextualMember, expectedType);
                 break;
@@ -2651,7 +2667,7 @@ internal sealed partial class BytecodeCompiler
                 Emit(OpCode.TypeIs, AddConstant(FletValue.FromString(isExpression.Type.Name)), isExpression.Span);
                 break;
             case CallExpressionSyntax call:
-                CompileCallExpression(call);
+                CompileCallExpression(call, expectedType);
                 break;
             case GenericConstructionExpressionSyntax construction:
                 CompileGenericConstructionExpression(construction);
@@ -3348,7 +3364,7 @@ internal sealed partial class BytecodeCompiler
         PatchJump(jumpPastRight, _instructions.Count);
     }
 
-    private void CompileCallExpression(CallExpressionSyntax call)
+    private void CompileCallExpression(CallExpressionSyntax call, string? expectedType = null)
     {
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
@@ -3409,6 +3425,12 @@ internal sealed partial class BytecodeCompiler
                 EmitTypeCheck(FletTypeFacts.String, argument.Span);
             }
             Emit(OpCode.CreateError, call.Arguments.Count, call.Span);
+            return;
+        }
+
+        if (TryGetResultConstructorVariant(call, out int resultVariantIndex))
+        {
+            CompileResultConstructor(call, resultVariantIndex, expectedType);
             return;
         }
 
@@ -4194,6 +4216,9 @@ internal sealed partial class BytecodeCompiler
             case MatchExpressionSyntax match:
                 ValidateRealTimeMatch(match.Subject, match.Arms, visitedFunctions);
                 break;
+            case ResultPropagationExpressionSyntax propagation:
+                ValidateRealTimeExpression(propagation.Expression, visitedFunctions);
+                break;
             case IfExpressionSyntax conditional:
                 ValidateRealTimeExpression(conditional.Condition, visitedFunctions);
                 ValidateRealTimeExpression(conditional.ThenExpression, visitedFunctions);
@@ -4497,10 +4522,15 @@ internal sealed partial class BytecodeCompiler
         bool hasValidGenericArity = type.BaseName switch
         {
             FletTypeFacts.List or FletTypeFacts.Optional => type.TypeArguments.Count == 1,
-            FletTypeFacts.Map => type.TypeArguments.Count == 2,
+            FletTypeFacts.Map or FletTypeFacts.Result => type.TypeArguments.Count == 2,
             _ => false
         };
-        if (type.LessToken is not null && !hasValidGenericArity)
+        if (type.BaseName == FletTypeFacts.Result &&
+            (type.LessToken is null || !hasValidGenericArity))
+        {
+            Report("FLET1258", "Result requires exactly two type arguments: Result<T, E>.", type.Span);
+        }
+        else if (type.LessToken is not null && !hasValidGenericArity)
         {
             Report(
                 "FLET1225",
@@ -4526,6 +4556,16 @@ internal sealed partial class BytecodeCompiler
     {
         if (FletTypeFacts.IsTypeAssignableTo(sourceTypeName, targetTypeName))
             return true;
+        if (!FletTypeFacts.IsNullableType(sourceTypeName) &&
+            !FletTypeFacts.IsNullableType(targetTypeName) &&
+            FletTypeFacts.TryGetResultTypes(sourceTypeName, out string sourceSuccessType,
+                out string sourceErrorType) &&
+            FletTypeFacts.TryGetResultTypes(targetTypeName, out string targetSuccessType,
+                out string targetErrorType))
+        {
+            return IsTypeAssignableTo(sourceSuccessType, targetSuccessType) &&
+                IsTypeAssignableTo(sourceErrorType, targetErrorType);
+        }
         if (FletTypeFacts.IsNullableType(targetTypeName))
         {
             if (sourceTypeName == FletTypeFacts.Null)
@@ -5005,12 +5045,14 @@ internal sealed partial class BytecodeCompiler
         ParenthesizedExpressionSyntax parenthesized => InferExpressionType(parenthesized.Expression),
         IfExpressionSyntax conditional => InferIfExpressionType(conditional),
         MatchExpressionSyntax match => InferMatchExpressionType(match.Subject, match.Arms),
+        ResultPropagationExpressionSyntax propagation => InferResultPropagationType(propagation.Expression),
         UnaryExpressionSyntax { OperatorToken.Kind: SyntaxKind.BangToken } => FletTypeFacts.Bool,
         UnaryExpressionSyntax unary => InferExpressionType(unary.Operand),
         BinaryExpressionSyntax binary => InferBinaryType(binary),
         ThrowExpressionSyntax => FletTypeFacts.Never,
         IsExpressionSyntax => FletTypeFacts.Bool,
         GenericConstructionExpressionSyntax construction => construction.Type.Name,
+        CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: MemberAccessExpressionSyntax enumMember }
             when TryGetEnumVariant(enumMember, out EnumBuilder? enumBuilder, out _) && enumBuilder is not null =>

@@ -129,6 +129,15 @@ internal sealed partial class BytecodeCompiler
         {
             return left;
         }
+        if (FletTypeFacts.TryGetResultTypes(left, out string leftSuccessType, out string leftErrorType) &&
+            FletTypeFacts.TryGetResultTypes(right, out string rightSuccessType, out string rightErrorType))
+        {
+            string? successType = FindIfBranchValueType(leftSuccessType, rightSuccessType);
+            string? errorType = FindIfBranchValueType(leftErrorType, rightErrorType);
+            return successType is not null && errorType is not null
+                ? FletTypeFacts.MakeResultType(successType, errorType)
+                : null;
+        }
         if (left == FletTypeFacts.Any || right == FletTypeFacts.Any)
         {
             return FletTypeFacts.Any;

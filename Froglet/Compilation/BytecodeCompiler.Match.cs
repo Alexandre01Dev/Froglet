@@ -28,30 +28,31 @@ internal sealed partial class BytecodeCompiler
             TryResolvePatternVariant(pattern, subjectType, out EnumBuilder? enumBuilder, out _,
                 out FletEnumVariantDefinition? variant) && enumBuilder is not null && variant is not null)
         {
-            AddPatternBindingSymbols(pattern, variant, _scopes[^1]);
+            AddPatternBindingSymbols(pattern, enumBuilder, variant, _scopes[^1], subjectType);
         }
         string type = InferExpressionType(arm.Value!);
         _scopes.RemoveAt(_scopes.Count - 1);
         return type;
     }
 
-    private void AddPatternBindingSymbols(EnumVariantPatternSyntax pattern,
-        FletEnumVariantDefinition variant, Dictionary<string, VariableSymbol> scope)
+    private void AddPatternBindingSymbols(EnumVariantPatternSyntax pattern, EnumBuilder enumBuilder,
+        FletEnumVariantDefinition variant, Dictionary<string, VariableSymbol> scope, string subjectType)
     {
         int count = Math.Min(pattern.PayloadPatterns.Count, variant.PayloadTypes.Count);
         for (int index = 0; index < count; index++)
         {
             MatchPatternSyntax child = pattern.PayloadPatterns[index];
-            string type = variant.PayloadTypes[index];
+            string type = GetResultPayloadType(enumBuilder, variant, index, subjectType);
             if (child is MatchBindingPatternSyntax binding)
             {
                 scope.TryAdd(binding.Identifier.Text, new VariableSymbol(0, true, VariableStorage.Local, type, type));
             }
             else if (child is EnumVariantPatternSyntax nested &&
-                     TryResolvePatternVariant(nested, type, out _, out _,
-                         out FletEnumVariantDefinition? nestedVariant) && nestedVariant is not null)
+                     TryResolvePatternVariant(nested, type, out EnumBuilder? nestedEnum, out _,
+                         out FletEnumVariantDefinition? nestedVariant) && nestedEnum is not null &&
+                     nestedVariant is not null)
             {
-                AddPatternBindingSymbols(nested, nestedVariant, scope);
+                AddPatternBindingSymbols(nested, nestedEnum, nestedVariant, scope, type);
             }
         }
     }
@@ -107,8 +108,7 @@ internal sealed partial class BytecodeCompiler
                 continue;
             }
             if (patternEnum is not null && subjectType != FletTypeFacts.Any &&
-                !string.Equals(patternEnum.Name, FletTypeFacts.GetNonNullableTypeName(subjectType),
-                    StringComparison.Ordinal))
+                !string.Equals(patternEnum.Name, GetMatchEnumTypeName(subjectType), StringComparison.Ordinal))
             {
                 Report("FLET1253", $"Enum '{patternEnum.Name}' is not the subject type '{subjectType}'.", arm.Span);
                 continue;
@@ -167,7 +167,7 @@ internal sealed partial class BytecodeCompiler
         if (!hasWildcard && exhaustiveBool)
             EmitTypeCheck(FletTypeFacts.Bool, subject.Span);
         else if (!hasWildcard && exhaustiveEnum)
-            EmitTypeCheck(enumBuilder!.Name, subject.Span);
+            EmitTypeCheck(subjectType, subject.Span);
 
         List<int> endJumps = [];
         List<int> previousFailures = [];
@@ -200,7 +200,7 @@ internal sealed partial class BytecodeCompiler
             {
                 if (arm.VariantPattern is EnumVariantPatternSyntax variantPattern && hasEnum)
                 {
-                    CompileEnumPatternTests(variantPattern, enumBuilder!, [], previousFailures, arm.Span);
+                    CompileEnumPatternTests(variantPattern, enumBuilder!, subjectType, [], previousFailures, arm.Span);
                 }
                 else if (arm.VariantPattern is EnumVariantPatternSyntax openSubjectPattern)
                 {
@@ -208,7 +208,7 @@ internal sealed partial class BytecodeCompiler
                     // from their explicit type and are checked at runtime.
                     if (TryResolvePatternVariant(openSubjectPattern, null,
                             out EnumBuilder? explicitEnum, out _, out _) && explicitEnum is not null)
-                        CompileEnumPatternTests(openSubjectPattern, explicitEnum, [], previousFailures, arm.Span);
+                        CompileEnumPatternTests(openSubjectPattern, explicitEnum, null, [], previousFailures, arm.Span);
                     else
                     {
                         Report("FLET1253", "A variant pattern requires an explicit or inferred enum type.", arm.Span);
@@ -237,8 +237,8 @@ internal sealed partial class BytecodeCompiler
                 bindingVariant is not null)
             {
                 if (!unconditional && !hasEnum)
-                    CompileEnumPatternTests(bindingPattern, bindingEnum, [], [], arm.Span);
-                BindEnumPattern(bindingPattern, bindingEnum, bindingVariant, [], arm.Span);
+                    CompileEnumPatternTests(bindingPattern, bindingEnum, subjectType, [], [], arm.Span);
+                BindEnumPattern(bindingPattern, bindingEnum, bindingVariant, subjectType, [], arm.Span);
             }
             Emit(OpCode.Pop, arm.Span);
             if (arm.Body is not null)
@@ -311,7 +311,7 @@ internal sealed partial class BytecodeCompiler
     };
 
     private void CompileEnumPatternTests(EnumVariantPatternSyntax pattern, EnumBuilder enumBuilder,
-        IReadOnlyList<int> payloadPath, List<int> failures, TextSpan span)
+        string? subjectType, IReadOnlyList<int> payloadPath, List<int> failures, TextSpan span)
     {
         int variantIndex = enumBuilder.Variants.FindIndex(variant => variant.Name == pattern.VariantName.Text);
         if (variantIndex < 0)
@@ -327,19 +327,20 @@ internal sealed partial class BytecodeCompiler
         for (int index = 0; index < count; index++)
         {
             MatchPatternSyntax child = pattern.PayloadPatterns[index];
+            string payloadType = GetResultPayloadType(enumBuilder, variant, index, subjectType);
             List<int> childPath = [.. payloadPath, index];
             if (child is MatchLiteralPatternSyntax literal)
             {
                 EmitLoadMatchPath(childPath, child.Span);
-                CompileExpression(literal.Expression, variant.PayloadTypes[index]);
+                CompileExpression(literal.Expression, payloadType);
                 Emit(OpCode.Equal, child.Span);
                 failures.Add(EmitJump(OpCode.JumpIfFalse, child.Span));
             }
             else if (child is EnumVariantPatternSyntax nested)
             {
-                if (TryResolvePatternVariant(nested, variant.PayloadTypes[index], out EnumBuilder? nestedEnum,
+                if (TryResolvePatternVariant(nested, payloadType, out EnumBuilder? nestedEnum,
                         out _, out _) && nestedEnum is not null)
-                    CompileEnumPatternTests(nested, nestedEnum, childPath, failures, child.Span);
+                    CompileEnumPatternTests(nested, nestedEnum, payloadType, childPath, failures, child.Span);
                 else
                     Report("FLET1253", "Nested enum pattern does not match the payload type.", child.Span);
             }
@@ -347,12 +348,13 @@ internal sealed partial class BytecodeCompiler
     }
 
     private void BindEnumPattern(EnumVariantPatternSyntax pattern, EnumBuilder enumBuilder,
-        FletEnumVariantDefinition variant, IReadOnlyList<int> payloadPath, TextSpan span)
+        FletEnumVariantDefinition variant, string? subjectType, IReadOnlyList<int> payloadPath, TextSpan span)
     {
         int count = Math.Min(pattern.PayloadPatterns.Count, variant.PayloadTypes.Count);
         for (int index = 0; index < count; index++)
         {
             MatchPatternSyntax child = pattern.PayloadPatterns[index];
+            string payloadType = GetResultPayloadType(enumBuilder, variant, index, subjectType);
             List<int> childPath = [.. payloadPath, index];
             if (child is MatchBindingPatternSyntax binding)
             {
@@ -367,7 +369,7 @@ internal sealed partial class BytecodeCompiler
                 {
                     int slot = _currentFunction.NextLocalSlot++;
                     _scopes[^1].Add(binding.Identifier.Text, new VariableSymbol(slot, true,
-                        VariableStorage.Local, variant.PayloadTypes[index], variant.PayloadTypes[index]));
+                        VariableStorage.Local, payloadType, payloadType));
                     Emit(OpCode.StoreLocal, slot, binding.Span);
                 }
                 else
@@ -375,16 +377,16 @@ internal sealed partial class BytecodeCompiler
                     int slot = _globalNames.Count;
                     _globalNames.Add($"$match:{binding.Identifier.Text}:{slot}");
                     _scopes[^1].Add(binding.Identifier.Text, new VariableSymbol(slot, true,
-                        VariableStorage.Global, variant.PayloadTypes[index], variant.PayloadTypes[index]));
+                        VariableStorage.Global, payloadType, payloadType));
                     Emit(OpCode.StoreGlobal, slot, binding.Span);
                 }
             }
             else if (child is EnumVariantPatternSyntax nested &&
-                     TryResolvePatternVariant(nested, variant.PayloadTypes[index], out EnumBuilder? nestedEnum,
+                     TryResolvePatternVariant(nested, payloadType, out EnumBuilder? nestedEnum,
                          out _, out FletEnumVariantDefinition? nestedVariant) && nestedEnum is not null &&
                      nestedVariant is not null)
             {
-                BindEnumPattern(nested, nestedEnum, nestedVariant, childPath, span);
+                BindEnumPattern(nested, nestedEnum, nestedVariant, payloadType, childPath, span);
             }
         }
     }

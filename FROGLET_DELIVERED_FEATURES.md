@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 840 Froglet tests passing after typed enum and variant-match work, including guide snippet coverage
+- [x] Test baseline: 857 Froglet tests passing after Result propagation and typed enum/match work, including guide snippet coverage
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -56,8 +56,14 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Enum-variant match arms with nested literal/variant patterns, payload bindings/destructuring, duplicate/unreachable
   diagnostics, and closed-variant exhaustiveness; dynamic IL supports all-plain enums, with explicit VM fallback for
   data-carrying enum construction/matching
-- [ ] Match-based type narrowing, enums in generic/record/import contexts, Result/`?`, records/`with`, generic types,
-  newtypes, ReadList/ReadMap, and the rest of A7
+- [x] Built-in `Result<T, E>` as a reserved typed data enum; `Ok(value)` / `Err(error)` inference and contextual checks,
+  both-variant match exhaustiveness/destructuring, Result-aware match-expression joins, and Result type arguments through
+  source-module signatures
+- [x] Postfix `?` with single evaluation, Ok unwrapping, early Err propagation, static error compatibility, dynamic `Any`
+  runtime checks, and cleanup through active `defer` / `finally`; typed IL explicitly falls back with `FLETIL1401` for
+  data-carrying Result operations
+- [ ] Match-based type narrowing, enums in generic/record contexts, immutable records/`with`, generic user-defined types,
+  newtypes, `ReadList<T>` / `ReadMap<K, V>`, read-only views, and the rest of A7
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns
@@ -82,7 +88,7 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
 `Tests/Froglet.Tests/UnitLiteralTests.cs`, `Tests/Froglet.Tests/CollectionTests.cs`,
 `Tests/Froglet.Tests/NamedArgumentTests.cs`, `Tests/Froglet.Tests/IfExpressionTests.cs`,
-`Tests/Froglet.Tests/MatchTests.cs`,
+`Tests/Froglet.Tests/MatchTests.cs`, `Tests/Froglet.Tests/ResultPropagationTests.cs`,
 `Tests/Froglet.Tests/ClosureTests.cs`, `Tests/Froglet.Tests/ChildBlockTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
 
 ## Type System and Nullability
@@ -133,7 +139,9 @@ Primary evidence: `Tests/Froglet.Tests/ClassTests.cs`, `Tests/Froglet.Tests/Refe
 - [x] Ordered `catch` clauses and `finally`
 - [x] Runtime type tests for caught errors
 - [x] Unhandled `runtime.error` observation without suppressing the failure
-- [x] `defer` execution on normal and exceptional control-flow exits
+- [x] `defer` execution on normal and exceptional control-flow exits and postfix-`?` Err returns
+- [x] Postfix `?` propagation through active `finally` blocks, preserving the original error payload and running deferred
+  cleanup in LIFO order
 - [x] `using` blocks over the built-in `Disposable` contract
 - [x] Native CLR exception regions in typed IL
 - [x] Preservation of custom Froglet Error objects across Froglet and generated IL calls
@@ -319,6 +327,8 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
 - [x] VM/IL parity for collections, loops, objects, inheritance, statics, refs, events, errors, and native calls
 - [x] Literal/wildcard match lowered to existing VM/IL branches; nullable joins and closures use existing structured
   `ControlFlowStackMismatch` and `ClosureUnsupported` fallbacks when required
+- [x] Result propagation and data-enum matching execute on the VM; typed IL rejects data-carrying Result operations with
+  the explicit structured `FLETIL1401` unsupported-opcode fallback (no silent semantic substitution)
 - [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL falls back with FLETIL1404 for
   inline Length/LengthUnit constants it cannot yet lower
 - [x] Shared backend-neutral runtime export handles

@@ -89,7 +89,8 @@ public static partial class FletTypeFacts
             Disposable or Duration or Angle or Length or LengthUnit ||
             TryGetNumericType(nonNullableTypeName, out _) ||
             TryGetListElementType(nonNullableTypeName, out _) ||
-            TryGetMapTypes(nonNullableTypeName, out _, out _);
+            TryGetMapTypes(nonNullableTypeName, out _, out _) ||
+            TryGetResultTypes(nonNullableTypeName, out _, out _);
     }
 
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
@@ -253,6 +254,8 @@ public static partial class FletTypeFacts
     public static string GetRuntimeTypeName(string typeName)
     {
         string nonNullableTypeName = GetNonNullableTypeName(typeName);
+        if (TryGetResultTypes(nonNullableTypeName, out _, out _))
+            return Result;
         if (IsListType(nonNullableTypeName))
             return List;
         if (IsMapType(nonNullableTypeName))
@@ -290,6 +293,21 @@ public static partial class FletTypeFacts
         {
             return value.Kind == FletValueKind.Null ||
                 IsValueAssignableTo(value, GetNonNullableTypeName(targetTypeName));
+        }
+        if (TryGetResultTypes(targetTypeName, out string successTypeName, out string errorTypeName))
+        {
+            if (value.Kind != FletValueKind.Enum || value.AsEnum().EnumName != Result ||
+                value.AsEnum().Payload.Count != 1)
+            {
+                return false;
+            }
+
+            return value.AsEnum().VariantName switch
+            {
+                "Ok" => IsValueAssignableTo(value.AsEnum().Payload[0], successTypeName),
+                "Err" => IsValueAssignableTo(value.AsEnum().Payload[0], errorTypeName),
+                _ => false
+            };
         }
         if (targetTypeName == Any)
             return value.Kind != FletValueKind.Null;
@@ -335,6 +353,12 @@ public static partial class FletTypeFacts
             return true;
         if (targetTypeName == Any)
             return sourceTypeName != Null;
+        if (TryGetResultTypes(sourceTypeName, out string sourceSuccessType, out string sourceErrorType) &&
+            TryGetResultTypes(targetTypeName, out string targetSuccessType, out string targetErrorType))
+        {
+            return IsTypeAssignableTo(sourceSuccessType, targetSuccessType) &&
+                IsTypeAssignableTo(sourceErrorType, targetErrorType);
+        }
         if (IsListType(sourceTypeName) && targetTypeName == List)
             return true;
         if (sourceTypeName == List && IsListType(targetTypeName))

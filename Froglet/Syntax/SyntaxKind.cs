@@ -159,5 +159,6 @@ public enum SyntaxKind
     ContextualMemberAccessExpression,
     MatchBindingPattern,
     MatchWildcardPattern,
-    MatchLiteralPattern
+    MatchLiteralPattern,
+    ResultPropagationExpression
 }

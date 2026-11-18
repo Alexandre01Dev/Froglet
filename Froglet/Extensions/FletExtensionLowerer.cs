@@ -1108,6 +1108,13 @@ public sealed class FletExtensionLowerer
                         indexAssignment.OperatorToken,
                         value);
             }
+            case ResultPropagationExpressionSyntax propagation:
+            {
+                ExpressionSyntax operand = RewriteExpression(propagation.Expression, depth);
+                return ReferenceEquals(operand, propagation.Expression)
+                    ? propagation
+                    : new ResultPropagationExpressionSyntax(operand, propagation.QuestionToken);
+            }
             case UnaryExpressionSyntax unary:
             {
                 ExpressionSyntax operand = RewriteExpression(unary.Operand, depth);

@@ -160,6 +160,7 @@ internal sealed partial class Parser
     private EnumVariantPatternSyntax ParseEnumVariantPattern(bool topLevel)
     {
         SyntaxToken? enumName = null;
+        SyntaxToken? unqualifiedVariantName = null;
         if (Current.Kind == SyntaxKind.DotToken)
         {
             NextToken();
@@ -176,21 +177,14 @@ internal sealed partial class Parser
             {
                 return new EnumVariantPatternSyntax(null, firstName, [], firstName.Span);
             }
-            else if (!topLevel && Current.Kind == SyntaxKind.ArrowToken)
-            {
-                return new EnumVariantPatternSyntax(null, firstName, [], firstName.Span);
-            }
             else
             {
-                // A bare top-level name is an enum variant shorthand; a nested bare name binds.
-                if (!topLevel)
-                    return new EnumVariantPatternSyntax(null, firstName, [], firstName.Span);
-                SyntaxToken? variant = firstName;
-                return new EnumVariantPatternSyntax(null, variant, [], firstName.Span);
+                // A top-level unqualified name is a variant; a nested bare name is a binding.
+                unqualifiedVariantName = firstName;
             }
         }
 
-        SyntaxToken variantName = MatchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken variantName = unqualifiedVariantName ?? MatchToken(SyntaxKind.IdentifierToken);
         List<MatchPatternSyntax> payload = [];
         int end = variantName.Span.End;
         if (Current.Kind == SyntaxKind.OpenParenthesisToken)
