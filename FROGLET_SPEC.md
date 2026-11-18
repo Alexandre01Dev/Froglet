@@ -658,14 +658,40 @@ backends only ever see positional calls:
 - An unknown name is `FLET1290` (with a "did you mean" suggestion), a parameter supplied twice `FLET1291`, and a
   missing required parameter `FLET1293`. Other arity mistakes remain `FLET1205`, which now describes the accepted
   range ("between 1 and 3").
-- Arguments are evaluated in parameter order. This differs from source order only when named arguments are written
-  out of order.
+- Explicit arguments are evaluated once, in source order; their values are then passed in parameter order. Omitted
+  defaults are evaluated afterward at the call site.
 - A default must be a constant expression: a literal, `null`, a negated numeric literal, or a list or map literal of
   constants (`FLET1295`). List and map defaults are allocated afresh at each call. A required parameter cannot follow
   an optional one (`FLET1296`); `ref` parameters and event handler parameters cannot declare defaults (`FLET1298`);
   a default must match the parameter type (`FLET1216`).
 - Native functions, `Error(...)` and implicit Error constructors take positional arguments only (`FLET1294`). A named
   argument passed anywhere else that cannot bind names — collection methods, event emission — is `FLET1297`.
+
+### Trailing child-builder blocks
+
+A call may supply its `children` named argument with a block after its closing parenthesis:
+
+```flet
+fun column(children: List): List { return children; }
+var result = column() {
+    const first = 1;
+    first;
+    if (true) { 2; }
+    for (i in 0..2) { [i, null]; }
+};
+```
+
+The parentheses are mandatory and `{` must be on the same physical line as `)`, including across comments.
+Statement headers (`if`, `while`, `for`, and `using`) and declaration bodies never capture their own braces.
+The block is passed through ordinary named-argument binding as `children`; a missing parameter, duplicate argument,
+or a native or otherwise unsupported target is diagnosed. Explicit arguments precede the block in evaluation order.
+
+Expression statements contribute their values. Initialized local `var` and `const` declarations introduce scoped
+names but do not themselves contribute values; `if` branches and `for` bodies collect their expression statements
+recursively. A false `if` without `else` contributes nothing (equivalent to `null`), and a loop contributes the
+values from all iterations. Other statements produce `FLET1110`. The resulting fresh List recursively splices only
+List values, skips `null`, and keeps strings, maps and other values as single children. Cyclic Lists fail with
+`FLET2027`. No framework-specific node types or closures are required. Both VM and dynamic IL implement the operation.
 
 Native events use `on`:
 
@@ -1454,7 +1480,13 @@ additive        = multiplicative, {("+" | "-"), multiplicative} ;
 multiplicative  = unary, {("*" | "/" | "%"), unary} ;
 unary           = [("!" | "+" | "-")], unary | postfix ;
 postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | "?"} ;
-call            = "(", [arguments], ")" ;
+call            = "(", [arguments], ")", [childBlock] ;
+childBlock      = "{", separators, {childItem, separators}, "}" ;
+childItem       = expression | initializedLocal | childIf | childFor ;
+initializedLocal = ("var" | "const"), IDENTIFIER, [":", typeRef], "=", expression ;
+childIf         = "if", "(", expression, ")", childBlock,
+                  ["else", (childIf | childBlock)] ;
+childFor        = "for", "(", IDENTIFIER, "in", forValue, ")", childBlock ;
 arguments       = argument, {",", argument} ;
 argument        = [IDENTIFIER, ":"], ["ref"], expression ;
 memberAccess    = ".", IDENTIFIER ;
@@ -1481,6 +1513,10 @@ interpolation   = "${", expression, "}" ;
 literal         = INTEGER | FLOAT | UNIT_NUMBER | stringLiteral | "true" | "false" | "null" ;
 separators      = {NEWLINE | ";"} ;
 ```
+
+The optional `childBlock` attaches only when its opening brace is on the same physical line as the call's closing
+parenthesis and the call is not in a statement header. Separators between child items follow ordinary block rules.
+An expression beginning with a map literal in statement position must be parenthesized to distinguish it from a block.
 
 ### 16.1 Struct and Static Semantics
 

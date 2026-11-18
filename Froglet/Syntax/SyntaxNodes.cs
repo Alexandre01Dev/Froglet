@@ -1095,7 +1095,14 @@ public sealed class CallExpressionSyntax(
 
     public SyntaxToken CloseParenthesisToken { get; } = closeParenthesisToken;
 
-    public override TextSpan Span => TextSpan.FromBounds(Target.Span.Start, CloseParenthesisToken.Span.End);
+    public override TextSpan Span => TextSpan.FromBounds(
+        Target.Span.Start,
+        Arguments.Select(argument => argument switch
+        {
+            NamedArgumentSyntax { Expression: ChildBlockSyntax child } => child.Span.End,
+            ChildBlockSyntax child => child.Span.End,
+            _ => CloseParenthesisToken.Span.End
+        }).DefaultIfEmpty(CloseParenthesisToken.Span.End).Max());
 }
 
 public sealed class GenericConstructionExpressionSyntax(

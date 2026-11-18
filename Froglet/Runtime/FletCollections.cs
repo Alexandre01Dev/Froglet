@@ -28,6 +28,40 @@ internal sealed class FletList(long identity, IEnumerable<FletValue> values)
         Version++;
     }
 
+    // Only Lists splice; active-path tracking permits shared sublists but rejects cycles.
+    public bool TryAppendChildren(FletValue value)
+    {
+        Stack<(FletValue Value, bool Exit)> pending = new();
+        HashSet<FletList> active = [];
+        pending.Push((value, false));
+        while (pending.TryPop(out var entry))
+        {
+            if (entry.Value.Kind == FletValueKind.Null)
+                continue;
+            if (entry.Value.Kind != FletValueKind.List)
+            {
+                // Adding to a new collection is a value-copy boundary for structs.
+                FletValue item = entry.Value.Kind == FletValueKind.Object
+                    ? entry.Value.AsObject().Owner.CopyValue(entry.Value)
+                    : entry.Value;
+                Add(item);
+                continue;
+            }
+            FletList list = entry.Value.AsList();
+            if (entry.Exit)
+            {
+                active.Remove(list);
+                continue;
+            }
+            if (!active.Add(list))
+                return false;
+            pending.Push((entry.Value, true));
+            for (int index = list.Count - 1; index >= 0; index--)
+                pending.Push((list[index], false));
+        }
+        return true;
+    }
+
     public FletValue RemoveAt(int index)
     {
         FletValue value = _values[index];

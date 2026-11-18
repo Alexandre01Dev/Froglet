@@ -674,6 +674,13 @@ internal sealed class TypedBytecodeLowerer(
                 state.Stack.RemoveRange(state.Stack.Count - instruction.Operand, instruction.Operand);
                 state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.MakeListType(listElementType.DisplayName)));
                 break;
+            case OpCode.AppendChildren:
+                if (!TryPop(function, instruction, state, out _, out failureReason) ||
+                    !TryPopDynamic(function, instruction, state, out _, out failureReason))
+                {
+                    return false;
+                }
+                break;
             case OpCode.CreateMap:
                 int mapValueCount = instruction.Operand * 2;
                 if (instruction.Operand < 0 || state.Stack.Count < mapValueCount)

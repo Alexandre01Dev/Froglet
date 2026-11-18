@@ -477,7 +477,7 @@ internal sealed partial class Parser
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.IfKeyword);
         MatchToken(SyntaxKind.OpenParenthesisToken);
-        ExpressionSyntax condition = ParseExpression();
+        ExpressionSyntax condition = ParseHeaderExpression();
         MatchToken(SyntaxKind.CloseParenthesisToken);
         SkipSeparators();
         BlockStatementSyntax thenStatement = ParseRequiredBlock("if");
@@ -501,7 +501,7 @@ internal sealed partial class Parser
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.WhileKeyword);
         MatchToken(SyntaxKind.OpenParenthesisToken);
-        ExpressionSyntax condition = ParseExpression();
+        ExpressionSyntax condition = ParseHeaderExpression();
         MatchToken(SyntaxKind.CloseParenthesisToken);
         SkipSeparators();
         BlockStatementSyntax body = ParseRequiredBlock("while");
@@ -514,17 +514,17 @@ internal sealed partial class Parser
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         SyntaxToken inKeyword = MatchToken(SyntaxKind.InKeyword);
-        ExpressionSyntax collection = ParseExpression();
+        ExpressionSyntax collection = ParseHeaderExpression();
         if (Current.Kind == SyntaxKind.DotDotToken)
         {
             SyntaxToken dotDotToken = NextToken();
-            ExpressionSyntax end = ParseExpression();
+            ExpressionSyntax end = ParseHeaderExpression();
             SyntaxToken? stepToken = null;
             ExpressionSyntax? step = null;
             if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "step")
             {
                 stepToken = NextToken();
-                step = ParseExpression();
+                step = ParseHeaderExpression();
             }
             collection = new RangeExpressionSyntax(collection, dotDotToken, end, stepToken, step);
         }
@@ -570,7 +570,7 @@ internal sealed partial class Parser
     private UsingStatementSyntax ParseUsingStatement()
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.UsingKeyword);
-        VariableDeclarationSyntax declaration = ParseVariableDeclaration();
+        VariableDeclarationSyntax declaration = ParseHeaderVariableDeclaration();
         if (!declaration.HasInitializer)
         {
             Diagnostics.Report(
@@ -1246,7 +1246,8 @@ internal sealed partial class Parser
             }
 
             SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
-            expression = new CallExpressionSyntax(expression, openParenthesis, arguments, closeParenthesis);
+            expression = ParseTrailingChildBlock(
+                new CallExpressionSyntax(expression, openParenthesis, arguments, closeParenthesis));
         }
 
         return expression;

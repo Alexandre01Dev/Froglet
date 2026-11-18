@@ -60,5 +60,6 @@ public enum OpCode : byte
     CallNativeMethod,
     Return,
     Pop,
-    Halt
+    Halt,
+    AppendChildren
 }

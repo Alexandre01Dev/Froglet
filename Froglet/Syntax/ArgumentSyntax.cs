@@ -29,7 +29,7 @@ public sealed class NamedArgumentSyntax(
 
     public ExpressionSyntax Expression { get; } = expression;
 
-    public string Name => NameToken.Text;
+    public string Name => Expression is ChildBlockSyntax ? "children" : NameToken.Text;
 
     public override TextSpan Span => TextSpan.FromBounds(NameToken.Span.Start, Expression.Span.End);
 }

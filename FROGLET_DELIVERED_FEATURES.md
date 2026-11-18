@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 604 Froglet tests passing at the current checkpoint
+- [x] Test baseline: 637 Froglet tests passing at the current checkpoint
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -23,7 +23,7 @@ not imply that every future backend or ecosystem integration is complete.
 - [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
 - [x] Interpolated strings with nested expressions, nested strings/braces, and escaped dollar signs
 - [x] Stack-based bytecode VM with source-mapped runtime failures
-- [x] All 59 declared bytecode opcodes have dynamic IL lowering cases
+- [x] All declared bytecode opcodes, including child accumulation, have dynamic IL lowering cases
 - [x] Whole-module compilation for module initialization, functions, and event handlers
 - [x] Explicit VM selection when dynamic code is unavailable or IL inference rejects a module
 - [x] Structured, source-mapped IL fallback reasons with stable `FLETIL` codes, categories, and support levels
@@ -50,6 +50,8 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Positional parameters, typed parameters and returns, trailing optional parameters, and explicit `ref`
 - [x] Constant default parameter values and compile-time named arguments for functions, methods, and constructors
+- [x] Same-line trailing child-builder blocks with scoped locals, conditional/loop collection, recursive List splicing,
+  null omission, and source-order argument evaluation on VM and dynamic IL
 - [x] `return`, `break`, and `continue`
 - [x] Immutable String member access
 - [x] `${expression}` string interpolation with left-to-right evaluation and standard `str` display conversion

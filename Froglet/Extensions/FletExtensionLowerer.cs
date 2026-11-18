@@ -1130,6 +1130,11 @@ public sealed class FletExtensionLowerer
                         indexValue,
                         index.CloseBracketToken);
             }
+            case ChildBlockSyntax childBlock:
+            {
+                BlockStatementSyntax body = (BlockStatementSyntax)RewriteStatement(childBlock.Body, depth);
+                return ReferenceEquals(body, childBlock.Body) ? childBlock : new ChildBlockSyntax(body);
+            }
             case NamedArgumentSyntax named:
             {
                 ExpressionSyntax value = RewriteExpression(named.Expression, depth);

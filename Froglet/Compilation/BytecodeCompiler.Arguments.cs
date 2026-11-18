@@ -13,14 +13,17 @@ namespace Froglet.Compilation;
 /// therefore never see a named argument or a missing argument.
 /// </para>
 /// <para>
-/// Arguments are evaluated in parameter order, which differs from source order only when named arguments are written
-/// out of order. Defaults are restricted to constant expressions (literals, a negated numeric literal, <c>null</c>,
+/// Explicit arguments are evaluated once in source order before being loaded in parameter order.
+/// Defaults are restricted to constant expressions (literals, a negated numeric literal, <c>null</c>,
 /// and list or map literals of constants), so they can be compiled at any call site, and list or map defaults are
 /// freshly allocated at every call.
 /// </para>
 /// </remarks>
 internal sealed partial class BytecodeCompiler
 {
+    // A bound call remains positional, but carries the original evaluation order for code generation.
+    private readonly Dictionary<CallExpressionSyntax, int[]> _argumentEvaluationOrders = new();
+
     /// <summary>Validates default values: constant, typed, after every required parameter, not on ref parameters.</summary>
     private void ValidateParameterDefaults(IReadOnlyList<ParameterSyntax> parameters, bool allowDefaults)
     {
@@ -208,7 +211,22 @@ internal sealed partial class BytecodeCompiler
         }
 
         arguments.AddRange(extra);
-        return new CallExpressionSyntax(call.Target, call.OpenParenthesisToken, arguments, call.CloseParenthesisToken);
+        CallExpressionSyntax result = new(call.Target, call.OpenParenthesisToken, arguments, call.CloseParenthesisToken);
+        List<int> order = [];
+        foreach (ExpressionSyntax supplied in call.Arguments)
+        {
+            ExpressionSyntax value = supplied is NamedArgumentSyntax named ? named.Expression : supplied;
+            int index = arguments.FindIndex(argument => ReferenceEquals(argument, value));
+            if (index >= 0 && !order.Contains(index))
+                order.Add(index);
+        }
+        for (int index = 0; index < arguments.Count; index++)
+        {
+            if (!order.Contains(index))
+                order.Add(index);
+        }
+        _argumentEvaluationOrders[result] = [.. order];
+        return result;
     }
 
     /// <summary>Arity check that accounts for defaults: between the required count and the parameter count.</summary>

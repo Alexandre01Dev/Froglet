@@ -374,6 +374,11 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileExpressionStatement(ExpressionStatementSyntax statement)
     {
+        if (_childAccumulator is not null)
+        {
+            CompileChildExpression(statement);
+            return;
+        }
         if (statement.Expression is AssignmentExpressionSyntax assignment)
         {
             CompileAssignmentExpression(assignment, valueRequired: false);
@@ -2525,6 +2530,9 @@ internal sealed partial class BytecodeCompiler
             case NamedArgumentSyntax named:
                 CompileStrayNamedArgument(named);
                 break;
+            case ChildBlockSyntax childBlock:
+                CompileChildBlock(childBlock);
+                break;
             case ReferenceExpressionSyntax reference:
                 Report(
                     "FLET1233",
@@ -4598,34 +4606,46 @@ internal sealed partial class BytecodeCompiler
         IReadOnlyList<ParameterSyntax> parameters,
         ModuleState? declaringModule = null)
     {
-        for (int index = 0; index < call.Arguments.Count; index++)
+        if (_argumentEvaluationOrders.Remove(call, out int[]? order) &&
+            !order.SequenceEqual(Enumerable.Range(0, call.Arguments.Count)))
         {
-            ExpressionSyntax argument = call.Arguments[index];
-            bool expectsReference = index < parameters.Count && parameters[index].IsReference;
-            if (expectsReference)
+            VariableSymbol[] temporaries = new VariableSymbol[call.Arguments.Count];
+            foreach (int index in order)
             {
-                if (argument is ReferenceExpressionSyntax reference)
-                {
-                    CompileReferenceTarget(reference.Target);
-                }
-                else
-                {
-                    Report(
-                        "FLET1233",
-                        $"Parameter '{parameters[index].Identifier.Text}' requires a ref argument.",
-                        argument.Span);
-                    CompileExpression(argument);
-                }
-                continue;
+                ExpressionSyntax argument = call.Arguments[index];
+                CompileFunctionArgument(argument, index, parameters, declaringModule);
+                temporaries[index] = AllocateTemporary("call-argument", InferExpressionType(argument));
+                EmitStore(temporaries[index], argument.Span);
             }
-
-            string? targetType = index < parameters.Count
-                ? parameters[index].Type?.Name
-                : null;
-            if (targetType is not null)
-                targetType = ResolveVisibleTypeName(declaringModule ?? _currentModule, targetType);
-            CompileValueArgument(argument, targetType);
+            for (int index = 0; index < temporaries.Length; index++)
+                EmitLoad(temporaries[index], call.Arguments[index].Span);
+            return;
         }
+        for (int index = 0; index < call.Arguments.Count; index++)
+            CompileFunctionArgument(call.Arguments[index], index, parameters, declaringModule);
+    }
+
+    private void CompileFunctionArgument(
+        ExpressionSyntax argument, int index, IReadOnlyList<ParameterSyntax> parameters, ModuleState? declaringModule)
+    {
+        bool expectsReference = index < parameters.Count && parameters[index].IsReference;
+        if (expectsReference)
+        {
+            if (argument is ReferenceExpressionSyntax reference)
+                CompileReferenceTarget(reference.Target);
+            else
+            {
+                Report("FLET1233", $"Parameter '{parameters[index].Identifier.Text}' requires a ref argument.",
+                    argument.Span);
+                CompileExpression(argument);
+            }
+            return;
+        }
+
+        string? targetType = index < parameters.Count ? parameters[index].Type?.Name : null;
+        if (targetType is not null)
+            targetType = ResolveVisibleTypeName(declaringModule ?? _currentModule, targetType);
+        CompileValueArgument(argument, targetType);
     }
 
     private void CompileValueArgument(ExpressionSyntax argument, string? targetType = null)
@@ -4854,6 +4874,7 @@ internal sealed partial class BytecodeCompiler
         InterpolatedStringExpressionSyntax => FletTypeFacts.String,
         ReferenceExpressionSyntax reference => InferExpressionType(reference.Target),
         NamedArgumentSyntax named => InferExpressionType(named.Expression),
+        ChildBlockSyntax => FletTypeFacts.List,
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
         AssignmentExpressionSyntax assignment

@@ -505,6 +505,10 @@ internal sealed class DynamicMethodEmitter(
                 EmitSwapTwo(il, typeof(FletValue[]), typeof(int));
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateList)));
                 break;
+            case FletOpCode.AppendChildren:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.AppendChildren)));
+                break;
             case FletOpCode.CreateMap:
                 EmitDynamicArray(il, state, instruction.Operand * 2);
                 il.Emit(OpCodes.Ldsfld, contextField);

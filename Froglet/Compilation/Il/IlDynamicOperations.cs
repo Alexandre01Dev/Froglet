@@ -241,6 +241,14 @@ public static class IlDynamicOperations
     public static FletValue CreateList(int contextId, FletValue[] values) =>
         Contexts[contextId].CreateList(values);
 
+    public static void AppendChildren(FletValue target, FletValue value)
+    {
+        if (target.Kind != FletValueKind.List)
+            throw new InvalidOperationException("FLET9020: Child accumulator must be a List.");
+        if (!target.AsList().TryAppendChildren(value))
+            throw new InvalidOperationException("FLET2027: A cyclic List cannot be flattened as children.");
+    }
+
     public static FletValue CreateMap(int contextId, FletValue[] values) =>
         Contexts[contextId].CreateMap(values);
 

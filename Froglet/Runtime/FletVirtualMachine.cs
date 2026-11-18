@@ -431,6 +431,13 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                             throw new FletVmErrorException(error);
                         }
                         break;
+                    case OpCode.AppendChildren:
+                        error = ExecuteAppendChildren(instruction);
+                        if (error is not null)
+                        {
+                            throw new FletVmErrorException(error);
+                        }
+                        break;
                     case OpCode.CreateMap:
                         error = ExecuteCreateMap(instruction);
                         if (error is not null)
@@ -1397,6 +1404,18 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         _stackPointer = start;
         Push(FletValue.FromList(new FletList(_nextObjectIdentity++, values)));
         return null;
+    }
+
+    private FletRuntimeError? ExecuteAppendChildren(Instruction instruction)
+    {
+        FletValue value = Pop();
+        FletValue target = Pop();
+        if (target.Kind != FletValueKind.List)
+            return Error("FLET9020", "Child accumulator must be a List.", instruction.Span);
+
+        return target.AsList().TryAppendChildren(value)
+            ? null
+            : Error("FLET2027", "A cyclic List cannot be flattened as children.", instruction.Span);
     }
 
     private FletRuntimeError? ExecuteCreateMap(Instruction instruction)
