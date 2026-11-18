@@ -120,6 +120,8 @@ public sealed class FletExtensionLowerer
 
         foreach (AnnotationStatementSyntax orphan in pending)
         {
+            if (string.Equals(orphan.QualifiedName, "allow", StringComparison.Ordinal))
+                continue;
             _diagnostics.Report(
                 "FLET1713",
                 $"Annotation '@{orphan.QualifiedName}' is not followed by a declaration it can target.",
@@ -390,6 +392,11 @@ public sealed class FletExtensionLowerer
         HashSet<string> applied = new(StringComparer.Ordinal);
         foreach (AnnotationStatementSyntax annotation in annotations)
         {
+            // @allow is a built-in diagnostic directive, not a feature annotation. It is parsed
+            // and validated by FletAllowAnnotationProcessor and removed at this lowering boundary.
+            if (string.Equals(annotation.QualifiedName, "allow", StringComparison.Ordinal))
+                continue;
+
             if (targetIndex < 0)
             {
                 _diagnostics.Report(

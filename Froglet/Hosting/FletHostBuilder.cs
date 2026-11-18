@@ -12,6 +12,7 @@ public sealed class FletHostBuilder
     private readonly Dictionary<string, IFletGeneratedModuleProvider> _generatedModuleProviders =
         new(StringComparer.Ordinal);
     private readonly List<Froglet.ProjectSystem.IFletManifestDirectiveProvider> _manifestDirectiveProviders = [];
+    private readonly List<IFletAnalyzer> _analyzers = [];
 
     /// <summary>
     /// Registers a provider turning files with its claimed extensions into typed constant modules for
@@ -74,6 +75,16 @@ public sealed class FletHostBuilder
         value.Length > 0 &&
         (char.IsLetter(value[0]) || value[0] == '_') &&
         value.Skip(1).All(character => char.IsLetterOrDigit(character) || character == '_');
+
+    /// <summary>Registers a diagnostic analyzer in deterministic registration order.</summary>
+    public FletHostBuilder AddAnalyzer(IFletAnalyzer analyzer)
+    {
+        ArgumentNullException.ThrowIfNull(analyzer);
+        if (_analyzers.Any(existing => ReferenceEquals(existing, analyzer)))
+            throw new InvalidOperationException("The same analyzer instance is already registered.");
+        _analyzers.Add(analyzer);
+        return this;
+    }
 
     public FletHostBuilder AddModule(IFletModule module, bool exposeGlobally = false)
     {
@@ -247,6 +258,7 @@ public sealed class FletHostBuilder
             _generatedModuleProviders,
             StringComparer.Ordinal);
         host.ManifestDirectiveProviders = _manifestDirectiveProviders.ToArray();
+        host.Analyzers = Array.AsReadOnly(_analyzers.ToArray());
         host.LoweringHandlers = new Dictionary<string, Froglet.Extensions.IFletLoweringHandler>(
             _loweringHandlers,
             StringComparer.Ordinal);

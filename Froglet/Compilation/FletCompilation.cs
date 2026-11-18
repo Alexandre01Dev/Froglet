@@ -79,22 +79,16 @@ public sealed class FletCompilation
         if (packageDiagnostics.Count > 0)
             return new FletCompilationResult(null, packageDiagnostics.ToArray());
 
-        FletExtensionPipeline? pipeline = null;
-        SyntaxTree entryTree = SyntaxTree;
-        if (packageSet.Features.Count > 0)
-        {
-            pipeline = new FletExtensionPipeline(packageSet, projectSettings, host.LoweringHandlers);
-            DiagnosticBag loweringDiagnostics = new();
-            entryTree = pipeline.ReparseAndLowerEntry(SyntaxTree, loweringDiagnostics);
-            if (entryTree.Diagnostics.Count > 0)
-                return new FletCompilationResult(null, entryTree.Diagnostics);
-            if (loweringDiagnostics.Count > 0)
-                return new FletCompilationResult(null, loweringDiagnostics.ToArray());
-        }
-        else if (SyntaxTree.Diagnostics.Count > 0)
-        {
+        if (SyntaxTree.Diagnostics.Count > 0 && packageSet.Features.Count == 0)
             return new FletCompilationResult(null, SyntaxTree.Diagnostics);
-        }
+
+        FletExtensionPipeline pipeline = new(packageSet, projectSettings, host.LoweringHandlers);
+        DiagnosticBag loweringDiagnostics = new();
+        SyntaxTree entryTree = pipeline.ReparseAndLowerEntry(SyntaxTree, loweringDiagnostics);
+        if (entryTree.Diagnostics.Count > 0)
+            return new FletCompilationResult(null, entryTree.Diagnostics);
+        if (loweringDiagnostics.Count > 0)
+            return new FletCompilationResult(null, loweringDiagnostics.ToArray());
 
         if (entryTree.Diagnostics.Count > 0)
             return new FletCompilationResult(null, entryTree.Diagnostics);
@@ -107,18 +101,37 @@ public sealed class FletCompilation
         providerModules = graphResult.Graph?.ProviderModules ?? graphResult.ProviderModules;
         if (!graphResult.IsSuccess)
         {
-            return new FletCompilationResult(
+            FletCompilationResult failed = new(
                 null,
-                graphResult.Diagnostics,
+                [.. graphResult.Diagnostics, .. pipeline.AllowDiagnostics],
                 graphResult.Graph?.Features,
-                pipeline?.Metadata);
+                pipeline.Metadata);
+            FletAnalyzerRunResult availableAnalysis = FletAnalyzerRunner.Run(
+                host.Analyzers,
+                [entryTree],
+                pipeline.Suppressions
+                    .Where(suppression => string.Equals(
+                        suppression.FilePath, entryTree.Text.FilePath, StringComparison.Ordinal))
+                    .ToArray(),
+                tree => pipeline.CreateAnalyzerSnapshot(tree.Text),
+                isLinkedSyntax: false);
+            return failed.WithAnalyzerDiagnostics(availableAnalysis);
         }
 
         BytecodeCompiler compiler = new(graphResult.Graph!, host);
-        FletCompilationResult result = compiler.Compile();
-        return pipeline is null || pipeline.Metadata.Count == 0
-            ? result
-            : new FletCompilationResult(result.Module, result.Diagnostics, result.Features, pipeline.Metadata);
+        FletCompilationResult compiled = compiler.Compile();
+        FletCompilationResult result = new(
+            compiled.Module,
+            [.. compiled.Diagnostics, .. pipeline.AllowDiagnostics],
+            compiled.Features,
+            pipeline.Metadata);
+        FletAnalyzerRunResult analysis = FletAnalyzerRunner.Run(
+            host.Analyzers,
+            graphResult.Graph!.Modules.Select(module => module.SyntaxTree).ToArray(),
+            pipeline.Suppressions,
+            tree => pipeline.CreateAnalyzerSnapshot(tree.Text),
+            isLinkedSyntax: true);
+        return result.WithAnalyzerDiagnostics(analysis);
     }
 
     private static bool IsPhysicalSourceFile(string filePath)

@@ -15,19 +15,21 @@ public sealed class FletParseResult
         IReadOnlyList<Diagnostic> diagnostics,
         IReadOnlyList<Diagnostic> projectDiagnostics,
         FletActiveSyntaxSet activeSyntax,
-        FletProjectManifest? manifest)
+        FletProjectManifest? manifest,
+        IReadOnlyList<FletAppliedSuppression> appliedSuppressions)
     {
         SyntaxTree = syntaxTree;
         Diagnostics = diagnostics;
         ProjectDiagnostics = projectDiagnostics;
         ActiveSyntax = activeSyntax;
         Manifest = manifest;
+        AppliedSuppressions = appliedSuppressions;
     }
 
     /// <summary>The tree, always present even when the source is riddled with errors.</summary>
     public SyntaxTree SyntaxTree { get; }
 
-    /// <summary>Parse diagnostics, plus any raised while reading the project manifest.</summary>
+    /// <summary>Parse, project, allow-directive, and host-analyzer diagnostics.</summary>
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
     /// <summary>
@@ -46,6 +48,9 @@ public sealed class FletParseResult
 
     /// <summary>The project manifest that governed the parse, when one was found.</summary>
     public FletProjectManifest? Manifest { get; }
+
+    /// <summary>Valid allow directives that actually suppressed analyzer findings.</summary>
+    public IReadOnlyList<FletAppliedSuppression> AppliedSuppressions { get; }
 }
 
 /// <summary>
@@ -93,10 +98,19 @@ public static class FletSyntaxAnalysis
         FletActiveSyntaxSet activeSyntax = TryBuildActiveSyntax(source, manifest, host, projectDiagnostics);
 
         SyntaxTree tree = SyntaxTree.Parse(source, activeSyntax);
+        FletAllowProcessingResult allows = FletAllowAnnotationProcessor.Collect(tree);
+        FletAnalyzerRunResult analysis = FletAnalyzerRunner.Run(
+            host?.Analyzers ?? Array.Empty<IFletAnalyzer>(),
+            [tree],
+            allows.Suppressions,
+            _ => SyntaxTree.Parse(source, activeSyntax),
+            isLinkedSyntax: false);
 
         Diagnostic[] project = projectDiagnostics.ToArray();
-        List<Diagnostic> diagnostics = [.. tree.Diagnostics, .. project];
-        return new FletParseResult(tree, diagnostics, project, activeSyntax, manifest);
+        List<Diagnostic> diagnostics =
+            [.. tree.Diagnostics, .. project, .. allows.Diagnostics, .. analysis.Diagnostics];
+        return new FletParseResult(
+            tree, diagnostics, project, activeSyntax, manifest, analysis.AppliedSuppressions);
     }
 
     private static FletProjectManifest? TryDiscoverManifest(

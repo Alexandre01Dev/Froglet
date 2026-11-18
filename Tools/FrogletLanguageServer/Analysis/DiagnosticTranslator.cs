@@ -1,3 +1,4 @@
+using Froglet.Diagnostics;
 using Froglet.LanguageServer.Documents;
 using Froglet.Text;
 using OmniSharp.Extensions.LanguageServer.Protocol.Models;
@@ -26,10 +27,16 @@ public static class DiagnosticTranslator
             Range = new LspRange(
                 new Position(start.Line, start.Character),
                 new Position(end.Line, end.Character)),
-            Severity = DiagnosticSeverity.Error,
+            Severity = diagnostic.Severity switch
+            {
+                FletDiagnosticSeverity.Warning => DiagnosticSeverity.Warning,
+                FletDiagnosticSeverity.Information => DiagnosticSeverity.Information,
+                FletDiagnosticSeverity.Hint => DiagnosticSeverity.Hint,
+                _ => DiagnosticSeverity.Error
+            },
             Code = diagnostic.Code,
             Source = Source,
-            Message = diagnostic.Message,
+            Message = FormatMessage(diagnostic),
         };
     }
 
@@ -41,6 +48,15 @@ public static class DiagnosticTranslator
     /// point — "expected X here" — would be invisible. One character wide is the smallest
     /// thing a user can actually see and click.
     /// </remarks>
+    private static string FormatMessage(FrogletDiagnostic diagnostic)
+    {
+        List<string> parts = [diagnostic.Message];
+        if (!string.IsNullOrWhiteSpace(diagnostic.Help))
+            parts.Add($"help: {diagnostic.Help}");
+        parts.AddRange(diagnostic.Notes.Select(note => $"note: {note}"));
+        return string.Join(Environment.NewLine, parts);
+    }
+
     private static TextSpan EnsureVisible(TextSpan span, TextCoordinates coordinates)
     {
         if (span.Length > 0)
