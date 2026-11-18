@@ -453,6 +453,26 @@ public sealed class LanguageModdingTests
     }
 
     [Fact]
+    public void Compile_ExtensionsInsideLambdaBodiesAreLowered()
+    {
+        const string source = """
+            use test.tools;
+            var f = fun(x) => twice x;
+            var g = fun(x) { log x; };
+            print(f(21));
+            g(3);
+            """;
+        StringWriter output = new();
+        FletHost host = CreateHost(output, [CategoriesPackageJson]);
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult result = vm.Execute();
+        Assert.True(result.IsSuccess, result.Error?.ToString());
+        Assert.Equal($"42{Environment.NewLine}3{Environment.NewLine}", output.ToString());
+    }
+
+    [Fact]
     public void Lowering_RemovesEveryExtensionNodeAndPreservesSpans()
     {
         FletPackage package = FletPackageJsonReader.Read(ShortcutsPackageJson, "shortcuts.json").Package!;

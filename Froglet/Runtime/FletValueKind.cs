@@ -14,5 +14,6 @@ public enum FletValueKind : byte
     Error,
     Reference,
     Length,
-    LengthUnit
+    LengthUnit,
+    Function
 }

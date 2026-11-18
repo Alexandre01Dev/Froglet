@@ -5,12 +5,13 @@ using Froglet.Text;
 
 namespace Froglet.Runtime;
 
-public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime, IFletRuntimeHandleOwner, IDisposable
+public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime, IFletRuntimeHandleOwner, IDisposable
 {
     private readonly BytecodeModule _module;
     private readonly FletLoweredModule _loweredModule;
     private readonly FletHost _host;
     private readonly FletValue[] _globals;
+    private readonly FletReferenceCell?[] _globalCells;
     private readonly NativeMemberCacheEntry[] _nativeMemberCaches;
     private readonly HashSet<(long Identity, string Method)> _activeObjectHooks = [];
     private readonly List<ExceptionHandler> _exceptionHandlers = [];
@@ -45,6 +46,12 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             throw new ArgumentOutOfRangeException(nameof(initialCallFrameCapacity));
 
         _globals = new FletValue[module.GlobalNames.Count];
+        _globalCells = new FletReferenceCell?[module.GlobalNames.Count];
+        foreach (FletCapture capture in module.Functions.SelectMany(function => function.Captures))
+        {
+            if (capture.Source == FletCaptureSource.Global && (uint)capture.Slot < (uint)_globalCells.Length)
+                _globalCells[capture.Slot] ??= new FletReferenceCell(FletValue.Null);
+        }
         _nativeMemberCaches = new NativeMemberCacheEntry[module.Instructions.Count];
         _stack = new FletValue[initialStackCapacity];
         _callFrames = new CallFrame[initialCallFrameCapacity];
@@ -272,10 +279,10 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                         Push(_module.Constants[instruction.Operand]);
                         break;
                     case OpCode.LoadGlobal:
-                        Push(_globals[instruction.Operand]);
+                        Push(LoadGlobal(instruction.Operand));
                         break;
                     case OpCode.StoreGlobal:
-                        _globals[instruction.Operand] = Pop();
+                        StoreGlobal(instruction.Operand, Pop());
                         break;
                     case OpCode.LoadLocal:
                         Push(LoadLocal(instruction.Operand));
@@ -377,6 +384,32 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                     case OpCode.JumpIfFalse:
                         if (!Pop().IsTruthy())
                             instructionPointer = instruction.Operand - 1;
+                        break;
+                    case OpCode.MakeClosure:
+                        error = ExecuteMakeClosure(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.LoadUpvalue:
+                        Push(GetUpvalue(instruction.Operand).Value);
+                        break;
+                    case OpCode.StoreUpvalue:
+                        GetUpvalue(instruction.Operand).Value = Pop();
+                        break;
+                    case OpCode.CreateUpvalueReference:
+                        Push(FletValue.FromReferenceCell(GetUpvalue(instruction.Operand)));
+                        break;
+                    case OpCode.FreshLocalCell:
+                        FreshLocalCell(instruction.Operand);
+                        break;
+                    case OpCode.FreshGlobalCell:
+                        FreshGlobalCell(instruction.Operand);
+                        break;
+                    case OpCode.CallValue:
+                        error = ExecuteCallValue(instruction, instructionPointer, out int valueEntryPoint);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        instructionPointer = valueEntryPoint - 1;
                         break;
                     case OpCode.CallFlet:
                         error = EnterFunction(instruction, instructionPointer, out int entryPoint);
@@ -626,12 +659,20 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     {
         Array.Clear(_stack, 0, _stackPointer);
         _stackPointer = 0;
+        Array.Clear(_callFrames, 0, _callFramePointer);
         _callFramePointer = 0;
         _exceptionHandlers.Clear();
         _caughtErrors.Clear();
         _unhandledErrorValue = null;
         if (clearGlobals)
+        {
             Array.Clear(_globals);
+            for (int slot = 0; slot < _globalCells.Length; slot++)
+            {
+                if (_globalCells[slot] is not null)
+                    _globalCells[slot] = new FletReferenceCell(FletValue.Null);
+            }
+        }
     }
 
     private void DispatchUnhandledError(
@@ -686,7 +727,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
             if (!globalName.StartsWith("$local:", StringComparison.Ordinal) &&
                 string.Equals(globalName, name, StringComparison.Ordinal))
             {
-                value = _globals[index];
+                value = LoadGlobal(index);
                 return true;
             }
         }
@@ -705,7 +746,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         {
             if (string.Equals(exportedGlobal.Name, name, StringComparison.Ordinal))
             {
-                value = _globals[exportedGlobal.Slot];
+                value = LoadGlobal(exportedGlobal.Slot);
                 return true;
             }
         }
@@ -772,11 +813,11 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     }
 
     internal FletValue GetStaticFieldValue(FletStaticField field) =>
-        CopyBoundaryValue(_globals[field.GlobalSlot]);
+        CopyBoundaryValue(LoadGlobal(field.GlobalSlot));
 
     internal void SetStaticFieldValue(FletStaticField field, FletValue value)
     {
-        _globals[field.GlobalSlot] = CopyBoundaryValue(value);
+        StoreGlobal(field.GlobalSlot, CopyBoundaryValue(value));
     }
 
     internal FletExecutionResult InvokeObjectMethod(
@@ -1890,7 +1931,10 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     private FletRuntimeError? ExecuteCreateLocalReference(Instruction instruction)
     {
         CallFrame frame = GetCurrentCallFrame(instruction.Operand);
-        Push(FletValue.FromLocalReference(frame.BasePointer + instruction.Operand));
+        FletReferenceCell? cell = frame.LocalCells?[instruction.Operand];
+        Push(cell is null
+            ? FletValue.FromLocalReference(frame.BasePointer + instruction.Operand)
+            : FletValue.FromReferenceCell(cell));
         return null;
     }
 
@@ -1898,7 +1942,8 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     {
         if ((uint)instruction.Operand >= (uint)_globals.Length)
             return Error("FLET9024", "Reference bytecode contains an invalid global slot.", instruction.Span);
-        Push(FletValue.FromGlobalReference(instruction.Operand));
+        FletReferenceCell? cell = _globalCells[instruction.Operand];
+        Push(cell is null ? FletValue.FromGlobalReference(instruction.Operand) : FletValue.FromReferenceCell(cell));
         return null;
     }
 
@@ -2007,7 +2052,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 int globalSlot = reference.ReferenceSlot;
                 if ((uint)globalSlot >= (uint)_globals.Length)
                     return Error("FLET2008", "A global ref is no longer valid.", instruction.Span);
-                Push(_globals[globalSlot]);
+                Push(LoadGlobal(globalSlot));
                 return null;
             case FletReferenceKind.ObjectField:
                 FletObject value = reference.ReferenceObject;
@@ -2058,7 +2103,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
                 int globalSlot = reference.ReferenceSlot;
                 if ((uint)globalSlot >= (uint)_globals.Length)
                     return Error("FLET2008", "A global ref is no longer valid.", instruction.Span);
-                _globals[globalSlot] = value;
+                StoreGlobal(globalSlot, value);
                 if (preserveValue)
                     Push(value);
                 return null;
@@ -2337,7 +2382,8 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     private FletRuntimeError? EnterFunction(
         Instruction instruction,
         int returnInstructionPointer,
-        out int entryPoint)
+        out int entryPoint,
+        FletClosure? closure = null)
     {
         entryPoint = 0;
         if ((uint)instruction.Operand >= (uint)_module.Functions.Count)
@@ -2424,12 +2470,25 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         for (int slot = argumentCount; slot < function.LocalCount; slot++)
             _stack[basePointer + slot] = FletValue.Null;
 
+        if (function.Captures.Count != (closure?.Cells.Length ?? 0))
+            return Error("FLET9012", "A closure requires its captured environment.", instruction.Span);
+
+        FletReferenceCell?[]? localCells = function.CapturedLocals.Count == 0
+            ? null : new FletReferenceCell?[function.LocalCount];
+        foreach (int slot in function.CapturedLocals)
+        {
+            if ((uint)slot >= (uint)function.LocalCount)
+                return Error("FLET9012", "A captured local slot is invalid.", instruction.Span);
+            localCells![slot] = new FletReferenceCell(_stack[basePointer + slot]);
+        }
         _stackPointer = basePointer + function.LocalCount;
         _callFrames[_callFramePointer++] = new CallFrame(
             returnInstructionPointer,
             basePointer,
             function.LocalCount,
-            instruction.Operand);
+            instruction.Operand,
+            localCells,
+            closure?.Cells);
         entryPoint = function.EntryPoint;
         return null;
     }
@@ -2444,6 +2503,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
 
         FletValue returnValue = Pop();
         CallFrame frame = _callFrames[--_callFramePointer];
+        _callFrames[_callFramePointer] = default;
         FletFunction function = _module.Functions[frame.FunctionId];
         if (function.ReturnTypeName is not null &&
             !FletTypeFacts.IsValueAssignableTo(returnValue, function.ReturnTypeName))
@@ -2501,13 +2561,17 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
     private FletValue LoadLocal(int slot)
     {
         CallFrame frame = GetCurrentCallFrame(slot);
-        return _stack[frame.BasePointer + slot];
+        return frame.LocalCells?[slot]?.Value ?? _stack[frame.BasePointer + slot];
     }
 
     private void StoreLocal(int slot, FletValue value)
     {
         CallFrame frame = GetCurrentCallFrame(slot);
-        _stack[frame.BasePointer + slot] = value;
+        FletReferenceCell? cell = frame.LocalCells?[slot];
+        if (cell is null)
+            _stack[frame.BasePointer + slot] = value;
+        else
+            cell.Value = value;
     }
 
     private CallFrame GetCurrentCallFrame(int slot)
@@ -2590,6 +2654,7 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         while (_callFramePointer > handler.CallFrameDepth)
         {
             CallFrame frame = _callFrames[--_callFramePointer];
+            _callFrames[_callFramePointer] = default;
             Array.Clear(_stack, frame.BasePointer, _stackPointer - frame.BasePointer);
             _stackPointer = frame.BasePointer;
         }
@@ -2637,7 +2702,9 @@ public sealed class FletVirtualMachine : IFletRuntimeExports, IFletObjectRuntime
         int ReturnInstructionPointer,
         int BasePointer,
         int LocalCount,
-        int FunctionId);
+        int FunctionId,
+        FletReferenceCell?[]? LocalCells,
+        FletReferenceCell[]? Upvalues);
 
     private readonly record struct ExceptionHandler(
         int CatchInstructionPointer,

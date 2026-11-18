@@ -1,7 +1,7 @@
 namespace Froglet.Runtime;
 
 /// <summary>Provides canonical Froglet type names and gradual assignability rules.</summary>
-public static class FletTypeFacts
+public static partial class FletTypeFacts
 {
     public const string Any = "Any";
     public const string Null = "Null";
@@ -80,7 +80,7 @@ public static class FletTypeFacts
     /// <summary>Returns whether a name identifies a built-in Froglet type.</summary>
     public static bool IsBuiltIn(string typeName)
     {
-        if (TryGetOptionalValueType(typeName, out _))
+        if (TryGetOptionalValueType(typeName, out _) || IsFunctionType(typeName))
             return true;
 
         string nonNullableTypeName = GetNonNullableTypeName(typeName);
@@ -94,12 +94,14 @@ public static class FletTypeFacts
 
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
     public static bool IsNullableType(string typeName) =>
-        typeName.Length > 1 &&
+        !IsFunctionType(typeName) && typeName.Length > 1 &&
         (typeName.EndsWith("?", StringComparison.Ordinal) || TryGetOptionalValueType(typeName, out _));
 
     /// <summary>Gets the value type represented by a nullable suffix or Optional view.</summary>
     public static string GetNonNullableTypeName(string typeName)
     {
+        if (IsFunctionType(typeName))
+            return typeName;
         if (typeName.Length > 1 && typeName.EndsWith("?", StringComparison.Ordinal))
             return typeName[..^1];
         return TryGetOptionalValueType(typeName, out string valueTypeName) ? valueTypeName : typeName;
@@ -274,12 +276,15 @@ public static class FletTypeFacts
         FletValueKind.Map => Map,
         FletValueKind.Error => Error,
         FletValueKind.Reference => "Ref",
+        FletValueKind.Function => "Function",
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 
     /// <summary>Checks whether a runtime value satisfies a type contract.</summary>
     public static bool IsValueAssignableTo(FletValue value, string targetTypeName)
     {
+        if (IsFunctionType(targetTypeName))
+            return IsFunctionValueAssignableTo(value, targetTypeName);
         if (IsNullableType(targetTypeName))
         {
             return value.Kind == FletValueKind.Null ||
@@ -386,9 +391,11 @@ public static class FletTypeFacts
             switch (contents[index])
             {
                 case '<':
+                case '(':
                     depth++;
                     break;
                 case '>':
+                case ')':
                     depth--;
                     if (depth < 0)
                     {

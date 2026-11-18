@@ -56,9 +56,11 @@ internal static class TypeAnalysisFacts
             switch (contents[index])
             {
                 case '<':
+                case '(':
                     depth++;
                     break;
                 case '>':
+                case ')':
                     depth--;
                     break;
                 case ',' when depth == 0:

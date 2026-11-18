@@ -151,9 +151,6 @@ internal sealed partial class Parser
         if (IsFunctionDeclarationStart())
             return ParseFunctionDeclaration();
 
-        if (Current.Kind == SyntaxKind.FunKeyword)
-            return ParseFunctionDeclaration();
-
         if (Current.Kind == SyntaxKind.ReturnKeyword)
             return ParseReturnStatement();
 
@@ -730,7 +727,7 @@ internal sealed partial class Parser
     }
 
     private bool IsFunctionDeclarationStart() =>
-        Current.Kind == SyntaxKind.FunKeyword ||
+        Current.Kind == SyntaxKind.FunKeyword && Peek(1).Kind == SyntaxKind.IdentifierToken ||
         Current.Kind is SyntaxKind.OverrideKeyword or SyntaxKind.AbstractKeyword or SyntaxKind.StaticKeyword &&
         Enumerable.Range(1, 3).Any(offset => Peek(offset).Kind == SyntaxKind.FunKeyword);
 
@@ -973,7 +970,7 @@ internal sealed partial class Parser
 
     private bool IsTypeFirstVariableDeclarationStart()
     {
-        if (Current.Kind != SyntaxKind.IdentifierToken)
+        if (Current.Kind is not SyntaxKind.IdentifierToken and not SyntaxKind.FunKeyword)
             return false;
 
         int offset = GetTypeReferenceTokenLength(0);
@@ -986,6 +983,8 @@ internal sealed partial class Parser
 
     private int GetTypeReferenceTokenLength(int offset)
     {
+        if (Peek(offset).Kind == SyntaxKind.FunKeyword)
+            return GetFunctionTypeTokenLength(offset);
         if (Peek(offset).Kind != SyntaxKind.IdentifierToken)
             return 0;
 
@@ -1041,6 +1040,8 @@ internal sealed partial class Parser
 
     private TypeReferenceSyntax ParseTypeReference()
     {
+        if (Current.Kind == SyntaxKind.FunKeyword)
+            return ParseFunctionTypeReference();
         SyntaxToken nameToken = MatchToken(SyntaxKind.IdentifierToken);
         List<SyntaxToken> pathSegments = [nameToken];
         List<SyntaxToken> dotTokens = [];
@@ -1258,6 +1259,9 @@ internal sealed partial class Parser
 
     private ExpressionSyntax ParsePrimaryExpression()
     {
+        if (Current.Kind == SyntaxKind.FunKeyword)
+            return ParseAnonymousFunction();
+
         if (Current.Kind == SyntaxKind.IfKeyword)
         {
             return ParseIfExpression();

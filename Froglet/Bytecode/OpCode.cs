@@ -61,5 +61,12 @@ public enum OpCode : byte
     Return,
     Pop,
     Halt,
-    AppendChildren
+    AppendChildren,
+    MakeClosure,
+    LoadUpvalue,
+    StoreUpvalue,
+    CreateUpvalueReference,
+    CallValue,
+    FreshLocalCell,
+    FreshGlobalCell
 }
