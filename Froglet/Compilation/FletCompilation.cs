@@ -118,7 +118,7 @@ public sealed class FletCompilation
             return failed.WithAnalyzerDiagnostics(availableAnalysis);
         }
 
-        BytecodeCompiler compiler = new(graphResult.Graph!, host);
+        BytecodeCompiler compiler = new(graphResult.Graph!, host, manifest?.Edition ?? FletEdition.Gradual);
         FletCompilationResult compiled = compiler.Compile();
         FletCompilationResult result = new(
             compiled.Module,

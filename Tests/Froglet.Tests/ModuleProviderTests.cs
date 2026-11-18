@@ -473,6 +473,20 @@ public sealed class ModuleProviderTests
     }
 
     [Fact]
+    public void Compile_RequiresBoolInIfExpressionsWhenTheProjectEditionIsStrict()
+    {
+        using TemporaryProject project = new();
+        project.Write("froglet.fletproj", "include std\nedition strict\n");
+        string entry = project.Write("main.flet", "var result = if (1) 2 else 3;");
+
+        FletCompilationResult result = Compile(entry, CreateHost());
+
+        Assert.False(result.IsSuccess);
+        Assert.Equal(FletEdition.Strict, result.Edition);
+        Assert.Equal("FLET1801", Assert.Single(result.Diagnostics).Code);
+    }
+
+    [Fact]
     public void SyntaxAnalysis_UsesHostDirectiveProviders()
     {
         using TemporaryProject project = new();

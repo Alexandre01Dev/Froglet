@@ -10,7 +10,7 @@ It records delivered scope only. Open work, dependency order, and acceptance cri
 - [x] Overall stage: advanced language implementation with a mature VM and an advanced-beta dynamic IL backend
 - [x] Native binding stage: build-time function, handle-backed type, registered-object, member, event, and multi-ref
   adapters plus deterministic physical `.fleti` generation delivered
-- [x] Test baseline: 637 Froglet tests passing at the current checkpoint
+- [x] Test baseline: 666 Froglet tests passing after A4/A5 integration
 - [ ] Production-complete release
 - [ ] Persistent AOT, package ecosystem, executable plugins, syntax extensions, shared LSP, and ECS sugar
 
@@ -47,6 +47,7 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `var`, `const`, assignment, and compound assignment
 - [x] Arithmetic, comparison, equality, logical, coalescing, indexing, slicing, and member expressions
 - [x] `if`, `else`, `while`, and `for`/`in` iteration
+- [x] Value-producing `if (...) ... else ...` expressions with branch type joining and lazy evaluation
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Positional parameters, typed parameters and returns, trailing optional parameters, and explicit `ref`
 - [x] Constant default parameter values and compile-time named arguments for functions, methods, and constructors
@@ -59,13 +60,13 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Allocation-free `Optional<T>` view over nullable values
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
-`Tests/Froglet.Tests/CollectionTests.cs`, `Tests/Froglet.Tests/NamedArgumentTests.cs`, and
-`Tests/Froglet.Tests/TypeAnnotationTests.cs`.
+`Tests/Froglet.Tests/CollectionTests.cs`, `Tests/Froglet.Tests/NamedArgumentTests.cs`,
+`Tests/Froglet.Tests/IfExpressionTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
 
 ## Type System and Nullability
 
 - [x] Optional type syntax `T?` in declarations, parameters, returns, fields, and generic arguments
-- [x] Safe nullable access with `?.`, `??`, and `??=`
+- [x] Safe nullable access with `?.`, `??`, and `??=`; lazy `??` fallback with nullable result inference
 - [x] Null narrowing through comparisons and `is Type binding`
 - [x] Distinct non-nullable `Any` and nullable `Any?`
 - [x] Safe default initialization for numeric, Boolean, nullable, List, Map, struct, and eligible class values
@@ -130,7 +131,7 @@ Primary evidence: `Froglet/Compilation`, `Froglet/Runtime`, `Tests/Froglet.Tests
 - [x] Matching VM/IL project initialization and startup behavior
 - [x] Host source module providers: `include "file.ext" as alias` loads a typed constant module
 - [x] Host generated module providers (virtual source modules with declared inputs for caching)
-- [x] `edition gradual|strict` manifest declaration and `strict;` file header (recorded, no semantics yet)
+- [x] `edition gradual|strict` manifest declaration and `strict;` file header; strict `if` expressions require `Bool`
 - [x] Host-claimed manifest directives with typed configuration results
 
 Primary evidence: `Froglet/ProjectSystem`, `Froglet/Hosting/FletModuleProviders.cs`, `Tools/FrogletCli`,

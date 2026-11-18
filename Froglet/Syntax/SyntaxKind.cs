@@ -145,5 +145,6 @@ public enum SyntaxKind
     InterpolatedStringExpression,
     InterpolatedStringTextPart,
     InterpolatedStringExpressionPart,
-    ChildBlock
+    ChildBlock,
+    IfExpression
 }
