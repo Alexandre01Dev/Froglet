@@ -48,13 +48,15 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `if`, `else`, `while`, and `for`/`in` iteration
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Positional parameters, typed parameters and returns, trailing optional parameters, and explicit `ref`
+- [x] Constant default parameter values and compile-time named arguments for functions, methods, and constructors
 - [x] `return`, `break`, and `continue`
 - [x] Immutable String member access
 - [x] Mutable typed and gradual Lists and Maps
 - [x] Allocation-free `Optional<T>` view over nullable values
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
-`Tests/Froglet.Tests/CollectionTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
+`Tests/Froglet.Tests/CollectionTests.cs`, `Tests/Froglet.Tests/NamedArgumentTests.cs`, and
+`Tests/Froglet.Tests/TypeAnnotationTests.cs`.
 
 ## Type System and Nullability
 

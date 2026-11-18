@@ -651,7 +651,9 @@ public sealed class ParameterSyntax(
     SyntaxToken identifier,
     SyntaxToken? colonToken = null,
     TypeReferenceSyntax? type = null,
-    SyntaxToken? refKeyword = null) : SyntaxNode
+    SyntaxToken? refKeyword = null,
+    SyntaxToken? equalsToken = null,
+    ExpressionSyntax? defaultValue = null) : SyntaxNode
 {
     public override SyntaxKind Kind => SyntaxKind.Parameter;
 
@@ -665,9 +667,17 @@ public sealed class ParameterSyntax(
 
     public TypeReferenceSyntax? Type { get; } = type;
 
+    /// <summary>The <c>=</c> introducing a default value, when the parameter declares one.</summary>
+    public SyntaxToken? EqualsToken { get; } = equalsToken;
+
+    /// <summary>The constant default value expression (<c>b: Int = 2</c>), or null for a required parameter.</summary>
+    public ExpressionSyntax? DefaultValue { get; } = defaultValue;
+
+    public bool HasDefault => DefaultValue is not null;
+
     public override TextSpan Span => TextSpan.FromBounds(
         RefKeyword?.Span.Start ?? Identifier.Span.Start,
-        Type?.Span.End ?? Identifier.Span.End);
+        DefaultValue?.Span.End ?? Type?.Span.End ?? Identifier.Span.End);
 }
 
 public sealed class FunctionDeclarationSyntax(

@@ -1123,6 +1123,13 @@ public sealed class FletExtensionLowerer
                         indexValue,
                         index.CloseBracketToken);
             }
+            case NamedArgumentSyntax named:
+            {
+                ExpressionSyntax value = RewriteExpression(named.Expression, depth);
+                return ReferenceEquals(value, named.Expression)
+                    ? named
+                    : new NamedArgumentSyntax(named.NameToken, named.ColonToken, value);
+            }
             case CallExpressionSyntax call:
             {
                 ExpressionSyntax target = RewriteExpression(call.Target, depth);
