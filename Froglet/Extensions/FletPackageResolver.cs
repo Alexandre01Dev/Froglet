@@ -75,7 +75,7 @@ public static class FletPackageResolver
 
         foreach (FletPackage package in byId.Values)
         {
-            if (package.MinimumFrogletVersion > FletLanguageVersion.Current)
+            if (!FletLanguageVersion.Supports(package.MinimumFrogletVersion))
             {
                 diagnostics.Report(
                     "FLET1702",
@@ -96,12 +96,19 @@ public static class FletPackageResolver
                         span);
                     continue;
                 }
-                if (resolved.Version < dependency.MinimumVersion)
+                bool isSemVer = FletSemanticVersion.TryParse(resolved.SemanticVersion, out FletSemanticVersion version);
+                bool compatible = dependency.Constraint is null &&
+                    (dependency.MinimumVersion.Revision >= 0 || !isSemVer)
+                    ? resolved.Version >= dependency.MinimumVersion
+                    : isSemVer &&
+                      FletVersionConstraint.TryParse(dependency.EffectiveConstraint, out FletVersionConstraint constraint) &&
+                      constraint.Matches(version);
+                if (!compatible)
                 {
                     diagnostics.Report(
                         "FLET1703",
-                        $"Package '{package.Id}' requires '{dependency.Id}' {dependency.MinimumVersion} " +
-                        $"or newer, but {resolved.Version} is installed.",
+                        $"Package '{package.Id}' requires '{dependency.Id}' {dependency.EffectiveConstraint}, " +
+                        $"but {resolved.SemanticVersion} is installed.",
                         source,
                         span);
                 }
@@ -163,44 +170,23 @@ public static class FletPackageResolver
                 continue;
             }
 
-            string fullPath = Path.GetFullPath(Path.Combine(fullProjectDirectory, packagePath));
-            if (!fullPath.StartsWith(fullProjectDirectory, StringComparison.Ordinal))
-            {
-                diagnostics.Report(
-                    "FLET1706",
-                    $"Package path '{packagePath}' escapes the project directory.",
-                    source,
-                    span);
-                continue;
-            }
-            if (Directory.Exists(fullPath))
-                fullPath = Path.Combine(fullPath, "froglet-package.json");
-            if (!File.Exists(fullPath))
-            {
-                diagnostics.Report(
-                    "FLET1706",
-                    $"Package file '{packagePath}' was not found in the project.",
-                    source,
-                    span);
-                continue;
-            }
-
-            string json;
+            FletPackageReadResult result;
             try
             {
-                json = File.ReadAllText(fullPath);
+                FletPackageCandidate candidate = ReadProjectCandidate(fullProjectDirectory, packagePath);
+                // Preserve the original absolute SourcePath for existing host consumers.
+                candidate = candidate with { Locator = Path.Combine(fullProjectDirectory, candidate.Locator) };
+                result = FletPackageSourceResolver.ReadCandidate(candidate);
             }
-            catch (IOException exception)
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or ArgumentException)
             {
                 diagnostics.Report(
                     "FLET1706",
-                    $"Package file '{packagePath}' could not be read: {exception.Message}",
+                    $"Package file '{packagePath}' is unsafe or could not be read: {exception.Message}",
                     source,
                     span);
                 continue;
             }
-
-            FletPackageReadResult result = FletPackageJsonReader.Read(json, fullPath);
             if (!result.IsSuccess)
             {
                 foreach (string error in result.Errors)
@@ -216,6 +202,36 @@ public static class FletPackageResolver
             packages.Add(result.Package!);
         }
         return packages;
+    }
+
+    internal static FletPackageCandidate ReadProjectCandidate(string root, string packagePath)
+    {
+        if (string.IsNullOrWhiteSpace(packagePath) || Path.IsPathRooted(packagePath) ||
+            packagePath.Split('/', '\\').Any(segment => segment is "." or ".."))
+            throw new IOException("Package path must be project-relative without '.' or '..' segments.");
+        string fullPath = Path.GetFullPath(Path.Combine(root, packagePath));
+        EnsureNoLinks(root, fullPath);
+        if (Directory.Exists(fullPath))
+        {
+            fullPath = Path.Combine(fullPath, "froglet-package.json");
+            EnsureNoLinks(root, fullPath);
+        }
+        return new FletPackageCandidate(Path.GetRelativePath(root, fullPath).Replace('\\', '/'), File.ReadAllBytes(fullPath));
+    }
+
+    private static void EnsureNoLinks(string root, string path)
+    {
+        string relative = Path.GetRelativePath(root, path);
+        if (Path.IsPathRooted(relative) || relative == ".." ||
+            relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            throw new IOException("Package path escapes the project directory.");
+        string current = root;
+        foreach (string segment in relative.Split(Path.DirectorySeparatorChar))
+        {
+            current = Path.Combine(current, segment);
+            if ((File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                throw new IOException($"Symbolic links are not allowed in package paths: '{segment}'.");
+        }
     }
 
     private static void ReportDependencyCycles(

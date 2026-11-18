@@ -1212,7 +1212,7 @@ download or execute an unregistered plugin. Embedded source trusts manifests exp
 JSON language-extension packages are implemented. A project installs a package with a manifest line
 `package <relative-path>` pointing at a `froglet-package.json` file (or a directory containing one) inside the
 project; embedded hosts install packages with `FletHostBuilder.AddPackage`. A package declares an id, a version, a
-minimum Froglet version, dependencies with minimum versions, and one or more independently activatable features.
+minimum Froglet version, dependencies, and one or more independently activatable features.
 Each feature may declare controlled syntax shortcuts, annotations, diagnostics-producing validation, declarative
 lowering templates, references to registered lowering handlers, documentation, and snippets. Resolution is
 deterministic: duplicate packages or features (`FLET1705`), incompatible Froglet versions (`FLET1702`), missing or
@@ -1222,6 +1222,52 @@ before parsing, the compiler scans the module's `use` directives so activated ke
 pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the exact `use`
 line to add. Keyword conflicts between two active manifests name both features (`FLET1707`) and reserved Froglet
 words are rejected as extension keywords (`FLET1708`).
+
+**A20 source resolution and locks (opt-in host API).** `IFletPackageSource.GetCandidates(id)` returns raw UTF-8
+JSON bytes and stable source locators. The host supplies the complete source list; Froglet has no registry, HTTP,
+network access, implicit discovery, or native-code loading. `FletLocalPackageSource(projectDirectory, paths)` reads
+only the explicitly supplied project-relative files or directories, not a directory tree or zip archive. Both it and
+ordinary manifest `package` paths reject rooted paths, `.`/`..` segments and symbolic links in any component below
+(and including files below) the trusted project root; they never follow links even if the target is inside the root.
+The project root itself is trusted. The host must prevent concurrent mutation of the project filesystem while paths
+are checked and files opened; these managed checks are not an atomic sandbox against a concurrent attacker.
+Source locators should be stable across machines; the local source uses `/`-separated paths relative to the project.
+Custom host sources are responsible for their own locator and content security.
+
+A dependency may use the existing `"minimumVersion": "1.2"` (inclusive) or `"version": "^1.2.0"`, never both.
+`FletVersionConstraint` supports exact versions (`1.2.3`, `=1.2.3`), `*`, `1.*`, `1.2.x`, caret (`^1.2.3`,
+`^0.2.3`, `^0.0.3`), and whitespace-separated AND comparisons such as `>=1.2.0 <2.0.0`. Versions have numeric
+major/minor/patch, optional SemVer prerelease and build metadata; one or two numeric components mean missing
+components are zero for constraints. Numeric components are limited to 32-bit nonnegative integers. Prerelease
+precedence follows SemVer; build metadata is ignored for precedence and exact comparison. Prereleases are eligible
+for all ranges, including wildcards: no implicit npm-style prerelease exclusion is applied. OR, tilde, hyphen ranges,
+comma separators and partial wildcard forms other than those above are not supported. Caret has an inclusive lower
+bound and an exclusive next-major, next-minor (for major zero), or next-patch (for `0.0`) bound; prereleases below
+that upper bound remain eligible. The old explicit-install API also accepts legacy `System.Version` package/minimum
+versions (including four-part versions); non-SemVer versions must be migrated before source resolution/locking.
+For compatibility, the existing `FletPackage.Version` and feature-manifest version remain `System.Version`: prerelease
+and build metadata are carried by `FletPackage.SemanticVersion` and used for resolution and locking, not by those
+legacy numeric properties.
+
+`FletPackageSourceResolver.Resolve(roots, sources, diagnostics, source, span)` chooses versions in descending
+SemVer precedence, backtracking on dependency, compatibility, cycle, and feature conflicts. Roots and dependencies
+are considered by ordinal id, and equal-precedence candidates by ordinal locator then SHA-256; source enumeration
+order is irrelevant. Duplicate root ids and conflicting contents for one locator are errors. The resulting package
+set can be installed with `FletHostBuilder.AddPackage` for each package. Hosts must not simultaneously install the
+same package via manifest path. The ordinary explicit package/manifest behavior is otherwise unchanged.
+
+`FletPackageLock.Create(roots, set).ToBytes()` creates deterministic UTF-8 `froglet.lock` format 1: a formatVersion,
+sorted roots with constraints, and sorted packages with id, exact normalized version, locator, SHA-256 of the exact
+JSON file bytes (including a UTF-8 BOM), and sorted dependency ids with resolved exact versions. JSON properties have
+fixed order, LF line endings and a final newline. `FletPackageLock.Read(bytes, ...)` rejects malformed or unsupported
+locks (`FLET1719`); `Load(roots, sources, ...)` re-reads pinned locators and validates roots, versions, content hashes,
+all dependency edges and graph reachability before returning packages (`FLET1720` for a mismatch). Usual package
+errors still apply. The hash detects changes relative to a trusted lock; it is not a signature or publisher identity.
+No API writes a lock implicitly. A host should read and validate an existing lock on normal builds, and resolve,
+create, and atomically save a new lock only on explicit update. The current Froglet standalone CLI, project compiler
+and language server do **not** automatically read, enforce, create or update `froglet.lock`, nor register sources;
+LillyFrame must wire this host API and its update command before claiming locked builds. The existing project manifest
+continues to accept only package paths, not versioned root declarations.
 
 Activated syntaxes parse into intermediate extension nodes that never survive the lowering boundary: a pure,
 deterministic pass expands every extension into standard Froglet declarations (classes, structs, globals,
@@ -1254,9 +1300,8 @@ by two auto-includes are rejected. Auto-includes are linked to descriptor IDs an
 or frame-loop cost.
 
 Compilations whose source is embedded in memory retain the C# host's `exposeGlobally` behavior because they have no
-project directory to discover. `exclude` can still hide one of those globally exposed modules. The manifest format
-is reserved for future downloadable-library declarations, but package fetching and version resolution are not yet
-implemented.
+project directory to discover. `exclude` can still hide one of those globally exposed modules. Fetching packages
+and versioned manifest root declarations are not implemented; source resolution is an opt-in host API as above.
 
 ### 15.1.1 Host Module Providers, Editions, and Manifest Directives
 
@@ -1405,7 +1450,7 @@ FLET1508 duplicate feature authorization in froglet.fletproj
 FLET1601 feature manifest is not installed
 FLET1701 invalid package JSON document or schema violation
 FLET1702 package requires an incompatible Froglet version
-FLET1703 package dependency missing or below its minimum version
+FLET1703 package dependency missing or does not satisfy its version constraint
 FLET1704 package dependency cycle
 FLET1705 duplicate package id or duplicate feature across packages
 FLET1706 invalid, unsafe, duplicate, or unreadable package path
@@ -1421,6 +1466,8 @@ FLET1715 lowering handler unknown, version-incompatible, or not permitted
 FLET1716 generated declaration name collision
 FLET1717 internal: extension node survived the lowering boundary
 FLET1718 extension construct does not match its declared pattern
+FLET1719 invalid or unsupported froglet.lock
+FLET1720 froglet.lock does not match current roots, package content, or dependency graph
 FLET1602 feature is not authorized by froglet.fletproj
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module

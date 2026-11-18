@@ -184,8 +184,11 @@ Primary evidence: the feature-manifest types under `Froglet`, project loading, a
 - [x] Manual, reflection-free JSON reading with precise per-path schema diagnostics and a stable content hash
 - [x] Project installation via `package <relative-path>` manifest lines with traversal-safe resolution, plus
   embedded installation via `FletHostBuilder.AddPackage`
-- [x] Deterministic package resolution: duplicates, Froglet-version compatibility, dependency minimums, and
-  dependency cycles (`FLET1701`–`FLET1706`)
+- [x] Deterministic package resolution: duplicates, Froglet-version compatibility, SemVer constraints, and
+  dependency cycles (`FLET1701`–`FLET1706`); legacy minimum versions remain supported
+- [x] Opt-in host-supplied `IFletPackageSource` candidates, safe local project source, deterministic backtracking
+  selection, and stable `froglet.lock` serialization and verification (`FLET1719`–`FLET1720`); no network or
+  executable package loading. Explicit host/CLI wiring is still required: the compiler does not enforce locks.
 - [x] `use`-driven activation of package features through the existing authorization pipeline, scanned before
   parsing so activated keywords parse through controlled JSON-declared pattern shapes
 - [x] Pattern model: keyword, punctuation, identifier, qualifiedName, typeReference, parameterList, expression,
