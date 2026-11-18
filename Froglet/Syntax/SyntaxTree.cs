@@ -19,6 +19,9 @@ public sealed class SyntaxTree
 
     public IReadOnlyList<Diagnostic> Diagnostics { get; }
 
+    /// <summary>True when the file starts with a <c>strict;</c> header (no semantics yet).</summary>
+    public bool IsStrict => Root.IsStrict;
+
     public static SyntaxTree Parse(string text, string filePath = "<memory>") =>
         Parse(SourceText.From(text, filePath));
 

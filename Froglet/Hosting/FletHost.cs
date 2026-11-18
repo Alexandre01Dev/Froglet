@@ -45,6 +45,21 @@ public sealed class FletHost
     public IReadOnlyDictionary<string, Froglet.Extensions.IFletLoweringHandler> LoweringHandlers
     { get; internal set; } = new Dictionary<string, Froglet.Extensions.IFletLoweringHandler>(StringComparer.Ordinal);
 
+    /// <summary>Source module providers by claimed file extension (case-insensitive, dot included).</summary>
+    public IReadOnlyDictionary<string, IFletSourceModuleProvider> SourceModuleProviders { get; internal set; } =
+        new Dictionary<string, IFletSourceModuleProvider>(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>Generated module providers by virtual module name.</summary>
+    public IReadOnlyDictionary<string, IFletGeneratedModuleProvider> GeneratedModuleProviders { get; internal set; } =
+        new Dictionary<string, IFletGeneratedModuleProvider>(StringComparer.Ordinal);
+
+    /// <summary>Manifest directive providers, in registration order.</summary>
+    public IReadOnlyList<Froglet.ProjectSystem.IFletManifestDirectiveProvider> ManifestDirectiveProviders
+    { get; internal set; } = Array.Empty<Froglet.ProjectSystem.IFletManifestDirectiveProvider>();
+
+    /// <summary>Generated modules keyed by provider and root, reused while their input hash is unchanged.</summary>
+    internal FletGeneratedModuleCache GeneratedModules { get; } = new();
+
     public bool TryResolveFunction(string name, out NativeFunctionDescriptor? descriptor) =>
         _functionsByName.TryGetValue(name, out descriptor);
 
@@ -173,4 +188,36 @@ public sealed class FletHost
             .ToArray();
 
     private sealed record NativeObjectRegistration(string TypeName, long Handle, object Value);
+}
+
+/// <summary>Thread-safe memo of generated module results by (module, root directory, input hash).</summary>
+internal sealed class FletGeneratedModuleCache
+{
+    private readonly Lock _gate = new();
+    private readonly Dictionary<(string ModuleName, string Root), (string Hash, FletGeneratedModuleResult Result)>
+        _entries = [];
+
+    public FletGeneratedModuleResult GetOrGenerate(
+        string moduleName,
+        string? root,
+        string contentHash,
+        Func<FletGeneratedModuleResult> generate)
+    {
+        (string, string) key = (moduleName, root ?? string.Empty);
+        lock (_gate)
+        {
+            if (_entries.TryGetValue(key, out (string Hash, FletGeneratedModuleResult Result) cached) &&
+                string.Equals(cached.Hash, contentHash, StringComparison.Ordinal))
+            {
+                return cached.Result;
+            }
+        }
+
+        FletGeneratedModuleResult result = generate();
+        lock (_gate)
+        {
+            _entries[key] = (contentHash, result);
+        }
+        return result;
+    }
 }
