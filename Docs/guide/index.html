@@ -122,6 +122,13 @@ if (selectedScore != null) {
 }</code></pre>
         <p><code>T</code> exclut <code>null</code> ; <code>T?</code> l’autorise. L’accès sûr <code>?.</code>, le repli <code>??</code> et l’affectation conditionnelle <code>??=</code> évitent de confondre absence et valeur par défaut. <code>??</code> ne choisit la droite que si la gauche est <code>null</code> : <code>false</code> et <code>0</code> restent des valeurs présentes.</p>
         <p>En mode graduel, <code>false</code>, <code>null</code>, zéro, chaîne vide, <code>List</code> vide et <code>Map</code> vide sont faux ; le reste est vrai. L’édition stricte reconnaît <code>edition strict</code> et <code>strict;</code>, mais seule la condition des expressions <code>if</code> exige actuellement <code>Bool</code>.</p>
+        <p>La construction <code>match</code> commence à être livrée : motifs littéraux et joker <code>_</code>, en instruction ou expression, avec exhaustivité vérifiée pour un booléen typé. Les enums utilisateur, les motifs de variantes et <code>Result</code> ne sont pas encore pris en charge.</p>
+        <pre><code class="language-flet" data-froglet-test="literal-match" data-expected="oui&#10;">const isReady: Bool = true;
+const label = match (isReady) {
+    true =&gt; "oui",
+    false =&gt; "non"
+};
+print(label);</code></pre>
         <p><code>ref</code> exige une cible modifiable et se répète au paramètre et à l’appel. L’alias reste local, ne s’échappe pas ; les types sont invariants. Ce n’est pas une fermeture.</p>
       </section>
 
@@ -266,7 +273,7 @@ class TemporaryResource : Disposable {
 using TemporaryResource resource = TemporaryResource() {
     print("dans le scope");
 }</code></pre>
-        <p><code>defer</code> s’exécute à la sortie de sa portée, en ordre inverse d’enregistrement, y compris lors d’un retour ou d’une erreur. <code>using Type nom = expression { … }</code> appelle automatiquement <code>dispose()</code> sur un objet qui respecte le contrat <code>Disposable</code>. Ce nettoyage déterministe n’est pas un remplacement du ramasse-miettes .NET. Attention : <code>Result</code>, <code>match</code> et le <code>?</code> de propagation d’erreur ne sont pas disponibles ; <code>?</code> sert ici notamment à écrire un type nullable, comme <code>Int?</code>.</p>
+        <p><code>defer</code> s’exécute à la sortie de sa portée, en ordre inverse d’enregistrement, y compris lors d’un retour ou d’une erreur. <code>using Type nom = expression { … }</code> appelle automatiquement <code>dispose()</code> sur un objet qui respecte le contrat <code>Disposable</code>. Ce nettoyage déterministe n’est pas un remplacement du ramasse-miettes .NET. <code>match</code> couvre actuellement les motifs littéraux et le joker ; <code>Result</code>, les variantes d’enum et le <code>?</code> de propagation d’erreur restent à venir. Ici, <code>?</code> sert notamment à écrire un type nullable, comme <code>Int?</code>.</p>
       </section>
 
       <section class="chapter" id="modules-evenements" data-chapter>
@@ -337,9 +344,9 @@ fun adapt(value: Any): String {
             <caption>État du code — ce tableau suit l’inventaire livré, pas les promesses de la spécification.</caption>
             <thead><tr><th scope="col">État</th><th scope="col">Ce que cela signifie sur cette branche</th></tr></thead>
             <tbody>
-              <tr><th scope="row"><span class="badge badge-live">Intégré</span></th><td>Lexer, parser, AST, validations, bytecode, VM ; langage graduel, objets, événements, modules, closures ; IL dynamique étendu avec repli explicite ; liaisons natives et interfaces <code>.fleti</code> ; analyseurs hôte ; paquets JSON et lowering contrôlé. L’inventaire indique 799 tests Froglet réussis après A2 — état de développement, pas une version 0.2 stable.</td></tr>
-              <tr><th scope="row"><span class="badge badge-progress">En stabilisation</span></th><td>Les closures s’exécutent dans la VM ; les closures et appels par valeur fonctionnelle retombent sur la VM en IL typé (<code>FLETIL1405</code>). L’IL dynamique reste un étage avancé-bêta ; l’édition stricte n’est implémentée que par morceaux.</td></tr>
-              <tr><th scope="row"><span class="badge badge-planned">Planifié</span></th><td>Backend AOT persistant, chargement de bytecode sérialisé <code>.fbc</code>, langage serveur partagé, <code>Result</code>/<code>match</code>, <code>enum</code> utilisateur, coroutines et <code>async/await</code>, backends Froglet JavaScript/WASM, mode strict général, plugins exécutables et ECS de première partie. Aucun de ces éléments ne doit être utilisé comme s’il était livré.</td></tr>
+              <tr><th scope="row"><span class="badge badge-live">Intégré</span></th><td>Lexer, parser, AST, validations, bytecode, VM ; langage graduel, objets, événements, modules, closures, blocs <code>match</code> sur littéraux/joker et Bool exhaustif ; IL dynamique étendu avec repli explicite ; liaisons natives et interfaces <code>.fleti</code> ; analyseurs hôte ; paquets JSON et lowering contrôlé. L’inventaire indique 826 tests Froglet réussis au point A7 partiel (dont un test de l’exemple match du guide) — état de développement, pas une version 0.2 stable.</td></tr>
+              <tr><th scope="row"><span class="badge badge-progress">En stabilisation</span></th><td>Les closures s’exécutent dans la VM ; l’IL typé retombe sur la VM (<code>FLETIL1405</code>). <code>match</code> ne gère pas encore les variantes d’enum ni les motifs destructurés. L’IL dynamique reste avancé-bêta ; l’édition stricte n’est implémentée que par morceaux.</td></tr>
+              <tr><th scope="row"><span class="badge badge-planned">Planifié</span></th><td><code>enum</code> utilisateur et variantes, <code>Result</code>/<code>Ok</code>/<code>Err</code> et propagation <code>?</code>, backend AOT persistant, chargement de bytecode sérialisé <code>.fbc</code>, langage serveur partagé, coroutines et <code>async/await</code>, backends Froglet JavaScript/WASM, mode strict général, plugins exécutables et ECS de première partie. Ces éléments ne sont pas livrés.</td></tr>
             </tbody>
           </table>
         </div>
