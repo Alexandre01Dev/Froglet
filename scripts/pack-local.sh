@@ -21,7 +21,8 @@ done
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
 python3 "$root/Tests/Froglet.PackageSmoke/package_validation.py" version "$version"
 [ -n "$output" ] && [ -d "$output" ] || usage
-output=$(CDPATH= cd -- "$output" && pwd -P)
+# Validate both the spelling and resolved physical directory before staging or invoking dotnet.
+output=$(python3 "$root/Tests/Froglet.PackageSmoke/package_validation.py" msbuild-dir "$output")
 for id in Froglet.InterfaceModel Froglet Froglet.Sdk; do
     if [ -e "$output/$id.$version.nupkg" ] || [ -L "$output/$id.$version.nupkg" ]; then
         echo "Refusing to overwrite $output/$id.$version.nupkg" >&2
@@ -33,8 +34,6 @@ stage=$(mktemp -d "$output/.froglet-pack.XXXXXXXX")
 trap 'rm -rf -- "$stage"' EXIT
 trap 'exit 1' HUP INT TERM
 if [ "$offline" = true ]; then
-    # MSBuild parses these characters inside property values, even when shell-quoted.
-    case "$stage" in *[\;,\%]*) echo "Offline staging path cannot contain ; , or %: $stage" >&2; exit 2 ;; esac
     mkdir "$stage/empty-source" "$stage/empty-fallback"
     cat > "$stage/NuGet.Config" <<'EOF'
 <?xml version="1.0" encoding="utf-8"?>

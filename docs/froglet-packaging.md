@@ -47,6 +47,12 @@ workload resolution/advertising, plugins, custom MSBuild tasks, credential provi
 own behavior. Disable/configure those separately when network isolation is required. Feed and temporary paths for
 pinned restores must not contain `;`, `,`, or `%`, which MSBuild treats specially.
 
+For `pack-local.sh`, in **both** normal and offline modes, the output directory and its resolved physical path must not
+contain `;`, `,`, `%`, `$`, `@`, `'`, `"`, `(`, `)`, `*`, `?`, or `\`, nor control characters, invalid Unicode
+surrogates or Unicode line/paragraph separators. This conservative restriction prevents MSBuild property parsing,
+escaping or path normalization from redirecting output. Validation happens before staging or invoking `dotnet`, including
+when a safe-looking symlink resolves to an unsafe directory. Ordinary spaces and Unicode letters are supported.
+
 ## Contents and consumption
 
 | Package ID | Assets | Dependency |
