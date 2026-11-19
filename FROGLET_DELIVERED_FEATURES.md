@@ -68,8 +68,9 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   access, fresh `with { field: value }` updates, and shallow reference-field semantics; exported records flow through
   source-module imports and records flow through functions, lists, map keys, enum/Result payloads, and returns. VM
   execution is supported; typed IL lowers the four record operations (construction, copy, field read, copy-with) as
-  dynamic values with the same assignability check, and reports FLETIL1406 only when a record type reaches a
-  signature, an object field type, a type test or an object method signature.
+  dynamic values with the same assignability check, and also lowers a record type reaching a function signature, an
+  object field type, a type test or an object method signature, checking the record's nominal identity at runtime
+  against the module's definition table (`FLETIL1406` is now a reserved, unproduced code)
 - [ ] Match-based type narrowing, enum imports, record field patterns, generic user-defined types, newtypes,
   `ReadList<T>` / `ReadMap<K, V>`, and read-only views remain open A7 work
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
@@ -340,6 +341,9 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
 - [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL also lowers inline Length and
   LengthUnit constants and resolves their `.value`/`.unit` members, verified against the VM by a differential test
   (FLETIL1404 is now a reserved, unproduced code)
+- [x] Record types in function signatures, object fields, type tests and object method signatures lowered by typed IL,
+  with the nominal record contract checked at the argument and return boundaries the way the VM checks it; proven by
+  differential tests over equal, foreign and wrong-definition records (FLETIL1406 is now a reserved, unproduced code)
 - [x] Shared backend-neutral runtime export handles
 - [x] Shared module artifacts for initialization and event handlers
 - [x] Non-graphical Froglet examples validated in VM and typed IL

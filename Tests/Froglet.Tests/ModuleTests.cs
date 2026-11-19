@@ -78,15 +78,19 @@ public sealed class ModuleTests
         FletHost host = CreateStandardHost();
         FletCompilationResult compilation = CompileFile(entryPath, host);
         Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        // A record type in a signature used to force the function onto the virtual machine (FLETIL1406).
+        // Typed IL lowers it now, including across an include: the record of the included module is the
+        // same definition object in the one compiled module both backends share.
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileFunction("echo");
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.RecordUnsupported, il.Reason?.Code);
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
 
         using FletVirtualMachine vm = new(compilation.Module!, host);
         FletExecutionResult execution = vm.Execute();
         Assert.True(execution.IsSuccess, execution.Error?.ToString());
         Assert.True(vm.TryGetGlobal("name", out FletValue name));
         Assert.Equal(FletValue.FromString("AdaAdaGrace"), name);
+        Assert.True(vm.TryGetGlobal("ada", out FletValue ada));
+        Assert.Equal(ada, Assert.IsType<FletValue>(il.Function!.InvokeFletValues(ada)));
     }
 
     [Theory]

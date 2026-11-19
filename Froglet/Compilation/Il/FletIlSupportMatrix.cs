@@ -243,9 +243,11 @@ public static class FletIlSupportMatrix
             FletIlFallbackCategory.Construct,
             FletIlSupportLevel.TemporarilyLimited,
             "immutable record value",
-            "Typed IL lowers record construction, copy, field access and copy-with updates; a record type reaching " +
-            "a function signature, an object field type, a type test or an object method signature still requires " +
-            "the VM backend."),
+            "Reserved. Typed IL now lowers every record construct: construction, copy, field access and copy-with " +
+            "updates, and a record type reaching a function signature, an object field type, a type test or an " +
+            "object method signature. A record is a dynamic value whose nominal identity is checked at runtime " +
+            "against the module's own definition table, so this code is no longer produced; it is kept so " +
+            "published catalogues keep a stable meaning."),
         Entry(
             FletIlFallbackCode.NativeHostMissing,
             FletIlFallbackCategory.NativeInterop,

@@ -221,19 +221,57 @@ public static class IlDynamicOperations
         };
     }
 
-    public static FletValue CheckType(FletValue value, string expectedType)
+    /// <summary>
+    /// Answers a runtime type test exactly as the virtual machine does. The module is required: a record
+    /// type is nominal, so only the module's own definition table can tell one record type from another.
+    /// </summary>
+    public static FletValue CheckType(FletValue value, string expectedType, int contextId)
     {
-        if (!FletTypeFacts.IsValueAssignableTo(value, expectedType))
-        {
-            throw new InvalidOperationException(
-                $"FLET2005: Expected '{FletTypeFacts.DisplayRuntimeTypeName(expectedType)}', " +
-                $"found '{FletTypeFacts.GetTypeName(value)}'.");
-        }
-        return value;
+        if (Contexts[contextId].IsRuntimeValueAssignableTo(value, expectedType))
+            return value;
+        string nominalRecordNote = value.Kind == FletValueKind.Record
+            ? " (record type identity does not match)"
+            : string.Empty;
+        throw new InvalidOperationException(
+            $"FLET2005: Expected a value of type '{FletTypeFacts.DisplayRuntimeTypeName(expectedType)}', " +
+            $"found '{FletTypeFacts.GetTypeName(value)}'{nominalRecordNote}.");
     }
 
-    public static bool IsType(FletValue value, string expectedType) =>
-        FletTypeFacts.IsValueAssignableTo(value, expectedType);
+    public static bool IsType(FletValue value, string expectedType, int contextId) =>
+        Contexts[contextId].IsRuntimeValueAssignableTo(value, expectedType);
+
+    /// <summary>
+    /// Mirrors the virtual machine's argument contract, which it checks when it enters a call. Typed IL
+    /// checks it in the callee's prologue instead, so one check covers calls from IL and calls from a host.
+    /// </summary>
+    public static void EnsureParameterType(
+        FletValue value,
+        string runtimeTypeName,
+        string parameterName,
+        string declaredTypeName,
+        int contextId)
+    {
+        if (Contexts[contextId].IsRuntimeValueAssignableTo(value, runtimeTypeName))
+            return;
+        throw new InvalidOperationException(
+            $"FLET2005: Parameter '{parameterName}' expects '{declaredTypeName}', " +
+            $"but received '{FletTypeFacts.GetTypeName(value)}'.");
+    }
+
+    /// <summary>Mirrors the virtual machine's return contract, checked when it leaves a call frame.</summary>
+    public static FletValue EnsureReturnType(
+        FletValue value,
+        string runtimeTypeName,
+        string functionName,
+        string declaredTypeName,
+        int contextId)
+    {
+        if (Contexts[contextId].IsRuntimeValueAssignableTo(value, runtimeTypeName))
+            return value;
+        throw new InvalidOperationException(
+            $"FLET2006: Function '{functionName}' expects return type '{declaredTypeName}', " +
+            $"but returned '{FletTypeFacts.GetTypeName(value)}'.");
+    }
 
     public static FletValue CopyValue(int contextId, FletValue value) => Contexts[contextId].CopyValue(value);
 
@@ -681,6 +719,10 @@ public static class IlDynamicOperations
     {
         private readonly Dictionary<int, WeakReference<MethodInfo>> _methods = [];
         private long _nextIdentity = 1;
+
+        /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
+        public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
+            FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
 
         public void EnsureFieldAssignable(FletValue value, FletField field)
         {

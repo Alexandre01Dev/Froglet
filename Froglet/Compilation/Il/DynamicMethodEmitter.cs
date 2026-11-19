@@ -191,7 +191,7 @@ internal sealed class DynamicMethodEmitter(
     {
         LocalBuilder?[] locals = DeclareLocals(il, function.LocalTypes);
         Dictionary<IlValueType, LocalBuilder> numericScratches = DeclareNumericScratches(il);
-        CopyParametersToLocals(il, function, locals);
+        CopyParametersToLocals(il, function, locals, contextField);
         IReadOnlyDictionary<int, int> exactBlockCosts = options.BudgetMode == FletIlBudgetMode.Exact
             ? CalculateBasicBlockCosts(function)
             : new Dictionary<int, int>();
@@ -283,6 +283,7 @@ internal sealed class DynamicMethodEmitter(
             else
             {
                 il.Emit(OpCodes.Ldloc, protectedReturn!);
+                EmitReturnContractCheck(il, function, contextField);
                 il.Emit(OpCodes.Ret);
             }
         }
@@ -383,11 +384,12 @@ internal sealed class DynamicMethodEmitter(
                         state.Stack[^1]);
                 break;
             case FletOpCode.CheckType:
-                EmitTypeCheckConversion(il, instruction, state);
+                EmitTypeCheckConversion(il, instruction, state, contextField);
                 break;
             case FletOpCode.TypeIs:
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
                 il.Emit(OpCodes.Ldstr, module.Constants[instruction.Operand].AsString());
+                il.Emit(OpCodes.Ldsfld, contextField);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsType)));
                 break;
             case FletOpCode.CopyValue:
@@ -620,6 +622,9 @@ internal sealed class DynamicMethodEmitter(
                     }
                     else
                     {
+                        // The contract is not checked here: the virtual machine checks a return value
+                        // after the call frame is gone, so a failure must not be caught by this function's
+                        // own handler. The check waits for the shared exit below, outside every region.
                         EmitConversion(il, state.Stack[^1], function.ReturnType);
                         il.Emit(OpCodes.Stloc, protectedReturn!);
                     }
@@ -628,9 +633,14 @@ internal sealed class DynamicMethodEmitter(
                 else
                 {
                     if (function.ReturnType.IsVoid)
+                    {
                         il.Emit(OpCodes.Pop);
+                    }
                     else
+                    {
                         EmitConversion(il, state.Stack[^1], function.ReturnType);
+                        EmitReturnContractCheck(il, function, contextField);
+                    }
                     il.Emit(OpCodes.Ret);
                 }
                 break;
@@ -1369,17 +1379,28 @@ internal sealed class DynamicMethodEmitter(
         }
     }
 
-    private void EmitTypeCheckConversion(ILGenerator il, Instruction instruction, FlowState state)
+    private void EmitTypeCheckConversion(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder contextField)
     {
         string expectedName = module.Constants[instruction.Operand].AsString();
         if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expectedType))
             throw new InvalidOperationException($"Typed IL accepted unsupported type check '{expectedName}'.");
         if (expectedType.IsVoid)
             expectedType = IlValueType.Null;
-        if (state.Stack[^1].IsDynamic)
+        // A record contract is nominal and no IL type can prove it, so the check is kept even when the
+        // value already has a concrete IL type: such a value can never satisfy a record type, and the
+        // virtual machine refuses it. Any other contract is only checked on a dynamic value, as before.
+        if (state.Stack[^1].IsDynamic || TypedBytecodeLowerer.ContainsRecordRuntimeType(module, expectedName))
         {
+            EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
             il.Emit(OpCodes.Ldstr, expectedName);
+            il.Emit(OpCodes.Ldsfld, contextField);
             il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+            EmitConversion(il, IlValueType.Dynamic, expectedType);
+            return;
         }
         EmitConversion(il, state.Stack[^1], expectedType);
     }
@@ -1728,16 +1749,78 @@ internal sealed class DynamicMethodEmitter(
             IlValueType.FromNumeric,
             numericType => il.DeclareLocal(numericType.ClrType));
 
-    private static void CopyParametersToLocals(
+    private void CopyParametersToLocals(
         ILGenerator il,
         TypedFunction function,
-        LocalBuilder?[] locals)
+        LocalBuilder?[] locals,
+        FieldBuilder contextField)
     {
         for (int index = 0; index < function.ParameterTypes.Length; index++)
         {
+            EmitParameterContractCheck(il, function, index, contextField);
             il.Emit(OpCodes.Ldarg, index);
             il.Emit(OpCodes.Stloc, locals[index]!);
         }
+    }
+
+    /// <summary>
+    /// The virtual machine checks an argument against its parameter's runtime type when it enters a call;
+    /// no IL type can carry a record's nominal identity, so typed IL repeats that check in the prologue,
+    /// where it covers a call from generated IL and a call from a host alike.
+    /// </summary>
+    private void EmitParameterContractCheck(
+        ILGenerator il,
+        TypedFunction function,
+        int index,
+        FieldBuilder contextField)
+    {
+        if (index >= function.Function.Parameters.Count)
+            return;
+        FletParameterInfo parameter = function.Function.Parameters[index];
+        string? runtimeTypeName = parameter.RuntimeTypeName ?? parameter.TypeName;
+        if (runtimeTypeName is null || !TypedBytecodeLowerer.ContainsRecordRuntimeType(module, runtimeTypeName))
+            return;
+
+        IlValueType parameterType = function.ParameterTypes[index];
+        if (parameterType.IsManagedReference)
+        {
+            if (!parameterType.ElementType.IsDynamic)
+                return;
+            il.Emit(OpCodes.Ldarg, index);
+            il.Emit(OpCodes.Ldobj, typeof(FletValue));
+        }
+        else if (parameterType.IsDynamic)
+        {
+            il.Emit(OpCodes.Ldarg, index);
+        }
+        else
+        {
+            return;
+        }
+
+        il.Emit(OpCodes.Ldstr, runtimeTypeName);
+        il.Emit(OpCodes.Ldstr, parameter.Name);
+        il.Emit(OpCodes.Ldstr, parameter.TypeName ?? runtimeTypeName);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.EnsureParameterType)));
+    }
+
+    /// <summary>Repeats the virtual machine's return contract for a record-typed return value.</summary>
+    private void EmitReturnContractCheck(ILGenerator il, TypedFunction function, FieldBuilder contextField)
+    {
+        FletFunction source = function.Function;
+        string? runtimeTypeName = source.RuntimeReturnTypeName ?? source.ReturnTypeName;
+        if (runtimeTypeName is null || !function.ReturnType.IsDynamic ||
+            !TypedBytecodeLowerer.ContainsRecordRuntimeType(module, runtimeTypeName))
+        {
+            return;
+        }
+
+        il.Emit(OpCodes.Ldstr, runtimeTypeName);
+        il.Emit(OpCodes.Ldstr, source.Name);
+        il.Emit(OpCodes.Ldstr, source.ReturnTypeName ?? runtimeTypeName);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.EnsureReturnType)));
     }
 
     private static MethodBuilder DefineBudgetEntryMethod(
