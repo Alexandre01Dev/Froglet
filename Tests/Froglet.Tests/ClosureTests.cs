@@ -374,6 +374,39 @@ public sealed class ClosureTests
         Assert.True(compiler.CompileFunction("plain").IsSuccess);
     }
 
+    [Fact]
+    public void Il_LowersFunctionValuesThatCaptureNothingAndAgreesWithTheVm()
+    {
+        const string source = """
+            var twice = fun(x: Int): Int => x * 2;
+            var add = fun(a: Int, b: Int): Int { return a + b; };
+            print(str(twice(21)));
+            print(str(add(2, 3)));
+            print(str(twice(add(4, 6))));
+            """;
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = Host(vmOutput);
+        FletCompilationResult vmCompilation = FletCompilation.Create(source).Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join("\n", vmCompilation.Diagnostics));
+        FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        Assert.True(vm.Execute().IsSuccess);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = Host(ilOutput);
+        FletCompilationResult ilCompilation = FletCompilation.Create(source).Compile(ilHost);
+        Assert.True(ilCompilation.IsSuccess, string.Join("\n", ilCompilation.Diagnostics));
+        FletIlModuleCompilationResult il = new FletIlCompiler(ilCompilation.Module!, ilHost).CompileModule();
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        using FletIlCompiledModule ilModule = il.Module!;
+        ilModule.Initialize();
+
+        Assert.Equal("42\n5\n20\n", vmOutput.ToString().ReplaceLineEndings("\n"));
+        Assert.Equal(
+            vmOutput.ToString().ReplaceLineEndings("\n"),
+            ilOutput.ToString().ReplaceLineEndings("\n"));
+    }
+
     private static FletHost Host(TextWriter output) => new FletHostBuilder()
         .AddModule(new StandardFletModule(output), exposeGlobally: true)
         .Build();

@@ -272,6 +272,12 @@ public static class IlDynamicOperations
     public static FletValue GetObjectField(FletValue receiver, int fieldSlot, int classId) =>
         GetObject(receiver, fieldSlot, classId).GetField(fieldSlot);
 
+    public static FletValue MakeFunctionValue(int contextId, int functionId) =>
+        Contexts[contextId].MakeFunctionValue(functionId);
+
+    public static FletValue CallFunctionValue(int contextId, FletValue target, FletValue[] arguments) =>
+        Contexts[contextId].CallFunctionValue(target, arguments);
+
     public static FletValue CallObjectMethod(FletValue receiver, string memberName, FletValue[] arguments)
     {
         if (receiver.Kind != FletValueKind.Object)
@@ -678,6 +684,73 @@ public static class IlDynamicOperations
                 if (parts.Length >= 2 && parts[0] == "Froglet" && int.TryParse(parts[1], out int id))
                     _methods[id] = new WeakReference<MethodInfo>(method);
             }
+        }
+
+        /// <summary>
+        /// Builds a function value owned by this typed IL module. Only capture-free functions reach here: a
+        /// captured cell is shared state the VM and typed IL do not hold in the same place, so the lowerer
+        /// keeps those on the VM.
+        /// </summary>
+        public FletValue MakeFunctionValue(int functionId)
+        {
+            if ((uint)functionId >= (uint)module.Functions.Count)
+                throw new InvalidOperationException("FLET9008: Closure references an unknown function.");
+
+            FletFunction target = module.Functions[functionId];
+            if (target.Captures.Count != 0)
+            {
+                throw new InvalidOperationException(
+                    "FLET9012: Typed IL only builds function values that capture nothing.");
+            }
+
+            return FletValue.FromClosure(new FletClosure(null, functionId, target, []));
+        }
+
+        /// <summary>
+        /// Calls a function value built by this module. A value owned by a virtual machine, or by another
+        /// module, is refused with the same code the VM uses for the mirror case.
+        /// </summary>
+        public FletValue CallFunctionValue(FletValue target, FletValue[] arguments)
+        {
+            if (target.Kind != FletValueKind.Function)
+            {
+                throw new InvalidOperationException(
+                    "FLET2028: The called value is not a function belonging to this runtime.");
+            }
+
+            FletClosure closure = target.AsClosure();
+            if (closure.Owner is not null ||
+                (uint)closure.FunctionId >= (uint)module.Functions.Count ||
+                !ReferenceEquals(module.Functions[closure.FunctionId], closure.Function))
+            {
+                throw new InvalidOperationException(
+                    "FLET2028: The called value is not a function belonging to this runtime.");
+            }
+
+            if (arguments.Length != closure.Function.ParameterCount)
+            {
+                throw new InvalidOperationException(
+                    $"FLET2029: Function expects {closure.Function.ParameterCount} argument(s), " +
+                    $"but received {arguments.Length}.");
+            }
+
+            if (!_methods.TryGetValue(closure.FunctionId, out WeakReference<MethodInfo>? weak) ||
+                !weak.TryGetTarget(out MethodInfo? method))
+            {
+                throw new InvalidOperationException(
+                    "FLET2028: The called function value has no compiled method in this module.");
+            }
+
+            ParameterInfo[] parameters = method.GetParameters();
+            object?[] converted = new object?[parameters.Length];
+            for (int index = 0; index < parameters.Length; index++)
+            {
+                converted[index] = FletIlCompiledFunction.ConvertFletValue(
+                    arguments[index], parameters[index].ParameterType);
+            }
+
+            object? result = method.Invoke(null, converted);
+            return result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);
         }
 
         public FletValue CreateObject(int classId)

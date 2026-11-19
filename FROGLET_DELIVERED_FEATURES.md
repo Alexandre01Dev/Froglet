@@ -23,8 +23,9 @@ not imply that every future backend or ecosystem integration is complete.
 - [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
 - [x] Interpolated strings with nested expressions, nested strings/braces, and escaped dollar signs
 - [x] Stack-based bytecode VM with source-mapped runtime failures
-- [x] All declared bytecode opcodes have explicit typed-IL handling; closure opcodes intentionally fall back to the VM
-  with `FLETIL1405`
+- [x] All declared bytecode opcodes have explicit typed-IL handling; typed IL lowers function values that capture
+  nothing (build, call, and module ownership checked), while captured cells, captured locals and function-type
+  signatures intentionally fall back to the VM with `FLETIL1405`
 - [x] Whole-module compilation for module initialization, functions, and event handlers
 - [x] Explicit VM selection when dynamic code is unavailable or IL inference rejects a module
 - [x] Structured, source-mapped IL fallback reasons with stable `FLETIL` codes, categories, and support levels

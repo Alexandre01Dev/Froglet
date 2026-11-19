@@ -796,9 +796,13 @@ accept positional arguments only: named arguments and omitted defaults remain av
 calls. Lambda and nested-function parameter defaults are not supported. Dynamic calls and closure creation are
 conservatively rejected in real-time callbacks (`FLET5004`).
 
-The VM executes function values and closure cells. The typed IL backend intentionally reports `FLETIL1405` for closure
-bytecode, captured locals or function-type signatures and falls back to the VM; unrelated functions remain eligible for
-IL. Function values preserve identity, not structural equality.
+The VM executes function values and closure cells. Typed IL lowers a function value that **captures nothing**: it
+builds the value, calls it, and refuses any value that does not belong to its own module, exactly as the VM refuses a
+closure from another runtime (`FLET2028`). It still reports `FLETIL1405` for captured cells, captured locals and
+function-type signatures, and falls back to the VM for those; unrelated functions remain eligible for IL. A function
+value built by typed IL carries no owning virtual machine, so the VM refuses to call it and refuses it as a function
+contract, which keeps the two backends from sharing a value neither could execute for the other. Function values
+preserve identity, not structural equality.
 
 Defaults and named arguments are bound entirely at compile time for calls to statically resolved Froglet functions,
 methods (instance, static, `super`) and constructors. A call is rewritten into a positional call in parameter order,

@@ -477,6 +477,15 @@ internal sealed class DynamicMethodEmitter(
             case FletOpCode.CallFlet:
                 EmitFletCall(il, instruction, state, functions, methods, contextField);
                 break;
+            case FletOpCode.MakeClosure:
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeFunctionValue)));
+                break;
+            case FletOpCode.CallValue:
+                EmitFunctionValueCall(il, instruction, state, contextField);
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
             case FletOpCode.CallObjectMethod:
                 EmitObjectMethodCall(il, instruction, state);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
@@ -979,6 +988,27 @@ internal sealed class DynamicMethodEmitter(
             il.MarkLabel(skipWriteBack);
         }
         il.Emit(OpCodes.Ldloc, result);
+    }
+
+    /// <summary>
+    /// Calls a function value. The target and the arguments are dynamic, so the whole call goes through the
+    /// runtime helper, which refuses a value that does not belong to this module.
+    /// </summary>
+    private static void EmitFunctionValueCall(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder contextField)
+    {
+        EmitDynamicArray(il, state, instruction.Operand2);
+        LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
+        LocalBuilder target = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, arguments);
+        il.Emit(OpCodes.Stloc, target);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldloc, target);
+        il.Emit(OpCodes.Ldloc, arguments);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallFunctionValue)));
     }
 
     private void EmitObjectMethodCall(
