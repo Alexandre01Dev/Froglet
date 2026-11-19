@@ -127,3 +127,76 @@ test("sans rien sur le PATH, la compilation du dépôt prend le relais", () => {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("le PATH du shell de connexion rattrape un VS Code lancé depuis le Dock", () => {
+  // Lancée depuis le Dock, l'application reçoit un PATH minimal : le serveur installé par
+  // Homebrew y est invisible. Le chemin rendu doit être ABSOLU, parce que le processus fils
+  // hérite du PATH tronqué de VS Code et qu'un nom nu y échouerait encore.
+  const installed = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-login-"));
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-vide-"));
+  try {
+    const binary = path.join(installed, "froglet-lsp");
+    fs.writeFileSync(binary, "");
+
+    const resolved = resolveServer(empty, "", { PATH: "/usr/bin" }, installed);
+
+    assert.equal(resolved.command, binary);
+    assert.deepEqual(resolved.args, ["--stdio"]);
+    assert.equal(resolved.origin, "PATH du shell de connexion");
+  } finally {
+    fs.rmSync(installed, { recursive: true, force: true });
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test("le PATH du processus garde la priorité sur celui du shell de connexion", () => {
+  const visible = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-visible-"));
+  const login = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-login-"));
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-vide-"));
+  try {
+    fs.writeFileSync(path.join(visible, "froglet-lsp"), "");
+    fs.writeFileSync(path.join(login, "froglet-lsp"), "");
+
+    const resolved = resolveServer(empty, "", { PATH: visible }, login);
+
+    assert.equal(resolved.command, "froglet-lsp");
+    assert.equal(resolved.origin, "$PATH");
+  } finally {
+    fs.rmSync(visible, { recursive: true, force: true });
+    fs.rmSync(login, { recursive: true, force: true });
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});
+
+test("un serveur vu par le shell de connexion passe avant la compilation du dépôt", () => {
+  // Même règle que pour le PATH du processus : une compilation de développement ne masque
+  // jamais un serveur installé.
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-depot-"));
+  const login = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-login-"));
+  try {
+    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
+    fs.mkdirSync(binary, { recursive: true });
+    fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
+    fs.writeFileSync(path.join(login, "froglet-lsp"), "");
+
+    const resolved = resolveServer(root, "", {}, login);
+
+    assert.equal(resolved.command, path.join(login, "froglet-lsp"));
+    assert.equal(resolved.origin, "PATH du shell de connexion");
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(login, { recursive: true, force: true });
+  }
+});
+
+test("un PATH de shell vide ne change rien au comportement d'avant", () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-vide-"));
+  try {
+    const resolved = resolveServer(empty, "", {}, "");
+    assert.equal(resolved.command, "froglet-lsp");
+    assert.equal(resolved.origin, "$PATH");
+  } finally {
+    fs.rmSync(empty, { recursive: true, force: true });
+  }
+});

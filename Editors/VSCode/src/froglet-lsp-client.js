@@ -6,12 +6,50 @@
 // (`Editors/Neovim/lua/froglet/server.lua`). Une différence entre les deux, ce serait le même
 // problème rapporté trois fois de trois façons.
 
+const childProcess = require("child_process");
 const path = require("path");
 const vscode = require("vscode");
 
 const resolve = require("./froglet-lsp-resolve");
 
 let client = null;
+let loginShellPath = null;
+
+/**
+ * PATH du shell de connexion de l'utilisateur. Sur macOS surtout, une application lancée depuis le
+ * Dock reçoit un PATH minimal : un serveur installé par Homebrew y est invisible. On demande donc
+ * son PATH au shell, une seule fois, et sans jamais faire échouer le démarrage si ça ne répond pas.
+ * @returns {string}
+ */
+function readLoginShellPath() {
+  if (loginShellPath !== null) {
+    return loginShellPath;
+  }
+
+  loginShellPath = "";
+  if (process.platform === "win32") {
+    return loginShellPath;
+  }
+
+  const shell = process.env.SHELL;
+  if (!shell) {
+    return loginShellPath;
+  }
+
+  try {
+    loginShellPath = childProcess
+      .execFileSync(shell, ["-lc", "printf %s \"$PATH\""], {
+        encoding: "utf8",
+        timeout: 2000,
+        stdio: ["ignore", "pipe", "ignore"],
+      })
+      .trim();
+  } catch {
+    loginShellPath = "";
+  }
+
+  return loginShellPath;
+}
 
 /**
  * Démarre le client. Renvoie null si l'utilisateur a désactivé le serveur.
@@ -31,7 +69,7 @@ async function start(context, output) {
     ?? path.dirname(vscode.window.activeTextEditor?.document.uri.fsPath ?? process.cwd());
 
   const resolved = resolve.resolveServer(
-    workspacePath, settings.get("lsp.path", ""), process.env);
+    workspacePath, settings.get("lsp.path", ""), process.env, readLoginShellPath());
   const trace = settings.get("lsp.logLevel", "information");
 
   const serverOptions = {
