@@ -228,14 +228,39 @@ public sealed class MatchTests
     [Fact]
     public void Il_ClosureInMatchUsesExistingExplicitFallback()
     {
+        // Typed IL lowers a function value that captures nothing, so this arm is no longer refused for
+        // being a closure. It still falls back, one step later and for a different reason: calling a
+        // function value yields a dynamic result, which cannot merge with the Int the other arm pushes.
+        // The fallback stays explicit and structured, and the VM still answers.
         FletCompilationResult compilation = Compile("""
             fun choose(n: Int): Int { return match (n) { 1 => (fun() => 5)(), _ => 6 }; }
             """);
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("choose");
         Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.ClosureUnsupported, il.Reason?.Code);
+        Assert.Equal(FletIlFallbackCode.ControlFlowStackMismatch, il.Reason?.Code);
         using FletVirtualMachine vm = Start(compilation);
         Assert.Equal(FletValue.FromInteger(5), vm.InvokeFunction("choose", [FletValue.FromInteger(1)]).Value);
+    }
+
+    [Fact]
+    public void Il_MatchArmsThatBothCallFunctionValuesAreLoweredAndAgreeWithTheVm()
+    {
+        // The companion of the test above: when every arm pushes the same dynamic shape there is nothing
+        // to merge, so the function is lowered and must answer exactly what the VM answers.
+        FletCompilationResult compilation = Compile("""
+            fun choose(n: Int): Int { return match (n) { 1 => (fun() => 5)(), _ => (fun() => 6)() }; }
+            """);
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("choose");
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+
+        using FletVirtualMachine vm = Start(compilation);
+        foreach (int input in new[] { 1, 2 })
+        {
+            FletValue expected = vm.InvokeFunction("choose", [FletValue.FromInteger(input)]).Value;
+            // The function returns Int, so the typed method hands back a long rather than a FletValue.
+            long actual = Assert.IsType<long>(il.Function!.InvokeFletValues(FletValue.FromInteger(input)));
+            Assert.Equal(expected.AsInteger(), actual);
+        }
     }
 
     [Fact]

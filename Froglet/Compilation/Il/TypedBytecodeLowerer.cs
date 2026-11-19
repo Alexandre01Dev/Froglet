@@ -26,8 +26,11 @@ internal sealed class TypedBytecodeLowerer(
              index++)
         {
             Instruction candidate = _module.Instructions[index];
-            if (candidate.OpCode is OpCode.MakeClosure or OpCode.LoadUpvalue or OpCode.StoreUpvalue or
-                OpCode.CreateUpvalueReference or OpCode.CallValue or OpCode.FreshLocalCell or OpCode.FreshGlobalCell)
+            // MakeClosure and CallValue are handled by the opcode transfer below: a function value that
+            // captures nothing is lowered. Upvalues and fresh cells are not, because a captured cell is
+            // shared state typed IL and the VM do not keep in the same place.
+            if (candidate.OpCode is OpCode.LoadUpvalue or OpCode.StoreUpvalue or
+                OpCode.CreateUpvalueReference or OpCode.FreshLocalCell or OpCode.FreshGlobalCell)
             {
                 closureInstruction = candidate;
                 break;
@@ -244,16 +247,23 @@ internal sealed class TypedBytecodeLowerer(
         failureReason = null;
         switch (instruction.OpCode)
         {
-            case OpCode.MakeClosure:
             case OpCode.LoadUpvalue:
             case OpCode.StoreUpvalue:
             case OpCode.CreateUpvalueReference:
-            case OpCode.CallValue:
             case OpCode.FreshLocalCell:
             case OpCode.FreshGlobalCell:
                 failureReason = Fallback(FletIlFallbackCode.ClosureUnsupported,
-                    "Function values and captured cells require the VM.", function, instruction);
+                    "Captured cells require the VM; typed IL lowers only function values that capture nothing.",
+                    function, instruction);
                 return false;
+            case OpCode.MakeClosure:
+                if (!TryTransferMakeClosure(function, instruction, state, out failureReason))
+                    return false;
+                break;
+            case OpCode.CallValue:
+                if (!TryTransferCallValue(function, instruction, state, out failureReason))
+                    return false;
+                break;
             case OpCode.LoadConstant:
                 if (!TryGetConstantType(function, instruction, out IlValueType constantType, out failureReason))
                     return false;
@@ -721,9 +731,9 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.CopyRecord:
             case OpCode.GetRecordField:
             case OpCode.UpdateRecordField:
-                failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
-                    "Immutable record values require the VM backend.", function, instruction);
-                return false;
+                if (!TryTransferRecordOperation(function, instruction, state, out failureReason))
+                    return false;
+                break;
             case OpCode.CreateObject:
                 if ((uint)instruction.Operand >= (uint)_module.Classes.Count)
                 {
@@ -1114,6 +1124,154 @@ internal sealed class TypedBytecodeLowerer(
         return true;
     }
 
+    /// <summary>
+    /// Record values travel as dynamic values. Construction, copy, field read and copy-with each pop what the
+    /// virtual machine pops and push what it pushes; the runtime helpers apply the same checks it applies.
+    /// </summary>
+    private bool TryTransferRecordOperation(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out FletIlFallbackReason? failureReason)
+    {
+        failureReason = null;
+        bool indexedByField = instruction.OpCode is OpCode.GetRecordField or OpCode.UpdateRecordField;
+        int recordId = indexedByField ? instruction.Operand2 : instruction.Operand;
+        if ((uint)recordId >= (uint)_module.Records.Count)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidMetadataReference,
+                $"Function '{caller.Name}' uses an unknown record.",
+                caller,
+                instruction);
+            return false;
+        }
+
+        FletRecordDefinition definition = _module.Records[recordId];
+        if (indexedByField && (uint)instruction.Operand >= (uint)definition.Fields.Count)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidMetadataReference,
+                $"Function '{caller.Name}' uses an unknown field of record '{definition.Name}'.",
+                caller,
+                instruction);
+            return false;
+        }
+
+        switch (instruction.OpCode)
+        {
+            case OpCode.MakeRecord:
+                if (instruction.Operand2 != definition.Fields.Count)
+                {
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Record '{definition.Name}' is built with an invalid field count.",
+                        caller,
+                        instruction);
+                    return false;
+                }
+                for (int index = 0; index < definition.Fields.Count; index++)
+                {
+                    if (!TryPop(caller, instruction, state, out _, out failureReason))
+                        return false;
+                }
+                break;
+            case OpCode.CopyRecord:
+                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                    return false;
+                break;
+            case OpCode.GetRecordField:
+                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                    return false;
+                break;
+            default:
+                if (!TryPop(caller, instruction, state, out _, out failureReason))
+                    return false;
+                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                    return false;
+                break;
+        }
+
+        if (instruction.OpCode == OpCode.GetRecordField)
+        {
+            FletRecordFieldDefinition field = definition.Fields[instruction.Operand];
+            state.Stack.Add(IlValueType.FromDynamic(field.TypeName ?? FletTypeFacts.Any));
+            return true;
+        }
+
+        state.Stack.Add(IlValueType.FromDynamic(definition.Name));
+        return true;
+    }
+
+    /// <summary>
+    /// A function value that captures nothing becomes a dynamic value. Anything with captures stays on the
+    /// VM: its cells are shared state that typed IL globals and locals do not hold in the same place.
+    /// </summary>
+    private bool TryTransferMakeClosure(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out FletIlFallbackReason? failureReason)
+    {
+        failureReason = null;
+        if ((uint)instruction.Operand >= (uint)_module.Functions.Count)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidMetadataReference,
+                $"Function '{caller.Name}' builds a function value from an unknown function.",
+                caller,
+                instruction);
+            return false;
+        }
+
+        FletFunction target = _module.Functions[instruction.Operand];
+        if (target.Captures.Count != 0)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.ClosureUnsupported,
+                $"Function value '{target.Name}' captures {target.Captures.Count} cell(s); typed IL lowers " +
+                "only function values that capture nothing.",
+                caller,
+                instruction);
+            return false;
+        }
+
+        state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
+        return true;
+    }
+
+    /// <summary>Calls a function value: the target and its arguments are dynamic, and so is the result.</summary>
+    private bool TryTransferCallValue(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out FletIlFallbackReason? failureReason)
+    {
+        failureReason = null;
+        int argumentCount = instruction.Operand2;
+        if (argumentCount < 0 || state.Stack.Count < argumentCount + 1)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidOperandMetadata,
+                $"Function value call inside '{caller.Name}' has invalid argument metadata.",
+                caller,
+                instruction);
+            return false;
+        }
+
+        for (int index = 0; index < argumentCount; index++)
+        {
+            if (!TryPop(caller, instruction, state, out _, out failureReason))
+                return false;
+        }
+
+        if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+            return false;
+
+        state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
+        return true;
+    }
+
     private bool TryTransferObjectMethodCall(
         FletFunction caller,
         Instruction instruction,
@@ -1254,15 +1412,18 @@ internal sealed class TypedBytecodeLowerer(
             FletValueKind.Bool => IlValueType.Boolean,
             FletValueKind.String => IlValueType.String,
             FletValueKind.Null => IlValueType.Null,
+            // Dimensional constants carry a unit, so they stay dynamic FletValues: the existing dynamic
+            // arithmetic and comparison helpers already enforce the unit rules the VM applies.
+            FletValueKind.Length => IlValueType.FromDynamic(FletTypeFacts.Length),
+            FletValueKind.LengthUnit => IlValueType.FromDynamic(FletTypeFacts.LengthUnit),
             _ => default
         };
         if (value.Kind is FletValueKind.Integer or FletValueKind.Float or FletValueKind.Bool or
-            FletValueKind.String or FletValueKind.Null)
+            FletValueKind.String or FletValueKind.Null or FletValueKind.Length or FletValueKind.LengthUnit)
             return true;
 
         FletIlFallbackCode fallbackCode = value.Kind switch
         {
-            FletValueKind.Length or FletValueKind.LengthUnit => FletIlFallbackCode.DimensionalValueUnsupported,
             FletValueKind.Function => FletIlFallbackCode.ClosureUnsupported,
             _ => FletIlFallbackCode.UnsupportedConstantKind
         };

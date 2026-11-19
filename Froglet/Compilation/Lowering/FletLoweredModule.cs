@@ -140,7 +140,9 @@ public sealed class FletLoweredModule
         for (int index = entryPoint; index < endPoint; index++)
         {
             Instruction instruction = Module.Instructions[index];
-            if (instruction.OpCode == OpCode.CallFlet &&
+            // MakeClosure reaches a function without calling it: the value it builds can be called later,
+            // so the target has to be compiled like any other callee.
+            if (instruction.OpCode is OpCode.CallFlet or OpCode.MakeClosure &&
                 (uint)instruction.Operand < (uint)Module.Functions.Count)
             {
                 pending.Push(instruction.Operand);

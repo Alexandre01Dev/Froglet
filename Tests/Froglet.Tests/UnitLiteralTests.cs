@@ -3,7 +3,9 @@ using Froglet.Compilation.Il;
 using Froglet.Hosting;
 using Froglet.Lexing;
 using Froglet.Runtime;
+using Froglet.StandardLibrary;
 using Froglet.Syntax;
+using System.IO;
 using System.Globalization;
 using Froglet.Text;
 using Xunit;
@@ -278,20 +280,55 @@ public sealed class UnitLiteralTests
     }
 
     [Fact]
-    public void TypedIl_FallsBackWithDimensionalReasonWhileVmExecutesLengthValues()
+    public void TypedIl_LowersDimensionalConstantsAndAgreesWithTheVm()
     {
-        FletHost host = new FletHostBuilder().Build();
-        FletCompilationResult compilation = FletCompilation.Create("Length size = 4px + 2px;").Compile(host);
-        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        const string source = """
+            Length defaultExtent;
+            var sum = 4px + 2px;
+            var difference = 5em - 2em;
+            var scaled = 1.5rem * 4;
+            var scalarFirst = 2 * 3vw;
+            var divided = 9vh / 3;
+            var extent = 12.5vw;
+            print(str(defaultExtent));
+            print(str(sum));
+            print(str(difference));
+            print(str(scaled));
+            print(str(scalarFirst));
+            print(str(divided));
+            print(str(extent.value));
+            print(str(extent.unit));
+            """;
 
-        FletIlModuleCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileModule();
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.DimensionalValueUnsupported, il.Reason?.Code);
-
-        FletVirtualMachine vm = new(compilation.Module!, host);
+        StringWriter vmOutput = new();
+        FletHost vmHost = CreateHost(vmOutput);
+        FletCompilationResult vmCompilation = FletCompilation.Create(source).Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, FormatDiagnostics(vmCompilation));
+        FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
         Assert.True(vm.Execute().IsSuccess);
-        AssertLength(vm, "size", 6, LengthUnit.Px);
+        AssertLength(vm, "sum", 6, LengthUnit.Px);
+        AssertLength(vm, "scaled", 6, LengthUnit.Rem);
+        AssertLength(vm, "divided", 3, LengthUnit.Vh);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = CreateHost(ilOutput);
+        FletCompilationResult ilCompilation = FletCompilation.Create(source).Compile(ilHost);
+        Assert.True(ilCompilation.IsSuccess, FormatDiagnostics(ilCompilation));
+        FletIlModuleCompilationResult il = new FletIlCompiler(ilCompilation.Module!, ilHost).CompileModule();
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        using FletIlCompiledModule ilModule = il.Module!;
+        ilModule.Initialize();
+
+        Assert.Equal(
+            vmOutput.ToString().ReplaceLineEndings("\n"),
+            ilOutput.ToString().ReplaceLineEndings("\n"));
+        Assert.Contains("6px", ilOutput.ToString());
+        Assert.Contains("vw", ilOutput.ToString());
     }
+
+    private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
+        .AddModule(new StandardFletModule(output), exposeGlobally: true)
+        .Build();
 
     private static void AssertFloat(FletVirtualMachine vm, string name, double expected)
     {

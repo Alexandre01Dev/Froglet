@@ -23,8 +23,9 @@ not imply that every future backend or ecosystem integration is complete.
 - [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
 - [x] Interpolated strings with nested expressions, nested strings/braces, and escaped dollar signs
 - [x] Stack-based bytecode VM with source-mapped runtime failures
-- [x] All declared bytecode opcodes have explicit typed-IL handling; closure opcodes intentionally fall back to the VM
-  with `FLETIL1405`
+- [x] All declared bytecode opcodes have explicit typed-IL handling; typed IL lowers function values that capture
+  nothing (build, call, and module ownership checked), while captured cells, captured locals and function-type
+  signatures intentionally fall back to the VM with `FLETIL1405`
 - [x] Whole-module compilation for module initialization, functions, and event handlers
 - [x] Explicit VM selection when dynamic code is unavailable or IL inference rejects a module
 - [x] Structured, source-mapped IL fallback reasons with stable `FLETIL` codes, categories, and support levels
@@ -66,7 +67,9 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Nongeneric immutable records with required typed named fields, structural equality/hash/display, immutable field
   access, fresh `with { field: value }` updates, and shallow reference-field semantics; exported records flow through
   source-module imports and records flow through functions, lists, map keys, enum/Result payloads, and returns. VM
-  execution is supported; typed IL reports FLETIL1406.
+  execution is supported; typed IL lowers the four record operations (construction, copy, field read, copy-with) as
+  dynamic values with the same assignability check, and reports FLETIL1406 only when a record type reaches a
+  signature, an object field type, a type test or an object method signature.
 - [ ] Match-based type narrowing, enum imports, record field patterns, generic user-defined types, newtypes,
   `ReadList<T>` / `ReadMap<K, V>`, and read-only views remain open A7 work
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
@@ -334,8 +337,9 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
   `ControlFlowStackMismatch` and `ClosureUnsupported` fallbacks when required
 - [x] Result propagation and data-enum matching execute on the VM; typed IL rejects data-carrying Result operations with
   the explicit structured `FLETIL1401` unsupported-opcode fallback (no silent semantic substitution)
-- [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL falls back with FLETIL1404 for
-  inline Length/LengthUnit constants it cannot yet lower
+- [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL also lowers inline Length and
+  LengthUnit constants and resolves their `.value`/`.unit` members, verified against the VM by a differential test
+  (FLETIL1404 is now a reserved, unproduced code)
 - [x] Shared backend-neutral runtime export handles
 - [x] Shared module artifacts for initialization and event handlers
 - [x] Non-graphical Froglet examples validated in VM and typed IL

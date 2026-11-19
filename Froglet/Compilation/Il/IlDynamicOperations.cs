@@ -51,6 +51,16 @@ public static class IlDynamicOperations
 
     public static FletValue BoxString(string? value) => value is null ? FletValue.Null : FletValue.FromString(value);
 
+    /// <summary>
+    /// Rebuilds a dimensional constant inside emitted IL. The constant pool is not reachable from a dynamic
+    /// method, so the value is reconstructed from the parts the emitter pushed on the stack.
+    /// </summary>
+    public static FletValue MakeLength(double value, byte unit) =>
+        FletValue.FromLength(new Length(value, (LengthUnit)unit));
+
+    /// <summary>Rebuilds a unit constant inside emitted IL, for the same reason as <see cref="MakeLength(double, byte)"/>.</summary>
+    public static FletValue MakeLengthUnit(byte unit) => FletValue.FromLengthUnit((LengthUnit)unit);
+
     public static bool UnboxBoolean(FletValue value) => value.AsBoolean();
 
     public static sbyte UnboxInt8(FletValue value) => checked((sbyte)value.AsInteger());
@@ -262,6 +272,29 @@ public static class IlDynamicOperations
     public static FletValue GetObjectField(FletValue receiver, int fieldSlot, int classId) =>
         GetObject(receiver, fieldSlot, classId).GetField(fieldSlot);
 
+    public static FletValue MakeRecord(int contextId, int recordId, FletValue[] fields) =>
+        Contexts[contextId].MakeRecord(recordId, fields);
+
+    public static FletValue CopyRecord(int contextId, int recordId, FletValue receiver) =>
+        Contexts[contextId].CopyRecord(recordId, receiver);
+
+    public static FletValue GetRecordField(int contextId, int recordId, int fieldIndex, FletValue receiver) =>
+        Contexts[contextId].GetRecordField(recordId, fieldIndex, receiver);
+
+    public static FletValue UpdateRecordField(
+        int contextId,
+        int recordId,
+        int fieldIndex,
+        FletValue receiver,
+        FletValue value) =>
+        Contexts[contextId].UpdateRecordField(recordId, fieldIndex, receiver, value);
+
+    public static FletValue MakeFunctionValue(int contextId, int functionId) =>
+        Contexts[contextId].MakeFunctionValue(functionId);
+
+    public static FletValue CallFunctionValue(int contextId, FletValue target, FletValue[] arguments) =>
+        Contexts[contextId].CallFunctionValue(target, arguments);
+
     public static FletValue CallObjectMethod(FletValue receiver, string memberName, FletValue[] arguments)
     {
         if (receiver.Kind != FletValueKind.Object)
@@ -442,8 +475,34 @@ public static class IlDynamicOperations
         string filePath,
         int spanStart,
         int spanLength) =>
-        Contexts[contextId].InvokeNativeMember(
-            receiver, memberName, NativeMemberKind.Property, [], filePath, spanStart, spanLength);
+        TryGetInlineLengthProperty(receiver, memberName, out FletValue inlineMember)
+            ? inlineMember
+            : Contexts[contextId].InvokeNativeMember(
+                receiver, memberName, NativeMemberKind.Property, [], filePath, spanStart, spanLength);
+
+    /// <summary>
+    /// Mirrors the inline Length members the VM answers directly (see the property path of
+    /// <c>FletVirtualMachine</c>). A Length is not a host-registered type, so the member would otherwise be
+    /// reported as missing by typed IL while the VM resolves it.
+    /// </summary>
+    private static bool TryGetInlineLengthProperty(FletValue receiver, string memberName, out FletValue member)
+    {
+        if (receiver.Kind == FletValueKind.Length)
+        {
+            switch (memberName)
+            {
+                case "value":
+                    member = FletValue.FromFloat(receiver.AsLength().Value);
+                    return true;
+                case "unit":
+                    member = FletValue.FromLengthUnit(receiver.AsLength().Unit);
+                    return true;
+            }
+        }
+
+        member = FletValue.Null;
+        return false;
+    }
 
     public static FletValue CallNativeMethod(
         int contextId,
@@ -642,6 +701,149 @@ public static class IlDynamicOperations
                 if (parts.Length >= 2 && parts[0] == "Froglet" && int.TryParse(parts[1], out int id))
                     _methods[id] = new WeakReference<MethodInfo>(method);
             }
+        }
+
+        /// <summary>
+        /// The four record operations mirror the virtual machine's handlers field for field, including the
+        /// assignability check and the struct copy, so a record built here is the record the VM would build.
+        /// </summary>
+        public FletValue MakeRecord(int recordId, FletValue[] fields)
+        {
+            FletRecordDefinition definition = RecordDefinition(recordId);
+            if (fields.Length != definition.Fields.Count)
+                throw new InvalidOperationException("FLET9016: Record bytecode contains an invalid field count.");
+
+            for (int index = 0; index < fields.Length; index++)
+                EnsureRecordFieldAssignable(definition, index, fields[index]);
+
+            return FletValue.FromRecord(definition, fields);
+        }
+
+        public FletValue CopyRecord(int recordId, FletValue receiver)
+        {
+            FletRecordDefinition definition = RecordDefinition(recordId);
+            FletRecordValue record = ExpectRecord(definition, receiver);
+            return FletValue.FromRecord(definition, record.Fields);
+        }
+
+        public FletValue GetRecordField(int recordId, int fieldIndex, FletValue receiver)
+        {
+            FletRecordDefinition definition = RecordDefinition(recordId);
+            EnsureFieldIndex(definition, fieldIndex);
+            return CopyValue(ExpectRecord(definition, receiver).GetField(fieldIndex));
+        }
+
+        public FletValue UpdateRecordField(int recordId, int fieldIndex, FletValue receiver, FletValue value)
+        {
+            FletRecordDefinition definition = RecordDefinition(recordId);
+            EnsureFieldIndex(definition, fieldIndex);
+            FletRecordValue record = ExpectRecord(definition, receiver);
+            EnsureRecordFieldAssignable(definition, fieldIndex, value);
+            return FletValue.FromRecord(definition, record.WithField(fieldIndex, value).Fields);
+        }
+
+        private FletRecordDefinition RecordDefinition(int recordId)
+        {
+            if ((uint)recordId >= (uint)module.Records.Count)
+                throw new InvalidOperationException("FLET9016: Record bytecode contains an invalid record id.");
+            return module.Records[recordId];
+        }
+
+        private static void EnsureFieldIndex(FletRecordDefinition definition, int fieldIndex)
+        {
+            if ((uint)fieldIndex >= (uint)definition.Fields.Count)
+                throw new InvalidOperationException("FLET9016: Record field bytecode contains invalid metadata.");
+        }
+
+        private static FletRecordValue ExpectRecord(FletRecordDefinition definition, FletValue receiver)
+        {
+            if (receiver.Kind != FletValueKind.Record ||
+                !ReferenceEquals(receiver.AsRecord().Definition, definition))
+            {
+                throw new InvalidOperationException($"FLET2005: Expected record '{definition.Name}'.");
+            }
+            return receiver.AsRecord();
+        }
+
+        private void EnsureRecordFieldAssignable(FletRecordDefinition definition, int fieldIndex, FletValue value)
+        {
+            FletRecordFieldDefinition field = definition.Fields[fieldIndex];
+            if (FletVirtualMachine.IsRuntimeValueAssignableTo(
+                    module, value, field.RuntimeTypeName ?? field.TypeName))
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"FLET2005: Record field '{definition.Name}.{field.Name}' expects '{field.TypeName}', " +
+                $"but found '{FletTypeFacts.GetTypeName(value)}'.");
+        }
+
+        /// <summary>
+        /// Builds a function value owned by this typed IL module. Only capture-free functions reach here: a
+        /// captured cell is shared state the VM and typed IL do not hold in the same place, so the lowerer
+        /// keeps those on the VM.
+        /// </summary>
+        public FletValue MakeFunctionValue(int functionId)
+        {
+            if ((uint)functionId >= (uint)module.Functions.Count)
+                throw new InvalidOperationException("FLET9008: Closure references an unknown function.");
+
+            FletFunction target = module.Functions[functionId];
+            if (target.Captures.Count != 0)
+            {
+                throw new InvalidOperationException(
+                    "FLET9012: Typed IL only builds function values that capture nothing.");
+            }
+
+            return FletValue.FromClosure(new FletClosure(null, functionId, target, []));
+        }
+
+        /// <summary>
+        /// Calls a function value built by this module. A value owned by a virtual machine, or by another
+        /// module, is refused with the same code the VM uses for the mirror case.
+        /// </summary>
+        public FletValue CallFunctionValue(FletValue target, FletValue[] arguments)
+        {
+            if (target.Kind != FletValueKind.Function)
+            {
+                throw new InvalidOperationException(
+                    "FLET2028: The called value is not a function belonging to this runtime.");
+            }
+
+            FletClosure closure = target.AsClosure();
+            if (closure.Owner is not null ||
+                (uint)closure.FunctionId >= (uint)module.Functions.Count ||
+                !ReferenceEquals(module.Functions[closure.FunctionId], closure.Function))
+            {
+                throw new InvalidOperationException(
+                    "FLET2028: The called value is not a function belonging to this runtime.");
+            }
+
+            if (arguments.Length != closure.Function.ParameterCount)
+            {
+                throw new InvalidOperationException(
+                    $"FLET2029: Function expects {closure.Function.ParameterCount} argument(s), " +
+                    $"but received {arguments.Length}.");
+            }
+
+            if (!_methods.TryGetValue(closure.FunctionId, out WeakReference<MethodInfo>? weak) ||
+                !weak.TryGetTarget(out MethodInfo? method))
+            {
+                throw new InvalidOperationException(
+                    "FLET2028: The called function value has no compiled method in this module.");
+            }
+
+            ParameterInfo[] parameters = method.GetParameters();
+            object?[] converted = new object?[parameters.Length];
+            for (int index = 0; index < parameters.Length; index++)
+            {
+                converted[index] = FletIlCompiledFunction.ConvertFletValue(
+                    arguments[index], parameters[index].ParameterType);
+            }
+
+            object? result = method.Invoke(null, converted);
+            return result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);
         }
 
         public FletValue CreateObject(int classId)

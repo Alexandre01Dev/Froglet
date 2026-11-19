@@ -43,10 +43,18 @@ public sealed partial class FletVirtualMachine
         }
         if (value.Kind == FletValueKind.Record)
             return expectedTypeName == FletTypeFacts.Any;
-        if (value.Kind == FletValueKind.Function && FletTypeFacts.IsFunctionType(expectedTypeName) &&
-            !ReferenceEquals(value.AsClosure().Owner._module, module))
+        if (value.Kind == FletValueKind.Function && FletTypeFacts.IsFunctionType(expectedTypeName))
         {
-            return false;
+            // A function value only satisfies a function contract of the module that declares it. A closure
+            // built by a virtual machine carries that machine; one built by typed IL carries no owner, so it
+            // is checked through the function it points at instead.
+            FletClosure closure = value.AsClosure();
+            bool belongsToModule = closure.Owner is { } owner
+                ? ReferenceEquals(owner._module, module)
+                : (uint)closure.FunctionId < (uint)module.Functions.Count &&
+                  ReferenceEquals(module.Functions[closure.FunctionId], closure.Function);
+            if (!belongsToModule)
+                return false;
         }
         return FletTypeFacts.IsValueAssignableTo(value, expectedTypeName);
     }

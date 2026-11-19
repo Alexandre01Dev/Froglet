@@ -796,9 +796,13 @@ accept positional arguments only: named arguments and omitted defaults remain av
 calls. Lambda and nested-function parameter defaults are not supported. Dynamic calls and closure creation are
 conservatively rejected in real-time callbacks (`FLET5004`).
 
-The VM executes function values and closure cells. The typed IL backend intentionally reports `FLETIL1405` for closure
-bytecode, captured locals or function-type signatures and falls back to the VM; unrelated functions remain eligible for
-IL. Function values preserve identity, not structural equality.
+The VM executes function values and closure cells. Typed IL lowers a function value that **captures nothing**: it
+builds the value, calls it, and refuses any value that does not belong to its own module, exactly as the VM refuses a
+closure from another runtime (`FLET2028`). It still reports `FLETIL1405` for captured cells, captured locals and
+function-type signatures, and falls back to the VM for those; unrelated functions remain eligible for IL. A function
+value built by typed IL carries no owning virtual machine, so the VM refuses to call it and refuses it as a function
+contract, which keeps the two backends from sharing a value neither could execute for the other. Function values
+preserve identity, not structural equality.
 
 Defaults and named arguments are bound entirely at compile time for calls to statically resolved Froglet functions,
 methods (instance, static, `super`) and constructors. A call is rewritten into a positional call in parameter order,
@@ -1815,8 +1819,11 @@ also execute user code and must not recursively compare or hash cyclic object gr
 Record immutability is shallow. Record fields cannot be rebound, and nested `struct` values retain their value-copy
 boundaries when records are built or read. Reference-like field values such as `List`, `Map`, Froglet class objects, and
 native objects are shared, not recursively frozen or cloned; mutating a referenced collection/object is still observable
-through every record that holds it. Typed IL does not lower record construction, field access, or updates yet and returns
-the explicit `FLETIL1406` (`RecordUnsupported`) fallback; the VM supports this record subset.
+through every record that holds it. Typed IL lowers record construction, copy, field access and copy-with
+updates as dynamic values, applying the same field assignability rule as the VM, so both backends refuse the same
+program with `FLET2005`. It still returns the explicit `FLETIL1406` (`RecordUnsupported`) fallback when a record type
+appears in a function signature, an object field type, a type test or an object method signature; those functions run
+on the VM.
 
 ### 16.3 Unit Values
 
@@ -1831,8 +1838,10 @@ as the inline value `Length { value: Float, unit: LengthUnit }`; `length.value` 
 scalar and one dimensional value, while `/` accepts a dimensional left operand and scalar right operand. Unit-aware
 operations preserve the dimension and Length unit. No relative-unit conversion is attempted without viewport, font, or
 container context. Statically known mismatches use `FLET1246`/`FLET1247`; when a mutable or dynamic Length's unit is
-unknown, the VM checks it at runtime and reports `FLET2001` on a mismatch. Typed IL reports `FLETIL1404` and uses the
-VM fallback for Length and LengthUnit values not yet supported by its value lowering.
+unknown, the VM checks it at runtime and reports `FLET2001` on a mismatch. Typed IL lowers Length and LengthUnit
+constants as dynamic values and reuses the same unit rules, so a function that only uses dimensional values no longer
+falls back to the VM; `.value` and `.unit` resolve on both backends. `FLETIL1404` is retained as a reserved code and is
+no longer produced.
 
 ## 17. Out of Scope for Froglet 0.1
 
