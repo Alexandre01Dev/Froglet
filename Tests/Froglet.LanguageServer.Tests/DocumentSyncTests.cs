@@ -145,6 +145,46 @@ public sealed class DocumentSyncTests
     }
 
     [Fact]
+    public async Task Closing_and_reopening_the_same_URI_and_version_uses_the_reopened_snapshot()
+    {
+        await using LspTestClient client = LspTestClient.Start();
+        await client.InitializeAsync(RepositoryLayout.Root);
+
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "reopen-same-version.flet"));
+        await client.NotifyAsync("textDocument/didOpen", new JsonObject
+        {
+            ["textDocument"] = TextDocumentItem(uri, "print(ancien_nom)", version: 1),
+        });
+        await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            parameters => parameters.GetProperty("uri").GetString() == uri
+                && parameters.GetProperty("diagnostics").GetArrayLength() > 0);
+
+        await client.NotifyAsync("textDocument/didClose", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri },
+        });
+        await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            parameters => parameters.GetProperty("uri").GetString() == uri
+                && parameters.GetProperty("diagnostics").GetArrayLength() == 0);
+
+        await client.NotifyAsync("textDocument/didOpen", new JsonObject
+        {
+            ["textDocument"] = TextDocumentItem(uri, "print(nouveau_nom)", version: 1),
+        });
+        JsonElement reopened = await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            parameters => parameters.GetProperty("uri").GetString() == uri
+                && parameters.GetProperty("diagnostics").GetArrayLength() > 0);
+
+        Assert.Equal(1, reopened.GetProperty("version").GetInt32());
+        Assert.Equal(
+            "Undefined name 'nouveau_nom'.",
+            reopened.GetProperty("diagnostics")[0].GetProperty("message").GetString());
+    }
+
+    [Fact]
     public async Task DidSave_leaves_the_buffer_alone()
     {
         await using LspTestClient client = LspTestClient.Start();

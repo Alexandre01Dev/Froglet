@@ -46,7 +46,7 @@ public sealed class DocumentSyncHandler : TextDocumentSyncHandlerBase
             item.Text);
 
         ServerLog.Debug($"didOpen {state.FilePath} v{state.Version} ({state.Content.Length} units)");
-        await _broker.NotifyChangedAsync(state, cancellationToken);
+        await _broker.NotifyOpenedAsync(state, cancellationToken);
         return Unit.Value;
     }
 
