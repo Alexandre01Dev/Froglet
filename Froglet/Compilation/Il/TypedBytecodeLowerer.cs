@@ -731,9 +731,9 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.CopyRecord:
             case OpCode.GetRecordField:
             case OpCode.UpdateRecordField:
-                failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
-                    "Immutable record values require the VM backend.", function, instruction);
-                return false;
+                if (!TryTransferRecordOperation(function, instruction, state, out failureReason))
+                    return false;
+                break;
             case OpCode.CreateObject:
                 if ((uint)instruction.Operand >= (uint)_module.Classes.Count)
                 {
@@ -1121,6 +1121,85 @@ internal sealed class TypedBytecodeLowerer(
             return false;
         }
         state.Stack.Add(returnType.IsVoid ? IlValueType.Null : returnType);
+        return true;
+    }
+
+    /// <summary>
+    /// Record values travel as dynamic values. Construction, copy, field read and copy-with each pop what the
+    /// virtual machine pops and push what it pushes; the runtime helpers apply the same checks it applies.
+    /// </summary>
+    private bool TryTransferRecordOperation(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out FletIlFallbackReason? failureReason)
+    {
+        failureReason = null;
+        bool indexedByField = instruction.OpCode is OpCode.GetRecordField or OpCode.UpdateRecordField;
+        int recordId = indexedByField ? instruction.Operand2 : instruction.Operand;
+        if ((uint)recordId >= (uint)_module.Records.Count)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidMetadataReference,
+                $"Function '{caller.Name}' uses an unknown record.",
+                caller,
+                instruction);
+            return false;
+        }
+
+        FletRecordDefinition definition = _module.Records[recordId];
+        if (indexedByField && (uint)instruction.Operand >= (uint)definition.Fields.Count)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidMetadataReference,
+                $"Function '{caller.Name}' uses an unknown field of record '{definition.Name}'.",
+                caller,
+                instruction);
+            return false;
+        }
+
+        switch (instruction.OpCode)
+        {
+            case OpCode.MakeRecord:
+                if (instruction.Operand2 != definition.Fields.Count)
+                {
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Record '{definition.Name}' is built with an invalid field count.",
+                        caller,
+                        instruction);
+                    return false;
+                }
+                for (int index = 0; index < definition.Fields.Count; index++)
+                {
+                    if (!TryPop(caller, instruction, state, out _, out failureReason))
+                        return false;
+                }
+                break;
+            case OpCode.CopyRecord:
+                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                    return false;
+                break;
+            case OpCode.GetRecordField:
+                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                    return false;
+                break;
+            default:
+                if (!TryPop(caller, instruction, state, out _, out failureReason))
+                    return false;
+                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                    return false;
+                break;
+        }
+
+        if (instruction.OpCode == OpCode.GetRecordField)
+        {
+            FletRecordFieldDefinition field = definition.Fields[instruction.Operand];
+            state.Stack.Add(IlValueType.FromDynamic(field.TypeName ?? FletTypeFacts.Any));
+            return true;
+        }
+
+        state.Stack.Add(IlValueType.FromDynamic(definition.Name));
         return true;
     }
 

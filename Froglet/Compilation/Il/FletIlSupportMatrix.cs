@@ -243,7 +243,9 @@ public static class FletIlSupportMatrix
             FletIlFallbackCategory.Construct,
             FletIlSupportLevel.TemporarilyLimited,
             "immutable record value",
-            "Immutable record construction, field access, and copy-with updates require the VM backend."),
+            "Typed IL lowers record construction, copy, field access and copy-with updates; a record type reaching " +
+            "a function signature, an object field type, a type test or an object method signature still requires " +
+            "the VM backend."),
         Entry(
             FletIlFallbackCode.NativeHostMissing,
             FletIlFallbackCategory.NativeInterop,

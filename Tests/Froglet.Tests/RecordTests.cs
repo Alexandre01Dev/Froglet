@@ -14,6 +14,85 @@ public sealed class RecordTests
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
 
     [Fact]
+    public void Il_LowersRecordOperationsAndAgreesWithTheVm()
+    {
+        // Construction, field read and copy-with, all inside the module initializer so that no function
+        // signature mentions a record: those still fall back, and this test is about the four opcodes.
+        const string source = """
+            record Person { name: String, age: Int }
+            var ada = Person(name: "Ada", age: 36);
+            var older = ada with { age: 37 };
+            var renamed = older with { name: "Ada Lovelace" };
+            print(ada.name);
+            print(str(ada.age));
+            print(renamed.name);
+            print(str(renamed.age));
+            print(str(ada == older));
+            print(str(ada == Person(name: "Ada", age: 36)));
+            """;
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = CreateHost(vmOutput);
+        FletCompilationResult vmCompilation = FletCompilation.Create(source).Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join("\n", vmCompilation.Diagnostics));
+        FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        Assert.True(vm.Execute().IsSuccess);
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = CreateHost(ilOutput);
+        FletCompilationResult ilCompilation = FletCompilation.Create(source).Compile(ilHost);
+        Assert.True(ilCompilation.IsSuccess, string.Join("\n", ilCompilation.Diagnostics));
+        FletIlModuleCompilationResult il = new FletIlCompiler(ilCompilation.Module!, ilHost).CompileModule();
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        using FletIlCompiledModule ilModule = il.Module!;
+        ilModule.Initialize();
+
+        Assert.Equal(
+            "Ada\n36\nAda Lovelace\n37\nfalse\ntrue\n",
+            vmOutput.ToString().ReplaceLineEndings("\n"));
+        Assert.Equal(
+            vmOutput.ToString().ReplaceLineEndings("\n"),
+            ilOutput.ToString().ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void Il_RefusesARecordFieldValueTheCheckerCannotProveLikeTheVm()
+    {
+        // A value taken out of a List is dynamic, so the checker cannot prove the field's type and both
+        // backends have to check it when the record is built. They must refuse the same program: the
+        // helper reuses the virtual machine's own assignability rule rather than a second copy of it.
+        const string source = """
+            record Person { age: Int }
+            fun pick(flag: Bool) {
+                if (flag) {
+                    return "old";
+                }
+                return 1;
+            }
+            var built = Person(age: pick(true));
+            """;
+
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(Host);
+        // Asserted rather than tolerated: if the checker ever refuses this statically, this test must fail
+        // loudly instead of quietly passing without exercising either backend.
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+
+        FletVirtualMachine vm = new(compilation.Module!, Host);
+        FletExecutionResult vmResult = vm.Execute();
+        Assert.False(vmResult.IsSuccess);
+        Assert.Equal("FLET2005", vmResult.Error?.Code);
+
+        FletIlModuleCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileModule();
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        using FletIlCompiledModule ilModule = il.Module!;
+        Exception failure = Assert.ThrowsAny<Exception>(() => ilModule.Initialize());
+        Assert.Contains("FLET2005", failure.ToString(), StringComparison.Ordinal);
+    }
+
+    private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
+        .AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
+
+    [Fact]
     public void Parse_RecordDeclarationsAndCopyWithUpdates()
     {
         SyntaxTree tree = SyntaxTree.Parse("""

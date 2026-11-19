@@ -1819,8 +1819,11 @@ also execute user code and must not recursively compare or hash cyclic object gr
 Record immutability is shallow. Record fields cannot be rebound, and nested `struct` values retain their value-copy
 boundaries when records are built or read. Reference-like field values such as `List`, `Map`, Froglet class objects, and
 native objects are shared, not recursively frozen or cloned; mutating a referenced collection/object is still observable
-through every record that holds it. Typed IL does not lower record construction, field access, or updates yet and returns
-the explicit `FLETIL1406` (`RecordUnsupported`) fallback; the VM supports this record subset.
+through every record that holds it. Typed IL lowers record construction, copy, field access and copy-with
+updates as dynamic values, applying the same field assignability rule as the VM, so both backends refuse the same
+program with `FLET2005`. It still returns the explicit `FLETIL1406` (`RecordUnsupported`) fallback when a record type
+appears in a function signature, an object field type, a type test or an object method signature; those functions run
+on the VM.
 
 ### 16.3 Unit Values
 

@@ -67,7 +67,9 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Nongeneric immutable records with required typed named fields, structural equality/hash/display, immutable field
   access, fresh `with { field: value }` updates, and shallow reference-field semantics; exported records flow through
   source-module imports and records flow through functions, lists, map keys, enum/Result payloads, and returns. VM
-  execution is supported; typed IL reports FLETIL1406.
+  execution is supported; typed IL lowers the four record operations (construction, copy, field read, copy-with) as
+  dynamic values with the same assignability check, and reports FLETIL1406 only when a record type reaches a
+  signature, an object field type, a type test or an object method signature.
 - [ ] Match-based type narrowing, enum imports, record field patterns, generic user-defined types, newtypes,
   `ReadList<T>` / `ReadMap<K, V>`, and read-only views remain open A7 work
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns

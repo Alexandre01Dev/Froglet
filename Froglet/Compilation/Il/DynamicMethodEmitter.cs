@@ -477,6 +477,13 @@ internal sealed class DynamicMethodEmitter(
             case FletOpCode.CallFlet:
                 EmitFletCall(il, instruction, state, functions, methods, contextField);
                 break;
+            case FletOpCode.MakeRecord:
+            case FletOpCode.CopyRecord:
+            case FletOpCode.GetRecordField:
+            case FletOpCode.UpdateRecordField:
+                EmitRecordOperation(il, instruction, state, contextField);
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
             case FletOpCode.MakeClosure:
                 il.Emit(OpCodes.Ldsfld, contextField);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
@@ -988,6 +995,70 @@ internal sealed class DynamicMethodEmitter(
             il.MarkLabel(skipWriteBack);
         }
         il.Emit(OpCodes.Ldloc, result);
+    }
+
+    /// <summary>
+    /// The four record operations. Each one hands the runtime helper what the virtual machine would have on
+    /// its stack, in the same order, and the helper applies the same checks.
+    /// </summary>
+    private static void EmitRecordOperation(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder contextField)
+    {
+        switch (instruction.OpCode)
+        {
+            case FletOpCode.MakeRecord:
+            {
+                EmitDynamicArray(il, state, instruction.Operand2);
+                LocalBuilder fields = il.DeclareLocal(typeof(FletValue[]));
+                il.Emit(OpCodes.Stloc, fields);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Ldloc, fields);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeRecord)));
+                return;
+            }
+            case FletOpCode.CopyRecord:
+            {
+                LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+                il.Emit(OpCodes.Stloc, receiver);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Ldloc, receiver);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CopyRecord)));
+                return;
+            }
+            case FletOpCode.GetRecordField:
+            {
+                LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+                il.Emit(OpCodes.Stloc, receiver);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Ldloc, receiver);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetRecordField)));
+                return;
+            }
+            default:
+            {
+                // The updated value may still carry a concrete IL type, so it is widened before it crosses
+                // into the helper; the receiver is already dynamic by the lowerer's own rule.
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+                LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+                il.Emit(OpCodes.Stloc, value);
+                il.Emit(OpCodes.Stloc, receiver);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Ldloc, receiver);
+                il.Emit(OpCodes.Ldloc, value);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.UpdateRecordField)));
+                return;
+            }
+        }
     }
 
     /// <summary>

@@ -272,6 +272,23 @@ public static class IlDynamicOperations
     public static FletValue GetObjectField(FletValue receiver, int fieldSlot, int classId) =>
         GetObject(receiver, fieldSlot, classId).GetField(fieldSlot);
 
+    public static FletValue MakeRecord(int contextId, int recordId, FletValue[] fields) =>
+        Contexts[contextId].MakeRecord(recordId, fields);
+
+    public static FletValue CopyRecord(int contextId, int recordId, FletValue receiver) =>
+        Contexts[contextId].CopyRecord(recordId, receiver);
+
+    public static FletValue GetRecordField(int contextId, int recordId, int fieldIndex, FletValue receiver) =>
+        Contexts[contextId].GetRecordField(recordId, fieldIndex, receiver);
+
+    public static FletValue UpdateRecordField(
+        int contextId,
+        int recordId,
+        int fieldIndex,
+        FletValue receiver,
+        FletValue value) =>
+        Contexts[contextId].UpdateRecordField(recordId, fieldIndex, receiver, value);
+
     public static FletValue MakeFunctionValue(int contextId, int functionId) =>
         Contexts[contextId].MakeFunctionValue(functionId);
 
@@ -684,6 +701,82 @@ public static class IlDynamicOperations
                 if (parts.Length >= 2 && parts[0] == "Froglet" && int.TryParse(parts[1], out int id))
                     _methods[id] = new WeakReference<MethodInfo>(method);
             }
+        }
+
+        /// <summary>
+        /// The four record operations mirror the virtual machine's handlers field for field, including the
+        /// assignability check and the struct copy, so a record built here is the record the VM would build.
+        /// </summary>
+        public FletValue MakeRecord(int recordId, FletValue[] fields)
+        {
+            FletRecordDefinition definition = RecordDefinition(recordId);
+            if (fields.Length != definition.Fields.Count)
+                throw new InvalidOperationException("FLET9016: Record bytecode contains an invalid field count.");
+
+            for (int index = 0; index < fields.Length; index++)
+                EnsureRecordFieldAssignable(definition, index, fields[index]);
+
+            return FletValue.FromRecord(definition, fields);
+        }
+
+        public FletValue CopyRecord(int recordId, FletValue receiver)
+        {
+            FletRecordDefinition definition = RecordDefinition(recordId);
+            FletRecordValue record = ExpectRecord(definition, receiver);
+            return FletValue.FromRecord(definition, record.Fields);
+        }
+
+        public FletValue GetRecordField(int recordId, int fieldIndex, FletValue receiver)
+        {
+            FletRecordDefinition definition = RecordDefinition(recordId);
+            EnsureFieldIndex(definition, fieldIndex);
+            return CopyValue(ExpectRecord(definition, receiver).GetField(fieldIndex));
+        }
+
+        public FletValue UpdateRecordField(int recordId, int fieldIndex, FletValue receiver, FletValue value)
+        {
+            FletRecordDefinition definition = RecordDefinition(recordId);
+            EnsureFieldIndex(definition, fieldIndex);
+            FletRecordValue record = ExpectRecord(definition, receiver);
+            EnsureRecordFieldAssignable(definition, fieldIndex, value);
+            return FletValue.FromRecord(definition, record.WithField(fieldIndex, value).Fields);
+        }
+
+        private FletRecordDefinition RecordDefinition(int recordId)
+        {
+            if ((uint)recordId >= (uint)module.Records.Count)
+                throw new InvalidOperationException("FLET9016: Record bytecode contains an invalid record id.");
+            return module.Records[recordId];
+        }
+
+        private static void EnsureFieldIndex(FletRecordDefinition definition, int fieldIndex)
+        {
+            if ((uint)fieldIndex >= (uint)definition.Fields.Count)
+                throw new InvalidOperationException("FLET9016: Record field bytecode contains invalid metadata.");
+        }
+
+        private static FletRecordValue ExpectRecord(FletRecordDefinition definition, FletValue receiver)
+        {
+            if (receiver.Kind != FletValueKind.Record ||
+                !ReferenceEquals(receiver.AsRecord().Definition, definition))
+            {
+                throw new InvalidOperationException($"FLET2005: Expected record '{definition.Name}'.");
+            }
+            return receiver.AsRecord();
+        }
+
+        private void EnsureRecordFieldAssignable(FletRecordDefinition definition, int fieldIndex, FletValue value)
+        {
+            FletRecordFieldDefinition field = definition.Fields[fieldIndex];
+            if (FletVirtualMachine.IsRuntimeValueAssignableTo(
+                    module, value, field.RuntimeTypeName ?? field.TypeName))
+            {
+                return;
+            }
+
+            throw new InvalidOperationException(
+                $"FLET2005: Record field '{definition.Name}.{field.Name}' expects '{field.TypeName}', " +
+                $"but found '{FletTypeFacts.GetTypeName(value)}'.");
         }
 
         /// <summary>
