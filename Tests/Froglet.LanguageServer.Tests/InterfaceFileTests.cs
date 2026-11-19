@@ -1,8 +1,10 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Froglet.Hosting;
 using Froglet.LanguageServer.Engine;
 using Froglet.LanguageServer.Language;
 using Froglet.LanguageServer.Tests.Harness;
+using Froglet.StandardLibrary;
 using Xunit;
 
 namespace Froglet.LanguageServer.Tests;
@@ -49,6 +51,49 @@ public sealed class InterfaceFileTests : IDisposable
         Assert.Contains("texture", createSprite.Signature);
         // The doc comment above the declaration becomes hover documentation.
         Assert.Contains("sprite", createSprite.Summary!, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Standard_interface_reader_preserves_all_current_declarations_and_signatures(bool windowsLineEndings)
+    {
+        string path = Path.Combine(RepositoryLayout.Root, "Froglet", "Interfaces", "std.fleti");
+        string source = File.ReadAllText(path).Replace("\r\n", "\n");
+        if (windowsLineEndings)
+        {
+            source = source.Replace("\n", "\r\n");
+        }
+        InterfaceModule parsed = InterfaceFileReader.Parse(source, "unexpected");
+        FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null)).Build();
+        IReadOnlyList<NativeFunctionDescriptor> functions = host.GetFunctionsForModule("std");
+        IReadOnlyList<NativeTypeDescriptor> types = host.GetTypesForModule("std");
+        IReadOnlyList<NativeMemberDescriptor> members = host.GetMembersForModule("std");
+
+        Assert.Equal("std", parsed.ModuleName);
+        LibraryEntry print = Assert.Single(parsed.Globals, item => item.Name == "print");
+        Assert.StartsWith("Writes values to the host output separated by spaces.", print.Summary);
+        Assert.DoesNotContain("Library version:", print.Summary!);
+        Assert.DoesNotContain("Froglet API:", print.Summary!);
+        Assert.Equal(functions.Where(item => !item.IsConstructor).Select(item => item.Signature)
+                .Order(StringComparer.Ordinal),
+            parsed.Globals.Where(item => item.Kind == LibraryEntryKind.Function).Select(item => item.Signature)
+                .Order(StringComparer.Ordinal));
+        Assert.Equal(types.Select(item => item.Name).Order(StringComparer.Ordinal),
+            parsed.Globals.Where(item => item.Kind == LibraryEntryKind.Type).Select(item => item.Name)
+                .Order(StringComparer.Ordinal));
+        Assert.DoesNotContain(parsed.Globals, item => item.Kind == LibraryEntryKind.Event);
+        Assert.Empty(host.GetEventsForModule("std"));
+        Assert.DoesNotContain(functions, item => item.IsConstructor);
+        Assert.Equal(members.Select(item => (item.TypeName, item.Name, item.Signature,
+                    Kind: item.Kind == NativeMemberKind.Property ? LibraryEntryKind.Property : LibraryEntryKind.Method))
+                .OrderBy(item => item.TypeName, StringComparer.Ordinal).ThenBy(item => item.Name, StringComparer.Ordinal),
+            parsed.MembersByType.SelectMany(pair => pair.Value.Select(item =>
+                    (TypeName: pair.Key, item.Name, item.Signature, item.Kind)))
+                .OrderBy(item => item.TypeName, StringComparer.Ordinal).ThenBy(item => item.Name, StringComparer.Ordinal));
+        // The server reader does not expose version, safety, writable, ref or variadic metadata as
+        // typed fields. The renderer/descriptor equality test covers those facts without pretending
+        // this reader can round-trip them.
     }
 
     [Fact]

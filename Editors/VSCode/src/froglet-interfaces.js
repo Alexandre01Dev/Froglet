@@ -13,6 +13,7 @@ function parseInterface(source, filePath, priority = 0) {
   const events = [];
   const types = [];
   let moduleName = "";
+  let readingModuleHeaders = false;
 
   while (state.cursor < tokens.length) {
     collectDocumentation(state);
@@ -34,7 +35,14 @@ function parseInterface(source, filePath, priority = 0) {
       skipTo(state, ";");
       take(state, ";");
       state.pendingDocumentation = [];
+      readingModuleHeaders = true;
       continue;
+    }
+    if (readingModuleHeaders) {
+      // Renderer headers describe the module, not the first native declaration.
+      state.pendingDocumentation = state.pendingDocumentation.filter((entry) =>
+        !/^\/\/\/\s*(?:Library version|Froglet API):\s*\S+\s*$/u.test(entry.text));
+      readingModuleHeaders = false;
     }
     if (token.text !== "native") {
       advance(state);

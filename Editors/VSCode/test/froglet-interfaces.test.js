@@ -25,7 +25,18 @@ test("interface parser preserves modules, declarations, documentation, parameter
   assert.equal(parsed.moduleName, "std");
   assert.equal(parsed.functions[0].signature, "print(values?: Any...): Void");
   assert.equal(parsed.functions[0].isVariadic, true);
-  assert.deepEqual(parsed.types.map((type) => type.name), ["List", "Map", "String"]);
+  assert.equal(parsed.functions[0].documentation, "Writes values to the host output separated by spaces.");
+  for (const name of ["Error", "List", "Map", "String"]) {
+    assert.ok(parsed.types.some((type) => type.name === name), `Missing standard type ${name}`);
+  }
+  const error = parsed.types.find((type) => type.name === "Error");
+  for (const name of ["code", "filePath", "message"]) {
+    const member = error.members.find((candidate) => candidate.name === name);
+    assert.equal(member.signature, `${name}: String`);
+    assert.equal(member.isWritable, false);
+    assert.equal(member.realTimeSafe, true);
+    assert.equal(member.mayAllocate, false);
+  }
   assert.equal(get.signature, "get(key: Any, fallback?: Any): Any");
   assert.equal(get.parameters[0].description, "Key to read.");
   assert.equal(get.parameters[1].optional, true);
@@ -33,6 +44,49 @@ test("interface parser preserves modules, declarations, documentation, parameter
   assert.equal(get.mayAllocate, false);
   assert.equal(source.slice(get.start, get.end), "get");
   assert.match(source.slice(get.declarationStart, get.start), /@param fallback/u);
+});
+
+test("all standard physical declarations agree with generated editor descriptors", () => {
+  const filePath = path.join(extensionRoot, "interfaces/std.fleti");
+  const source = readFileSync(filePath, "utf8");
+  const expectedFunctions = language.nativeSymbols.filter((entry) => entry.module === "std");
+  const expectedMembers = language.typeMembers.filter((entry) => entry.module === "std");
+  const byName = (left, right) => left.name.localeCompare(right.name);
+  for (const text of [source, source.replace(/\r?\n/gu, "\r\n")]) {
+    const parsed = parseInterface(text, filePath);
+    const members = parsed.types.flatMap((type) => type.members);
+    assert.deepEqual(parsed.functions.map((entry) => entry.name).sort(),
+      expectedFunctions.map((entry) => entry.name).sort());
+    assert.deepEqual(members.map((entry) => `${entry.type}.${entry.name}`).sort(),
+      expectedMembers.map((entry) => `${entry.type}.${entry.name}`).sort());
+    assert.equal(parsed.events.length, 0);
+    assert.ok(parsed.types.every((type) => !type.constructor));
+
+    for (const actual of [...parsed.functions, ...members].sort(byName)) {
+      const expected = actual.kind === "function"
+        ? expectedFunctions.find((entry) => entry.name === actual.name)
+        : expectedMembers.find((entry) => entry.type === actual.type && entry.name === actual.name);
+      // List<T> is a compiler/editor specialization of the host's raw List/Any contract.
+      const rawType = (type) => actual.type === "List" && type === "T" ? "Any" : type;
+      const rawSignature = actual.type === "List" ? expected.signature.replace(/\bT\b/gu, "Any") : expected.signature;
+      assert.equal(actual.kind, expected.kind ?? "function");
+      assert.equal(actual.signature, rawSignature);
+      assert.equal(actual.returnType, rawType(expected.returnType));
+      assert.equal(actual.realTimeSafe, expected.realTimeSafe);
+      assert.equal(actual.mayAllocate, expected.mayAllocate);
+      assert.equal(actual.isVariadic, expected.isVariadic);
+      if (actual.kind === "property") assert.equal(actual.isWritable, expected.isWritable);
+      assert.equal(actual.documentation, expected.documentation);
+      assert.deepEqual(actual.parameters.map((parameter) => ({
+        name: parameter.name, type: parameter.type, optional: parameter.optional,
+        variadic: parameter.variadic, reference: parameter.reference, description: parameter.description
+      })), expected.parameters.map((parameter, index) => ({
+        name: parameter.name, type: rawType(parameter.type), optional: parameter.optional ?? false,
+        variadic: parameter.variadic ?? (expected.isVariadic && index === expected.parameters.length - 1),
+        reference: parameter.reference ?? parameter.isReference ?? false, description: parameter.description
+      })));
+    }
+  }
 });
 
 test("interface index prefers higher-priority physical declarations and retains generated fallback", () => {

@@ -883,7 +883,7 @@ public final class FrogletGeneratedSyntax {
             true,
             false,
             false,
-            "Returns the number of UTF-16 characters."
+            "Returns the number of UTF-16 code units."
         ),
         new TypeMember(
             "String",

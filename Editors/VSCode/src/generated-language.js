@@ -1244,9 +1244,9 @@ module.exports = {
       "documentation": "Stable Froglet error code, such as FLET4000 for a thrown String.",
       "parameters": [],
       "isVariadic": false,
-      "isWritable": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Error",
@@ -1259,9 +1259,9 @@ module.exports = {
       "documentation": "Human-readable Froglet error message.",
       "parameters": [],
       "isVariadic": false,
-      "isWritable": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "Error",
@@ -1274,9 +1274,9 @@ module.exports = {
       "documentation": "Source file path associated with the error.",
       "parameters": [],
       "isVariadic": false,
-      "isWritable": false,
       "module": "std",
-      "interfaceFileName": "std.fleti"
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     },
     {
       "type": "String",
@@ -1286,7 +1286,7 @@ module.exports = {
       "returnType": "Int",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the number of UTF-16 characters.",
+      "documentation": "Returns the number of UTF-16 code units.",
       "parameters": [],
       "isVariadic": false,
       "module": "std",
