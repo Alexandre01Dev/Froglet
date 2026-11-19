@@ -122,7 +122,7 @@ if (selectedScore != null) {
 }</code></pre>
         <p><code>T</code> exclut <code>null</code> ; <code>T?</code> l’autorise. L’accès sûr <code>?.</code>, le repli <code>??</code> et l’affectation conditionnelle <code>??=</code> évitent de confondre absence et valeur par défaut. <code>??</code> ne choisit la droite que si la gauche est <code>null</code> : <code>false</code> et <code>0</code> restent des valeurs présentes.</p>
         <p>En mode graduel, <code>false</code>, <code>null</code>, zéro, chaîne vide, <code>List</code> vide et <code>Map</code> vide sont faux ; le reste est vrai. L’édition stricte reconnaît <code>edition strict</code> et <code>strict;</code>, mais seule la condition des expressions <code>if</code> exige actuellement <code>Bool</code>.</p>
-        <p><code>match</code> est livré pour les motifs littéraux et le joker <code>_</code>, en instruction ou expression. Les enums fermés (non génériques) peuvent porter des payloads positionnels ; on peut les construire, les comparer, lier leurs payloads et vérifier l’exhaustivité des variantes. Le support est encore partiel : pas de <code>Result</code>, de propagation <code>?</code>, de generics d’enum ni de narrowing après match.</p>
+        <p><code>match</code> est livré pour les motifs littéraux et le joker <code>_</code>, en instruction ou expression. Les enums fermés (non génériques) peuvent porter des payloads positionnels ; on peut les construire, les comparer, lier leurs payloads et vérifier l’exhaustivité des variantes. <code>Result&lt;T, E&gt;</code> est maintenant disponible comme somme intégrée avec <code>Ok</code>, <code>Err</code>, motifs exhaustifs et propagation <code>?</code>. Restent à faire : records, generics définis par l’utilisateur, newtypes, vues de collections et narrowing après match.</p>
         <pre><code class="language-flet" data-froglet-test="literal-match" data-expected="oui&#10;">const isReady: Bool = true;
 const label = match (isReady) {
     true =&gt; "oui",
@@ -141,6 +141,25 @@ fun describe(load: Load): String {
 
 print(describe(Load.Ready(42)));
 print(describe(Load.Failed("oops")));</code></pre>
+        <pre><code class="language-flet" data-froglet-test="result-propagation" data-expected="42&#10;ko&#10;">fun source(flag: Bool): Result&lt;Int, String&gt; {
+    if (flag) { return Ok(42); }
+    return Err("ko");
+}
+
+fun forward(flag: Bool): Result&lt;Int, String&gt; {
+    var value = source(flag)?;
+    return Ok(value);
+}
+
+fun describe(result: Result&lt;Int, String&gt;): String {
+    return match (result) {
+        Ok(value) =&gt; str(value),
+        Err(message) =&gt; message
+    };
+}
+
+print(describe(forward(true)));
+print(describe(forward(false)));</code></pre>
         <p><code>ref</code> exige une cible modifiable et se répète au paramètre et à l’appel. L’alias reste local, ne s’échappe pas ; les types sont invariants. Ce n’est pas une fermeture.</p>
       </section>
 
@@ -285,7 +304,7 @@ class TemporaryResource : Disposable {
 using TemporaryResource resource = TemporaryResource() {
     print("dans le scope");
 }</code></pre>
-        <p><code>defer</code> s’exécute à la sortie de sa portée, en ordre inverse d’enregistrement, y compris lors d’un retour ou d’une erreur. <code>using Type nom = expression { … }</code> appelle automatiquement <code>dispose()</code> sur un objet qui respecte le contrat <code>Disposable</code>. Ce nettoyage déterministe n’est pas un remplacement du ramasse-miettes .NET. <code>match</code> couvre les motifs littéraux, le joker et les variantes des enums fermés (sans generics) ; <code>Result</code> et le <code>?</code> de propagation d’erreur restent à venir. Ici, <code>?</code> sert notamment à écrire un type nullable, comme <code>Int?</code>.</p>
+        <p><code>defer</code> s’exécute à la sortie de sa portée, en ordre inverse d’enregistrement, y compris lors d’un retour ou d’une erreur. <code>using Type nom = expression { … }</code> appelle automatiquement <code>dispose()</code> sur un objet qui respecte le contrat <code>Disposable</code>. Ce nettoyage déterministe n’est pas un remplacement du ramasse-miettes .NET. <code>Result&lt;T, E&gt;</code> est livré pour succès/erreur ; <code>?</code> propage un <code>Err</code> depuis une fonction au retour <code>Result</code> compatible et exécute les <code>defer</code>/<code>finally</code> actifs. Ici, <code>?</code> sert également à écrire un type nullable, comme <code>Int?</code>.</p>
       </section>
 
       <section class="chapter" id="modules-evenements" data-chapter>
@@ -356,9 +375,9 @@ fun adapt(value: Any): String {
             <caption>État du code — ce tableau suit l’inventaire livré, pas les promesses de la spécification.</caption>
             <thead><tr><th scope="col">État</th><th scope="col">Ce que cela signifie sur cette branche</th></tr></thead>
             <tbody>
-              <tr><th scope="row"><span class="badge badge-live">Intégré</span></th><td>Lexer, parser, AST, validations, bytecode, VM ; langage graduel, objets, événements, modules, closures, enums fermés (simples et à payloads) et <code>match</code> sur variantes/littéraux/joker avec exhaustivité ; IL dynamique étendu avec repli explicite ; liaisons natives et interfaces <code>.fleti</code> ; analyseurs hôte ; paquets JSON et lowering contrôlé. L’inventaire indique 840 tests Froglet réussis après l’exemple enum du guide — état de développement, pas une version 0.2 stable.</td></tr>
-              <tr><th scope="row"><span class="badge badge-progress">En stabilisation</span></th><td>Les closures s’exécutent dans la VM ; l’IL typé retombe sur la VM (<code>FLETIL1405</code>). Les enums à payloads utilisent aussi un repli IL explicite ; pas encore de narrowing de type après <code>match</code>. L’IL dynamique reste avancé-bêta ; l’édition stricte n’est implémentée que par morceaux.</td></tr>
-              <tr><th scope="row"><span class="badge badge-planned">Planifié</span></th><td>Enums génériques, <code>Result</code>/<code>Ok</code>/<code>Err</code> et propagation <code>?</code>, records immuables et <code>with</code>, types génériques, newtypes, <code>ReadList</code>/<code>ReadMap</code>, backend AOT persistant, chargement de bytecode sérialisé <code>.fbc</code>, langage serveur partagé, coroutines et <code>async/await</code>, backends Froglet JavaScript/WASM, mode strict général, plugins exécutables et ECS de première partie. Ces éléments ne sont pas livrés.</td></tr>
+              <tr><th scope="row"><span class="badge badge-live">Intégré</span></th><td>Lexer, parser, AST, validations, bytecode, VM ; langage graduel, objets, événements, modules, closures, enums fermés (simples et à payloads), <code>match</code> avec exhaustivité et <code>Result&lt;T, E&gt;</code>/<code>Ok</code>/<code>Err</code>/<code>?</code> sous contrat explicite. L’IL dynamique est étendu avec repli explicite ; liaisons natives et interfaces <code>.fleti</code> ; analyseurs hôte ; paquets JSON et lowering contrôlé. L’inventaire indique 858 tests Froglet réussis après le snippet Result — état de développement, pas une version 0.2 stable.</td></tr>
+              <tr><th scope="row"><span class="badge badge-progress">En stabilisation</span></th><td>Les closures s’exécutent dans la VM ; l’IL typé retombe sur la VM (<code>FLETIL1405</code>). Les enums à payloads et opérations Result utilisent un repli IL (<code>FLETIL1401</code>) ; pas encore de narrowing de type après <code>match</code>. La propagation <code>?</code> exige un retour <code>Result</code> explicitement annoté et une erreur compatible. L’IL dynamique reste avancé-bêta ; l’édition stricte n’est implémentée que par morceaux.</td></tr>
+              <tr><th scope="row"><span class="badge badge-planned">Planifié</span></th><td>Records immuables et <code>with</code>, types génériques définis par l’utilisateur, newtypes, <code>ReadList</code>/<code>ReadMap</code>, backend AOT persistant, chargement de bytecode sérialisé <code>.fbc</code>, langage serveur partagé, coroutines et <code>async/await</code>, backends Froglet JavaScript/WASM, mode strict général, plugins exécutables et ECS de première partie. Ces éléments ne sont pas livrés.</td></tr>
             </tbody>
           </table>
         </div>
