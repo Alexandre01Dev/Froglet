@@ -27,6 +27,7 @@ public sealed class LspTestClient : IAsyncDisposable
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly ConcurrentDictionary<int, TaskCompletionSource<JsonElement>> _pending = new();
     private readonly ConcurrentQueue<JsonDocument> _notifications = new();
+    private readonly ConcurrentQueue<JsonElement> _notificationHistory = new();
     private readonly SemaphoreSlim _notificationSignal = new(0);
     private readonly List<JsonDocument> _ownedDocuments = [];
     private readonly StringBuilder _standardError = new();
@@ -268,6 +269,14 @@ public sealed class LspTestClient : IAsyncDisposable
         }
     }
 
+    /// <summary>Returns a snapshot of notifications received for one method, including consumed ones.</summary>
+    public IReadOnlyList<JsonElement> GetNotificationHistory(string method) => _notificationHistory
+        .Where(root => root.TryGetProperty("method", out JsonElement name) && name.GetString() == method)
+        .Select(root => root.TryGetProperty("params", out JsonElement parameters)
+            ? parameters.Clone()
+            : default)
+        .ToArray();
+
     /// <summary>Drops any notification received so far, so a later wait cannot match a stale one.</summary>
     public void DrainNotifications()
     {
@@ -368,6 +377,7 @@ public sealed class LspTestClient : IAsyncDisposable
                     continue;
                 }
 
+                _notificationHistory.Enqueue(root.Clone());
                 _notifications.Enqueue(document);
                 _notificationSignal.Release();
             }
