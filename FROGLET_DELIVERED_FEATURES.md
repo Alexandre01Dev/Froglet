@@ -334,8 +334,9 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
   `ControlFlowStackMismatch` and `ClosureUnsupported` fallbacks when required
 - [x] Result propagation and data-enum matching execute on the VM; typed IL rejects data-carrying Result operations with
   the explicit structured `FLETIL1401` unsupported-opcode fallback (no silent semantic substitution)
-- [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL falls back with FLETIL1404 for
-  inline Length/LengthUnit constants it cannot yet lower
+- [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL also lowers inline Length and
+  LengthUnit constants and resolves their `.value`/`.unit` members, verified against the VM by a differential test
+  (FLETIL1404 is now a reserved, unproduced code)
 - [x] Shared backend-neutral runtime export handles
 - [x] Shared module artifacts for initialization and event handlers
 - [x] Non-graphical Froglet examples validated in VM and typed IL

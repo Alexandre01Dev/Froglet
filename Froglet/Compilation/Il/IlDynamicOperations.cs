@@ -51,6 +51,16 @@ public static class IlDynamicOperations
 
     public static FletValue BoxString(string? value) => value is null ? FletValue.Null : FletValue.FromString(value);
 
+    /// <summary>
+    /// Rebuilds a dimensional constant inside emitted IL. The constant pool is not reachable from a dynamic
+    /// method, so the value is reconstructed from the parts the emitter pushed on the stack.
+    /// </summary>
+    public static FletValue MakeLength(double value, byte unit) =>
+        FletValue.FromLength(new Length(value, (LengthUnit)unit));
+
+    /// <summary>Rebuilds a unit constant inside emitted IL, for the same reason as <see cref="MakeLength(double, byte)"/>.</summary>
+    public static FletValue MakeLengthUnit(byte unit) => FletValue.FromLengthUnit((LengthUnit)unit);
+
     public static bool UnboxBoolean(FletValue value) => value.AsBoolean();
 
     public static sbyte UnboxInt8(FletValue value) => checked((sbyte)value.AsInteger());
@@ -442,8 +452,34 @@ public static class IlDynamicOperations
         string filePath,
         int spanStart,
         int spanLength) =>
-        Contexts[contextId].InvokeNativeMember(
-            receiver, memberName, NativeMemberKind.Property, [], filePath, spanStart, spanLength);
+        TryGetInlineLengthProperty(receiver, memberName, out FletValue inlineMember)
+            ? inlineMember
+            : Contexts[contextId].InvokeNativeMember(
+                receiver, memberName, NativeMemberKind.Property, [], filePath, spanStart, spanLength);
+
+    /// <summary>
+    /// Mirrors the inline Length members the VM answers directly (see the property path of
+    /// <c>FletVirtualMachine</c>). A Length is not a host-registered type, so the member would otherwise be
+    /// reported as missing by typed IL while the VM resolves it.
+    /// </summary>
+    private static bool TryGetInlineLengthProperty(FletValue receiver, string memberName, out FletValue member)
+    {
+        if (receiver.Kind == FletValueKind.Length)
+        {
+            switch (memberName)
+            {
+                case "value":
+                    member = FletValue.FromFloat(receiver.AsLength().Value);
+                    return true;
+                case "unit":
+                    member = FletValue.FromLengthUnit(receiver.AsLength().Unit);
+                    return true;
+            }
+        }
+
+        member = FletValue.Null;
+        return false;
+    }
 
     public static FletValue CallNativeMethod(
         int contextId,

@@ -229,8 +229,9 @@ public static class FletIlSupportMatrix
             FletIlFallbackCategory.Construct,
             FletIlSupportLevel.TemporarilyLimited,
             "dimensional unit value",
-            "Length and LengthUnit use a VM-native value representation not yet lowered by typed IL; the VM " +
-            "preserves the same unit-aware behavior."),
+            "Reserved. Typed IL now lowers Length and LengthUnit constants as dynamic values and applies the " +
+            "same unit rules as the VM, so this code is no longer produced; it is kept so published catalogues " +
+            "keep a stable meaning."),
         Entry(
             FletIlFallbackCode.ClosureUnsupported,
             FletIlFallbackCategory.Construct,

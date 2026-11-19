@@ -1254,15 +1254,18 @@ internal sealed class TypedBytecodeLowerer(
             FletValueKind.Bool => IlValueType.Boolean,
             FletValueKind.String => IlValueType.String,
             FletValueKind.Null => IlValueType.Null,
+            // Dimensional constants carry a unit, so they stay dynamic FletValues: the existing dynamic
+            // arithmetic and comparison helpers already enforce the unit rules the VM applies.
+            FletValueKind.Length => IlValueType.FromDynamic(FletTypeFacts.Length),
+            FletValueKind.LengthUnit => IlValueType.FromDynamic(FletTypeFacts.LengthUnit),
             _ => default
         };
         if (value.Kind is FletValueKind.Integer or FletValueKind.Float or FletValueKind.Bool or
-            FletValueKind.String or FletValueKind.Null)
+            FletValueKind.String or FletValueKind.Null or FletValueKind.Length or FletValueKind.LengthUnit)
             return true;
 
         FletIlFallbackCode fallbackCode = value.Kind switch
         {
-            FletValueKind.Length or FletValueKind.LengthUnit => FletIlFallbackCode.DimensionalValueUnsupported,
             FletValueKind.Function => FletIlFallbackCode.ClosureUnsupported,
             _ => FletIlFallbackCode.UnsupportedConstantKind
         };

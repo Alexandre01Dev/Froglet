@@ -1740,6 +1740,20 @@ internal sealed class DynamicMethodEmitter(
             case FletValueKind.Null:
                 il.Emit(OpCodes.Ldnull);
                 break;
+            case FletValueKind.Length:
+            {
+                Length length = value.AsLength();
+                il.Emit(OpCodes.Ldc_R8, length.Value);
+                il.Emit(OpCodes.Ldc_I4, (int)length.Unit);
+                il.Emit(OpCodes.Conv_U1);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeLength)));
+                break;
+            }
+            case FletValueKind.LengthUnit:
+                il.Emit(OpCodes.Ldc_I4, (int)value.AsLengthUnit());
+                il.Emit(OpCodes.Conv_U1);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeLengthUnit)));
+                break;
             default:
                 throw new InvalidOperationException($"Unsupported typed IL constant '{value.Kind}'.");
         }

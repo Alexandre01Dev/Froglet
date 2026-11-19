@@ -1831,8 +1831,10 @@ as the inline value `Length { value: Float, unit: LengthUnit }`; `length.value` 
 scalar and one dimensional value, while `/` accepts a dimensional left operand and scalar right operand. Unit-aware
 operations preserve the dimension and Length unit. No relative-unit conversion is attempted without viewport, font, or
 container context. Statically known mismatches use `FLET1246`/`FLET1247`; when a mutable or dynamic Length's unit is
-unknown, the VM checks it at runtime and reports `FLET2001` on a mismatch. Typed IL reports `FLETIL1404` and uses the
-VM fallback for Length and LengthUnit values not yet supported by its value lowering.
+unknown, the VM checks it at runtime and reports `FLET2001` on a mismatch. Typed IL lowers Length and LengthUnit
+constants as dynamic values and reuses the same unit rules, so a function that only uses dimensional values no longer
+falls back to the VM; `.value` and `.unit` resolve on both backends. `FLETIL1404` is retained as a reserved code and is
+no longer produced.
 
 ## 17. Out of Scope for Froglet 0.1
 
