@@ -201,27 +201,44 @@ public sealed class ResultPropagationTests
             """);
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("inspect");
 
+        // Data-enum operations are lowered now, so this no longer stops at the opcode gate. It stops one
+        // step later, on a structural limit the lowering revealed rather than caused: matching the built-in
+        // Result against an Any subject emits a jump outside this function's bytecode body, which the flow
+        // analysis refuses by design. The VM still answers.
         Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.UnsupportedOpcode, il.Reason?.Code);
+        Assert.Equal(FletIlFallbackCode.InvalidJumpTarget, il.Reason?.Code);
     }
 
     [Fact]
-    public void Il_ResultPropagationReportsExplicitVmFallback()
+    public void Il_LowersResultPropagationAndAgreesWithTheVm()
     {
         FletCompilationResult compilation = Compile("""
-            fun source(): Result<Int, String> { return Ok(5); }
-            fun read(): Result<Int, String> {
-                var value = source()?;
-                return Ok(value);
+            fun source(ok: Bool): Result<Int, String> {
+                if (ok) {
+                    return Ok(5);
+                }
+                return Err("no");
+            }
+            fun read(ok: Bool): Result<Int, String> {
+                var value = source(ok)?;
+                return Ok(value * 2);
             }
             """);
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("read");
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
 
-        Assert.False(il.IsSuccess);
-        Assert.NotNull(il.Reason);
-        Assert.Equal(FletIlFallbackCode.UnsupportedOpcode, il.Reason!.Code);
         using FletVirtualMachine vm = Start(compilation);
-        Assert.Equal("Ok(5)", vm.InvokeFunction("read", []).Value.ToDisplayString());
+        foreach (bool ok in new[] { true, false })
+        {
+            FletValue subject = FletValue.FromBoolean(ok);
+            string expected = vm.InvokeFunction("read", [subject]).Value.ToDisplayString();
+            FletValue actual = Assert.IsType<FletValue>(il.Function!.InvokeFletValues(subject));
+            Assert.Equal(expected, actual.ToDisplayString());
+        }
+
+        // Both arms of the propagation, so the early return is exercised too.
+        Assert.Equal("Ok(10)", vm.InvokeFunction("read", [FletValue.FromBoolean(true)]).Value.ToDisplayString());
+        Assert.Equal("Err(no)", vm.InvokeFunction("read", [FletValue.FromBoolean(false)]).Value.ToDisplayString());
     }
 
     private static FletCompilationResult Compile(string source)

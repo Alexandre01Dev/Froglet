@@ -93,8 +93,14 @@ public static class IlDynamicOperations
 
     public static bool Equals(FletValue left, FletValue right) => left.Equals(right);
 
-    public static FletValue MakeEnum(int contextId, int enumId, int variantIndex) =>
-        Contexts[contextId].MakeEnum(enumId, variantIndex);
+    public static FletValue MakeEnum(int contextId, int enumId, int variantIndex, FletValue[] payload) =>
+        Contexts[contextId].MakeEnum(enumId, variantIndex, payload);
+
+    public static FletValue GetEnumPayload(FletValue subject, int payloadIndex) =>
+        subject.Kind == FletValueKind.Enum && (uint)payloadIndex < (uint)subject.AsEnum().Payload.Count
+            ? subject.AsEnum().Payload[payloadIndex]
+            : throw new InvalidOperationException(
+                "FLET2001: Enum payload access does not match the selected variant.");
 
     public static bool IsEnumVariant(FletValue value, int contextId, int enumId, int variantIndex) =>
         Contexts[contextId].IsEnumVariant(value, enumId, variantIndex);
@@ -907,7 +913,11 @@ public static class IlDynamicOperations
             return FletValue.FromObject(new FletObject(this, classDefinition, _nextIdentity++));
         }
 
-        public FletValue MakeEnum(int enumId, int variantIndex)
+        /// <summary>
+        /// Builds an enum value, with or without a payload. The payload types are checked with the same rule
+        /// the virtual machine applies in its own handler, so both backends refuse the same program.
+        /// </summary>
+        public FletValue MakeEnum(int enumId, int variantIndex, FletValue[] payload)
         {
             if ((uint)enumId >= (uint)module.Enums.Count ||
                 (uint)variantIndex >= (uint)module.Enums[enumId].Variants.Count)
@@ -916,9 +926,24 @@ public static class IlDynamicOperations
             }
             FletEnumDefinition definition = module.Enums[enumId];
             FletEnumVariantDefinition variant = definition.Variants[variantIndex];
-            if (variant.PayloadTypes.Count != 0)
-                throw new InvalidOperationException("Data-carrying enum values require VM fallback.");
-            return FletValue.FromEnum(definition.Name, variant.Name, []);
+            if (payload.Length != variant.PayloadTypes.Count)
+            {
+                throw new InvalidOperationException(
+                    "FLET9016: Enum construction bytecode has an invalid stack shape.");
+            }
+
+            for (int index = 0; index < payload.Length; index++)
+            {
+                string expectedType = variant.RuntimePayloadTypes?[index] ?? variant.PayloadTypes[index];
+                if (FletVirtualMachine.IsRuntimeValueAssignableTo(module, payload[index], expectedType))
+                    continue;
+
+                throw new InvalidOperationException(
+                    $"FLET2005: Enum variant '{definition.Name}.{variant.Name}' expects " +
+                    $"'{variant.PayloadTypes[index]}', found '{FletTypeFacts.GetTypeName(payload[index])}'.");
+            }
+
+            return FletValue.FromEnum(definition.Name, variant.Name, payload);
         }
 
         public bool IsEnumVariant(FletValue value, int enumId, int variantIndex)

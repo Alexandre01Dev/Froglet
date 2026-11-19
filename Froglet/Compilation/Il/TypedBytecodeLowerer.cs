@@ -731,11 +731,20 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 }
                 FletEnumDefinition enumDefinition = _module.Enums[instruction.Operand];
-                if (enumDefinition.Variants.Any(variant => variant.PayloadTypes.Count != 0))
+                // A payload travels as dynamic values, so a data-carrying variant needs no special shape:
+                // the helper applies the same payload type rule the VM applies.
+                int payloadCount = enumDefinition.Variants[instruction.Operand2].PayloadTypes.Count;
+                if (state.Stack.Count < payloadCount)
                 {
-                    failureReason = Fallback(FletIlFallbackCode.UnsupportedOpcode,
-                        "Data-carrying enum values require the VM backend.", function, instruction);
+                    failureReason = Fallback(FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Enum construction inside '{function.Name}' has an invalid stack shape.",
+                        function, instruction);
                     return false;
+                }
+                for (int index = 0; index < payloadCount; index++)
+                {
+                    if (!TryPop(function, instruction, state, out _, out failureReason))
+                        return false;
                 }
                 state.Stack.Add(IlValueType.FromDynamic(enumDefinition.Name));
                 break;
@@ -747,20 +756,19 @@ internal sealed class TypedBytecodeLowerer(
                         $"Function '{function.Name}' matches an invalid enum variant.", function, instruction);
                     return false;
                 }
-                if (_module.Enums[instruction.Operand].Variants.Any(variant => variant.PayloadTypes.Count != 0))
-                {
-                    failureReason = Fallback(FletIlFallbackCode.UnsupportedOpcode,
-                        "Matching a data-carrying enum requires the VM backend.", function, instruction);
-                    return false;
-                }
+                // Matching only compares the enum and variant names, exactly as the VM does, so a payload
+                // changes nothing here.
                 if (!TryPopDynamic(function, instruction, state, out _, out failureReason))
                     return false;
                 state.Stack.Add(IlValueType.Boolean);
                 break;
             case OpCode.GetEnumPayload:
-                failureReason = Fallback(FletIlFallbackCode.UnsupportedOpcode,
-                    "Enum payload extraction requires the VM backend.", function, instruction);
-                return false;
+                if (!TryPopDynamic(function, instruction, state, out _, out failureReason))
+                    return false;
+                // The opcode carries only the payload index, as in the VM, so the extracted value stays
+                // dynamic rather than claiming the declared payload type of a variant it does not name.
+                state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
+                break;
             case OpCode.MakeRecord:
             case OpCode.CopyRecord:
             case OpCode.GetRecordField:
