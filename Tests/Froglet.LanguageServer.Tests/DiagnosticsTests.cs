@@ -234,6 +234,59 @@ public sealed class DiagnosticsTests : IDisposable
     }
 
     [Fact]
+    public async Task Analysis_of_a_representative_file_stays_under_the_fifty_millisecond_target()
+    {
+        await using LspTestClient client = LspTestClient.Start();
+        await client.InitializeAsync(_workspace);
+
+        // A real example from the repository, not a toy.
+        string source = await File.ReadAllTextAsync(
+            Path.Combine(RepositoryLayout.Root, "Examples", "Froglet", "hello.flet"));
+
+        string uri = DocumentUri.FromPath(PathFor("representatif.flet"));
+        await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, source));
+        await WaitForDiagnosticsAsync(client, uri);
+
+        // Re-analyse a few times so the first run's JIT warm-up is not the measurement.
+        for (int version = 2; version <= 6; version++)
+        {
+            await client.NotifyAsync("textDocument/didChange",
+                ChangeParams(uri, source + $"\n// {version}\n", version));
+            await WaitForDiagnosticsAsync(client, uri);
+        }
+
+        JsonElement analysis = await client.RequestAsync(
+            "froglet/introspect/analysis", new JsonObject { ["uri"] = uri });
+
+        double last = analysis.GetProperty("lastMilliseconds").GetDouble();
+        Assert.True(last < 50, $"the last analysis took {last:F1} ms, over the 50 ms target");
+    }
+
+    [Fact]
+    public async Task The_very_first_analysis_of_a_session_is_already_under_budget()
+    {
+        // A fresh process, one file, one analysis — no warm-up loop hiding the cost of
+        // building the standard library host. This measured 71 ms before the server started
+        // warming up during initialize, which is exactly the keystroke a user notices.
+        await using LspTestClient client = LspTestClient.Start();
+        await client.InitializeAsync(_workspace);
+
+        string source = await File.ReadAllTextAsync(
+            Path.Combine(RepositoryLayout.Root, "Examples", "Froglet", "hello.flet"));
+
+        string uri = DocumentUri.FromPath(PathFor("premier.flet"));
+        await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, source));
+        await WaitForDiagnosticsAsync(client, uri);
+
+        JsonElement analysis = await client.RequestAsync(
+            "froglet/introspect/analysis", new JsonObject { ["uri"] = uri });
+
+        Assert.Equal(1, analysis.GetProperty("runs").GetInt32());
+        double first = analysis.GetProperty("lastMilliseconds").GetDouble();
+        Assert.True(first < 50, $"the first analysis of the session took {first:F1} ms");
+    }
+
+    [Fact]
     public async Task Representative_analysis_timing_is_reported_across_repetitions()
     {
         await using LspTestClient client = LspTestClient.Start();
