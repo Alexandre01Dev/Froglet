@@ -495,12 +495,6 @@ function enrichNativeMemberMetadata(value, sources) {
   }
   value.typeMembers = value.typeMembers.map((member) => {
     const descriptor = descriptors.get(`${member.type}.${member.name}`);
-    // Error is a compiler-owned built-in in this update. Its generated std.fleti declaration
-    // has not reached the shared interface artifact yet, so preserve the editor contract here.
-    if (!descriptor && member.type === "Error") {
-      return { ...member, parameters: [], isVariadic: false, isWritable: false, module: "std",
-        interfaceFileName: "std.fleti" };
-    }
     assert.ok(descriptor, `Missing .fleti declaration for ${member.type}.${member.name}.`);
     const merged = {
       ...member,

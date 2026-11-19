@@ -137,6 +137,7 @@ public static class InterfaceFileReader
         Dictionary<string, string> parameterDocs = new(StringComparer.Ordinal);
         string? currentType = null;
         int depth = 0;
+        bool readingModuleHeaders = false;
         InterfaceModule result = new(fallbackModuleName, [], new Dictionary<string, IReadOnlyList<LibraryEntry>>());
 
         foreach (string raw in text.Split('\n'))
@@ -148,6 +149,12 @@ public static class InterfaceFileReader
             if (trimmed.StartsWith("///", StringComparison.Ordinal))
             {
                 string comment = trimmed[3..].Trim();
+                // Renderer headers describe the module, not the following declaration.
+                if (readingModuleHeaders && (comment.StartsWith("Library version: ", StringComparison.Ordinal) ||
+                    comment.StartsWith("Froglet API: ", StringComparison.Ordinal)))
+                {
+                    continue;
+                }
 
                 // `@param nom Description.` documents one parameter; the rest documents the
                 // declaration itself.
@@ -172,9 +179,11 @@ public static class InterfaceFileReader
             {
                 moduleName = module.Groups["name"].Value;
                 documentation.Clear();
+                readingModuleHeaders = true;
                 continue;
             }
 
+            readingModuleHeaders = false;
             if (currentType is not null)
             {
                 depth += Count(trimmed, '{') - Count(trimmed, '}');

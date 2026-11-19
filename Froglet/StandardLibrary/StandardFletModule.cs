@@ -138,11 +138,11 @@ public sealed class StandardFletModule : IFletModule
     private static void RegisterErrorMembers(FletModuleBuilder module)
     {
         module.NativeProperty(FletTypeFacts.Error, "code", ErrorCode, true, false,
-            Property("Stable Froglet error code.", FletTypeFacts.String));
+            Property("Stable Froglet error code, such as FLET4000 for a thrown String.", FletTypeFacts.String));
         module.NativeProperty(FletTypeFacts.Error, "message", ErrorMessage, true, false,
-            Property("Human-readable error message.", FletTypeFacts.String));
+            Property("Human-readable Froglet error message.", FletTypeFacts.String));
         module.NativeProperty(FletTypeFacts.Error, "filePath", ErrorFilePath, true, false,
-            Property("Source file where the error originated.", FletTypeFacts.String));
+            Property("Source file path associated with the error.", FletTypeFacts.String));
     }
 
     private static FletCallResult Stringify(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
