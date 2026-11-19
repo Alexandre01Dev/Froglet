@@ -70,16 +70,20 @@ delivered phase, because this corpus is also the acceptance suite for the native
 | `named-arguments` | A3 defaults and named arguments | `match` |
 | `if-expression` | A4 `if` as an expression, `??` | `match` |
 | `child-blocks` | A5 trailing child block as `children` | `match` |
-| `enums-match` | A7 enums, payload variants, exhaustive `match` | `fallback:FLETIL1401` |
-| `result-propagation` | A7 `Result`, `Ok`/`Err`, `?` | `fallback:FLETIL1401` |
+| `enums-match` | A7 enums, payload variants, exhaustive `match` | `fallback:FLETIL1305` |
+| `result-propagation` | A7 `Result`, `Ok`/`Err`, `?` | `match` |
 | `records-with` | A7 immutable records, copy-with, equality | `match` |
 
 Read as a measurement, that table is the distance between the language and a backend that consumes the
-typed IR. Eight of the ten are lowered. `closures-capture` was recorded as `fallback:FLETIL1405` when these
-programs were written and became `match` when shared capture cells landed, with no change to its recorded
-output — the corpus caught that transition on its own, which is what it is for. What remains is enum payload
-extraction, not lowered at all (`FLETIL1401`, `UnsupportedOpcode`), which `Result` inherits because it is
-built on the data-enum representation.
+typed IR. Nine of the ten are lowered, and the corpus caught both transitions on its own, which is what it is
+for: `closures-capture` went from `fallback:FLETIL1405` to `match` when shared capture cells landed, and
+`result-propagation` from `fallback:FLETIL1401` to `match` when data-carrying enums were lowered — neither
+changed its recorded output.
+
+What remains is not about enums. `enums-match` stops on `FLETIL1305`: an arm that yields a payload pushes a
+dynamic value, and the flow analysis merges stacks by exact type equality, so it cannot meet the typed value
+another arm pushes. Widening that merge touches every control-flow path in the backend, so it is its own
+piece of work rather than a detail of enum lowering.
 
 ## Origin
 

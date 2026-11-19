@@ -633,7 +633,7 @@
       "entry": "script",
       "expected": "expected/enums-match.out",
       "source": "LILLYFRAME_PROMPT.md phase coverage: A7 enums and exhaustive match",
-      "il": "fallback:FLETIL1401"
+      "il": "fallback:FLETIL1305"
     },
     {
       "id": "result-propagation",
@@ -641,7 +641,7 @@
       "entry": "script",
       "expected": "expected/result-propagation.out",
       "source": "LILLYFRAME_PROMPT.md phase coverage: A7 Result and ? propagation",
-      "il": "fallback:FLETIL1401"
+      "il": "match"
     },
     {
       "id": "records-with",

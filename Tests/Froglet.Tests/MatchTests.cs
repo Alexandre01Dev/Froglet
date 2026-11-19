@@ -419,15 +419,45 @@ public sealed class MatchTests
     }
 
     [Fact]
-    public void Il_DataEnumOperationsUseExplicitVmFallback()
+    public void Il_LowersDataEnumOperationsAndAgreesWithTheVm()
     {
         FletCompilationResult compilation = Compile("""
             enum Load { Idle, Ready(Int) }
+            fun idle(): Load { return Load.Idle; }
+            fun ready(size: Int): Load { return Load.Ready(size); }
             fun pick(load: Load): Int { return match (load) { Load.Idle => 0, Load.Ready(_) => 1 }; }
+            fun carried(load: Load): Int { return match (load) { Load.Idle => -1, Load.Ready(size) => size }; }
             """);
-        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("pick");
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.UnsupportedOpcode, il.Reason?.Code);
+
+        // Asserted, not tolerated: without this the comparison below could pass without reaching the IL tier.
+        FletIlCompilationResult pick = new FletIlCompiler(compilation.Module!, Host).CompileFunction("pick");
+        Assert.True(pick.IsSuccess, pick.Reason?.ToString());
+
+        using FletVirtualMachine vm = Start(compilation);
+        // The subjects are built by the language itself rather than by a runtime factory, so the test only
+        // uses what a Froglet program can produce.
+        FletValue[] subjects =
+        [
+            vm.InvokeFunction("idle", []).Value,
+            vm.InvokeFunction("ready", [FletValue.FromInteger(7)]).Value,
+        ];
+
+        foreach (FletValue subject in subjects)
+        {
+            FletValue expected = vm.InvokeFunction("pick", [subject]).Value;
+            long actual = Assert.IsType<long>(pick.Function!.InvokeFletValues(subject));
+            Assert.Equal(expected.AsInteger(), actual);
+        }
+
+        // The boundary of this lot, stated rather than hidden: an arm that yields a payload pushes a dynamic
+        // value, and the flow analysis merges stacks by exact type equality, so it cannot meet the Int the
+        // other arm pushes. Widening that merge changes every control-flow path in the backend, so it is its
+        // own piece of work. The fallback stays explicit and the VM still answers.
+        FletIlCompilationResult carried = new FletIlCompiler(compilation.Module!, Host).CompileFunction("carried");
+        Assert.False(carried.IsSuccess);
+        Assert.Equal(FletIlFallbackCode.ControlFlowStackMismatch, carried.Reason?.Code);
+        Assert.Equal(7, vm.InvokeFunction("carried", [subjects[1]]).Value.AsInteger());
+        Assert.Equal(-1, vm.InvokeFunction("carried", [subjects[0]]).Value.AsInteger());
     }
 
     private static FletCompilationResult Compile(string source)

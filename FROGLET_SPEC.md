@@ -819,8 +819,13 @@ expressions (parenthesize a Map literal in statement position). The first arm mu
 like `if` expressions, including numeric widening, nullable results, and covariant `Result<T, E>` arguments; incompatible
 types report `FLET1251`. The constructor definite-assignment and catch-termination analyses recognize wildcard coverage,
 but conservatively do not prove Boolean-only or enum-only coverage. The VM supports enum and Result construction and
-matching. Dynamic IL explicitly falls back to the VM with `FLETIL1401` for data-carrying enum operations, including
-Result operations. Match-based type narrowing is not implemented.
+matching. Typed IL lowers data-carrying enum operations as well: a payload travels as dynamic values, construction
+checks the payload types with the same rule the VM applies, matching compares the enum and variant names as
+the VM does, and payload extraction is lowered. `Result` and postfix `?` follow, since they are built on that
+representation. What still sends a function to the VM is the flow analysis, not the enum: an arm that yields
+a payload pushes a dynamic value, and stacks are merged by exact type equality, so such an arm cannot meet a
+typed arm (`FLETIL1305`). Matching the built-in `Result` against an `Any` subject also emits a jump outside
+the function body, which the analysis refuses (`FLETIL1603`). Match-based type narrowing is not implemented.
 
 Range starts are inclusive and ends are exclusive. Bounds and the optional step are evaluated once. The default step
 is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and variables may still use that name.

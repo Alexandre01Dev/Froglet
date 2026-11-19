@@ -567,10 +567,14 @@ internal sealed class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObject)));
                 break;
             case FletOpCode.MakeEnum:
-                il.Emit(OpCodes.Ldsfld, contextField);
+                EmitMakeEnum(il, instruction, state, contextField, module);
+                break;
+            case FletOpCode.GetEnumPayload:
+                // The subject is already on the stack, so the index goes on top of it and the argument
+                // order matches the helper: no stack swap, and nothing to get backwards.
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
-                il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
-                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeEnum)));
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetEnumPayload)));
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.IsEnumVariant:
                 il.Emit(OpCodes.Ldsfld, contextField);
@@ -578,8 +582,6 @@ internal sealed class DynamicMethodEmitter(
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsEnumVariant)));
                 break;
-            case FletOpCode.GetEnumPayload:
-                throw new InvalidOperationException("Enum payload extraction reached IL despite the structured fallback.");
             case FletOpCode.GetObjectField:
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
@@ -1064,6 +1066,28 @@ internal sealed class DynamicMethodEmitter(
             il.MarkLabel(skipWriteBack);
         }
         il.Emit(OpCodes.Ldloc, result);
+    }
+
+    /// <summary>
+    /// Builds an enum value. The payload, if any, is gathered into an array first, so a data-carrying
+    /// variant takes the same path as one without a payload.
+    /// </summary>
+    private static void EmitMakeEnum(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder contextField,
+        BytecodeModule module)
+    {
+        int payloadCount = module.Enums[instruction.Operand].Variants[instruction.Operand2].PayloadTypes.Count;
+        EmitDynamicArray(il, state, payloadCount);
+        LocalBuilder payload = il.DeclareLocal(typeof(FletValue[]));
+        il.Emit(OpCodes.Stloc, payload);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+        il.Emit(OpCodes.Ldloc, payload);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeEnum)));
     }
 
     /// <summary>

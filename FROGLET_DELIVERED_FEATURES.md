@@ -57,14 +57,14 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   `str`, contextual `.Member` in annotated variable/field assignment, record construction/`with`, function-argument, and
   return contexts, and VM execution
 - [x] Enum-variant match arms with nested literal/variant patterns, payload bindings/destructuring, duplicate/unreachable
-  diagnostics, and closed-variant exhaustiveness; dynamic IL supports all-plain enums, with explicit VM fallback for
-  data-carrying enum construction/matching
+  diagnostics, and closed-variant exhaustiveness; typed IL lowers plain and data-carrying enums alike -
+  construction with the VM's payload type rule, name-based matching, and payload extraction
 - [x] Built-in `Result<T, E>` as a reserved typed data enum; `Ok(value)` / `Err(error)` inference and contextual checks,
   both-variant match exhaustiveness/destructuring, Result-aware match-expression joins, and Result type arguments through
   source-module signatures
 - [x] Postfix `?` with single evaluation, Ok unwrapping, early Err propagation, static error compatibility, dynamic `Any`
-  runtime checks, and cleanup through active `defer` / `finally`; typed IL explicitly falls back with `FLETIL1401` for
-  data-carrying Result operations
+  runtime checks, and cleanup through active `defer` / `finally`; typed IL lowers Result and `?`, verified against the
+  VM including the early-Err path
 - [x] Nongeneric immutable records with required typed named fields, structural equality/hash/display, immutable field
   access, fresh `with { field: value }` updates, and shallow reference-field semantics; exported records flow through
   source-module imports and records flow through functions, lists, map keys, enum/Result payloads, and returns. VM
@@ -341,8 +341,10 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
 - [x] VM/IL parity for collections, loops, objects, inheritance, statics, refs, events, errors, and native calls
 - [x] Literal/wildcard match lowered to existing VM/IL branches; nullable joins and closures use existing structured
   `ControlFlowStackMismatch` and `ClosureUnsupported` fallbacks when required
-- [x] Result propagation and data-enum matching execute on the VM; typed IL rejects data-carrying Result operations with
-  the explicit structured `FLETIL1401` unsupported-opcode fallback (no silent semantic substitution)
+- [x] Result propagation and data-enum matching are lowered by typed IL and verified against the VM; every declared
+  opcode now has an explicit handling case, so `FLETIL1401` only guards future opcodes. A match arm that yields a
+  payload still meets the exact-type stack merge (`FLETIL1305`), and matching `Result` against `Any` still emits a jump
+  outside the function body (`FLETIL1603`) - both explicit, neither a silent substitution
 - [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL also lowers inline Length and
   LengthUnit constants and resolves their `.value`/`.unit` members, verified against the VM by a differential test
   (FLETIL1404 is now a reserved, unproduced code)
