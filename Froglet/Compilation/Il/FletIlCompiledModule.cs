@@ -173,6 +173,9 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
 
     FletValue IFletRuntimeHandleOwner.CopyBoundaryValue(FletValue value) => CopyBoundaryValue(value);
 
+    bool IFletRuntimeHandleOwner.IsRuntimeValueAssignableTo(FletValue value, string typeName) =>
+        FletVirtualMachine.IsRuntimeValueAssignableTo(_bytecodeModule, value, typeName);
+
     FletValue IFletRuntimeHandleOwner.GetStaticFieldValue(FletStaticField field) =>
         CopyBoundaryValue(ReadGlobal(field.GlobalSlot));
 

@@ -22,6 +22,7 @@ internal sealed partial class BytecodeCompiler
             TryLookupVariable(name.IdentifierToken.Text, out _) ||
             TryResolveFunction(name.IdentifierToken.Text, out _) ||
             TryResolveClass(name.IdentifierToken.Text, out _) ||
+            TryResolveRecord(name.IdentifierToken.Text, out _) ||
             TryResolveNativeFunction(name.IdentifierToken.Text, out _))
         {
             return false;

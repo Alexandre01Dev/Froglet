@@ -448,6 +448,26 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         if (error is not null)
                             throw new FletVmErrorException(error);
                         break;
+                    case OpCode.MakeRecord:
+                        error = ExecuteMakeRecord(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.CopyRecord:
+                        error = ExecuteCopyRecord(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.GetRecordField:
+                        error = ExecuteGetRecordField(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.UpdateRecordField:
+                        error = ExecuteUpdateRecordField(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
                     case OpCode.CreateError:
                         error = ExecuteCreateError(instruction);
                         if (error is not null)
@@ -832,6 +852,14 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
 
     internal void SetStaticFieldValue(FletStaticField field, FletValue value)
     {
+        if (field.TypeName is not null &&
+            !IsRuntimeValueAssignableTo(value, field.RuntimeTypeName ?? field.TypeName))
+        {
+            throw new ArgumentException(
+                $"Static field '{field.Name}' expects '{field.TypeName}', but received " +
+                $"'{FletTypeFacts.GetTypeName(value)}'.",
+                nameof(value));
+        }
         StoreGlobal(field.GlobalSlot, CopyBoundaryValue(value));
     }
 
@@ -971,21 +999,25 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         return unchecked((int)(hash ^ (hash >> 32)));
     }
 
-    internal string GetObjectDisplayString(FletObject value)
+    internal string GetObjectDisplayString(FletObject value, FletValueDisplayContext context, int depth)
     {
         FletMethod? method = value.ClassDefinition.FindMethod("toString");
-        return method is null
-            ? value.ClassDefinition.IsStruct
-                ? $"{value.ClassDefinition.Name}(" + string.Join(", ", value.FieldValues.Select(field => field.ToDisplayString())) + ")"
-                : $"<{value.ClassDefinition.Name} #{value.Identity}>"
-            : InvokeObjectHook(value, method, []).AsString();
+        if (method is null)
+        {
+            if (value.ClassDefinition.IsStruct)
+                return FletValue.FormatObjectFields(value.ClassDefinition.Name, value.FieldValues, context, depth);
+            return context.Append($"<{value.ClassDefinition.Name} #{value.Identity}>");
+        }
+        return InvokeObjectHook(value, method, []).ToDisplayString(context, depth);
     }
 
     bool IFletObjectRuntime.AreObjectsEqual(FletObject left, FletObject right) => AreObjectsEqual(left, right);
 
     int IFletObjectRuntime.GetObjectHashCode(FletObject value) => GetObjectHashCode(value);
 
-    string IFletObjectRuntime.GetObjectDisplayString(FletObject value) => GetObjectDisplayString(value);
+    string IFletObjectRuntime.GetObjectDisplayString(
+        FletObject value, FletValueDisplayContext context, int depth) =>
+        GetObjectDisplayString(value, context, depth);
 
     FletValue IFletObjectRuntime.CreateDefaultList() =>
         FletValue.FromList(new FletList(_nextObjectIdentity++, []));
@@ -1006,6 +1038,9 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     FletObjectHandle IFletRuntimeHandleOwner.CreateObjectHandle(FletObject value) => CreateObjectHandle(value);
 
     FletValue IFletRuntimeHandleOwner.CopyBoundaryValue(FletValue value) => CopyBoundaryValue(value);
+
+    bool IFletRuntimeHandleOwner.IsRuntimeValueAssignableTo(FletValue value, string typeName) =>
+        IsRuntimeValueAssignableTo(value, typeName);
 
     FletValue IFletRuntimeHandleOwner.GetStaticFieldValue(FletStaticField field) => GetStaticFieldValue(field);
 
@@ -1377,12 +1412,17 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
 
         FletValue value = PeekValue();
         string expectedType = _module.Constants[instruction.Operand].AsString();
-        if (FletTypeFacts.IsValueAssignableTo(value, expectedType))
+        if (IsRuntimeValueAssignableTo(value, expectedType))
             return null;
 
+        string actualType = FletTypeFacts.GetTypeName(value);
+        string nominalRecordNote = value.Kind == FletValueKind.Record
+            ? " (record type identity does not match)"
+            : string.Empty;
         return Error(
             "FLET2005",
-            $"Expected a value of type '{expectedType}', found '{FletTypeFacts.GetTypeName(value)}'.",
+            $"Expected a value of type '{_module.GetDisplayTypeName(expectedType)}', found '{actualType}'" +
+            $"{nominalRecordNote}.",
             instruction.Span);
     }
 
@@ -1395,7 +1435,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         }
 
         string typeName = _module.Constants[instruction.Operand].AsString();
-        Push(FletValue.FromBoolean(FletTypeFacts.IsValueAssignableTo(Pop(), typeName)));
+        Push(FletValue.FromBoolean(IsRuntimeValueAssignableTo(Pop(), typeName)));
         return null;
     }
 
@@ -1515,7 +1555,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         {
             return Error("FLET2402", $"Cannot assign to constant field '{field.Name}'.", instruction.Span);
         }
-        if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(fieldValue, field.TypeName))
+        if (field.TypeName is not null && !IsRuntimeValueAssignableTo(
+                fieldValue, field.RuntimeTypeName ?? field.TypeName))
         {
             return Error(
                 "FLET2403",
@@ -2130,7 +2171,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 FletField field = target.ClassDefinition.Fields[fieldSlot];
                 if (field.IsConst)
                     return Error("FLET2402", $"Cannot assign to constant field '{field.Name}'.", instruction.Span);
-                if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(value, field.TypeName))
+                if (field.TypeName is not null && !IsRuntimeValueAssignableTo(
+                    value, field.RuntimeTypeName ?? field.TypeName))
                 {
                     return Error(
                         "FLET2403",
@@ -2468,10 +2510,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                     instruction.Span);
             }
 
-            if (parameter.TypeName is null)
+            string? runtimeParameterType = parameter.RuntimeTypeName ?? parameter.TypeName;
+            if (runtimeParameterType is null)
                 continue;
 
-            if (!FletTypeFacts.IsValueAssignableTo(argument, parameter.TypeName))
+            if (!IsRuntimeValueAssignableTo(argument, runtimeParameterType))
             {
                 return Error(
                     "FLET2005",
@@ -2520,8 +2563,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         CallFrame frame = _callFrames[--_callFramePointer];
         _callFrames[_callFramePointer] = default;
         FletFunction function = _module.Functions[frame.FunctionId];
-        if (function.ReturnTypeName is not null &&
-            !FletTypeFacts.IsValueAssignableTo(returnValue, function.ReturnTypeName))
+        string? runtimeReturnType = function.RuntimeReturnTypeName ?? function.ReturnTypeName;
+        if (runtimeReturnType is not null && !IsRuntimeValueAssignableTo(returnValue, runtimeReturnType))
         {
             return Error(
                 "FLET2006",

@@ -14,6 +14,7 @@ public sealed class BytecodeModule
         FletFunction[] functions,
         FletClass[] classes,
         FletEnumDefinition[] enums,
+        FletRecordDefinition[] records,
         FletEventHandler[] eventHandlers)
     {
         if (sources.Length == 0)
@@ -27,6 +28,7 @@ public sealed class BytecodeModule
         Functions = functions;
         Classes = classes;
         Enums = enums;
+        Records = records;
         EventHandlers = eventHandlers;
     }
 
@@ -48,5 +50,26 @@ public sealed class BytecodeModule
 
     public IReadOnlyList<FletEnumDefinition> Enums { get; }
 
+    public IReadOnlyList<FletRecordDefinition> Records { get; }
+
     public IReadOnlyList<FletEventHandler> EventHandlers { get; }
+
+    internal bool TryGetRecordDefinition(string typeName, out FletRecordDefinition? definition)
+    {
+        int displaySeparator = typeName.IndexOf(FletRecordDefinition.RuntimeTypeDisplaySeparator);
+        ReadOnlySpan<char> key = displaySeparator < 0 ? typeName : typeName.AsSpan(0, displaySeparator);
+        foreach (FletRecordDefinition record in Records)
+        {
+            if (key.SequenceEqual(record.RuntimeTypeKey.AsSpan()))
+            {
+                definition = record;
+                return true;
+            }
+        }
+        definition = null;
+        return false;
+    }
+
+    internal string GetDisplayTypeName(string runtimeTypeName) =>
+        FletTypeFacts.DisplayRuntimeTypeName(runtimeTypeName);
 }

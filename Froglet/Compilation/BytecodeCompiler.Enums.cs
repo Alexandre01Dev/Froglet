@@ -16,7 +16,8 @@ internal sealed partial class BytecodeCompiler
                 declaration.Identifier.Span);
             return;
         }
-        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name))
+        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name) ||
+            _currentModule.Records.ContainsKey(name))
         {
             Report("FLET1252", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;
@@ -192,6 +193,19 @@ internal sealed partial class BytecodeCompiler
                 variant.PayloadTypes.Select(type => type.Name).ToArray()));
         }
 
-        public FletEnumDefinition ToDefinition() => new(Id, Name, Variants.ToArray());
+        public FletEnumDefinition ToDefinition(Func<ModuleState, string, string> normalizeTypeName) => new(
+            Id,
+            Name,
+            Variants.Select(variant =>
+            {
+                string[] runtimePayloadTypes = variant.PayloadTypes
+                    .Select(typeName => normalizeTypeName(Module, typeName)).ToArray();
+                return new FletEnumVariantDefinition(variant.Name, variant.PayloadTypes)
+                {
+                    RuntimePayloadTypes = runtimePayloadTypes.SequenceEqual(variant.PayloadTypes)
+                        ? null
+                        : runtimePayloadTypes
+                };
+            }).ToArray());
     }
 }

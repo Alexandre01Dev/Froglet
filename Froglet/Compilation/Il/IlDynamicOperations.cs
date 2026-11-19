@@ -216,7 +216,8 @@ public static class IlDynamicOperations
         if (!FletTypeFacts.IsValueAssignableTo(value, expectedType))
         {
             throw new InvalidOperationException(
-                $"FLET2005: Expected '{expectedType}', found '{FletTypeFacts.GetTypeName(value)}'.");
+                $"FLET2005: Expected '{FletTypeFacts.DisplayRuntimeTypeName(expectedType)}', " +
+                $"found '{FletTypeFacts.GetTypeName(value)}'.");
         }
         return value;
     }
@@ -293,7 +294,7 @@ public static class IlDynamicOperations
         FletField field = target.ClassDefinition.Fields[fieldSlot];
         if (field.IsConst)
             throw new InvalidOperationException($"FLET2402: Cannot assign to constant field '{field.Name}'.");
-        EnsureAssignable(value, field.TypeName, $"Field '{field.Name}'");
+        ((IlExecutionContext)target.Owner).EnsureFieldAssignable(value, field);
         target.SetField(fieldSlot, value);
         return value;
     }
@@ -491,15 +492,6 @@ public static class IlDynamicOperations
         return value;
     }
 
-    private static void EnsureAssignable(FletValue value, string? typeName, string target)
-    {
-        if (typeName is not null && !FletTypeFacts.IsValueAssignableTo(value, typeName))
-        {
-            throw new InvalidOperationException(
-                $"FLET2403: {target} expects '{typeName}', but received '{FletTypeFacts.GetTypeName(value)}'.");
-        }
-    }
-
     private static int GetListIndex(FletValue value, int count)
     {
         if (value.Kind == FletValueKind.Integer)
@@ -630,6 +622,17 @@ public static class IlDynamicOperations
     {
         private readonly Dictionary<int, WeakReference<MethodInfo>> _methods = [];
         private long _nextIdentity = 1;
+
+        public void EnsureFieldAssignable(FletValue value, FletField field)
+        {
+            if (field.TypeName is not null && !FletVirtualMachine.IsRuntimeValueAssignableTo(
+                    module, value, field.RuntimeTypeName ?? field.TypeName))
+            {
+                throw new InvalidOperationException(
+                    $"FLET2403: Field '{field.Name}' expects '{field.TypeName}', " +
+                    $"but received '{FletTypeFacts.GetTypeName(value)}'.");
+            }
+        }
 
         public void AttachMethods(Type generatedType)
         {
@@ -808,7 +811,7 @@ public static class IlDynamicOperations
                 case FletReferenceKind.ObjectField:
                     FletObject target = reference.ReferenceObject;
                     FletField field = target.ClassDefinition.Fields[reference.ReferenceSlot];
-                    EnsureAssignable(value, field.TypeName, $"Field '{field.Name}'");
+                    EnsureFieldAssignable(value, field);
                     target.SetField(reference.ReferenceSlot, value);
                     return;
                 case FletReferenceKind.Index:
@@ -853,14 +856,16 @@ public static class IlDynamicOperations
             return structuralHash.ToHashCode();
         }
 
-        public string GetObjectDisplayString(FletObject value)
+        public string GetObjectDisplayString(FletObject value, FletValueDisplayContext display, int depth)
         {
             FletMethod? method = value.ClassDefinition.FindMethod("toString");
-            return method is null
-                ? value.ClassDefinition.IsStruct
-                    ? $"{value.ClassDefinition.Name}(" + string.Join(", ", value.FieldValues.Select(field => field.ToDisplayString())) + ")"
-                    : $"<{value.ClassDefinition.Name} #{value.Identity}>"
-                : InvokeMethod(value, method, []).AsString();
+            if (method is null)
+            {
+                if (value.ClassDefinition.IsStruct)
+                    return FletValue.FormatObjectFields(value.ClassDefinition.Name, value.FieldValues, display, depth);
+                return display.Append($"<{value.ClassDefinition.Name} #{value.Identity}>");
+            }
+            return InvokeMethod(value, method, []).ToDisplayString(display, depth);
         }
 
         public FletValue InvokeMethod(FletObject receiver, FletMethod method, IReadOnlyList<FletValue> arguments)

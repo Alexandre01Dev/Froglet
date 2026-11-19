@@ -52,7 +52,8 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Contextual parenthesized `match` statements and expressions with literal/wildcard arms, one-time subject
   evaluation, first-match execution, Bool/wildcard exhaustiveness, and expression type joins
 - [x] Closed, non-generic user enums with plain and positional-payload variants; typed construction, equality, display,
-  `str`, contextual `.Member` in annotated variable/field assignment, function-argument, and return contexts, and VM execution
+  `str`, contextual `.Member` in annotated variable/field assignment, record construction/`with`, function-argument, and
+  return contexts, and VM execution
 - [x] Enum-variant match arms with nested literal/variant patterns, payload bindings/destructuring, duplicate/unreachable
   diagnostics, and closed-variant exhaustiveness; dynamic IL supports all-plain enums, with explicit VM fallback for
   data-carrying enum construction/matching
@@ -62,8 +63,12 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] Postfix `?` with single evaluation, Ok unwrapping, early Err propagation, static error compatibility, dynamic `Any`
   runtime checks, and cleanup through active `defer` / `finally`; typed IL explicitly falls back with `FLETIL1401` for
   data-carrying Result operations
-- [ ] Match-based type narrowing, enums in generic/record contexts, immutable records/`with`, generic user-defined types,
-  newtypes, `ReadList<T>` / `ReadMap<K, V>`, read-only views, and the rest of A7
+- [x] Nongeneric immutable records with required typed named fields, structural equality/hash/display, immutable field
+  access, fresh `with { field: value }` updates, and shallow reference-field semantics; exported records flow through
+  source-module imports and records flow through functions, lists, map keys, enum/Result payloads, and returns. VM
+  execution is supported; typed IL reports FLETIL1406.
+- [ ] Match-based type narrowing, enum imports, record field patterns, generic user-defined types, newtypes,
+  `ReadList<T>` / `ReadMap<K, V>`, and read-only views remain open A7 work
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns

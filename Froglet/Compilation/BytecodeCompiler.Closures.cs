@@ -131,11 +131,18 @@ internal sealed partial class BytecodeCompiler
             _currentModule.Source.SourceIndex));
     }
 
-    private static string InferFunctionType(IReadOnlyList<ParameterSyntax> parameters, TypeReferenceSyntax? result)
+    private string InferFunctionType(
+        IReadOnlyList<ParameterSyntax> parameters,
+        TypeReferenceSyntax? result,
+        ModuleState? declaringModule = null)
     {
         if (result is null || parameters.Any(parameter => parameter.Type is null || parameter.IsReference))
             return FletTypeFacts.Any;
-        return FletTypeFacts.MakeFunctionType(parameters.Select(parameter => parameter.Type!.Name), result.Name);
+        ModuleState module = declaringModule ?? _currentModule;
+        string[] parameterTypes = parameters.Select(parameter =>
+            ResolveVisibleTypeName(module, parameter.Type!.Name)).ToArray();
+        string returnType = ResolveVisibleTypeName(module, result.Name);
+        return FletTypeFacts.MakeFunctionType(parameterTypes, returnType);
     }
 
     private bool TryInferFunctionValueCall(CallExpressionSyntax call, out string result)

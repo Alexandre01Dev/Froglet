@@ -14,6 +14,8 @@ internal interface IFletRuntimeHandleOwner
 
     FletValue CopyBoundaryValue(FletValue value);
 
+    bool IsRuntimeValueAssignableTo(FletValue value, string typeName);
+
     FletValue GetStaticFieldValue(FletStaticField field);
 
     void SetStaticFieldValue(FletStaticField field, FletValue value);

@@ -16,14 +16,22 @@ public sealed record FletField(
     bool IsReadOnly,
     bool IsPrivate,
     FletValue DefaultValue,
-    FletFieldDefaultKind DefaultKind);
+    FletFieldDefaultKind DefaultKind)
+{
+    /// <summary>Nominal runtime type contract, separate from the source-visible field type.</summary>
+    internal string? RuntimeTypeName { get; init; }
+}
 
 public sealed record FletMethod(
     string Name,
     int FunctionId,
     int ParameterCount,
     string? ReturnTypeName,
-    bool IsAbstract);
+    bool IsAbstract)
+{
+    /// <summary>Nominal runtime return contract, separate from the source-visible return type.</summary>
+    internal string? RuntimeReturnTypeName { get; init; }
+}
 
 public sealed record FletStaticField(
     string Name,
@@ -31,7 +39,11 @@ public sealed record FletStaticField(
     bool IsConst,
     bool IsReadOnly,
     bool IsPrivate,
-    int GlobalSlot);
+    int GlobalSlot)
+{
+    /// <summary>Nominal runtime type contract, separate from the source-visible field type.</summary>
+    internal string? RuntimeTypeName { get; init; }
+}
 
 public sealed record FletConstructor(
     int FunctionId,

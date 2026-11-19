@@ -1,0 +1,137 @@
+using Froglet.Bytecode;
+
+namespace Froglet.Runtime;
+
+public sealed partial class FletVirtualMachine
+{
+    internal bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
+        IsRuntimeValueAssignableTo(_module, value, expectedTypeName);
+
+    internal static bool IsRuntimeValueAssignableTo(
+        BytecodeModule module, FletValue value, string expectedTypeName)
+    {
+        while (true)
+        {
+            if (FletTypeFacts.IsNullableType(expectedTypeName))
+            {
+                if (value.Kind == FletValueKind.Null)
+                    return true;
+                expectedTypeName = FletTypeFacts.GetNonNullableTypeName(expectedTypeName);
+                continue;
+            }
+            if (!FletTypeFacts.TryGetResultTypes(expectedTypeName, out string successType, out string errorType))
+                break;
+            if (value.Kind != FletValueKind.Enum || value.AsEnum().EnumName != FletTypeFacts.Result ||
+                value.AsEnum().Payload.Count != 1)
+            {
+                return false;
+            }
+            expectedTypeName = value.AsEnum().VariantName switch
+            {
+                "Ok" => successType,
+                "Err" => errorType,
+                _ => string.Empty
+            };
+            if (expectedTypeName.Length == 0)
+                return false;
+            value = value.AsEnum().Payload[0];
+        }
+        if (module.TryGetRecordDefinition(expectedTypeName, out FletRecordDefinition? recordDefinition))
+        {
+            return value.Kind == FletValueKind.Record &&
+                ReferenceEquals(value.AsRecord().Definition, recordDefinition);
+        }
+        if (value.Kind == FletValueKind.Record)
+            return expectedTypeName == FletTypeFacts.Any;
+        if (value.Kind == FletValueKind.Function && FletTypeFacts.IsFunctionType(expectedTypeName) &&
+            !ReferenceEquals(value.AsClosure().Owner._module, module))
+        {
+            return false;
+        }
+        return FletTypeFacts.IsValueAssignableTo(value, expectedTypeName);
+    }
+
+    private FletRuntimeError? ExecuteMakeRecord(Instruction instruction)
+    {
+        if ((uint)instruction.Operand >= (uint)_module.Records.Count)
+            return Error("FLET9016", "Record bytecode contains an invalid record id.", instruction.Span);
+        FletRecordDefinition definition = _module.Records[instruction.Operand];
+        int count = instruction.Operand2;
+        if (count != definition.Fields.Count || count < 0 || count > _stackPointer)
+            return Error("FLET9016", "Record bytecode contains an invalid field count.", instruction.Span);
+
+        int start = _stackPointer - count;
+        FletValue[] fields = _stack.AsSpan(start, count).ToArray();
+        for (int index = 0; index < count; index++)
+        {
+            if (!IsRuntimeValueAssignableTo(
+                    fields[index], definition.Fields[index].RuntimeTypeName ?? definition.Fields[index].TypeName))
+            {
+                return Error("FLET2005", $"Record field '{definition.Name}.{definition.Fields[index].Name}' " +
+                    $"expects '{definition.Fields[index].TypeName}', but found " +
+                    $"'{FletTypeFacts.GetTypeName(fields[index])}'.",
+                    instruction.Span);
+            }
+        }
+        Array.Clear(_stack, start, count);
+        _stackPointer = start;
+        Push(FletValue.FromRecord(definition, fields));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteCopyRecord(Instruction instruction)
+    {
+        if ((uint)instruction.Operand >= (uint)_module.Records.Count)
+            return Error("FLET9016", "Record copy bytecode contains an invalid record id.", instruction.Span);
+        FletRecordDefinition definition = _module.Records[instruction.Operand];
+        FletValue receiver = Pop();
+        if (receiver.Kind != FletValueKind.Record ||
+            !ReferenceEquals(receiver.AsRecord().Definition, definition))
+            return Error("FLET2005", $"Expected record '{definition.Name}'.", instruction.Span);
+        Push(FletValue.FromRecord(definition, receiver.AsRecord().Fields));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteGetRecordField(Instruction instruction)
+    {
+        if (!TryGetRecordDefinition(instruction, out FletRecordDefinition? definition, out int fieldIndex))
+            return Error("FLET9016", "Record field bytecode contains invalid metadata.", instruction.Span);
+        FletValue receiver = Pop();
+        if (receiver.Kind != FletValueKind.Record ||
+            !ReferenceEquals(receiver.AsRecord().Definition, definition))
+            return Error("FLET2005", $"Expected record '{definition!.Name}'.", instruction.Span);
+        Push(CopyValue(receiver.AsRecord().GetField(fieldIndex)));
+        return null;
+    }
+
+    private FletRuntimeError? ExecuteUpdateRecordField(Instruction instruction)
+    {
+        if (!TryGetRecordDefinition(instruction, out FletRecordDefinition? definition, out int fieldIndex))
+            return Error("FLET9016", "Record update bytecode contains invalid metadata.", instruction.Span);
+        FletValue value = Pop();
+        FletValue receiver = Pop();
+        if (receiver.Kind != FletValueKind.Record ||
+            !ReferenceEquals(receiver.AsRecord().Definition, definition))
+            return Error("FLET2005", $"Expected record '{definition!.Name}'.", instruction.Span);
+        FletRecordFieldDefinition field = definition.Fields[fieldIndex];
+        if (!IsRuntimeValueAssignableTo(value, field.RuntimeTypeName ?? field.TypeName))
+        {
+            return Error("FLET2005", $"Record field '{definition.Name}.{field.Name}' expects '{field.TypeName}', " +
+                $"found '{FletTypeFacts.GetTypeName(value)}'.", instruction.Span);
+        }
+        FletRecordValue updated = receiver.AsRecord().WithField(fieldIndex, value);
+        Push(FletValue.FromRecord(definition, updated.Fields));
+        return null;
+    }
+
+    private bool TryGetRecordDefinition(Instruction instruction, out FletRecordDefinition? definition,
+        out int fieldIndex)
+    {
+        definition = null;
+        fieldIndex = instruction.Operand;
+        if ((uint)instruction.Operand2 >= (uint)_module.Records.Count)
+            return false;
+        definition = _module.Records[instruction.Operand2];
+        return (uint)fieldIndex < (uint)definition.Fields.Count;
+    }
+}

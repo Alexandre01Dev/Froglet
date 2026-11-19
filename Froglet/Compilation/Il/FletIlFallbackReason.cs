@@ -86,6 +86,7 @@ public enum FletIlFallbackCode
     UnsupportedErrorArgument = 1403,
     DimensionalValueUnsupported = 1404,
     ClosureUnsupported = 1405,
+    RecordUnsupported = 1406,
 
     NativeHostMissing = 1501,
     NativeReturnTypeUnknown = 1502,

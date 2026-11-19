@@ -156,6 +156,9 @@ internal sealed class TypedBytecodeLowerer(
             ? _module.Instructions[function.EntryPoint]
             : null;
 
+    private bool ContainsRecordRuntimeType(string? typeName) => typeName is not null &&
+        _module.Records.Any(record => typeName.Contains(record.RuntimeTypeKey, StringComparison.Ordinal));
+
     private bool TryGetSignature(
         FletFunction function,
         out IlValueType[] parameterTypes,
@@ -174,15 +177,23 @@ internal sealed class TypedBytecodeLowerer(
                 EntryInstruction(function));
             return false;
         }
+        if (ContainsRecordSignature(function))
+        {
+            failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                "Functions with immutable record parameters or returns require the VM backend.", function,
+                EntryInstruction(function));
+            return false;
+        }
 
         for (int index = 0; index < function.Parameters.Count; index++)
         {
             FletParameterInfo parameter = function.Parameters[index];
-            if (parameter.TypeName is null)
+            string? parameterTypeName = parameter.RuntimeTypeName ?? parameter.TypeName;
+            if (parameterTypeName is null)
             {
                 parameterTypes[index] = IlValueType.Dynamic;
             }
-            else if (!TryMapType(parameter.TypeName, out parameterTypes[index]))
+            else if (!TryMapType(parameterTypeName, out parameterTypes[index]))
             {
                 failureReason = Fallback(
                     FletIlFallbackCode.UnsupportedParameterType,
@@ -205,7 +216,8 @@ internal sealed class TypedBytecodeLowerer(
                 parameterTypes[index] = IlValueType.FromReference(parameterTypes[index]);
         }
 
-        if (!TryMapType(function.ReturnTypeName, out returnType))
+        string? returnTypeName = function.RuntimeReturnTypeName ?? function.ReturnTypeName;
+        if (!TryMapType(returnTypeName, out returnType))
         {
             failureReason = Fallback(
                 FletIlFallbackCode.UnsupportedReturnType,
@@ -353,6 +365,12 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.CreateObjectFieldReference:
                 if (!TryPopDynamic(function, instruction, state, out IlValueType objectReference, out failureReason))
                     return false;
+                if (ContainsRecordRuntimeType(GetObjectFieldRuntimeTypeName(instruction)))
+                {
+                    failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                        "References to record-typed fields require the VM backend.", function, instruction);
+                    return false;
+                }
                 state.Stack.Add(IlValueType.FromDynamicReference(GetObjectFieldType(instruction, objectReference)));
                 break;
             case OpCode.CreateNativePropertyReference:
@@ -418,6 +436,13 @@ internal sealed class TypedBytecodeLowerer(
                         $"Function '{function.Name}' contains an invalid runtime type test.",
                         function,
                         instruction);
+                    return false;
+                }
+                string testedName = _module.Constants[instruction.Operand].AsString();
+                if (ContainsRecordRuntimeType(testedName))
+                {
+                    failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                        "Runtime type tests for immutable records require the VM backend.", function, instruction);
                     return false;
                 }
                 state.Stack.Add(IlValueType.Boolean);
@@ -692,6 +717,13 @@ internal sealed class TypedBytecodeLowerer(
                 failureReason = Fallback(FletIlFallbackCode.UnsupportedOpcode,
                     "Enum payload extraction requires the VM backend.", function, instruction);
                 return false;
+            case OpCode.MakeRecord:
+            case OpCode.CopyRecord:
+            case OpCode.GetRecordField:
+            case OpCode.UpdateRecordField:
+                failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                    "Immutable record values require the VM backend.", function, instruction);
+                return false;
             case OpCode.CreateObject:
                 if ((uint)instruction.Operand >= (uint)_module.Classes.Count)
                 {
@@ -707,6 +739,12 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.GetObjectField:
                 if (!TryPopDynamic(function, instruction, state, out IlValueType objectValue, out failureReason))
                     return false;
+                if (ContainsRecordRuntimeType(GetObjectFieldRuntimeTypeName(instruction)))
+                {
+                    failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                        "Record-typed object fields require the VM backend.", function, instruction);
+                    return false;
+                }
                 state.Stack.Add(GetObjectFieldType(instruction, objectValue));
                 break;
             case OpCode.SetObjectField:
@@ -714,6 +752,12 @@ internal sealed class TypedBytecodeLowerer(
                 if (!TryPop(function, instruction, state, out IlValueType fieldValue, out failureReason) ||
                     !TryPopDynamic(function, instruction, state, out IlValueType fieldReceiver, out failureReason))
                 {
+                    return false;
+                }
+                if (ContainsRecordRuntimeType(GetObjectFieldRuntimeTypeName(instruction)))
+                {
+                    failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                        "Stores to record-typed object fields require the VM backend.", function, instruction);
                     return false;
                 }
                 IlValueType fieldType = GetObjectFieldType(instruction, fieldReceiver);
@@ -952,17 +996,26 @@ internal sealed class TypedBytecodeLowerer(
             return false;
         }
 
+        if (ContainsRecordSignature(callee))
+        {
+            failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                $"Called function '{callee.Name}' has a record type in its signature and requires the VM.",
+                caller, instruction);
+            return false;
+        }
+
         for (int index = callee.ParameterCount - 1; index >= 0; index--)
         {
             FletParameterInfo parameter = callee.Parameters[index];
+            string? parameterTypeName = parameter.RuntimeTypeName ?? parameter.TypeName;
             IlValueType parameterType;
-            if (parameter.TypeName is null)
+            if (parameterTypeName is null)
             {
                 // An untyped callee parameter is fully supported: the callee lowers it as the
                 // dynamic representation and the call site boxes the argument into a FletValue.
                 parameterType = IlValueType.Dynamic;
             }
-            else if (!TryMapType(parameter.TypeName, out parameterType) || parameterType.IsVoid)
+            else if (!TryMapType(parameterTypeName, out parameterType) || parameterType.IsVoid)
             {
                 failureReason = Fallback(
                     FletIlFallbackCode.CalleeParameterTypeUnsupported,
@@ -991,7 +1044,7 @@ internal sealed class TypedBytecodeLowerer(
             }
         }
 
-        if (!TryMapType(callee.ReturnTypeName, out IlValueType returnType))
+        if (!TryMapType(callee.RuntimeReturnTypeName ?? callee.ReturnTypeName, out IlValueType returnType))
         {
             failureReason = Fallback(
                 FletIlFallbackCode.CalleeReturnTypeUnsupported,
@@ -1100,6 +1153,12 @@ internal sealed class TypedBytecodeLowerer(
 
         if (!TryPopDynamic(caller, instruction, state, out IlValueType receiverType, out failureReason))
             return false;
+        if (HasRecordObjectMethodSignature(instruction, receiverType))
+        {
+            failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                "Object methods with record parameters or returns require the VM backend.", caller, instruction);
+            return false;
+        }
 
         state.Stack.Add(GetObjectMethodType(instruction, receiverType));
         return true;
@@ -1236,6 +1295,12 @@ internal sealed class TypedBytecodeLowerer(
         }
 
         string expectedName = _module.Constants[instruction.Operand].AsString();
+        if (ContainsRecordRuntimeType(expectedName))
+        {
+            failureReason = Fallback(FletIlFallbackCode.RecordUnsupported,
+                "Runtime record type checks require the VM backend.", function, instruction);
+            return false;
+        }
         if (!TryMapType(expectedName, out IlValueType expectedType) || !CanConvert(actualType, expectedType))
         {
             failureReason = Fallback(
@@ -1320,6 +1385,17 @@ internal sealed class TypedBytecodeLowerer(
         return false;
     }
 
+    private string? GetObjectFieldRuntimeTypeName(Instruction instruction)
+    {
+        if ((uint)instruction.Operand2 >= (uint)_module.Classes.Count)
+            return null;
+        FletClass classDefinition = _module.Classes[instruction.Operand2];
+        if ((uint)instruction.Operand >= (uint)classDefinition.Fields.Count)
+            return null;
+        FletField field = classDefinition.Fields[instruction.Operand];
+        return field.RuntimeTypeName ?? field.TypeName;
+    }
+
     private IlValueType GetObjectFieldType(Instruction instruction, IlValueType receiverType)
     {
         if ((uint)instruction.Operand2 >= (uint)_module.Classes.Count)
@@ -1357,6 +1433,29 @@ internal sealed class TypedBytecodeLowerer(
             ? (returnType.IsVoid ? IlValueType.Null : returnType)
             : IlValueType.Dynamic;
     }
+
+    private bool HasRecordObjectMethodSignature(Instruction instruction, IlValueType receiverType)
+    {
+        if (receiverType.DynamicTypeName is not string receiverName ||
+            (uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return false;
+        }
+        FletClass? classDefinition = _module.Classes.FirstOrDefault(candidate => candidate.Name == receiverName);
+        FletMethod? method = classDefinition?.FindMethod(_module.Constants[instruction.Operand].AsString());
+        if (method is null)
+            return false;
+        if (ContainsRecordRuntimeType(method.RuntimeReturnTypeName))
+            return true;
+        return (uint)method.FunctionId < (uint)_module.Functions.Count &&
+            ContainsRecordSignature(_module.Functions[method.FunctionId]);
+    }
+
+    private bool ContainsRecordSignature(FletFunction function) =>
+        ContainsRecordRuntimeType(function.RuntimeReturnTypeName ?? function.ReturnTypeName) ||
+        function.Parameters.Any(parameter =>
+            ContainsRecordRuntimeType(parameter.RuntimeTypeName ?? parameter.TypeName));
 
     private IlValueType GetObjectMethodType(Instruction instruction, IlValueType receiverType)
     {

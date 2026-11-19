@@ -242,6 +242,25 @@ public sealed class ParserResilienceTests
     }
 
     [Fact]
+    public void RecordsAndWithUpdatesAreContextualWithoutReservingExistingIdentifiers()
+    {
+        SyntaxTree tree = SyntaxTree.Parse("""
+            fun record(value: Int): Int { return value; }
+            var with = 1;
+            record Person { name: String }
+            var ada = Person(name: "Ada");
+            var grace = ada with { name: "Grace" };
+            """);
+
+        Assert.Empty(tree.Diagnostics);
+        Assert.IsType<FunctionDeclarationSyntax>(tree.Root.Statements[0]);
+        Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[1]);
+        Assert.IsType<RecordDeclarationSyntax>(tree.Root.Statements[2]);
+        Assert.IsType<RecordWithExpressionSyntax>(
+            Assert.IsType<VariableDeclarationSyntax>(tree.Root.Statements[4]).Initializer);
+    }
+
+    [Fact]
     public void Every_node_of_a_broken_tree_can_be_walked()
     {
         // A tree nothing can traverse is no better than no tree. Everything from increment 5

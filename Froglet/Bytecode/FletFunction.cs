@@ -7,6 +7,9 @@ public sealed record FletFunction(
     int LocalCount,
     string? ReturnTypeName)
 {
+    /// <summary>Nominal runtime return contract, separate from the source-visible return type.</summary>
+    internal string? RuntimeReturnTypeName { get; init; }
+
     public int ParameterCount => Parameters.Count;
 
     /// <summary>Local slots promoted to shared cells for closures.</summary>

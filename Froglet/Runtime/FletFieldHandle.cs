@@ -37,7 +37,8 @@ public readonly struct FletFieldHandle
         FletField field = Definition;
         if (field.IsConst || field.IsReadOnly)
             throw new InvalidOperationException($"Field '{field.Name}' is read-only.");
-        if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(value, field.TypeName))
+        if (field.TypeName is not null && !_owner.Runtime.IsRuntimeValueAssignableTo(
+                value, field.RuntimeTypeName ?? field.TypeName))
         {
             throw new ArgumentException(
                 $"Field '{field.Name}' expects '{field.TypeName}', " +

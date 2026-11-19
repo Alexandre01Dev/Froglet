@@ -16,5 +16,6 @@ public enum FletValueKind : byte
     Length,
     LengthUnit,
     Function,
-    Enum
+    Enum,
+    Record
 }
