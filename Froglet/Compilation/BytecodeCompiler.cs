@@ -159,10 +159,10 @@ internal sealed partial class BytecodeCompiler
             _instructions.ToArray(),
             _globalNames.ToArray(),
             BuildExportedGlobals(),
-            _functionBuilders.Select(function => function.ToFunction()).ToArray(),
-            _classBuilders.Select(classBuilder => classBuilder.ToClass()).ToArray(),
-            _enumBuilders.Select(enumBuilder => enumBuilder.ToDefinition()).ToArray(),
-            _recordBuilders.Select(recordBuilder => recordBuilder.ToDefinition()).ToArray(),
+            _functionBuilders.Select(function => function.ToFunction(EncodeRuntimeTypeName)).ToArray(),
+            _classBuilders.Select(classBuilder => classBuilder.ToClass(EncodeRuntimeTypeName)).ToArray(),
+            _enumBuilders.Select(enumBuilder => enumBuilder.ToDefinition(EncodeRuntimeTypeName)).ToArray(),
+            _recordBuilders.Select(recordBuilder => recordBuilder.ToDefinition(EncodeRuntimeTypeName)).ToArray(),
             _eventBuilders.Select(function => function.ToEventHandler()).ToArray());
         return new FletCompilationResult(module, Array.Empty<Diagnostic>(), _sourceGraph.Features);
     }
@@ -178,16 +178,7 @@ internal sealed partial class BytecodeCompiler
                 ModuleState target = _modules[import.SourceModule!];
                 if (target.LocalRecords.TryGetValue(import.SourceSymbolName!, out RecordBuilder? importedRecord))
                 {
-                    bool conflicts = module.Classes.Values.Any(candidate => candidate.Name == importedRecord.Name) ||
-                        module.Records.Values.Any(candidate => !ReferenceEquals(candidate, importedRecord) &&
-                            candidate.Name == importedRecord.Name);
-                    if (conflicts)
-                    {
-                        Report("FLET1310", $"Type '{importedRecord.Name}' conflicts with another imported type " +
-                            "of the same name.", import.Span);
-                        continue;
-                    }
-                    if (module.Classes.ContainsKey(import.LocalName))
+                    if (module.Classes.ContainsKey(import.LocalName) || module.Enums.ContainsKey(import.LocalName))
                     {
                         Report("FLET1308", $"Import name '{import.LocalName}' conflicts with another symbol.",
                             import.Span);
@@ -201,7 +192,6 @@ internal sealed partial class BytecodeCompiler
                         continue;
                     }
                     module.Records.Add(import.LocalName, importedRecord);
-                    importedRecord.ImportedTypeNames.Add(import.LocalName);
                     continue;
                 }
                 if (!target.LocalClasses.TryGetValue(import.SourceSymbolName!, out ClassBuilder? importedClass))
@@ -210,8 +200,7 @@ internal sealed partial class BytecodeCompiler
                 ClassBuilder? sameDeclaredName = module.Classes.Values.FirstOrDefault(candidate =>
                     !ReferenceEquals(candidate, importedClass) &&
                     string.Equals(candidate.Name, importedClass.Name, StringComparison.Ordinal));
-                if (sameDeclaredName is not null || module.Records.Values.Any(candidate =>
-                        string.Equals(candidate.Name, importedClass.Name, StringComparison.Ordinal)))
+                if (sameDeclaredName is not null)
                 {
                     Report(
                         "FLET1310",
@@ -2194,7 +2183,8 @@ internal sealed partial class BytecodeCompiler
                 catchType = FletTypeFacts.Error;
 
             EmitLoad(errorSymbol, parameter.Span);
-            Emit(OpCode.TypeIs, AddConstant(FletValue.FromString(catchType)), parameter.Span);
+            Emit(OpCode.TypeIs,
+                AddConstant(FletValue.FromString(EncodeRuntimeTypeName(_currentModule, catchType))), parameter.Span);
             int jumpToNextCatch = EmitJump(OpCode.JumpIfFalse, catchClause.Span);
 
             VariableSymbol typedError = errorSymbol with
@@ -2413,7 +2403,9 @@ internal sealed partial class BytecodeCompiler
             ReserveFreshLoopCell(binding, typeTest.BindingIdentifier.Span, includeGlobal: true);
             EmitStore(binding, typeTest.BindingIdentifier.Span);
             EmitLoad(binding, typeTest.BindingIdentifier.Span);
-            Emit(OpCode.TypeIs, AddConstant(FletValue.FromString(typeTest.Type.Name)), typeTest.Span);
+            Emit(OpCode.TypeIs,
+                AddConstant(FletValue.FromString(EncodeRuntimeTypeName(_currentModule, typeTest.Type.Name))),
+                typeTest.Span);
             return new ConditionBinding(typeTest.BindingIdentifier.Text, binding);
         }
 
@@ -2738,7 +2730,9 @@ internal sealed partial class BytecodeCompiler
                         isExpression.BindingIdentifier.Span);
                 }
                 CompileExpression(isExpression.Expression);
-                Emit(OpCode.TypeIs, AddConstant(FletValue.FromString(isExpression.Type.Name)), isExpression.Span);
+                Emit(OpCode.TypeIs,
+                    AddConstant(FletValue.FromString(EncodeRuntimeTypeName(_currentModule, isExpression.Type.Name))),
+                    isExpression.Span);
                 break;
             case CallExpressionSyntax call:
                 CompileCallExpression(call, expectedType);
@@ -4710,7 +4704,7 @@ internal sealed partial class BytecodeCompiler
             return false;
         if (_currentModule.Classes.TryGetValue(targetTypeName, out ClassBuilder? targetType))
             return IsClassAssignableTo(sourceType, targetType);
-        return sourceType.ToClass().IsAssignableTo(targetTypeName);
+        return sourceType.ToClass(EncodeRuntimeTypeName).IsAssignableTo(targetTypeName);
     }
 
     private static bool IsClassAssignableTo(ClassBuilder sourceType, ClassBuilder targetType)
@@ -5159,7 +5153,7 @@ internal sealed partial class BytecodeCompiler
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
         NameExpressionSyntax name when TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) &&
-            function is not null => InferFunctionType(function.Parameters, function.ReturnType),
+            function is not null => InferFunctionType(function.Parameters, function.ReturnType, function.Module),
         AnonymousFunctionExpressionSyntax anonymous => InferFunctionType(anonymous.Parameters, anonymous.ReturnType),
         AssignmentExpressionSyntax assignment
             when TryLookupVariable(assignment.IdentifierToken.Text, out VariableSymbol? symbol) =>
@@ -5181,11 +5175,11 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: NameExpressionSyntax name } call
             when TryResolveRecord(name.IdentifierToken.Text, out RecordBuilder? recordBuilder) &&
-                 recordBuilder is not null => recordBuilder.Name,
+                 recordBuilder is not null => GetVisibleRecordTypeName(recordBuilder),
         CallExpressionSyntax { Target: MemberAccessExpressionSyntax recordMember }
             when TryGetQualifiedModuleMemberName(recordMember, out string? recordName) &&
                  TryResolveRecord(recordName, out RecordBuilder? qualifiedRecord) && qualifiedRecord is not null =>
-            qualifiedRecord.Name,
+            GetVisibleRecordTypeName(qualifiedRecord),
         CallExpressionSyntax { Target: MemberAccessExpressionSyntax enumMember }
             when TryGetEnumVariant(enumMember, out EnumBuilder? enumBuilder, out _) && enumBuilder is not null =>
             enumBuilder.Name,
@@ -5221,7 +5215,7 @@ internal sealed partial class BytecodeCompiler
             return enumBuilder.Name;
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
-            return InferFunctionType(function.Parameters, function.ReturnType);
+            return InferFunctionType(function.Parameters, function.ReturnType, function.Module);
         string explicitOptionalType = InferExpressionType(memberAccess.Receiver);
         if (FletTypeFacts.TryGetOptionalValueType(explicitOptionalType, out string optionalValueType))
         {
@@ -5527,7 +5521,73 @@ internal sealed partial class BytecodeCompiler
         EmitTypeCheck(type.Name, span);
 
     private void EmitTypeCheck(string typeName, TextSpan span) =>
-        Emit(OpCode.CheckType, AddConstant(FletValue.FromString(typeName)), span);
+        Emit(OpCode.CheckType,
+            AddConstant(FletValue.FromString(EncodeRuntimeTypeName(_currentModule, typeName))), span);
+
+    private static string? NormalizeRuntimeTypeName(
+        ModuleState module, string typeName, Func<ModuleState, string, string> normalizeTypeName)
+    {
+        string runtimeTypeName = normalizeTypeName(module, typeName);
+        return runtimeTypeName == typeName ? null : runtimeTypeName;
+    }
+
+    private string EncodeRuntimeTypeName(ModuleState module, string typeName) =>
+        EncodeRuntimeTypeName(module, typeName, new HashSet<string>(StringComparer.Ordinal));
+
+    private string EncodeRuntimeTypeName(ModuleState module, string typeName, HashSet<string> activeTypes)
+    {
+        if (activeTypes.Count >= 64 || !activeTypes.Add(typeName))
+            return typeName;
+        try
+        {
+            if (FletTypeFacts.TryGetFunctionType(typeName, out string[] functionParameters,
+                    out string functionReturnType))
+            {
+                return FletTypeFacts.MakeFunctionType(
+                    functionParameters.Select(parameterType =>
+                        EncodeRuntimeTypeName(module, parameterType, activeTypes)),
+                    EncodeRuntimeTypeName(module, functionReturnType, activeTypes));
+            }
+            if (typeName.Length > 1 && typeName.EndsWith("?", StringComparison.Ordinal))
+            {
+                return EncodeRuntimeTypeName(module, FletTypeFacts.GetNonNullableTypeName(typeName), activeTypes) + "?";
+            }
+            if (FletTypeFacts.TryGetOptionalValueType(typeName, out string optionalType))
+                return FletTypeFacts.MakeOptionalType(EncodeRuntimeTypeName(module, optionalType, activeTypes));
+            if (FletTypeFacts.TryGetResultTypes(typeName, out string successType, out string errorType))
+            {
+                return FletTypeFacts.MakeResultType(
+                    EncodeRuntimeTypeName(module, successType, activeTypes),
+                    EncodeRuntimeTypeName(module, errorType, activeTypes));
+            }
+            if (FletTypeFacts.TryGetListElementType(typeName, out string elementType))
+                return FletTypeFacts.MakeListType(EncodeRuntimeTypeName(module, elementType, activeTypes));
+            if (FletTypeFacts.TryGetMapTypes(typeName, out string keyType, out string valueType))
+            {
+                return FletTypeFacts.MakeMapType(
+                    EncodeRuntimeTypeName(module, keyType, activeTypes),
+                    EncodeRuntimeTypeName(module, valueType, activeTypes));
+            }
+            int genericStart = typeName.IndexOf('<');
+            if (genericStart > 0 && typeName.EndsWith('>'))
+            {
+                string genericName = typeName[..genericStart];
+                string[] arguments = TypeAnalysisFacts.SplitTypeArguments(typeName[(genericStart + 1)..^1]);
+                if (arguments.Length > 0 && arguments.All(argument => argument.Length < typeName.Length))
+                {
+                    return $"{genericName}<" + string.Join(", ", arguments.Select(argument =>
+                        EncodeRuntimeTypeName(module, argument, activeTypes))) + ">";
+                }
+            }
+            return module.Records.TryGetValue(typeName, out RecordBuilder? record) && record is not null
+                ? record.RuntimeTypeName
+                : typeName;
+        }
+        finally
+        {
+            activeTypes.Remove(typeName);
+        }
+    }
 
     private int AddConstant(FletValue value)
     {
@@ -6044,22 +6104,27 @@ internal sealed partial class BytecodeCompiler
             InferredReturnTypeName = FletTypeFacts.Any;
         }
 
-        public FletFunction ToFunction()
+        public FletFunction ToFunction(Func<ModuleState, string, string> normalizeTypeName)
         {
-            IEnumerable<FletParameterInfo> parameters = Parameters.Select((parameter, index) => new FletParameterInfo(
-                parameter.Identifier.Text,
-                ParameterTypeNames[index],
-                parameter.IsReference));
+            IEnumerable<FletParameterInfo> parameters = Parameters.Select((parameter, index) =>
+            {
+                string? parameterType = ParameterTypeNames[index];
+                string? runtimeParameterType = parameterType is null
+                    ? null
+                    : normalizeTypeName(Module, parameterType);
+                return new FletParameterInfo(parameter.Identifier.Text, parameterType, parameter.IsReference)
+                {
+                    RuntimeTypeName = runtimeParameterType == parameterType ? null : runtimeParameterType
+                };
+            });
             if (DeclaringClass is not null && !IsStatic)
                 parameters = [new FletParameterInfo("this", DeclaringClass.Name), .. parameters];
 
-            return new FletFunction(
-                Name,
-                EntryPoint,
-                parameters.ToArray(),
-                LocalCount,
-                IsConstructor ? DeclaringClass!.Name : ReturnType?.Name ?? InferredReturnTypeName)
+            string? returnType = IsConstructor ? DeclaringClass!.Name : ReturnType?.Name ?? InferredReturnTypeName;
+            string? runtimeReturnType = returnType is null ? null : normalizeTypeName(Module, returnType);
+            return new FletFunction(Name, EntryPoint, parameters.ToArray(), LocalCount, returnType)
             {
+                RuntimeReturnTypeName = runtimeReturnType == returnType ? null : runtimeReturnType,
                 CapturedLocals = CapturedLocals.Order().ToArray(),
                 Captures = Captures.ToArray()
             };
@@ -6169,7 +6234,7 @@ internal sealed partial class BytecodeCompiler
 
         public bool MembersDeclared { get; set; }
 
-        public FletClass ToClass() => new(
+        public FletClass ToClass(Func<ModuleState, string, string> normalizeTypeName) => new(
             Id,
             Name,
             IsAbstract,
@@ -6190,7 +6255,13 @@ internal sealed partial class BytecodeCompiler
                     field.IsReadOnly,
                     field.IsPrivate,
                     field.DefaultValue,
-                    field.DefaultKind))
+                    field.DefaultKind)
+                {
+                    RuntimeTypeName = field.TypeName is { } fieldType
+                        ? BytecodeCompiler.NormalizeRuntimeTypeName(
+                            field.DeclaringType.Module, fieldType, normalizeTypeName)
+                        : null
+                })
                 .ToArray(),
             StaticFields.Values.Select(field => new FletStaticField(
                     field.Name,
@@ -6198,7 +6269,12 @@ internal sealed partial class BytecodeCompiler
                     field.IsConst,
                     field.IsReadOnly,
                     field.IsPrivate,
-                    field.GlobalSlot))
+                    field.GlobalSlot)
+                {
+                    RuntimeTypeName = field.TypeName is { } staticFieldType
+                        ? BytecodeCompiler.NormalizeRuntimeTypeName(Module, staticFieldType, normalizeTypeName)
+                        : null
+                })
                 .ToArray(),
             Constructor is null
                 ? null
@@ -6207,14 +6283,26 @@ internal sealed partial class BytecodeCompiler
                     Constructor.Parameters.Select(parameter => new FletParameterInfo(
                         parameter.Identifier.Text,
                         parameter.Type?.Name,
-                        parameter.IsReference)).ToArray()),
+                        parameter.IsReference)
+                    {
+                        RuntimeTypeName = parameter.Type is { } parameterType
+                            ? BytecodeCompiler.NormalizeRuntimeTypeName(
+                                Module, parameterType.Name, normalizeTypeName)
+                            : null
+                    }).ToArray()),
             Methods.Values
                 .Select(method => new FletMethod(
                     method.Name,
                     method.Implementation?.Id ?? -1,
                     method.Parameters.Count,
                     method.ReturnType?.Name,
-                    method.IsAbstract))
+                    method.IsAbstract)
+                {
+                    RuntimeReturnTypeName = method.ReturnType is { } returnType
+                        ? BytecodeCompiler.NormalizeRuntimeTypeName(
+                            method.DeclaringType.Module, returnType.Name, normalizeTypeName)
+                        : null
+                })
                 .ToArray(),
             StaticMethods.Values
                 .Select(method => new FletMethod(
@@ -6222,7 +6310,13 @@ internal sealed partial class BytecodeCompiler
                     method.Implementation?.Id ?? -1,
                     method.Parameters.Count,
                     method.ReturnType?.Name,
-                    method.IsAbstract))
+                    method.IsAbstract)
+                {
+                    RuntimeReturnTypeName = method.ReturnType is { } returnType
+                        ? BytecodeCompiler.NormalizeRuntimeTypeName(
+                            method.DeclaringType.Module, returnType.Name, normalizeTypeName)
+                        : null
+                })
                 .ToArray(),
             IsExported);
 

@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using Froglet.Bytecode;
 using Froglet.Hosting;
 
@@ -275,67 +276,179 @@ public readonly struct FletValue : IEquatable<FletValue>
         };
     }
 
-    public string ToDisplayString() => ToDisplayString(new HashSet<object>(ReferenceEqualityComparer.Instance));
+    private const int MaximumDisplayDepth = 256;
 
-    private string ToDisplayString(HashSet<object> visited) => Kind switch
+    public string ToDisplayString() =>
+        ToDisplayString(new HashSet<object>(ReferenceEqualityComparer.Instance), depth: 0);
+
+    internal string ToDisplayString(HashSet<object> visited, int depth)
     {
-        FletValueKind.Null => "null",
-        FletValueKind.Bool => _integer != 0 ? "true" : "false",
-        FletValueKind.Integer => _integer.ToString(CultureInfo.InvariantCulture),
-        FletValueKind.Float => _float.ToString("G", CultureInfo.InvariantCulture),
-        FletValueKind.Length =>
-            $"{_length.Value.ToString("G", CultureInfo.InvariantCulture)}{_length.UnitText}",
-        FletValueKind.LengthUnit => LengthUnitText((LengthUnit)_integer),
-        FletValueKind.String => _string!,
-        FletValueKind.NativeObject => $"<{_string} #{_integer}>",
-        FletValueKind.Object => _object!.Owner.GetObjectDisplayString(_object),
-        FletValueKind.List => FormatList(AsList(), visited),
-        FletValueKind.Map => FormatMap(AsMap(), visited),
-        FletValueKind.Error => $"Error({AsError().Code}): {AsError().Message}",
-        FletValueKind.Reference => "<ref>",
-        FletValueKind.Function => "<function>",
-        FletValueKind.Enum => AsEnum().ToDisplayString(),
-        FletValueKind.Record => FormatRecord(AsRecord(), visited),
-        _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
-    };
+        if (depth >= MaximumDisplayDepth)
+            return "<depth-limit>";
+
+        return Kind switch
+        {
+            FletValueKind.Null => "null",
+            FletValueKind.Bool => _integer != 0 ? "true" : "false",
+            FletValueKind.Integer => _integer.ToString(CultureInfo.InvariantCulture),
+            FletValueKind.Float => _float.ToString("G", CultureInfo.InvariantCulture),
+            FletValueKind.Length =>
+                $"{_length.Value.ToString("G", CultureInfo.InvariantCulture)}{_length.UnitText}",
+            FletValueKind.LengthUnit => LengthUnitText((LengthUnit)_integer),
+            FletValueKind.String => _string!,
+            FletValueKind.NativeObject => $"<{_string} #{_integer}>",
+            FletValueKind.Object => _object!.Owner.GetObjectDisplayString(_object),
+            FletValueKind.List => FormatList(AsList(), visited, depth),
+            FletValueKind.Map => FormatMap(AsMap(), visited, depth),
+            FletValueKind.Error => $"Error({AsError().Code}): {AsError().Message}",
+            FletValueKind.Reference => "<ref>",
+            FletValueKind.Function => "<function>",
+            FletValueKind.Enum => AsEnum().ToDisplayString(visited, depth + 1),
+            FletValueKind.Record => FormatRecord(AsRecord(), visited, depth),
+            _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
+        };
+    }
 
     public bool Equals(FletValue other)
     {
-        if (Kind == other.Kind)
+        Stack<(FletValue Left, FletValue Right)> pending = new();
+        HashSet<(object Left, object Right)> compared = new(StructuralPairComparer.Instance);
+        pending.Push((this, other));
+        while (pending.TryPop(out (FletValue Left, FletValue Right) pair))
         {
-            return Kind switch
+            FletValue left = pair.Left;
+            FletValue right = pair.Right;
+            if (left.Kind != right.Kind)
             {
-                FletValueKind.Null => true,
-                FletValueKind.Bool => _integer == other._integer,
-                FletValueKind.Integer => _integer == other._integer,
-                FletValueKind.Float => _float.Equals(other._float),
-                FletValueKind.Length => _length.Equals(other._length),
-                FletValueKind.LengthUnit => _integer == other._integer,
-                FletValueKind.String => string.Equals(_string, other._string, StringComparison.Ordinal),
-                FletValueKind.NativeObject =>
-                    _integer == other._integer && string.Equals(_string, other._string, StringComparison.Ordinal),
-                FletValueKind.Object => _object!.Owner.AreObjectsEqual(_object, other._object!),
-                FletValueKind.List or FletValueKind.Map or FletValueKind.Function =>
-                    ReferenceEquals(_collection, other._collection),
-                FletValueKind.Error => Equals(_collection, other._collection),
-                FletValueKind.Enum => AsEnum().Equals(other.AsEnum()),
-                FletValueKind.Record => AsRecord().Equals(other.AsRecord()),
-                FletValueKind.Reference => ReferenceEquals(_object, other._object) &&
-                    ReferenceEquals(_collection, other._collection) &&
-                    ReferenceEquals(_referenceMember, other._referenceMember) &&
-                    _referenceKind == other._referenceKind &&
-                    _integer == other._integer &&
-                    string.Equals(_string, other._string, StringComparison.Ordinal),
-                _ => false
-            };
+                if (!IsNumber(left.Kind) || !IsNumber(right.Kind) || !left.AsFloat().Equals(right.AsFloat()))
+                    return false;
+                continue;
+            }
+
+            if (left.Kind == FletValueKind.Record)
+            {
+                FletRecordValue leftRecord = left.AsRecord();
+                FletRecordValue rightRecord = right.AsRecord();
+                if (!ReferenceEquals(leftRecord.Definition, rightRecord.Definition) ||
+                    leftRecord.Count != rightRecord.Count)
+                {
+                    return false;
+                }
+                if (!compared.Add((left._collection!, right._collection!)))
+                    continue;
+                for (int index = 0; index < leftRecord.Count; index++)
+                    pending.Push((leftRecord.GetField(index), rightRecord.GetField(index)));
+                continue;
+            }
+
+            if (left.Kind == FletValueKind.Enum)
+            {
+                FletEnumValue leftEnum = left.AsEnum();
+                FletEnumValue rightEnum = right.AsEnum();
+                if (!string.Equals(leftEnum.EnumName, rightEnum.EnumName, StringComparison.Ordinal) ||
+                    !string.Equals(leftEnum.VariantName, rightEnum.VariantName, StringComparison.Ordinal) ||
+                    leftEnum.Payload.Count != rightEnum.Payload.Count)
+                {
+                    return false;
+                }
+                if (!compared.Add((left._collection!, right._collection!)))
+                    continue;
+                for (int index = 0; index < leftEnum.Payload.Count; index++)
+                    pending.Push((leftEnum.Payload[index], rightEnum.Payload[index]));
+                continue;
+            }
+
+            if (!left.EqualsNonStructural(right))
+                return false;
         }
 
-        return IsNumber(Kind) && IsNumber(other.Kind) && AsFloat().Equals(other.AsFloat());
+        return true;
     }
+
+    private bool EqualsNonStructural(FletValue other) => Kind switch
+    {
+        FletValueKind.Null => true,
+        FletValueKind.Bool or FletValueKind.Integer => _integer == other._integer,
+        FletValueKind.Float => _float.Equals(other._float),
+        FletValueKind.Length => _length.Equals(other._length),
+        FletValueKind.LengthUnit => _integer == other._integer,
+        FletValueKind.String => string.Equals(_string, other._string, StringComparison.Ordinal),
+        FletValueKind.NativeObject =>
+            _integer == other._integer && string.Equals(_string, other._string, StringComparison.Ordinal),
+        FletValueKind.Object => _object!.Owner.AreObjectsEqual(_object, other._object!),
+        FletValueKind.List or FletValueKind.Map or FletValueKind.Function =>
+            ReferenceEquals(_collection, other._collection),
+        FletValueKind.Error => Equals(_collection, other._collection),
+        FletValueKind.Reference => ReferenceEquals(_object, other._object) &&
+            ReferenceEquals(_collection, other._collection) &&
+            ReferenceEquals(_referenceMember, other._referenceMember) &&
+            _referenceKind == other._referenceKind &&
+            _integer == other._integer &&
+            string.Equals(_string, other._string, StringComparison.Ordinal),
+        _ => false
+    };
 
     public override bool Equals(object? obj) => obj is FletValue other && Equals(other);
 
     public override int GetHashCode()
+    {
+        Stack<(FletValue Value, bool Expanded)> pending = new();
+        Dictionary<object, int> hashes = new(ReferenceEqualityComparer.Instance);
+        HashSet<object> visiting = new(ReferenceEqualityComparer.Instance);
+        pending.Push((this, false));
+        while (pending.TryPop(out (FletValue Value, bool Expanded) item))
+        {
+            FletValue value = item.Value;
+            if (!IsStructuralComposite(value.Kind))
+                continue;
+
+            object identity = value._collection!;
+            if (hashes.ContainsKey(identity))
+                continue;
+            if (!item.Expanded)
+            {
+                if (!visiting.Add(identity))
+                    continue;
+                pending.Push((value, true));
+                IReadOnlyList<FletValue> children = GetStructuralChildren(value);
+                for (int index = children.Count - 1; index >= 0; index--)
+                {
+                    FletValue child = children[index];
+                    if (IsStructuralComposite(child.Kind) && !hashes.ContainsKey(child._collection!) &&
+                        !visiting.Contains(child._collection!))
+                    {
+                        pending.Push((child, false));
+                    }
+                }
+                continue;
+            }
+
+            HashCode hash = new();
+            hash.Add(value.Kind);
+            if (value.Kind == FletValueKind.Record)
+                hash.Add(RuntimeHelpers.GetHashCode(value.AsRecord().Definition));
+            else
+            {
+                hash.Add(value.AsEnum().EnumName, StringComparer.Ordinal);
+                hash.Add(value.AsEnum().VariantName, StringComparer.Ordinal);
+            }
+            foreach (FletValue child in GetStructuralChildren(value))
+            {
+                int childHash = IsStructuralComposite(child.Kind)
+                    ? hashes.GetValueOrDefault(child._collection!, StructuralCycleHash)
+                    : child.GetNonStructuralHashCode();
+                hash.Add(childHash);
+            }
+            hashes[identity] = hash.ToHashCode();
+            visiting.Remove(identity);
+        }
+
+        return IsStructuralComposite(Kind)
+            ? hashes.GetValueOrDefault(_collection!, StructuralCycleHash)
+            : GetNonStructuralHashCode();
+    }
+
+    private int GetNonStructuralHashCode()
     {
         if (IsNumber(Kind))
             return AsFloat().GetHashCode();
@@ -344,6 +457,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         {
             FletValueKind.Null => 0,
             FletValueKind.Bool => HashCode.Combine(Kind, _integer),
+            FletValueKind.Integer => AsFloat().GetHashCode(),
             FletValueKind.String => StringComparer.Ordinal.GetHashCode(_string!),
             FletValueKind.Length => _length.GetHashCode(),
             FletValueKind.LengthUnit => HashCode.Combine(Kind, _integer),
@@ -352,8 +466,6 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
             FletValueKind.Error or FletValueKind.Function => _collection!.GetHashCode(),
-            FletValueKind.Enum => AsEnum().GetHashCode(),
-            FletValueKind.Record => AsRecord().GetHashCode(),
             FletValueKind.Reference => HashCode.Combine(
                 Kind,
                 _referenceKind,
@@ -363,6 +475,29 @@ public readonly struct FletValue : IEquatable<FletValue>
                 HashCode.Combine(_collection, _referenceMember)),
             _ => 0
         };
+    }
+
+    private static bool IsStructuralComposite(FletValueKind kind) =>
+        kind is FletValueKind.Enum or FletValueKind.Record;
+
+    private static IReadOnlyList<FletValue> GetStructuralChildren(FletValue value) => value.Kind switch
+    {
+        FletValueKind.Enum => value.AsEnum().Payload,
+        FletValueKind.Record => value.AsRecord().Fields,
+        _ => []
+    };
+
+    private const int StructuralCycleHash = 0x4F1BBCDC;
+
+    private sealed class StructuralPairComparer : IEqualityComparer<(object Left, object Right)>
+    {
+        public static StructuralPairComparer Instance { get; } = new();
+
+        public bool Equals((object Left, object Right) x, (object Left, object Right) y) =>
+            ReferenceEquals(x.Left, y.Left) && ReferenceEquals(x.Right, y.Right);
+
+        public int GetHashCode((object Left, object Right) pair) => HashCode.Combine(
+            RuntimeHelpers.GetHashCode(pair.Left), RuntimeHelpers.GetHashCode(pair.Right));
     }
 
     public override string ToString() => ToDisplayString();
@@ -397,29 +532,29 @@ public readonly struct FletValue : IEquatable<FletValue>
         _ => throw new InvalidOperationException($"Unknown LengthUnit value '{unit}'.")
     };
 
-    private static string FormatRecord(FletRecordValue value, HashSet<object> visited)
+    private static string FormatRecord(FletRecordValue value, HashSet<object> visited, int depth)
     {
         if (!visited.Add(value))
             return "<cycle>";
         string result = $"{value.RecordName}(" +
-            string.Join(", ", value.Fields.Select(field => field.ToDisplayString(visited))) + ")";
+            string.Join(", ", value.Fields.Select(field => field.ToDisplayString(visited, depth + 1))) + ")";
         visited.Remove(value);
         return result;
     }
 
-    private static string FormatList(FletList value, HashSet<object> visited)
+    private static string FormatList(FletList value, HashSet<object> visited, int depth)
     {
         if (!visited.Add(value))
         {
             return "[...]";
         }
 
-        string result = $"[{string.Join(", ", value.Values.Select(item => item.ToDisplayString(visited)))}]";
+        string result = $"[{string.Join(", ", value.Values.Select(item => item.ToDisplayString(visited, depth + 1)))}]";
         visited.Remove(value);
         return result;
     }
 
-    private static string FormatMap(FletMap value, HashSet<object> visited)
+    private static string FormatMap(FletMap value, HashSet<object> visited, int depth)
     {
         if (!visited.Add(value))
         {
@@ -427,7 +562,8 @@ public readonly struct FletValue : IEquatable<FletValue>
         }
 
         string result = "{" + string.Join(", ", value.Entries.Select(entry =>
-            $"{entry.Key.ToDisplayString(visited)}: {entry.Value.ToDisplayString(visited)}")) + "}";
+            $"{entry.Key.ToDisplayString(visited, depth + 1)}: " +
+            $"{entry.Value.ToDisplayString(visited, depth + 1)}")) + "}";
         visited.Remove(value);
         return result;
     }

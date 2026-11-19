@@ -293,7 +293,7 @@ public static class IlDynamicOperations
         FletField field = target.ClassDefinition.Fields[fieldSlot];
         if (field.IsConst)
             throw new InvalidOperationException($"FLET2402: Cannot assign to constant field '{field.Name}'.");
-        EnsureAssignable(value, field.TypeName, $"Field '{field.Name}'");
+        EnsureAssignable(value, field.RuntimeTypeName ?? field.TypeName, $"Field '{field.Name}'");
         target.SetField(fieldSlot, value);
         return value;
     }
@@ -808,7 +808,7 @@ public static class IlDynamicOperations
                 case FletReferenceKind.ObjectField:
                     FletObject target = reference.ReferenceObject;
                     FletField field = target.ClassDefinition.Fields[reference.ReferenceSlot];
-                    EnsureAssignable(value, field.TypeName, $"Field '{field.Name}'");
+                    EnsureAssignable(value, field.RuntimeTypeName ?? field.TypeName, $"Field '{field.Name}'");
                     target.SetField(reference.ReferenceSlot, value);
                     return;
                 case FletReferenceKind.Index:

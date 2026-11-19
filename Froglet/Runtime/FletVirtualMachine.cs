@@ -1535,7 +1535,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         {
             return Error("FLET2402", $"Cannot assign to constant field '{field.Name}'.", instruction.Span);
         }
-        if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(fieldValue, field.TypeName))
+        if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(
+                fieldValue, field.RuntimeTypeName ?? field.TypeName))
         {
             return Error(
                 "FLET2403",
@@ -2150,7 +2151,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 FletField field = target.ClassDefinition.Fields[fieldSlot];
                 if (field.IsConst)
                     return Error("FLET2402", $"Cannot assign to constant field '{field.Name}'.", instruction.Span);
-                if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(value, field.TypeName))
+                if (field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(
+                    value, field.RuntimeTypeName ?? field.TypeName))
                 {
                     return Error(
                         "FLET2403",
@@ -2488,10 +2490,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                     instruction.Span);
             }
 
-            if (parameter.TypeName is null)
+            string? runtimeParameterType = parameter.RuntimeTypeName ?? parameter.TypeName;
+            if (runtimeParameterType is null)
                 continue;
 
-            if (!FletTypeFacts.IsValueAssignableTo(argument, parameter.TypeName))
+            if (!FletTypeFacts.IsValueAssignableTo(argument, runtimeParameterType))
             {
                 return Error(
                     "FLET2005",
@@ -2540,8 +2543,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         CallFrame frame = _callFrames[--_callFramePointer];
         _callFrames[_callFramePointer] = default;
         FletFunction function = _module.Functions[frame.FunctionId];
-        if (function.ReturnTypeName is not null &&
-            !FletTypeFacts.IsValueAssignableTo(returnValue, function.ReturnTypeName))
+        string? runtimeReturnType = function.RuntimeReturnTypeName ?? function.ReturnTypeName;
+        if (runtimeReturnType is not null && !FletTypeFacts.IsValueAssignableTo(returnValue, runtimeReturnType))
         {
             return Error(
                 "FLET2006",

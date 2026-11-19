@@ -193,6 +193,19 @@ internal sealed partial class BytecodeCompiler
                 variant.PayloadTypes.Select(type => type.Name).ToArray()));
         }
 
-        public FletEnumDefinition ToDefinition() => new(Id, Name, Variants.ToArray());
+        public FletEnumDefinition ToDefinition(Func<ModuleState, string, string> normalizeTypeName) => new(
+            Id,
+            Name,
+            Variants.Select(variant =>
+            {
+                string[] runtimePayloadTypes = variant.PayloadTypes
+                    .Select(typeName => normalizeTypeName(Module, typeName)).ToArray();
+                return new FletEnumVariantDefinition(variant.Name, variant.PayloadTypes)
+                {
+                    RuntimePayloadTypes = runtimePayloadTypes.SequenceEqual(variant.PayloadTypes)
+                        ? null
+                        : runtimePayloadTypes
+                };
+            }).ToArray());
     }
 }

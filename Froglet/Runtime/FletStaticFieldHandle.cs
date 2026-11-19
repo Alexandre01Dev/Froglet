@@ -42,7 +42,8 @@ public readonly struct FletStaticFieldHandle
         _owner.EnsureValid();
         if (_field.IsConst || _field.IsReadOnly)
             throw new InvalidOperationException($"Static field '{_owner.Name}.{_field.Name}' is read-only.");
-        if (_field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(value, _field.TypeName))
+        if (_field.TypeName is not null && !FletTypeFacts.IsValueAssignableTo(
+                value, _field.RuntimeTypeName ?? _field.TypeName))
         {
             throw new ArgumentException(
                 $"Static field '{_owner.Name}.{_field.Name}' expects '{_field.TypeName}', " +

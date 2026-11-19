@@ -54,10 +54,19 @@ public sealed class ModuleTests
     {
         using TemporaryModuleProject project = new();
         string entryPath = project.Write("main.flet", """
-            import models.people.{Person, rename};
-            Person ada = Person(name: "Ada", age: 37);
-            Person older = rename(ada);
-            export String name = older.name;
+            include models.people as models;
+
+            var ada = models.Person(name: "Ada", age: 37);
+            models.Person annotated = models.Person(name: "Grace", age: 41);
+            var older = models.rename(ada) with { age: 38 };
+            Result<models.Person, String> wrapped = Ok(older);
+            var resultName = match (wrapped) {
+                Ok(person) => person.name,
+                Err(_) => "error"
+            };
+            fun echo(person: models.Person): models.Person { return person; }
+            var roundTrip = echo(ada);
+            export String name = resultName + roundTrip.name + annotated.name;
             """);
         project.Write("models/people.flet", """
             export record Person { name: String, age: Int }
@@ -66,13 +75,66 @@ public sealed class ModuleTests
             }
             """);
 
-        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+        FletHost host = CreateStandardHost();
+        FletCompilationResult compilation = CompileFile(entryPath, host);
         Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
-        using FletVirtualMachine vm = new(compilation.Module!, CreateStandardHost());
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileFunction("echo");
+        Assert.False(il.IsSuccess);
+        Assert.Equal(FletIlFallbackCode.RecordUnsupported, il.Reason?.Code);
+
+        using FletVirtualMachine vm = new(compilation.Module!, host);
         FletExecutionResult execution = vm.Execute();
         Assert.True(execution.IsSuccess, execution.Error?.ToString());
         Assert.True(vm.TryGetGlobal("name", out FletValue name));
-        Assert.Equal(FletValue.FromString("Ada"), name);
+        Assert.Equal(FletValue.FromString("AdaAdaGrace"), name);
+    }
+
+    [Theory]
+    [InlineData("enum Person { North, South }")]
+    [InlineData("class Person { }")]
+    [InlineData("record Person { label: String }")]
+    public void RuntimeRecordTypeIdentity_DoesNotAliasLocalSameNamedTypes(string localTypeDeclaration)
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", $"""
+            include models.people as models;
+
+            {localTypeDeclaration}
+            Any erased = models.Person(name: "Ada", age: 37);
+            Person incorrectlyAccepted = erased;
+            """);
+        project.Write("models/people.flet", """
+            export record Person { name: String, age: Int }
+            """);
+
+        FletHost host = CreateStandardHost();
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET2005", execution.Error?.Code);
+    }
+
+    [Fact]
+    public void RuntimeRecordTypeIdentity_DistinguishesSameNamedRecordsAcrossAliases()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include models.people as models;
+            include other.people as other;
+
+            Any erased = models.Person(name: "Ada", age: 37);
+            other.Person incorrectlyAccepted = erased;
+            """);
+        project.Write("models/people.flet", "export record Person { name: String, age: Int }\n");
+        project.Write("other/people.flet", "export record Person { name: String, age: Int }\n");
+
+        FletHost host = CreateStandardHost();
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
+        Assert.False(execution.IsSuccess);
+        Assert.Equal("FLET2005", execution.Error?.Code);
     }
 
     [Fact]

@@ -65,9 +65,11 @@ public static partial class FletTypeFacts
             return false;
         for (int i = 0; i < parameters.Length; i++)
         {
-            if (!string.Equals(function.Parameters[i].TypeName ?? Any, parameters[i], StringComparison.Ordinal))
+            if (!string.Equals(function.Parameters[i].RuntimeTypeName ?? function.Parameters[i].TypeName ?? Any,
+                    parameters[i], StringComparison.Ordinal))
                 return false;
         }
-        return string.Equals(function.ReturnTypeName ?? Any, result, StringComparison.Ordinal);
+        return string.Equals(function.RuntimeReturnTypeName ?? function.ReturnTypeName ?? Any,
+            result, StringComparison.Ordinal);
     }
 }

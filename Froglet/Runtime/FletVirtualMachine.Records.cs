@@ -17,7 +17,8 @@ public sealed partial class FletVirtualMachine
         FletValue[] fields = _stack.AsSpan(start, count).ToArray();
         for (int index = 0; index < count; index++)
         {
-            if (!FletTypeFacts.IsValueAssignableTo(fields[index], definition.Fields[index].TypeName))
+            if (!FletTypeFacts.IsValueAssignableTo(
+                    fields[index], definition.Fields[index].RuntimeTypeName ?? definition.Fields[index].TypeName))
             {
                 return Error("FLET2005", $"Record field '{definition.Name}.{definition.Fields[index].Name}' " +
                     $"expects '{definition.Fields[index].TypeName}', but found " +
@@ -66,7 +67,7 @@ public sealed partial class FletVirtualMachine
             !ReferenceEquals(receiver.AsRecord().Definition, definition))
             return Error("FLET2005", $"Expected record '{definition!.Name}'.", instruction.Span);
         FletRecordFieldDefinition field = definition.Fields[fieldIndex];
-        if (!FletTypeFacts.IsValueAssignableTo(value, field.TypeName))
+        if (!FletTypeFacts.IsValueAssignableTo(value, field.RuntimeTypeName ?? field.TypeName))
         {
             return Error("FLET2005", $"Record field '{definition.Name}.{field.Name}' expects '{field.TypeName}', " +
                 $"found '{FletTypeFacts.GetTypeName(value)}'.", instruction.Span);

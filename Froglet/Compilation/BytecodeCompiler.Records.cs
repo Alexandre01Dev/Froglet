@@ -62,6 +62,13 @@ internal sealed partial class BytecodeCompiler
     private void EmitRecordInstruction(OpCode opCode, int operand, int operand2, TextSpan span) =>
         _instructions.Add(new Instruction(opCode, operand, operand2, span, _currentModule.Source.SourceIndex));
 
+    private string GetVisibleRecordTypeName(RecordBuilder builder) => _currentModule.Records
+        .Where(pair => ReferenceEquals(pair.Value, builder))
+        .Select(pair => pair.Key)
+        .OrderBy(name => name.Contains('.') ? 1 : 0)
+        .ThenBy(name => name, StringComparer.Ordinal)
+        .FirstOrDefault() ?? builder.Name;
+
     private bool TryGetRecordField(RecordBuilder builder, string fieldName, out int index)
     {
         index = builder.Fields.FindIndex(field => field.Name == fieldName);
@@ -204,11 +211,15 @@ internal sealed partial class BytecodeCompiler
         public ModuleState Module { get; } = module;
         public bool IsExported { get; } = isExported;
         public List<RecordFieldBuilder> Fields { get; } = [];
-        public HashSet<string> ImportedTypeNames { get; } = new(StringComparer.Ordinal);
+        public string RuntimeTypeName => FletRecordDefinition.CreateRuntimeTypeName(Module.Source.SourceIndex, Id);
 
-        public FletRecordDefinition ToDefinition() => new(Id, Name,
-            Fields.Select(field => new FletRecordFieldDefinition(field.Name, field.TypeName)).ToArray(),
-            [Name, .. ImportedTypeNames]);
+        public FletRecordDefinition ToDefinition(Func<ModuleState, string, string> normalizeTypeName) =>
+            new(Id, Name, RuntimeTypeName, Fields.Select(field =>
+                new FletRecordFieldDefinition(field.Name, field.TypeName)
+                {
+                    RuntimeTypeName = BytecodeCompiler.NormalizeRuntimeTypeName(
+                        Module, field.TypeName, normalizeTypeName)
+                }).ToArray());
     }
 
     private sealed record RecordFieldBuilder(string Name, string TypeName, TextSpan Span);

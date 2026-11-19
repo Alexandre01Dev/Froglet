@@ -138,6 +138,60 @@ public sealed class RecordTests
         Assert.Equal("Person(Ada Lovelace, 37)", renamed.ToDisplayString());
     }
 
+    [Fact]
+    public void Execute_ConstructorAndWithExpressionsEvaluateOnceInSourceOrder()
+    {
+        using FletVirtualMachine vm = Start(Compile("""
+            record Pair { first: Int, second: Int }
+            var trace = 0;
+            fun mark(value: Int): Int {
+                trace = trace * 10 + value;
+                return value;
+            }
+            fun create(): Pair {
+                trace = trace * 10 + 7;
+                return Pair(second: mark(2), first: mark(1));
+            }
+            var original = create();
+            var constructionTrace = trace;
+            trace = 0;
+            fun subject(): Pair {
+                trace = trace * 10 + 3;
+                return original;
+            }
+            var updated = subject() with { second: mark(4), first: mark(5) };
+            var updateTrace = trace;
+            """));
+
+        AssertGlobal(vm, "constructionTrace", FletValue.FromInteger(721));
+        AssertGlobal(vm, "updateTrace", FletValue.FromInteger(345));
+        Assert.True(vm.TryGetGlobal("original", out FletValue original));
+        Assert.True(vm.TryGetGlobal("updated", out FletValue updated));
+        Assert.Equal("Pair(1, 2)", original.ToDisplayString());
+        Assert.Equal("Pair(5, 4)", updated.ToDisplayString());
+    }
+
+    [Fact]
+    public void Execute_DeepNestedRecordEqualityAndHashingAreStackSafe()
+    {
+        using FletVirtualMachine vm = Start(Compile("""
+            record Chain { child: Chain? }
+            var left: Chain? = null;
+            var right: Chain? = null;
+            for (index in 0..300) {
+                left = Chain(child: left);
+                right = Chain(child: right);
+            }
+            var equal = left == right;
+            """));
+
+        AssertGlobal(vm, "equal", FletValue.True);
+        Assert.True(vm.TryGetGlobal("left", out FletValue left));
+        Assert.True(vm.TryGetGlobal("right", out FletValue right));
+        Assert.Equal(left.GetHashCode(), right.GetHashCode());
+        Assert.Contains("<depth-limit>", left.ToDisplayString(), StringComparison.Ordinal);
+    }
+
     [Theory]
     [InlineData("record Person { name: String }\nrecord Person { age: Int }", "FLET1270")]
     [InlineData("record Person { name: String }\nvar p = Person(unknown: \"Ada\");", "FLET1271")]
