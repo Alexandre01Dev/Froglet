@@ -18,13 +18,9 @@ while [ "$#" -gt 0 ]; do
         *) usage ;;
     esac
 done
-[ -n "$output" ] && [ -d "$output" ] || usage
-# A deliberately narrow, canonical SemVer subset prevents path traversal and NuGet normalization surprises.
-case "$version" in *[!0123456789.preview-]*|'') echo "Invalid preview version: $version" >&2; exit 2 ;; esac
-printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview\.(0|[1-9][0-9]*)$' || {
-    echo "Invalid preview version: $version" >&2; exit 2;
-}
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)
+python3 "$root/Tests/Froglet.PackageSmoke/package_validation.py" version "$version"
+[ -n "$output" ] && [ -d "$output" ] || usage
 output=$(CDPATH= cd -- "$output" && pwd -P)
 for id in Froglet.InterfaceModel Froglet Froglet.Sdk; do
     if [ -e "$output/$id.$version.nupkg" ] || [ -L "$output/$id.$version.nupkg" ]; then
@@ -79,13 +75,14 @@ PY
     dotnet pack "$root/$project" --no-restore -c Release -o "$stage" -p:Version="$version"
 done
 # link(2) is atomic and refuses *any* existing destination, including directories and symlinks.
-python3 - "$stage" "$output" "$version" <<'PY'
+python3 - "$stage" "$output" "$version" "$root/Tests/Froglet.PackageSmoke" <<'PY'
 import os
-import pathlib
 import sys
-stage, output, version = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[4])
+from package_validation import package_path, validate_version
+stage, output, version = sys.argv[1], sys.argv[2], validate_version(sys.argv[3])
 for package in ("Froglet.InterfaceModel", "Froglet", "Froglet.Sdk"):
-    name = f"{package}.{version}.nupkg"
-    os.link(stage / name, output / name)
+    os.link(package_path(stage, package, version), package_path(output, package, version))
 PY
 printf 'Created local preview packages in %s\n' "$output"

@@ -1,17 +1,21 @@
 #!/usr/bin/env python3
 """Check package identity, dependency pinning, content and analyzer assets before consuming them."""
 import pathlib
-import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
+sys.dont_write_bytecode = True
+from package_validation import package_path, validate_commit, validate_version
+
 if len(sys.argv) != 6 or sys.argv[4] != "--expected-commit":
     raise SystemExit("Usage: inspect.py FEED VERSION ROOT --expected-commit FULL_SHA")
-feed, version, root = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
-expected_commit = sys.argv[5].lower()
-if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", expected_commit):
-    raise SystemExit("--expected-commit must be a full 40- or 64-digit hexadecimal SHA")
+try:
+    version = validate_version(sys.argv[2])
+    expected_commit = validate_commit(sys.argv[5])
+except ValueError as error:
+    raise SystemExit(str(error)) from error
+feed, root = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[3])
 
 
 def require(condition, message):
@@ -27,7 +31,7 @@ packages = {
                     "buildTransitive/Froglet.Sdk.props", "buildTransitive/Froglet.Sdk.targets"},
 }
 for package_id, entries in packages.items():
-    path = feed / f"{package_id}.{version}.nupkg"
+    path = package_path(feed, package_id, version)
     with zipfile.ZipFile(path) as archive:
         names = set(archive.namelist())
         require(entries | {"LICENSE", f"{package_id}.nuspec"} <= names, f"Missing assets in {path}")
@@ -61,8 +65,8 @@ for package_id, entries in packages.items():
                     (root / "Froglet/Interfaces/std.fleti").read_bytes(), f"Wrong std.fleti: {path}")
         else:
             require(not dependencies, f"Unexpected dependencies: {path}")
-with zipfile.ZipFile(feed / f"Froglet.InterfaceModel.{version}.nupkg") as model, \
-        zipfile.ZipFile(feed / f"Froglet.Sdk.{version}.nupkg") as sdk:
+with zipfile.ZipFile(package_path(feed, "Froglet.InterfaceModel", version)) as model, \
+        zipfile.ZipFile(package_path(feed, "Froglet.Sdk", version)) as sdk:
     require(model.read("lib/netstandard2.0/Froglet.InterfaceModel.dll") ==
             sdk.read("analyzers/dotnet/cs/Froglet.InterfaceModel.dll"),
             "Generator interface-model dependency differs from the runtime package")

@@ -4,12 +4,15 @@ set -eu
 if [ "$#" -ne 5 ] || [ ! -d "$1" ] || [ ! -d "$2" ]; then
     echo "Usage: $0 FEED_A FEED_B VERSION FULL_COMMIT_A FULL_COMMIT_B" >&2; exit 2
 fi
-feed_a=$(CDPATH= cd -- "$1" && pwd -P)
-feed_b=$(CDPATH= cd -- "$2" && pwd -P)
 version=$3
 commit_a=$4
 commit_b=$5
 root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+python3 "$root/Tests/Froglet.PackageSmoke/package_validation.py" version "$version"
+python3 "$root/Tests/Froglet.PackageSmoke/package_validation.py" commit "$commit_a"
+python3 "$root/Tests/Froglet.PackageSmoke/package_validation.py" commit "$commit_b"
+feed_a=$(CDPATH= cd -- "$1" && pwd -P)
+feed_b=$(CDPATH= cd -- "$2" && pwd -P)
 [ "$commit_a" != "$commit_b" ] || { echo "Expected two different commits" >&2; exit 2; }
 python3 "$root/Tests/Froglet.PackageSmoke/inspect.py" "$feed_a" "$version" "$root" --expected-commit "$commit_a"
 python3 "$root/Tests/Froglet.PackageSmoke/inspect.py" "$feed_b" "$version" "$root" --expected-commit "$commit_b"
@@ -17,16 +20,18 @@ tmp=$(mktemp -d "${TMPDIR:-/tmp}/froglet-two-feeds.XXXXXXXX")
 trap 'rm -rf -- "$tmp"' EXIT
 trap 'exit 1' HUP INT TERM
 # Confirm both complete archives differ; this makes source selection testable even for equal versions.
-python3 - "$feed_a" "$feed_b" "$version" <<'PY'
+python3 - "$feed_a" "$feed_b" "$version" "$root/Tests/Froglet.PackageSmoke" <<'PY'
 import hashlib
-import pathlib
 import sys
+sys.dont_write_bytecode = True
+sys.path.insert(0, sys.argv[4])
+from package_validation import package_path, validate_version
+version = validate_version(sys.argv[3])
 for name in ("Froglet", "Froglet.InterfaceModel", "Froglet.Sdk"):
-    filename = f"{name}.{sys.argv[3]}.nupkg"
-    a = (pathlib.Path(sys.argv[1]) / filename).read_bytes()
-    b = (pathlib.Path(sys.argv[2]) / filename).read_bytes()
+    a = package_path(sys.argv[1], name, version).read_bytes()
+    b = package_path(sys.argv[2], name, version).read_bytes()
     if hashlib.sha512(a).digest() == hashlib.sha512(b).digest():
-        raise SystemExit(f"Identical archives cannot prove source selection: {filename}")
+        raise SystemExit(f"Identical archives cannot prove source selection: {name}.{version}.nupkg")
 PY
 export RestoreSources="$feed_b"
 export RestoreAdditionalProjectSources="$feed_b"

@@ -5,19 +5,17 @@ if [ "$#" -lt 4 ] || [ "$#" -gt 5 ] || [ ! -d "$1" ] || [ "$3" != '--expected-co
     echo "Usage: $0 PACKAGE_FEED MAJOR.MINOR.PATCH-preview.N --expected-commit SHA [--audit-std]" >&2
     exit 2
 fi
-feed=$(CDPATH= cd -- "$1" && pwd -P)
 version=$2
 expected_commit=$4
+root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
+python3 "$root/Tests/Froglet.PackageSmoke/package_validation.py" version "$version"
+python3 "$root/Tests/Froglet.PackageSmoke/package_validation.py" commit "$expected_commit"
+feed=$(CDPATH= cd -- "$1" && pwd -P)
 audit_std=false
 if [ "$#" -eq 5 ]; then
     [ "$5" = '--audit-std' ] || { echo "Unknown option: $5" >&2; exit 2; }
     audit_std=true
 fi
-case "$version" in *[!0123456789.preview-]*|'') echo "Invalid preview version: $version" >&2; exit 2 ;; esac
-printf '%s\n' "$version" | grep -Eq '^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-preview\.(0|[1-9][0-9]*)$' || {
-    echo "Invalid preview version: $version" >&2; exit 2;
-}
-root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd -P)
 python3 "$root/Tests/Froglet.PackageSmoke/inspect.py" "$feed" "$version" "$root" \
     --expected-commit "$expected_commit"
 tmp=$(mktemp -d "${TMPDIR:-/tmp}/froglet-package-smoke.XXXXXXXX")

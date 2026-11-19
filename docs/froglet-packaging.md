@@ -18,8 +18,9 @@ Tests/Froglet.PackageSmoke/run.sh "$feed" 0.2.0-preview.1 --expected-commit "$co
 ```
 
 The default version is `0.2.0-preview.1`; `--version` accepts the canonical subset
-`MAJOR.MINOR.PATCH-preview.N`, with no leading zeroes, paths or build metadata. Use a new version or directory for
-another build. The script refuses existing package names, even symlinks, and atomically links staged packages into the
+`MAJOR.MINOR.PATCH-preview.N`, with no leading zeroes, paths or build metadata. Every packaging and smoke entry point
+uses the same strict version validation before building paths, opening archives or invoking MSBuild. Use a new version
+or directory for another build. The script refuses existing package names, even symlinks, and atomically links staged packages into the
 chosen directory without overwriting. If another writer races it, publication can stop partway; inspect the directory
 and remove only your own artifacts before retrying. Staging cleanup removes only the directory it created. Builds use
 normal project `bin`/`obj` directories and NuGet's configured cache. No package is committed. This is a deterministic

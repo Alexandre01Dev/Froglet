@@ -7,7 +7,16 @@ import os
 import pathlib
 import sys
 
+sys.dont_write_bytecode = True
+from package_validation import package_path, validate_version
+
+if len(sys.argv) != 6:
+    raise SystemExit("Usage: check-assets.py ASSETS FEED VERSION SCRATCH sdk|plain")
 assets_path, feed, version, scratch, mode = sys.argv[1:]
+try:
+    version = validate_version(version)
+except ValueError as error:
+    raise SystemExit(str(error)) from error
 assets = json.loads(pathlib.Path(assets_path).read_text())
 restore = assets["project"]["restore"]
 real = os.path.realpath
@@ -32,7 +41,7 @@ expected = {f"{name}/{version}" for name in names}
 require(set(assets["libraries"]) == expected, f"Unexpected libraries: {assets['libraries']}")
 for name in names:
     item = assets["libraries"][f"{name}/{version}"]
-    archive = pathlib.Path(feed) / f"{name}.{version}.nupkg"
+    archive = package_path(feed, name, version)
     expected_hash = base64.b64encode(hashlib.sha512(archive.read_bytes()).digest()).decode()
     require(item["type"] == "package" and item["sha512"] == expected_hash,
             f"Resolved package does not match the requested feed: {name}: {item}")
