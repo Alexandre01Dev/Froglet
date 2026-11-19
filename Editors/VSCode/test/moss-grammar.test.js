@@ -60,11 +60,14 @@ test("typed rules cover comments, values, conditions and nested style references
   assert.ok(typedRule("string.quoted.double.moss"));
 });
 
-test("CSS uses the host CSS grammar, not Froglet's grammar or LSP", () => {
+test("MOSS fallback includes CSS but does not inject into the explicitly selected CSS language", () => {
   assert.equal(grammar.scopeName, "source.moss");
   assert.equal(JSON.stringify(grammar).includes("source.froglet"), false);
   assert.equal(manifest.activationEvents.includes("onLanguage:moss"), false);
   assert.ok(manifest.contributes.grammars.find((entry) => entry.language === "moss"));
-  // CSS selectors, custom properties, URLs and arbitrary at-rules are delegated to VS Code.
+  // Fallback is only inside source.moss; it is not an injection into CSS mode.
   assert.equal(grammar.patterns.at(-1).include, "source.css");
+  assert.equal(manifest.contributes.grammars.some((entry) =>
+    entry.language === "css" || entry.injectTo?.includes("source.css")), false);
+  assert.equal(manifest.contributes.languages.some((entry) => entry.id === "css"), false);
 });

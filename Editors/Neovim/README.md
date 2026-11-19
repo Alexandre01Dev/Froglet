@@ -11,20 +11,37 @@ depuis une compilation du dépôt.
 
 ## MOSS (`.moss`)
 
-Le greffon reconnaît `moss` comme un type de fichier distinct : aucune connexion à `froglet-lsp` pour ces fichiers.
-La coloration Vim réutilise `syntax/css.vim` comme base et colore les blocs typés `tokens`, `breakpoints` et
-`style nom extends parent`, leurs états, `@compact`, unités, références et commentaires. Chargez le greffon au
-**démarrage**, avant la détection des types de fichiers (installation sans gestionnaire ci-dessous, ou configuration
-non différée dans le gestionnaire). Dans l'exemple lazy.nvim ci-dessous, remplacer `ft = { "froglet" }` par
-`lazy = false` pour que la détection `.moss` soit disponible dès l'ouverture. `:set filetype=moss` permet aussi de
-l'activer manuellement lorsque le greffon est déjà sur le `runtimepath`.
+Chargez le greffon au **démarrage**, avant la détection des types de fichiers (installation sans gestionnaire
+ci-dessous, ou configuration non différée). Dans l'exemple lazy.nvim ci-dessous, remplacer `ft = { "froglet" }` par
+`lazy = false`. Aucun de ces modes n'attache `froglet-lsp`.
 
-La coloration est approximative : la déclaration typée et son `{` doivent être sur la même ligne ; certains sélecteurs
-CSS peuvent leur ressembler. Les commentaires `//` sont reconnus en début de ligne ou après un espace dans les blocs
-typés ; les commentaires `/* ... */` et la coloration CSS dépendent aussi du runtime Vim. Les modes MOSS typé et CSS
-web standard sont choisis explicitement par l'hôte LillyFrame, pas par l'éditeur. Aucun serveur sémantique MOSS,
-formateur d'éditeur, diagnostic ou fournisseur de module `.moss` vers Froglet n'est fourni. Pour la coloration CSS
-native seule : `:set filetype=css` (cela ne prend pas en charge les formes typées).
+Le choix explicite de la coloration précède la détection : `vim.g.moss_mode = 'typed'` (valeur par défaut) utilise le
+type `moss` et sa coloration typée, tandis que `vim.g.moss_mode = 'css'` utilise directement le type et la coloration
+CSS natifs, sans charger les règles MOSS. Définissez la variable globale dans `init.lua` **avant d'ouvrir les fichiers**.
+Pour choisir par fichier existant, une variable de buffer définie avant la détection prime sur la variable globale :
+
+```lua
+vim.g.moss_mode = 'typed'
+vim.api.nvim_create_autocmd('BufReadPre', {
+  pattern = '*.css.moss',
+  callback = function(event) vim.b[event.buf].moss_mode = 'css' end,
+})
+```
+
+Pour un buffer déjà ouvert, passez immédiatement à CSS avec
+`:lua vim.b.moss_mode = 'css'; vim.bo.filetype = 'css'`, ou revenez au typé avec
+`:lua vim.b.moss_mode = 'typed'; vim.bo.filetype = 'moss'`. Modifier seulement la variable après détection ne recharge pas
+la coloration. Pour un nouveau fichier, choisissez le mode global avant ouverture ou changez le buffer ensuite comme
+ci-dessus ; `BufReadPre` ne concerne que les fichiers existants. Seules les valeurs `typed` et `css` sont acceptées ; une
+valeur invalide avertit et utilise `typed`.
+
+La coloration typée est approximative : la déclaration et son `{` doivent être sur la même ligne ; des sélecteurs CSS
+comme `style card { color:red }`, `tokens {}` et `breakpoints {}` peuvent être pris pour des déclarations. Elle peut
+également traiter `//` dans une valeur ou URL CSS comme un commentaire ; utilisez le type `css` pur pour du CSS.
+Les commentaires `//` typés sont reconnus en début de ligne ou après un espace ; les commentaires `/* ... */` et la
+coloration CSS dépendent du runtime Vim. Le choix de l'éditeur ne sélectionne pas le mode sémantique : LillyFrame choisit
+explicitement MOSS typé ou CSS web standard dans l'hôte/build. Aucun serveur sémantique MOSS, formateur d'éditeur,
+diagnostic ou fournisseur de module `.moss` vers Froglet n'est fourni.
 
 Test sans greffon externe depuis la racine du dépôt :
 

@@ -7,18 +7,30 @@ configuration, snippets, keywords, native functions, and event names are generat
 
 ## MOSS (`.moss`)
 
-The extension registers a separate `moss` language, without starting Froglet providers. Its hand-maintained TextMate
-syntax recognizes typed MOSS declaration-shaped `tokens`, `breakpoints`, and `style name extends parent` blocks,
-including nested states, breakpoint at-rules, comments, units and dotted token references. Outside those blocks it
-includes VS Code's built-in `source.css` grammar for ordinary CSS selectors, custom properties, URLs and at-rules. Block
-comment toggling works for both modes; typed MOSS also highlights `//` comments. Bracket pairs and basic indentation are
-configured, but no MOSS formatter is registered.
+The default `MOSS` language is intended for **typed** MOSS, with a hand-maintained TextMate grammar, block comment
+commands, bracket pairs and indentation. It highlights declaration-shaped `tokens`, `breakpoints` and
+`style name extends parent` blocks, nested conditions, units, dotted references and `//`/`/* ... */` comments. The
+opening brace must be on the declaration line. A CSS grammar is included as a fallback outside recognized typed blocks;
+this is not pure CSS mode and the heuristics can misclassify valid CSS selectors and `//` in CSS values or URLs.
 
-This is lexical highlighting only, not a mode selector or parser: typed declarations need the opening brace on the
-same line, ambiguous CSS selectors can resemble typed declarations, and CSS details depend on the built-in grammar.
-LillyFrame's typed MOSS and standard CSS web pass-through are separate host-selected modes; no mode is inferred here.
-There is no MOSS LSP, semantic diagnostics/completion, or `.moss`-to-Froglet module provider. For full VS Code CSS
-language services in a standard CSS file, manually change its language mode to CSS; this does not enable typed MOSS.
+For **standard CSS**, select VS Code's built-in `CSS` language instead: open the file, click `MOSS` in the status bar
+(or run **Change Language Mode** from the Command Palette), and choose `CSS`. This uses the CSS grammar without the
+MOSS grammar or Froglet providers. To default every `.moss` file in a workspace to CSS, add to its settings:
+
+```json
+{ "files.associations": { "*.moss": "css" } }
+```
+
+Remove that association, set it to `"moss"`, or choose `MOSS` for an individual file to return to typed highlighting.
+CSS language services and diagnostics belong to VS Code, not a MOSS validator; they may not understand future CSS.
+LillyFrame's typed and CSS web modes are selected explicitly by the build/host, independently of this editor setting.
+Neither highlighting nor the extension parses or validates MOSS: there is no MOSS semantic LSP, completion, editor
+formatter, or `.moss`-to-Froglet module provider.
+
+The Node suite includes structural grammar checks. When a compatible VS Code installation supplies its bundled
+TextMate/Oniguruma engines, it also tests real scopes for CSS, typed MOSS and Froglet; otherwise that test is skipped.
+Set `VSCODE_APP_ROOT` to VS Code's `resources/app` and `VSCODE_ELECTRON` to its Electron executable for a non-default
+installation. These scope checks are not an interactive Extension Development Host test.
 
 Features for Froglet include:
 

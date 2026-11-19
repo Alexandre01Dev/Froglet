@@ -6,18 +6,25 @@ design-target features.
 
 ## MOSS (`.moss`) status
 
-The plugin registers an experimental `MOSS` file type and a separate, permissive lexical highlighter. It recognizes
-same-line typed `tokens`, `breakpoints` and `style name extends parent` headers, comments, numbers with units,
-selectors, strings, URLs and at-rules. Its flat PSI does not parse or validate either mode. This is **not** JetBrains'
-CSS grammar or full CSS support: properties, nested constructs and arbitrary CSS are only partially colored. The lexer
-and plugin descriptor have unit tests; interactive IDE registration/highlighting has not yet been verified. No
-Froglet lexer, providers or formatter are used for `.moss`.
+The experimental `MOSS` file type is intended for typed MOSS: its permissive lexer recognizes same-line `tokens`,
+`breakpoints` and `style name extends parent` headers, `/* ... */` comments, numbers, selectors, strings, URLs and
+at-rules. Its flat PSI does not parse or validate either mode. To avoid consuming CSS custom-property values such as
+`--raw: alpha // beta`, **typed `//` comments are not highlighted as comments**. MOSS highlighting can still mistake
+valid CSS selectors like `style card { color:red }`, `tokens {}` and `breakpoints {}` for typed headers. It is not the
+JetBrains CSS grammar; CSS properties and arbitrary CSS are only partially colored.
 
-If your JetBrains IDE provides CSS support, you can instead associate `*.moss` with its CSS file type in **Settings >
-Editor > File Types** for standard CSS highlighting; availability and CSS features depend on the IDE. This is not typed
-MOSS support and CSS validation may reject typed MOSS. LillyFrame's historical typed MOSS and standard CSS web
-pass-through are explicit, separate host-selected modes; file association does not choose either. There is no MOSS
-semantic LSP, editor formatter, or `.moss`-to-Froglet module provider yet.
+To edit **standard CSS** without MOSS heuristics, use the IDE's own `CSS` file type when available. In Rider, select
+the file in Explorer and use **Find Action > Override File Type**, then choose `CSS`; **Revert File Type Override**
+restores the pattern-based type. IntelliJ IDEA documents the same override in the Project view. Alternatively, in
+**Settings > Editor > File Types**, remove `*.moss` from MOSS and add it to CSS to change the default association for
+all matching files. The [Rider file-type documentation](https://www.jetbrains.com/help/rider/Creating_and_Registering_File_Types.html)
+describes both mechanisms. The installed Rider 2025.3 CSS plugin declares a `CSS` file type; availability varies by IDE
+and enabled plugins. No new CSS plugin dependency is bundled here. Interactive override and highlighting have **not**
+yet been verified in an IDE; the MOSS lexer and descriptor have unit tests only.
+
+Changing file type changes editor services, not LillyFrame's build/host choice of historical typed MOSS versus standard
+CSS web pass-through. CSS inspections belong to the IDE, not a MOSS validator. There is no MOSS semantic LSP, editor
+formatter, or `.moss`-to-Froglet module provider; no Froglet lexer or providers run for `.moss`.
 
 Implemented Froglet editor features:
 

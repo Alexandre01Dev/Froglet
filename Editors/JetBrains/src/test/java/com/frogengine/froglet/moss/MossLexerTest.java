@@ -24,7 +24,10 @@ public final class MossLexerTest {
               @compact { padding: space.md }
             }
             """);
-        assertToken(tokens, "// typed", MossTokens.COMMENT);
+        // Without an explicit lexer mode, // is never a comment; typed comments are a known limitation.
+        assertToken(tokens, "/", MossTokens.PUNCTUATION);
+        assertToken(tokens, "typed", MossTokens.IDENTIFIER);
+        assertFalse(tokens.stream().anyMatch(t -> t.type() == MossTokens.COMMENT));
         assertToken(tokens, "tokens", MossTokens.KEYWORD);
         assertToken(tokens, "breakpoints", MossTokens.KEYWORD);
         assertToken(tokens, "style", MossTokens.KEYWORD);
@@ -43,6 +46,7 @@ public final class MossLexerTest {
             @media (min-width: 20rem) {
               .card:hover { --gap: 50%; color: var(--ink); background: url( //example.test/a.png); }
               a { content: style(); width: tokens(); }
+              :root { --raw: alpha // beta; --quoted: "// string"; }
             }
             """);
         assertToken(tokens, "/* standard CSS */", MossTokens.COMMENT);
@@ -54,7 +58,19 @@ public final class MossLexerTest {
         assertToken(tokens, "url( //example.test/a.png)", MossTokens.STRING);
         assertToken(tokens, "style", MossTokens.IDENTIFIER);
         assertToken(tokens, "tokens", MossTokens.IDENTIFIER);
+        assertToken(tokens, "alpha", MossTokens.IDENTIFIER);
+        assertToken(tokens, "beta", MossTokens.IDENTIFIER);
+        assertToken(tokens, "\"// string\"", MossTokens.STRING);
+        assertEquals(1, tokens.stream().filter(t -> t.type() == MossTokens.COMMENT).count());
+        assertEquals(2, tokens.stream().filter(t -> t.text().equals("/") && t.type() == MossTokens.PUNCTUATION).count());
         assertFalse(tokens.stream().anyMatch(t -> t.text().startsWith("//example")));
+    }
+
+    @Test public void ambiguousCssSelectorsAreHighlightedAsTypedInMossFileType() {
+        List<Token> tokens = lex("style card { color:red }\ntokens {}\nbreakpoints {}\n");
+        assertToken(tokens, "style", MossTokens.KEYWORD);
+        assertToken(tokens, "tokens", MossTokens.KEYWORD);
+        assertToken(tokens, "breakpoints", MossTokens.KEYWORD);
     }
 
     @Test public void fileTypesAndPluginDescriptorRemainSeparate() throws Exception {

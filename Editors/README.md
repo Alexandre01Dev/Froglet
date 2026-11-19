@@ -4,14 +4,19 @@
 
 `.moss` is separate from `.flet`. LillyFrame defines two **explicit host-selected modes**: historical typed MOSS
 (`tokens`, `style name extends`, nested states/breakpoints) and standard CSS web pass-through. Neither editors nor file
-extensions choose the compiler mode. Highlighting is heuristic, not validation; CSS may contain names that resemble typed
-MOSS. No MOSS semantic LSP, editor formatter, or `.moss`-to-Froglet module provider is implemented here.
+extensions choose the compiler mode. The same text can be valid in either mode: `style card { color:red }`, `tokens {}`
+and `breakpoints {}` are also valid CSS selectors. Choose the **editor** language explicitly rather than infer the build
+mode from highlighting. No MOSS semantic LSP, editor formatter, or `.moss`-to-Froglet module provider exists here.
 
-| Editor | Current `.moss` support |
-|---|---|
-| VS Code | Separate file type and lexical typed-MOSS rules, with the built-in CSS grammar as fallback. |
-| Neovim | Separate file type, typed-MOSS syntax overlay and built-in CSS syntax fallback. |
-| JetBrains | Experimental distinct file type and shallow lexer for typed MOSS and common CSS tokens; IDE integration not yet verified. |
+| Editor | Typed MOSS editing | Standard CSS editing |
+|---|---|---|
+| VS Code | Select `MOSS`; heuristic typed grammar with a CSS fallback. | Select built-in `CSS`; no MOSS grammar. |
+| Neovim | Select `moss` (`moss_mode = 'typed'`, the default). | Select built-in `css` (`moss_mode = 'css'` before detection). |
+| JetBrains | Experimental `MOSS` file type and shallow lexer. | When available, explicitly override the file type to the IDE's `CSS`; interactive integration is unverified. |
+
+Editor settings affect highlighting and editor services only; the build/host still chooses the semantic mode explicitly.
+MOSS highlighting can misclassify CSS and `//` in CSS values; use the pure CSS path for CSS. JetBrains' MOSS lexer does
+not color typed `//` comments so it cannot consume a CSS custom-property value as a comment.
 
 See each editor's README for setup and limitations. MOSS editor files are independent of the Froglet-only generated
 metadata in `Language/froglet-language.json`; they are not generated Froglet artifacts. User-defined language packages,

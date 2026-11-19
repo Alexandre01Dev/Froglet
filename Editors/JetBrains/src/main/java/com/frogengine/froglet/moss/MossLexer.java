@@ -45,11 +45,6 @@ public final class MossLexer extends LexerBase {
             while (tokenEnd < end && !(at(tokenEnd) == '*' && at(tokenEnd + 1) == '/')) tokenEnd++;
             if (tokenEnd < end) tokenEnd += 2;
             type = MossTokens.COMMENT;
-        } else if (c == '/' && at(start + 1) == '/' &&
-            (start == 0 || Character.isWhitespace(at(start - 1)))) {
-            tokenEnd++;
-            while (tokenEnd < end && at(tokenEnd) != '\n' && at(tokenEnd) != '\r') tokenEnd++;
-            type = MossTokens.COMMENT;
         } else if (c == '"' || c == '\'') {
             while (tokenEnd < end && at(tokenEnd) != '\n' && at(tokenEnd) != '\r') {
                 char next = at(tokenEnd++);
@@ -67,7 +62,7 @@ public final class MossLexer extends LexerBase {
         } else if (isName(c)) {
             while (isName(at(tokenEnd)) || at(tokenEnd) == '.' && isName(at(tokenEnd + 1))) tokenEnd++;
             if (buffer.subSequence(start, tokenEnd).toString().equalsIgnoreCase("url") && at(tokenEnd) == '(') {
-                // Keep unquoted protocol-relative URLs from looking like typed // comments.
+                // Keep a CSS URL together, including protocol-relative URLs and quoted parentheses.
                 tokenEnd++;
                 char quote = '\0';
                 while (tokenEnd < end) {
