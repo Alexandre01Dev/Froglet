@@ -6,52 +6,87 @@ using Froglet.Hosting;
 
 namespace Froglet.Runtime;
 
+/// <summary>
+/// The uniform runtime value of Froglet. Its storage is deliberately narrow: every value is one 64-bit payload word,
+/// one managed reference slot and two discriminator bytes, because values are copied on every push, argument pass and
+/// return. <see cref="Kind"/> is the only thing that says how the two storage slots must be read.
+/// </summary>
+/// <remarks>
+/// <para>
+/// <c>_bits</c> carries whichever scalar the kind implies: the Int payload, the Bool flag, the native object handle,
+/// the reference slot, the LengthUnit ordinal, or the IEEE-754 bit pattern of a Float or of a Length value. Float
+/// storage goes through <see cref="BitConverter.DoubleToInt64Bits(double)"/> rather than an overlapping explicit
+/// layout, so no field of this struct ever aliases another.
+/// </para>
+/// <para>
+/// <c>_reference</c> is the single managed slot. The four reference-typed fields this struct used to carry were
+/// mutually exclusive — <see cref="Kind"/> already told which one was live — so they are merged. They cannot be
+/// overlapped instead: .NET allows <c>LayoutKind.Explicit</c> between value types but refuses to overlap a managed
+/// reference with anything else.
+/// </para>
+/// </remarks>
 public readonly struct FletValue : IEquatable<FletValue>
 {
-    private readonly long _integer;
-    private readonly double _float;
-    private readonly string? _string;
-    private readonly FletObject? _object;
-    private readonly object? _collection;
-    private readonly NativeMemberDescriptor? _referenceMember;
-    private readonly FletReferenceKind _referenceKind;
-    private readonly Length _length;
+    private readonly long _bits;
+    private readonly object? _reference;
+
+    /// <summary>
+    /// The secondary discriminator: a <see cref="FletReferenceKind"/> when <see cref="Kind"/> is
+    /// <see cref="FletValueKind.Reference"/>, a <see cref="LengthUnit"/> when it is
+    /// <see cref="FletValueKind.Length"/>, and unused otherwise.
+    /// </summary>
+    private readonly byte _auxiliary;
 
     private FletValue(
         FletValueKind kind,
-        long integer = 0,
-        double floatValue = 0,
-        string? stringValue = null,
-        FletObject? objectValue = null,
-        object? collectionValue = null,
-        NativeMemberDescriptor? referenceMember = null,
-        FletReferenceKind referenceKind = default,
-        Length lengthValue = default)
+        long bits = 0,
+        object? reference = null,
+        byte auxiliary = 0)
     {
         Kind = kind;
-        _integer = integer;
-        _float = floatValue;
-        _string = stringValue;
-        _object = objectValue;
-        _collection = collectionValue;
-        _referenceMember = referenceMember;
-        _referenceKind = referenceKind;
-        _length = lengthValue;
+        _bits = bits;
+        _reference = reference;
+        _auxiliary = auxiliary;
+    }
+
+    /// <summary>Holds the three operands of a native property reference, which cannot share the single slot.</summary>
+    private sealed class NativePropertyTarget(string typeName, long handle, NativeMemberDescriptor member)
+    {
+        public string TypeName { get; } = typeName;
+
+        public long Handle { get; } = handle;
+
+        public NativeMemberDescriptor Member { get; } = member;
+
+        public bool HasSameTarget(NativePropertyTarget other) =>
+            Handle == other.Handle &&
+            string.Equals(TypeName, other.TypeName, StringComparison.Ordinal) &&
+            ReferenceEquals(Member, other.Member);
+
+        public int TargetHashCode() =>
+            HashCode.Combine(StringComparer.Ordinal.GetHashCode(TypeName), RuntimeHelpers.GetHashCode(Member));
     }
 
     public static FletValue Null { get; } = new(FletValueKind.Null);
 
-    public static FletValue True { get; } = new(FletValueKind.Bool, integer: 1);
+    public static FletValue True { get; } = new(FletValueKind.Bool, bits: 1);
 
     public static FletValue False { get; } = new(FletValueKind.Bool);
 
     public FletValueKind Kind { get; }
 
-    public static FletValue FromInteger(long value) => new(FletValueKind.Integer, integer: value);
+    private double FloatBits => BitConverter.Int64BitsToDouble(_bits);
+
+    private string? ReferenceText => (string?)_reference;
+
+    private NativePropertyTarget NativeProperty => (NativePropertyTarget)_reference!;
+
+    public static FletValue FromInteger(long value) => new(FletValueKind.Integer, bits: value);
 
     public static FletValue FromBoolean(bool value) => value ? True : False;
 
-    public static FletValue FromFloat(double value) => new(FletValueKind.Float, floatValue: value);
+    public static FletValue FromFloat(double value) =>
+        new(FletValueKind.Float, bits: BitConverter.DoubleToInt64Bits(value));
 
     /// <summary>Creates a context-preserving Froglet Length value.</summary>
     public static FletValue FromLength(Length value)
@@ -60,7 +95,10 @@ public readonly struct FletValue : IEquatable<FletValue>
             throw new ArgumentOutOfRangeException(nameof(value), "A Length value must be finite.");
         if (!Enum.IsDefined(value.Unit))
             throw new ArgumentOutOfRangeException(nameof(value), "A Length value must use a supported unit.");
-        return new FletValue(FletValueKind.Length, lengthValue: value);
+        return new FletValue(
+            FletValueKind.Length,
+            bits: BitConverter.DoubleToInt64Bits(value.Value),
+            auxiliary: (byte)value.Unit);
     }
 
     /// <summary>Creates a LengthUnit enum value.</summary>
@@ -68,11 +106,11 @@ public readonly struct FletValue : IEquatable<FletValue>
     {
         if (!Enum.IsDefined(value))
             throw new ArgumentOutOfRangeException(nameof(value));
-        return new FletValue(FletValueKind.LengthUnit, integer: (long)value);
+        return new FletValue(FletValueKind.LengthUnit, bits: (long)value);
     }
 
     public static FletValue FromString(string value) =>
-        new(FletValueKind.String, stringValue: value ?? throw new ArgumentNullException(nameof(value)));
+        new(FletValueKind.String, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     public static FletValue FromNativeObject(string typeName, long handle)
     {
@@ -80,56 +118,56 @@ public readonly struct FletValue : IEquatable<FletValue>
         if (handle <= 0)
             throw new ArgumentOutOfRangeException(nameof(handle), "A native object handle must be positive.");
 
-        return new FletValue(FletValueKind.NativeObject, integer: handle, stringValue: typeName);
+        return new FletValue(FletValueKind.NativeObject, bits: handle, reference: typeName);
     }
 
     internal static FletValue FromObject(FletObject value) =>
-        new(FletValueKind.Object, objectValue: value ?? throw new ArgumentNullException(nameof(value)));
+        new(FletValueKind.Object, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     internal static FletValue FromList(FletList value) =>
-        new(FletValueKind.List, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
+        new(FletValueKind.List, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     internal static FletValue FromMap(FletMap value) =>
-        new(FletValueKind.Map, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
+        new(FletValueKind.Map, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     internal static FletValue FromError(FletRuntimeError value) =>
-        new(FletValueKind.Error, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
+        new(FletValueKind.Error, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     // Payloads and record fields are snapshotted from already-created values. Do not add a direct
     // back-reference or mutable structural child: cyclic structural roots compare by identity.
     internal static FletValue FromEnum(string enumName, string variantName, IReadOnlyList<FletValue> payload) =>
-        new(FletValueKind.Enum, collectionValue: new FletEnumValue(enumName, variantName, payload.ToArray()));
+        new(FletValueKind.Enum, reference: new FletEnumValue(enumName, variantName, payload.ToArray()));
 
     internal static FletValue FromRecord(FletRecordDefinition definition, IReadOnlyList<FletValue> fields) =>
-        new(FletValueKind.Record, collectionValue: new FletRecordValue(definition, fields));
+        new(FletValueKind.Record, reference: new FletRecordValue(definition, fields));
 
     internal FletRecordValue AsRecord() => Kind == FletValueKind.Record
-        ? (FletRecordValue)_collection!
+        ? (FletRecordValue)_reference!
         : throw new InvalidOperationException($"Expected Record, found {Kind}.");
 
     internal FletEnumValue AsEnum() => Kind == FletValueKind.Enum
-        ? (FletEnumValue)_collection!
+        ? (FletEnumValue)_reference!
         : throw new InvalidOperationException($"Expected Enum, found {Kind}.");
 
     internal static FletValue FromClosure(FletClosure value) =>
-        new(FletValueKind.Function, collectionValue: value ?? throw new ArgumentNullException(nameof(value)));
+        new(FletValueKind.Function, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     internal FletClosure AsClosure() => Kind == FletValueKind.Function
-        ? (FletClosure)_collection!
+        ? (FletClosure)_reference!
         : throw new InvalidOperationException($"Expected Function, found {Kind}.");
 
     internal static FletValue FromLocalReference(int stackIndex) =>
-        new(FletValueKind.Reference, integer: stackIndex, referenceKind: FletReferenceKind.Local);
+        new(FletValueKind.Reference, bits: stackIndex, auxiliary: (byte)FletReferenceKind.Local);
 
     internal static FletValue FromGlobalReference(int slot) =>
-        new(FletValueKind.Reference, integer: slot, referenceKind: FletReferenceKind.Global);
+        new(FletValueKind.Reference, bits: slot, auxiliary: (byte)FletReferenceKind.Global);
 
     internal static FletValue FromObjectFieldReference(FletObject value, int fieldSlot) =>
         new(
             FletValueKind.Reference,
-            integer: fieldSlot,
-            objectValue: value,
-            referenceKind: FletReferenceKind.ObjectField);
+            bits: fieldSlot,
+            reference: value,
+            auxiliary: (byte)FletReferenceKind.ObjectField);
 
     internal static FletValue FromNativePropertyReference(
         FletValue receiver,
@@ -140,141 +178,137 @@ public readonly struct FletValue : IEquatable<FletValue>
         ArgumentNullException.ThrowIfNull(member);
         return new FletValue(
             FletValueKind.Reference,
-            integer: receiver._integer,
-            stringValue: receiver._string,
-            referenceMember: member,
-            referenceKind: FletReferenceKind.NativeProperty);
+            bits: receiver._bits,
+            reference: new NativePropertyTarget(receiver.ReferenceText!, receiver._bits, member),
+            auxiliary: (byte)FletReferenceKind.NativeProperty);
     }
 
     /// <summary>Creates a ref value backed by a mutable C# cell.</summary>
     public static FletValue FromReferenceCell(FletReferenceCell cell) =>
         new(
             FletValueKind.Reference,
-            collectionValue: cell ?? throw new ArgumentNullException(nameof(cell)),
-            referenceKind: FletReferenceKind.External);
+            reference: cell ?? throw new ArgumentNullException(nameof(cell)),
+            auxiliary: (byte)FletReferenceKind.External);
 
     internal static FletValue FromIndexReference(FletValue receiver, FletValue index) =>
         new(
             FletValueKind.Reference,
-            collectionValue: new FletIndexReference(receiver, index),
-            referenceKind: FletReferenceKind.Index);
+            reference: new FletIndexReference(receiver, index),
+            auxiliary: (byte)FletReferenceKind.Index);
 
     public long AsInteger() => Kind == FletValueKind.Integer
-        ? _integer
+        ? _bits
         : throw new InvalidOperationException($"Expected Integer, found {Kind}.");
 
     public bool AsBoolean() => Kind == FletValueKind.Bool
-        ? _integer != 0
+        ? _bits != 0
         : throw new InvalidOperationException($"Expected Bool, found {Kind}.");
 
     public double AsFloat() => Kind switch
     {
-        FletValueKind.Integer => _integer,
-        FletValueKind.Float => _float,
+        FletValueKind.Integer => _bits,
+        FletValueKind.Float => FloatBits,
         _ => throw new InvalidOperationException($"Expected a number, found {Kind}.")
     };
 
     public string AsString() => Kind == FletValueKind.String
-        ? _string!
+        ? ReferenceText!
         : throw new InvalidOperationException($"Expected String, found {Kind}.");
 
     /// <summary>Gets the inline Length struct carried by this value.</summary>
     public Length AsLength() => Kind == FletValueKind.Length
-        ? _length
+        ? new Length(FloatBits, (LengthUnit)_auxiliary)
         : throw new InvalidOperationException($"Expected Length, found {Kind}.");
 
     /// <summary>Gets the LengthUnit enum carried by this value.</summary>
     public LengthUnit AsLengthUnit() => Kind == FletValueKind.LengthUnit
-        ? (LengthUnit)_integer
+        ? (LengthUnit)_bits
         : throw new InvalidOperationException($"Expected LengthUnit, found {Kind}.");
 
     public string NativeTypeName => Kind == FletValueKind.NativeObject
-        ? _string!
+        ? ReferenceText!
         : throw new InvalidOperationException($"Expected NativeObject, found {Kind}.");
 
     public long AsNativeHandle() => Kind == FletValueKind.NativeObject
-        ? _integer
+        ? _bits
         : throw new InvalidOperationException($"Expected NativeObject, found {Kind}.");
 
     /// <summary>Gets the mutable cell carried by an external native ref argument.</summary>
     public FletReferenceCell AsReferenceCell() =>
-        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.External
-            ? (FletReferenceCell)_collection!
+        Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.External
+            ? (FletReferenceCell)_reference!
             : throw new InvalidOperationException("Expected an external ref value.");
 
     public string ObjectTypeName => Kind == FletValueKind.Object
-        ? _object!.ClassDefinition.Name
+        ? ((FletObject)_reference!).ClassDefinition.Name
         : throw new InvalidOperationException($"Expected Object, found {Kind}.");
 
     internal FletObject AsObject() => Kind == FletValueKind.Object
-        ? _object!
+        ? (FletObject)_reference!
         : throw new InvalidOperationException($"Expected Object, found {Kind}.");
 
     internal FletList AsList() => Kind == FletValueKind.List
-        ? (FletList)_collection!
+        ? (FletList)_reference!
         : throw new InvalidOperationException($"Expected List, found {Kind}.");
 
     internal FletMap AsMap() => Kind == FletValueKind.Map
-        ? (FletMap)_collection!
+        ? (FletMap)_reference!
         : throw new InvalidOperationException($"Expected Map, found {Kind}.");
 
     public FletRuntimeError AsError() => Kind == FletValueKind.Error
-        ? (FletRuntimeError)_collection!
+        ? (FletRuntimeError)_reference!
         : throw new InvalidOperationException($"Expected Error, found {Kind}.");
 
     internal FletReferenceKind ReferenceKind => Kind == FletValueKind.Reference
-        ? _referenceKind
+        ? (FletReferenceKind)_auxiliary
         : throw new InvalidOperationException($"Expected Reference, found {Kind}.");
 
     internal int ReferenceSlot => Kind == FletValueKind.Reference
-        ? checked((int)_integer)
+        ? checked((int)_bits)
         : throw new InvalidOperationException($"Expected Reference, found {Kind}.");
 
     internal FletObject ReferenceObject =>
-        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.ObjectField
-            ? _object!
+        Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.ObjectField
+            ? (FletObject)_reference!
             : throw new InvalidOperationException("Expected an object field reference.");
 
     internal NativeMemberDescriptor ReferenceMember =>
-        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.NativeProperty
-            ? _referenceMember!
+        Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.NativeProperty
+            ? NativeProperty.Member
             : throw new InvalidOperationException("Expected a native property reference.");
 
     internal FletValue ReferenceNativeReceiver =>
-        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.NativeProperty
-            ? FromNativeObject(_string!, _integer)
+        Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.NativeProperty
+            ? FromNativeObject(NativeProperty.TypeName, NativeProperty.Handle)
             : throw new InvalidOperationException("Expected a native property reference.");
 
     internal FletReferenceCell ReferenceCell =>
-        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.External
-            ? (FletReferenceCell)_collection!
+        Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.External
+            ? (FletReferenceCell)_reference!
             : throw new InvalidOperationException("Expected an external reference.");
 
     internal FletIndexReference ReferenceIndex =>
-        Kind == FletValueKind.Reference && _referenceKind == FletReferenceKind.Index
-            ? (FletIndexReference)_collection!
+        Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.Index
+            ? (FletIndexReference)_reference!
             : throw new InvalidOperationException("Expected an index reference.");
 
     internal bool HasSameReferenceTarget(FletValue other)
     {
         if (Kind != FletValueKind.Reference || other.Kind != FletValueKind.Reference ||
-            _referenceKind != other._referenceKind)
+            _auxiliary != other._auxiliary)
         {
             return false;
         }
-        return _referenceKind switch
+        return (FletReferenceKind)_auxiliary switch
         {
-            FletReferenceKind.Local or FletReferenceKind.Global => _integer == other._integer,
+            FletReferenceKind.Local or FletReferenceKind.Global => _bits == other._bits,
             FletReferenceKind.ObjectField =>
-                _integer == other._integer && ReferenceEquals(_object, other._object),
-            FletReferenceKind.NativeProperty =>
-                _integer == other._integer &&
-                string.Equals(_string, other._string, StringComparison.Ordinal) &&
-                ReferenceEquals(_referenceMember, other._referenceMember),
+                _bits == other._bits && ReferenceEquals(_reference, other._reference),
+            FletReferenceKind.NativeProperty => NativeProperty.HasSameTarget(other.NativeProperty),
             FletReferenceKind.Index =>
                 ReferenceIndex.Receiver.Equals(other.ReferenceIndex.Receiver) &&
                 ReferenceIndex.Index.Equals(other.ReferenceIndex.Index),
-            FletReferenceKind.External => ReferenceEquals(_collection, other._collection),
+            FletReferenceKind.External => ReferenceEquals(_reference, other._reference),
             _ => false
         };
     }
@@ -308,14 +342,14 @@ public readonly struct FletValue : IEquatable<FletValue>
         return Kind switch
         {
             FletValueKind.Null => context.Append("null"),
-            FletValueKind.Bool => context.Append(_integer != 0 ? "true" : "false"),
-            FletValueKind.Integer => context.Append(_integer.ToString(CultureInfo.InvariantCulture)),
-            FletValueKind.Float => context.Append(_float.ToString("G", CultureInfo.InvariantCulture)),
+            FletValueKind.Bool => context.Append(_bits != 0 ? "true" : "false"),
+            FletValueKind.Integer => context.Append(_bits.ToString(CultureInfo.InvariantCulture)),
+            FletValueKind.Float => context.Append(FloatBits.ToString("G", CultureInfo.InvariantCulture)),
             FletValueKind.Length => context.Append(
-                $"{_length.Value.ToString("G", CultureInfo.InvariantCulture)}{_length.UnitText}"),
-            FletValueKind.LengthUnit => context.Append(LengthUnitText((LengthUnit)_integer)),
-            FletValueKind.String => context.Append(_string!),
-            FletValueKind.NativeObject => context.Append($"<{_string} #{_integer}>"),
+                $"{FloatBits.ToString("G", CultureInfo.InvariantCulture)}{AsLength().UnitText}"),
+            FletValueKind.LengthUnit => context.Append(LengthUnitText((LengthUnit)_bits)),
+            FletValueKind.String => context.Append(ReferenceText!),
+            FletValueKind.NativeObject => context.Append($"<{ReferenceText} #{_bits}>"),
             FletValueKind.Object => FormatObject(AsObject(), context, depth),
             FletValueKind.List => FormatList(AsList(), context, depth),
             FletValueKind.Map => FormatMap(AsMap(), context, depth),
@@ -330,7 +364,7 @@ public readonly struct FletValue : IEquatable<FletValue>
 
     public bool Equals(FletValue other)
     {
-        if (IsStructuralComposite(Kind) && ReferenceEquals(_collection, other._collection) && Kind == other.Kind)
+        if (IsStructuralComposite(Kind) && ReferenceEquals(_reference, other._reference) && Kind == other.Kind)
             return true;
         if (!IsStructuralComposite(Kind) && !IsStructuralComposite(other.Kind))
         {
@@ -366,7 +400,7 @@ public readonly struct FletValue : IEquatable<FletValue>
                 {
                     return false;
                 }
-                if (!compared.Add((left._collection!, right._collection!)))
+                if (!compared.Add((left._reference!, right._reference!)))
                     continue;
                 for (int index = 0; index < leftRecord.Count; index++)
                     pending.Push((leftRecord.GetField(index), rightRecord.GetField(index)));
@@ -383,7 +417,7 @@ public readonly struct FletValue : IEquatable<FletValue>
                 {
                     return false;
                 }
-                if (!compared.Add((left._collection!, right._collection!)))
+                if (!compared.Add((left._reference!, right._reference!)))
                     continue;
                 for (int index = 0; index < leftEnum.Payload.Count; index++)
                     pending.Push((leftEnum.Payload[index], rightEnum.Payload[index]));
@@ -400,23 +434,21 @@ public readonly struct FletValue : IEquatable<FletValue>
     private bool EqualsNonStructural(FletValue other) => Kind switch
     {
         FletValueKind.Null => true,
-        FletValueKind.Bool or FletValueKind.Integer => _integer == other._integer,
-        FletValueKind.Float => _float.Equals(other._float),
-        FletValueKind.Length => _length.Equals(other._length),
-        FletValueKind.LengthUnit => _integer == other._integer,
-        FletValueKind.String => string.Equals(_string, other._string, StringComparison.Ordinal),
+        FletValueKind.Bool or FletValueKind.Integer => _bits == other._bits,
+        FletValueKind.Float => FloatBits.Equals(other.FloatBits),
+        FletValueKind.Length => _auxiliary == other._auxiliary && FloatBits.Equals(other.FloatBits),
+        FletValueKind.LengthUnit => _bits == other._bits,
+        FletValueKind.String => string.Equals(ReferenceText, other.ReferenceText, StringComparison.Ordinal),
         FletValueKind.NativeObject =>
-            _integer == other._integer && string.Equals(_string, other._string, StringComparison.Ordinal),
-        FletValueKind.Object => _object!.Owner.AreObjectsEqual(_object, other._object!),
+            _bits == other._bits && string.Equals(ReferenceText, other.ReferenceText, StringComparison.Ordinal),
+        FletValueKind.Object => AsObject().Owner.AreObjectsEqual(AsObject(), other.AsObject()),
         FletValueKind.List or FletValueKind.Map or FletValueKind.Function =>
-            ReferenceEquals(_collection, other._collection),
-        FletValueKind.Error => Equals(_collection, other._collection),
-        FletValueKind.Reference => ReferenceEquals(_object, other._object) &&
-            ReferenceEquals(_collection, other._collection) &&
-            ReferenceEquals(_referenceMember, other._referenceMember) &&
-            _referenceKind == other._referenceKind &&
-            _integer == other._integer &&
-            string.Equals(_string, other._string, StringComparison.Ordinal),
+            ReferenceEquals(_reference, other._reference),
+        FletValueKind.Error => Equals(_reference, other._reference),
+        FletValueKind.Reference => _auxiliary == other._auxiliary && _bits == other._bits &&
+            ((FletReferenceKind)_auxiliary == FletReferenceKind.NativeProperty
+                ? NativeProperty.HasSameTarget(other.NativeProperty)
+                : ReferenceEquals(_reference, other._reference)),
         _ => false
     };
 
@@ -437,7 +469,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             if (!IsStructuralComposite(value.Kind))
                 continue;
 
-            object identity = value._collection!;
+            object identity = value._reference!;
             if (hashes.ContainsKey(identity))
                 continue;
             if (!item.Expanded)
@@ -449,7 +481,7 @@ public readonly struct FletValue : IEquatable<FletValue>
                 for (int index = children.Count - 1; index >= 0; index--)
                 {
                     FletValue child = children[index];
-                    if (IsStructuralComposite(child.Kind) && !hashes.ContainsKey(child._collection!))
+                    if (IsStructuralComposite(child.Kind) && !hashes.ContainsKey(child._reference!))
                         pending.Push((child, false));
                 }
                 continue;
@@ -467,7 +499,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             foreach (FletValue child in GetStructuralChildren(value))
             {
                 int childHash = IsStructuralComposite(child.Kind)
-                    ? hashes[child._collection!]
+                    ? hashes[child._reference!]
                     : child.GetNonStructuralHashCode();
                 hash.Add(childHash);
             }
@@ -475,7 +507,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             visiting.Remove(identity);
         }
 
-        return hashes[_collection!];
+        return hashes[_reference!];
     }
 
     private int GetNonStructuralHashCode()
@@ -486,23 +518,23 @@ public readonly struct FletValue : IEquatable<FletValue>
         return Kind switch
         {
             FletValueKind.Null => 0,
-            FletValueKind.Bool => HashCode.Combine(Kind, _integer),
+            FletValueKind.Bool => HashCode.Combine(Kind, _bits),
             FletValueKind.Integer => AsFloat().GetHashCode(),
-            FletValueKind.String => StringComparer.Ordinal.GetHashCode(_string!),
-            FletValueKind.Length => _length.GetHashCode(),
-            FletValueKind.LengthUnit => HashCode.Combine(Kind, _integer),
-            FletValueKind.NativeObject => HashCode.Combine(Kind, _integer, _string),
-            FletValueKind.Object => _object!.Owner.GetObjectHashCode(_object),
+            FletValueKind.String => StringComparer.Ordinal.GetHashCode(ReferenceText!),
+            FletValueKind.Length => AsLength().GetHashCode(),
+            FletValueKind.LengthUnit => HashCode.Combine(Kind, _bits),
+            FletValueKind.NativeObject => HashCode.Combine(Kind, _bits, ReferenceText),
+            FletValueKind.Object => AsObject().Owner.GetObjectHashCode(AsObject()),
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
-            FletValueKind.Error or FletValueKind.Function => _collection!.GetHashCode(),
+            FletValueKind.Error or FletValueKind.Function => _reference!.GetHashCode(),
             FletValueKind.Reference => HashCode.Combine(
                 Kind,
-                _referenceKind,
-                _integer,
-                _string,
-                _object,
-                HashCode.Combine(_collection, _referenceMember)),
+                _auxiliary,
+                _bits,
+                (FletReferenceKind)_auxiliary == FletReferenceKind.NativeProperty
+                    ? NativeProperty.TargetHashCode()
+                    : _reference?.GetHashCode() ?? 0),
             _ => 0
         };
     }
@@ -510,6 +542,14 @@ public readonly struct FletValue : IEquatable<FletValue>
     private static bool IsStructuralComposite(FletValueKind kind) =>
         kind is FletValueKind.Enum or FletValueKind.Record;
 
+    // The whole record/enum acyclicity guarantee lives in this one method: structural traversal follows record
+    // fields and enum payloads and nothing else. List, Map, class objects and closures are compared and hashed by
+    // reference identity, so traversal never enters a mutable container and can never come back out through one.
+    // That non-traversal is the load-bearing cause, not field immutability: a record *is* reachable from its own
+    // List field (see RecordTests), and only the fact that this method refuses to follow that List keeps the
+    // record/enum half of the heap a DAG. Widening this switch to a mutable container silently destroys the
+    // guarantee that reference counting without weak references is complete on that half of the heap; see
+    // MemoryModelTests, which fails if a container ever becomes traversable, and FROGLET_SPEC.md section 2.7.
     private static IReadOnlyList<FletValue> GetStructuralChildren(FletValue value) => value.Kind switch
     {
         FletValueKind.Enum => value.AsEnum().Payload,
@@ -517,11 +557,10 @@ public readonly struct FletValue : IEquatable<FletValue>
         _ => []
     };
 
-    // Structural traversal only follows record fields and enum payloads; List, Map and object children are
-    // compared and hashed by identity, so it never crosses a mutable container. Together with constructors
-    // that snapshot already-created values, no structural cycle is reachable today. This guard is kept for
-    // a future producer that could build one: such roots then compare by identity only, because combining
-    // coinductive equality with traversal-order-dependent hashes would break Equals => GetHashCode.
+    // Record fields and enum payloads are snapshotted from values that already exist, so a structural cycle cannot
+    // be produced today by any public or internal API. This guard is kept for a future producer that could build
+    // one: such roots then compare by identity only, because combining coinductive equality with
+    // traversal-order-dependent hashes would break Equals => GetHashCode.
     // Cost: two extra traversals per structural comparison; see RecordTests for the reachability evidence.
     private static bool HasStructuralCycle(FletValue root)
     {
@@ -531,7 +570,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         pending.Push((root, false));
         while (pending.TryPop(out (FletValue Value, bool Exit) item))
         {
-            object identity = item.Value._collection!;
+            object identity = item.Value._reference!;
             if (item.Exit)
             {
                 visiting.Remove(identity);
@@ -577,9 +616,9 @@ public readonly struct FletValue : IEquatable<FletValue>
     {
         FletValueKind.Null => false,
         FletValueKind.Bool => AsBoolean(),
-        FletValueKind.Integer => _integer != 0,
-        FletValueKind.Float => _float != 0,
-        FletValueKind.String => _string!.Length != 0,
+        FletValueKind.Integer => _bits != 0,
+        FletValueKind.Float => FloatBits != 0,
+        FletValueKind.String => ReferenceText!.Length != 0,
         FletValueKind.List => AsList().Count != 0,
         FletValueKind.Map => AsMap().Count != 0,
         _ => true
