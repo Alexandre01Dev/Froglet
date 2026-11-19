@@ -116,30 +116,34 @@ try
 
     // Wired after construction on purpose: publishing needs the finished server, and the
     // sync handler that feeds it was built before the server existed. The broker is the seam.
-    DiagnosticsPublisher publisher = new(server, documents);
+    await using DiagnosticsPublisher publisher = new(server, documents);
     await using AnalysisScheduler scheduler = new(analyzer, statistics, publisher.PublishAsync);
 
-    broker.Attach(
-        (document, _) =>
+    Task ScheduleCurrentSnapshotAsync(TextDocumentState document)
+    {
+        if (!ReferenceEquals(documents.TryGet(document.Uri), document))
         {
-            if (!ReferenceEquals(documents.TryGet(document.Uri), document))
-            {
-                ServerLog.Debug(
-                    $"skipping superseded document event for {document.FilePath} v{document.Version}");
-                return Task.CompletedTask;
-            }
-
-            scheduler.Schedule(document);
+            ServerLog.Debug(
+                $"skipping superseded document event for {document.FilePath} v{document.Version}");
             return Task.CompletedTask;
-        },
+        }
+
+        scheduler.Schedule(document);
+        return Task.CompletedTask;
+    }
+
+    broker.Attach(
+        (document, _) => ScheduleCurrentSnapshotAsync(document),
+        (document, _) => ScheduleCurrentSnapshotAsync(document),
         (document, _) =>
         {
             scheduler.Cancel(document.Uri);
-            publisher.Clear(document);
-            return Task.CompletedTask;
+            return publisher.ClearAsync(document);
         });
 
     await server.WaitForExit;
+    await broker.WaitForIdleAsync();
+    await scheduler.WaitForIdleAsync();
     ServerLog.Information("exit");
     return 0;
 }
