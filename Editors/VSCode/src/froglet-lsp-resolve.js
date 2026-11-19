@@ -61,8 +61,9 @@ function findRepositoryBuild(startPath) {
  * @param {string} workspacePath
  * @param {string} configuredPath Réglage `froglet.lsp.path`, vide si absent.
  * @param {Record<string, string|undefined>} environment
+ * @param {string} loginPath PATH du shell de connexion, vide si inconnu ou non applicable.
  */
-function resolveServer(workspacePath, configuredPath, environment) {
+function resolveServer(workspacePath, configuredPath, environment, loginPath = "") {
   if (configuredPath) {
     return { ...commandFor(configuredPath), origin: "réglage froglet.lsp.path" };
   }
@@ -80,6 +81,18 @@ function resolveServer(workspacePath, configuredPath, environment) {
   // Il n'y a pas d'`executable()` ici comme dans Vim, donc le PATH est parcouru à la main.
   if (findOnPath("froglet-lsp", environment)) {
     return { command: "froglet-lsp", args: ["--stdio"], origin: "$PATH" };
+  }
+
+  // Lancé depuis le Dock ou le Finder, VS Code n'hérite pas du PATH du shell de connexion : un
+  // serveur parfaitement installé y est alors invisible, et la résolution tombait sur la
+  // compilation du dépôt, voire sur rien. On retente donc avec le PATH du shell, et on renvoie le
+  // chemin ABSOLU trouvé : le processus fils hérite du PATH tronqué de VS Code, donc un nom nu
+  // échouerait encore au lancement.
+  const fromLoginShell = loginPath
+    ? findOnPath("froglet-lsp", { PATH: loginPath })
+    : null;
+  if (fromLoginShell) {
+    return { command: fromLoginShell, args: ["--stdio"], origin: "PATH du shell de connexion" };
   }
 
   const built = findRepositoryBuild(workspacePath);
