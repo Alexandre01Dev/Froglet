@@ -80,7 +80,7 @@ try
         .OnRequest<IntrospectAnalysisParams, IntrospectAnalysisResult>(
             IntrospectionEndpoints.AnalysisMethod,
             request => Task.FromResult(introspection.DescribeAnalysis(request)))
-        .OnInitialize((_, request, _) =>
+        .OnInitialize(async (_, request, cancellationToken) =>
         {
             ServerLog.Information(
                 $"initialize from client '{request.ClientInfo?.Name ?? "<unknown>"}' " +
@@ -102,10 +102,10 @@ try
 
             documents.Encoding = PositionEncoding.Utf16;
 
-            // Off the typing path: the user is still opening a file while this runs.
-            _ = Task.Run(analyzer.WarmUp);
-
-            return Task.CompletedTask;
+            // Finish before the initialize response so didOpen never races project-interface
+            // loading or compiler JIT on a cold process.
+            string? workspacePath = request.RootUri?.GetFileSystemPath();
+            await Task.Run(() => analyzer.WarmUp(workspacePath), cancellationToken);
         })
         .OnInitialized((_, _, _, _) =>
         {

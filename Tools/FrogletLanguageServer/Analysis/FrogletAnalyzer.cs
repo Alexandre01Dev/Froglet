@@ -122,7 +122,7 @@ public sealed class FrogletAnalyzer
     }
 
     /// <summary>
-    /// Builds the host and walks the front-end once, so the first keystroke does not pay for it.
+    /// Builds the standard and workspace-specific hosts before the first document is analysed.
     /// </summary>
     /// <remarks>
     /// Measured on a real Neovim session: without this, the first analysis of a session took
@@ -130,12 +130,30 @@ public sealed class FrogletAnalyzer
     /// 30 ms for every one after it. Warming up during <c>initialize</c>, while the user is
     /// still opening the file, moves that cost off the typing path entirely.
     /// </remarks>
-    public void WarmUp()
+    public void WarmUp(string? workspacePath = null)
     {
         try
         {
             long start = Stopwatch.GetTimestamp();
-            FletCompilation.Create("print(\"\")\n", "<warmup>").Compile(Host);
+            string directory = string.IsNullOrWhiteSpace(workspacePath)
+                ? AppContext.BaseDirectory
+                : workspacePath;
+            string warmupPath = Path.Combine(directory, "__froglet_warmup__.flet");
+            const string warmupSource = "print(\"\")\n";
+            TextDocumentState warmupDocument = new(
+                warmupPath,
+                warmupPath,
+                "froglet",
+                0,
+                warmupSource,
+                PositionEncoding.Utf16);
+
+            // Run one non-published analysis through the same pipeline as didOpen. This primes
+            // the standard library, tooling parser, semantic compiler and engine index together.
+            // The path is placed under the initialize root so generated project interfaces are
+            // loaded before the first real document needs them.
+            _ = Analyze(warmupDocument, CancellationToken.None);
+
             ServerLog.Debug($"warm-up took {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms");
         }
         catch (Exception exception)
