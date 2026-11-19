@@ -35,7 +35,7 @@ public sealed class ProjectDiagnosticTests : IDisposable
         Directory.CreateDirectory(scripts);
 
         await File.WriteAllTextAsync(
-            Path.Combine(scripts, "froglet.fletproj"), "include std\ninclude core\n");
+            Path.Combine(scripts, "froglet.fletproj"), "include std\ninclude core_missing_for_test\n");
 
         string path = Path.Combine(scripts, "demo.flet");
         await File.WriteAllTextAsync(path, script);
@@ -130,6 +130,54 @@ public sealed class ProjectDiagnosticTests : IDisposable
 
         Assert.Equal(0, range.GetProperty("start").GetProperty("line").GetInt32());
         Assert.Equal(0, range.GetProperty("start").GetProperty("character").GetInt32());
+    }
+
+    [Fact]
+    public async Task A_manifest_problem_is_anchored_to_each_open_document_and_never_the_manifest_URI()
+    {
+        const string firstScript = "fun accueillir(héros) {\n    return héros\n}\n";
+        const string secondScript = "print(\"voisin\")\n";
+        string firstPath = await CreateProjectAsync(firstScript);
+        string secondPath = Path.Combine(Path.GetDirectoryName(firstPath)!, "voisin.flet");
+        await File.WriteAllTextAsync(secondPath, secondScript);
+
+        await using LspTestClient client = LspTestClient.Start();
+        await client.InitializeAsync(_workspace);
+
+        string firstUri = DocumentUri.FromPath(firstPath);
+        await client.NotifyAsync("textDocument/didOpen", OpenParams(firstUri, firstScript));
+        JsonElement first = await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            parameters => parameters.GetProperty("uri").GetString() == firstUri
+                && parameters.GetProperty("diagnostics").GetArrayLength() > 0);
+
+        Assert.Equal(1, first.GetProperty("version").GetInt32());
+        Assert.Equal(0, first.GetProperty("diagnostics")[0].GetProperty("range")
+            .GetProperty("start").GetProperty("line").GetInt32());
+        Assert.Equal(0, first.GetProperty("diagnostics")[0].GetProperty("range")
+            .GetProperty("start").GetProperty("character").GetInt32());
+        Assert.Equal("FLET1504", first.GetProperty("diagnostics")[0].GetProperty("code").GetString());
+        Assert.Contains("froglet.fletproj", first.GetProperty("diagnostics")[0].GetProperty("message").GetString()!);
+
+        // The first file remains open while the second one is analysed under the same manifest.
+        string secondUri = DocumentUri.FromPath(secondPath);
+        await client.NotifyAsync("textDocument/didOpen", OpenParams(secondUri, secondScript));
+        JsonElement second = await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            parameters => parameters.GetProperty("uri").GetString() == secondUri
+                && parameters.GetProperty("diagnostics").GetArrayLength() > 0);
+
+        Assert.Equal(1, second.GetProperty("version").GetInt32());
+        Assert.Equal("FLET1504", second.GetProperty("diagnostics")[0].GetProperty("code").GetString());
+        Assert.Equal(0, second.GetProperty("diagnostics")[0].GetProperty("range")
+            .GetProperty("start").GetProperty("character").GetInt32());
+
+        string manifestUri = DocumentUri.FromPath(Path.Combine(Path.GetDirectoryName(firstPath)!, "froglet.fletproj"));
+        JsonElement[] notifications = client.GetNotificationHistory("textDocument/publishDiagnostics").ToArray();
+        Assert.NotEmpty(notifications);
+        Assert.All(notifications, parameters =>
+            Assert.Contains(parameters.GetProperty("uri").GetString(), new[] { firstUri, secondUri }));
+        Assert.DoesNotContain(notifications, parameters => parameters.GetProperty("uri").GetString() == manifestUri);
     }
 
     [Fact]

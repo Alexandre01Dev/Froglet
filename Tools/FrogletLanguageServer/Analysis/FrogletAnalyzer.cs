@@ -122,30 +122,6 @@ public sealed class FrogletAnalyzer
     }
 
     /// <summary>
-    /// Builds the host and walks the front-end once, so the first keystroke does not pay for it.
-    /// </summary>
-    /// <remarks>
-    /// Measured on a real Neovim session: without this, the first analysis of a session took
-    /// 71 ms — building the standard library host and jitting the compiler — against under
-    /// 30 ms for every one after it. Warming up during <c>initialize</c>, while the user is
-    /// still opening the file, moves that cost off the typing path entirely.
-    /// </remarks>
-    public void WarmUp()
-    {
-        try
-        {
-            long start = Stopwatch.GetTimestamp();
-            FletCompilation.Create("print(\"\")\n", "<warmup>").Compile(Host);
-            ServerLog.Debug($"warm-up took {Stopwatch.GetElapsedTime(start).TotalMilliseconds:F1} ms");
-        }
-        catch (Exception exception)
-        {
-            // Warming up is an optimisation; failing at it must not stop the server starting.
-            ServerLog.Warning($"warm-up failed: {exception.GetType().Name}: {exception.Message}");
-        }
-    }
-
-    /// <summary>
     /// The host's native surface, indexed once for completion and hover.
     /// </summary>
     /// <remarks>

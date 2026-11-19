@@ -60,8 +60,7 @@ try
             .AddSingleton(analyzer)
             .AddSingleton(requestContext)
             .AddSingleton(workspaceIndex)
-            // Resolved lazily: building the library index forces the host, and that cost
-            // belongs to the warm-up rather than to server construction.
+            // Resolved lazily so language features build the library index only if requested.
             .AddSingleton(provider => new LanguageFeatures(
                 provider.GetRequiredService<FrogletAnalyzer>().Library))
             .AddSingleton(provider => provider.GetRequiredService<FrogletAnalyzer>().Engine))
@@ -102,9 +101,6 @@ try
 
             documents.Encoding = PositionEncoding.Utf16;
 
-            // Off the typing path: the user is still opening a file while this runs.
-            _ = Task.Run(analyzer.WarmUp);
-
             return Task.CompletedTask;
         })
         .OnInitialized((_, _, _, _) =>
@@ -120,23 +116,34 @@ try
 
     // Wired after construction on purpose: publishing needs the finished server, and the
     // sync handler that feeds it was built before the server existed. The broker is the seam.
-    DiagnosticsPublisher publisher = new(server, documents);
+    await using DiagnosticsPublisher publisher = new(server, documents);
     await using AnalysisScheduler scheduler = new(analyzer, statistics, publisher.PublishAsync);
 
-    broker.Changed = (document, _) =>
+    Task ScheduleCurrentSnapshotAsync(TextDocumentState document)
     {
+        if (!ReferenceEquals(documents.TryGet(document.Uri), document))
+        {
+            ServerLog.Debug(
+                $"skipping superseded document event for {document.FilePath} v{document.Version}");
+            return Task.CompletedTask;
+        }
+
         scheduler.Schedule(document);
         return Task.CompletedTask;
-    };
+    }
 
-    broker.Closed = (document, _) =>
-    {
-        scheduler.Cancel(document.Uri);
-        publisher.Clear(document);
-        return Task.CompletedTask;
-    };
+    broker.Attach(
+        (document, _) => ScheduleCurrentSnapshotAsync(document),
+        (document, _) => ScheduleCurrentSnapshotAsync(document),
+        (document, _) =>
+        {
+            scheduler.Cancel(document.Uri);
+            return publisher.ClearAsync(document);
+        });
 
     await server.WaitForExit;
+    await broker.WaitForIdleAsync();
+    await scheduler.WaitForIdleAsync();
     ServerLog.Information("exit");
     return 0;
 }

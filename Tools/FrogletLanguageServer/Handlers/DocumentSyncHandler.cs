@@ -46,7 +46,7 @@ public sealed class DocumentSyncHandler : TextDocumentSyncHandlerBase
             item.Text);
 
         ServerLog.Debug($"didOpen {state.FilePath} v{state.Version} ({state.Content.Length} units)");
-        await _broker.NotifyChangedAsync(state, cancellationToken);
+        await _broker.NotifyOpenedAsync(state, cancellationToken);
         return Unit.Value;
     }
 
@@ -62,9 +62,20 @@ public sealed class DocumentSyncHandler : TextDocumentSyncHandlerBase
 
         if (state is null)
         {
-            // A change for a document we never saw opened. Racing a close is the benign case;
-            // logging it is how we would notice a client that skips didOpen.
-            ServerLog.Warning($"didChange for a document that is not open: {uri}");
+            TextDocumentState? current = _documents.TryGet(uri);
+            if (current is null)
+            {
+                // A change for a document we never saw opened. Racing a close is the benign case;
+                // logging it is how we would notice a client that skips didOpen.
+                ServerLog.Warning($"didChange for a document that is not open: {uri}");
+            }
+            else
+            {
+                ServerLog.Warning(
+                    $"ignored stale didChange for {uri} v{request.TextDocument.Version}; " +
+                    $"the current buffer is v{current.Version}");
+            }
+
             return Unit.Value;
         }
 

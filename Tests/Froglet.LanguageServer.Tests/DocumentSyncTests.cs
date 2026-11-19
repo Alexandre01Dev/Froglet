@@ -96,6 +96,34 @@ public sealed class DocumentSyncTests
     }
 
     [Fact]
+    public async Task An_older_change_does_not_replace_a_newer_buffer_version()
+    {
+        await using LspTestClient client = LspTestClient.Start();
+        await client.InitializeAsync(RepositoryLayout.Root);
+
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "versions.flet"));
+        await client.NotifyAsync("textDocument/didOpen", new JsonObject
+        {
+            ["textDocument"] = TextDocumentItem(uri, "version cinq", version: 5),
+        });
+        await client.NotifyAsync("textDocument/didChange", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 7 },
+            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "version sept" } },
+        });
+        await client.NotifyAsync("textDocument/didChange", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 6 },
+            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "ancienne version six" } },
+        });
+
+        JsonElement state = await IntrospectAsync(client, uri);
+
+        Assert.Equal(7, state.GetProperty("version").GetInt32());
+        Assert.Equal("version sept", state.GetProperty("content").GetString());
+    }
+
+    [Fact]
     public async Task DidClose_forgets_the_document()
     {
         await using LspTestClient client = LspTestClient.Start();
@@ -114,6 +142,46 @@ public sealed class DocumentSyncTests
         });
 
         Assert.False((await IntrospectAsync(client, uri)).GetProperty("open").GetBoolean());
+    }
+
+    [Fact]
+    public async Task Closing_and_reopening_the_same_URI_and_version_uses_the_reopened_snapshot()
+    {
+        await using LspTestClient client = LspTestClient.Start();
+        await client.InitializeAsync(RepositoryLayout.Root);
+
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "reopen-same-version.flet"));
+        await client.NotifyAsync("textDocument/didOpen", new JsonObject
+        {
+            ["textDocument"] = TextDocumentItem(uri, "print(ancien_nom)", version: 1),
+        });
+        await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            parameters => parameters.GetProperty("uri").GetString() == uri
+                && parameters.GetProperty("diagnostics").GetArrayLength() > 0);
+
+        await client.NotifyAsync("textDocument/didClose", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri },
+        });
+        await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            parameters => parameters.GetProperty("uri").GetString() == uri
+                && parameters.GetProperty("diagnostics").GetArrayLength() == 0);
+
+        await client.NotifyAsync("textDocument/didOpen", new JsonObject
+        {
+            ["textDocument"] = TextDocumentItem(uri, "print(nouveau_nom)", version: 1),
+        });
+        JsonElement reopened = await client.WaitForNotificationAsync(
+            "textDocument/publishDiagnostics",
+            parameters => parameters.GetProperty("uri").GetString() == uri
+                && parameters.GetProperty("diagnostics").GetArrayLength() > 0);
+
+        Assert.Equal(1, reopened.GetProperty("version").GetInt32());
+        Assert.Equal(
+            "Undefined name 'nouveau_nom'.",
+            reopened.GetProperty("diagnostics")[0].GetProperty("message").GetString());
     }
 
     [Fact]
