@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Démo Froglet vers JavaScript</title>
+  <style>
+    :root { color-scheme: light; font-family: system-ui, sans-serif; }
+    body { max-width: 42rem; margin: 3rem auto; padding: 0 1.25rem; color: #17352b; }
+    main { padding: 2rem; border: 1px solid #b8cfc2; border-radius: 0.75rem; background: #f5faf6; }
+    button { padding: 0.7rem 1rem; border: 0; border-radius: 0.4rem; background: #236b4b; color: white; font: inherit; cursor: pointer; }
+    button:focus-visible { outline: 3px solid #e5a331; outline-offset: 3px; }
+    pre { min-height: 3rem; padding: 1rem; overflow-x: auto; border-radius: 0.4rem; background: #e8f0ea; white-space: pre-wrap; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Une petite démo Froglet</h1>
+    <p>Le navigateur exécute le module JavaScript généré quand vous cliquez.</p>
+    <button id="run-demo" type="button">Exécuter le script Froglet</button>
+    <h2>Sortie</h2>
+    <pre id="output" aria-live="polite">Cliquez sur le bouton pour lancer la démo.</pre>
+  </main>
+  <script type="module" src="./adapter.js"></script>
+</body>
+</html>

@@ -13,6 +13,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Froglet/Froglet.csproj" />
     <ProjectReference Include="../../Froglet.Js/Froglet.Js.csproj" />
+    <ProjectReference Include="../../Examples/FrogletJsDemo/FrogletJsDemo.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="../Froglet.Corpus/programs/compilation-l18.flet;../Froglet.Corpus/programs/compilation-l123.flet;
