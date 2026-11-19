@@ -39,6 +39,27 @@ public sealed class StringTests
     }
 
     [Fact]
+    public void Execute_StringLengthCountsUtf16CodeUnits()
+    {
+        string source = "var ascii: Int = \"frog\".length;\n" +
+            "var emoji: Int = \"\U0001F438\".length;\n" +
+            "var combining: Int = \"e\u0301\".length;\n" +
+            "var empty: Int = \"\".length;";
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        AssertGlobal(vm, "ascii", FletValue.FromInteger(4));
+        AssertGlobal(vm, "emoji", FletValue.FromInteger(2));
+        AssertGlobal(vm, "combining", FletValue.FromInteger(2));
+        AssertGlobal(vm, "empty", FletValue.FromInteger(0));
+    }
+
+    [Fact]
     public void Compile_AllowsReadOnlyStringOperationsInRealTimeCallbacks()
     {
         FletCompilationResult compilation = FletCompilation

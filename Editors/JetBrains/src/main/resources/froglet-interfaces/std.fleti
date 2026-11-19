@@ -119,7 +119,7 @@ native type String {
     /// Writable: no.
     native property isEmpty: Bool;
 
-    /// Returns the number of UTF-16 characters.
+    /// Returns the number of UTF-16 code units.
     /// Real-time: safe. Allocation: none.
     /// Writable: no.
     native property length: Int;

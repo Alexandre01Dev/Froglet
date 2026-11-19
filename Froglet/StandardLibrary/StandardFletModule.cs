@@ -54,7 +54,7 @@ public sealed class StandardFletModule : IFletModule
     private static void RegisterStringMembers(FletModuleBuilder module)
     {
         module.NativeProperty(FletTypeFacts.String, "length", StringLength, true, false,
-            Property("Returns the number of UTF-16 characters.", FletTypeFacts.Int));
+            Property("Returns the number of UTF-16 code units.", FletTypeFacts.Int));
         module.NativeProperty(FletTypeFacts.String, "isEmpty", StringIsEmpty, true, false,
             Property("Returns whether the String has no characters.", FletTypeFacts.Bool));
         module.NativeMethod(FletTypeFacts.String, "contains", 1, 1, StringContains, true, false,

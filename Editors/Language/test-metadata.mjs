@@ -557,9 +557,13 @@ assert.deepEqual(generatedMapGet.parameters, [
 assert.equal(generatedMapGet.isVariadic, false);
 assert.equal(generatedMapGet.module, "std");
 assert.equal(generatedMapGet.interfaceFileName, "std.fleti");
+const stringLengthDocumentation = metadata.typeMembers.find(
+  (member) => member.type === "String" && member.name === "length"
+).documentation;
+assert.equal(stringLengthDocumentation, "Returns the number of UTF-16 code units.");
 assert.equal(generatedLanguage.typeMembers.find(
   (member) => member.type === "String" && member.name === "length"
-).documentation, "Returns the number of UTF-16 characters.");
+).documentation, stringLengthDocumentation);
 assert.equal(generatedLanguage.typeMembers.find(
   (member) => member.type === "Sprite" && member.name === "move"
 ).documentation, "Moves this sprite by a delta.");

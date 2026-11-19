@@ -1286,7 +1286,7 @@ module.exports = {
       "returnType": "Int",
       "realTimeSafe": true,
       "mayAllocate": false,
-      "documentation": "Returns the number of UTF-16 characters.",
+      "documentation": "Returns the number of UTF-16 code units.",
       "parameters": [],
       "isVariadic": false,
       "module": "std",
