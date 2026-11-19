@@ -44,12 +44,17 @@ public sealed class DocumentStore
     /// </summary>
     public TextDocumentState? Replace(string uri, int version, string content)
     {
-        if (!_byUri.TryGetValue(uri, out TextDocumentState? existing))
-            return null;
+        while (_byUri.TryGetValue(uri, out TextDocumentState? existing))
+        {
+            if (version <= existing.Version)
+                return null;
 
-        TextDocumentState updated = existing.WithContent(content, version);
-        _byUri[uri] = updated;
-        return updated;
+            TextDocumentState updated = existing.WithContent(content, version);
+            if (_byUri.TryUpdate(uri, updated, existing))
+                return updated;
+        }
+
+        return null;
     }
 
     /// <summary>Forgets a document. Later lookups for its path fall back to disk again.</summary>

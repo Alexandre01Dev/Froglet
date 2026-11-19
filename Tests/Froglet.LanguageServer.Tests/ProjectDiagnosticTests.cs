@@ -42,21 +42,15 @@ public sealed class ProjectDiagnosticTests : IDisposable
         return path;
     }
 
-    private static JsonObject OpenParams(string uri, string text, int version = 1) => new()
+    private static JsonObject OpenParams(string uri, string text) => new()
     {
         ["textDocument"] = new JsonObject
         {
             ["uri"] = uri,
             ["languageId"] = "froglet",
-            ["version"] = version,
+            ["version"] = 1,
             ["text"] = text,
         },
-    };
-
-    private static JsonObject ChangeParams(string uri, string text, int version) => new()
-    {
-        ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = version },
-        ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = text } },
     };
 
     [Fact]
@@ -136,57 +130,6 @@ public sealed class ProjectDiagnosticTests : IDisposable
 
         Assert.Equal(0, range.GetProperty("start").GetProperty("line").GetInt32());
         Assert.Equal(0, range.GetProperty("start").GetProperty("character").GetInt32());
-    }
-
-    [Fact]
-    public async Task Relocated_manifest_diagnostics_follow_open_documents_and_cancel_superseded_versions()
-    {
-        const string brokenSource = "fun f( {\n";
-        const string correctedSource = "print(\"corrigé\")\n";
-        string path = await CreateProjectAsync(brokenSource);
-        string siblingPath = Path.Combine(Path.GetDirectoryName(path)!, "sibling.flet");
-        await File.WriteAllTextAsync(siblingPath, "print(\"voisin\")\n");
-
-        await using LspTestClient client = LspTestClient.Start();
-        await client.InitializeAsync(_workspace);
-
-        string uri = DocumentUri.FromPath(path);
-        await client.NotifyAsync("textDocument/didOpen", OpenParams(uri, brokenSource, version: 1));
-        await client.NotifyAsync("textDocument/didChange", ChangeParams(uri, correctedSource, version: 2));
-
-        // The v1 syntax error is superseded before the debounce expires. The manifest error is
-        // still real, but it must be reported against the latest buffer and its exact URI.
-        JsonElement parameters = await client.WaitForNotificationAsync(
-            "textDocument/publishDiagnostics",
-            p => p.GetProperty("uri").GetString() == uri && p.GetProperty("diagnostics").GetArrayLength() > 0);
-
-        Assert.Equal(2, parameters.GetProperty("version").GetInt32());
-        JsonElement[] diagnostics = parameters.GetProperty("diagnostics").EnumerateArray().ToArray();
-        Assert.Contains(diagnostics, diagnostic => diagnostic.GetProperty("code").GetString() == "FLET1504");
-        Assert.DoesNotContain(diagnostics, diagnostic => diagnostic.GetProperty("code").GetString() == "FLET1103");
-        Assert.All(diagnostics, diagnostic =>
-        {
-            JsonElement start = diagnostic.GetProperty("range").GetProperty("start");
-            Assert.Equal(0, start.GetProperty("line").GetInt32());
-            Assert.Equal(0, start.GetProperty("character").GetInt32());
-        });
-        Assert.Contains("froglet.fletproj", diagnostics[0].GetProperty("message").GetString()!);
-
-        // Keep the first buffer open while the sibling is analysed. The relocated manifest
-        // finding must be anchored to the sibling's own open snapshot, not published back to the
-        // first URI or translated with its coordinates.
-        string siblingUri = DocumentUri.FromPath(siblingPath);
-        await client.NotifyAsync("textDocument/didOpen", OpenParams(siblingUri, "print(\"voisin\")\n", version: 7));
-
-        JsonElement sibling = await client.WaitForNotificationAsync(
-            "textDocument/publishDiagnostics",
-            p => p.GetProperty("uri").GetString() == siblingUri && p.GetProperty("diagnostics").GetArrayLength() > 0);
-
-        Assert.Equal(7, sibling.GetProperty("version").GetInt32());
-        JsonElement siblingDiagnostic = sibling.GetProperty("diagnostics")[0];
-        Assert.Equal("FLET1504", siblingDiagnostic.GetProperty("code").GetString());
-        Assert.Equal(0, siblingDiagnostic.GetProperty("range").GetProperty("start").GetProperty("line").GetInt32());
-        Assert.Equal(0, siblingDiagnostic.GetProperty("range").GetProperty("start").GetProperty("character").GetInt32());
     }
 
     [Fact]

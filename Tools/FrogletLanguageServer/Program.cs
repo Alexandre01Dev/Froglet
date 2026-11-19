@@ -60,8 +60,7 @@ try
             .AddSingleton(analyzer)
             .AddSingleton(requestContext)
             .AddSingleton(workspaceIndex)
-            // Resolved lazily: building the library index forces the host, and that cost
-            // belongs to the warm-up rather than to server construction.
+            // Resolved lazily so language features build the library index only if requested.
             .AddSingleton(provider => new LanguageFeatures(
                 provider.GetRequiredService<FrogletAnalyzer>().Library))
             .AddSingleton(provider => provider.GetRequiredService<FrogletAnalyzer>().Engine))
@@ -80,7 +79,7 @@ try
         .OnRequest<IntrospectAnalysisParams, IntrospectAnalysisResult>(
             IntrospectionEndpoints.AnalysisMethod,
             request => Task.FromResult(introspection.DescribeAnalysis(request)))
-        .OnInitialize(async (_, request, cancellationToken) =>
+        .OnInitialize((_, request, _) =>
         {
             ServerLog.Information(
                 $"initialize from client '{request.ClientInfo?.Name ?? "<unknown>"}' " +
@@ -102,10 +101,7 @@ try
 
             documents.Encoding = PositionEncoding.Utf16;
 
-            // Finish before the initialize response so didOpen never races project-interface
-            // loading or compiler JIT on a cold process.
-            string? workspacePath = request.RootUri?.GetFileSystemPath();
-            await Task.Run(() => analyzer.WarmUp(workspacePath), cancellationToken);
+            return Task.CompletedTask;
         })
         .OnInitialized((_, _, _, _) =>
         {
@@ -123,18 +119,25 @@ try
     DiagnosticsPublisher publisher = new(server, documents);
     await using AnalysisScheduler scheduler = new(analyzer, statistics, publisher.PublishAsync);
 
-    broker.Changed = (document, _) =>
-    {
-        scheduler.Schedule(document);
-        return Task.CompletedTask;
-    };
+    broker.Attach(
+        (document, _) =>
+        {
+            if (!ReferenceEquals(documents.TryGet(document.Uri), document))
+            {
+                ServerLog.Debug(
+                    $"skipping superseded document event for {document.FilePath} v{document.Version}");
+                return Task.CompletedTask;
+            }
 
-    broker.Closed = (document, _) =>
-    {
-        scheduler.Cancel(document.Uri);
-        publisher.Clear(document);
-        return Task.CompletedTask;
-    };
+            scheduler.Schedule(document);
+            return Task.CompletedTask;
+        },
+        (document, _) =>
+        {
+            scheduler.Cancel(document.Uri);
+            publisher.Clear(document);
+            return Task.CompletedTask;
+        });
 
     await server.WaitForExit;
     ServerLog.Information("exit");

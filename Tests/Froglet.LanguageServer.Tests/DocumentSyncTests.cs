@@ -96,6 +96,34 @@ public sealed class DocumentSyncTests
     }
 
     [Fact]
+    public async Task An_older_change_does_not_replace_a_newer_buffer_version()
+    {
+        await using LspTestClient client = LspTestClient.Start();
+        await client.InitializeAsync(RepositoryLayout.Root);
+
+        string uri = DocumentUri.FromPath(Path.Combine(RepositoryLayout.Root, "versions.flet"));
+        await client.NotifyAsync("textDocument/didOpen", new JsonObject
+        {
+            ["textDocument"] = TextDocumentItem(uri, "version cinq", version: 5),
+        });
+        await client.NotifyAsync("textDocument/didChange", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 7 },
+            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "version sept" } },
+        });
+        await client.NotifyAsync("textDocument/didChange", new JsonObject
+        {
+            ["textDocument"] = new JsonObject { ["uri"] = uri, ["version"] = 6 },
+            ["contentChanges"] = new JsonArray { new JsonObject { ["text"] = "ancienne version six" } },
+        });
+
+        JsonElement state = await IntrospectAsync(client, uri);
+
+        Assert.Equal(7, state.GetProperty("version").GetInt32());
+        Assert.Equal("version sept", state.GetProperty("content").GetString());
+    }
+
+    [Fact]
     public async Task DidClose_forgets_the_document()
     {
         await using LspTestClient client = LspTestClient.Start();
