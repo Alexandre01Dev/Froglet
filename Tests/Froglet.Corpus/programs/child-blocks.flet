@@ -1,0 +1,12 @@
+// A trailing child block becomes the `children` argument (A5).
+fun column(children: List): List {
+    return children;
+}
+
+fun labelled(title: String, children: List): String {
+    return "${title}:${str(children)}";
+}
+
+print(str(column() { 1; 2; 3; }));
+print(labelled(title: "row") { "a"; "b"; });
+print(str(column() { for (i in 0..2) { i * 10; } }));
