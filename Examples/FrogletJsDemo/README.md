@@ -65,7 +65,9 @@ that arbitrary JavaScript is accepted as Froglet source.
 
 Generating the example does not require Node.js. Node.js is required on `PATH` only to run the Froglet.Js
 JavaScript integration/differential tests; the generated module is intended to run in a current browser with ES
-module and BigInt support.
+module and BigInt support. The symlink test logs an explicit regular-file fallback if the OS refuses to create a
+symlink; that fallback verifies `FileMode.CreateNew` against an occupied regular filename but does not verify
+symlink-specific behavior in that environment.
 
 This emitter is experimental and is not a sandbox. Do not compile or run untrusted Froglet. Even this subset can
 consume excessive time, stack, or memory through deeply nested expressions or an acyclic chain of calls; there is

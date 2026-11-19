@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
@@ -12,12 +13,19 @@ using Froglet.Runtime;
 using Froglet.StandardLibrary;
 using FrogletJsDemo;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Froglet.Js.Tests;
 
 public sealed class BrowserDemoTests
 {
     private const string EXPECTED_OUTPUT = "Bonjour depuis Froglet !\n19 + 23 = 42\n";
+    private readonly ITestOutputHelper _testOutput;
+
+    public BrowserDemoTests(ITestOutputHelper testOutput)
+    {
+        _testOutput = testOutput;
+    }
 
     [Fact]
     public async Task CheckedInDemo_GeneratesActualCompilerModuleAndRunsInNode()
@@ -217,17 +225,20 @@ public sealed class BrowserDemoTests
     }
 
     [Fact]
-    public void SymbolicLinkCreatedBeforeOpen_IsNotFollowed()
+    public void SymbolicLinkCreatedBeforeOpen_IsNotFollowedOrFallsBackWithLog()
     {
         string parentDirectory = CreateTemporaryDirectory();
-        string outputDirectory = Path.Combine(parentDirectory, "output");
+        string outputDirectory = Path.Combine(parentDirectory, "symlink-output");
         Directory.CreateDirectory(outputDirectory);
         string victimPath = Path.Combine(parentDirectory, "victim.txt");
         string linkPath = Path.Combine(outputDirectory, "demo.mjs");
-        const string sentinel = "symbolic link target remains unchanged";
+        const string victimSentinel = "symbolic link target remains unchanged";
+        const string regularSentinel = "regular target remains unchanged";
+        bool symlinkCreated = false;
+        string? symlinkCreationFailure = null;
         try
         {
-            File.WriteAllText(victimPath, sentinel);
+            File.WriteAllText(victimPath, victimSentinel);
             using StringWriter standardOutput = new();
             using StringWriter standardError = new();
             int exitCode = DemoGenerator.Generate(DemoGenerator.LoadDemoSource(), outputDirectory, standardOutput,
@@ -235,27 +246,113 @@ public sealed class BrowserDemoTests
                 {
                     Assert.Equal(1, fileNumber);
                     Assert.Equal(linkPath, path);
-                    try
+                    symlinkCreated = TryCreateSymbolicLink(path, victimPath, _testOutput.WriteLine,
+                        out symlinkCreationFailure);
+                    if (!symlinkCreated)
                     {
-                        File.CreateSymbolicLink(path, victimPath);
-                    }
-                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                                       PlatformNotSupportedException)
-                    {
-                        throw Xunit.Sdk.SkipException.ForSkip(
-                            $"Symbolic links cannot be created on this platform: {exception.Message}");
+                        throw new IOException("Symlink setup was unavailable in this environment.");
                     }
                 });
 
             Assert.NotEqual(0, exitCode);
-            Assert.NotNull(new FileInfo(linkPath).LinkTarget);
-            Assert.Equal(sentinel, File.ReadAllText(victimPath));
+            Assert.Contains("Partial output may remain", standardError.ToString());
+            Assert.Empty(standardOutput.ToString());
+            Assert.Equal(victimSentinel, File.ReadAllText(victimPath));
+
+            if (symlinkCreated)
+            {
+                Assert.NotNull(new FileInfo(linkPath).LinkTarget);
+                _testOutput.WriteLine("SYMLINK COVERAGE: the real symlink target was tested.");
+                return;
+            }
+
+            Assert.NotNull(symlinkCreationFailure);
+
+            string fallbackDirectory = Path.Combine(parentDirectory, "regular-output");
+            Directory.CreateDirectory(fallbackDirectory);
+            string regularTarget = Path.Combine(fallbackDirectory, "demo.mjs");
+            using StringWriter fallbackOutput = new();
+            using StringWriter fallbackError = new();
+            int fallbackExitCode = DemoGenerator.Generate(DemoGenerator.LoadDemoSource(), fallbackDirectory,
+                fallbackOutput, fallbackError, beforeFileCreateForTesting: (path, fileNumber) =>
+                {
+                    Assert.Equal(1, fileNumber);
+                    Assert.Equal(regularTarget, path);
+                    File.WriteAllText(path, regularSentinel);
+                });
+
+            Assert.NotEqual(0, fallbackExitCode);
+            Assert.Equal(regularSentinel, File.ReadAllText(regularTarget));
+            Assert.Contains("Partial output may remain", fallbackError.ToString());
+            Assert.Empty(fallbackOutput.ToString());
+        }
+        finally
+        {
+            Directory.Delete(parentDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SimulatedSymlinkPermissionFailure_LogsAndTestsRegularTargetFallback()
+    {
+        string outputDirectory = CreateTemporaryDirectory();
+        string target = Path.Combine(outputDirectory, "demo.mjs");
+        const string sentinel = "regular target remains unchanged";
+        List<string> log = new();
+        try
+        {
+            bool created = TryCreateSymbolicLink(target, target, log.Add, out string? failure,
+                (_, _) => throw new UnauthorizedAccessException("simulated symlink permission restriction"));
+
+            Assert.False(created);
+            Assert.Contains("SYMLINK COVERAGE FALLBACK", string.Join(Environment.NewLine, log));
+            Assert.Contains("Symlink behavior remains unverified", string.Join(Environment.NewLine, log));
+            Assert.Contains("simulated symlink permission restriction", failure);
+
+            using StringWriter standardOutput = new();
+            using StringWriter standardError = new();
+            int exitCode = DemoGenerator.Generate(DemoGenerator.LoadDemoSource(), outputDirectory, standardOutput,
+                standardError, beforeFileCreateForTesting: (path, fileNumber) =>
+                {
+                    Assert.Equal(1, fileNumber);
+                    Assert.Equal(target, path);
+                    File.WriteAllText(path, sentinel);
+                });
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Equal(sentinel, File.ReadAllText(target));
             Assert.Contains("Partial output may remain", standardError.ToString());
             Assert.Empty(standardOutput.ToString());
         }
         finally
         {
-            Directory.Delete(parentDirectory, recursive: true);
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    private static bool TryCreateSymbolicLink(string linkPath, string targetPath, Action<string> log,
+        out string? failure, Action<string, string>? createSymbolicLink = null)
+    {
+        try
+        {
+            if (createSymbolicLink is null)
+            {
+                File.CreateSymbolicLink(linkPath, targetPath);
+            }
+            else
+            {
+                createSymbolicLink(linkPath, targetPath);
+            }
+            failure = null;
+            return true;
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+                                           PlatformNotSupportedException)
+        {
+            failure = exception.Message;
+            log($"SYMLINK COVERAGE FALLBACK: symlink creation was unavailable ({failure}); " +
+                "testing a regular target with FileMode.CreateNew instead. Symlink behavior remains unverified.");
+            return false;
         }
     }
 
