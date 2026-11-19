@@ -221,19 +221,57 @@ public static class IlDynamicOperations
         };
     }
 
-    public static FletValue CheckType(FletValue value, string expectedType)
+    /// <summary>
+    /// Answers a runtime type test exactly as the virtual machine does. The module is required: a record
+    /// type is nominal, so only the module's own definition table can tell one record type from another.
+    /// </summary>
+    public static FletValue CheckType(FletValue value, string expectedType, int contextId)
     {
-        if (!FletTypeFacts.IsValueAssignableTo(value, expectedType))
-        {
-            throw new InvalidOperationException(
-                $"FLET2005: Expected '{FletTypeFacts.DisplayRuntimeTypeName(expectedType)}', " +
-                $"found '{FletTypeFacts.GetTypeName(value)}'.");
-        }
-        return value;
+        if (Contexts[contextId].IsRuntimeValueAssignableTo(value, expectedType))
+            return value;
+        string nominalRecordNote = value.Kind == FletValueKind.Record
+            ? " (record type identity does not match)"
+            : string.Empty;
+        throw new InvalidOperationException(
+            $"FLET2005: Expected a value of type '{FletTypeFacts.DisplayRuntimeTypeName(expectedType)}', " +
+            $"found '{FletTypeFacts.GetTypeName(value)}'{nominalRecordNote}.");
     }
 
-    public static bool IsType(FletValue value, string expectedType) =>
-        FletTypeFacts.IsValueAssignableTo(value, expectedType);
+    public static bool IsType(FletValue value, string expectedType, int contextId) =>
+        Contexts[contextId].IsRuntimeValueAssignableTo(value, expectedType);
+
+    /// <summary>
+    /// Mirrors the virtual machine's argument contract, which it checks when it enters a call. Typed IL
+    /// checks it in the callee's prologue instead, so one check covers calls from IL and calls from a host.
+    /// </summary>
+    public static void EnsureParameterType(
+        FletValue value,
+        string runtimeTypeName,
+        string parameterName,
+        string declaredTypeName,
+        int contextId)
+    {
+        if (Contexts[contextId].IsRuntimeValueAssignableTo(value, runtimeTypeName))
+            return;
+        throw new InvalidOperationException(
+            $"FLET2005: Parameter '{parameterName}' expects '{declaredTypeName}', " +
+            $"but received '{FletTypeFacts.GetTypeName(value)}'.");
+    }
+
+    /// <summary>Mirrors the virtual machine's return contract, checked when it leaves a call frame.</summary>
+    public static FletValue EnsureReturnType(
+        FletValue value,
+        string runtimeTypeName,
+        string functionName,
+        string declaredTypeName,
+        int contextId)
+    {
+        if (Contexts[contextId].IsRuntimeValueAssignableTo(value, runtimeTypeName))
+            return value;
+        throw new InvalidOperationException(
+            $"FLET2006: Function '{functionName}' expects return type '{declaredTypeName}', " +
+            $"but returned '{FletTypeFacts.GetTypeName(value)}'.");
+    }
 
     public static FletValue CopyValue(int contextId, FletValue value) => Contexts[contextId].CopyValue(value);
 
@@ -289,8 +327,11 @@ public static class IlDynamicOperations
         FletValue value) =>
         Contexts[contextId].UpdateRecordField(recordId, fieldIndex, receiver, value);
 
-    public static FletValue MakeFunctionValue(int contextId, int functionId) =>
-        Contexts[contextId].MakeFunctionValue(functionId);
+    public static FletValue MakeFunctionValue(int contextId, int functionId, FletReferenceCell[] cells) =>
+        Contexts[contextId].MakeFunctionValue(functionId, cells);
+
+    /// <summary>A ref to a shared cell, the value the VM pushes for a captured local, global or upvalue.</summary>
+    public static FletValue MakeCellReference(FletReferenceCell cell) => FletValue.FromReferenceCell(cell);
 
     public static FletValue CallFunctionValue(int contextId, FletValue target, FletValue[] arguments) =>
         Contexts[contextId].CallFunctionValue(target, arguments);
@@ -682,6 +723,10 @@ public static class IlDynamicOperations
         private readonly Dictionary<int, WeakReference<MethodInfo>> _methods = [];
         private long _nextIdentity = 1;
 
+        /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
+        public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
+            FletVirtualMachine.IsRuntimeValueAssignableTo(module, value, expectedTypeName);
+
         public void EnsureFieldAssignable(FletValue value, FletField field)
         {
             if (field.TypeName is not null && !FletVirtualMachine.IsRuntimeValueAssignableTo(
@@ -780,23 +825,20 @@ public static class IlDynamicOperations
         }
 
         /// <summary>
-        /// Builds a function value owned by this typed IL module. Only capture-free functions reach here: a
-        /// captured cell is shared state the VM and typed IL do not hold in the same place, so the lowerer
-        /// keeps those on the VM.
+        /// Builds a function value owned by this typed IL module, carrying the cells the generated code
+        /// gathered by reference. The cells are the storage of the captured globals and locals themselves,
+        /// so the closure and the code that built it see one value, as they do on the virtual machine.
         /// </summary>
-        public FletValue MakeFunctionValue(int functionId)
+        public FletValue MakeFunctionValue(int functionId, FletReferenceCell[] cells)
         {
             if ((uint)functionId >= (uint)module.Functions.Count)
                 throw new InvalidOperationException("FLET9008: Closure references an unknown function.");
 
             FletFunction target = module.Functions[functionId];
-            if (target.Captures.Count != 0)
-            {
-                throw new InvalidOperationException(
-                    "FLET9012: Typed IL only builds function values that capture nothing.");
-            }
+            if (target.Captures.Count != cells.Length || cells.Any(cell => cell is null))
+                throw new InvalidOperationException("FLET9012: A closure requires its captured environment.");
 
-            return FletValue.FromClosure(new FletClosure(null, functionId, target, []));
+            return FletValue.FromClosure(new FletClosure(null, functionId, target, cells));
         }
 
         /// <summary>
@@ -836,11 +878,18 @@ public static class IlDynamicOperations
 
             ParameterInfo[] parameters = method.GetParameters();
             object?[] converted = new object?[parameters.Length];
-            for (int index = 0; index < parameters.Length; index++)
+            for (int index = 0; index < arguments.Length; index++)
             {
                 converted[index] = FletIlCompiledFunction.ConvertFletValue(
                     arguments[index], parameters[index].ParameterType);
             }
+            // A generated function that captures takes its environment as a trailing argument, so the
+            // cells the value carries become the frame's upvalues, as they do in the VM's call frame.
+            if (converted.Length == arguments.Length + 1)
+                converted[arguments.Length] = closure.Cells;
+            else if (converted.Length != arguments.Length)
+                throw new InvalidOperationException(
+                    "FLET2028: The called function value does not match its compiled method.");
 
             object? result = method.Invoke(null, converted);
             return result is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(result);

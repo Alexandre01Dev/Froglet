@@ -601,7 +601,7 @@
       "entry": "script",
       "expected": "expected/closures-capture.out",
       "source": "LILLYFRAME_PROMPT.md phase coverage: A2 closures that capture",
-      "il": "fallback:FLETIL1405"
+      "il": "match"
     },
     {
       "id": "named-arguments",

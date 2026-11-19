@@ -325,12 +325,20 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
     {
         FieldInfo field = GetGlobalField(slot);
         object? value = field.GetValue(null);
+        // A global some closure captures lives in a shared cell, so the global's value is the cell's.
+        if (value is FletReferenceCell cell)
+            return cell.Value;
         return value is null ? FletValue.Null : IlNativeCallOperations.ToFletValue(value);
     }
 
     private void WriteGlobal(int slot, FletValue value)
     {
         FieldInfo field = GetGlobalField(slot);
+        if (field.GetValue(null) is FletReferenceCell cell)
+        {
+            cell.Value = value;
+            return;
+        }
         field.SetValue(null, FletIlCompiledFunction.ConvertFletValue(value, field.FieldType));
     }
 

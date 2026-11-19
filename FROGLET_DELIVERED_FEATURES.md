@@ -23,9 +23,10 @@ not imply that every future backend or ecosystem integration is complete.
 - [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
 - [x] Interpolated strings with nested expressions, nested strings/braces, and escaped dollar signs
 - [x] Stack-based bytecode VM with source-mapped runtime failures
-- [x] All declared bytecode opcodes have explicit typed-IL handling; typed IL lowers function values that capture
-  nothing (build, call, and module ownership checked), while captured cells, captured locals and function-type
-  signatures intentionally fall back to the VM with `FLETIL1405`
+- [x] All declared bytecode opcodes have explicit typed-IL handling; typed IL lowers function values, the shared cells
+  they capture and function types in signatures (build, call, and module ownership checked), while a function that
+  captures as an entry point or a direct-call target, and a function value called with a `ref` argument, intentionally
+  fall back to the VM with `FLETIL1405`
 - [x] Whole-module compilation for module initialization, functions, and event handlers
 - [x] Explicit VM selection when dynamic code is unavailable or IL inference rejects a module
 - [x] Structured, source-mapped IL fallback reasons with stable `FLETIL` codes, categories, and support levels
@@ -68,15 +69,20 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   access, fresh `with { field: value }` updates, and shallow reference-field semantics; exported records flow through
   source-module imports and records flow through functions, lists, map keys, enum/Result payloads, and returns. VM
   execution is supported; typed IL lowers the four record operations (construction, copy, field read, copy-with) as
-  dynamic values with the same assignability check, and reports FLETIL1406 only when a record type reaches a
-  signature, an object field type, a type test or an object method signature.
+  dynamic values with the same assignability check, and also lowers a record type reaching a function signature, an
+  object field type, a type test or an object method signature, checking the record's nominal identity at runtime
+  against the module's definition table (`FLETIL1406` is now a reserved, unproduced code)
 - [ ] Match-based type narrowing, enum imports, record field patterns, generic user-defined types, newtypes,
   `ReadList<T>` / `ReadMap<K, V>`, and read-only views remain open A7 work
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns
 - [x] Indirect positional calls, invariant `fun(...): T` contracts, and VM event callbacks holding closures
-- [x] Conservative `FLET1287` rejection of all captured `ref` aliases/parameters and `FLETIL1405` fallback
+- [x] Conservative `FLET1287` rejection of all captured `ref` aliases/parameters and `FLETIL1405` fallback for the
+  three cases typed IL still cannot express
+- [x] Shared capture cells lowered by typed IL: a captured global in one static cell, a captured local in one cell per
+  frame, a fresh cell per `for` iteration, transitive captures through a closure's environment, and cells outliving a
+  frame that leaves by throwing; proven against the VM by a differential test over the closure-semantics table
 - [ ] Local forward/mutual recursion, contextual lambda type inference, nullable `fun` suffixes, and named/default
   arguments on function values (see `FROGLET_SPEC.md` §10 for current boundaries)
 - [x] Positional parameters, typed parameters and returns, trailing optional parameters, and explicit `ref`
@@ -340,6 +346,9 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
 - [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL also lowers inline Length and
   LengthUnit constants and resolves their `.value`/`.unit` members, verified against the VM by a differential test
   (FLETIL1404 is now a reserved, unproduced code)
+- [x] Record types in function signatures, object fields, type tests and object method signatures lowered by typed IL,
+  with the nominal record contract checked at the argument and return boundaries the way the VM checks it; proven by
+  differential tests over equal, foreign and wrong-definition records (FLETIL1406 is now a reserved, unproduced code)
 - [x] Shared backend-neutral runtime export handles
 - [x] Shared module artifacts for initialization and event handlers
 - [x] Non-graphical Froglet examples validated in VM and typed IL

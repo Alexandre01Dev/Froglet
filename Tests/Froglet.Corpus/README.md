@@ -66,7 +66,7 @@ delivered phase, because this corpus is also the acceptance suite for the native
 | `units-arithmetic` | A6 unit literals, arithmetic, `.value`/`.unit` | `match` |
 | `string-interpolation` | A1 interpolation, escape, nesting | `match` |
 | `function-values` | A2 function values that capture nothing | `match` |
-| `closures-capture` | A2 closures that capture, fresh cell per iteration | `fallback:FLETIL1405` |
+| `closures-capture` | A2 closures that capture, fresh cell per iteration | `match` |
 | `named-arguments` | A3 defaults and named arguments | `match` |
 | `if-expression` | A4 `if` as an expression, `??` | `match` |
 | `child-blocks` | A5 trailing child block as `children` | `match` |
@@ -75,8 +75,10 @@ delivered phase, because this corpus is also the acceptance suite for the native
 | `records-with` | A7 immutable records, copy-with, equality | `match` |
 
 Read as a measurement, that table is the distance between the language and a backend that consumes the
-typed IR: seven of the ten are lowered, captured cells remain on the VM (`FLETIL1405`), and enum payload
-extraction is not lowered at all (`FLETIL1401`, `UnsupportedOpcode`), which `Result` inherits because it is
+typed IR. Eight of the ten are lowered. `closures-capture` was recorded as `fallback:FLETIL1405` when these
+programs were written and became `match` when shared capture cells landed, with no change to its recorded
+output — the corpus caught that transition on its own, which is what it is for. What remains is enum payload
+extraction, not lowered at all (`FLETIL1401`, `UnsupportedOpcode`), which `Result` inherits because it is
 built on the data-enum representation.
 
 ## Origin

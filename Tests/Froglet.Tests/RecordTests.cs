@@ -89,6 +89,153 @@ public sealed class RecordTests
         Assert.Contains("FLET2005", failure.ToString(), StringComparison.Ordinal);
     }
 
+    [Fact]
+    public void Il_LowersRecordSignaturesAndAgreesWithTheVm()
+    {
+        // Every place a record type used to force the whole function onto the VM: a function signature,
+        // a called function's signature, an object field, an object method's signature and a runtime
+        // type test. The two backends must print the same thing.
+        const string source = """
+            record Person { name: String, age: Int }
+            class Box {
+                Person? held;
+                fun keep(person: Person): Person {
+                    this.held = person;
+                    return person;
+                }
+                fun release(): Person? { return this.held; }
+            }
+            fun birthday(person: Person): Person { return person with { age: person.age + 1 }; }
+            fun describe(person: Person): String { return person.name + ":" + str(person.age); }
+            fun isPerson(value: Any): Bool { return value is Person; }
+            var ada = Person(name: "Ada", age: 36);
+            var older = birthday(ada);
+            var box = Box();
+            Person kept = box.keep(older);
+            Person? released = box.release();
+            print(describe(ada));
+            print(describe(older));
+            print(describe(kept));
+            print(describe(birthday(birthday(ada))));
+            print(str(isPerson(ada)));
+            print(str(isPerson("Ada")));
+            print(str(isPerson(42)));
+            print(str(released == older));
+            """;
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = CreateHost(vmOutput);
+        FletCompilationResult vmCompilation = FletCompilation.Create(source).Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join("\n", vmCompilation.Diagnostics));
+        FletVirtualMachine vm = new(vmCompilation.Module!, vmHost);
+        FletExecutionResult vmResult = vm.Execute();
+        Assert.True(vmResult.IsSuccess, vmResult.Error?.ToString());
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = CreateHost(ilOutput);
+        FletCompilationResult ilCompilation = FletCompilation.Create(source).Compile(ilHost);
+        Assert.True(ilCompilation.IsSuccess, string.Join("\n", ilCompilation.Diagnostics));
+        FletIlModuleCompilationResult il = new FletIlCompiler(ilCompilation.Module!, ilHost).CompileModule();
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        using FletIlCompiledModule ilModule = il.Module!;
+        ilModule.Initialize();
+
+        Assert.Equal(
+            "Ada:36\nAda:37\nAda:37\nAda:38\ntrue\nfalse\nfalse\ntrue\n",
+            vmOutput.ToString().ReplaceLineEndings("\n"));
+        Assert.Equal(
+            vmOutput.ToString().ReplaceLineEndings("\n"),
+            ilOutput.ToString().ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void Il_RefusesARecordOfAnotherDefinitionLikeTheVm()
+    {
+        // Record identity is nominal and belongs to one compiled module, so a record built by another
+        // compilation of the same source satisfies no contract here. The virtual machine refuses it at the
+        // argument boundary with FLET2005 and at the return boundary with FLET2006; typed IL now answers
+        // the same, because a record type cannot be carried by any IL type and is checked at runtime.
+        const string source = """
+            record Person { name: String }
+            var person = Person(name: "Ada");
+            fun read(value: Person): String { return value.name; }
+            fun returnAsPerson(value: Any): Person { return value; }
+            fun isPerson(value: Any): Bool { return value is Person; }
+            """;
+        FletCompilationResult foreignCompilation = Compile(source);
+        FletCompilationResult compilation = Compile(source);
+        using FletVirtualMachine foreignVm = Start(foreignCompilation);
+        using FletVirtualMachine vm = Start(compilation);
+        Assert.True(foreignVm.TryGetGlobal("person", out FletValue foreignPerson));
+        Assert.True(vm.TryGetGlobal("person", out FletValue localPerson));
+
+        FletExecutionResult vmArgument = vm.InvokeFunction("read", [foreignPerson]);
+        Assert.False(vmArgument.IsSuccess);
+        Assert.Equal("FLET2005", vmArgument.Error?.Code);
+        FletExecutionResult vmReturn = vm.InvokeFunction("returnAsPerson", [foreignPerson]);
+        Assert.False(vmReturn.IsSuccess);
+        Assert.Equal("FLET2006", vmReturn.Error?.Code);
+
+        FletIlCompiler compiler = new(compilation.Module!, Host);
+        FletIlCompilationResult read = compiler.CompileFunction("read");
+        // Asserted, not tolerated: a fallback here would make the rest of this test vacuous.
+        Assert.True(read.IsSuccess, read.Reason?.ToString());
+        Assert.Equal("Ada", Assert.IsType<string>(read.Function!.InvokeFletValues(localPerson)));
+        Exception argumentFailure = Assert.ThrowsAny<Exception>(
+            () => read.Function!.InvokeFletValues(foreignPerson));
+        Assert.Contains("FLET2005", argumentFailure.ToString(), StringComparison.Ordinal);
+
+        FletIlCompilationResult returned = compiler.CompileFunction("returnAsPerson");
+        Assert.True(returned.IsSuccess, returned.Reason?.ToString());
+        Assert.Equal(localPerson, Assert.IsType<FletValue>(returned.Function!.InvokeFletValues(localPerson)));
+        Exception returnFailure = Assert.ThrowsAny<Exception>(
+            () => returned.Function!.InvokeFletValues(foreignPerson));
+        Assert.Contains("FLET2006", returnFailure.ToString(), StringComparison.Ordinal);
+
+        // The type test asks the same nominal question, so it must answer false for a foreign record.
+        FletIlCompilationResult isPerson = compiler.CompileFunction("isPerson");
+        Assert.True(isPerson.IsSuccess, isPerson.Reason?.ToString());
+        Assert.True(Assert.IsType<bool>(isPerson.Function!.InvokeFletValues(localPerson)));
+        Assert.False(Assert.IsType<bool>(isPerson.Function!.InvokeFletValues(foreignPerson)));
+        FletExecutionResult vmTest = vm.InvokeFunction("isPerson", [foreignPerson]);
+        Assert.True(vmTest.IsSuccess, vmTest.Error?.ToString());
+        Assert.Equal(FletValue.False, vmTest.Value);
+    }
+
+    [Fact]
+    public void Il_RefusesARecordOfTheWrongDefinitionLikeTheVm()
+    {
+        // Two record types of the same module, structurally identical. Each contract accepts only its own
+        // definition, and both backends have to say so from the same rule.
+        const string source = """
+            record Metres { value: Int }
+            record Feet { value: Int }
+            var metres = Metres(value: 3);
+            var feet = Feet(value: 3);
+            fun readMetres(value: Any): Int {
+                Metres checked = value;
+                return checked.value;
+            }
+            """;
+        FletCompilationResult compilation = Compile(source);
+        using FletVirtualMachine vm = Start(compilation);
+        Assert.True(vm.TryGetGlobal("metres", out FletValue metres));
+        Assert.True(vm.TryGetGlobal("feet", out FletValue feet));
+
+        FletExecutionResult vmAccepted = vm.InvokeFunction("readMetres", [metres]);
+        Assert.True(vmAccepted.IsSuccess, vmAccepted.Error?.ToString());
+        Assert.Equal(FletValue.FromInteger(3), vmAccepted.Value);
+        FletExecutionResult vmRefused = vm.InvokeFunction("readMetres", [feet]);
+        Assert.False(vmRefused.IsSuccess);
+        Assert.Equal("FLET2005", vmRefused.Error?.Code);
+
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("readMetres");
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        Assert.Equal(3L, Assert.IsType<long>(il.Function!.InvokeFletValues(metres)));
+        Exception failure = Assert.ThrowsAny<Exception>(() => il.Function!.InvokeFletValues(feet));
+        Assert.Contains("FLET2005", failure.ToString(), StringComparison.Ordinal);
+    }
+
     private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
         .AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
 
@@ -231,9 +378,12 @@ public sealed class RecordTests
         using FletVirtualMachine secondVm = Start(compilation);
         Assert.True(firstVm.TryGetGlobal("person", out FletValue person));
 
+        // Typed IL no longer refuses a record signature, and the identity it checks is the module's own
+        // definition table: a record built by one virtual machine of this compiled module satisfies the
+        // contract of the IL compilation of the very same module, exactly as it does for the other machine.
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("read");
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.RecordUnsupported, il.Reason?.Code);
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        Assert.Equal("Ada", Assert.IsType<string>(il.Function!.InvokeFletValues(person)));
 
         FletExecutionResult result = secondVm.InvokeFunction("read", [person]);
         Assert.True(result.IsSuccess, result.Error?.ToString());
@@ -529,22 +679,28 @@ public sealed class RecordTests
     }
 
     [Fact]
-    public void Il_UsesExplicitRecordFallbackAndVmRemainsExecutable()
+    public void Il_ReturnsTheRecordTheVmWouldReturnFromARecordSignature()
     {
+        // This test asserted FLETIL1406 while a record type in a signature forced the function onto the
+        // virtual machine. That fallback is closed: a record is a dynamic FletValue in typed IL and its
+        // nominal contract is checked at the call boundary, so the two backends are compared instead.
         FletCompilationResult compilation = Compile("""
             record Person { name: String, age: Int }
             var ada = Person(name: "Ada", age: 37);
             fun birthday(person: Person): Person { return person with { age: person.age + 1 }; }
             """);
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("birthday");
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.RecordUnsupported, il.Reason?.Code);
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
 
         using FletVirtualMachine vm = Start(compilation);
         Assert.True(vm.TryGetGlobal("ada", out FletValue ada));
         FletExecutionResult result = vm.InvokeFunction("birthday", [ada]);
         Assert.True(result.IsSuccess, result.Error?.ToString());
         Assert.Equal("Person(Ada, 38)", result.Value.ToDisplayString());
+
+        FletValue ilValue = Assert.IsType<FletValue>(il.Function!.InvokeFletValues(ada));
+        Assert.Equal("Person(Ada, 38)", ilValue.ToDisplayString());
+        Assert.Equal(result.Value, ilValue);
     }
 
     private static FletCompilationResult Compile(string source)
