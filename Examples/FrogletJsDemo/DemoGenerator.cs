@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 using Froglet.Diagnostics;
 using Froglet.Js;
@@ -16,11 +15,11 @@ internal static class DemoGenerator
 
     public static int Run(string[] args, TextWriter standardOutput, TextWriter standardError)
     {
-        if (args.Length is < 1 or > 2 || (args.Length == 2 && args[1] != "--force") ||
-            string.IsNullOrWhiteSpace(args[0]))
+        if (args.Length != 1 || string.IsNullOrWhiteSpace(args[0]) ||
+            args[0].StartsWith("--", StringComparison.Ordinal))
         {
-            standardError.WriteLine("Usage: FrogletJsDemo <output-directory> [--force]");
-            standardError.WriteLine("The output directory is required; existing targets require --force.");
+            standardError.WriteLine("Usage: FrogletJsDemo <existing-empty-output-directory>");
+            standardError.WriteLine("Pass exactly one output directory; command-line options are not supported.");
             return 2;
         }
 
@@ -38,8 +37,7 @@ internal static class DemoGenerator
 
         try
         {
-            return Generate(LoadResource(SOURCE_RESOURCE), outputDirectory, args.Length == 2, standardOutput,
-                standardError);
+            return Generate(LoadResource(SOURCE_RESOURCE), outputDirectory, standardOutput, standardError);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
                                            InvalidOperationException)
@@ -51,8 +49,9 @@ internal static class DemoGenerator
 
     internal static string LoadDemoSource() => LoadResource(SOURCE_RESOURCE);
 
-    internal static int Generate(string source, string outputDirectory, bool force, TextWriter standardOutput,
-        TextWriter standardError)
+    internal static int Generate(string source, string outputDirectory, TextWriter standardOutput,
+        TextWriter standardError, Action<string, int>? beforeFileCreateForTesting = null,
+        Action<string, int>? afterFileCreateForTesting = null)
     {
         string fullOutputDirectory;
         try
@@ -69,7 +68,7 @@ internal static class DemoGenerator
         FletJsCompilationResult compilation = FletJsCompiler.Compile(source);
         if (!compilation.IsSuccess)
         {
-            foreach (Froglet.Diagnostics.Diagnostic diagnostic in compilation.Diagnostics)
+            foreach (Diagnostic diagnostic in compilation.Diagnostics)
             {
                 standardError.WriteLine(diagnostic.ToString());
             }
@@ -78,149 +77,78 @@ internal static class DemoGenerator
             return 1;
         }
 
-        Dictionary<string, string> files = new(StringComparer.Ordinal)
-        {
-            ["demo.mjs"] = compilation.JavaScript!,
-            ["demo.html"] = LoadResource(HTML_RESOURCE),
-            ["adapter.js"] = LoadResource(ADAPTER_RESOURCE)
-        };
-        List<string> targets = files.Keys.Select(name => Path.Combine(fullOutputDirectory, name)).ToList();
-        if (!CanWriteTargets(targets, force, standardError))
-        {
-            return 1;
-        }
-
-        List<(string Target, string Staged)> stagedFiles = new();
-        Dictionary<string, string> backups = new(StringComparer.Ordinal);
-        List<string> installedFiles = new();
-        bool committed = false;
+        List<DemoFile> files;
         try
         {
-            Directory.CreateDirectory(fullOutputDirectory);
-            foreach (KeyValuePair<string, string> file in files)
-            {
-                string target = Path.Combine(fullOutputDirectory, file.Key);
-                string stagingPath = Path.Combine(fullOutputDirectory, $".froglet-js-demo-{Guid.NewGuid():N}.tmp");
-                File.WriteAllText(stagingPath, file.Value, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
-                stagedFiles.Add((target, stagingPath));
-            }
-
-            if (!CanWriteTargets(targets, force, standardError))
-            {
-                return 1;
-            }
-
-            if (force)
-            {
-                foreach (string target in targets)
-                {
-                    if (!File.Exists(target))
-                    {
-                        continue;
-                    }
-                    string backupPath = Path.Combine(fullOutputDirectory, $".froglet-js-demo-{Guid.NewGuid():N}.bak");
-                    File.Move(target, backupPath);
-                    backups.Add(target, backupPath);
-                }
-            }
-
-            foreach ((string target, string stagingPath) in stagedFiles)
-            {
-                File.Move(stagingPath, target);
-                installedFiles.Add(target);
-            }
-
-            committed = true;
-            foreach (string backupPath in backups.Values)
-            {
-                TryDelete(backupPath, standardError);
-            }
-            foreach (string target in targets)
-            {
-                standardOutput.WriteLine($"Wrote {target}");
-            }
-            return 0;
+            files =
+            [
+                new("demo.mjs", compilation.JavaScript!),
+                new("demo.html", LoadResource(HTML_RESOURCE)),
+                new("adapter.js", LoadResource(ADAPTER_RESOURCE))
+            ];
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
-                                           ArgumentException or NotSupportedException)
+                                           InvalidOperationException)
         {
-            standardError.WriteLine($"Could not write the demo files in {fullOutputDirectory}: {exception.Message}");
+            standardError.WriteLine(
+                $"Could not load all demo resources; no output files were written: {exception.Message}");
             return 1;
         }
-        finally
-        {
-            foreach ((_, string stagingPath) in stagedFiles)
-            {
-                TryDelete(stagingPath, standardError);
-            }
 
-            if (!committed)
-            {
-                foreach (string target in installedFiles)
-                {
-                    TryDelete(target, standardError);
-                }
-                foreach (KeyValuePair<string, string> backup in backups)
-                {
-                    if (File.Exists(backup.Value) && !File.Exists(backup.Key))
-                    {
-                        try
-                        {
-                            File.Move(backup.Value, backup.Key);
-                        }
-                        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-                        {
-                            standardError.WriteLine(
-                                $"Could not restore {backup.Key} from {backup.Value}: {exception.Message}");
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    private static void TryDelete(string path, TextWriter standardError)
-    {
-        if (!File.Exists(path))
+        if (!Directory.Exists(fullOutputDirectory))
         {
-            return;
+            standardError.WriteLine(
+                $"Output directory must already exist and be empty; it was not created: {fullOutputDirectory}");
+            return 1;
         }
+
         try
         {
-            File.Delete(path);
+            using IEnumerator<string> entries = Directory.EnumerateFileSystemEntries(fullOutputDirectory)
+                .GetEnumerator();
+            if (entries.MoveNext())
+            {
+                standardError.WriteLine($"Refusing non-empty output directory: {fullOutputDirectory}");
+                standardError.WriteLine($"Existing entry left untouched: {entries.Current}");
+                standardError.WriteLine("Choose a dedicated, empty directory; no output files were written.");
+                return 1;
+            }
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            standardError.WriteLine($"Could not remove temporary file {path}: {exception.Message}");
-        }
-    }
-
-    private static bool CanWriteTargets(IEnumerable<string> targets, bool force, TextWriter standardError)
-    {
-        List<string> existingFiles = new();
-        foreach (string target in targets)
-        {
-            if (Directory.Exists(target))
-            {
-                standardError.WriteLine($"Refusing to replace a directory target: {target}");
-                return false;
-            }
-            if (File.Exists(target))
-            {
-                existingFiles.Add(target);
-            }
+            standardError.WriteLine($"Could not inspect output directory {fullOutputDirectory}: {exception.Message}");
+            standardError.WriteLine("No output files were written.");
+            return 1;
         }
 
-        if (!force && existingFiles.Count > 0)
+        for (int i = 0; i < files.Count; i++)
         {
-            foreach (string target in existingFiles)
+            DemoFile file = files[i];
+            string target = Path.Combine(fullOutputDirectory, file.Name);
+            try
             {
-                standardError.WriteLine($"Refusing to overwrite existing target: {target}");
+                beforeFileCreateForTesting?.Invoke(target, i + 1);
+                using FileStream stream = new(target, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+                afterFileCreateForTesting?.Invoke(target, i + 1);
+                using StreamWriter writer = new(stream, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false),
+                    bufferSize: 1024, leaveOpen: true);
+                writer.Write(file.Content);
+                writer.Flush();
             }
-            standardError.WriteLine("Choose an empty output directory or pass --force to replace these files.");
-            return false;
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+                                               ArgumentException or NotSupportedException)
+            {
+                standardError.WriteLine($"Could not create or write {target}: {exception.Message}");
+                standardError.WriteLine(
+                    $"Partial output may remain in {fullOutputDirectory}. Files already present were not removed; " +
+                    "no cleanup or rollback was attempted.");
+                return 1;
+            }
+
+            standardOutput.WriteLine($"Wrote {target}");
         }
-        return true;
+
+        return 0;
     }
 
     private static string LoadResource(string name)
@@ -230,4 +158,6 @@ internal static class DemoGenerator
         using StreamReader reader = new(stream, Encoding.UTF8, detectEncodingFromByteOrderMarks: true);
         return reader.ReadToEnd().ReplaceLineEndings("\n");
     }
+
+    private sealed record DemoFile(string Name, string Content);
 }

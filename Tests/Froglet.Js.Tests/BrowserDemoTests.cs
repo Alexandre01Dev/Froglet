@@ -28,7 +28,7 @@ public sealed class BrowserDemoTests
         {
             using StringWriter standardOutput = new();
             using StringWriter standardError = new();
-            int exitCode = DemoGenerator.Generate(source, outputDirectory, force: false, standardOutput, standardError);
+            int exitCode = DemoGenerator.Generate(source, outputDirectory, standardOutput, standardError);
 
             Assert.Equal(0, exitCode);
             Assert.Empty(standardError.ToString());
@@ -74,8 +74,8 @@ public sealed class BrowserDemoTests
         {
             using StringWriter standardOutput = new();
             using StringWriter standardError = new();
-            int exitCode = DemoGenerator.Generate("while (true) { print(1); }", outputDirectory, force: false,
-                standardOutput, standardError);
+            int exitCode = DemoGenerator.Generate("while (true) { print(1); }", outputDirectory, standardOutput,
+                standardError);
 
             Assert.NotEqual(0, exitCode);
             Assert.Contains("FLETJS002", standardError.ToString());
@@ -90,44 +90,172 @@ public sealed class BrowserDemoTests
     }
 
     [Fact]
-    public void ExistingTargets_ArePreservedUnlessForceIsExplicit()
+    public void AnyPreexistingDirectoryContent_IsRejected()
     {
         string outputDirectory = CreateTemporaryDirectory();
-        string[] names = ["demo.html", "demo.mjs", "adapter.js"];
-        string[] sentinels = ["hostile html sentinel", "hostile module sentinel", "hostile adapter sentinel"];
+        string unrelatedPath = Path.Combine(outputDirectory, "notes.txt");
+        const string sentinel = "leave this unrelated file alone";
         try
         {
-            for (int i = 0; i < names.Length; i++)
-            {
-                File.WriteAllText(Path.Combine(outputDirectory, names[i]), sentinels[i]);
-            }
-
-            string source = DemoGenerator.LoadDemoSource();
+            File.WriteAllText(unrelatedPath, sentinel);
             using StringWriter standardOutput = new();
             using StringWriter standardError = new();
-            int refused = DemoGenerator.Generate(source, outputDirectory, force: false, standardOutput, standardError);
+            int exitCode = DemoGenerator.Generate(DemoGenerator.LoadDemoSource(), outputDirectory, standardOutput,
+                standardError);
 
-            Assert.NotEqual(0, refused);
-            for (int i = 0; i < names.Length; i++)
-            {
-                Assert.Equal(sentinels[i], File.ReadAllText(Path.Combine(outputDirectory, names[i])));
-                Assert.Contains(Path.Combine(outputDirectory, names[i]), standardError.ToString());
-            }
+            Assert.NotEqual(0, exitCode);
+            Assert.Contains("non-empty output directory", standardError.ToString());
+            Assert.Equal(sentinel, File.ReadAllText(unrelatedPath));
+            Assert.False(File.Exists(Path.Combine(outputDirectory, "demo.mjs")));
             Assert.Empty(standardOutput.ToString());
-
-            using StringWriter forceOutput = new();
-            using StringWriter forceError = new();
-            int replaced = DemoGenerator.Generate(source, outputDirectory, force: true, forceOutput, forceError);
-            Assert.Equal(0, replaced);
-            Assert.Empty(forceError.ToString());
-            Assert.Equal(FletJsCompiler.Compile(source).JavaScript,
-                File.ReadAllText(Path.Combine(outputDirectory, "demo.mjs")).ReplaceLineEndings("\n"));
-            Assert.DoesNotContain("hostile", File.ReadAllText(Path.Combine(outputDirectory, "demo.html")));
-            Assert.DoesNotContain("hostile", File.ReadAllText(Path.Combine(outputDirectory, "adapter.js")));
         }
         finally
         {
             Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData("--help")]
+    [InlineData("--force")]
+    public void OptionsAreRejectedInsteadOfTreatedAsOutputPaths(string option)
+    {
+        using StringWriter standardOutput = new();
+        using StringWriter standardError = new();
+        int exitCode = DemoGenerator.Run([option], standardOutput, standardError);
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("options are not supported", standardError.ToString());
+        Assert.Empty(standardOutput.ToString());
+    }
+
+    [Fact]
+    public void OutputDirectoryArgumentIsRequired()
+    {
+        using StringWriter standardOutput = new();
+        using StringWriter standardError = new();
+        int exitCode = DemoGenerator.Run([], standardOutput, standardError);
+
+        Assert.Equal(2, exitCode);
+        Assert.Contains("Usage:", standardError.ToString());
+        Assert.Empty(standardOutput.ToString());
+    }
+
+    [Fact]
+    public void TargetCreatedImmediatelyBeforeOpen_IsNotOverwritten()
+    {
+        string outputDirectory = CreateTemporaryDirectory();
+        string target = Path.Combine(outputDirectory, "demo.mjs");
+        const string sentinel = "concurrent file wins";
+        try
+        {
+            using StringWriter standardOutput = new();
+            using StringWriter standardError = new();
+            int exitCode = DemoGenerator.Generate(DemoGenerator.LoadDemoSource(), outputDirectory, standardOutput,
+                standardError, beforeFileCreateForTesting: (path, fileNumber) =>
+                {
+                    Assert.Equal(1, fileNumber);
+                    Assert.Equal(target, path);
+                    File.WriteAllText(path, sentinel);
+                });
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Equal(sentinel, File.ReadAllText(target));
+            Assert.Contains("Partial output may remain", standardError.ToString());
+            Assert.Contains(target, standardError.ToString());
+            Assert.Empty(standardOutput.ToString());
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void LaterWriteFailure_LeavesEarlierAndConcurrentFilesUntouched(int failingFileNumber)
+    {
+        string outputDirectory = CreateTemporaryDirectory();
+        string concurrentPath = Path.Combine(outputDirectory, "concurrent.txt");
+        const string sentinel = "concurrent writer content";
+        string source = DemoGenerator.LoadDemoSource();
+        try
+        {
+            using StringWriter standardOutput = new();
+            using StringWriter standardError = new();
+            int exitCode = DemoGenerator.Generate(source, outputDirectory, standardOutput, standardError,
+                afterFileCreateForTesting: (path, fileNumber) =>
+                {
+                    if (fileNumber == failingFileNumber)
+                    {
+                        File.WriteAllText(concurrentPath, sentinel);
+                        throw new IOException("injected file write failure");
+                    }
+                });
+
+            Assert.NotEqual(0, exitCode);
+            Assert.Equal(FletJsCompiler.Compile(source).JavaScript,
+                File.ReadAllText(Path.Combine(outputDirectory, "demo.mjs")).ReplaceLineEndings("\n"));
+            Assert.Equal(sentinel, File.ReadAllText(concurrentPath));
+            Assert.Contains("Partial output may remain", standardError.ToString());
+            Assert.Contains("no cleanup or rollback was attempted", standardError.ToString());
+
+            string failedTarget = Path.Combine(outputDirectory, failingFileNumber switch
+            {
+                2 => "demo.html",
+                3 => "adapter.js",
+                _ => throw new ArgumentOutOfRangeException(nameof(failingFileNumber))
+            });
+            Assert.True(File.Exists(failedTarget));
+            Assert.Empty(File.ReadAllText(failedTarget));
+        }
+        finally
+        {
+            Directory.Delete(outputDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public void SymbolicLinkCreatedBeforeOpen_IsNotFollowed()
+    {
+        string parentDirectory = CreateTemporaryDirectory();
+        string outputDirectory = Path.Combine(parentDirectory, "output");
+        Directory.CreateDirectory(outputDirectory);
+        string victimPath = Path.Combine(parentDirectory, "victim.txt");
+        string linkPath = Path.Combine(outputDirectory, "demo.mjs");
+        const string sentinel = "symbolic link target remains unchanged";
+        try
+        {
+            File.WriteAllText(victimPath, sentinel);
+            using StringWriter standardOutput = new();
+            using StringWriter standardError = new();
+            int exitCode = DemoGenerator.Generate(DemoGenerator.LoadDemoSource(), outputDirectory, standardOutput,
+                standardError, beforeFileCreateForTesting: (path, fileNumber) =>
+                {
+                    Assert.Equal(1, fileNumber);
+                    Assert.Equal(linkPath, path);
+                    try
+                    {
+                        File.CreateSymbolicLink(path, victimPath);
+                    }
+                    catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or
+                                                       PlatformNotSupportedException)
+                    {
+                        throw Xunit.Sdk.SkipException.ForSkip(
+                            $"Symbolic links cannot be created on this platform: {exception.Message}");
+                    }
+                });
+
+            Assert.NotEqual(0, exitCode);
+            Assert.NotNull(new FileInfo(linkPath).LinkTarget);
+            Assert.Equal(sentinel, File.ReadAllText(victimPath));
+            Assert.Contains("Partial output may remain", standardError.ToString());
+            Assert.Empty(standardOutput.ToString());
+        }
+        finally
+        {
+            Directory.Delete(parentDirectory, recursive: true);
         }
     }
 

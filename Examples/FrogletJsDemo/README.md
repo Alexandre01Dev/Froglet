@@ -4,42 +4,37 @@ This opt-in console example demonstrates the experimental, constrained Froglet-t
 [`Froglet.Js`](../../Froglet.Js/README.md). It is only a small example: it is not a LillyFrame web app compiler,
 a Froglet-to-DOM runtime, React support, or a new general-purpose CLI product.
 
-## Generate the static demo
+## Requirements and generation
 
-From the repository root, provide an explicit output directory:
+Use the .NET 10 SDK. The generator itself makes no network requests and adds no package dependencies. `dotnet run`
+may invoke restore when required; restore can contact package sources configured on your machine.
 
-```sh
-dotnet run --project Examples/FrogletJsDemo/FrogletJsDemo.csproj -p:UseAppHost=false -p:NuGetAudit=false -- ./froglet-js-demo
-```
-
-The command writes `demo.mjs` (the complete output of `FletJsCompiler.Compile` for the checked-in `demo.flet`),
-`demo.html`, and `adapter.js`. It prints the absolute paths it wrote. It does not launch a browser, start a server,
-or make network requests. Generation requires the .NET SDK; running the browser demo has no Node, npm, or other
-JavaScript package dependency.
-
-The generator refuses to replace any of those three targets. Choose an empty output directory, or explicitly
-allow replacement with:
+From the repository root, give it an existing, empty, dedicated output directory. This macOS-friendly example
+creates one with `mktemp`:
 
 ```sh
-dotnet run --project Examples/FrogletJsDemo/FrogletJsDemo.csproj -p:UseAppHost=false -p:NuGetAudit=false -- ./froglet-js-demo --force
+OUT="$(mktemp -d)" && \
+  dotnet run --project Examples/FrogletJsDemo/FrogletJsDemo.csproj -p:UseAppHost=false -- "$OUT" && \
+  python3 -m http.server 8000 --bind 127.0.0.1 --directory "$OUT"
 ```
 
-It compiles the checked-in Froglet before creating the output directory or writing any files. On a diagnostic,
-it prints every compiler diagnostic and exits nonzero without writing the demo outputs.
+The generator writes `demo.mjs` (the complete output of `FletJsCompiler.Compile` for the checked-in `demo.flet`),
+`demo.html`, and `adapter.js`, and prints each path. It does not launch a browser or start a server. The server
+command runs only if generation succeeds. Visit <http://127.0.0.1:8000/demo.html> in a browser and stop the
+Python process with Ctrl-C when finished. Browsers commonly restrict ES-module imports from `file://` pages.
+Python's standard HTTP server is for this local demonstration, not production.
 
-## View it in a browser
+Generation requires exactly one output-directory argument. The directory must already exist and be empty; any
+preexisting entry, including an unrelated file, causes refusal. There is no `--force` option, and arguments
+beginning with `--` are rejected. A failure during file creation or writing can leave partial demo files in the
+output directory. The generator reports this and deliberately does not delete, roll back, or replace anything.
+There is no atomic multi-file transaction. Use a fresh directory, for example the one returned by `mktemp -d`.
 
-Browsers commonly restrict ES-module imports from `file://` pages. Serve only the generated directory on loopback
-instead. In a second terminal:
-
-```sh
-cd ./froglet-js-demo
-python3 -m http.server 8000 --bind 127.0.0.1
-```
-
-Then visit <http://127.0.0.1:8000/demo.html> in your browser. Stop the Python server with Ctrl-C when finished.
-This is a temporary local demonstration server, not a production server; the command serves the current output
-directory only and binds to the local machine.
+Use a dedicated, trusted directory and do not share it with concurrent writers. `FileMode.CreateNew` refuses an
+already occupied output filename (including a link at that filename), but the generator does not prevent or
+coordinate other changes to a shared directory. Explicit paths are not a sandbox: path components may resolve
+through symbolic links. Python's server can also follow symlinks, so keep the output directory and its path
+components trustworthy while serving it; do not treat loopback binding as filesystem confinement.
 
 Click **Exécuter le script Froglet**. The browser-side `adapter.js` is hand-written JavaScript: it imports the
 emitted module, calls its synchronous `run(write)` export, and appends each text chunk to the output element with
@@ -59,14 +54,18 @@ The example references `../../Froglet.Js/Froglet.Js.csproj` and calls exactly
 `Froglet.Js.FletJsCompiler.Compile(string source)`. A successful result has a complete ES module in
 `result.JavaScript` that exports synchronous `run(write)`; each `write` call receives one Froglet `print` line
 ending in LF. On rejection `JavaScript` is `null`, `IsSuccess` is false, and `Diagnostics` contains the compiler
-or subset-rejection diagnostics. The example does not transform Froglet into DOM operations: the adapter is
-ordinary, separately authored JavaScript.
+or subset-rejection diagnostics. The example compiles and loads its checked-in source and static templates before
+it creates any output file. A diagnostic prints the full diagnostics, exits nonzero, and writes no output.
 
 Only the subset documented exhaustively in [`Froglet.Js/README.md`](../../Froglet.Js/README.md) is supported. In
-particular, the source uses untyped initialized variables, a simple top-level function, `print`, and integer
-arithmetic. Interpolated strings, explicit types, loops, collections, and most other Froglet features are not
-supported by this emitter. This does not claim that Froglet supports arbitrary JavaScript or that arbitrary
-JavaScript is accepted as Froglet source.
+particular, the source uses untyped initialized `const` and `var` declarations, a simple top-level function,
+`print`, and integer arithmetic. Interpolated strings, explicit types, loops, collections, and most other Froglet
+features are not supported by this emitter. This does not claim that Froglet supports arbitrary JavaScript or
+that arbitrary JavaScript is accepted as Froglet source.
+
+Generating the example does not require Node.js. Node.js is required on `PATH` only to run the Froglet.Js
+JavaScript integration/differential tests; the generated module is intended to run in a current browser with ES
+module and BigInt support.
 
 This emitter is experimental and is not a sandbox. Do not compile or run untrusted Froglet. Even this subset can
 consume excessive time, stack, or memory through deeply nested expressions or an acyclic chain of calls; there is
