@@ -90,6 +90,13 @@ assert.ok(
   implementedKeywords.every((keyword) => compilerKeywords.includes(keyword) || declarativeExtensionKeywords.includes(keyword)),
   "Shared keyword metadata advertises a keyword absent from SyntaxFacts.cs."
 );
+assert.deepEqual(
+  implementedKeywords.filter((keyword) => compilerKeywords.includes(keyword)).sort(),
+  compilerKeywords,
+  "Every compiler keyword must be classified as implemented editor syntax."
+);
+assert.ok(!metadata.futureKeywords.includes("match"),
+  "match is a contextual construct and remains a valid identifier, not future reserved syntax.");
 
 for (const keyword of implementedKeywords) {
   if (declarativeExtensionKeywords.includes(keyword)) continue;
@@ -110,6 +117,7 @@ assert.ok(implementedKeywords.includes("as"), "as must be an implemented include
 assert.ok(implementedKeywords.includes("export"), "export must be an implemented source declaration.");
 assert.ok(implementedKeywords.includes("exclude"), "exclude must be an implemented source declaration.");
 assert.ok(implementedKeywords.includes("init"), "init must be an implemented constructor keyword.");
+assert.ok(implementedKeywords.includes("enum"), "enum must be an implemented declaration keyword.");
 assert.ok(implementedKeywords.includes("for"), "for must be an implemented collection-iteration keyword.");
 assert.ok(implementedKeywords.includes("in"), "in must be an implemented collection-iteration keyword.");
 assert.ok(implementedKeywords.includes("break"), "break must be an implemented loop-control keyword.");
@@ -319,7 +327,7 @@ for (const symbol of metadata.nativeSymbols) {
     assert.ok(registration.includes(`"${parameter.description}"`),
       `${symbol.module}.${symbol.name} parameter '${parameter.name}' documentation drifted.`);
     const runtimeType = parameter.type === "Sprite" ? "SpriteTypeName" : `FletTypeFacts.${parameter.type}`;
-    const parameterConstructor = symbol.module === "std" ? "FletNativeParameterInfo" : "Parameter";
+    const parameterConstructor = symbol.module === "std" ? "(?:FletNativeParameterInfo|Parameter)" : "Parameter";
     assert.match(
       registration,
       new RegExp(`${parameterConstructor}\\(\\s*"${parameter.name}",\\s*${runtimeType.replace(".", "\\.")}`, "u"),
@@ -344,9 +352,39 @@ for (const symbol of metadata.nativeSymbols) {
   assert.equal(symbol.signature, `${symbol.name}(${formattedParameters.join(", ")}): ${symbol.returnType}`);
 }
 
+const stringConversion = metadata.nativeSymbols.find((symbol) => symbol.module === "std" && symbol.name === "str");
+assert.deepEqual(
+  {
+    signature: stringConversion.signature,
+    returnType: stringConversion.returnType,
+    parameters: stringConversion.parameters,
+    isVariadic: stringConversion.isVariadic,
+    realTimeSafe: stringConversion.realTimeSafe,
+    mayAllocate: stringConversion.mayAllocate,
+    documentation: stringConversion.documentation
+  },
+  {
+    signature: "str(value: Any): String",
+    returnType: "String",
+    parameters: [{ name: "value", type: "Any", description: "Value to convert." }],
+    isVariadic: false,
+    realTimeSafe: false,
+    mayAllocate: true,
+    documentation: "Converts a value to its Froglet display String."
+  },
+  "std.str editor metadata must preserve the standard library's callable contract."
+);
+const stringConversionRegistration = nativeRegistrationBlock(standardLibrary, "str");
+assert.match(stringConversionRegistration, /FletTypeFacts\.String/u);
+assert.match(stringConversionRegistration, /Parameter\("value", FletTypeFacts\.Any, "Value to convert\."\)/u);
+assert.match(stringConversionRegistration, /realTimeSafe: false/u);
+assert.match(stringConversionRegistration, /mayAllocate: true/u);
+assert.match(stringConversionRegistration, /FletNativeFunctionInterface/u);
+
 const nativeImportPaths = metadata.nativeSymbols.map((symbol) => `${symbol.module}.${symbol.name}`);
 assert.equal(new Set(nativeImportPaths).size, nativeImportPaths.length, "Native import paths must be unique.");
 assert.ok(nativeImportPaths.includes("std.print"));
+assert.ok(nativeImportPaths.includes("std.str"));
 assert.ok(nativeImportPaths.includes("core.createSprite"));
 const createSprite = metadata.nativeSymbols.find((symbol) => symbol.name === "createSprite");
 assert.equal(
@@ -476,6 +514,14 @@ const interfaceDeclarations = new Map([
   ["std", parseInterfaceDeclarations(standardInterface)],
   ["core", parseInterfaceDeclarations(coreInterface)]
 ]);
+for (const moduleName of ["std", "core"]) {
+  assert.deepEqual(
+    [...interfaceDeclarations.get(moduleName).functions.keys()].sort(),
+    metadata.nativeSymbols.filter((symbol) => symbol.module === moduleName)
+      .map((symbol) => symbol.name).sort(),
+    `${moduleName} function metadata must cover every canonical .fleti declaration.`
+  );
+}
 for (const symbol of metadata.nativeSymbols) {
   assert.equal(
     interfaceDeclarations.get(symbol.module).functions.get(symbol.name),
@@ -651,7 +697,7 @@ for (const code of [
   assert.ok(metadata.diagnostics.some((diagnostic) => diagnostic.code === code));
 }
 
-console.log("Froglet editor metadata matches the compiler, runtime, standard library, and Core bindings.");
+console.log("Froglet editor metadata matches the compiler facts it covers, standard library, and Core bindings.");
 
 function validateJsonSchema(value, schema, rootSchema, location) {
   if (schema.$ref) {

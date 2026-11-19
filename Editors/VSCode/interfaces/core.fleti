@@ -40,6 +40,15 @@ native fun keyDown(key: String): Bool;
 /// Real-time: safe. Allocation: none.
 native fun keyPressed(key: String): Bool;
 
+/// Grabs and hides the pointer for mouse-look, or releases it.
+/// @param captured True to grab the pointer, false to release it.
+/// Real-time: safe. Allocation: none.
+native fun setCursorCaptured(captured: Bool): Void;
+
+/// Returns whether the pointer is currently grabbed.
+/// Real-time: safe. Allocation: none.
+native fun cursorCaptured(): Bool;
+
 /// Teleports the game's active camera (the scene camera when the scene has
 /// one, the window's otherwise).
 /// @param x World X.
