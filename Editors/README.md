@@ -1,12 +1,15 @@
 # Froglet Editor Tooling
 
-Editor integrations share a reviewed language description in `Language/froglet-language.json`. Schema version 6
-tracks implemented syntax, canonical/native types and interfaces, real-time/allocation properties, both variable
-layouts, modules, classes, typed constructors, List/Map expressions, collection and integer-range loops,
-`break`/`continue`, `froglet.fletproj` auto-includes, per-file `exclude`, snippets, and diagnostics. Native functions
-and members carry structured signatures, ordered
-parameter documentation, variadic flags, safety metadata, and `.fleti` discovery information. Design-only syntax
-from `FROGLET_SPEC.md` is recorded separately and is not offered as working syntax.
+Editor integrations share a reviewed language description in `Language/froglet-language.json`. Schema version 14
+tracks a curated set of implemented syntax, canonical/native types and interfaces, real-time/allocation properties,
+both variable layouts, modules, classes, typed constructors, List/Map expressions, collection and integer-range loops,
+`break`/`continue`, `froglet.fletproj` auto-includes, per-file `exclude`, snippets, and diagnostics. Native functions and
+members carry structured signatures, ordered parameter documentation, variadic flags, safety metadata, and `.fleti`
+discovery information. This metadata is not a complete compiler-syntax inventory or a promise of full grammar, semantic,
+or LSP support in every editor. Current compiler features not fully described by it include interpolated strings, unit
+literals, enums and `Result`, closures, contextual `match`, `if` expressions, and child-block builders; see the compiler
+tests for their current behavior. Design-only syntax from `FROGLET_SPEC.md` is recorded separately and is not offered as
+working syntax.
 
 Regenerate committed editor artifacts from the repository root:
 

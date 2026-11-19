@@ -84,30 +84,54 @@ for (const [fileName, source] of packagedInterfaceSources) {
   outputs.set(path.join(editorsDirectory, "JetBrains/src/main/resources/froglet-interfaces", fileName), source);
 }
 
+validateGeneratedOutputPaths(outputs.keys());
+
 let hasDrift = false;
 for (const [outputPath, expected] of outputs) {
-  if (checkOnly) {
-    let actual = Buffer.alloc(0);
-    try {
-      actual = await readFile(outputPath);
-    } catch {
-      // A missing generated file is reported as drift below.
-    }
+  let actual = Buffer.alloc(0);
+  try {
+    actual = await readFile(outputPath);
+  } catch {
+    // A missing generated file is reported as drift below or written during generation.
+  }
 
-    const expectedBytes = Buffer.isBuffer(expected) ? expected : Buffer.from(expected, "utf8");
+  const expectedBytes = Buffer.isBuffer(expected) ? expected : Buffer.from(expected, "utf8");
+  if (checkOnly) {
     if (!actual.equals(expectedBytes)) {
       console.error(`Generated file is stale: ${path.relative(editorsDirectory, outputPath)}`);
       hasDrift = true;
     }
-  } else {
+  } else if (!actual.equals(expectedBytes)) {
     await mkdir(path.dirname(outputPath), { recursive: true });
-    await writeFile(outputPath, expected);
+    await writeFile(outputPath, expectedBytes);
     console.log(`Generated ${path.relative(editorsDirectory, outputPath)}`);
   }
 }
 
 if (hasDrift) {
   process.exitCode = 1;
+}
+
+function validateGeneratedOutputPaths(outputPaths) {
+  const repositoryRoot = path.resolve(repositoryDirectory);
+  const documentationDirectory = path.join(repositoryRoot, "Docs");
+  const generatedDocumentationPath = path.join(documentationDirectory, "index.html");
+
+  for (const outputPath of outputPaths) {
+    const absolutePath = path.resolve(outputPath);
+    const relativePath = path.relative(repositoryRoot, absolutePath);
+    assert.ok(relativePath !== ".." && !relativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(relativePath),
+      `Generated output must stay inside the repository: ${outputPath}`);
+
+    const documentationRelativePath = path.relative(documentationDirectory, absolutePath);
+    const isDocumentationOutput = documentationRelativePath !== ".." &&
+      !documentationRelativePath.startsWith(`..${path.sep}`) && !path.isAbsolute(documentationRelativePath);
+    if (isDocumentationOutput) {
+      // Docs/index.html is generated; the guide and any other documentation are hand-authored.
+      assert.equal(absolutePath, generatedDocumentationPath,
+        `Only Docs/index.html may be generated under Docs/: ${outputPath}`);
+    }
+  }
 }
 
 function validateMetadata(value) {

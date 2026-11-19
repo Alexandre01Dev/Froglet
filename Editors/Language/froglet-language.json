@@ -19,6 +19,7 @@
         "import",
         "init",
         "interface",
+        "enum",
         "event",
         "static",
         "struct",
@@ -66,9 +67,7 @@
     "at",
     "await",
     "budget",
-    "enum",
     "every",
-    "match",
     "public",
     "task",
     "wait",
@@ -502,6 +501,24 @@
       "documentation": "Writes values to the host output separated by spaces."
     },
     {
+      "name": "str",
+      "kind": "function",
+      "module": "std",
+      "signature": "str(value: Any): String",
+      "returnType": "String",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "description": "Value to convert."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Converts a value to its Froglet display String."
+    },
+    {
       "name": "windowWidth",
       "kind": "function",
       "module": "core",
@@ -569,6 +586,149 @@
       "realTimeSafe": true,
       "mayAllocate": false,
       "documentation": "Returns whether a keyboard key was pressed during the current frame."
+    },
+    {
+      "name": "setCursorCaptured",
+      "kind": "function",
+      "module": "core",
+      "signature": "setCursorCaptured(captured: Bool): Void",
+      "returnType": "Void",
+      "parameters": [
+        {
+          "name": "captured",
+          "type": "Bool",
+          "description": "True to grab the pointer, false to release it."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Grabs and hides the pointer for mouse-look, or releases it."
+    },
+    {
+      "name": "cursorCaptured",
+      "kind": "function",
+      "module": "core",
+      "signature": "cursorCaptured(): Bool",
+      "returnType": "Bool",
+      "parameters": [],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether the pointer is currently grabbed."
+    },
+    {
+      "name": "setCameraPosition",
+      "kind": "function",
+      "module": "core",
+      "signature": "setCameraPosition(x: Number, y: Number, z: Number): Void",
+      "returnType": "Void",
+      "parameters": [
+        { "name": "x", "type": "Number", "description": "World X." },
+        { "name": "y", "type": "Number", "description": "World Y." },
+        { "name": "z", "type": "Number", "description": "World Z." }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Teleports the game's active camera."
+    },
+    {
+      "name": "setCameraLook",
+      "kind": "function",
+      "module": "core",
+      "signature": "setCameraLook(pitch: Number, yaw: Number): Void",
+      "returnType": "Void",
+      "parameters": [
+        { "name": "pitch", "type": "Number", "description": "Degrees, up positive." },
+        { "name": "yaw", "type": "Number", "description": "Degrees, right positive." }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Sets the camera's look absolutely; the horizon never rolls."
+    },
+    {
+      "name": "turnCamera",
+      "kind": "function",
+      "module": "core",
+      "signature": "turnCamera(pitch: Number, yaw: Number): Void",
+      "returnType": "Void",
+      "parameters": [
+        { "name": "pitch", "type": "Number", "description": "Degrees, up positive." },
+        { "name": "yaw", "type": "Number", "description": "Degrees, right positive." }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Turns the camera by a delta — mouse deltas feed straight in."
+    },
+    {
+      "name": "moveCamera",
+      "kind": "function",
+      "module": "core",
+      "signature": "moveCamera(forward: Number, right: Number, up: Number): Void",
+      "returnType": "Void",
+      "parameters": [
+        { "name": "forward", "type": "Number", "description": "World units along the level look." },
+        { "name": "right", "type": "Number", "description": "World units to the right." },
+        { "name": "up", "type": "Number", "description": "World units upward." }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Walks the camera relative to its look: forward on the horizon, right level, up worldwise."
+    },
+    {
+      "name": "groundHeight",
+      "kind": "function",
+      "module": "core",
+      "signature": "groundHeight(x: Number, z: Number): Float",
+      "returnType": "Float",
+      "parameters": [
+        { "name": "x", "type": "Number", "description": "World X." },
+        { "name": "z", "type": "Number", "description": "World Z." }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "The ground level under a world point — what a first-person walk stands on. 0 when nothing solid lies there."
+    },
+    {
+      "name": "cameraX",
+      "kind": "function",
+      "module": "core",
+      "signature": "cameraX(): Float",
+      "returnType": "Float",
+      "parameters": [],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Gets the active camera's world X."
+    },
+    {
+      "name": "cameraY",
+      "kind": "function",
+      "module": "core",
+      "signature": "cameraY(): Float",
+      "returnType": "Float",
+      "parameters": [],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Gets the active camera's world Y."
+    },
+    {
+      "name": "cameraZ",
+      "kind": "function",
+      "module": "core",
+      "signature": "cameraZ(): Float",
+      "returnType": "Float",
+      "parameters": [],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Gets the active camera's world Z."
     },
     {
       "name": "mouseX",

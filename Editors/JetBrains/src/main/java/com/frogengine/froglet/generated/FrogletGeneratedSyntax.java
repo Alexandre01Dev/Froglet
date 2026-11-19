@@ -16,6 +16,7 @@ public final class FrogletGeneratedSyntax {
         "import",
         "init",
         "interface",
+        "enum",
         "event",
         "static",
         "struct",
@@ -60,6 +61,7 @@ public final class FrogletGeneratedSyntax {
         "import",
         "init",
         "interface",
+        "enum",
         "event",
         "static",
         "struct",
@@ -149,11 +151,22 @@ public final class FrogletGeneratedSyntax {
     );
     public static final List<String> NATIVE_IMPORT_PATHS = List.of(
         "std.print",
+        "std.str",
         "core.windowWidth",
         "core.windowHeight",
         "core.setBackground",
         "core.keyDown",
         "core.keyPressed",
+        "core.setCursorCaptured",
+        "core.cursorCaptured",
+        "core.setCameraPosition",
+        "core.setCameraLook",
+        "core.turnCamera",
+        "core.moveCamera",
+        "core.groundHeight",
+        "core.cameraX",
+        "core.cameraY",
+        "core.cameraZ",
         "core.mouseX",
         "core.mouseY",
         "core.createSprite",
@@ -421,6 +434,19 @@ public final class FrogletGeneratedSyntax {
             "Writes values to the host output separated by spaces."
         ),
         new NativeSymbol(
+            "str",
+            "std",
+            "str(value: Any): String",
+            "String",
+            List.of(
+                new NativeParameter("value", "Any", false, "Value to convert.")
+            ),
+            false,
+            false,
+            true,
+            "Converts a value to its Froglet display String."
+        ),
+        new NativeSymbol(
             "windowWidth",
             "core",
             "windowWidth(): Int",
@@ -483,6 +509,135 @@ public final class FrogletGeneratedSyntax {
             true,
             false,
             "Returns whether a keyboard key was pressed during the current frame."
+        ),
+        new NativeSymbol(
+            "setCursorCaptured",
+            "core",
+            "setCursorCaptured(captured: Bool): Void",
+            "Void",
+            List.of(
+                new NativeParameter("captured", "Bool", false, "True to grab the pointer, false to release it.")
+            ),
+            false,
+            true,
+            false,
+            "Grabs and hides the pointer for mouse-look, or releases it."
+        ),
+        new NativeSymbol(
+            "cursorCaptured",
+            "core",
+            "cursorCaptured(): Bool",
+            "Bool",
+            List.of(),
+            false,
+            true,
+            false,
+            "Returns whether the pointer is currently grabbed."
+        ),
+        new NativeSymbol(
+            "setCameraPosition",
+            "core",
+            "setCameraPosition(x: Number, y: Number, z: Number): Void",
+            "Void",
+            List.of(
+                new NativeParameter("x", "Number", false, "World X."),
+                new NativeParameter("y", "Number", false, "World Y."),
+                new NativeParameter("z", "Number", false, "World Z.")
+            ),
+            false,
+            true,
+            false,
+            "Teleports the game's active camera."
+        ),
+        new NativeSymbol(
+            "setCameraLook",
+            "core",
+            "setCameraLook(pitch: Number, yaw: Number): Void",
+            "Void",
+            List.of(
+                new NativeParameter("pitch", "Number", false, "Degrees, up positive."),
+                new NativeParameter("yaw", "Number", false, "Degrees, right positive.")
+            ),
+            false,
+            true,
+            false,
+            "Sets the camera's look absolutely; the horizon never rolls."
+        ),
+        new NativeSymbol(
+            "turnCamera",
+            "core",
+            "turnCamera(pitch: Number, yaw: Number): Void",
+            "Void",
+            List.of(
+                new NativeParameter("pitch", "Number", false, "Degrees, up positive."),
+                new NativeParameter("yaw", "Number", false, "Degrees, right positive.")
+            ),
+            false,
+            true,
+            false,
+            "Turns the camera by a delta — mouse deltas feed straight in."
+        ),
+        new NativeSymbol(
+            "moveCamera",
+            "core",
+            "moveCamera(forward: Number, right: Number, up: Number): Void",
+            "Void",
+            List.of(
+                new NativeParameter("forward", "Number", false, "World units along the level look."),
+                new NativeParameter("right", "Number", false, "World units to the right."),
+                new NativeParameter("up", "Number", false, "World units upward.")
+            ),
+            false,
+            true,
+            false,
+            "Walks the camera relative to its look: forward on the horizon, right level, up worldwise."
+        ),
+        new NativeSymbol(
+            "groundHeight",
+            "core",
+            "groundHeight(x: Number, z: Number): Float",
+            "Float",
+            List.of(
+                new NativeParameter("x", "Number", false, "World X."),
+                new NativeParameter("z", "Number", false, "World Z.")
+            ),
+            false,
+            true,
+            false,
+            "The ground level under a world point — what a first-person walk stands on. 0 when nothing solid lies there."
+        ),
+        new NativeSymbol(
+            "cameraX",
+            "core",
+            "cameraX(): Float",
+            "Float",
+            List.of(),
+            false,
+            true,
+            false,
+            "Gets the active camera's world X."
+        ),
+        new NativeSymbol(
+            "cameraY",
+            "core",
+            "cameraY(): Float",
+            "Float",
+            List.of(),
+            false,
+            true,
+            false,
+            "Gets the active camera's world Y."
+        ),
+        new NativeSymbol(
+            "cameraZ",
+            "core",
+            "cameraZ(): Float",
+            "Float",
+            List.of(),
+            false,
+            true,
+            false,
+            "Gets the active camera's world Z."
         ),
         new NativeSymbol(
             "mouseX",

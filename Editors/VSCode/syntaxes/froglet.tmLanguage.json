@@ -56,7 +56,7 @@
     },
     {
       "name": "keyword.declaration.froglet",
-      "match": "\\b(?:interface|abstract|override|readonly|exclude|extends|include|private|export|import|static|struct|class|const|event|using|init|fun|ref|use|var|as|on)\\b"
+      "match": "\\b(?:interface|abstract|override|readonly|exclude|extends|include|private|export|import|static|struct|class|const|event|using|enum|init|fun|ref|use|var|as|on)\\b"
     },
     {
       "name": "keyword.control.froglet",
@@ -92,7 +92,7 @@
     },
     {
       "name": "support.function.builtin.froglet",
-      "match": "\\b(?:destroySprite|setBackground|createSprite|windowHeight|setPosition|setRotation|windowWidth|keyPressed|setVisible|setColor|keyDown|setSize|spriteX|spriteY|mouseX|mouseY|print)(?=\\s*\\()"
+      "match": "\\b(?:setCameraPosition|setCursorCaptured|cursorCaptured|destroySprite|setBackground|setCameraLook|createSprite|groundHeight|windowHeight|setPosition|setRotation|windowWidth|keyPressed|moveCamera|setVisible|turnCamera|setColor|cameraX|cameraY|cameraZ|keyDown|setSize|spriteX|spriteY|mouseX|mouseY|print|str)(?=\\s*\\()"
     },
     {
       "name": "entity.name.function.call.froglet",

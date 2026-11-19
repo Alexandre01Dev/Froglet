@@ -632,5 +632,5 @@ ${diagnosticSection(metadata)}
 </script>
 </body>
 </html>
-`;
+`.replace(/^[ \t]+$/gmu, "");
 }

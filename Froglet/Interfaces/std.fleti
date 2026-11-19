@@ -5,6 +5,11 @@ module std;
 /// Real-time: safe. Allocation: possible.
 native fun print(values?: Any...): Void;
 
+/// Converts a value to its Froglet display String.
+/// @param value Value to convert.
+/// Real-time: unsafe. Allocation: possible.
+native fun str(value: Any): String;
+
 native type List {
     /// Appends a value to this List.
     /// @param value Value to append.
