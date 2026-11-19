@@ -288,8 +288,22 @@ right; other dimensional operations report `FLET1247`. There is no implicit view
 
 ### 2.7 Memory and Garbage Collection
 
-Froglet uses the .NET garbage collector. It does not implement a second GC. The host controls latency modes:
-collection and preparation happen during loading, followed by a low-latency gameplay mode when supported.
+The reference implementation runs on the .NET garbage collector and does not implement a second GC. The host
+controls latency modes: collection and preparation happen during loading, followed by a low-latency gameplay mode
+when supported.
+
+Garbage collection is a property of a backend, not of the language. Froglet's memory model is defined so that a
+backend can reclaim memory **without** a tracing collector, by partitioning the heap by type with no annotation in
+the source:
+
+- **records and enums** are reference counted, and need **no weak references**, because that half of the heap is
+  acyclic by rule (see 2.7.1);
+- **frame-local values** live in a bump-pointer arena that is reset when the frame ends;
+- **class `var` fields, mutable `List`/`Map`, and capture cells** are the only cyclic part, and the only part that
+  needs a cycle collector.
+
+No syntax expresses this partition. A program cannot name it, opt into it, or annotate against it; the backend
+derives it from the type of each value.
 
 The runtime targets these guarantees:
 
@@ -310,9 +324,58 @@ Memory.snapshot("before-level");
 var result = Memory.collect();
 ```
 
-`Memory.collect()` returns `Err(RealtimeViolation(...))` inside a real-time callback. `Memory.stats()` exposes at
-least `managedBytes`, `allocatedThisFrame`, collection counts, and `lastPause`. An unavailable platform measurement
-is returned as `null`.
+`Memory.stats()` exposes at least `managedBytes`, `allocatedThisFrame`, collection counts, and `lastPause`. **Every
+one of those metrics is conditional on the backend.** A metric the running backend does not measure is returned as
+`null`; it is never replaced by a plausible-looking zero. In particular, on a backend with no collector, collection
+counts and `lastPause` are `null`, because a count of collections that never happen and the duration of a pause
+that never occurs are not measurements. Which metrics a backend publishes is fixed per backend, not per call, so a
+script can read the capability once and keep the answer.
+
+`Memory.collect()` returns `Err(RealtimeViolation(...))` inside a real-time callback. Outside one it **succeeds**.
+On a backend with a collector it runs one. On a backend that frees eagerly it does nothing and still succeeds:
+"nothing to collect" is the normal answer there, not an error, and a program must not read a successful
+`Memory.collect()` as evidence that memory was reclaimed.
+
+The host-side contract behind this section is implemented on .NET by `FletMemoryDiagnostics` in
+`Froglet/StandardLibrary`, with its backend description (`FletMemoryCapabilities`), its nullable reading
+(`FletMemoryStats`) and its three collection outcomes: collected, nothing to collect, real-time violation. That
+type is the specification a native runtime answers to from its own counters. The Froglet-visible `Memory`
+namespace itself is **planned, not implemented**: no binding exposes `Memory.stats()` or `Memory.collect()` to a
+script yet.
+
+#### 2.7.1 Record and enum acyclicity
+
+**Rule.** The structural graph formed by record fields and enum payloads is acyclic. A structural cycle is not
+constructible by any Froglet program.
+
+**Cause.** Structural traversal of a value follows record fields and enum payloads **and nothing else**. A child of
+any other kind — `List`, `Map`, a class instance, a function value — is compared, hashed and traversed as a
+*reference identity*, never entered. Traversal therefore never crosses a mutable container, so it can never come
+back out through one. Record fields and enum payloads are themselves fixed at construction from values that already
+exist, which rules out a direct self-reference.
+
+The load-bearing half of that cause is the non-traversal, not field immutability. A record **is** reachable from a
+`List` held in its own field:
+
+```haxe
+record Loop { links: List, tag: Int }
+var links = [];
+var loop = Loop(links: links, tag: 1);
+links.add(loop);          // legal, and not a structural cycle
+```
+
+That program is legal and `loop` is not a cyclic value only because traversal refuses to follow `links`. Were a
+container ever made traversable, this very program would build a structural cycle and the rule would die silently.
+
+**Why the rule matters.** It is what makes reference counting complete on the record/enum half of the heap: an
+acyclic graph is fully reclaimed by counts alone, so that half needs no cycle collector and no weak references.
+Weak references are deliberately absent from the language and no keyword expresses them. Only the cyclic partition
+— class `var` fields, mutable containers, capture cells — requires a collector.
+
+**Obligation on implementers.** Widening structural traversal to any mutable container breaks this rule; it is not
+an implementation detail. `MemoryModelTests` fails if a container becomes traversable: it asserts that a record's
+hash does not move when a container it holds is mutated, and that two records built over the same self-containing
+list stay equal.
 
 Reusable buffers and pools are the primary tools for avoiding garbage:
 
@@ -1806,7 +1869,8 @@ hashing compare that record identity and field values structurally. Equality and
 iteratively, following record fields and enum payloads only: `List`, `Map` and class instances held in a record field
 keep reference identity, so a record reachable from its own list is not a structural cycle and still hashes. No
 structural cycle is therefore constructible today; if a future internal producer creates one, cyclic structural roots
-compare only by identity, so that `Equals` still implies an equal hash. Display uses `RecordName(value, ...)` in
+compare only by identity, so that `Equals` still implies an equal hash. That non-traversal is a rule of the memory
+model, not an accident of this implementation: see §2.7.1 for what depends on it. Display uses `RecordName(value, ...)` in
 declaration-field order and has a per-render budget of 16,384 characters, 4,096 values, and
 256 nested levels; it emits `<output-limit>` when any budget is exhausted. This also makes record values suitable as map
 keys.
