@@ -11,9 +11,10 @@ directory avoids collisions. This example uses a temporary directory, not the in
 
 ```sh
 feed=$(mktemp -d "${TMPDIR:-/tmp}/froglet-feed.XXXXXXXX")
-scripts/pack-local.sh --output "$feed" --version 0.2.0-preview.1
+commit=$(git rev-parse --verify HEAD)  # or supply the full SHA explicitly
+scripts/pack-local.sh --output "$feed" --version 0.2.0-preview.1 --offline
 Tests/Froglet.PackageSmoke/test-safety.sh
-Tests/Froglet.PackageSmoke/run.sh "$feed" 0.2.0-preview.1
+Tests/Froglet.PackageSmoke/run.sh "$feed" 0.2.0-preview.1 --expected-commit "$commit"
 ```
 
 The default version is `0.2.0-preview.1`; `--version` accepts the canonical subset
@@ -23,15 +24,27 @@ chosen directory without overwriting. If another writer races it, publication ca
 and remove only your own artifacts before retrying. Staging cleanup removes only the directory it created. Builds use
 normal project `bin`/`obj` directories and NuGet's configured cache. No package is committed. This is a deterministic
 procedure and dependency graph, not a claim that ZIP files are byte-for-byte reproducible. Pack from a clean,
-reviewed commit if provenance matters: NuGet may stamp the current Git commit even when the working tree is dirty.
+reviewed commit and independently record/verify package hashes if provenance matters: NuGet may stamp the current
+Git commit even when the working tree is dirty. A matching nuspec commit is **not** a cryptographic attestation of the
+package contents or a clean source tree. The smoke requires an explicit full 40- or 64-digit expected commit and checks
+all three archives; missing/mismatched repository metadata fails. The script does not infer a commit from Git. If
+building from an archive without Git metadata, pack may omit it and verification will report a missing commit; supply a
+known SHA to the smoke, and use a Git checkout or separately arrange valid package metadata.
 
-Normal restore uses configured sources and NuGet's normal vulnerability audit; it may contact them. For a disconnected
-machine whose global NuGet cache already contains all build dependencies, add `--offline`. That option clears restore
-sources and disables NuGet audit for that restore, so **no vulnerability data is checked**; it fails if the cache is
-incomplete. Audit separately on a connected machine before any distribution. The generator build needs the cached
-Roslyn 4.14.0 package and its restore dependencies; InterfaceModel needs the netstandard restore dependencies. The
-smoke consumer itself always restores only from the supplied local feed, with a new isolated package and HTTP cache.
-It does not use a ProjectReference or a global feed.
+Without `--offline`, restore uses configured sources and explicitly enables NuGet audit; it may contact those sources.
+With `--offline`, the script pins restore to a fresh empty local source and empty fallback directory, clears additional
+sources and audit-source configuration, and keeps the existing global package cache. Audit is disabled **only** for that
+restore, so no vulnerability data is checked; it fails if the cache is incomplete. Audit separately on a connected
+machine before any distribution. The generator build needs the cached Roslyn 4.14.0 package and its restore dependencies;
+InterfaceModel needs the netstandard restore dependencies. The smoke pins restore sources and fallback folders, uses a
+fresh private package/HTTP cache, enables NuGet audit, and verifies the effective graph and package hashes against the
+supplied feed. A local folder generally has no vulnerability data: this is not a successful vulnerability audit. There
+is no ProjectReference or global package feed in the smoke.
+
+These controls constrain NuGet restore for the tested projects and SDK; they are not an OS network sandbox. SDK
+workload resolution/advertising, plugins, custom MSBuild tasks, credential providers and other processes may have their
+own behavior. Disable/configure those separately when network isolation is required. Feed and temporary paths for
+pinned restores must not contain `;`, `,`, or `%`, which MSBuild treats specially.
 
 ## Contents and consumption
 
@@ -55,16 +68,40 @@ code is compiled.
 
 A direct package consumer gets `Froglet/Interfaces/std.fleti` in build and publish output. This file is a tooling
 contract; Froglet execution uses native descriptors registered by `StandardFletModule`, not the file itself. The
-existing checked-in contract predates the current renderer: it omits the `Error` type and differs in comments and
-formatting. The smoke test checks the `print`, `str` and `String.toUpper` signatures against runtime metadata and
-executes them; it does not assert complete contract parity. Regenerating and reviewing the contract is follow-up work.
-Other layouts such as transitive content through an intermediate package have not been verified.
+existing checked-in contract predates the current renderer. Specifically, it lacks `native type Error` with
+`code`, `message`, and `filePath`, the `Library version: 0.1.0` and `Froglet API: V1` headers, and `Writable: no.`
+property annotations; formatting also differs. The smoke test checks the `print`, `str` and `String.toUpper`
+signatures against runtime metadata and executes them; it does not assert complete contract parity.
 
-The smoke test checks package ZIP entries, license and version metadata, exact dependency pinning, and equality of the
-bundled analyzer's InterfaceModel DLL with the separate package. It builds and runs a fresh package-only net10.0
-consumer with the SDK and a second runtime-only consumer, checks copied and published `std.fleti`, calls
-`FletCompilation`, executes standard and generated native functions, compiles script-generated `PlayerFlet` bindings,
-and checks the physical generated native `.fleti` against runtime descriptors. Warnings are errors in the consumer so analyzer-load warnings fail the test.
+For an exact audit against `FletLibraryInterfaceGenerator.Generate(host, "std")`, run:
+
+```sh
+Tests/Froglet.PackageSmoke/run.sh "$feed" 0.2.0-preview.1 --expected-commit "$commit" --audit-std
+```
+
+This returns a nonzero exit and reports the missing declarations while the current drift exists. **TODO:** regenerate
+and review the canonical standard interface on a separately coordinated branch, then synchronize and verify editor
+copies there; this branch deliberately leaves all editor copies alone. Other layouts such as transitive content through
+an intermediate package have not been verified.
+
+The smoke test checks package ZIP entries, license, version and expected commit metadata, exact dependency pinning,
+and equality of the bundled analyzer's InterfaceModel DLL with the separate package. It builds and runs a fresh
+package-only net10.0 consumer with the SDK and a second runtime-only consumer, checks copied and published `std.fleti`,
+calls `FletCompilation`, executes standard and generated native functions, compiles script-generated `PlayerFlet`
+bindings, and checks the physical generated native `.fleti` against runtime descriptors. Warnings are errors in the
+consumer so analyzer-load warnings fail the test.
+
+For the source-isolation regression, provide two complete local feeds of the *same version*, built at different known
+commits (with the same checked-in std contract and license):
+
+```sh
+Tests/Froglet.PackageSmoke/test-feeds.sh "$feed_a" "$feed_b" 0.2.0-preview.1 "$commit_a" "$commit_b"
+```
+
+This poisons inherited source/fallback settings with B and verifies A's effective sources and resolved package hashes;
+it also removes a transitive package from A and expects restore to fail, tests mixed-commit archives, and tests offline
+packing with an empty global cache and local B containing the cached netstandard prerequisites. The latter requires
+`NETStandard.Library` 2.0.3 and `Microsoft.NETCore.Platforms` 1.1.0 nupkgs in the existing global cache.
 
 This is a partial A13 step. Publishing or selecting a shared feed, validating LillyFrame's actual package integration,
 full standard-interface parity, and verifying additional hosts/platforms are separate work.

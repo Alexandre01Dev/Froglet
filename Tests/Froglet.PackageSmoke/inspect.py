@@ -1,13 +1,17 @@
 #!/usr/bin/env python3
 """Check package identity, dependency pinning, content and analyzer assets before consuming them."""
 import pathlib
+import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
 
-feed = pathlib.Path(sys.argv[1])
-version = sys.argv[2]
-root = pathlib.Path(sys.argv[3])
+if len(sys.argv) != 6 or sys.argv[4] != "--expected-commit":
+    raise SystemExit("Usage: inspect.py FEED VERSION ROOT --expected-commit FULL_SHA")
+feed, version, root = pathlib.Path(sys.argv[1]), sys.argv[2], pathlib.Path(sys.argv[3])
+expected_commit = sys.argv[5].lower()
+if not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", expected_commit):
+    raise SystemExit("--expected-commit must be a full 40- or 64-digit hexadecimal SHA")
 
 
 def require(condition, message):
@@ -34,6 +38,11 @@ for package_id, entries in packages.items():
         require(meta is not None, f"Missing metadata: {path}")
         require(meta.findtext("n:id", namespaces=ns) == package_id, f"Wrong package ID: {path}")
         require(meta.findtext("n:version", namespaces=ns) == version, f"Wrong package version: {path}")
+        repository = meta.find("n:repository", ns)
+        commit = repository.get("commit", "") if repository is not None else ""
+        require(repository is not None and repository.get("type") == "git" and
+                commit.lower() == expected_commit,
+                f"Wrong or missing repository commit in {path}: expected {expected_commit}, got {commit or '<missing>'}")
         license_node = meta.find("n:license", ns)
         require(license_node is not None and license_node.get("type") == "file" and
                 license_node.text == "LICENSE", f"Wrong license metadata: {path}")
