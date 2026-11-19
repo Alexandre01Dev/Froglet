@@ -1,5 +1,8 @@
 module std;
 
+/// Library version: 0.1.0
+/// Froglet API: V1
+
 /// Writes values to the host output separated by spaces.
 /// @param values Values to display.
 /// Real-time: safe. Allocation: possible.
@@ -10,7 +13,26 @@ native fun print(values?: Any...): Void;
 /// Real-time: unsafe. Allocation: possible.
 native fun str(value: Any): String;
 
+native type Error {
+
+    /// Stable Froglet error code, such as FLET4000 for a thrown String.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property code: String;
+
+    /// Source file path associated with the error.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property filePath: String;
+
+    /// Human-readable Froglet error message.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property message: String;
+}
+
 native type List {
+
     /// Appends a value to this List.
     /// @param value Value to append.
     /// Real-time: unsafe. Allocation: possible.
@@ -42,6 +64,7 @@ native type List {
 }
 
 native type Map {
+
     /// Removes every entry from this Map.
     /// Real-time: unsafe. Allocation: none.
     native fun clear(): Void;
@@ -75,6 +98,7 @@ native type Map {
 }
 
 native type String {
+
     /// Returns whether this String contains search.
     /// @param search Text to find.
     /// Real-time: safe. Allocation: none.
@@ -95,7 +119,7 @@ native type String {
     /// Writable: no.
     native property isEmpty: Bool;
 
-    /// Returns the number of UTF-16 characters.
+    /// Returns the number of UTF-16 code units.
     /// Real-time: safe. Allocation: none.
     /// Writable: no.
     native property length: Int;

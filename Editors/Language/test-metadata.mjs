@@ -505,9 +505,11 @@ for (const entry of metadata.interfaces.modules) {
     path.join(repositoryRoot, "Editors/JetBrains/src/main/resources/froglet-interfaces", entry.fileName),
     "utf8"
   );
-  assert.equal(stripWritableDocumentation(vscodeCopy), canonical,
+  // std carries writable metadata itself; core still receives it during packaging.
+  const expected = entry.name === "std" ? (source) => source : stripWritableDocumentation;
+  assert.equal(expected(vscodeCopy), canonical,
     `${entry.fileName} VS Code fallback drifted from its canonical interface.`);
-  assert.equal(stripWritableDocumentation(jetBrainsCopy), canonical,
+  assert.equal(expected(jetBrainsCopy), canonical,
     `${entry.fileName} JetBrains fallback drifted from its canonical interface.`);
 }
 const interfaceDeclarations = new Map([
@@ -529,8 +531,14 @@ for (const symbol of metadata.nativeSymbols) {
     `${symbol.module}.${symbol.name} signature drifted from its .fleti declaration.`
   );
 }
+const builtinTypes = new Set(metadata.types.filter((type) => type.kind === "builtin").map((type) => type.name));
+assert.deepEqual(
+  [...interfaceDeclarations.get("std").members.keys()].sort(),
+  metadata.typeMembers.filter((member) => builtinTypes.has(member.type))
+    .map((member) => `${member.type}.${member.name}`).sort(),
+  "Standard member metadata must cover every canonical .fleti member."
+);
 for (const member of metadata.typeMembers) {
-  if (member.type === "Error") continue; // Compiler-owned Error interface declaration is pending regeneration.
   const moduleName = member.type === "Sprite" ? "core" : "std";
   const interfaceSignature = member.type === "List" ? member.signature.replace(/\bT\b/gu, "Any") : member.signature;
   assert.equal(
@@ -549,9 +557,13 @@ assert.deepEqual(generatedMapGet.parameters, [
 assert.equal(generatedMapGet.isVariadic, false);
 assert.equal(generatedMapGet.module, "std");
 assert.equal(generatedMapGet.interfaceFileName, "std.fleti");
+const stringLengthDocumentation = metadata.typeMembers.find(
+  (member) => member.type === "String" && member.name === "length"
+).documentation;
+assert.equal(stringLengthDocumentation, "Returns the number of UTF-16 code units.");
 assert.equal(generatedLanguage.typeMembers.find(
   (member) => member.type === "String" && member.name === "length"
-).documentation, "Returns the number of UTF-16 characters.");
+).documentation, stringLengthDocumentation);
 assert.equal(generatedLanguage.typeMembers.find(
   (member) => member.type === "Sprite" && member.name === "move"
 ).documentation, "Moves this sprite by a delta.");
@@ -586,7 +598,7 @@ const registeredSpriteMembers = [...coreModule.matchAll(
 )].map((match) => match[1]).sort();
 assert.deepEqual(editorSpriteMembers, registeredSpriteMembers, "Sprite member metadata drifted from CoreFletModule.");
 
-for (const typeName of ["List", "Map"]) {
+for (const typeName of ["Error", "List", "Map"]) {
   const editorMembers = metadata.typeMembers
     .filter((member) => member.type === typeName)
     .map((member) => member.name)
