@@ -5,7 +5,34 @@ declarations. Its grammar, language
 configuration, snippets, keywords, native functions, and event names are generated from the shared metadata under
 `Editors/Language`.
 
-Features include:
+## MOSS (`.moss`)
+
+The default `MOSS` language is intended for **typed** MOSS, with a hand-maintained TextMate grammar, block comment
+commands, bracket pairs and indentation. It highlights declaration-shaped `tokens`, `breakpoints` and
+`style name extends parent` blocks, nested conditions, units, dotted references and `//`/`/* ... */` comments. The
+opening brace must be on the declaration line. A CSS grammar is included as a fallback outside recognized typed blocks;
+this is not pure CSS mode and the heuristics can misclassify valid CSS selectors and `//` in CSS values or URLs.
+
+For **standard CSS**, select VS Code's built-in `CSS` language instead: open the file, click `MOSS` in the status bar
+(or run **Change Language Mode** from the Command Palette), and choose `CSS`. This uses the CSS grammar without the
+MOSS grammar or Froglet providers. To default every `.moss` file in a workspace to CSS, add to its settings:
+
+```json
+{ "files.associations": { "*.moss": "css" } }
+```
+
+Remove that association, set it to `"moss"`, or choose `MOSS` for an individual file to return to typed highlighting.
+CSS language services and diagnostics belong to VS Code, not a MOSS validator; they may not understand future CSS.
+LillyFrame's typed and CSS web modes are selected explicitly by the build/host, independently of this editor setting.
+Neither highlighting nor the extension parses or validates MOSS: there is no MOSS semantic LSP, completion, editor
+formatter, or `.moss`-to-Froglet module provider.
+
+The Node suite includes structural grammar checks. When a compatible VS Code installation supplies its bundled
+TextMate/Oniguruma engines, it also tests real scopes for CSS, typed MOSS and Froglet; otherwise that test is skipped.
+Set `VSCODE_APP_ROOT` to VS Code's `resources/app` and `VSCODE_ELECTRON` to its Electron executable for a non-default
+installation. These scope checks are not an interactive Extension Development Host test.
+
+Features for Froglet include:
 
 - syntax highlighting for implemented keywords, `null`, literals, annotations, and canonical/native type names;
 - comment toggling, automatic closing pairs, brace matching, and formatting for blocks and collection literals;

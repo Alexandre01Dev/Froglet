@@ -222,6 +222,12 @@
     },
     "languages": [
       {
+        "id": "moss",
+        "aliases": ["MOSS", "moss"],
+        "extensions": [".moss"],
+        "configuration": "./moss-language-configuration.json"
+      },
+      {
         "id": "froglet",
         "aliases": [
           "Froglet",
@@ -267,6 +273,11 @@
       }
     ],
     "grammars": [
+      {
+        "language": "moss",
+        "scopeName": "source.moss",
+        "path": "./syntaxes/moss.tmLanguage.json"
+      },
       {
         "language": "froglet",
         "scopeName": "source.froglet",

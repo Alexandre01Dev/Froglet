@@ -1,5 +1,27 @@
 # Froglet Editor Tooling
 
+## MOSS and future languages
+
+`.moss` is separate from `.flet`. LillyFrame defines two **explicit host-selected modes**: historical typed MOSS
+(`tokens`, `style name extends`, nested states/breakpoints) and standard CSS web pass-through. Neither editors nor file
+extensions choose the compiler mode. The same text can be valid in either mode: `style card { color:red }`, `tokens {}`
+and `breakpoints {}` are also valid CSS selectors. Choose the **editor** language explicitly rather than infer the build
+mode from highlighting. No MOSS semantic LSP, editor formatter, or `.moss`-to-Froglet module provider exists here.
+
+| Editor | Typed MOSS editing | Standard CSS editing |
+|---|---|---|
+| VS Code | Select `MOSS`; heuristic typed grammar with a CSS fallback. | Select built-in `CSS`; no MOSS grammar. |
+| Neovim | Select `moss` (`moss_mode = 'typed'`, the default). | Select built-in `css` (`moss_mode = 'css'` before detection). |
+| JetBrains | Experimental `MOSS` file type and shallow lexer. | When available, explicitly override the file type to the IDE's `CSS`; interactive integration is unverified. |
+
+Editor settings affect highlighting and editor services only; the build/host still chooses the semantic mode explicitly.
+MOSS highlighting can misclassify CSS and `//` in CSS values; use the pure CSS path for CSS. JetBrains' MOSS lexer does
+not color typed `//` comments so it cannot consume a CSS custom-property value as a comment.
+
+See each editor's README for setup and limitations. MOSS editor files are independent of the Froglet-only generated
+metadata in `Language/froglet-language.json`; they are not generated Froglet artifacts. User-defined language packages,
+registration and a language-server protocol are future work, not an arbitrary plugin-loading mechanism.
+
 Editor integrations share a reviewed language description in `Language/froglet-language.json`. Schema version 14
 tracks a curated set of implemented syntax, canonical/native types and interfaces, real-time/allocation properties,
 both variable layouts, modules, classes, typed constructors, List/Map expressions, collection and integer-range loops,

@@ -26,6 +26,18 @@
         <writingAccessProvider
             implementation="com.frogengine.froglet.interfaces.FrogletInterfaceWritingAccessProvider"/>
         <fileType
+            name="MOSS"
+            language="MOSS"
+            implementationClass="com.frogengine.froglet.moss.MossFileType"
+            fieldName="INSTANCE"
+            extensions="moss"/>
+        <lang.parserDefinition
+            language="MOSS"
+            implementationClass="com.frogengine.froglet.moss.MossParserDefinition"/>
+        <lang.syntaxHighlighterFactory
+            language="MOSS"
+            implementationClass="com.frogengine.froglet.moss.MossHighlighterFactory"/>
+        <fileType
             name="Froglet"
             language="Froglet"
             implementationClass="com.frogengine.froglet.FrogletFileType"
