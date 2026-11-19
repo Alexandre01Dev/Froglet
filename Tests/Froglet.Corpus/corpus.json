@@ -633,7 +633,7 @@
       "entry": "script",
       "expected": "expected/enums-match.out",
       "source": "LILLYFRAME_PROMPT.md phase coverage: A7 enums and exhaustive match",
-      "il": "fallback:FLETIL1305"
+      "il": "match"
     },
     {
       "id": "result-propagation",

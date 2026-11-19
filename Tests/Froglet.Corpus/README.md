@@ -70,20 +70,22 @@ delivered phase, because this corpus is also the acceptance suite for the native
 | `named-arguments` | A3 defaults and named arguments | `match` |
 | `if-expression` | A4 `if` as an expression, `??` | `match` |
 | `child-blocks` | A5 trailing child block as `children` | `match` |
-| `enums-match` | A7 enums, payload variants, exhaustive `match` | `fallback:FLETIL1305` |
+| `enums-match` | A7 enums, payload variants, exhaustive `match` | `match` |
 | `result-propagation` | A7 `Result`, `Ok`/`Err`, `?` | `match` |
 | `records-with` | A7 immutable records, copy-with, equality | `match` |
 
 Read as a measurement, that table is the distance between the language and a backend that consumes the
-typed IR. Nine of the ten are lowered, and the corpus caught both transitions on its own, which is what it is
-for: `closures-capture` went from `fallback:FLETIL1405` to `match` when shared capture cells landed, and
-`result-propagation` from `fallback:FLETIL1401` to `match` when data-carrying enums were lowered — neither
-changed its recorded output.
+typed IR. **All ten are lowered**, and the corpus caught every transition on its own, which is what it is
+for — none of them changed a recorded output:
 
-What remains is not about enums. `enums-match` stops on `FLETIL1305`: an arm that yields a payload pushes a
-dynamic value, and the flow analysis merges stacks by exact type equality, so it cannot meet the typed value
-another arm pushes. Widening that merge touches every control-flow path in the backend, so it is its own
-piece of work rather than a detail of enum lowering.
+- `closures-capture`, from `fallback:FLETIL1405` to `match`, when shared capture cells landed;
+- `result-propagation`, from `fallback:FLETIL1401` to `match`, when data-carrying enums were lowered;
+- `enums-match`, from `FLETIL1401` to `FLETIL1305` to `match`, the second step when the flow analysis learned
+  to widen a merged stack slot.
+
+A recorded status is not a claim that every program in the language lowers. It says that these programs do,
+and that their output is the same on both backends. The remaining limits are recorded as fallback codes
+wherever a program meets one, which is the honest form of the measurement.
 
 ## Origin
 

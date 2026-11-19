@@ -89,6 +89,7 @@ internal sealed class TypedBytecodeLowerer(
                         function,
                         instruction,
                         instruction.Operand,
+                        endPoint,
                         catchState,
                         states,
                         pending,
@@ -104,6 +105,7 @@ internal sealed class TypedBytecodeLowerer(
                         function,
                         instruction,
                         successor,
+                        endPoint,
                         state,
                         states,
                         pending,
@@ -1433,10 +1435,101 @@ internal sealed class TypedBytecodeLowerer(
             _module.Functions[method.FunctionId].Captures.Count != 0;
     }
 
+    /// <summary>
+    /// Two paths can reach one point carrying different IL types for the same value — the arms of a match
+    /// that yields a payload on one side and a typed constant on the other. Rather than refuse the function,
+    /// the merged slot widens to the dynamic representation and the narrower path converts on its own edge.
+    /// </summary>
+    /// <remarks>
+    /// The widening is deliberately narrow, because the conversion has to be emittable. Only the top of the
+    /// stack widens, only when the depths match and nothing below it differs, and only when every way into
+    /// the merge point is an unconditional jump: a conditional branch carries its condition above the value,
+    /// so the value could not be converted at the branch, and a fall-through has no edge of its own to
+    /// convert on — the lowered state records one stack per instruction, not one per edge. Widening is
+    /// monotone, from a concrete type to the dynamic one and never back, so re-queueing the merge point
+    /// still terminates.
+    /// </remarks>
+    private bool TryWidenMergedStack(
+        FletFunction function,
+        Instruction instruction,
+        int instructionIndex,
+        int endPoint,
+        FlowState existing,
+        FlowState incoming,
+        Queue<int> pending,
+        out FletIlFallbackReason? failureReason)
+    {
+        failureReason = null;
+        bool widenable = instruction.OpCode == OpCode.Jump &&
+            existing.Stack.Count == incoming.Stack.Count &&
+            existing.Stack.Count > 0 &&
+            existing.Stack.Take(existing.Stack.Count - 1)
+                .SequenceEqual(incoming.Stack.Take(incoming.Stack.Count - 1)) &&
+            CanWidenToDynamic(existing.Stack[^1]) &&
+            CanWidenToDynamic(incoming.Stack[^1]) &&
+            OnlyReachedByJumps(function, instructionIndex, endPoint) &&
+            !UsesExceptionRegions(function, endPoint);
+
+        if (!widenable)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.ControlFlowStackMismatch,
+                $"Control-flow paths have incompatible IL stacks in function '{function.Name}'.",
+                function,
+                instruction);
+            return false;
+        }
+
+        if (existing.Stack[^1] == IlValueType.Dynamic)
+            return true;
+
+        existing.Stack[^1] = IlValueType.Dynamic;
+        pending.Enqueue(instructionIndex);
+        return true;
+    }
+
+    /// <summary>A value widens only if the emitter can convert it to the dynamic representation.</summary>
+    private static bool CanWidenToDynamic(IlValueType type) =>
+        !type.IsReference && !type.IsVoid &&
+        (type.IsDynamic || type.IsNumeric || type.IsBoolean || type.IsString || type.IsNull);
+
+    /// <summary>
+    /// True when control can only arrive at this point through an unconditional jump: the instruction before
+    /// it must not be able to fall into it. Every other edge would need a conversion the emitter has no site
+    /// for.
+    /// </summary>
+    private bool OnlyReachedByJumps(FletFunction function, int instructionIndex, int endPoint)
+    {
+        if (instructionIndex <= function.EntryPoint || instructionIndex >= endPoint)
+            return false;
+
+        return _module.Instructions[instructionIndex - 1].OpCode is
+            OpCode.Jump or OpCode.Return or OpCode.Throw or OpCode.Halt;
+    }
+
+    /// <summary>
+    /// True when the body opens an exception region. A jump that crosses one is emitted as `leave`, which
+    /// empties the evaluation stack, so a value cannot be converted on that edge and carried across. The
+    /// lowerer cannot tell which jump the emitter will turn into a `leave`, so it declines to widen anywhere
+    /// in such a function rather than guess.
+    /// </summary>
+    private bool UsesExceptionRegions(FletFunction function, int endPoint)
+    {
+        for (int index = function.EntryPoint; index >= 0 && index < endPoint && index < _module.Instructions.Count;
+             index++)
+        {
+            if (_module.Instructions[index].OpCode == OpCode.EnterTry)
+                return true;
+        }
+
+        return false;
+    }
+
     private bool TryMergeState(
         FletFunction function,
         Instruction instruction,
         int instructionIndex,
+        int endPoint,
         FlowState incoming,
         FlowState?[] states,
         Queue<int> pending,
@@ -1451,13 +1544,10 @@ internal sealed class TypedBytecodeLowerer(
             pending.Enqueue(instructionIndex);
             return true;
         }
-        if (!existing.Stack.SequenceEqual(incoming.Stack))
+        if (!existing.Stack.SequenceEqual(incoming.Stack) &&
+            !TryWidenMergedStack(function, instruction, instructionIndex, endPoint, existing, incoming, pending,
+                out failureReason))
         {
-            failureReason = Fallback(
-                FletIlFallbackCode.ControlFlowStackMismatch,
-                $"Control-flow paths have incompatible IL stacks in function '{function.Name}'.",
-                function,
-                instruction);
             return false;
         }
         for (int index = 0; index < existing.Locals.Length; index++)

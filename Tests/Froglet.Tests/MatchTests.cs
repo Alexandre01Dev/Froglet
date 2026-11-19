@@ -226,20 +226,27 @@ public sealed class MatchTests
     }
 
     [Fact]
-    public void Il_ClosureInMatchUsesExistingExplicitFallback()
+    public void Il_LowersAMatchMixingAFunctionValueCallAndATypedArm()
     {
-        // Typed IL lowers a function value that captures nothing, so this arm is no longer refused for
-        // being a closure. It still falls back, one step later and for a different reason: calling a
-        // function value yields a dynamic result, which cannot merge with the Int the other arm pushes.
-        // The fallback stays explicit and structured, and the VM still answers.
+        // The history of this one test traces the whole increment. It first refused the arm for being a
+        // closure, then for the dynamic result of calling a function value meeting an Int, and now the
+        // merged slot widens and both arms are lowered.
         FletCompilationResult compilation = Compile("""
             fun choose(n: Int): Int { return match (n) { 1 => (fun() => 5)(), _ => 6 }; }
             """);
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("choose");
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.ControlFlowStackMismatch, il.Reason?.Code);
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+
         using FletVirtualMachine vm = Start(compilation);
-        Assert.Equal(FletValue.FromInteger(5), vm.InvokeFunction("choose", [FletValue.FromInteger(1)]).Value);
+        foreach (long input in new long[] { 1, 2 })
+        {
+            FletValue subject = FletValue.FromInteger(input);
+            FletValue expected = vm.InvokeFunction("choose", [subject]).Value;
+            Assert.Equal(expected.ToDisplayString(), Display(il.Function!.InvokeFletValues(subject)));
+        }
+
+        Assert.Equal("5", Display(il.Function!.InvokeFletValues(FletValue.FromInteger(1))));
+        Assert.Equal("6", Display(il.Function!.InvokeFletValues(FletValue.FromInteger(2))));
     }
 
     [Fact]
@@ -264,16 +271,24 @@ public sealed class MatchTests
     }
 
     [Fact]
-    public void Il_ProvidesStructuredFallbackForNullableMatchJoin()
+    public void Il_LowersANullableMatchJoinAndAgreesWithTheVm()
     {
+        // One arm pushes an Int and the other a null: the merged slot widens to the dynamic
+        // representation and the Int arm converts on its own edge.
         FletCompilationResult compilation = Compile(
             "fun pick(flag: Bool): Int? { return match (flag) { true => 7, false => null }; }");
         FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("pick");
-        Assert.False(il.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.ControlFlowStackMismatch, il.Reason?.Code);
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+
         using FletVirtualMachine vm = Start(compilation);
-        Assert.Equal(FletValue.FromInteger(7), vm.InvokeFunction("pick", [FletValue.True]).Value);
-        Assert.Equal(FletValue.Null, vm.InvokeFunction("pick", [FletValue.False]).Value);
+        foreach (FletValue flag in new[] { FletValue.True, FletValue.False })
+        {
+            FletValue expected = vm.InvokeFunction("pick", [flag]).Value;
+            Assert.Equal(expected.ToDisplayString(), Display(il.Function!.InvokeFletValues(flag)));
+        }
+
+        Assert.Equal("7", Display(il.Function!.InvokeFletValues(FletValue.True)));
+        Assert.Equal("null", Display(il.Function!.InvokeFletValues(FletValue.False)));
     }
 
     [Fact]
@@ -449,16 +464,30 @@ public sealed class MatchTests
             Assert.Equal(expected.AsInteger(), actual);
         }
 
-        // The boundary of this lot, stated rather than hidden: an arm that yields a payload pushes a dynamic
-        // value, and the flow analysis merges stacks by exact type equality, so it cannot meet the Int the
-        // other arm pushes. Widening that merge changes every control-flow path in the backend, so it is its
-        // own piece of work. The fallback stays explicit and the VM still answers.
+        // An arm that yields a payload pushes a dynamic value and the other pushes an Int: the merged slot
+        // widens, so this lowers too now.
         FletIlCompilationResult carried = new FletIlCompiler(compilation.Module!, Host).CompileFunction("carried");
-        Assert.False(carried.IsSuccess);
-        Assert.Equal(FletIlFallbackCode.ControlFlowStackMismatch, carried.Reason?.Code);
-        Assert.Equal(7, vm.InvokeFunction("carried", [subjects[1]]).Value.AsInteger());
-        Assert.Equal(-1, vm.InvokeFunction("carried", [subjects[0]]).Value.AsInteger());
+        Assert.True(carried.IsSuccess, carried.Reason?.ToString());
+        foreach (FletValue subject in subjects)
+        {
+            FletValue expected = vm.InvokeFunction("carried", [subject]).Value;
+            Assert.Equal(expected.ToDisplayString(), Display(carried.Function!.InvokeFletValues(subject)));
+        }
+
+        Assert.Equal("7", Display(carried.Function!.InvokeFletValues(subjects[1])));
+        Assert.Equal("-1", Display(carried.Function!.InvokeFletValues(subjects[0])));
     }
+
+    /// <summary>
+    /// Renders what a lowered function returned, whichever representation it used: a widened slot comes back
+    /// as a FletValue, a fully typed one as its CLR value.
+    /// </summary>
+    private static string Display(object? result) => result switch
+    {
+        FletValue value => value.ToDisplayString(),
+        null => "null",
+        _ => result.ToString() ?? "null",
+    };
 
     private static FletCompilationResult Compile(string source)
     {

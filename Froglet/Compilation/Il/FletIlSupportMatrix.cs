@@ -129,7 +129,9 @@ public static class FletIlSupportMatrix
             FletIlFallbackCategory.ControlFlow,
             FletIlSupportLevel.TemporarilyLimited,
             "control-flow join",
-            "Two control-flow paths reach one program point with incompatible IL stacks."),
+            "Two control-flow paths reach one program point with incompatible IL stacks. A difference confined " +
+            "to the top of the stack is widened to the dynamic representation instead, when every edge is an " +
+            "unconditional jump and the function opens no exception region."),
         Entry(
             FletIlFallbackCode.ControlFlowLocalTypeMismatch,
             FletIlFallbackCategory.ControlFlow,

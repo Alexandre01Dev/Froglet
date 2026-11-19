@@ -342,9 +342,12 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
 - [x] Literal/wildcard match lowered to existing VM/IL branches; nullable joins and closures use existing structured
   `ControlFlowStackMismatch` and `ClosureUnsupported` fallbacks when required
 - [x] Result propagation and data-enum matching are lowered by typed IL and verified against the VM; every declared
-  opcode now has an explicit handling case, so `FLETIL1401` only guards future opcodes. A match arm that yields a
-  payload still meets the exact-type stack merge (`FLETIL1305`), and matching `Result` against `Any` still emits a jump
-  outside the function body (`FLETIL1603`) - both explicit, neither a silent substitution
+  opcode now has an explicit handling case, so `FLETIL1401` only guards future opcodes
+- [x] A control-flow join whose paths carry different IL types for the top of the stack widens that slot to the
+  dynamic representation, and the typed path converts on its own edge, so a match arm yielding a payload or a null
+  joins a typed arm. Narrow by design: top of stack only, equal depths, unconditional jumps, and no exception region
+  in the function; outside that shape the join still reports `FLETIL1305`. Matching `Result` against `Any` still emits
+  a jump outside the function body (`FLETIL1603`) - both explicit, neither a silent substitution
 - [x] Unit-aware VM Length arithmetic plus IL dynamic-value operations; typed IL also lowers inline Length and
   LengthUnit constants and resolves their `.value`/`.unit` members, verified against the VM by a differential test
   (FLETIL1404 is now a reserved, unproduced code)

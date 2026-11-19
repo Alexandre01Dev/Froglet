@@ -822,10 +822,14 @@ but conservatively do not prove Boolean-only or enum-only coverage. The VM suppo
 matching. Typed IL lowers data-carrying enum operations as well: a payload travels as dynamic values, construction
 checks the payload types with the same rule the VM applies, matching compares the enum and variant names as
 the VM does, and payload extraction is lowered. `Result` and postfix `?` follow, since they are built on that
-representation. What still sends a function to the VM is the flow analysis, not the enum: an arm that yields
-a payload pushes a dynamic value, and stacks are merged by exact type equality, so such an arm cannot meet a
-typed arm (`FLETIL1305`). Matching the built-in `Result` against an `Any` subject also emits a jump outside
-the function body, which the analysis refuses (`FLETIL1603`). Match-based type narrowing is not implemented.
+representation. An arm that yields a payload pushes a dynamic value where another arm pushes a
+typed one; the flow analysis widens such a merged stack slot to the dynamic representation and the typed path
+converts on its own edge, so both arms are lowered. The widening is deliberately narrow: only the top of the
+stack, only when the depths match and nothing below differs, only on unconditional jumps, and not in a
+function that opens an exception region — a jump crossing one is emitted as `leave`, which empties the
+evaluation stack. Outside that shape the join still reports `FLETIL1305`. Matching the built-in `Result`
+against an `Any` subject emits a jump outside the function body, which the analysis refuses
+(`FLETIL1603`). Match-based type narrowing is not implemented.
 
 Range starts are inclusive and ends are exclusive. Bounds and the optional step are evaluated once. The default step
 is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and variables may still use that name.
