@@ -21,30 +21,6 @@ internal sealed class TypedBytecodeLowerer(
         typedFunction = null;
         failureReason = null;
         int endPoint = loweredModule.GetExtentEnd(function.EntryPoint);
-        Instruction? closureInstruction = null;
-        for (int index = function.EntryPoint; index >= 0 && index < endPoint && index < _module.Instructions.Count;
-             index++)
-        {
-            Instruction candidate = _module.Instructions[index];
-            // MakeClosure and CallValue are handled by the opcode transfer below: a function value that
-            // captures nothing is lowered. Upvalues and fresh cells are not, because a captured cell is
-            // shared state typed IL and the VM do not keep in the same place.
-            if (candidate.OpCode is OpCode.LoadUpvalue or OpCode.StoreUpvalue or
-                OpCode.CreateUpvalueReference or OpCode.FreshLocalCell or OpCode.FreshGlobalCell)
-            {
-                closureInstruction = candidate;
-                break;
-            }
-        }
-        if (function.Captures.Count != 0 || function.CapturedLocals.Count != 0 || closureInstruction is not null ||
-            function.ReturnTypeName?.Contains("fun(", StringComparison.Ordinal) == true ||
-            function.Parameters.Any(parameter => parameter.TypeName?.Contains("fun(", StringComparison.Ordinal) == true))
-        {
-            failureReason = Fallback(FletIlFallbackCode.ClosureUnsupported,
-                "Function values and captured cells require the VM.", function,
-                closureInstruction ?? EntryInstruction(function));
-            return false;
-        }
         if (!TryGetSignature(function, out IlValueType[] parameterTypes, out IlValueType returnType, out failureReason))
             return false;
 
@@ -55,6 +31,33 @@ internal sealed class TypedBytecodeLowerer(
             : (IlValueType?[])knownGlobalTypes.Clone();
         for (int index = 0; index < parameterTypes.Length; index++)
             initialLocals[index] = parameterTypes[index];
+        // A captured slot lives in a shared FletReferenceCell, which holds a dynamic value, so the slot is
+        // dynamic for the whole function. The set of captured globals is read from the module exactly as
+        // the virtual machine reads it when it allocates its own global cells.
+        foreach (int slot in function.CapturedLocals)
+        {
+            if ((uint)slot >= (uint)initialLocals.Length)
+            {
+                failureReason = Fallback(
+                    FletIlFallbackCode.InvalidSlotMetadata,
+                    $"Function '{function.Name}' captures the invalid local slot {slot}.",
+                    function,
+                    EntryInstruction(function));
+                return false;
+            }
+            if (initialLocals[slot] is { IsManagedReference: true })
+            {
+                failureReason = Fallback(
+                    FletIlFallbackCode.ClosureUnsupported,
+                    $"Function '{function.Name}' captures a ref parameter, which has no shared cell.",
+                    function,
+                    EntryInstruction(function));
+                return false;
+            }
+            initialLocals[slot] = IlValueType.Dynamic;
+        }
+        foreach (int slot in GetCapturedGlobalSlots(_module))
+            initialGlobals[slot] = IlValueType.Dynamic;
 
         Queue<int> pending = new();
         states[0] = new FlowState(initialLocals, initialGlobals, []);
@@ -247,14 +250,46 @@ internal sealed class TypedBytecodeLowerer(
         switch (instruction.OpCode)
         {
             case OpCode.LoadUpvalue:
+                if (!TryValidateUpvalue(function, instruction, out failureReason))
+                    return false;
+                state.Stack.Add(IlValueType.Dynamic);
+                break;
             case OpCode.StoreUpvalue:
+                if (!TryValidateUpvalue(function, instruction, out failureReason) ||
+                    !TryPop(function, instruction, state, out _, out failureReason))
+                {
+                    return false;
+                }
+                break;
             case OpCode.CreateUpvalueReference:
+                if (!TryValidateUpvalue(function, instruction, out failureReason))
+                    return false;
+                state.Stack.Add(IlValueType.FromDynamicReference(IlValueType.Dynamic));
+                break;
             case OpCode.FreshLocalCell:
+                if (!function.CapturedLocals.Contains(instruction.Operand))
+                {
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidSlotMetadata,
+                        $"Function '{function.Name}' refreshes local slot {instruction.Operand}, " +
+                        "which holds no shared cell.",
+                        function,
+                        instruction);
+                    return false;
+                }
+                break;
             case OpCode.FreshGlobalCell:
-                failureReason = Fallback(FletIlFallbackCode.ClosureUnsupported,
-                    "Captured cells require the VM; typed IL lowers only function values that capture nothing.",
-                    function, instruction);
-                return false;
+                if (!GetCapturedGlobalSlots(_module).Contains(instruction.Operand))
+                {
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidSlotMetadata,
+                        $"Function '{function.Name}' refreshes global slot {instruction.Operand}, " +
+                        "which holds no shared cell.",
+                        function,
+                        instruction);
+                    return false;
+                }
+                break;
             case OpCode.MakeClosure:
                 if (!TryTransferMakeClosure(function, instruction, state, out failureReason))
                     return false;
@@ -354,11 +389,24 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.CreateLocalReference:
                 if (!TryGetLocal(function, instruction, state, out IlValueType referencedLocal, out failureReason))
                     return false;
+                // A captured slot is a shared cell, so a reference to it is the cell itself, exactly as the
+                // virtual machine builds it; the cell outlives the frame and aliases the closure's view.
+                if (function.CapturedLocals.Contains(instruction.Operand))
+                {
+                    state.Stack.Add(IlValueType.FromDynamicReference(IlValueType.Dynamic));
+                    break;
+                }
                 state.Stack.Add(referencedLocal.IsReference
                     ? referencedLocal
                     : IlValueType.FromReference(referencedLocal));
                 break;
             case OpCode.CreateGlobalReference:
+                if (GetCapturedGlobalSlots(_module).Contains(instruction.Operand) &&
+                    (uint)instruction.Operand < (uint)state.Globals.Length)
+                {
+                    state.Stack.Add(IlValueType.FromDynamicReference(IlValueType.Dynamic));
+                    break;
+                }
                 if ((uint)instruction.Operand >= (uint)state.Globals.Length ||
                     state.Globals[instruction.Operand] is not IlValueType referencedGlobal)
                 {
@@ -979,6 +1027,18 @@ internal sealed class TypedBytecodeLowerer(
                 instruction);
             return false;
         }
+        // A function that captures receives its environment from the function value that carries it, so a
+        // direct call cannot supply one. The virtual machine refuses the same call with FLET9012.
+        if (callee.Captures.Count != 0)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.ClosureUnsupported,
+                $"Called function '{callee.Name}' captures {callee.Captures.Count} cell(s) and has no " +
+                "environment on a direct call.",
+                caller,
+                instruction);
+            return false;
+        }
 
         for (int index = callee.ParameterCount - 1; index >= 0; index--)
         {
@@ -1170,8 +1230,9 @@ internal sealed class TypedBytecodeLowerer(
     }
 
     /// <summary>
-    /// A function value that captures nothing becomes a dynamic value. Anything with captures stays on the
-    /// VM: its cells are shared state that typed IL globals and locals do not hold in the same place.
+    /// A function value becomes a dynamic value carrying the shared cells it captures. Each capture must
+    /// resolve to a cell the generated method can reach: a captured global's static cell, a captured local
+    /// cell of the enclosing frame, or one of the enclosing closure's own upvalues.
     /// </summary>
     private bool TryTransferMakeClosure(
         FletFunction caller,
@@ -1191,12 +1252,23 @@ internal sealed class TypedBytecodeLowerer(
         }
 
         FletFunction target = _module.Functions[instruction.Operand];
-        if (target.Captures.Count != 0)
+        IReadOnlySet<int> capturedGlobals = GetCapturedGlobalSlots(_module);
+        foreach (FletCapture capture in target.Captures)
         {
+            bool reachable = capture.Source switch
+            {
+                FletCaptureSource.Global => capturedGlobals.Contains(capture.Slot),
+                FletCaptureSource.Local => caller.CapturedLocals.Contains(capture.Slot),
+                FletCaptureSource.Upvalue => (uint)capture.Slot < (uint)caller.Captures.Count,
+                _ => false
+            };
+            if (reachable)
+                continue;
+
             failureReason = Fallback(
-                FletIlFallbackCode.ClosureUnsupported,
-                $"Function value '{target.Name}' captures {target.Captures.Count} cell(s); typed IL lowers " +
-                "only function values that capture nothing.",
+                FletIlFallbackCode.InvalidSlotMetadata,
+                $"Function value '{target.Name}' captures {capture.Source} slot {capture.Slot}, " +
+                $"which '{caller.Name}' holds no shared cell for.",
                 caller,
                 instruction);
             return false;
@@ -1205,6 +1277,41 @@ internal sealed class TypedBytecodeLowerer(
         state.Stack.Add(IlValueType.FromDynamic(FletTypeFacts.Any));
         return true;
     }
+
+    private bool TryValidateUpvalue(
+        FletFunction function,
+        Instruction instruction,
+        out FletIlFallbackReason? failureReason)
+    {
+        if ((uint)instruction.Operand < (uint)function.Captures.Count)
+        {
+            failureReason = null;
+            return true;
+        }
+
+        failureReason = Fallback(
+            FletIlFallbackCode.InvalidSlotMetadata,
+            $"Function '{function.Name}' reaches upvalue slot {instruction.Operand}, which it does not capture.",
+            function,
+            instruction);
+        return false;
+    }
+
+    /// <summary>
+    /// The global slots some function captures, which therefore live in a shared cell for the whole run.
+    /// This is the same question the virtual machine answers when it allocates <c>_globalCells</c>, asked of
+    /// the same metadata, so both backends put the same globals behind a cell.
+    /// </summary>
+    internal static IReadOnlySet<int> GetCapturedGlobalSlots(BytecodeModule module) =>
+        CapturedGlobalSlots.GetValue(module, static key => key.Functions
+            .SelectMany(function => function.Captures)
+            .Where(capture => capture.Source == FletCaptureSource.Global &&
+                (uint)capture.Slot < (uint)key.GlobalNames.Count)
+            .Select(capture => capture.Slot)
+            .ToHashSet());
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BytecodeModule, IReadOnlySet<int>>
+        CapturedGlobalSlots = new();
 
     /// <summary>Calls a function value: the target and its arguments are dynamic, and so is the result.</summary>
     private bool TryTransferCallValue(
@@ -1227,8 +1334,21 @@ internal sealed class TypedBytecodeLowerer(
 
         for (int index = 0; index < argumentCount; index++)
         {
-            if (!TryPop(caller, instruction, state, out _, out failureReason))
+            if (!TryPop(caller, instruction, state, out IlValueType argumentType, out failureReason))
                 return false;
+            // A ref argument reaches the callee as a reference value, and the generated dispatch hands
+            // its arguments over as plain Froglet values: it has no way to bind one to a byref parameter.
+            // The VM binds it, so the function stays there rather than being lowered into a call that
+            // would fail at runtime. This is independent of captures.
+            if (!argumentType.IsReference)
+                continue;
+            failureReason = Fallback(
+                FletIlFallbackCode.ClosureUnsupported,
+                $"A function value call inside '{caller.Name}' passes a ref argument, which the generated " +
+                "dispatch cannot bind.",
+                caller,
+                instruction);
+            return false;
         }
 
         if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
@@ -1277,9 +1397,32 @@ internal sealed class TypedBytecodeLowerer(
 
         if (!TryPopDynamic(caller, instruction, state, out IlValueType receiverType, out failureReason))
             return false;
+        if (HasCapturingObjectMethod(instruction, receiverType))
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.ClosureUnsupported,
+                "An object method that captures has no environment on a method call.",
+                caller,
+                instruction);
+            return false;
+        }
 
         state.Stack.Add(GetObjectMethodType(instruction, receiverType));
         return true;
+    }
+
+    private bool HasCapturingObjectMethod(Instruction instruction, IlValueType receiverType)
+    {
+        if (receiverType.DynamicTypeName is not string receiverName ||
+            (uint)instruction.Operand >= (uint)_module.Constants.Count ||
+            _module.Constants[instruction.Operand].Kind != FletValueKind.String)
+        {
+            return false;
+        }
+        FletClass? classDefinition = _module.Classes.FirstOrDefault(candidate => candidate.Name == receiverName);
+        FletMethod? method = classDefinition?.FindMethod(_module.Constants[instruction.Operand].AsString());
+        return method is not null && (uint)method.FunctionId < (uint)_module.Functions.Count &&
+            _module.Functions[method.FunctionId].Captures.Count != 0;
     }
 
     private bool TryMergeState(

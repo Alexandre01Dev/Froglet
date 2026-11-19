@@ -796,13 +796,19 @@ accept positional arguments only: named arguments and omitted defaults remain av
 calls. Lambda and nested-function parameter defaults are not supported. Dynamic calls and closure creation are
 conservatively rejected in real-time callbacks (`FLET5004`).
 
-The VM executes function values and closure cells. Typed IL lowers a function value that **captures nothing**: it
-builds the value, calls it, and refuses any value that does not belong to its own module, exactly as the VM refuses a
-closure from another runtime (`FLET2028`). It still reports `FLETIL1405` for captured cells, captured locals and
-function-type signatures, and falls back to the VM for those; unrelated functions remain eligible for IL. A function
-value built by typed IL carries no owning virtual machine, so the VM refuses to call it and refuses it as a function
-contract, which keeps the two backends from sharing a value neither could execute for the other. Function values
-preserve identity, not structural equality.
+The VM executes function values and closure cells. Typed IL lowers function values, the shared cells they capture and
+function types in signatures: it builds the value, calls it, and refuses any value that does not belong to its own
+module, exactly as the VM refuses a closure from another runtime (`FLET2028`). A captured global is held in one static
+`FletReferenceCell` for the whole run and a captured local in one cell of its frame, chosen from the same metadata the
+VM reads when it allocates its own cells, so a closure and the code around it read and write one storage; `fun`
+iteration bindings get a fresh cell per iteration, and a closure's environment is carried by the value and reaches the
+generated method as a trailing argument. `FLETIL1405` is still reported, and the function falls back to the VM, in
+three cases: a function that captures cannot be an IL entry point (a root function, an event handler or an exported
+method) nor the target of a direct call, because only a function value supplies its environment; and a function value
+called with a `ref` argument cannot be bound by the generated dispatch. Unrelated functions remain eligible for IL. A
+function value built by typed IL carries no owning virtual machine, so the VM refuses to call it and refuses it as a
+function contract, which keeps the two backends from sharing a value neither could execute for the other. Function
+values preserve identity, not structural equality.
 
 Defaults and named arguments are bound entirely at compile time for calls to statically resolved Froglet functions,
 methods (instance, static, `super`) and constructors. A call is rewritten into a positional call in parameter order,

@@ -345,8 +345,12 @@ public sealed class ClosureTests
     }
 
     [Fact]
-    public void Il_ExplicitlyFallsBackForClosures()
+    public void Il_LowersAClosureThatCapturesALocal()
     {
+        // This test asserted FLETIL1405 while any capture forced the function onto the VM. Typed IL now
+        // holds a captured local in a shared FletReferenceCell, as the VM holds it, so the function and the
+        // closure read one storage. The function that captures is still not an IL entry point: it is only
+        // reachable through the function value that carries its cells.
         FletHost host = Host(TextWriter.Null);
         FletCompilationResult compilation = FletCompilation.Create("""
             fun make() { var x = 1; return fun() => x; }
@@ -354,24 +358,255 @@ public sealed class ClosureTests
             """).Compile(host);
         Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
         FletIlCompiler compiler = new(compilation.Module!, host);
-        FletIlCompilationResult result = compiler.CompileFunction("make");
-        Assert.Equal(FletIlFallbackCode.ClosureUnsupported, result.Reason?.Code);
-        Assert.Equal(FletIlFallbackCode.ClosureUnsupported, compiler.CompileModuleInitializer().Reason?.Code);
-        Assert.Equal(FletIlFallbackCode.ClosureUnsupported, compiler.CompileModule().Reason?.Code);
+        Assert.True(compiler.CompileFunction("make").IsSuccess);
+        Assert.True(compiler.CompileModuleInitializer().IsSuccess);
+        FletIlModuleCompilationResult module = compiler.CompileModule();
+        Assert.True(module.IsSuccess, module.Reason?.ToString());
+        module.Module!.Dispose();
+    }
+
+    [Theory]
+    // A counter: the closure writes the cell its enclosing frame created, and keeps writing it after the
+    // frame is gone. A second instance has its own cell.
+    [InlineData("""
+        fun make() {
+            var n = 0;
+            return fun() { n += 1; return n; };
+        }
+        var first = make();
+        var second = make();
+        print(first(), first(), second(), first());
+        """, "1 2 1 3")]
+    // Two closures over one local: one writes, one reads, and they see the same value.
+    [InlineData("""
+        fun make() {
+            var n = 0;
+            var inc = fun() { n += 1; return n; };
+            var get = fun() => n;
+            return [inc, get];
+        }
+        var pair = make();
+        var inc = pair[0];
+        var get = pair[1];
+        print(inc(), get(), inc(), get());
+        """, "1 1 2 2")]
+    // The captured global. This is the case that forbade lowering: typed IL keeps globals in static fields
+    // and the VM keeps a captured one in a cell, so a closure would have read a second copy. The global and
+    // the closure must now read and write one storage, in both directions.
+    [InlineData("""
+        var total = 0;
+        var bump = fun() { total += 1; return total; };
+        print(bump(), total);
+        total = 10;
+        print(bump(), total);
+        """, "1 1\n11 11")]
+    // A captured global read and written from a named function as well as from the closure.
+    [InlineData("""
+        var seen = 0;
+        fun record(value) { seen = seen + value; return seen; }
+        var observe = fun() => seen;
+        print(record(2), observe(), record(3), observe());
+        """, "2 2 5 5")]
+    // A fresh cell per iteration: the three closures must not share the loop binding.
+    [InlineData("""
+        fun make() {
+            List values = [];
+            for (i in 0..3) { values.add(fun() => i); }
+            return values;
+        }
+        var values = make();
+        var a = values[0]; var b = values[1]; var c = values[2];
+        print(a(), b(), c());
+        """, "0 1 2")]
+    // The same, at the top level, where the loop binding is a captured global rather than a local.
+    [InlineData("""
+        List values = [];
+        for (i in 0..3) { values.add(fun() => i); }
+        var a = values[0]; var b = values[1]; var c = values[2];
+        print(a(), b(), c());
+        """, "0 1 2")]
+    // A transitive capture: the inner closure reaches the cell through the outer closure's environment.
+    [InlineData("""
+        fun make() {
+            var n = 40;
+            return fun() { return fun() { n += 1; return n; }; };
+        }
+        var outer = make();
+        var inner = outer();
+        print(inner(), inner());
+        """, "41 42")]
+    // The cell outlives the frame even when the frame leaves by throwing. The holding global starts as a
+    // function value rather than null, because a global inferred as Null is refused by an unrelated typed
+    // IL limitation (FLETIL1317) that has nothing to do with captures.
+    [InlineData("""
+        var callback = fun() => 0;
+        fun setup() {
+            var value = 7;
+            callback = fun() => value;
+            throw Error("done");
+        }
+        try { setup(); } catch (e: Error) { }
+        print(callback());
+        """, "7")]
+    // A captured local reached through a ref parameter of another function: the ref is the cell itself.
+    [InlineData("""
+        fun alter(ref x: Int) { x += 2; }
+        fun make() {
+            var x = 1;
+            var f = fun() { alter(ref x); return x; };
+            alter(ref x);
+            return f;
+        }
+        var f = make();
+        print(f(), f());
+        """, "5 7")]
+    // A named nested function that recurses and captures.
+    [InlineData("""
+        List values = [];
+        for (i in 0..3) {
+            var local = i;
+            fun next(n) { if (n == 0) { return local; }; return next(n - 1); }
+            values.add(next);
+        }
+        var a = values[0]; var b = values[1]; var c = values[2];
+        print(a(1), b(1), c(1));
+        """, "0 1 2")]
+    public void Il_LowersSharedCellsAndAgreesWithTheVm(string source, string expected)
+    {
+        StringWriter vmOutput = new();
+        FletHost vmHost = Host(vmOutput);
+        FletCompilationResult vmCompilation = FletCompilation.Create(source).Compile(vmHost);
+        Assert.True(vmCompilation.IsSuccess, string.Join("\n", vmCompilation.Diagnostics));
+        FletExecutionResult vmResult = new FletVirtualMachine(vmCompilation.Module!, vmHost).Execute();
+        Assert.True(vmResult.IsSuccess, vmResult.Error?.ToString());
+        Assert.Equal(
+            expected.ReplaceLineEndings("\n") + "\n",
+            vmOutput.ToString().ReplaceLineEndings("\n"));
+
+        StringWriter ilOutput = new();
+        FletHost ilHost = Host(ilOutput);
+        FletCompilationResult ilCompilation = FletCompilation.Create(source).Compile(ilHost);
+        Assert.True(ilCompilation.IsSuccess, string.Join("\n", ilCompilation.Diagnostics));
+        FletIlModuleCompilationResult il = new FletIlCompiler(ilCompilation.Module!, ilHost).CompileModule();
+        // Asserted, not tolerated: a fallback here would compare the virtual machine with itself.
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        using FletIlCompiledModule ilModule = il.Module!;
+        ilModule.Initialize();
+        Assert.Equal(
+            vmOutput.ToString().ReplaceLineEndings("\n"),
+            ilOutput.ToString().ReplaceLineEndings("\n"));
     }
 
     [Fact]
-    public void Il_RejectsFunctionSignaturesButStillCompilesUnrelatedFunctions()
+    public void Il_SharesOneStorageBetweenAClosureAndAnExportedGlobal()
     {
+        // A captured global is held in a cell, and a host reading or writing the export must reach that
+        // cell, not a second copy: the export and the closure are two views of one Froglet global.
+        FletHost host = Host(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create("""
+            export Int total = 0;
+            var bump = fun() { total += 1; return total; };
+            export Int observed = bump();
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetExportedValue("total", out FletValue vmExported));
+        Assert.Equal(FletValue.FromInteger(1), vmExported);
+
+        FletIlModuleCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileModule();
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        using FletIlCompiledModule ilModule = il.Module!;
+        ilModule.Initialize();
+        Assert.True(ilModule.TryGetExportedValue("total", out FletValue exported));
+        Assert.Equal(FletValue.FromInteger(1), exported);
+        Assert.True(ilModule.TryGetExportedValue("observed", out FletValue observed));
+        Assert.Equal(FletValue.FromInteger(1), observed);
+    }
+
+    [Fact]
+    public void Il_RefusesARefArgumentOnAFunctionValueCall()
+    {
+        // The generated dispatch hands a function value its arguments as plain Froglet values and cannot
+        // bind one to a byref parameter, so the function stays on the VM instead of being lowered into a
+        // call that would fail at runtime. This has nothing to do with captures: the callee captures
+        // nothing here.
+        FletHost host = Host(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create("""
+            fun alter(ref x: Int): Void { x += 1; }
+            var f = alter;
+            var x = 41;
+            f(ref x);
+            print(x);
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        FletIlModuleCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileModule();
+        Assert.False(il.IsSuccess);
+        Assert.Equal(FletIlFallbackCode.ClosureUnsupported, il.Reason?.Code);
+
+        StringWriter vmOutput = new();
+        FletHost vmHost = Host(vmOutput);
+        FletCompilationResult vmCompilation = FletCompilation.Create("""
+            fun alter(ref x: Int): Void { x += 1; }
+            var f = alter;
+            var x = 41;
+            f(ref x);
+            print(x);
+            """).Compile(vmHost);
+        Assert.True(new FletVirtualMachine(vmCompilation.Module!, vmHost).Execute().IsSuccess);
+        Assert.Equal("42", vmOutput.ToString().ReplaceLineEndings("\n").TrimEnd('\n'));
+    }
+
+    [Fact]
+    public void Il_RefusesAFunctionThatCapturesAsAnEntryPoint()
+    {
+        // A generated function that captures takes its environment as a trailing argument, which only a
+        // function value can supply. Exposed as an entry point it would be called without one, so an event
+        // handler or an exported method that captures keeps the whole module on the VM.
+        FletHost host = Host(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create("""
+            fun make() { var x = 1; return fun() => x; }
+            var f = make();
+            """).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        FletIlCompiler compiler = new(compilation.Module!, host);
+        string capturingName = Assert
+            .Single(compilation.Module!.Functions, function => function.Captures.Count != 0).Name;
+        FletIlCompilationResult result = compiler.CompileFunction(capturingName);
+        Assert.False(result.IsSuccess);
+        Assert.Equal(FletIlFallbackCode.ClosureUnsupported, result.Reason?.Code);
+    }
+
+    [Fact]
+    public void Il_LowersFunctionTypesInSignaturesAndEnforcesTheirContract()
+    {
+        // A function type in a signature used to refuse the function with FLETIL1405. It is lowered now:
+        // the value is dynamic and its contract - the arity and the module that owns the value - is checked
+        // at the argument and return boundaries, where the virtual machine checks it.
         FletHost host = Host(TextWriter.Null);
         FletCompilationResult compilation = FletCompilation.Create("""
             fun identity(f: fun(Int): Int): fun(Int): Int { return f; }
             fun plain(x: Int): Int { return x + 1; }
+            fun apply(f: fun(Int): Int, x: Int): Int { return f(x); }
             """).Compile(host);
         Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
         FletIlCompiler compiler = new(compilation.Module!, host);
-        Assert.Equal(FletIlFallbackCode.ClosureUnsupported, compiler.CompileFunction("identity").Reason?.Code);
+        Assert.True(compiler.CompileFunction("identity").IsSuccess);
         Assert.True(compiler.CompileFunction("plain").IsSuccess);
+
+        FletIlCompilationResult apply = compiler.CompileFunction("apply");
+        Assert.True(apply.IsSuccess, apply.Reason?.ToString());
+        // A function value built by the virtual machine belongs to that machine, so it satisfies no
+        // contract of this IL module; the VM refuses the mirror case with the same code.
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        FletExecutionResult vmValue = vm.InvokeFunction("identity", [FletValue.Null]);
+        Assert.False(vmValue.IsSuccess);
+        Assert.Equal("FLET2005", vmValue.Error?.Code);
+        Exception failure = Assert.ThrowsAny<Exception>(() => apply.Function!.InvokeFletValues(
+            FletValue.FromString("not a function"), FletValue.FromInteger(1)));
+        Assert.Contains("FLET2005", failure.ToString(), StringComparison.Ordinal);
     }
 
     [Fact]

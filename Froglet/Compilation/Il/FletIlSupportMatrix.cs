@@ -237,7 +237,11 @@ public static class FletIlSupportMatrix
             FletIlFallbackCategory.Construct,
             FletIlSupportLevel.TemporarilyLimited,
             "function values and closures",
-            "Function values and captured cells execute in the VM; typed IL does not lower them yet."),
+            "Typed IL lowers function values and the shared cells they capture: a captured global lives in one " +
+            "static cell, a captured local in one cell of its frame, and a closure carries those cells as its " +
+            "environment. The code is still produced for three cases: a function that captures cannot be an IL " +
+            "entry point or the target of a direct call, because only a function value supplies its environment, " +
+            "and a function value called with a ref argument cannot be bound by the generated dispatch."),
         Entry(
             FletIlFallbackCode.RecordUnsupported,
             FletIlFallbackCategory.Construct,

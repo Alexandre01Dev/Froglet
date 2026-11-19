@@ -50,6 +50,8 @@ public sealed class FletIlCompiler
         }
 
         int rootFunctionId = Array.IndexOf(_module.Functions.ToArray(), matches[0]);
+        if (RequiresCapturedEnvironment(matches[0]) is { } rootCaptureFailure)
+            return FletIlCompilationResult.Unsupported(rootCaptureFailure);
         HashSet<int> reachableFunctions = _loweredModule.CollectReachableFunctionIds(rootFunctionId);
         TypedBytecodeLowerer lowerer = new(_loweredModule, _host);
         Dictionary<int, TypedFunction> typedFunctions = [];
@@ -151,12 +153,19 @@ public sealed class FletIlCompiler
                         Construct: eventHandler.EventName));
                 }
 
+                if (RequiresCapturedEnvironment(_module.Functions[eventHandler.FunctionId]) is { } handlerFailure)
+                    return FletIlModuleCompilationResult.Unsupported(handlerFailure);
                 functionIds.Add(eventHandler.FunctionId);
                 reachableFunctions.UnionWith(
                     _loweredModule.CollectReachableFunctionIds(eventHandler.FunctionId));
             }
         }
         HashSet<int> hostFunctionIds = AddHostExportFunctions(reachableFunctions);
+        foreach (int hostFunctionId in hostFunctionIds)
+        {
+            if (RequiresCapturedEnvironment(_module.Functions[hostFunctionId]) is { } hostFailure)
+                return FletIlModuleCompilationResult.Unsupported(hostFailure);
+        }
 
         Dictionary<int, TypedFunction> typedFunctions = new() { [-1] = typedInitializer! };
         TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host, typedInitializer!.GlobalTypes);
@@ -178,6 +187,20 @@ public sealed class FletIlCompiler
             .EmitModule(typedFunctions, -1, eventFunctionIds, hostFunctionIds);
         return FletIlModuleCompilationResult.Success(module);
     }
+
+    /// <summary>
+    /// An entry point is called from outside with its arguments alone, so it has no environment to receive.
+    /// A function that captures is only ever reached through a function value, which carries its cells, and
+    /// cannot be exposed as an entry point.
+    /// </summary>
+    private static FletIlFallbackReason? RequiresCapturedEnvironment(FletFunction function) =>
+        function.Captures.Count == 0
+            ? null
+            : new FletIlFallbackReason(
+                FletIlFallbackCode.ClosureUnsupported,
+                $"Function '{function.Name}' captures {function.Captures.Count} cell(s) and can only be " +
+                "entered through a function value, so it cannot be an IL entry point.",
+                function.Name);
 
     private static FletIlFallbackReason DynamicCodeUnavailable() => new(
         FletIlFallbackCode.DynamicCodeUnavailable,

@@ -62,6 +62,9 @@ internal sealed class DynamicMethodEmitter(
                 typeof(FletIlInstructionBudget),
                 FieldAttributes.Private | FieldAttributes.Static);
         IlValueType?[] globalTypes = MergeGlobalTypes(functions.Values);
+        // A global some closure captures is held in one shared cell for the whole run, as the virtual
+        // machine holds it, so a closure and the generated code read and write the same storage.
+        IReadOnlySet<int> capturedGlobals = TypedBytecodeLowerer.GetCapturedGlobalSlots(module);
         FieldBuilder?[] globalFields = new FieldBuilder?[globalTypes.Length];
         for (int index = 0; index < globalTypes.Length; index++)
         {
@@ -69,14 +72,14 @@ internal sealed class DynamicMethodEmitter(
             {
                 globalFields[index] = typeBuilder.DefineField(
                     $"Global_{index}_{SanitizeName(module.GlobalNames[index])}",
-                    ToSystemType(globalType),
+                    capturedGlobals.Contains(index) ? typeof(FletReferenceCell) : ToSystemType(globalType),
                     FieldAttributes.Private | FieldAttributes.Static);
             }
         }
         Dictionary<int, MethodBuilder> methods = [];
         foreach ((int functionId, TypedFunction function) in functions.OrderBy(pair => pair.Key))
         {
-            Type[] parameterTypes = function.ParameterTypes.Select(ToSystemType).ToArray();
+            Type[] parameterTypes = ToMethodParameterTypes(function);
             Type returnType = ToSystemType(function.ReturnType);
             MethodBuilder method = typeBuilder.DefineMethod(
                 $"Froglet_{functionId}_{SanitizeName(function.Function.Name)}",
@@ -121,6 +124,13 @@ internal sealed class DynamicMethodEmitter(
         generatedType.GetField("ContextId", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, contextId);
         generatedType.GetField("ContextLease", BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, contextLease);
+        foreach (FieldBuilder? globalField in globalFields)
+        {
+            if (globalField is null || globalField.FieldType != typeof(FletReferenceCell))
+                continue;
+            generatedType.GetField(globalField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, new FletReferenceCell(FletValue.Null));
+        }
         FletIlInstructionBudget? instructionBudget = null;
         if (budgetField is not null)
         {
@@ -189,7 +199,7 @@ internal sealed class DynamicMethodEmitter(
         FieldBuilder? budgetField,
         FieldBuilder?[] globalFields)
     {
-        LocalBuilder?[] locals = DeclareLocals(il, function.LocalTypes);
+        LocalBuilder?[] locals = DeclareLocals(il, function);
         Dictionary<IlValueType, LocalBuilder> numericScratches = DeclareNumericScratches(il);
         CopyParametersToLocals(il, function, locals, contextField);
         IReadOnlyDictionary<int, int> exactBlockCosts = options.BudgetMode == FletIlBudgetMode.Exact
@@ -316,25 +326,76 @@ internal sealed class DynamicMethodEmitter(
                 break;
             case FletOpCode.LoadLocal:
                 il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
+                if (IsCapturedLocal(function, instruction.Operand))
+                    il.Emit(OpCodes.Callvirt, CellValueGetter);
                 break;
             case FletOpCode.LoadGlobal:
                 il.Emit(OpCodes.Ldsfld, globalFields[instruction.Operand]!);
+                if (IsGlobalCell(globalFields[instruction.Operand]))
+                    il.Emit(OpCodes.Callvirt, CellValueGetter);
                 break;
             case FletOpCode.StoreLocal:
                 EmitConversion(il, state.Stack[^1], function.LocalTypes[instruction.Operand]!.Value);
+                if (IsCapturedLocal(function, instruction.Operand))
+                {
+                    EmitCellStore(il, () => il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!));
+                    break;
+                }
                 il.Emit(OpCodes.Stloc, locals[instruction.Operand]!);
                 break;
             case FletOpCode.StoreGlobal:
                 EmitConversion(il, state.Stack[^1], function.GlobalTypes[instruction.Operand]!.Value);
+                if (IsGlobalCell(globalFields[instruction.Operand]))
+                {
+                    EmitCellStore(il, () => il.Emit(OpCodes.Ldsfld, globalFields[instruction.Operand]!));
+                    break;
+                }
+                il.Emit(OpCodes.Stsfld, globalFields[instruction.Operand]!);
+                break;
+            case FletOpCode.LoadUpvalue:
+                EmitLoadUpvalueCell(il, function, instruction.Operand);
+                il.Emit(OpCodes.Callvirt, CellValueGetter);
+                break;
+            case FletOpCode.StoreUpvalue:
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                EmitCellStore(il, () => EmitLoadUpvalueCell(il, function, instruction.Operand));
+                break;
+            case FletOpCode.CreateUpvalueReference:
+                EmitLoadUpvalueCell(il, function, instruction.Operand);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeCellReference)));
+                break;
+            case FletOpCode.FreshLocalCell:
+                il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
+                EmitFreshCell(il);
+                il.Emit(OpCodes.Stloc, locals[instruction.Operand]!);
+                break;
+            case FletOpCode.FreshGlobalCell:
+                il.Emit(OpCodes.Ldsfld, globalFields[instruction.Operand]!);
+                EmitFreshCell(il);
                 il.Emit(OpCodes.Stsfld, globalFields[instruction.Operand]!);
                 break;
             case FletOpCode.CreateLocalReference:
-                if (function.LocalTypes[instruction.Operand]!.Value.IsReference)
+                if (IsCapturedLocal(function, instruction.Operand))
+                {
                     il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeCellReference)));
+                }
+                else if (function.LocalTypes[instruction.Operand]!.Value.IsReference)
+                {
+                    il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
+                }
                 else
+                {
                     il.Emit(OpCodes.Ldloca, locals[instruction.Operand]!);
+                }
                 break;
             case FletOpCode.CreateGlobalReference:
+                if (IsGlobalCell(globalFields[instruction.Operand]))
+                {
+                    il.Emit(OpCodes.Ldsfld, globalFields[instruction.Operand]!);
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeCellReference)));
+                    break;
+                }
                 il.Emit(OpCodes.Ldsflda, globalFields[instruction.Operand]!);
                 break;
             case FletOpCode.CreateObjectFieldReference:
@@ -487,9 +548,7 @@ internal sealed class DynamicMethodEmitter(
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.MakeClosure:
-                il.Emit(OpCodes.Ldsfld, contextField);
-                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
-                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeFunctionValue)));
+                EmitMakeClosure(il, instruction, function, locals, globalFields, contextField);
                 break;
             case FletOpCode.CallValue:
                 EmitFunctionValueCall(il, instruction, state, contextField);
@@ -1733,16 +1792,115 @@ internal sealed class DynamicMethodEmitter(
             il.Emit(OpCodes.Ldc_I4_0);
     }
 
-    private static LocalBuilder?[] DeclareLocals(ILGenerator il, IlValueType?[] localTypes)
+    private static LocalBuilder?[] DeclareLocals(ILGenerator il, TypedFunction function)
     {
+        IlValueType?[] localTypes = function.LocalTypes;
         LocalBuilder?[] locals = new LocalBuilder?[localTypes.Length];
         for (int index = 0; index < localTypes.Length; index++)
         {
-            if (localTypes[index] is IlValueType type)
-                locals[index] = il.DeclareLocal(ToSystemType(type));
+            if (localTypes[index] is not IlValueType type)
+                continue;
+            // A captured slot is the cell itself, not the value: the closure and the frame share it, and it
+            // outlives the frame. The slot's declared IL type stays dynamic, which is what the cell holds.
+            locals[index] = il.DeclareLocal(
+                IsCapturedLocal(function, index) ? typeof(FletReferenceCell) : ToSystemType(type));
         }
         return locals;
     }
+
+    /// <summary>
+    /// The generated signature of a Froglet function: its own parameters, then the captured environment
+    /// when it has one. The environment is last so every parameter keeps the argument index it already had,
+    /// and a function with captures is unreachable through a direct call, only through a function value.
+    /// </summary>
+    private static Type[] ToMethodParameterTypes(TypedFunction function)
+    {
+        Type[] parameterTypes = function.ParameterTypes.Select(ToSystemType).ToArray();
+        return function.Function.Captures.Count == 0
+            ? parameterTypes
+            : [.. parameterTypes, typeof(FletReferenceCell[])];
+    }
+
+    private static bool IsCapturedLocal(TypedFunction function, int slot) =>
+        function.Function.CapturedLocals.Contains(slot);
+
+    private static bool IsGlobalCell(FieldBuilder? field) =>
+        field is not null && field.FieldType == typeof(FletReferenceCell);
+
+    private static void EmitLoadUpvalueCell(ILGenerator il, TypedFunction function, int slot)
+    {
+        il.Emit(OpCodes.Ldarg, function.ParameterTypes.Length);
+        il.Emit(OpCodes.Ldc_I4, slot);
+        il.Emit(OpCodes.Ldelem_Ref);
+    }
+
+    /// <summary>
+    /// Writes the dynamic value on top of the stack into a cell the given emitter pushes. The value is
+    /// parked in a local first, because the cell has to be under it when the setter is called.
+    /// </summary>
+    private static void EmitCellStore(ILGenerator il, Action emitCell)
+    {
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, value);
+        emitCell();
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Callvirt, CellValueSetter);
+    }
+
+    /// <summary>
+    /// Builds a function value that carries the cells it captures, taken by reference from this function's
+    /// own storage: a captured global's static cell, a captured local cell of this frame, or one of this
+    /// function's upvalues. This is the array the virtual machine assembles in ExecuteMakeClosure.
+    /// </summary>
+    private void EmitMakeClosure(
+        ILGenerator il,
+        Instruction instruction,
+        TypedFunction function,
+        LocalBuilder?[] locals,
+        FieldBuilder?[] globalFields,
+        FieldBuilder contextField)
+    {
+        FletFunction target = module.Functions[instruction.Operand];
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldc_I4, target.Captures.Count);
+        il.Emit(OpCodes.Newarr, typeof(FletReferenceCell));
+        for (int index = 0; index < target.Captures.Count; index++)
+        {
+            FletCapture capture = target.Captures[index];
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Ldc_I4, index);
+            switch (capture.Source)
+            {
+                case FletCaptureSource.Global:
+                    il.Emit(OpCodes.Ldsfld, globalFields[capture.Slot]!);
+                    break;
+                case FletCaptureSource.Local:
+                    il.Emit(OpCodes.Ldloc, locals[capture.Slot]!);
+                    break;
+                default:
+                    EmitLoadUpvalueCell(il, function, capture.Slot);
+                    break;
+            }
+            il.Emit(OpCodes.Stelem_Ref);
+        }
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.MakeFunctionValue)));
+    }
+
+    private static void EmitFreshCell(ILGenerator il)
+    {
+        il.Emit(OpCodes.Callvirt, CellValueGetter);
+        il.Emit(OpCodes.Newobj, CellConstructor);
+    }
+
+    private static readonly ConstructorInfo CellConstructor =
+        typeof(FletReferenceCell).GetConstructor([typeof(FletValue)])!;
+
+    private static readonly MethodInfo CellValueGetter =
+        typeof(FletReferenceCell).GetProperty(nameof(FletReferenceCell.Value))!.GetMethod!;
+
+    private static readonly MethodInfo CellValueSetter =
+        typeof(FletReferenceCell).GetProperty(nameof(FletReferenceCell.Value))!.SetMethod!;
 
     private static Dictionary<IlValueType, LocalBuilder> DeclareNumericScratches(ILGenerator il) =>
         FletTypeFacts.NumericTypes.ToDictionary(
@@ -1759,7 +1917,23 @@ internal sealed class DynamicMethodEmitter(
         {
             EmitParameterContractCheck(il, function, index, contextField);
             il.Emit(OpCodes.Ldarg, index);
+            if (IsCapturedLocal(function, index))
+            {
+                EmitConversion(il, function.ParameterTypes[index], IlValueType.Dynamic);
+                il.Emit(OpCodes.Newobj, CellConstructor);
+            }
             il.Emit(OpCodes.Stloc, locals[index]!);
+        }
+
+        // The virtual machine gives every captured slot of a frame a fresh cell when it enters the call,
+        // argument slots from the argument and the rest from Null. The prologue does the same here.
+        foreach (int slot in function.Function.CapturedLocals)
+        {
+            if (slot < function.ParameterTypes.Length || locals[slot] is null)
+                continue;
+            il.Emit(OpCodes.Call, typeof(FletValue).GetProperty(nameof(FletValue.Null))!.GetMethod!);
+            il.Emit(OpCodes.Newobj, CellConstructor);
+            il.Emit(OpCodes.Stloc, locals[slot]!);
         }
     }
 
@@ -1778,7 +1952,7 @@ internal sealed class DynamicMethodEmitter(
             return;
         FletParameterInfo parameter = function.Function.Parameters[index];
         string? runtimeTypeName = parameter.RuntimeTypeName ?? parameter.TypeName;
-        if (runtimeTypeName is null || !TypedBytecodeLowerer.ContainsRecordRuntimeType(module, runtimeTypeName))
+        if (runtimeTypeName is null || !RequiresRuntimeContract(runtimeTypeName))
             return;
 
         IlValueType parameterType = function.ParameterTypes[index];
@@ -1805,13 +1979,23 @@ internal sealed class DynamicMethodEmitter(
         il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.EnsureParameterType)));
     }
 
-    /// <summary>Repeats the virtual machine's return contract for a record-typed return value.</summary>
+    /// <summary>
+    /// Says whether a declared runtime type carries something no IL type can prove, so that the contract
+    /// has to be checked at runtime the way the virtual machine checks it. Two such types: a record, whose
+    /// identity is nominal and belongs to one module, and a function type, whose contract carries an arity
+    /// and the module that owns the value.
+    /// </summary>
+    private bool RequiresRuntimeContract(string runtimeTypeName) =>
+        TypedBytecodeLowerer.ContainsRecordRuntimeType(module, runtimeTypeName) ||
+        runtimeTypeName.Contains("fun(", StringComparison.Ordinal);
+
+    /// <summary>Repeats the virtual machine's contract for a return value no IL type can prove.</summary>
     private void EmitReturnContractCheck(ILGenerator il, TypedFunction function, FieldBuilder contextField)
     {
         FletFunction source = function.Function;
         string? runtimeTypeName = source.RuntimeReturnTypeName ?? source.ReturnTypeName;
         if (runtimeTypeName is null || !function.ReturnType.IsDynamic ||
-            !TypedBytecodeLowerer.ContainsRecordRuntimeType(module, runtimeTypeName))
+            !RequiresRuntimeContract(runtimeTypeName))
         {
             return;
         }
