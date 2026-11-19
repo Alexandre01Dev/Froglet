@@ -3,13 +3,12 @@ using Froglet.LanguageServer.Documents;
 namespace Froglet.LanguageServer.Analysis;
 
 /// <summary>
-/// Turns a stream of keystrokes into at most one useful analysis at a time, per document.
+/// Debounces and serializes analysis per document, retaining only the newest pending snapshot.
 /// </summary>
 /// <remarks>
-/// Two rules, both from the prompt's list of gaps between a batch compiler and a language
-/// server. <b>Debounce</b>: typing "héros" is five changes, and analysing the first four is
-/// wasted work whose results are obsolete before they arrive. <b>Cancellation</b>: an analysis
-/// made irrelevant by a newer keystroke is abandoned rather than published.
+/// A Froglet compilation already in progress cannot be interrupted. One worker per URI bounds
+/// work under rapid edits: the active result is discarded after cancellation and only the latest
+/// queued snapshot is analysed next. Different documents remain independent.
 /// </remarks>
 public sealed class AnalysisScheduler : IAsyncDisposable
 {
@@ -18,8 +17,8 @@ public sealed class AnalysisScheduler : IAsyncDisposable
     private readonly AnalysisStatistics _statistics;
     private readonly Func<AnalysisResult, CancellationToken, Task> _publish;
     private readonly TimeSpan _debounce;
-    private readonly Dictionary<string, PendingAnalysis> _pending = new(StringComparer.Ordinal);
-    private readonly HashSet<PendingAnalysis> _active = [];
+    private readonly Dictionary<string, DocumentWork> _workByUri = new(StringComparer.Ordinal);
+    private readonly HashSet<DocumentWork> _active = [];
     private readonly CancellationTokenSource _disposal = new();
     private bool _disposed;
 
@@ -37,8 +36,8 @@ public sealed class AnalysisScheduler : IAsyncDisposable
     {
     }
 
-    /// <summary>Creates a scheduler with an injectable analysis operation for deterministic tests.</summary>
-    public AnalysisScheduler(
+    /// <summary>Test seam for a controlled asynchronous analysis operation.</summary>
+    internal AnalysisScheduler(
         Func<TextDocumentState, CancellationToken, Task<AnalysisResult>> analyze,
         AnalysisStatistics statistics,
         Func<AnalysisResult, CancellationToken, Task> publish,
@@ -50,45 +49,68 @@ public sealed class AnalysisScheduler : IAsyncDisposable
         _debounce = debounce ?? TimeSpan.FromMilliseconds(150);
     }
 
-    /// <summary>Requests an analysis of a snapshot, superseding any pending one for that document.</summary>
+    /// <summary>Replaces the pending snapshot and cancels any current analysis for the URI.</summary>
     public void Schedule(TextDocumentState document)
     {
         ArgumentNullException.ThrowIfNull(document);
 
-        PendingAnalysis current;
-        PendingAnalysis? previous;
+        DocumentWork work;
+        CancellationTokenSource? cancellation;
+        bool startWorker = false;
+
         lock (_gate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
 
-            current = new PendingAnalysis(CancellationTokenSource.CreateLinkedTokenSource(_disposal.Token));
-            _pending.TryGetValue(document.Uri, out previous);
-            _pending[document.Uri] = current;
-            _active.Add(current);
+            if (_workByUri.TryGetValue(document.Uri, out work!))
+            {
+                work.Closed = false;
+                work.Latest = document;
+                cancellation = work.CurrentCancellation;
+            }
+            else
+            {
+                work = new DocumentWork(document);
+                _workByUri.Add(document.Uri, work);
+                _active.Add(work);
+                cancellation = null;
+                startWorker = true;
+            }
         }
 
-        // Cancellation callbacks and the analysis/publish delegates must never run under _gate.
-        previous?.Cancel();
-        _ = Task.Run(() => RunAsync(document, current));
+        if (cancellation is not null)
+            CancelSafely(cancellation, document.Uri, "superseded by a newer snapshot");
+
+        if (startWorker)
+            _ = Task.Run(() => ProcessDocumentAsync(work));
     }
 
-    /// <summary>Cancels the pending analysis of a document, if any — used when it closes.</summary>
+    /// <summary>Cancels a document's worker, typically after <c>didClose</c>.</summary>
     public void Cancel(string uri)
     {
-        PendingAnalysis? pending;
+        DocumentWork? work;
+        CancellationTokenSource? cancellation;
         lock (_gate)
         {
-            _pending.Remove(uri, out pending);
+            if (!_workByUri.TryGetValue(uri, out work))
+            {
+                cancellation = null;
+            }
+            else
+            {
+                work.Closed = true;
+                work.Latest = null;
+                cancellation = work.CurrentCancellation;
+            }
         }
 
-        pending?.Cancel();
+        if (cancellation is not null)
+            CancelSafely(cancellation, uri, "document closed");
+
         _statistics.Forget(uri);
     }
 
-    /// <summary>
-    /// Waits for every scheduled analysis to settle. Exists for tests and for shutdown; the
-    /// server itself never blocks on it.
-    /// </summary>
+    /// <summary>Waits for the currently active per-document workers; intended for tests and shutdown.</summary>
     public async Task WaitForIdleAsync()
     {
         while (true)
@@ -96,7 +118,7 @@ public sealed class AnalysisScheduler : IAsyncDisposable
             Task[] running;
             lock (_gate)
             {
-                running = _active.Select(pending => pending.Completion).ToArray();
+                running = _active.Select(work => work.Completion).ToArray();
                 if (running.Length == 0)
                     return;
             }
@@ -105,51 +127,116 @@ public sealed class AnalysisScheduler : IAsyncDisposable
         }
     }
 
-    private async Task RunAsync(TextDocumentState document, PendingAnalysis pending)
+    private async Task ProcessDocumentAsync(DocumentWork work)
     {
-        CancellationToken cancellationToken = pending.Token;
         try
         {
-            await Task.Delay(_debounce, cancellationToken).ConfigureAwait(false);
+            while (true)
+            {
+                TextDocumentState document;
+                CancellationTokenSource cancellation;
+                lock (_gate)
+                {
+                    if (work.Closed || work.Latest is null)
+                    {
+                        FinishWorkLocked(work);
+                        return;
+                    }
 
-            AnalysisResult result = await _analyze(document, cancellationToken).ConfigureAwait(false);
-            cancellationToken.ThrowIfCancellationRequested();
+                    document = work.Latest;
+                    work.Latest = null;
+                    cancellation = CancellationTokenSource.CreateLinkedTokenSource(_disposal.Token);
+                    work.CurrentCancellation = cancellation;
+                }
 
-            _statistics.Record(document.Uri, result.Duration);
-            ServerLog.Debug(
-                $"analysed {Path.GetFileName(document.FilePath)} v{document.Version} in " +
-                $"{result.Duration.TotalMilliseconds:F1} ms");
+                try
+                {
+                    await Task.Delay(_debounce, cancellation.Token).ConfigureAwait(false);
 
-            await _publish(result, cancellationToken).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-            // Superseded by a newer keystroke or closed; no stale result is published.
+                    AnalysisResult result = await _analyze(document, cancellation.Token).ConfigureAwait(false);
+                    cancellation.Token.ThrowIfCancellationRequested();
+
+                    lock (_gate)
+                    {
+                        if (work.Closed || work.Latest is not null ||
+                            !_workByUri.TryGetValue(document.Uri, out DocumentWork? current) ||
+                            !ReferenceEquals(current, work))
+                        {
+                            continue;
+                        }
+                    }
+
+                    _statistics.Record(document.Uri, result.Duration);
+                    ServerLog.Debug(
+                        $"analysed {Path.GetFileName(document.FilePath)} v{document.Version} in " +
+                        $"{result.Duration.TotalMilliseconds:F1} ms");
+
+                    await _publish(result, cancellation.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // A newer snapshot or didClose made this result obsolete.
+                }
+                catch (Exception exception)
+                {
+                    ServerLog.Error($"analysis or publication for {document.FilePath} failed: {exception}");
+                }
+                finally
+                {
+                    cancellation.Dispose();
+                    lock (_gate)
+                    {
+                        if (ReferenceEquals(work.CurrentCancellation, cancellation))
+                            work.CurrentCancellation = null;
+                    }
+                }
+            }
         }
         catch (Exception exception)
         {
-            ServerLog.Error($"publishing diagnostics for {document.FilePath} failed: {exception}");
+            ServerLog.Error($"analysis worker for {work.Uri} failed: {exception}");
         }
         finally
         {
-            pending.Dispose();
             lock (_gate)
             {
-                if (_pending.TryGetValue(document.Uri, out PendingAnalysis? current)
-                    && ReferenceEquals(current, pending))
-                {
-                    _pending.Remove(document.Uri);
-                }
-
-                _active.Remove(pending);
-                pending.Complete();
+                FinishWorkLocked(work);
             }
+        }
+    }
+
+    private void FinishWorkLocked(DocumentWork work)
+    {
+        if (_workByUri.TryGetValue(work.Uri, out DocumentWork? current) && ReferenceEquals(current, work))
+            _workByUri.Remove(work.Uri);
+
+        _active.Remove(work);
+        work.Complete();
+    }
+
+    private static void CancelSafely(CancellationTokenSource cancellation, string uri, string reason)
+    {
+        try
+        {
+            cancellation.Cancel();
+        }
+        catch (AggregateException exception)
+        {
+            // Cancellation is cooperative, but callback failures must not strand the worker or
+            // prevent a newer snapshot from being scheduled.
+            ServerLog.Error($"cancellation callbacks for {uri} failed while {reason}: {exception}");
+        }
+        catch (ObjectDisposedException exception)
+        {
+            // The worker completed between the state transition and cancellation.
+            ServerLog.Debug($"cancellation source for {uri} was already disposed: {exception.Message}");
         }
     }
 
     public async ValueTask DisposeAsync()
     {
-        PendingAnalysis[] active;
+        DocumentWork[] active;
+        CancellationTokenSource[] cancellations;
         lock (_gate)
         {
             if (_disposed)
@@ -157,39 +244,58 @@ public sealed class AnalysisScheduler : IAsyncDisposable
 
             _disposed = true;
             active = _active.ToArray();
+            cancellations = active
+                .Select(work => work.CurrentCancellation)
+                .Where(source => source is not null)
+                .Cast<CancellationTokenSource>()
+                .ToArray();
+
+            foreach (DocumentWork work in active)
+            {
+                work.Closed = true;
+                work.Latest = null;
+            }
+
+            _workByUri.Clear();
         }
 
-        await _disposal.CancelAsync().ConfigureAwait(false);
-        foreach (PendingAnalysis pending in active)
-            pending.Cancel();
+        try
+        {
+            try
+            {
+                await _disposal.CancelAsync().ConfigureAwait(false);
+            }
+            catch (AggregateException exception)
+            {
+                ServerLog.Error($"scheduler disposal cancellation callbacks failed: {exception}");
+            }
 
-        await WaitForIdleAsync().ConfigureAwait(false);
-        _disposal.Dispose();
+            foreach (CancellationTokenSource cancellation in cancellations)
+                CancelSafely(cancellation, "<scheduler>", "scheduler disposal");
+
+            await WaitForIdleAsync().ConfigureAwait(false);
+        }
+        finally
+        {
+            _disposal.Dispose();
+        }
     }
 
-    private sealed class PendingAnalysis(CancellationTokenSource cancellation) : IDisposable
+    private sealed class DocumentWork(string uri, TextDocumentState latest)
     {
         private readonly TaskCompletionSource _completion =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public CancellationToken Token { get; } = cancellation.Token;
-
-        public Task Completion => _completion.Task;
-
-        public void Cancel()
+        public DocumentWork(TextDocumentState latest) : this(latest.Uri, latest)
         {
-            try
-            {
-                cancellation.Cancel();
-            }
-            catch (ObjectDisposedException)
-            {
-                // The analysis finished between removal and cancellation.
-            }
         }
 
-        public void Complete() => _completion.TrySetResult();
+        public string Uri { get; } = uri;
+        public TextDocumentState? Latest { get; set; } = latest;
+        public CancellationTokenSource? CurrentCancellation { get; set; }
+        public bool Closed { get; set; }
+        public Task Completion => _completion.Task;
 
-        public void Dispose() => cancellation.Dispose();
+        public void Complete() => _completion.TrySetResult();
     }
 }
