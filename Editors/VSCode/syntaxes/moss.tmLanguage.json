@@ -1,0 +1,47 @@
+{
+  "name": "MOSS",
+  "scopeName": "source.moss",
+  "fileTypes": ["moss"],
+  "patterns": [
+    { "include": "#lineComment" },
+    { "include": "#typedBlock" },
+    { "include": "source.css" }
+  ],
+  "repository": {
+    "lineComment": {
+      "name": "comment.line.double-slash.moss",
+      "match": "^\\s*//.*$"
+    },
+    "typedBlock": {
+      "name": "meta.block.typed.moss",
+      "begin": "^\\s*(?:(tokens|breakpoints)\\s*(?=\\{)|(style)\\s+([A-Za-z_][\\w.-]*)(?:\\s+(extends)\\s+([A-Za-z_][\\w.-]*))?\\s*(?=\\{))(\\{)",
+      "beginCaptures": {
+        "1": { "name": "keyword.declaration.moss" },
+        "2": { "name": "keyword.declaration.moss" },
+        "3": { "name": "entity.name.type.style.moss" },
+        "4": { "name": "keyword.control.extends.moss" },
+        "5": { "name": "entity.name.type.style.parent.moss" },
+        "6": { "name": "punctuation.section.block.begin.moss" }
+      },
+      "end": "\\}",
+      "endCaptures": { "0": { "name": "punctuation.section.block.end.moss" } },
+      "patterns": [{ "include": "#typedContent" }]
+    },
+    "typedContent": {
+      "patterns": [
+        { "name": "comment.block.moss", "begin": "/\\*", "end": "\\*/" },
+        { "name": "comment.line.double-slash.moss", "match": "//.*$" },
+        { "name": "string.quoted.double.moss", "begin": "\"", "end": "\"", "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.moss" }] },
+        { "name": "string.quoted.single.moss", "begin": "'", "end": "'", "patterns": [{ "match": "\\\\.", "name": "constant.character.escape.moss" }] },
+        { "name": "meta.block.nested.moss", "begin": "\\{", "end": "\\}", "patterns": [{ "include": "#typedContent" }] },
+        { "name": "keyword.control.at-rule.moss", "match": "@[A-Za-z_][\\w-]*" },
+        { "name": "entity.other.attribute-name.pseudo-class.moss", "match": ":[A-Za-z_][\\w-]*(?=\\s*\\{)" },
+        { "name": "support.type.property-name.moss", "match": "[A-Za-z_][\\w.-]*(?=\\s*:)" },
+        { "name": "constant.other.color.moss", "match": "#[0-9A-Fa-f]{3,8}\\b" },
+        { "name": "constant.numeric.moss", "match": "(?<![\\w.-])(?:[0-9]+(?:\\.[0-9]+)?|\\.[0-9]+)(?:px|rem|em|vw|vh|ch|fr|ms|s|deg|rad|turn|%)?(?![\\w-])" },
+        { "name": "variable.other.token.moss", "match": "\\b[A-Za-z_][\\w-]*(?:\\.[A-Za-z_][\\w-]*)+\\b" },
+        { "name": "punctuation.separator.key-value.moss", "match": ":" }
+      ]
+    }
+  }
+}

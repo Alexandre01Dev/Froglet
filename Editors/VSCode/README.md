@@ -5,7 +5,22 @@ declarations. Its grammar, language
 configuration, snippets, keywords, native functions, and event names are generated from the shared metadata under
 `Editors/Language`.
 
-Features include:
+## MOSS (`.moss`)
+
+The extension registers a separate `moss` language, without starting Froglet providers. Its hand-maintained TextMate
+syntax recognizes typed MOSS declaration-shaped `tokens`, `breakpoints`, and `style name extends parent` blocks,
+including nested states, breakpoint at-rules, comments, units and dotted token references. Outside those blocks it
+includes VS Code's built-in `source.css` grammar for ordinary CSS selectors, custom properties, URLs and at-rules. Block
+comment toggling works for both modes; typed MOSS also highlights `//` comments. Bracket pairs and basic indentation are
+configured, but no MOSS formatter is registered.
+
+This is lexical highlighting only, not a mode selector or parser: typed declarations need the opening brace on the
+same line, ambiguous CSS selectors can resemble typed declarations, and CSS details depend on the built-in grammar.
+LillyFrame's typed MOSS and standard CSS web pass-through are separate host-selected modes; no mode is inferred here.
+There is no MOSS LSP, semantic diagnostics/completion, or `.moss`-to-Froglet module provider. For full VS Code CSS
+language services in a standard CSS file, manually change its language mode to CSS; this does not enable typed MOSS.
+
+Features for Froglet include:
 
 - syntax highlighting for implemented keywords, `null`, literals, annotations, and canonical/native type names;
 - comment toggling, automatic closing pairs, brace matching, and formatting for blocks and collection literals;

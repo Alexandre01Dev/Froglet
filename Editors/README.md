@@ -1,5 +1,22 @@
 # Froglet Editor Tooling
 
+## MOSS and future languages
+
+`.moss` is separate from `.flet`. LillyFrame defines two **explicit host-selected modes**: historical typed MOSS
+(`tokens`, `style name extends`, nested states/breakpoints) and standard CSS web pass-through. Neither editors nor file
+extensions choose the compiler mode. Highlighting is heuristic, not validation; CSS may contain names that resemble typed
+MOSS. No MOSS semantic LSP, editor formatter, or `.moss`-to-Froglet module provider is implemented here.
+
+| Editor | Current `.moss` support |
+|---|---|
+| VS Code | Separate file type and lexical typed-MOSS rules, with the built-in CSS grammar as fallback. |
+| Neovim | Separate file type, typed-MOSS syntax overlay and built-in CSS syntax fallback. |
+| JetBrains | Experimental distinct file type and shallow lexer for typed MOSS and common CSS tokens; IDE integration not yet verified. |
+
+See each editor's README for setup and limitations. MOSS editor files are independent of the Froglet-only generated
+metadata in `Language/froglet-language.json`; they are not generated Froglet artifacts. User-defined language packages,
+registration and a language-server protocol are future work, not an arbitrary plugin-loading mechanism.
+
 Editor integrations share a reviewed language description in `Language/froglet-language.json`. Schema version 14
 tracks a curated set of implemented syntax, canonical/native types and interfaces, real-time/allocation properties,
 both variable layouts, modules, classes, typed constructors, List/Map expressions, collection and integer-range loops,

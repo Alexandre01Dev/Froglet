@@ -4,7 +4,22 @@ This frontend-only IntelliJ Platform plugin supports `.flet` files in Rider and 
 It follows the syntax implemented by the current Froglet C# lexer and parser rather than advertising unfinished
 design-target features.
 
-Implemented editor features:
+## MOSS (`.moss`) status
+
+The plugin registers an experimental `MOSS` file type and a separate, permissive lexical highlighter. It recognizes
+same-line typed `tokens`, `breakpoints` and `style name extends parent` headers, comments, numbers with units,
+selectors, strings, URLs and at-rules. Its flat PSI does not parse or validate either mode. This is **not** JetBrains'
+CSS grammar or full CSS support: properties, nested constructs and arbitrary CSS are only partially colored. The lexer
+and plugin descriptor have unit tests; interactive IDE registration/highlighting has not yet been verified. No
+Froglet lexer, providers or formatter are used for `.moss`.
+
+If your JetBrains IDE provides CSS support, you can instead associate `*.moss` with its CSS file type in **Settings >
+Editor > File Types** for standard CSS highlighting; availability and CSS features depend on the IDE. This is not typed
+MOSS support and CSS validation may reject typed MOSS. LillyFrame's historical typed MOSS and standard CSS web
+pass-through are explicit, separate host-selected modes; file association does not choose either. There is no MOSS
+semantic LSP, editor formatter, or `.moss`-to-Froglet module provider yet.
+
+Implemented Froglet editor features:
 
 - file type registration and a permissive PSI structure for groups and blocks;
 - highlighting for implemented keywords, `null`, Boolean/number/string literals, canonical/native type names,
