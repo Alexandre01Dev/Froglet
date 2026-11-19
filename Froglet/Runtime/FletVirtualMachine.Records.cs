@@ -4,6 +4,53 @@ namespace Froglet.Runtime;
 
 public sealed partial class FletVirtualMachine
 {
+    internal bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
+        IsRuntimeValueAssignableTo(_module, value, expectedTypeName);
+
+    internal static bool IsRuntimeValueAssignableTo(
+        BytecodeModule module, FletValue value, string expectedTypeName)
+    {
+        while (true)
+        {
+            if (FletTypeFacts.IsNullableType(expectedTypeName))
+            {
+                if (value.Kind == FletValueKind.Null)
+                    return true;
+                expectedTypeName = FletTypeFacts.GetNonNullableTypeName(expectedTypeName);
+                continue;
+            }
+            if (!FletTypeFacts.TryGetResultTypes(expectedTypeName, out string successType, out string errorType))
+                break;
+            if (value.Kind != FletValueKind.Enum || value.AsEnum().EnumName != FletTypeFacts.Result ||
+                value.AsEnum().Payload.Count != 1)
+            {
+                return false;
+            }
+            expectedTypeName = value.AsEnum().VariantName switch
+            {
+                "Ok" => successType,
+                "Err" => errorType,
+                _ => string.Empty
+            };
+            if (expectedTypeName.Length == 0)
+                return false;
+            value = value.AsEnum().Payload[0];
+        }
+        if (module.TryGetRecordDefinition(expectedTypeName, out FletRecordDefinition? recordDefinition))
+        {
+            return value.Kind == FletValueKind.Record &&
+                ReferenceEquals(value.AsRecord().Definition, recordDefinition);
+        }
+        if (value.Kind == FletValueKind.Record)
+            return expectedTypeName == FletTypeFacts.Any;
+        if (value.Kind == FletValueKind.Function && FletTypeFacts.IsFunctionType(expectedTypeName) &&
+            !ReferenceEquals(value.AsClosure().Owner._module, module))
+        {
+            return false;
+        }
+        return FletTypeFacts.IsValueAssignableTo(value, expectedTypeName);
+    }
+
     private FletRuntimeError? ExecuteMakeRecord(Instruction instruction)
     {
         if ((uint)instruction.Operand >= (uint)_module.Records.Count)
@@ -17,7 +64,7 @@ public sealed partial class FletVirtualMachine
         FletValue[] fields = _stack.AsSpan(start, count).ToArray();
         for (int index = 0; index < count; index++)
         {
-            if (!FletTypeFacts.IsValueAssignableTo(
+            if (!IsRuntimeValueAssignableTo(
                     fields[index], definition.Fields[index].RuntimeTypeName ?? definition.Fields[index].TypeName))
             {
                 return Error("FLET2005", $"Record field '{definition.Name}.{definition.Fields[index].Name}' " +
@@ -67,7 +114,7 @@ public sealed partial class FletVirtualMachine
             !ReferenceEquals(receiver.AsRecord().Definition, definition))
             return Error("FLET2005", $"Expected record '{definition!.Name}'.", instruction.Span);
         FletRecordFieldDefinition field = definition.Fields[fieldIndex];
-        if (!FletTypeFacts.IsValueAssignableTo(value, field.RuntimeTypeName ?? field.TypeName))
+        if (!IsRuntimeValueAssignableTo(value, field.RuntimeTypeName ?? field.TypeName))
         {
             return Error("FLET2005", $"Record field '{definition.Name}.{field.Name}' expects '{field.TypeName}', " +
                 $"found '{FletTypeFacts.GetTypeName(value)}'.", instruction.Span);

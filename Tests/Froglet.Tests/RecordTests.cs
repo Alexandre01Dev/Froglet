@@ -139,6 +139,79 @@ public sealed class RecordTests
     }
 
     [Fact]
+    public void RuntimeRecordIdentity_IsSharedByVmInstancesOfTheSameCompiledModule()
+    {
+        const string source = """
+            record Person { name: String }
+            var person = Person(name: "Ada");
+            fun read(value: Person): String { return value.name; }
+            fun identity(value: Person): Person { return value; }
+            """;
+        FletCompilationResult compilation = Compile(source);
+        using FletVirtualMachine firstVm = Start(compilation);
+        using FletVirtualMachine secondVm = Start(compilation);
+        Assert.True(firstVm.TryGetGlobal("person", out FletValue person));
+
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, Host).CompileFunction("read");
+        Assert.False(il.IsSuccess);
+        Assert.Equal(FletIlFallbackCode.RecordUnsupported, il.Reason?.Code);
+
+        FletExecutionResult result = secondVm.InvokeFunction("read", [person]);
+        Assert.True(result.IsSuccess, result.Error?.ToString());
+        Assert.Equal(FletValue.FromString("Ada"), result.Value);
+        FletExecutionResult returned = secondVm.InvokeFunction("identity", [person]);
+        Assert.True(returned.IsSuccess, returned.Error?.ToString());
+        Assert.Equal(person, returned.Value);
+    }
+
+    [Fact]
+    public void RuntimeRecordIdentity_IsDifferentForIndependentCompilations()
+    {
+        const string source = """
+            record Person { name: String }
+            var person = Person(name: "Ada");
+            fun read(value: Person): String { return value.name; }
+            fun returnAsPerson(value: Any): Person { return value; }
+            export class Holder {
+                Person? value;
+            }
+            export Holder holder = Holder();
+            fun wrap(value: Any): Result<Any, String> { return Ok(value); }
+            fun readResult(value: Result<Person, String>): String {
+                return match (value) { Ok(person) => person.name, Err(message) => message };
+            }
+            """;
+        FletCompilationResult firstCompilation = Compile(source);
+        FletCompilationResult secondCompilation = Compile(source);
+        using FletVirtualMachine firstVm = Start(firstCompilation);
+        using FletVirtualMachine secondVm = Start(secondCompilation);
+        Assert.True(firstVm.TryGetGlobal("person", out FletValue foreignPerson));
+
+        FletExecutionResult argumentResult = secondVm.InvokeFunction("read", [foreignPerson]);
+        Assert.False(argumentResult.IsSuccess);
+        Assert.Equal("FLET2005", argumentResult.Error?.Code);
+        Assert.DoesNotContain('\u001F', argumentResult.Error!.Message);
+        FletFieldHandle field = secondVm.GetExportedObject("holder").GetField("value");
+        ArgumentException fieldError = Assert.Throws<ArgumentException>(() => field.SetValue(foreignPerson));
+        Assert.DoesNotContain('\u001F', fieldError.Message);
+        Assert.True(secondVm.TryGetGlobal("person", out FletValue localPerson));
+        field.SetValue(localPerson);
+        Assert.Equal(localPerson, field.GetValue());
+
+        FletExecutionResult returnResult = secondVm.InvokeFunction("returnAsPerson", [foreignPerson]);
+        Assert.False(returnResult.IsSuccess);
+        Assert.Equal("FLET2006", returnResult.Error?.Code);
+        Assert.DoesNotContain('\u001F', returnResult.Error!.Message);
+
+        FletExecutionResult wrapped = firstVm.InvokeFunction("wrap", [foreignPerson]);
+        Assert.True(wrapped.IsSuccess, wrapped.Error?.ToString());
+        FletExecutionResult resultArgument = secondVm.InvokeFunction("readResult", [wrapped.Value]);
+        Assert.False(resultArgument.IsSuccess);
+        Assert.Equal("FLET2005", resultArgument.Error?.Code);
+        Assert.DoesNotContain('\u001F', resultArgument.Error!.Message);
+    }
+
+    [Fact]
     public void Execute_ConstructorAndWithExpressionsEvaluateOnceInSourceOrder()
     {
         using FletVirtualMachine vm = Start(Compile("""
@@ -172,6 +245,149 @@ public sealed class RecordTests
     }
 
     [Fact]
+    public void Execute_DisplayBudgetBoundsSharedDagAndRendersReachableCycles()
+    {
+        using FletVirtualMachine vm = Start(Compile("""
+            record Tree { left: Tree?, right: Tree? }
+            record Loop { links: List }
+            struct TreeWrapper { Tree? tree; }
+            class SelfText {
+                fun toString(): String { return str(this); }
+            }
+            var tree = Tree(left: null, right: null);
+            for (index in 0..15) {
+                tree = Tree(left: tree, right: tree);
+            }
+            var dagText = str(tree);
+            var wrapper = TreeWrapper();
+            wrapper.tree = tree;
+            var wrappedDagText = str(wrapper);
+            var selfText = SelfText();
+            var selfDisplay = str(selfText);
+            var links = [];
+            var loop = Loop(links: links);
+            links.add(loop);
+            var cycleText = str(loop);
+            var many = [];
+            for (index in 0..5000) { many.add(1); }
+            var wideText = str(many);
+            """));
+
+        Assert.True(vm.TryGetGlobal("dagText", out FletValue dagText));
+        Assert.True(dagText.AsString().Length <= 16_384);
+        Assert.Contains("<output-limit>", dagText.AsString(), StringComparison.Ordinal);
+        Assert.True(vm.TryGetGlobal("wrappedDagText", out FletValue wrappedDagText));
+        Assert.True(wrappedDagText.AsString().Length <= 16_384);
+        Assert.Contains("<output-limit>", wrappedDagText.AsString(), StringComparison.Ordinal);
+        Assert.True(vm.TryGetGlobal("selfDisplay", out FletValue selfDisplay));
+        Assert.Equal("<cycle>", selfDisplay.AsString());
+        Assert.True(vm.TryGetGlobal("cycleText", out FletValue cycleText));
+        Assert.Contains("<cycle>", cycleText.AsString(), StringComparison.Ordinal);
+        Assert.True(vm.TryGetGlobal("wideText", out FletValue wideText));
+        Assert.True(wideText.AsString().Length <= 16_384);
+        Assert.Contains("<output-limit>", wideText.AsString(), StringComparison.Ordinal);
+        string huge = new('x', 20_000);
+        string displayed = FletValue.FromString(huge).ToDisplayString();
+        Assert.True(displayed.Length <= 16_384);
+        Assert.EndsWith("<output-limit>", displayed, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Execute_RecordsReachableThroughMutableContainersKeepConsistentEqualityAndHashing()
+    {
+        using FletVirtualMachine vm = Start(Compile("""
+            record Loop { links: List, tag: Int }
+            var links = [];
+            var loop = Loop(links: links, tag: 1);
+            links.add(loop);
+            var otherLinks = [];
+            var otherLoop = Loop(links: otherLinks, tag: 1);
+            otherLinks.add(otherLoop);
+            var shared = Loop(links: links, tag: 1);
+            var flat = Loop(links: [], tag: 2);
+            var sameFlat = Loop(links: [], tag: 2);
+            """));
+
+        Assert.True(vm.TryGetGlobal("loop", out FletValue loop));
+        Assert.True(vm.TryGetGlobal("otherLoop", out FletValue otherLoop));
+        Assert.True(vm.TryGetGlobal("shared", out FletValue shared));
+        Assert.True(vm.TryGetGlobal("flat", out FletValue flat));
+        Assert.True(vm.TryGetGlobal("sameFlat", out FletValue sameFlat));
+
+        // Record/enum traversal never crosses a List or Map, so a record reachable from its own list
+        // field is not a structural cycle: equality and hashing terminate instead of recursing.
+        Assert.True(loop.Equals(loop));
+        Assert.Equal(loop.GetHashCode(), loop.GetHashCode());
+        // List fields carry reference identity, so two separately built loops stay distinct values.
+        Assert.False(loop.Equals(otherLoop));
+        // The same list instance in two records makes them equal, and the hash must follow.
+        Assert.True(loop.Equals(shared));
+        Assert.Equal(loop.GetHashCode(), shared.GetHashCode());
+        Assert.False(flat.Equals(sameFlat));
+
+        FletValue[] values = [loop, otherLoop, shared, flat, sameFlat];
+        foreach (FletValue left in values)
+        {
+            foreach (FletValue right in values)
+            {
+                if (left.Equals(right))
+                    Assert.Equal(left.GetHashCode(), right.GetHashCode());
+            }
+        }
+
+        Dictionary<FletValue, int> keyed = [];
+        for (int index = 0; index < values.Length; index++)
+            keyed[values[index]] = index;
+        Assert.Equal(4, keyed.Count);
+        Assert.Equal(2, keyed[loop]);
+        Assert.Contains("<cycle>", loop.ToDisplayString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void Execute_DisplayBudgetIsThreadSafeAndIndependentBetweenTopLevelCalls()
+    {
+        FletValue value = FletValue.FromString(new string('x', 20_000));
+        string?[] displays = new string?[8];
+        Parallel.For(0, displays.Length, index => displays[index] = value.ToDisplayString());
+        Assert.All(displays, display =>
+        {
+            Assert.NotNull(display);
+            Assert.True(display.Length <= 16_384);
+            Assert.EndsWith("<output-limit>", display, StringComparison.Ordinal);
+        });
+        Assert.Equal("ok", FletValue.FromString("ok").ToDisplayString());
+    }
+
+    [Theory]
+    [InlineData(63)]
+    [InlineData(64)]
+    [InlineData(65)]
+    public void Execute_RuntimeRecordIdentitySurvivesDeepGenericTypeNesting(int nesting)
+    {
+        string resultType = "Person";
+        string value = "Person(name: \"Ada\")";
+        for (int depth = 0; depth < nesting; depth++)
+        {
+            resultType = $"Result<{resultType}, String>";
+            value = $"Ok({value})";
+        }
+        FletCompilationResult compilation = Compile($"record Person {{ name: String }}\n" +
+            $"{resultType} nested = {value};\n" +
+            $"fun accept(value: {resultType}): Int {{ return 1; }}");
+        using FletVirtualMachine firstVm = Start(compilation);
+        using FletVirtualMachine sameModuleVm = Start(compilation);
+        Assert.True(firstVm.TryGetGlobal("nested", out FletValue nested));
+        Assert.True(sameModuleVm.InvokeFunction("accept", [nested]).IsSuccess);
+        using FletVirtualMachine otherCompilation = Start(Compile($"record Person {{ name: String }}\n" +
+            $"{resultType} nested = {value};\n" +
+            $"fun accept(value: {resultType}): Int {{ return 1; }}"));
+        FletExecutionResult rejected = otherCompilation.InvokeFunction("accept", [nested]);
+        Assert.False(rejected.IsSuccess);
+        Assert.Equal("FLET2005", rejected.Error?.Code);
+        Assert.DoesNotContain('\u001F', rejected.Error!.Message);
+    }
+
+    [Fact]
     public void Execute_DeepNestedRecordEqualityAndHashingAreStackSafe()
     {
         using FletVirtualMachine vm = Start(Compile("""
@@ -189,7 +405,7 @@ public sealed class RecordTests
         Assert.True(vm.TryGetGlobal("left", out FletValue left));
         Assert.True(vm.TryGetGlobal("right", out FletValue right));
         Assert.Equal(left.GetHashCode(), right.GetHashCode());
-        Assert.Contains("<depth-limit>", left.ToDisplayString(), StringComparison.Ordinal);
+        Assert.Contains("<output-limit>", left.ToDisplayString(), StringComparison.Ordinal);
     }
 
     [Theory]

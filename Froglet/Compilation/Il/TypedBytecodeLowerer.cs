@@ -157,7 +157,7 @@ internal sealed class TypedBytecodeLowerer(
             : null;
 
     private bool ContainsRecordRuntimeType(string? typeName) => typeName is not null &&
-        _module.Records.Any(record => typeName.Contains(record.RuntimeTypeName, StringComparison.Ordinal));
+        _module.Records.Any(record => typeName.Contains(record.RuntimeTypeKey, StringComparison.Ordinal));
 
     private bool TryGetSignature(
         FletFunction function,

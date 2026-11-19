@@ -211,10 +211,11 @@ internal sealed partial class BytecodeCompiler
         public ModuleState Module { get; } = module;
         public bool IsExported { get; } = isExported;
         public List<RecordFieldBuilder> Fields { get; } = [];
-        public string RuntimeTypeName => FletRecordDefinition.CreateRuntimeTypeName(Module.Source.SourceIndex, Id);
+        public string RuntimeTypeKey =>
+            FletRecordDefinition.CreateRuntimeTypeKey(Module.Source.SourceIndex, Id);
 
         public FletRecordDefinition ToDefinition(Func<ModuleState, string, string> normalizeTypeName) =>
-            new(Id, Name, RuntimeTypeName, Fields.Select(field =>
+            new(Id, Name, RuntimeTypeKey, Fields.Select(field =>
                 new FletRecordFieldDefinition(field.Name, field.TypeName)
                 {
                     RuntimeTypeName = BytecodeCompiler.NormalizeRuntimeTypeName(

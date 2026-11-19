@@ -14,5 +14,5 @@ internal interface IFletObjectRuntime
 
     int GetObjectHashCode(FletObject value);
 
-    string GetObjectDisplayString(FletObject value);
+    string GetObjectDisplayString(FletObject value, FletValueDisplayContext context, int depth);
 }

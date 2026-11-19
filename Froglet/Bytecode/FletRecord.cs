@@ -7,15 +7,18 @@ public sealed record FletRecordDefinition(
     IReadOnlyList<FletRecordFieldDefinition> Fields)
 {
     internal FletRecordDefinition(
-        int id, string name, string runtimeTypeName, IReadOnlyList<FletRecordFieldDefinition> fields)
+        int id, string name, string runtimeTypeKey, IReadOnlyList<FletRecordFieldDefinition> fields)
         : this(id, name, fields)
     {
-        RuntimeTypeName = runtimeTypeName;
+        RuntimeTypeKey = runtimeTypeKey;
     }
 
-    internal string RuntimeTypeName { get; init; } = string.Empty;
+    /// <summary>A deterministic key resolved within a module; the definition object is nominal identity.</summary>
+    internal string RuntimeTypeKey { get; init; } = string.Empty;
 
-    internal static string CreateRuntimeTypeName(int sourceIndex, int recordId) =>
+    internal const char RuntimeTypeDisplaySeparator = '\u001E';
+
+    internal static string CreateRuntimeTypeKey(int sourceIndex, int recordId) =>
         $"\u001Frecord:{sourceIndex}:{recordId}";
 }
 

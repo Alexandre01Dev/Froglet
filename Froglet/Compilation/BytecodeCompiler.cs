@@ -1,3 +1,4 @@
+using System.Text;
 using Froglet.Bytecode;
 using Froglet.Compilation.Semantics;
 using Froglet.Diagnostics;
@@ -1401,12 +1402,11 @@ internal sealed partial class BytecodeCompiler
         }
     }
 
-    private static bool HaveMatchingSignatures(MethodBuilder left, MethodBuilder right)
+    private bool HaveMatchingSignatures(MethodBuilder left, MethodBuilder right)
     {
-        if (left.Parameters.Count != right.Parameters.Count)
-            return false;
-        if (!string.Equals(left.ReturnType?.Name ?? FletTypeFacts.Any, right.ReturnType?.Name ?? FletTypeFacts.Any,
-                StringComparison.Ordinal))
+        if (left.Parameters.Count != right.Parameters.Count ||
+            !HaveMatchingTypeNames(left.DeclaringType.Module, left.ReturnType?.Name ?? FletTypeFacts.Any,
+                right.DeclaringType.Module, right.ReturnType?.Name ?? FletTypeFacts.Any))
         {
             return false;
         }
@@ -1415,15 +1415,60 @@ internal sealed partial class BytecodeCompiler
         {
             ParameterSyntax leftParameter = left.Parameters[index];
             ParameterSyntax rightParameter = right.Parameters[index];
-            if (leftParameter.IsReference != rightParameter.IsReference)
+            if (leftParameter.IsReference != rightParameter.IsReference ||
+                !HaveMatchingTypeNames(left.DeclaringType.Module,
+                    leftParameter.Type?.Name ?? FletTypeFacts.Any,
+                    right.DeclaringType.Module,
+                    rightParameter.Type?.Name ?? FletTypeFacts.Any))
+            {
                 return false;
-            string leftType = leftParameter.Type?.Name ?? FletTypeFacts.Any;
-            string rightType = rightParameter.Type?.Name ?? FletTypeFacts.Any;
-            if (!string.Equals(leftType, rightType, StringComparison.Ordinal))
-                return false;
+            }
         }
 
         return true;
+    }
+
+    private static bool HaveMatchingTypeNames(
+        ModuleState leftModule, string leftTypeName, ModuleState rightModule, string rightTypeName)
+    {
+        bool leftNullable = FletTypeFacts.IsNullableType(leftTypeName);
+        bool rightNullable = FletTypeFacts.IsNullableType(rightTypeName);
+        if (leftNullable != rightNullable)
+            return false;
+        string leftType = FletTypeFacts.GetNonNullableTypeName(leftTypeName);
+        string rightType = FletTypeFacts.GetNonNullableTypeName(rightTypeName);
+
+        bool leftIsRecord = leftModule.Records.TryGetValue(leftType, out RecordBuilder? leftRecord);
+        bool rightIsRecord = rightModule.Records.TryGetValue(rightType, out RecordBuilder? rightRecord);
+        if (leftIsRecord || rightIsRecord)
+            return leftIsRecord && rightIsRecord && ReferenceEquals(leftRecord, rightRecord);
+
+        if (FletTypeFacts.TryGetFunctionType(leftType, out string[] leftParameters, out string leftReturn) &&
+            FletTypeFacts.TryGetFunctionType(rightType, out string[] rightParameters, out string rightReturn))
+        {
+            return leftParameters.Length == rightParameters.Length &&
+                leftParameters.Select((parameter, index) => HaveMatchingTypeNames(
+                    leftModule, parameter, rightModule, rightParameters[index])).All(matches => matches) &&
+                HaveMatchingTypeNames(leftModule, leftReturn, rightModule, rightReturn);
+        }
+
+        int leftGenericStart = leftType.IndexOf('<');
+        int rightGenericStart = rightType.IndexOf('<');
+        if (leftGenericStart > 0 || rightGenericStart > 0)
+        {
+            if (leftGenericStart <= 0 || rightGenericStart <= 0 ||
+                !string.Equals(leftType[..leftGenericStart], rightType[..rightGenericStart], StringComparison.Ordinal))
+            {
+                return false;
+            }
+            string[] leftArguments = TypeAnalysisFacts.SplitTypeArguments(leftType[(leftGenericStart + 1)..^1]);
+            string[] rightArguments = TypeAnalysisFacts.SplitTypeArguments(rightType[(rightGenericStart + 1)..^1]);
+            return leftArguments.Length == rightArguments.Length &&
+                leftArguments.Select((argument, index) => HaveMatchingTypeNames(
+                    leftModule, argument, rightModule, rightArguments[index])).All(matches => matches);
+        }
+
+        return string.Equals(leftType, rightType, StringComparison.Ordinal);
     }
 
     private void DeclareField(ClassBuilder classBuilder, VariableDeclarationSyntax field)
@@ -5531,62 +5576,42 @@ internal sealed partial class BytecodeCompiler
         return runtimeTypeName == typeName ? null : runtimeTypeName;
     }
 
-    private string EncodeRuntimeTypeName(ModuleState module, string typeName) =>
-        EncodeRuntimeTypeName(module, typeName, new HashSet<string>(StringComparer.Ordinal));
-
-    private string EncodeRuntimeTypeName(ModuleState module, string typeName, HashSet<string> activeTypes)
+    private string EncodeRuntimeTypeName(ModuleState module, string typeName)
     {
-        if (activeTypes.Count >= 64 || !activeTypes.Add(typeName))
-            return typeName;
-        try
+        StringBuilder result = new(typeName.Length);
+        int index = 0;
+        while (index < typeName.Length)
         {
-            if (FletTypeFacts.TryGetFunctionType(typeName, out string[] functionParameters,
-                    out string functionReturnType))
+            if (!IsTypeNameStart(typeName[index]))
             {
-                return FletTypeFacts.MakeFunctionType(
-                    functionParameters.Select(parameterType =>
-                        EncodeRuntimeTypeName(module, parameterType, activeTypes)),
-                    EncodeRuntimeTypeName(module, functionReturnType, activeTypes));
+                result.Append(typeName[index++]);
+                continue;
             }
-            if (typeName.Length > 1 && typeName.EndsWith("?", StringComparison.Ordinal))
+
+            int end = ConsumeTypeNameSegment(typeName, index);
+            while (end + 1 < typeName.Length && typeName[end] == '.' && IsTypeNameStart(typeName[end + 1]))
+                end = ConsumeTypeNameSegment(typeName, end + 1);
+
+            string name = typeName[index..end];
+            if (module.Records.TryGetValue(name, out RecordBuilder? record) && record is not null)
             {
-                return EncodeRuntimeTypeName(module, FletTypeFacts.GetNonNullableTypeName(typeName), activeTypes) + "?";
+                result.Append(record.RuntimeTypeKey);
+                result.Append(FletRecordDefinition.RuntimeTypeDisplaySeparator);
             }
-            if (FletTypeFacts.TryGetOptionalValueType(typeName, out string optionalType))
-                return FletTypeFacts.MakeOptionalType(EncodeRuntimeTypeName(module, optionalType, activeTypes));
-            if (FletTypeFacts.TryGetResultTypes(typeName, out string successType, out string errorType))
-            {
-                return FletTypeFacts.MakeResultType(
-                    EncodeRuntimeTypeName(module, successType, activeTypes),
-                    EncodeRuntimeTypeName(module, errorType, activeTypes));
-            }
-            if (FletTypeFacts.TryGetListElementType(typeName, out string elementType))
-                return FletTypeFacts.MakeListType(EncodeRuntimeTypeName(module, elementType, activeTypes));
-            if (FletTypeFacts.TryGetMapTypes(typeName, out string keyType, out string valueType))
-            {
-                return FletTypeFacts.MakeMapType(
-                    EncodeRuntimeTypeName(module, keyType, activeTypes),
-                    EncodeRuntimeTypeName(module, valueType, activeTypes));
-            }
-            int genericStart = typeName.IndexOf('<');
-            if (genericStart > 0 && typeName.EndsWith('>'))
-            {
-                string genericName = typeName[..genericStart];
-                string[] arguments = TypeAnalysisFacts.SplitTypeArguments(typeName[(genericStart + 1)..^1]);
-                if (arguments.Length > 0 && arguments.All(argument => argument.Length < typeName.Length))
-                {
-                    return $"{genericName}<" + string.Join(", ", arguments.Select(argument =>
-                        EncodeRuntimeTypeName(module, argument, activeTypes))) + ">";
-                }
-            }
-            return module.Records.TryGetValue(typeName, out RecordBuilder? record) && record is not null
-                ? record.RuntimeTypeName
-                : typeName;
+            result.Append(name);
+            index = end;
         }
-        finally
-        {
-            activeTypes.Remove(typeName);
-        }
+        return result.ToString();
+    }
+
+    private static bool IsTypeNameStart(char value) => char.IsLetter(value) || value == '_';
+
+    private static int ConsumeTypeNameSegment(string typeName, int start)
+    {
+        int end = start + 1;
+        while (end < typeName.Length && (char.IsLetterOrDigit(typeName[end]) || typeName[end] == '_'))
+            end++;
+        return end;
     }
 
     private int AddConstant(FletValue value)

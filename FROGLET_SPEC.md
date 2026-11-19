@@ -1796,10 +1796,21 @@ var older = ada with { age: 38 };
 A local can be reassigned, but a field cannot be assigned or passed by `ref`. `with { field: value }` returns a fresh
 record value, including for an empty update. Unknown or repeated field names and incompatible values are compile errors;
 the source value is unchanged. Record type identity is nominal: a module alias refers to the same declaration, while two
-same-named records from different modules remain distinct. Equality and hashing compare that record identity and field
-values structurally. Display uses `RecordName(value, ...)` in declaration-field order. Equality and hashing traverse nested record/enum values
-iteratively; display emits `<depth-limit>` beyond 256 nested value levels. This also makes record values suitable as map
+same-named records from different modules or independently compiled modules remain distinct. The opaque VM identity is
+scoped to one compiled module instance; Froglet exposes no bytecode serialization ABI for persisting it. Equality and
+hashing compare that record identity and field values structurally. Equality and hashing traverse nested record/enum values
+iteratively, following record fields and enum payloads only: `List`, `Map` and class instances held in a record field
+keep reference identity, so a record reachable from its own list is not a structural cycle and still hashes. No
+structural cycle is therefore constructible today; if a future internal producer creates one, cyclic structural roots
+compare only by identity, so that `Equals` still implies an equal hash. Display uses `RecordName(value, ...)` in
+declaration-field order and has a per-render budget of 16,384 characters, 4,096 values, and
+256 nested levels; it emits `<output-limit>` when any budget is exhausted. This also makes record values suitable as map
 keys.
+
+Froglet `toString` hooks execute user code during display; the renderer carries its budget through synchronous, reentrant
+Froglet calls and bounds the returned text, but it is not a sandbox and cannot bound arbitrary native callback work or
+allocations performed before that callback returns. Equality/hash hooks reached through mutable object references can
+also execute user code and must not recursively compare or hash cyclic object graphs; such hooks are not sandboxed.
 
 Record immutability is shallow. Record fields cannot be rebound, and nested `struct` values retain their value-copy
 boundaries when records are built or read. Reference-like field values such as `List`, `Map`, Froglet class objects, and

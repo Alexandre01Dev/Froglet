@@ -12,8 +12,4 @@ internal sealed class FletEnumValue(string enumName, string variantName, IReadOn
     public override bool Equals(object? obj) => obj is FletEnumValue other && Equals(other);
 
     public override int GetHashCode() => FletValue.FromEnum(EnumName, VariantName, Payload).GetHashCode();
-
-    public string ToDisplayString(HashSet<object> visited, int depth) => Payload.Count == 0
-        ? VariantName
-        : $"{VariantName}({string.Join(", ", Payload.Select(value => value.ToDisplayString(visited, depth + 1)))})";
 }

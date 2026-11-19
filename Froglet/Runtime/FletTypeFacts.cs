@@ -1,3 +1,5 @@
+using System.Text;
+
 namespace Froglet.Runtime;
 
 /// <summary>Provides canonical Froglet type names and gradual assignability rules.</summary>
@@ -263,6 +265,27 @@ public static partial class FletTypeFacts
         return nonNullableTypeName;
     }
 
+    internal static string DisplayRuntimeTypeName(string runtimeTypeName)
+    {
+        StringBuilder result = new(runtimeTypeName.Length);
+        for (int index = 0; index < runtimeTypeName.Length; index++)
+        {
+            if (runtimeTypeName[index] == '\u001F')
+            {
+                int separator = runtimeTypeName.IndexOf('\u001E', index + 1);
+                if (separator < 0)
+                {
+                    result.Append("<record>");
+                    break;
+                }
+                index = separator;
+                continue;
+            }
+            result.Append(runtimeTypeName[index]);
+        }
+        return result.ToString();
+    }
+
     /// <summary>Gets the canonical runtime type name for a Froglet value.</summary>
     public static string GetTypeName(FletValue value) => value.Kind switch
     {
@@ -332,7 +355,7 @@ public static partial class FletTypeFacts
         if (value.Kind == FletValueKind.Object)
             return value.AsObject().ClassDefinition.IsAssignableTo(targetTypeName);
         if (value.Kind == FletValueKind.Record)
-            return value.AsRecord().IsType(targetTypeName);
+            return false; // Record identity needs the compiled module's definition table.
 
         return IsTypeAssignableTo(GetTypeName(value), targetTypeName);
     }

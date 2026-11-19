@@ -9,11 +9,8 @@ internal sealed class FletRecordValue(
     private readonly FletValue[] _fields = fields.ToArray();
 
     public FletRecordDefinition Definition { get; } = definition;
-    public int RecordId => Definition.Id;
     public string RecordName => Definition.Name;
     public int Count => _fields.Length;
-    public bool IsType(string typeName) =>
-        string.Equals(Definition.RuntimeTypeName, typeName, StringComparison.Ordinal);
     public FletValue GetField(int index) => _fields[index];
     public IReadOnlyList<FletValue> Fields => _fields;
 

@@ -113,6 +113,8 @@ public sealed class ModuleTests
         FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
         Assert.False(execution.IsSuccess);
         Assert.Equal("FLET2005", execution.Error?.Code);
+        Assert.Contains("Expected a value of type 'Person'", execution.Error!.Message, StringComparison.Ordinal);
+        Assert.DoesNotContain('\u001F', execution.Error.Message);
     }
 
     [Fact]
@@ -135,6 +137,129 @@ public sealed class ModuleTests
         FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
         Assert.False(execution.IsSuccess);
         Assert.Equal("FLET2005", execution.Error?.Code);
+        Assert.Contains("Expected a value of type 'other.Person'", execution.Error!.Message,
+            StringComparison.Ordinal);
+        Assert.DoesNotContain('\u001F', execution.Error.Message);
+        Assert.DoesNotContain('\u001E', execution.Error.Message);
+        Assert.DoesNotContain('\u001F', execution.Error.Message);
+    }
+
+    [Fact]
+    public void Compile_InterfaceAndOverrideSignaturesMatchAcrossRecordAliases()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include models.people as models;
+            import contracts.repo.IRepo;
+
+            class Repository : IRepo {
+                override fun echo(person: models.Person): models.Person { return person; }
+            }
+            var person = models.Person(name: "Ada");
+            var echoed = Repository().echo(person);
+            export String name = echoed.name;
+            """);
+        project.Write("models/people.flet", "export record Person { name: String }\n");
+        project.Write("contracts/repo.flet", """
+            import models.people.Person;
+            export interface IRepo {
+                fun echo(person: Person): Person;
+            }
+            """);
+
+        FletHost host = CreateStandardHost();
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        Assert.True(vm.TryGetGlobal("name", out FletValue name));
+        Assert.Equal(FletValue.FromString("Ada"), name);
+    }
+
+    [Fact]
+    public void Compile_InterfaceOverrideRejectsDifferentNominalRecordDefinitions()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include models.people as models;
+            include other.people as other;
+            import contracts.repo.IRepo;
+
+            class Repository : IRepo {
+                override fun echo(person: other.Person): other.Person { return person; }
+            }
+            """);
+        project.Write("models/people.flet", "export record Person { name: String }\n");
+        project.Write("other/people.flet", "export record Person { name: String }\n");
+        project.Write("contracts/repo.flet", """
+            import models.people.Person;
+            export interface IRepo {
+                fun echo(person: Person): Person;
+            }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1425");
+        Assert.Null(compilation.Module);
+    }
+
+    [Fact]
+    public void Compile_ClassOverrideSignaturesMatchAcrossRecordAliases()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include models.people as models;
+            import contracts.repo.Base;
+
+            class Derived extends Base {
+                override fun echo(person: models.Person): models.Person { return person; }
+            }
+            var person = models.Person(name: "Ada");
+            var echoed = Derived().echo(person);
+            export String name = echoed.name;
+            """);
+        project.Write("models/people.flet", "export record Person { name: String }\n");
+        project.Write("contracts/repo.flet", """
+            import models.people.Person;
+            export class Base {
+                fun echo(person: Person): Person { return person; }
+            }
+            """);
+
+        FletHost host = CreateStandardHost();
+        FletCompilationResult compilation = CompileFile(entryPath, host);
+        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+        using FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult execution = vm.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(vm.TryGetGlobal("name", out FletValue name));
+        Assert.Equal(FletValue.FromString("Ada"), name);
+    }
+
+    [Fact]
+    public void Compile_ClassOverrideRejectsDistinctRecordAliases()
+    {
+        using TemporaryModuleProject project = new();
+        string entryPath = project.Write("main.flet", """
+            include other.people as other;
+            import contracts.repo.Base;
+
+            class Derived extends Base {
+                override fun echo(person: other.Person): other.Person { return person; }
+            }
+            """);
+        project.Write("models/people.flet", "export record Person { name: String }\n");
+        project.Write("other/people.flet", "export record Person { name: String }\n");
+        project.Write("contracts/repo.flet", """
+            import models.people.Person;
+            export class Base {
+                fun echo(person: Person): Person { return person; }
+            }
+            """);
+
+        FletCompilationResult compilation = CompileFile(entryPath, CreateStandardHost());
+        Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1425");
+        Assert.Null(compilation.Module);
     }
 
     [Fact]

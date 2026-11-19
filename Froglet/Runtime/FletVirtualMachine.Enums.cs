@@ -20,7 +20,7 @@ public sealed partial class FletVirtualMachine
         for (int index = 0; index < payload.Length; index++)
         {
             string expectedType = variant.RuntimePayloadTypes?[index] ?? variant.PayloadTypes[index];
-            if (!FletTypeFacts.IsValueAssignableTo(payload[index], expectedType))
+            if (!IsRuntimeValueAssignableTo(payload[index], expectedType))
             {
                 return Error("FLET2005",
                     $"Enum variant '{definition.Name}.{variant.Name}' expects '{variant.PayloadTypes[index]}', " +

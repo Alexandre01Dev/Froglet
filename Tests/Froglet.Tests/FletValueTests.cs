@@ -16,6 +16,37 @@ public sealed class FletValueTests
     }
 
     [Fact]
+    public void ScalarEqualityAndHashingAllocateNoMemoryAfterWarmup()
+    {
+        FletValue integer = FletValue.FromInteger(42);
+        FletValue floatingPoint = FletValue.FromFloat(42.0);
+        FletValue text = FletValue.FromString("allocation-check");
+        FletValue sameText = FletValue.FromString("allocation-check");
+        int checksum = 0;
+        for (int index = 0; index < 20_000; index++)
+        {
+            checksum = unchecked(checksum + integer.GetHashCode() + text.GetHashCode());
+            if (!integer.Equals(floatingPoint) || !text.Equals(sameText))
+                throw new InvalidOperationException("Scalar value equality changed during allocation warmup.");
+        }
+
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        long allocatedBefore = GC.GetAllocatedBytesForCurrentThread();
+        for (int index = 0; index < 20_000; index++)
+        {
+            checksum = unchecked(checksum + integer.GetHashCode() + text.GetHashCode());
+            if (!integer.Equals(floatingPoint) || !text.Equals(sameText))
+                throw new InvalidOperationException("Scalar values stopped comparing equal.");
+        }
+        long allocatedBytes = GC.GetAllocatedBytesForCurrentThread() - allocatedBefore;
+
+        Assert.NotEqual(0, checksum);
+        Assert.Equal(0, allocatedBytes);
+    }
+
+    [Fact]
     public void Truthiness_MatchesFrogletRules()
     {
         Assert.False(FletValue.Null.IsTruthy());

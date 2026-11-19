@@ -53,4 +53,23 @@ public sealed class BytecodeModule
     public IReadOnlyList<FletRecordDefinition> Records { get; }
 
     public IReadOnlyList<FletEventHandler> EventHandlers { get; }
+
+    internal bool TryGetRecordDefinition(string typeName, out FletRecordDefinition? definition)
+    {
+        int displaySeparator = typeName.IndexOf(FletRecordDefinition.RuntimeTypeDisplaySeparator);
+        ReadOnlySpan<char> key = displaySeparator < 0 ? typeName : typeName.AsSpan(0, displaySeparator);
+        foreach (FletRecordDefinition record in Records)
+        {
+            if (key.SequenceEqual(record.RuntimeTypeKey.AsSpan()))
+            {
+                definition = record;
+                return true;
+            }
+        }
+        definition = null;
+        return false;
+    }
+
+    internal string GetDisplayTypeName(string runtimeTypeName) =>
+        FletTypeFacts.DisplayRuntimeTypeName(runtimeTypeName);
 }
