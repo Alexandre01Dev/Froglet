@@ -1,0 +1,20 @@
+// Immutable records, copy-with updates and structural equality (A7).
+record Person { name: String, age: Int }
+record Point { x: Int, y: Int }
+
+var ada = Person(name: "Ada", age: 36);
+var older = ada with { age: 37 };
+var renamed = older with { name: "Ada Lovelace" };
+
+print(ada.name);
+print(str(ada.age));
+print(renamed.name);
+print(str(renamed.age));
+print(str(ada == older));
+print(str(ada == Person(name: "Ada", age: 36)));
+
+var origin = Point(x: 0, y: 0);
+var moved = origin with { x: 3, y: 4 };
+print(str(origin.x + origin.y));
+print(str(moved.x + moved.y));
+print(str(origin == moved));

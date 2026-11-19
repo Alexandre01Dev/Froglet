@@ -1,0 +1,24 @@
+// Result, Ok/Err and the `?` propagation operator (A7).
+fun parseAge(raw: String): Result<Int, String> {
+    if (raw == "36") {
+        return Ok(36);
+    }
+    return Err("not a number: ${raw}");
+}
+
+fun doubled(raw: String): Result<Int, String> {
+    var age = parseAge(raw)?;
+    return Ok(age * 2);
+}
+
+fun show(outcome: Result<Int, String>): String {
+    return match (outcome) {
+        Ok(value) => "ok ${str(value)}",
+        Err(message) => "err ${message}"
+    };
+}
+
+print(show(parseAge("36")));
+print(show(parseAge("x")));
+print(show(doubled("36")));
+print(show(doubled("x")));

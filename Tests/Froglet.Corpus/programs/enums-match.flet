@@ -1,0 +1,24 @@
+// Closed enums, payload variants and exhaustive match with destructuring (A7).
+enum Direction { North, South }
+enum Shape { Circle(Float), Rect(Float, Float), Empty }
+
+fun describe(direction: Direction): String {
+    return match (direction) {
+        Direction.North => "north",
+        Direction.South => "south"
+    };
+}
+
+fun area(shape: Shape): Float {
+    return match (shape) {
+        Shape.Circle(radius) => 3.0 * radius * radius,
+        Shape.Rect(width, height) => width * height,
+        Shape.Empty => 0.0
+    };
+}
+
+print(describe(Direction.North));
+print(describe(Direction.South));
+print(str(area(Shape.Circle(2.0))));
+print(str(area(Shape.Rect(3.0, 4.0))));
+print(str(area(Shape.Empty)));

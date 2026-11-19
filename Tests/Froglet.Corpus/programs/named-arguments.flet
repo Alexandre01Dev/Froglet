@@ -1,0 +1,9 @@
+// Default parameters and named arguments, bound at compile time (A3).
+fun greet(name: String, greeting: String = "Hello", mark: String = "!") {
+    print("${greeting}, ${name}${mark}");
+}
+
+greet(name: "Ada");
+greet(name: "Grace", greeting: "Bonjour");
+greet(mark: "?", name: "Alan");
+greet("Katherine", "Hi");

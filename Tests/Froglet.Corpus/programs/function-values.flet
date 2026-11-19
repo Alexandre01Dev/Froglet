@@ -1,0 +1,8 @@
+// Function values that capture nothing, called directly and nested (A2).
+var twice = fun(x: Int): Int => x * 2;
+var add = fun(a: Int, b: Int): Int { return a + b; };
+
+print(str(twice(21)));
+print(str(add(2, 3)));
+print(str(twice(add(4, 6))));
+print(str((fun(): Int => 7)()));

@@ -1,0 +1,27 @@
+// Unit literals and the arithmetic rules the VM enforces (A6).
+var sum = 4px + 2px;
+var difference = 5em - 2em;
+var scaled = 1.5rem * 4;
+var scalarFirst = 2 * 3vw;
+var divided = 9vh / 3;
+var fraction = 50% ;
+var track = 2fr;
+var extent = 12.5vw;
+Length defaultExtent;
+
+print(str(sum));
+print(str(difference));
+print(str(scaled));
+print(str(scalarFirst));
+print(str(divided));
+print(str(fraction));
+print(str(track));
+print(str(defaultExtent));
+print(str(extent.value));
+print(str(extent.unit));
+
+// Durations and angles normalize to numbers.
+var durationSum = 500ms + 1s;
+var angleScaled = 90deg * 2;
+print(str(durationSum));
+print(str(angleScaled));

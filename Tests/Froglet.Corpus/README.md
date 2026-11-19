@@ -54,6 +54,31 @@ FROGLET_CORPUS_RECORD=1 dotnet test Tests/Froglet.Tests/Froglet.Tests.csproj --f
 To add a program: drop it in `programs/`, add an entry with `"expected": "record"`, record, then review the
 diff of `expected/` and `corpus.json` before committing. Never re-record to make a regression pass.
 
+## Coverage of the 0.2 language features
+
+The first 71 programs were extracted at phase A0, so they use nothing added since: no unit literals, no
+function values, no enums, no `Result`, no records. Ten programs were added to close that gap, one per
+delivered phase, because this corpus is also the acceptance suite for the native backend planned in
+`LILLYFRAME_PROMPT.md` — a construct no program here exercises is a construct no backend is held to.
+
+| Program | Feature | Recorded IL status |
+|---|---|---|
+| `units-arithmetic` | A6 unit literals, arithmetic, `.value`/`.unit` | `match` |
+| `string-interpolation` | A1 interpolation, escape, nesting | `match` |
+| `function-values` | A2 function values that capture nothing | `match` |
+| `closures-capture` | A2 closures that capture, fresh cell per iteration | `fallback:FLETIL1405` |
+| `named-arguments` | A3 defaults and named arguments | `match` |
+| `if-expression` | A4 `if` as an expression, `??` | `match` |
+| `child-blocks` | A5 trailing child block as `children` | `match` |
+| `enums-match` | A7 enums, payload variants, exhaustive `match` | `fallback:FLETIL1401` |
+| `result-propagation` | A7 `Result`, `Ok`/`Err`, `?` | `fallback:FLETIL1401` |
+| `records-with` | A7 immutable records, copy-with, equality | `match` |
+
+Read as a measurement, that table is the distance between the language and a backend that consumes the
+typed IR: seven of the ten are lowered, captured cells remain on the VM (`FLETIL1405`), and enum payload
+extraction is not lowered at all (`FLETIL1401`, `UnsupportedOpcode`), which `Result` inherits because it is
+built on the data-enum representation.
+
 ## Origin
 
 Extracted from inline snippets of `Tests/Froglet.Tests/*.cs` that print and run with only `std`, from

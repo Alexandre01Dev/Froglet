@@ -570,6 +570,86 @@
       "expected": "expected/value-realtime-policy-l49.out",
       "source": "Tests/Froglet.Tests/ValueRealtimePolicyTests.cs:49",
       "il": "match"
+    },
+    {
+      "id": "units-arithmetic",
+      "path": "programs/units-arithmetic.flet",
+      "entry": "script",
+      "expected": "expected/units-arithmetic.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A6 unit literals and arithmetic",
+      "il": "match"
+    },
+    {
+      "id": "string-interpolation",
+      "path": "programs/string-interpolation.flet",
+      "entry": "script",
+      "expected": "expected/string-interpolation.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A1 string interpolation",
+      "il": "match"
+    },
+    {
+      "id": "function-values",
+      "path": "programs/function-values.flet",
+      "entry": "script",
+      "expected": "expected/function-values.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A2 capture-free function values",
+      "il": "match"
+    },
+    {
+      "id": "closures-capture",
+      "path": "programs/closures-capture.flet",
+      "entry": "script",
+      "expected": "expected/closures-capture.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A2 closures that capture",
+      "il": "fallback:FLETIL1405"
+    },
+    {
+      "id": "named-arguments",
+      "path": "programs/named-arguments.flet",
+      "entry": "script",
+      "expected": "expected/named-arguments.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A3 defaults and named arguments",
+      "il": "match"
+    },
+    {
+      "id": "if-expression",
+      "path": "programs/if-expression.flet",
+      "entry": "script",
+      "expected": "expected/if-expression.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A4 if expression and ??",
+      "il": "match"
+    },
+    {
+      "id": "child-blocks",
+      "path": "programs/child-blocks.flet",
+      "entry": "script",
+      "expected": "expected/child-blocks.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A5 trailing child blocks",
+      "il": "match"
+    },
+    {
+      "id": "enums-match",
+      "path": "programs/enums-match.flet",
+      "entry": "script",
+      "expected": "expected/enums-match.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A7 enums and exhaustive match",
+      "il": "fallback:FLETIL1401"
+    },
+    {
+      "id": "result-propagation",
+      "path": "programs/result-propagation.flet",
+      "entry": "script",
+      "expected": "expected/result-propagation.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A7 Result and ? propagation",
+      "il": "fallback:FLETIL1401"
+    },
+    {
+      "id": "records-with",
+      "path": "programs/records-with.flet",
+      "entry": "script",
+      "expected": "expected/records-with.out",
+      "source": "LILLYFRAME_PROMPT.md phase coverage: A7 immutable records and with",
+      "il": "match"
     }
   ]
 }

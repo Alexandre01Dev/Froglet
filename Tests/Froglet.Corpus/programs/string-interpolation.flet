@@ -1,0 +1,8 @@
+// String interpolation and its escape (A1).
+var name = "Ada";
+var count = 2;
+print("hello ${name}");
+print("sum=${count + 3}");
+print("nested=${"inner ${count}"}");
+print("literal \$name");
+print("empty=${""}");

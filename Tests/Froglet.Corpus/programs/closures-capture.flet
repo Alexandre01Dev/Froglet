@@ -1,0 +1,14 @@
+// A closure that captures an outer variable, and a fresh cell per loop iteration (A2).
+var total = 0;
+var bump = fun() { total = total + 1; };
+bump();
+bump();
+print(str(total));
+
+var callbacks = [];
+for (i in 0..3) {
+    callbacks.add(fun(): Int => i);
+}
+print(str(callbacks[0]()));
+print(str(callbacks[1]()));
+print(str(callbacks[2]()));
