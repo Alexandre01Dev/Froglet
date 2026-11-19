@@ -15,27 +15,14 @@ FletHost host = new FletHostBuilder()
 string standardPath = Path.Combine(AppContext.BaseDirectory, "Froglet", "Interfaces", "std.fleti");
 string packagedStandard = File.ReadAllText(standardPath);
 string runtimeStandard = FletLibraryInterfaceGenerator.Generate(host, "std");
+if (!string.Equals(packagedStandard, runtimeStandard, StringComparison.Ordinal))
+{
+    Console.Error.WriteLine("std.fleti drift: packaged contract differs from the serialized runtime contract.");
+    Environment.ExitCode = 1;
+    return;
+}
 if (args.Contains("--audit-std", StringComparer.Ordinal))
 {
-    if (!string.Equals(packagedStandard, runtimeStandard, StringComparison.Ordinal))
-    {
-        Console.Error.WriteLine("std.fleti drift: packaged contract differs from the serialized runtime contract.");
-        foreach (string declaration in new[]
-                 {
-                     "/// Library version: 0.1.0", "/// Froglet API: V1", "native type Error {",
-                     "native property code: String;", "native property message: String;",
-                     "native property filePath: String;", "/// Writable: no."
-                 })
-        {
-            if (runtimeStandard.Contains(declaration, StringComparison.Ordinal) &&
-                !packagedStandard.Contains(declaration, StringComparison.Ordinal))
-            {
-                Console.Error.WriteLine($"Missing from packaged contract: {declaration}");
-            }
-        }
-        Environment.ExitCode = 1;
-        return;
-    }
     Console.WriteLine("std.fleti exactly matches the serialized runtime contract.");
     return;
 }

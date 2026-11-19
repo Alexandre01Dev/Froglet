@@ -42,17 +42,16 @@ export RestoreAdditionalProjectAuditSources="$feed_b"
 export NuGetAudit=false
 # run.sh checks its actual restore graph and each resolved nupkg hash against A, including its transitive dependency.
 "$root/Tests/Froglet.PackageSmoke/run.sh" "$feed_a" "$version" --expected-commit "$commit_a"
-# The separate exact audit must currently diagnose the known drift; normal smoke above stays green.
-if "$root/Tests/Froglet.PackageSmoke/run.sh" "$feed_a" "$version" --expected-commit "$commit_a" \
-    --audit-std >"$tmp/audit.log" 2>&1; then
-    echo "std.fleti now matches: review the contract TODO and update this drift regression" >&2; exit 1
-fi
-for expected in 'std.fleti drift:' 'Library version: 0.1.0' 'Froglet API: V1' 'native type Error {' \
-    'native property code: String;' 'native property message: String;' 'native property filePath: String;' \
-    'Writable: no.'; do
-    grep -F "$expected" "$tmp/audit.log" >/dev/null || { cat "$tmp/audit.log" >&2; exit 1; }
-done
-echo "Exact standard interface audit diagnosed the known drift."
+# Exact audit must pass, and its negative control must reject an altered copied interface.
+"$root/Tests/Froglet.PackageSmoke/run.sh" "$feed_a" "$version" --expected-commit "$commit_a" \
+    --audit-std >"$tmp/audit.log" 2>&1 || { cat "$tmp/audit.log" >&2; exit 1; }
+grep -F 'std.fleti exactly matches the serialized runtime contract.' "$tmp/audit.log" >/dev/null || {
+    cat "$tmp/audit.log" >&2; exit 1;
+}
+grep -F 'Audit rejected a deliberately modified standard interface.' "$tmp/audit.log" >/dev/null || {
+    cat "$tmp/audit.log" >&2; exit 1;
+}
+echo "Exact standard interface audit and negative control passed."
 
 # Mixing any one of the three archives from the other real feed must fail provenance inspection.
 mkdir "$tmp/mixed"

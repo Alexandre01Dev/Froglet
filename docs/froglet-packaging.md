@@ -69,10 +69,11 @@ code is compiled.
 
 A direct package consumer gets `Froglet/Interfaces/std.fleti` in build and publish output. This file is a tooling
 contract; Froglet execution uses native descriptors registered by `StandardFletModule`, not the file itself. The
-existing checked-in contract predates the current renderer. Specifically, it lacks `native type Error` with
-`code`, `message`, and `filePath`, the `Library version: 0.1.0` and `Froglet API: V1` headers, and `Writable: no.`
-property annotations; formatting also differs. The smoke test checks the `print`, `str` and `String.toUpper`
-signatures against runtime metadata and executes them; it does not assert complete contract parity.
+checked-in standard interface is synchronized with the serialized live descriptor, including `Error` properties,
+version headers and writable annotations. The package consumer requires exact text equality with
+`FletLibraryInterfaceGenerator.Generate(host, "std")` in both build and publish output. It additionally exercises
+`print`, `str` and `String.toUpper` at runtime. Other layouts such as transitive content through an intermediate
+package have not been verified.
 
 For an exact audit against `FletLibraryInterfaceGenerator.Generate(host, "std")`, run:
 
@@ -80,10 +81,18 @@ For an exact audit against `FletLibraryInterfaceGenerator.Generate(host, "std")`
 Tests/Froglet.PackageSmoke/run.sh "$feed" 0.2.0-preview.1 --expected-commit "$commit" --audit-std
 ```
 
-This returns a nonzero exit and reports the missing declarations while the current drift exists. **TODO:** regenerate
-and review the canonical standard interface on a separately coordinated branch, then synchronize and verify editor
-copies there; this branch deliberately leaves all editor copies alone. Other layouts such as transitive content through
-an intermediate package have not been verified.
+The audit must pass; it also deliberately alters the disposable consumer's copied interface and requires the modified
+file to fail. The normal smoke likewise fails on any difference. These checks cover serialization of the live standard
+descriptor, **not** a complete semantic round-trip for every `.fleti` interface:
+
+- The `std` module reports library version `0.1.0` and API `V1` in its headers. These are native-module metadata,
+  distinct from the `0.2.0-preview.1` NuGet package version.
+- InterfaceModel renders `ref` and optional markers, but it has no `.fleti` parser and its parameter model does not
+  store explicit default values; optionality records arity, not a default value.
+- The language server's separate reader is a partial, regex-based tooling parser, not an inverse of the canonical
+  renderer. Its structured parameter model has no `ref` flag, does not capture explicit defaults, and its parameter
+  parser can conflate a nullable type's `?` with optionality. Renderer equality does not prove complete editor/parser
+  behavior for such signatures.
 
 The smoke test checks package ZIP entries, license, version and expected commit metadata, exact dependency pinning,
 and equality of the bundled analyzer's InterfaceModel DLL with the separate package. It builds and runs a fresh
@@ -105,4 +114,4 @@ packing with an empty global cache and local B containing the cached netstandard
 `NETStandard.Library` 2.0.3 and `Microsoft.NETCore.Platforms` 1.1.0 nupkgs in the existing global cache.
 
 This is a partial A13 step. Publishing or selecting a shared feed, validating LillyFrame's actual package integration,
-full standard-interface parity, and verifying additional hosts/platforms are separate work.
+full interface-model/parser semantics, and verifying additional hosts/platforms are separate work.

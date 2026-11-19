@@ -31,8 +31,17 @@ cd "$tmp/consumer"
 python3 "$root/Tests/Froglet.PackageSmoke/check-assets.py" obj/project.assets.json "$feed" "$version" "$tmp/restore" sdk
 dotnet build Consumer.csproj --no-restore -p:PackageSmokeVersion="$version"
 if [ "$audit_std" = true ]; then
-    # An exact, deliberately separate contract audit. Current checked-in contract is known to drift.
     dotnet run --project Consumer.csproj --no-build --no-restore -p:PackageSmokeVersion="$version" -- --audit-std
+    # Negative control: alter only this disposable consumer's copied output and require an actual drift failure.
+    printf '\n// deliberate audit mismatch\n' >> "bin/Debug/net10.0/Froglet/Interfaces/std.fleti"
+    if dotnet run --project Consumer.csproj --no-build --no-restore -p:PackageSmokeVersion="$version" \
+        -- --audit-std >"$tmp/audit-negative.log" 2>&1; then
+        echo "Modified standard interface unexpectedly passed audit" >&2; exit 1
+    fi
+    grep -F 'std.fleti drift:' "$tmp/audit-negative.log" >/dev/null || {
+        cat "$tmp/audit-negative.log" >&2; exit 1;
+    }
+    echo "Audit rejected a deliberately modified standard interface."
     exit 0
 fi
 dotnet run --project Consumer.csproj --no-build --no-restore -p:PackageSmokeVersion="$version"
