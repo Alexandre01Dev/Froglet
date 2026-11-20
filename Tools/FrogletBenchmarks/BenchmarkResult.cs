@@ -4,7 +4,8 @@ public sealed record BenchmarkResult(
     string Runtime,
     long Checksum,
     IReadOnlyList<double> ElapsedMilliseconds,
-    long? ExecutedInstructions = null)
+    long? ExecutedInstructions = null,
+    long? AllocatedBytes = null)
 {
     public double Minimum => ElapsedMilliseconds.Min();
 

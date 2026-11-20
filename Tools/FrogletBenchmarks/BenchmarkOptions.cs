@@ -2,15 +2,26 @@ using System.Globalization;
 
 namespace FrogletBenchmarks;
 
+/// <summary>Which workload to measure. They answer different questions and are never merged into one table.</summary>
+public enum BenchmarkKernel
+{
+    /// <summary>Integer arithmetic in a loop. Allocates nothing, so it says nothing about the collector.</summary>
+    Integer,
+
+    /// <summary>Records, copy-with updates and a list per iteration: the shape of a frame that allocates.</summary>
+    Allocation
+}
+
 public sealed record BenchmarkOptions(
     int Iterations,
     int WarmupCount,
     int RepeatCount,
-    string? PythonExecutable)
+    string? PythonExecutable,
+    BenchmarkKernel Kernel = BenchmarkKernel.Integer)
 {
     public const string Usage =
         "Usage: dotnet run -c Release --project Tools/FrogletBenchmarks -- " +
-        "[--iterations N] [--warmups N] [--repeats N] [--python PATH]";
+        "[--iterations N] [--warmups N] [--repeats N] [--python PATH] [--kernel integer|allocation]";
 
     public static BenchmarkOptions Parse(string[] args)
     {
@@ -18,6 +29,7 @@ public sealed record BenchmarkOptions(
         int warmups = 3;
         int repeats = 7;
         string? python = Environment.GetEnvironmentVariable("FROGLET_PYTHON");
+        BenchmarkKernel kernel = BenchmarkKernel.Integer;
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -42,12 +54,21 @@ public sealed record BenchmarkOptions(
                 case "--python":
                     python = value;
                     break;
+                case "--kernel":
+                    kernel = value switch
+                    {
+                        "integer" => BenchmarkKernel.Integer,
+                        "allocation" => BenchmarkKernel.Allocation,
+                        _ => throw new ArgumentException(
+                            $"'--kernel' expects 'integer' or 'allocation', found '{value}'.")
+                    };
+                    break;
                 default:
                     throw new ArgumentException($"Unknown option '{argument}'.");
             }
         }
 
-        return new BenchmarkOptions(iterations, warmups, repeats, python);
+        return new BenchmarkOptions(iterations, warmups, repeats, python, kernel);
     }
 
     private static int ParsePositive(string value, string option)
