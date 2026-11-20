@@ -83,17 +83,17 @@ public sealed class FrogFolderRegistry : IFrogRegistry
         }
         catch (System.Text.Json.JsonException exception)
         {
-            throw new FrogPackageException($"L'index du paquet « {name} » est illisible dans {Root}.", exception);
+            throw new FrogPackageException($"The index of package '{name}' is unreadable in {Root}.", exception);
         }
     }
 
     public Task<byte[]> DownloadAsync(string name, string version, CancellationToken cancellationToken = default)
     {
         if (!FletPackageMetadata.IsValidName(name) || !FletPackageMetadata.TryParseVersion(version, out _))
-            throw new FrogPackageException($"Paquet invalide « {name}@{version} ».");
+            throw new FrogPackageException($"Invalid package '{name}@{version}'.");
         string path = ArchivePath(name, version);
         if (!File.Exists(path))
-            throw new FrogPackageException($"L'archive de {name} {version} est introuvable dans {Root}.");
+            throw new FrogPackageException($"The archive of {name} {version} is not in {Root}.");
         return Task.FromResult(File.ReadAllBytes(path));
     }
 
@@ -153,7 +153,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
         return 0;
     }
 
-    /// <summary>Case- and accent-insensitive folding, so « meteo » finds « Météo ».</summary>
+    /// <summary>Case- and accent-insensitive folding, so "meteo" finds "Météo".</summary>
     internal static string Fold(string text) => FrogText.Fold(text);
 
     public async Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default)
@@ -166,8 +166,8 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             if (index?.Find(published.Version) is not null)
             {
                 throw new FrogPublishConflictException(
-                    $"{name} {published.Version} est déjà publié : une version publiée ne change plus.",
-                    "Augmentez la version dans froglet.fletproj (ligne « version »), puis republiez.");
+                    $"{name} {published.Version} is already published: a published version never changes.",
+                    "Raise the version in froglet.fletproj (the 'version' line), then publish again.");
             }
 
             Directory.CreateDirectory(PackageFolder(name));
@@ -194,13 +194,13 @@ public sealed class FrogFolderRegistry : IFrogRegistry
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text);
         if (!result.IsSuccess)
         {
-            throw new FrogPackageException("Le manifeste du paquet est invalide : " +
-                string.Join(" ; ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
+            throw new FrogPackageException("The package manifest is invalid: " +
+                string.Join("; ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
         }
 
         FletPackageMetadata package = result.Manifest!.Package;
         if (package.Name is null || package.Version is null)
-            throw new FrogPackageException("Un paquet publié doit déclarer « name » et « version » dans froglet.fletproj.");
+            throw new FrogPackageException("A published package must declare 'name' and 'version' in froglet.fletproj.");
         name = package.Name;
         return new FrogPublishedVersion(
             package.Version.ToString(),

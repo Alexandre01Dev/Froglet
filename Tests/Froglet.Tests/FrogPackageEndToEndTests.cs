@@ -32,34 +32,34 @@ public sealed class FrogPackageEndToEndTests : IDisposable
     public async Task PublishedPackagesInstallCompileAndRunOnTheVm()
     {
         FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
-        await PublishTexte(registry, "0.1.0");
+        await PublishText(registry, "0.1.0");
         await PublishJson(registry, "1.0.0", "^0.1.0");
 
-        string app = Project("meteo", """
-            name meteo
+        string app = Project("weather", """
+            name weather
             version 0.1.0
             include std
             dependency json ^1.0.0
             """, ("main.flet", """
-            import json.{champ};
-            import json.format.{objet};
+            import json.{field};
+            import json.format.{object};
 
-            export String resultat = objet(champ("ville", "Lyon"));
-            print(resultat);
+            export String result = object(field("city", "Lyon"));
+            print(result);
             """));
 
         FrogInstallReport report = await Install(app, registry);
 
-        Assert.Equal(["json", "texte"], report.Lock.Packages.Select(package => package.Name));
-        Assert.Equal([new FrogInstallChange("json", null, "1.0.0"), new FrogInstallChange("texte", null, "0.1.0")], report.Changes);
+        Assert.Equal(["json", "text"], report.Lock.Packages.Select(package => package.Name));
+        Assert.Equal([new FrogInstallChange("json", null, "1.0.0"), new FrogInstallChange("text", null, "0.1.0")], report.Changes);
         Assert.True(File.Exists(Path.Combine(app, "frog.lock")));
-        Assert.True(File.Exists(Path.Combine(app, ".frog", "packages", "texte", "texte.flet")));
+        Assert.True(File.Exists(Path.Combine(app, ".frog", "packages", "text", "text.flet")));
 
         (FletCompilationResult compilation, string output, FletVirtualMachine? vm) = CompileAndRun(Path.Combine(app, "main.flet"));
         Assert.True(compilation.IsSuccess, Format(compilation));
-        Assert.Equal("{ \"ville\": [Lyon] }\n", output.Replace("\r\n", "\n"));
-        Assert.True(vm!.TryGetGlobal("resultat", out FletValue value));
-        Assert.Equal(FletValue.FromString("{ \"ville\": [Lyon] }"), value);
+        Assert.Equal("{ \"city\": [Lyon] }\n", output.Replace("\r\n", "\n"));
+        Assert.True(vm!.TryGetGlobal("result", out FletValue value));
+        Assert.Equal(FletValue.FromString("{ \"city\": [Lyon] }"), value);
         vm.Dispose();
     }
 
@@ -67,11 +67,11 @@ public sealed class FrogPackageEndToEndTests : IDisposable
     public async Task OnlyDeclaredDependenciesAreImportable()
     {
         FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
-        await PublishTexte(registry, "0.1.0");
+        await PublishText(registry, "0.1.0");
         await PublishJson(registry, "1.0.0", "^0.1.0");
         string app = Project("app", "include std\ndependency json ^1\n", ("main.flet", """
-            import texte.{encadrer};
-            print(encadrer("x"));
+            import text.{bracket};
+            print(bracket("x"));
             """));
         await Install(app, registry);
 
@@ -79,15 +79,15 @@ public sealed class FrogPackageEndToEndTests : IDisposable
 
         Diagnostic diagnostic = Assert.Single(compilation.Diagnostics);
         Assert.Equal("FLET1734", diagnostic.Code);
-        Assert.Contains("frog add texte", diagnostic.Message);
+        Assert.Contains("frog add text", diagnostic.Message);
     }
 
     [Fact]
     public async Task MissingStaleOrIncompleteInstallsAreReportedBeforeCompiling()
     {
         FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
-        await PublishTexte(registry, "0.1.0");
-        string app = Project("app", "include std\ndependency texte ^0.1\n", ("main.flet", "import texte.{encadrer};\nprint(encadrer(\"x\"));\n"));
+        await PublishText(registry, "0.1.0");
+        string app = Project("app", "include std\ndependency text ^0.1\n", ("main.flet", "import text.{bracket};\nprint(bracket(\"x\"));\n"));
         string entry = Path.Combine(app, "main.flet");
 
         Assert.Equal("FLET1730", Assert.Single(CompileAndRun(entry).Compilation.Diagnostics).Code);
@@ -106,22 +106,22 @@ public sealed class FrogPackageEndToEndTests : IDisposable
     public async Task InstallKeepsLockedVersionsUntilUpdateAndPrunesRemovedPackages()
     {
         FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
-        await PublishTexte(registry, "0.1.0");
+        await PublishText(registry, "0.1.0");
         await PublishJson(registry, "1.0.0", "^0.1.0");
         string app = Project("app", "include std\ndependency json ^1\n", ("main.flet", "print(1);\n"));
         await Install(app, registry);
         byte[] firstLock = File.ReadAllBytes(Path.Combine(app, "frog.lock"));
 
-        await PublishTexte(registry, "0.1.1");
+        await PublishText(registry, "0.1.1");
         FrogInstallReport again = await Install(app, registry);
         Assert.Empty(again.Changes);
         Assert.False(again.Resolved);
         Assert.False(again.LockWritten);
         Assert.Equal(firstLock, File.ReadAllBytes(Path.Combine(app, "frog.lock")));
 
-        FrogInstallReport updated = await Install(app, registry, update: ["texte"]);
-        Assert.Equal([new FrogInstallChange("texte", "0.1.0", "0.1.1")], updated.Changes);
-        Assert.Equal("0.1.1", ProjectVersionOf(app, "texte"));
+        FrogInstallReport updated = await Install(app, registry, update: ["text"]);
+        Assert.Equal([new FrogInstallChange("text", "0.1.0", "0.1.1")], updated.Changes);
+        Assert.Equal("0.1.1", ProjectVersionOf(app, "text"));
 
         File.WriteAllText(Path.Combine(app, "froglet.fletproj"),
             FrogManifestEditor.RemoveDependency(File.ReadAllText(Path.Combine(app, "froglet.fletproj")), "json", out _));
@@ -129,15 +129,15 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         Assert.Equal(2, pruned.Changes.Count(change => change.To is null));
         Assert.Empty(pruned.Lock.Packages);
         Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "json")));
-        Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "texte")));
+        Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "text")));
     }
 
     [Fact]
     public async Task FrozenInstallRefusesToChangeTheLock()
     {
         FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
-        await PublishTexte(registry, "0.1.0");
-        string app = Project("app", "include std\ndependency texte ^0.1\n", ("main.flet", "print(1);\n"));
+        await PublishText(registry, "0.1.0");
+        string app = Project("app", "include std\ndependency text ^0.1\n", ("main.flet", "print(1);\n"));
 
         FrogPackageException failure = await Assert.ThrowsAsync<FrogPackageException>(() => Install(app, registry, frozen: true));
         Assert.Contains("--frozen", failure.Message);
@@ -151,29 +151,29 @@ public sealed class FrogPackageEndToEndTests : IDisposable
     public async Task TamperedArchivesAreRefused()
     {
         FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
-        await PublishTexte(registry, "0.1.0");
-        string app = Project("app", "include std\ndependency texte ^0.1\n", ("main.flet", "print(1);\n"));
+        await PublishText(registry, "0.1.0");
+        string app = Project("app", "include std\ndependency text ^0.1\n", ("main.flet", "print(1);\n"));
         await Install(app, registry);
 
         // Someone rewrites the published archive; a fresh machine (empty cache, no install) must notice.
-        string archive = Path.Combine(_root, "registry", "packages", "texte", "0.1.0.zip");
-        File.WriteAllBytes(archive, FrogArchive.Pack(Project("evil", "name texte\nversion 0.1.0\n",
-            ("texte.flet", "export fun encadrer(m: String): String { return m; }\n"))));
+        string archive = Path.Combine(_root, "registry", "packages", "text", "0.1.0.zip");
+        File.WriteAllBytes(archive, FrogArchive.Pack(Project("evil", "name text\nversion 0.1.0\n",
+            ("text.flet", "export fun bracket(m: String): String { return m; }\n"))));
         Directory.Delete(Path.Combine(app, ".frog"), recursive: true);
 
         FrogPackageException failure = await Assert.ThrowsAsync<FrogPackageException>(() =>
             Install(app, registry, cache: new FrogCache(Path.Combine(_root, "fresh-cache"))));
-        Assert.Contains("empreinte", failure.Message);
-        Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "texte")));
+        Assert.Contains("integrity", failure.Message);
+        Assert.False(Directory.Exists(Path.Combine(app, ".frog", "packages", "text")));
     }
 
     [Fact]
     public async Task PublishedVersionsAreImmutable()
     {
         FrogFolderRegistry registry = new(Path.Combine(_root, "registry"));
-        await PublishTexte(registry, "0.1.0");
-        FrogPublishConflictException conflict = await Assert.ThrowsAsync<FrogPublishConflictException>(() => PublishTexte(registry, "0.1.0"));
-        Assert.Contains("déjà publié", conflict.Message);
+        await PublishText(registry, "0.1.0");
+        FrogPublishConflictException conflict = await Assert.ThrowsAsync<FrogPublishConflictException>(() => PublishText(registry, "0.1.0"));
+        Assert.Contains("already published", conflict.Message);
     }
 
     [Fact]
@@ -185,22 +185,22 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         using FrogHttpRegistry http = new(server.Address!);
 
         // Publishing needs the token.
-        byte[] texte = FrogArchive.Pack(TexteProject("0.1.0"));
-        FrogPackageException unauthorized = await Assert.ThrowsAsync<FrogPackageException>(() => http.PublishAsync(texte, null));
-        Assert.Contains("Jeton", unauthorized.Message);
-        FrogPublishedVersion published = await http.PublishAsync(texte, "secret");
+        byte[] text = FrogArchive.Pack(TextProject("0.1.0"));
+        FrogPackageException unauthorized = await Assert.ThrowsAsync<FrogPackageException>(() => http.PublishAsync(text, null));
+        Assert.Contains("token", unauthorized.Message);
+        FrogPublishedVersion published = await http.PublishAsync(text, "secret");
         Assert.Equal("0.1.0", published.Version);
-        Assert.Equal(FrogArchive.Integrity(texte), published.Integrity);
-        await Assert.ThrowsAsync<FrogPackageException>(() => http.PublishAsync(texte, "secret"));
+        Assert.Equal(FrogArchive.Integrity(text), published.Integrity);
+        await Assert.ThrowsAsync<FrogPackageException>(() => http.PublishAsync(text, "secret"));
         await http.PublishAsync(FrogArchive.Pack(JsonProject("1.0.0", "^0.1.0")), "secret");
 
         FrogPackageIndex? index = await http.GetIndexAsync("json");
-        Assert.Equal("^0.1.0", index!.Find("1.0.0")!.Dependencies["texte"]);
-        Assert.Null(await http.GetIndexAsync("inconnu"));
-        Assert.Equal("texte", Assert.Single(await http.SearchAsync("encadr")).Name);
+        Assert.Equal("^0.1.0", index!.Find("1.0.0")!.Dependencies["text"]);
+        Assert.Null(await http.GetIndexAsync("unknown"));
+        Assert.Equal("text", Assert.Single(await http.SearchAsync("brack")).Name);
 
         string app = Project("app", "include std\ndependency json ^1\n",
-            ("main.flet", "import json.{champ};\nprint(champ(\"a\", \"b\"));\n"));
+            ("main.flet", "import json.{field};\nprint(field(\"a\", \"b\"));\n"));
         await Install(app, http);
 
         (FletCompilationResult compilation, string output, FletVirtualMachine? vm) = CompileAndRun(Path.Combine(app, "main.flet"));
@@ -212,20 +212,20 @@ public sealed class FrogPackageEndToEndTests : IDisposable
     [Fact]
     public void ArchivesAreDeterministicAndLeaveLocalStateOut()
     {
-        string package = TexteProject("0.1.0");
+        string package = TextProject("0.1.0");
         Directory.CreateDirectory(Path.Combine(package, ".frog", "packages", "x"));
         File.WriteAllText(Path.Combine(package, ".frog", "packages", "x", "froglet.fletproj"), "name x\n");
         File.WriteAllText(Path.Combine(package, "frog.lock"), "{}");
         Directory.CreateDirectory(Path.Combine(package, ".git"));
         File.WriteAllText(Path.Combine(package, ".git", "HEAD"), "ref");
-        Directory.CreateDirectory(Path.Combine(package, "texte"));
-        File.WriteAllText(Path.Combine(package, "texte", "outils.flet"), "export fun f(): Int { return 1; }\n");
+        Directory.CreateDirectory(Path.Combine(package, "text"));
+        File.WriteAllText(Path.Combine(package, "text", "tools.flet"), "export fun f(): Int { return 1; }\n");
 
         byte[] first = FrogArchive.Pack(package);
         byte[] second = FrogArchive.Pack(package);
 
         Assert.Equal(first, second);
-        Assert.Equal(["froglet.fletproj", "texte.flet", "texte/outils.flet"], FrogArchive.ListEntries(first));
+        Assert.Equal(["froglet.fletproj", "text.flet", "text/tools.flet"], FrogArchive.ListEntries(first));
     }
 
     [Fact]
@@ -249,50 +249,50 @@ public sealed class FrogPackageEndToEndTests : IDisposable
     [Fact]
     public async Task PackagesWithoutTheirNamespaceModuleCannotBePublished()
     {
-        string package = Project("vide", "name vide\nversion 1.0.0\n", ("autre.flet", "export fun f(): Int { return 1; }\n"));
+        string package = Project("empty", "name empty\nversion 1.0.0\n", ("other.flet", "export fun f(): Int { return 1; }\n"));
         FrogPackageException failure = Assert.Throws<FrogPackageException>(() => FrogPublisher.Pack(FrogProject.Load(package)));
-        Assert.Contains("vide.flet", failure.Message);
+        Assert.Contains("empty.flet", failure.Message);
         await Task.CompletedTask;
     }
 
     // ───────────────────────────── helpers ─────────────────────────────
 
-    private string TexteProject(string version) => Project("texte-" + version, $"""
-        name texte
+    private string TextProject(string version) => Project("text-" + version, $"""
+        name text
         version {version}
         froglet 0.1
-        description Petits outils de texte
-        keywords texte encadrer
+        description Small text helpers
+        keywords text bracket
         include std
-        """, ("texte.flet", """
-        export fun encadrer(mot: String): String {
-            return "[" + mot + "]";
+        """, ("text.flet", """
+        export fun bracket(word: String): String {
+            return "[" + word + "]";
         }
         """));
 
-    private string JsonProject(string version, string texteRange) => Project("json-" + version, $"""
+    private string JsonProject(string version, string textRange) => Project("json-" + version, $"""
         name json
         version {version}
         froglet 0.1
         include std
-        dependency texte {texteRange}
+        dependency text {textRange}
         """, ("json.flet", """
-        import texte.{encadrer};
+        import text.{bracket};
 
-        export fun champ(nom: String, valeur: String): String {
-            return "\"" + nom + "\": " + encadrer(valeur);
+        export fun field(name: String, value: String): String {
+            return "\"" + name + "\": " + bracket(value);
         }
         """), ("json/format.flet", """
-        export fun objet(contenu: String): String {
-            return "{ " + contenu + " }";
+        export fun object(content: String): String {
+            return "{ " + content + " }";
         }
         """));
 
-    private async Task PublishTexte(IFrogRegistry registry, string version) =>
-        await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(TexteProject(version))).Archive, null);
+    private async Task PublishText(IFrogRegistry registry, string version) =>
+        await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(TextProject(version))).Archive, null);
 
-    private async Task PublishJson(IFrogRegistry registry, string version, string texteRange) =>
-        await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(JsonProject(version, texteRange))).Archive, null);
+    private async Task PublishJson(IFrogRegistry registry, string version, string textRange) =>
+        await registry.PublishAsync(FrogPublisher.Pack(FrogProject.Load(JsonProject(version, textRange))).Archive, null);
 
     private string Project(string name, string manifest, params (string Path, string Content)[] files)
     {

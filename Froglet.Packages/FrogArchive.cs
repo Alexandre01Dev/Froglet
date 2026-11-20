@@ -59,11 +59,11 @@ public static class FrogArchive
     {
         string root = Path.GetFullPath(packageDirectory);
         if (!File.Exists(Path.Combine(root, FletProjectManifest.DefaultFileName)))
-            throw new FrogPackageException($"Aucun {FletProjectManifest.DefaultFileName} dans « {root} ».");
+            throw new FrogPackageException($"No {FletProjectManifest.DefaultFileName} in '{root}'.");
 
         IReadOnlyList<string> files = ListFiles(root);
         if (files.Count > MaxEntries)
-            throw new FrogPackageException($"Le paquet contient trop de fichiers ({files.Count}, maximum {MaxEntries}).");
+            throw new FrogPackageException($"The package has too many files ({files.Count}, at most {MaxEntries}).");
 
         using MemoryStream stream = new();
         using (ZipArchive zip = new(stream, ZipArchiveMode.Create, leaveOpen: true))
@@ -80,7 +80,7 @@ public static class FrogArchive
 
         if (stream.Length > MaxArchiveBytes)
             throw new FrogPackageException(
-                $"L'archive fait {FrogFormat.Bytes(stream.Length)}, au-delà de la limite de {FrogFormat.Bytes(MaxArchiveBytes)}.");
+                $"The archive is {FrogFormat.Bytes(stream.Length)}, over the {FrogFormat.Bytes(MaxArchiveBytes)} limit.");
         return stream.ToArray();
     }
 
@@ -93,9 +93,9 @@ public static class FrogArchive
     {
         using ZipArchive zip = Open(archive);
         ZipArchiveEntry? entry = zip.GetEntry(FletProjectManifest.DefaultFileName) ??
-            throw new FrogPackageException($"L'archive ne contient pas de {FletProjectManifest.DefaultFileName} à sa racine.");
+            throw new FrogPackageException($"The archive has no {FletProjectManifest.DefaultFileName} at its root.");
         if (entry.Length > 1024 * 1024)
-            throw new FrogPackageException("Le manifeste de l'archive est anormalement gros.");
+            throw new FrogPackageException("The archive's manifest is abnormally large.");
         using StreamReader reader = new(entry.Open(), Encoding.UTF8);
         return reader.ReadToEnd();
     }
@@ -145,14 +145,14 @@ public static class FrogArchive
     private static ZipArchive Open(byte[] archive)
     {
         if (archive.LongLength > MaxArchiveBytes)
-            throw new FrogPackageException($"L'archive dépasse {FrogFormat.Bytes(MaxArchiveBytes)}.");
+            throw new FrogPackageException($"The archive is over {FrogFormat.Bytes(MaxArchiveBytes)}.");
         try
         {
             return new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read);
         }
         catch (InvalidDataException exception)
         {
-            throw new FrogPackageException("L'archive du paquet est corrompue.", exception);
+            throw new FrogPackageException("The package archive is corrupt.", exception);
         }
     }
 
@@ -168,12 +168,12 @@ public static class FrogArchive
                 continue;
             if (name.Length == 0 || name.Contains('\\') || name.Contains(':') || name.StartsWith('/') ||
                 name.Split('/').Any(segment => segment is "" or "." or ".."))
-                throw new FrogPackageException($"Chemin dangereux dans l'archive : « {name} ».");
+                throw new FrogPackageException($"Unsafe path in the archive: '{name}'.");
             if (!seen.Add(name))
-                throw new FrogPackageException($"Fichier en double dans l'archive : « {name} ».");
+                throw new FrogPackageException($"Duplicate file in the archive: '{name}'.");
             total += entry.Length;
             if (files.Count >= MaxEntries || total > MaxExtractedBytes)
-                throw new FrogPackageException("L'archive décompressée serait trop grosse.");
+                throw new FrogPackageException("The archive would be too large once unpacked.");
             files.Add(entry);
         }
         return files;
@@ -188,29 +188,29 @@ public static class FrogArchive
         {
             written += read;
             if (written > declared || written > MaxExtractedBytes)
-                throw new FrogPackageException("Une entrée de l'archive ment sur sa taille.");
+                throw new FrogPackageException("An archive entry lies about its size.");
             output.Write(buffer, 0, read);
         }
     }
 }
 
-/// <summary>French-locale formatting shared by the library and the CLI.</summary>
+/// <summary>Size, duration and count formatting shared by the library and the CLI.</summary>
 public static class FrogFormat
 {
-    // Culture-independent on purpose: the CLI may run with invariant globalization.
+    // Culture-independent on purpose: the CLI runs with invariant globalization.
     private static string Decimal(double value, string format) =>
-        value.ToString(format, System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+        value.ToString(format, System.Globalization.CultureInfo.InvariantCulture);
 
     public static string Bytes(long bytes) => bytes switch
     {
-        < 1024 => $"{bytes} o",
-        < 1024 * 1024 => Decimal(bytes / 1024.0, "0.#") + " Kio",
-        _ => Decimal(bytes / (1024.0 * 1024.0), "0.#") + " Mio"
+        < 1024 => $"{bytes} B",
+        < 1024 * 1024 => Decimal(bytes / 1024.0, "0.#") + " KiB",
+        _ => Decimal(bytes / (1024.0 * 1024.0), "0.#") + " MiB"
     };
 
     public static string Duration(TimeSpan duration) => duration.TotalSeconds < 1
         ? $"{Math.Max(1, (int)duration.TotalMilliseconds)} ms"
         : Decimal(duration.TotalSeconds, "0.0") + " s";
 
-    public static string Count(int count, string one, string many) => count <= 1 ? $"{count} {one}" : $"{count} {many}";
+    public static string Count(int count, string one, string many) => count == 1 ? $"{count} {one}" : $"{count} {many}";
 }

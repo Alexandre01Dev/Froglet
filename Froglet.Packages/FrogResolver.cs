@@ -5,7 +5,7 @@ namespace Froglet.Packages;
 
 /// <summary>One requirement on a package and who made it.</summary>
 /// <param name="Range">The version range, as written.</param>
-/// <param name="RequiredBy">"votre projet", or the requiring package as <c>name version</c>.</param>
+/// <param name="RequiredBy">"your project", or the requiring package as <c>name version</c>.</param>
 public sealed record FrogRequirement(string Range, string RequiredBy);
 
 /// <summary>Why resolution failed for one package.</summary>
@@ -29,25 +29,25 @@ public sealed record FrogConflict(
     IReadOnlyList<string> Available,
     string? RequiredFroglet = null)
 {
-    /// <summary>A French explanation, several lines, ready to print.</summary>
+    /// <summary>An explanation over several lines, ready to print.</summary>
     public string Explain()
     {
         string requirements = string.Join("\n", Requirements.Select(requirement =>
-            $"  • {Package} {requirement.Range}   ← demandé par {requirement.RequiredBy}"));
+            $"  • {Package} {requirement.Range}   ← required by {requirement.RequiredBy}"));
         return Kind switch
         {
             FrogConflictKind.NotFound =>
-                $"Le paquet « {Package} » n'existe pas dans le registre.\n{requirements}",
+                $"Package '{Package}' does not exist in the registry.\n{requirements}",
             FrogConflictKind.LanguageTooOld =>
-                $"Les versions de « {Package} » qui conviennent demandent Froglet {RequiredFroglet}, " +
-                $"mais ce compilateur implémente Froglet {FletLanguageVersion.Current.ToString(2)}.\n{requirements}",
+                $"The versions of '{Package}' that fit require Froglet {RequiredFroglet}, " +
+                $"but this compiler implements Froglet {FletLanguageVersion.Current.ToString(2)}.\n{requirements}",
             _ => (Requirements.Count > 1
-                    ? $"Aucune version de « {Package} » ne satisfait toutes ces contraintes à la fois :\n"
-                    : $"Aucune version de « {Package} » ne satisfait cette contrainte :\n") +
+                    ? $"No version of '{Package}' satisfies all of these at once:\n"
+                    : $"No version of '{Package}' satisfies this requirement:\n") +
                 requirements + "\n" +
                 (Available.Count == 0
-                    ? "  Aucune version n'est publiée."
-                    : $"  Versions publiées : {string.Join(", ", Available.Count > 12 ? Available.TakeLast(12).Prepend("…") : Available)}")
+                    ? "  No version is published."
+                    : $"  Published versions: {string.Join(", ", Available.Count > 12 ? Available.TakeLast(12).Prepend("…") : Available)}")
         };
     }
 }
@@ -106,7 +106,7 @@ public sealed class FrogResolveOptions
     public Version LanguageVersion { get; init; } = FletLanguageVersion.Current;
 
     /// <summary>How the project appears in conflict explanations.</summary>
-    public string RootLabel { get; init; } = "votre projet";
+    public string RootLabel { get; init; } = "your project";
 
     /// <summary>Upper bound on explored candidates before giving up.</summary>
     public int MaxSteps { get; init; } = 100_000;
@@ -140,7 +140,7 @@ public static class FrogResolver
         foreach (FletProjectDependency root in roots.OrderBy(root => root.Name, StringComparer.Ordinal))
         {
             if (requirements.ContainsKey(root.Name))
-                throw new FrogResolutionException($"La dépendance « {root.Name} » est déclarée deux fois.", null);
+                throw new FrogResolutionException($"Dependency '{root.Name}' is declared twice.", null);
             requirements[root.Name] = [(root.Range, new FrogRequirement(root.Range.Text, options.RootLabel))];
         }
 
@@ -154,13 +154,13 @@ public static class FrogResolver
         {
             FrogConflict? conflict = deepest?.Conflict;
             string message = conflict is null
-                ? "Les dépendances n'ont pas pu être résolues."
+                ? "The dependencies could not be resolved."
                 : conflict.Explain();
             string? hint = conflict?.Kind switch
             {
-                FrogConflictKind.NotFound => "Vérifiez le nom, ou cherchez-le : frog search " + conflict.Package,
-                FrogConflictKind.NoMatchingVersion => "Assouplissez une des contraintes dans froglet.fletproj, ou mettez à jour le paquet qui l'impose.",
-                FrogConflictKind.LanguageTooOld => "Mettez à jour Froglet, ou demandez une version plus ancienne du paquet.",
+                FrogConflictKind.NotFound => "Check the name, or search for it: frog search " + conflict.Package,
+                FrogConflictKind.NoMatchingVersion => "Relax one of the ranges in froglet.fletproj, or update the package that imposes it.",
+                FrogConflictKind.LanguageTooOld => "Update Froglet, or ask for an older version of the package.",
                 _ => null
             };
             throw new FrogResolutionException(message, conflict, hint);
@@ -207,8 +207,8 @@ public static class FrogResolver
                 if (++steps > options.MaxSteps)
                 {
                     throw new FrogResolutionException(
-                        "La résolution explore trop de combinaisons : le graphe de dépendances est trop contraint.", null,
-                        "Précisez les versions de quelques dépendances dans froglet.fletproj.");
+                        "Resolution is exploring too many combinations: the dependency graph is over-constrained.", null,
+                        "Pin the versions of a few dependencies in froglet.fletproj.");
                 }
                 if (!constraints.All(constraint => constraint.Range.IsSatisfiedBy(semantic)))
                     continue;
@@ -297,7 +297,7 @@ public static class FrogResolver
                 return cached;
             FrogPackageIndex? index = await source.GetIndexAsync(name, cancellationToken).ConfigureAwait(false);
             if (index is not null && !string.Equals(index.Name, name, StringComparison.Ordinal))
-                throw new FrogPackageException($"Le registre a renvoyé l'index de « {index.Name} » pour « {name} ».");
+                throw new FrogPackageException($"The registry returned the index of '{index.Name}' for '{name}'.");
             indexes[name] = index;
             options.IndexRead?.Invoke(indexes.Count, Math.Max(indexes.Count, CountKnown()), name);
             return index;

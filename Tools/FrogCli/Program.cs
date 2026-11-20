@@ -12,8 +12,8 @@ try
 catch (CliUsageException exception)
 {
     Terminal plain = Terminal.Detect(forcePlain: true);
-    plain.Error("frog : " + exception.Message);
-    plain.Error("Aide : frog help");
+    plain.Error("frog: " + exception.Message);
+    plain.Error("Help: frog help");
     return Cli.UsageExitCode;
 }
 
@@ -25,22 +25,22 @@ try
 }
 catch (CliUsageException exception)
 {
-    cli.Fail("Commande incomplète", exception.Message, "Aide : frog help " + (parsed.Command ?? ""));
+    cli.Fail("Incomplete command", exception.Message, "Help: frog help " + (parsed.Command ?? ""));
     return Cli.UsageExitCode;
 }
 catch (FrogPackageException exception)
 {
-    cli.Fail(exception is FrogResolutionException ? "Impossible de résoudre les dépendances" : "Échec",
+    cli.Fail(exception is FrogResolutionException ? "Cannot resolve the dependencies" : "Failed",
         exception.Message, exception.Hint);
     return Cli.FailureExitCode;
 }
 catch (OperationCanceledException)
 {
-    cli.Fail("Interrompu", null, null);
+    cli.Fail("Interrupted", null, null);
     return Cli.FailureExitCode;
 }
 catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
 {
-    cli.Fail("Erreur d'accès aux fichiers", exception.Message, null);
+    cli.Fail("File access error", exception.Message, null);
     return Cli.FailureExitCode;
 }

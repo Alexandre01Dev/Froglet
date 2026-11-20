@@ -1830,7 +1830,7 @@ commands, registry protocol, archive format — is `Docs/PACKAGES.md`.
 name        json                      # lowercase identifier, not a keyword; also the import root
 version     1.2.0                     # full SemVer
 froglet     0.1                       # minimum language version
-description Écrire du JSON            # also license, author (repeatable), repository, keywords, registry
+description Write JSON                # also license, author (repeatable), repository, keywords, registry
 dependency  texte ^0.3.1              # the range is the rest of the line
 native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so
 ```

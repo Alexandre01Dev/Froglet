@@ -1,0 +1,15 @@
+// Public module of the text package: `import text.{bracket, repeat};`
+
+export fun bracket(word: String): String {
+    return "[" + word + "]";
+}
+
+export fun repeat(word: String, times: Int): String {
+    var result = "";
+    var i = 0;
+    while (i < times) {
+        result = result + word;
+        i = i + 1;
+    }
+    return result;
+}
