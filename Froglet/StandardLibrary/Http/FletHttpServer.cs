@@ -159,13 +159,13 @@ internal sealed class FletHttpServer
                     new("Content-Type", "text/plain; charset=utf-8"),
                     new("Allow", string.Join(", ", allowed))
                 ],
-                Body = System.Text.Encoding.UTF8.GetBytes("Méthode non autorisée pour cette adresse.\n")
+                Body = System.Text.Encoding.UTF8.GetBytes("Method not allowed for this address.\n")
             };
         }
 
         if (NotFoundHandler.Kind == FletValueKind.Function)
             return _module.Invoke(this, NotFoundHandler, request, [], defaultStatus: 404);
-        return HttpResponseData.Text(404, "Page introuvable.\n");
+        return HttpResponseData.Text(404, "Not found.\n");
     }
 
     private async Task AcceptLoopAsync(Socket listener, SemaphoreSlim slots, CancellationToken shutdown)
@@ -238,7 +238,7 @@ internal sealed class FletHttpServer
                         // Silence on an idle kept-alive connection is the normal way it ends; a request that was
                         // started and never finished deserves to hear why it is dropped.
                         if (served == 0 || reader.HasBufferedData)
-                            await RefuseAsync(client, stream, HttpResponseData.Text(408, "Requête trop lente.\n", true)).ConfigureAwait(false);
+                            await RefuseAsync(client, stream, HttpResponseData.Text(408, "Request timed out.\n", true)).ConfigureAwait(false);
                         return;
                     }
                 }
@@ -261,7 +261,7 @@ internal sealed class FletHttpServer
                 }
                 catch (OperationCanceledException) when (!shutdown.IsCancellationRequested)
                 {
-                    await RefuseAsync(client, stream, HttpResponseData.Text(408, "Corps de requête trop lent.\n", true)).ConfigureAwait(false);
+                    await RefuseAsync(client, stream, HttpResponseData.Text(408, "Request body timed out.\n", true)).ConfigureAwait(false);
                     return;
                 }
             }
@@ -312,7 +312,7 @@ internal sealed class FletHttpServer
         if (Interlocked.Increment(ref _pendingRequests) > _module.Limits.MaxPendingRequests)
         {
             Interlocked.Decrement(ref _pendingRequests);
-            return HttpResponseData.Text(503, "Serveur surchargé, réessayez plus tard.\n", closeConnection: true);
+            return HttpResponseData.Text(503, "Server overloaded, try again later.\n", closeConnection: true);
         }
 
         _outstanding.TryAdd(request, 0);
@@ -325,7 +325,7 @@ internal sealed class FletHttpServer
                 Task.Delay(_module.Limits.HandlerTimeout, timer.Token)).ConfigureAwait(false);
             if (finished == request.Completion.Task)
                 return await request.Completion.Task.ConfigureAwait(false);
-            return HttpResponseData.Text(503, "Le serveur n'a pas répondu à temps.\n", closeConnection: true);
+            return HttpResponseData.Text(503, "The server did not answer in time.\n", closeConnection: true);
         }
         finally
         {
@@ -342,7 +342,7 @@ internal sealed class FletHttpServer
     public void AbandonOutstanding()
     {
         foreach (HttpPendingRequest request in _outstanding.Keys)
-            request.Completion.TrySetResult(HttpResponseData.Text(503, "Serveur arrêté.\n", closeConnection: true));
+            request.Completion.TrySetResult(HttpResponseData.Text(503, "Server stopped.\n", closeConnection: true));
     }
 
     /// <summary>Writes a response the server decided on itself, then closes the connection gracefully.</summary>
@@ -410,12 +410,12 @@ internal sealed class FletHttpServer
 
     private static string ProtocolErrorText(int status) => status switch
     {
-        413 => "Corps de requête trop volumineux.\n",
-        417 => "En-tête Expect non pris en charge.\n",
-        431 => "En-têtes de requête trop volumineux.\n",
-        501 => "Transfer-Encoding non pris en charge ; envoyez Content-Length.\n",
-        505 => "Version HTTP non prise en charge.\n",
-        _ => "Requête HTTP invalide.\n"
+        413 => "Request body too large.\n",
+        417 => "Unsupported Expect header.\n",
+        431 => "Request header fields too large.\n",
+        501 => "Transfer-Encoding is not supported; send Content-Length.\n",
+        505 => "HTTP version not supported.\n",
+        _ => "Bad request.\n"
     };
 
     internal static string Describe(IPEndPoint endpoint) =>

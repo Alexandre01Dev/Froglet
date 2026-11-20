@@ -305,8 +305,8 @@ public sealed class HttpFletModule : IFletModule, IDisposable
         }
         catch (Exception exception)
         {
-            Log($"Erreur interne pour {request.Head.Method} {request.Head.Target} : {exception.Message}");
-            response = HttpResponseData.Text(500, "Erreur interne du serveur.\n");
+            Log($"Internal error for {request.Head.Method} {request.Head.Target}: {exception.Message}");
+            response = HttpResponseData.Text(500, "Internal server error.\n");
         }
 
         request.Completion.TrySetResult(response);
@@ -329,8 +329,8 @@ public sealed class HttpFletModule : IFletModule, IDisposable
         IFletCallbackInvoker? runtime = Volatile.Read(ref _runtime);
         if (runtime is null)
         {
-            Log("Aucun runtime Froglet n'est attaché au module http ; la requête reçoit une erreur 500.");
-            return HttpResponseData.Text(500, "Erreur interne du serveur.\n");
+            Log("No Froglet runtime is attached to the http module; the request is answered 500.");
+            return HttpResponseData.Text(500, "Internal server error.\n");
         }
 
         HttpExchange exchange = new(request, parameters, defaultStatus);
@@ -350,8 +350,8 @@ public sealed class HttpFletModule : IFletModule, IDisposable
             FletExecutionResult result = runtime.InvokeFunctionValue(handler, arguments, HandlerExecutionOptions);
             if (!result.IsSuccess)
             {
-                Log($"Le gestionnaire de {request.Head.Method} {request.Head.Path} a échoué : {result.Error}");
-                return HttpResponseData.Text(500, "Erreur interne du serveur.\n");
+                Log($"Handler for {request.Head.Method} {request.Head.Path} failed: {result.Error}");
+                return HttpResponseData.Text(500, "Internal server error.\n");
             }
 
             return exchange.ToResponse();

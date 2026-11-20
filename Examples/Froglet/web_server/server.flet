@@ -5,14 +5,14 @@ include http;
 record Frog { name: String, species: String, color: String, sizeCm: Int }
 
 List<Frog> frogs = [
-    Frog(name: "rainette", species: "Hyla arborea", color: "verte", sizeCm: 5),
-    Frog(name: "dendrobate", species: "Dendrobates tinctorius", color: "bleue", sizeCm: 4),
-    Frog(name: "ouaouaron", species: "Lithobates catesbeianus", color: "brune", sizeCm: 18),
+    Frog(name: "treefrog", species: "Hyla arborea", color: "green", sizeCm: 5),
+    Frog(name: "dartfrog", species: "Dendrobates tinctorius", color: "blue", sizeCm: 4),
+    Frog(name: "bullfrog", species: "Lithobates catesbeianus", color: "brown", sizeCm: 18),
 ];
 
 // Every page shares one layout. Text a visitor sent goes through escapeHtml before it lands in body.
 fun layout(title: String, body: String): String {
-    String page = "<!doctype html>\n<html lang=\"fr\">\n<head>\n<meta charset=\"utf-8\">\n";
+    String page = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n";
     page += "<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n";
     page += "<title>${title} · Froglet</title>\n<style>";
     page += "body{font-family:system-ui,sans-serif;max-width:42rem;margin:3rem auto;padding:0 1rem;";
@@ -28,21 +28,21 @@ fun layout(title: String, body: String): String {
 
 // GET / — the home page, with links to every other route and the form.
 fun home(request: HttpRequest, response: HttpResponse): Void {
-    String body = "<h1>Froglet sert le Web</h1>";
-    body += "<p>Ce serveur est écrit en Froglet : chaque page vient d'une fonction de <code>server.flet</code>.</p>";
-    body += "<h2>Les grenouilles</h2><ul>";
+    String body = "<h1>Froglet serves the Web</h1>";
+    body += "<p>This server is written in Froglet: every page comes from a function in <code>server.flet</code>.</p>";
+    body += "<h2>The frogs</h2><ul>";
     for (frog in frogs) {
-        body += "<li><a href=\"/grenouilles/${frog.name}\">${frog.name}</a> — ${frog.species}</li>";
+        body += "<li><a href=\"/frogs/${frog.name}\">${frog.name}</a> — ${frog.species}</li>";
     }
     body += "</ul>";
-    body += "<p>Les mêmes données en JSON : <a href=\"/api/frogs\">/api/frogs</a>, ";
-    body += "ou filtrées : <a href=\"/api/frogs?color=verte\">?color=verte</a>.</p>";
-    body += "<h2>Écrire au serveur</h2><form method=\"post\" action=\"/echo\">";
-    body += "<label>Votre nom <input name=\"name\" required></label>";
+    body += "<p>The same data as JSON: <a href=\"/api/frogs\">/api/frogs</a>, ";
+    body += "or filtered: <a href=\"/api/frogs?color=green\">?color=green</a>.</p>";
+    body += "<h2>Write to the server</h2><form method=\"post\" action=\"/echo\">";
+    body += "<label>Your name <input name=\"name\" required></label>";
     body += "<label>Message <textarea name=\"message\" rows=\"3\"></textarea></label>";
-    body += "<button type=\"submit\">Envoyer</button></form>";
-    body += "<p><a href=\"/nulle-part\">Une adresse qui n'existe pas</a></p>";
-    response.html(layout("Accueil", body));
+    body += "<button type=\"submit\">Send</button></form>";
+    body += "<p><a href=\"/nowhere\">An address that does not exist</a></p>";
+    response.html(layout("Home", body));
 }
 
 // GET /api/frogs[?color=…] — the list as JSON, optionally filtered by the query string.
@@ -57,23 +57,23 @@ fun frogsJson(request: HttpRequest, response: HttpResponse): Void {
     response.json({ count: chosen.length, frogs: chosen });
 }
 
-// GET /grenouilles/{name} — one frog, or a 404 the handler writes itself.
+// GET /frogs/{name} — one frog, or a 404 the handler writes itself.
 fun frogPage(request: HttpRequest, response: HttpResponse): Void {
     String name = str(request.params.get("name", ""));
     for (frog in frogs) {
         if (frog.name == name) {
             String body = "<h1>${frog.name}</h1><dl>";
-            body += "<dt>Espèce</dt><dd>${frog.species}</dd>";
-            body += "<dt>Couleur</dt><dd>${frog.color}</dd>";
-            body += "<dt>Taille</dt><dd>${frog.sizeCm} cm</dd></dl>";
-            body += "<p><a href=\"/\">Retour à l'accueil</a></p>";
+            body += "<dt>Species</dt><dd>${frog.species}</dd>";
+            body += "<dt>Color</dt><dd>${frog.color}</dd>";
+            body += "<dt>Size</dt><dd>${frog.sizeCm} cm</dd></dl>";
+            body += "<p><a href=\"/\">Back to the home page</a></p>";
             response.html(layout(frog.name, body));
             return;
         }
     }
-    String missing = "<h1>Grenouille inconnue</h1>";
-    missing += "<p>Aucune grenouille ne s'appelle « ${escapeHtml(name)} ».</p><p><a href=\"/\">Retour à l'accueil</a></p>";
-    response.status(404).html(layout("Grenouille inconnue", missing));
+    String missing = "<h1>Unknown frog</h1>";
+    missing += "<p>No frog is called “${escapeHtml(name)}”.</p><p><a href=\"/\">Back to the home page</a></p>";
+    response.status(404).html(layout("Unknown frog", missing));
 }
 
 // POST /echo — shows back every field of the submitted form, escaped.
@@ -83,29 +83,29 @@ fun echo(request: HttpRequest, response: HttpResponse): Void {
         fields += "<dt>${escapeHtml(str(field))}</dt><dd>${escapeHtml(str(request.form[field]))}</dd>";
     }
     if (fields == "") {
-        fields = "<dt>Aucun champ</dt><dd>Le corps reçu n'était pas un formulaire.</dd>";
+        fields = "<dt>No fields</dt><dd>The body received was not a form.</dd>";
     }
-    String contentType = str(request.header("Content-Type") ?? "aucun");
-    String body = "<h1>Le serveur a bien reçu</h1>";
-    body += "<p>Requête <code>${request.method} ${escapeHtml(request.path)}</code>, ";
+    String contentType = str(request.header("Content-Type") ?? "none");
+    String body = "<h1>The server received</h1>";
+    body += "<p>Request <code>${request.method} ${escapeHtml(request.path)}</code>, ";
     body += "type <code>${escapeHtml(contentType)}</code>.</p>";
-    body += "<dl>${fields}</dl><p><a href=\"/\">Retour à l'accueil</a></p>";
-    response.html(layout("Écho", body));
+    body += "<dl>${fields}</dl><p><a href=\"/\">Back to the home page</a></p>";
+    response.html(layout("Echo", body));
 }
 
 // Every address no route claims. The response already carries status 404.
 fun notFoundPage(request: HttpRequest, response: HttpResponse): Void {
-    String body = "<h1>404 — Page introuvable</h1>";
-    body += "<p>Rien ne répond à <code>${escapeHtml(request.path)}</code>.</p>";
-    body += "<p><a href=\"/\">Retour à l'accueil</a></p>";
-    response.html(layout("Page introuvable", body));
+    String body = "<h1>404 — Page not found</h1>";
+    body += "<p>Nothing answers at <code>${escapeHtml(request.path)}</code>.</p>";
+    body += "<p><a href=\"/\">Back to the home page</a></p>";
+    response.html(layout("Page not found", body));
 }
 
 HttpServer server = HttpServer();
 server.get("/", home);
 server.get("/api/frogs", frogsJson);
-server.get("/grenouilles/{name}", frogPage);
+server.get("/frogs/{name}", frogPage);
 server.post("/echo", echo);
 server.notFound(notFoundPage);
 server.listen(8080);
-print("Serveur Froglet prêt sur ${server.url} — Ctrl+C pour l'arrêter.");
+print("Froglet server ready at ${server.url} — press Ctrl+C to stop.");

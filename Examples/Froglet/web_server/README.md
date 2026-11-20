@@ -5,12 +5,10 @@
 | Route | What it shows |
 |---|---|
 | `GET /` | an HTML page with links and a form |
-| `GET /api/frogs` | a JSON endpoint; `?color=verte` filters it through the query string |
-| `GET /grenouilles/{name}` | a route with a path parameter; an unknown name gets a 404 written by the handler |
+| `GET /api/frogs` | a JSON endpoint; `?color=green` filters it through the query string |
+| `GET /frogs/{name}` | a route with a path parameter; an unknown name gets a 404 written by the handler |
 | `POST /echo` | the form target: echoes every field it received, HTML-escaped |
 | anything else | the custom 404 page registered with `server.notFound` |
-
-The pages are in French; the code is not.
 
 ## Run it
 
@@ -40,23 +38,23 @@ curl http://127.0.0.1:8080/api/frogs
 ```
 
 ```bash
-curl "http://127.0.0.1:8080/api/frogs?color=verte"
+curl "http://127.0.0.1:8080/api/frogs?color=green"
 ```
 
 ```bash
-curl -i http://127.0.0.1:8080/grenouilles/rainette
+curl -i http://127.0.0.1:8080/frogs/treefrog
 ```
 
 ```bash
-curl -i http://127.0.0.1:8080/grenouilles/inconnue
+curl -i http://127.0.0.1:8080/frogs/unknown
 ```
 
 ```bash
-curl -i --data-urlencode "name=Ada" --data-urlencode "message=<b>Coâ</b> & bonjour" http://127.0.0.1:8080/echo
+curl -i --data-urlencode "name=Ada" --data-urlencode "message=<b>Croak</b> & hello" http://127.0.0.1:8080/echo
 ```
 
 ```bash
-curl -i http://127.0.0.1:8080/nulle-part
+curl -i http://127.0.0.1:8080/nowhere
 ```
 
 Each answered request is logged on the server's console, as `GET /api/frogs -> 200 (0.6 ms)`.

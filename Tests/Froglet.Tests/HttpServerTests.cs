@@ -23,7 +23,7 @@ public sealed class HttpServerTests
         include http;
         HttpServer server = HttpServer();
         fun home(request: HttpRequest, response: HttpResponse): Void {
-            response.text("bonjour ${request.method}");
+            response.text("hello ${request.method}");
         }
         server.get("/", home);
         server.listen(8080);
@@ -38,7 +38,7 @@ public sealed class HttpServerTests
         Assert.True(File.Exists(filePath), $"Example file was not copied to the test output: {filePath}");
         using ServerHarness server = ServerHarness.Start(File.ReadAllText(filePath), filePath, useIl);
 
-        Assert.Contains($"Serveur Froglet prêt sur http://127.0.0.1:{server.Port}", server.Output);
+        Assert.Contains($"Froglet server ready at http://127.0.0.1:{server.Port}", server.Output);
         server.Run(async client =>
         {
             HttpResponseMessage home = await client.GetAsync("/");
@@ -47,9 +47,9 @@ public sealed class HttpServerTests
             Assert.Equal("utf-8", home.Content.Headers.ContentType?.CharSet);
             Assert.Equal("nosniff", Assert.Single(home.Headers.GetValues("X-Content-Type-Options")));
             string homeHtml = await home.Content.ReadAsStringAsync();
-            Assert.Contains("<h1>Froglet sert le Web</h1>", homeHtml);
+            Assert.Contains("<h1>Froglet serves the Web</h1>", homeHtml);
             Assert.Contains("<form method=\"post\" action=\"/echo\">", homeHtml);
-            Assert.Contains("<a href=\"/grenouilles/rainette\">rainette</a>", homeHtml);
+            Assert.Contains("<a href=\"/frogs/treefrog\">treefrog</a>", homeHtml);
 
             HttpResponseMessage all = await client.GetAsync("/api/frogs");
             Assert.Equal(HttpStatusCode.OK, all.StatusCode);
@@ -58,49 +58,49 @@ public sealed class HttpServerTests
             {
                 Assert.Equal(3, json.RootElement.GetProperty("count").GetInt32());
                 JsonElement first = json.RootElement.GetProperty("frogs")[0];
-                Assert.Equal("rainette", first.GetProperty("name").GetString());
+                Assert.Equal("treefrog", first.GetProperty("name").GetString());
                 Assert.Equal("Hyla arborea", first.GetProperty("species").GetString());
                 Assert.Equal(5, first.GetProperty("sizeCm").GetInt32());
             }
 
-            using (JsonDocument filtered = JsonDocument.Parse(await client.GetStringAsync("/api/frogs?color=bleue")))
+            using (JsonDocument filtered = JsonDocument.Parse(await client.GetStringAsync("/api/frogs?color=blue")))
             {
                 Assert.Equal(1, filtered.RootElement.GetProperty("count").GetInt32());
-                Assert.Equal("dendrobate", filtered.RootElement.GetProperty("frogs")[0].GetProperty("name").GetString());
+                Assert.Equal("dartfrog", filtered.RootElement.GetProperty("frogs")[0].GetProperty("name").GetString());
             }
 
-            HttpResponseMessage frog = await client.GetAsync("/grenouilles/ouaouaron");
+            HttpResponseMessage frog = await client.GetAsync("/frogs/bullfrog");
             Assert.Equal(HttpStatusCode.OK, frog.StatusCode);
             string frogHtml = await frog.Content.ReadAsStringAsync();
-            Assert.Contains("<h1>ouaouaron</h1>", frogHtml);
+            Assert.Contains("<h1>bullfrog</h1>", frogHtml);
             Assert.Contains("<dd>Lithobates catesbeianus</dd>", frogHtml);
             Assert.Contains("<dd>18 cm</dd>", frogHtml);
 
-            HttpResponseMessage unknown = await client.GetAsync("/grenouilles/%3Cscript%3E");
+            HttpResponseMessage unknown = await client.GetAsync("/frogs/%3Cscript%3E");
             Assert.Equal(HttpStatusCode.NotFound, unknown.StatusCode);
             string unknownHtml = await unknown.Content.ReadAsStringAsync();
-            Assert.Contains("« &lt;script&gt; »", unknownHtml);
+            Assert.Contains("“&lt;script&gt;”", unknownHtml);
             Assert.DoesNotContain("<script>", unknownHtml);
 
             HttpResponseMessage echo = await client.PostAsync("/echo", new FormUrlEncodedContent(
             [
                 new KeyValuePair<string, string>("name", "Ada"),
-                new KeyValuePair<string, string>("message", "<b>Coâ</b> & bonjour")
+                new KeyValuePair<string, string>("message", "<b>Croak</b> & hello")
             ]));
             Assert.Equal(HttpStatusCode.OK, echo.StatusCode);
             string echoHtml = await echo.Content.ReadAsStringAsync();
             Assert.Contains("<code>POST /echo</code>", echoHtml);
             Assert.Contains("<code>application/x-www-form-urlencoded</code>", echoHtml);
             Assert.Contains("<dt>name</dt><dd>Ada</dd>", echoHtml);
-            Assert.Contains("<dt>message</dt><dd>&lt;b&gt;Coâ&lt;/b&gt; &amp; bonjour</dd>", echoHtml);
-            Assert.DoesNotContain("<b>Coâ", echoHtml);
+            Assert.Contains("<dt>message</dt><dd>&lt;b&gt;Croak&lt;/b&gt; &amp; hello</dd>", echoHtml);
+            Assert.DoesNotContain("<b>Croak", echoHtml);
 
-            HttpResponseMessage missing = await client.GetAsync("/nulle-part");
+            HttpResponseMessage missing = await client.GetAsync("/nowhere");
             Assert.Equal(HttpStatusCode.NotFound, missing.StatusCode);
             Assert.Equal("text/html", missing.Content.Headers.ContentType?.MediaType);
             string missingHtml = await missing.Content.ReadAsStringAsync();
-            Assert.Contains("<h1>404 — Page introuvable</h1>", missingHtml);
-            Assert.Contains("<code>/nulle-part</code>", missingHtml);
+            Assert.Contains("<h1>404 — Page not found</h1>", missingHtml);
+            Assert.Contains("<code>/nowhere</code>", missingHtml);
 
             HttpResponseMessage wrongMethod = await client.PostAsync("/", new StringContent(""));
             Assert.Equal(HttpStatusCode.MethodNotAllowed, wrongMethod.StatusCode);
@@ -112,7 +112,7 @@ public sealed class HttpServerTests
             Assert.Empty(await head.Content.ReadAsByteArrayAsync());
         });
 
-        Assert.Contains("GET /api/frogs?color=bleue -> 200", server.Log);
+        Assert.Contains("GET /api/frogs?color=blue -> 200", server.Log);
         Assert.Contains("POST /echo -> 200", server.Log);
     }
 
@@ -138,7 +138,7 @@ public sealed class HttpServerTests
 
         Assert.StartsWith($"HTTP/1.1 {expectedStatus} ", response);
         Assert.Contains("Connection: close", response);
-        Assert.DoesNotContain("bonjour", response);
+        Assert.DoesNotContain("hello", response);
     }
 
     [Fact]
@@ -160,7 +160,7 @@ public sealed class HttpServerTests
             include http;
             HttpServer server = HttpServer();
             fun echo(request: HttpRequest, response: HttpResponse): Void {
-                response.status(201).header("X-Froglet", "oui").text(request.body);
+                response.status(201).header("X-Froglet", "yes").text(request.body);
             }
             server.post("/", echo);
             server.listen(0);
@@ -184,7 +184,7 @@ public sealed class HttpServerTests
         });
 
         Assert.StartsWith("HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 201 Created\r\n", transcript);
-        Assert.Contains("X-Froglet: oui\r\n", transcript);
+        Assert.Contains("X-Froglet: yes\r\n", transcript);
         Assert.Contains("Connection: keep-alive\r\n", transcript);
         Assert.EndsWith("Connection: close\r\n\r\nsecond", transcript);
         Assert.Equal(2, CountOccurrences(transcript, "HTTP/1.1 201 Created"));
@@ -207,7 +207,7 @@ public sealed class HttpServerTests
             }
             fun keep(request: HttpRequest, response: HttpResponse): Void {
                 kept.add(request);
-                response.text("gardée");
+                response.text("kept");
             }
             fun stale(request: HttpRequest, response: HttpResponse): Void {
                 response.text(kept[0].path);
@@ -228,20 +228,20 @@ public sealed class HttpServerTests
         {
             HttpResponseMessage boom = await client.GetAsync("/boom");
             Assert.Equal(HttpStatusCode.InternalServerError, boom.StatusCode);
-            Assert.Equal("Erreur interne du serveur.\n", await boom.Content.ReadAsStringAsync());
+            Assert.Equal("Internal server error.\n", await boom.Content.ReadAsStringAsync());
 
             HttpResponseMessage split = await client.GetAsync("/split");
             Assert.Equal(HttpStatusCode.InternalServerError, split.StatusCode);
             Assert.False(split.Headers.Contains("Set-Cookie"));
 
-            Assert.Equal("gardée", await client.GetStringAsync("/keep"));
+            Assert.Equal("kept", await client.GetStringAsync("/keep"));
             HttpResponseMessage stale = await client.GetAsync("/stale");
             Assert.Equal(HttpStatusCode.InternalServerError, stale.StatusCode);
 
             Assert.Equal("ok", await client.GetStringAsync("/"));
         });
 
-        Assert.Contains("GET /boom a échoué", server.Log);
+        Assert.Contains("Handler for GET /boom failed", server.Log);
         Assert.Contains("FLET3002", server.Log);
         Assert.Contains("FLET3102", server.Log);
     }
@@ -254,7 +254,7 @@ public sealed class HttpServerTests
             HttpServer server = HttpServer();
             fun shutdown(request: HttpRequest, response: HttpResponse): Void {
                 server.stop();
-                response.text("au revoir, ${server.listening}");
+                response.text("goodbye, ${server.listening}");
             }
             server.get("/stop", shutdown);
             server.listen(0);
@@ -263,7 +263,7 @@ public sealed class HttpServerTests
 
         string answer = server.Run(client => client.GetStringAsync("/stop"));
 
-        Assert.Equal("au revoir, false", answer);
+        Assert.Equal("goodbye, false", answer);
         Assert.True(server.Loop.RunUntil(() => !server.Http.IsServing, TimeSpan.FromSeconds(5)));
         Assert.Empty(server.Http.Endpoints);
     }

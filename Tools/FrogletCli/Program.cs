@@ -165,14 +165,14 @@ if (http.IsServing)
     void StopServing(PosixSignalContext signal)
     {
         signal.Cancel = true;
-        Console.WriteLine("Arrêt du serveur…");
+        Console.WriteLine("Stopping the server…");
         http.StopAll();
     }
 
     using PosixSignalRegistration onInterrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, StopServing);
     using PosixSignalRegistration onTerminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, StopServing);
     eventLoop.RunUntil(() => !http.IsServing, Timeout.InfiniteTimeSpan);
-    Console.WriteLine("Serveur arrêté.");
+    Console.WriteLine("Server stopped.");
 }
 
 return 0;
