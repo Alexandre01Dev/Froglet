@@ -31,7 +31,7 @@ internal sealed partial class BytecodeCompiler
             AddPatternBindingSymbols(pattern, enumBuilder, variant, _scopes[^1], subjectType);
         }
         string type = InferExpressionType(arm.Value!);
-        _scopes.RemoveAt(_scopes.Count - 1);
+        PopScope();
         return type;
     }
 
@@ -251,7 +251,7 @@ internal sealed partial class BytecodeCompiler
             else if (!valueRequired && arm.Value is not null)
                 CompileExpressionStatement(new ExpressionStatementSyntax(arm.Value));
             endJumps.Add(EmitJump(OpCode.Jump, arm.Span));
-            _scopes.RemoveAt(_scopes.Count - 1);
+            PopScope();
         }
         foreach (int failure in previousFailures)
             PatchJump(failure, _instructions.Count);

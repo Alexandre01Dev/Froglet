@@ -91,7 +91,7 @@ internal sealed partial class BytecodeCompiler
     {
         if (binding is not null)
         {
-            _scopes.RemoveAt(_scopes.Count - 1);
+            PopScope();
         }
     }
 

@@ -1,0 +1,418 @@
+using System.Collections.Concurrent;
+using System.Text;
+using System.Text.Json.Nodes;
+using Froglet.DebugAdapter;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>Drives <see cref="FrogletDebugSession"/> the way an editor does, over the Debug Adapter Protocol.</summary>
+public sealed class DebugAdapterTests : IDisposable
+{
+    private readonly string _directory = Path.Combine(Path.GetTempPath(), "froglet-dap-" + Guid.NewGuid().ToString("N"));
+
+    public DebugAdapterTests() => Directory.CreateDirectory(_directory);
+
+    public void Dispose()
+    {
+        try
+        {
+            Directory.Delete(_directory, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A leftover temp folder is harmless.
+        }
+    }
+
+    private const string Program = """
+        record Point { x: Float, y: Float }
+        fun scale(p: Point, factor: Float): Point {
+            var scaled = p with { x: p.x * factor };
+            return scaled;
+        }
+        var origin = Point(x: 2.0, y: 3.0);
+        var bigger = scale(origin, 10.0);
+        print("x = ${bigger.x}");
+        """;
+
+    [Fact]
+    public void Session_LaunchesOnTheVm_StopsAtABreakpoint_InspectsAndSteps()
+    {
+        string file = Write("main.flet", Program);
+        using FakeEditor editor = FakeEditor.Start();
+
+        JsonObject initialize = editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        Assert.True(initialize["body"]!["supportsEvaluateForHovers"]!.GetValue<bool>());
+        Assert.Equal(["uncaught", "all"], initialize["body"]!["exceptionBreakpointFilters"]!.AsArray()
+            .Select(filter => filter!["filter"]!.GetValue<string>()));
+
+        editor.Request("launch", new JsonObject { ["program"] = file });
+        editor.WaitForEvent("initialized");
+        Assert.Contains("machine virtuelle (VM)", editor.ConsoleText());
+
+        JsonObject breakpoints = editor.Request("setBreakpoints", new JsonObject
+        {
+            ["source"] = new JsonObject { ["path"] = file },
+            ["breakpoints"] = new JsonArray(new JsonObject { ["line"] = 3 })
+        });
+        JsonNode bound = breakpoints["body"]!["breakpoints"]![0]!;
+        Assert.True(bound["verified"]!.GetValue<bool>());
+        Assert.Equal(3, bound["line"]!.GetValue<int>());
+        editor.Request("setExceptionBreakpoints", new JsonObject { ["filters"] = new JsonArray("uncaught") });
+        editor.Request("configurationDone");
+
+        JsonObject stopped = editor.WaitForEvent("stopped");
+        Assert.Equal("breakpoint", stopped["body"]!["reason"]!.GetValue<string>());
+
+        JsonArray frames = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })["body"]!["stackFrames"]!.AsArray();
+        Assert.Equal(["scale", "(module)"], frames.Select(frame => frame!["name"]!.GetValue<string>()));
+        Assert.Equal([3, 7], frames.Select(frame => frame!["line"]!.GetValue<int>()));
+        Assert.Equal(file, frames[0]!["source"]!["path"]!.GetValue<string>());
+        int frameId = frames[0]!["id"]!.GetValue<int>();
+
+        JsonArray scopes = editor.Request("scopes", new JsonObject { ["frameId"] = frameId })["body"]!["scopes"]!.AsArray();
+        Assert.Equal(["Locales", "Globales"], scopes.Select(scope => scope!["name"]!.GetValue<string>()));
+        JsonArray locals = editor.Variables(scopes[0]!["variablesReference"]!.GetValue<int>());
+        Assert.Equal(["p", "factor"], locals.Select(local => local!["name"]!.GetValue<string>()));
+        Assert.Equal("Point", locals[0]!["type"]!.GetValue<string>());
+        Assert.Equal("Point(x: 2.0, y: 3.0)", locals[0]!["value"]!.GetValue<string>());
+
+        JsonArray fields = editor.Variables(locals[0]!["variablesReference"]!.GetValue<int>());
+        Assert.Equal(["x = 2.0 (Float)", "y = 3.0 (Float)"], fields.Select(field =>
+            $"{field!["name"]} = {field["value"]} ({field["type"]})"));
+        Assert.Equal("p.x", fields[0]!["evaluateName"]!.GetValue<string>());
+
+        JsonObject watch = editor.Request("evaluate", new JsonObject
+        {
+            ["expression"] = "p.x * factor",
+            ["frameId"] = frameId,
+            ["context"] = "watch"
+        });
+        Assert.Equal("20.0", watch["body"]!["result"]!.GetValue<string>());
+        Assert.Equal("Float", watch["body"]!["type"]!.GetValue<string>());
+
+        JsonObject refused = editor.Request("evaluate", new JsonObject
+        {
+            ["expression"] = "scale(p, 2.0)",
+            ["frameId"] = frameId,
+            ["context"] = "watch"
+        }, expectSuccess: false);
+        Assert.Contains("appels sont refusés", refused["message"]!.GetValue<string>());
+
+        editor.Request("next", new JsonObject { ["threadId"] = 1 });
+        Assert.Equal("step", editor.WaitForEvent("stopped")["body"]!["reason"]!.GetValue<string>());
+        JsonArray afterStep = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })["body"]!["stackFrames"]!.AsArray();
+        Assert.Equal(4, afterStep[0]!["line"]!.GetValue<int>());
+
+        editor.Request("continue", new JsonObject { ["threadId"] = 1 });
+        JsonObject exited = editor.WaitForEvent("exited");
+        Assert.Equal(0, exited["body"]!["exitCode"]!.GetValue<int>());
+        editor.WaitForEvent("terminated");
+        Assert.Contains("x = 20", editor.OutputText("stdout"));
+        editor.Request("disconnect");
+    }
+
+    [Fact]
+    public void Session_StopsOnAnUncaughtError_AndReportsIt()
+    {
+        string file = Write("crash.flet", """
+            var items = [1, 2, 3];
+            var index = 7;
+            print(items[index]);
+            """);
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        editor.Request("launch", new JsonObject { ["program"] = file });
+        editor.WaitForEvent("initialized");
+        editor.Request("configurationDone");
+
+        JsonObject stopped = editor.WaitForEvent("stopped");
+        Assert.Equal("exception", stopped["body"]!["reason"]!.GetValue<string>());
+        JsonObject info = editor.Request("exceptionInfo", new JsonObject { ["threadId"] = 1 });
+        Assert.StartsWith("FLET2", info["body"]!["exceptionId"]!.GetValue<string>());
+        JsonArray frames = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })["body"]!["stackFrames"]!.AsArray();
+        Assert.Equal(3, frames[0]!["line"]!.GetValue<int>());
+
+        editor.Request("continue", new JsonObject { ["threadId"] = 1 });
+        Assert.Equal(2, editor.WaitForEvent("exited")["body"]!["exitCode"]!.GetValue<int>());
+        Assert.Contains("FLET2", editor.OutputText("stderr"));
+        editor.Request("disconnect");
+    }
+
+    [Fact]
+    public void Session_LaunchesAProjectThroughItsManifest()
+    {
+        Write("froglet.fletproj", """
+            include std
+            startup game.flet function main
+            """);
+        Write("game.flet", """
+            var greeting = "bonjour";
+            fun main() {
+                var shout = greeting + "!";
+                print(shout);
+            }
+            """);
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        editor.Request("launch", new JsonObject { ["program"] = _directory });
+        editor.WaitForEvent("initialized");
+        Assert.Contains("puis la fonction main()", editor.ConsoleText());
+        editor.Request("setBreakpoints", new JsonObject
+        {
+            ["source"] = new JsonObject { ["path"] = Path.Combine(_directory, "game.flet") },
+            ["breakpoints"] = new JsonArray(new JsonObject { ["line"] = 4 })
+        });
+        editor.Request("configurationDone");
+
+        editor.WaitForEvent("stopped");
+        JsonArray frames = editor.Request("stackTrace", new JsonObject { ["threadId"] = 1 })["body"]!["stackFrames"]!.AsArray();
+        Assert.Equal(["main"], frames.Select(frame => frame!["name"]!.GetValue<string>()));
+        JsonObject shout = editor.Request("evaluate", new JsonObject
+        {
+            ["expression"] = "shout",
+            ["frameId"] = frames[0]!["id"]!.GetValue<int>(),
+            ["context"] = "hover"
+        });
+        Assert.Equal("\"bonjour!\"", shout["body"]!["result"]!.GetValue<string>());
+
+        editor.Request("continue", new JsonObject { ["threadId"] = 1 });
+        Assert.Equal(0, editor.WaitForEvent("exited")["body"]!["exitCode"]!.GetValue<int>());
+        Assert.Contains("bonjour!", editor.OutputText("stdout"));
+        editor.Request("disconnect");
+    }
+
+    [Fact]
+    public void Session_TerminatesARunningProgram()
+    {
+        string file = Write("spin.flet", """
+            var spins = 0;
+            while (true) {
+                spins = spins + 1;
+            }
+            """);
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        editor.Request("launch", new JsonObject { ["program"] = file });
+        editor.WaitForEvent("initialized");
+        editor.Request("configurationDone");
+        Thread.Sleep(50);
+        editor.Request("pause", new JsonObject { ["threadId"] = 1 });
+        Assert.Equal("pause", editor.WaitForEvent("stopped")["body"]!["reason"]!.GetValue<string>());
+        editor.Request("terminate");
+        editor.WaitForEvent("terminated");
+        editor.Request("disconnect");
+    }
+
+    [Fact]
+    public void Session_RefusesAMissingProgram()
+    {
+        using FakeEditor editor = FakeEditor.Start();
+        editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
+        JsonObject launch = editor.Request("launch", new JsonObject { ["program"] = Path.Combine(_directory, "nope.flet") },
+            expectSuccess: false);
+        Assert.Contains("introuvable", launch["message"]!.GetValue<string>());
+    }
+
+    private string Write(string name, string text)
+    {
+        string path = Path.Combine(_directory, name);
+        File.WriteAllText(path, text);
+        return path;
+    }
+
+    private sealed class FakeEditor : IDisposable
+    {
+        private readonly PipeStream _toAdapter = new();
+        private readonly PipeStream _fromAdapter = new();
+        private readonly BlockingCollection<JsonObject> _messages = [];
+        private readonly ConcurrentQueue<JsonObject> _events = new();
+        private readonly List<JsonObject> _seenEvents = [];
+        private Thread? _adapter;
+        private Thread? _reader;
+        private int _sequence;
+
+        public static FakeEditor Start()
+        {
+            FakeEditor editor = new();
+            FrogletDebugSession session = new(editor._toAdapter, editor._fromAdapter);
+            editor._adapter = new Thread(() =>
+            {
+                session.Run();
+                editor._fromAdapter.Complete();
+            }) { IsBackground = true };
+            editor._adapter.Start();
+            editor._reader = new Thread(editor.ReadLoop) { IsBackground = true };
+            editor._reader.Start();
+            return editor;
+        }
+
+        public JsonObject Request(string command, JsonObject? arguments = null, bool expectSuccess = true)
+        {
+            int sequence = ++_sequence;
+            JsonObject request = new() { ["seq"] = sequence, ["type"] = "request", ["command"] = command };
+            if (arguments is not null)
+                request["arguments"] = arguments;
+            byte[] body = Encoding.UTF8.GetBytes(request.ToJsonString());
+            _toAdapter.Write(Encoding.ASCII.GetBytes($"Content-Length: {body.Length}\r\n\r\n"));
+            _toAdapter.Write(body);
+
+            while (true)
+            {
+                JsonObject message = Next();
+                if (message["type"]!.GetValue<string>() == "event")
+                {
+                    _seenEvents.Add(message);
+                    continue;
+                }
+
+                if (message["request_seq"]!.GetValue<int>() != sequence)
+                    continue;
+                Assert.True(message["success"]!.GetValue<bool>() == expectSuccess,
+                    $"{command}: {message.ToJsonString()}");
+                return message;
+            }
+        }
+
+        public JsonArray Variables(int reference) =>
+            Request("variables", new JsonObject { ["variablesReference"] = reference })["body"]!["variables"]!.AsArray();
+
+        public JsonObject WaitForEvent(string name)
+        {
+            int seen = _seenEvents.FindIndex(message => message["event"]!.GetValue<string>() == name);
+            if (seen >= 0)
+            {
+                JsonObject found = _seenEvents[seen];
+                _seenEvents.RemoveRange(0, seen + 1);
+                return found;
+            }
+
+            while (true)
+            {
+                JsonObject message = Next();
+                if (message["type"]!.GetValue<string>() != "event")
+                    continue;
+                if (message["event"]!.GetValue<string>() == name)
+                    return message;
+                _seenEvents.Add(message);
+            }
+        }
+
+        public string ConsoleText() => OutputText("console");
+
+        public string OutputText(string category) => string.Concat(_events
+            .Where(message => message["event"]!.GetValue<string>() == "output" &&
+                message["body"]!["category"]!.GetValue<string>() == category)
+            .Select(message => message["body"]!["output"]!.GetValue<string>()));
+
+        private JsonObject Next()
+        {
+            Assert.True(_messages.TryTake(out JsonObject? message, TimeSpan.FromSeconds(10)), "The adapter went quiet.");
+            return message!;
+        }
+
+        private void ReadLoop()
+        {
+            while (true)
+            {
+                string? header = ReadLine();
+                if (header is null)
+                    break;
+                if (!header.StartsWith("Content-Length:", StringComparison.Ordinal))
+                    continue;
+                int length = int.Parse(header["Content-Length:".Length..].Trim());
+                ReadLine();
+                byte[] body = new byte[length];
+                int read = 0;
+                while (read < length)
+                {
+                    int count = _fromAdapter.Read(body, read, length - read);
+                    if (count == 0)
+                        return;
+                    read += count;
+                }
+
+                JsonObject message = JsonNode.Parse(body)!.AsObject();
+                if (message["type"]!.GetValue<string>() == "event")
+                    _events.Enqueue(message);
+                _messages.Add(message);
+            }
+        }
+
+        private string? ReadLine()
+        {
+            StringBuilder line = new();
+            while (true)
+            {
+                int next = _fromAdapter.ReadByte();
+                if (next < 0)
+                    return null;
+                if (next == '\n')
+                    return line.ToString().TrimEnd('\r');
+                line.Append((char)next);
+            }
+        }
+
+        public void Dispose()
+        {
+            _toAdapter.Complete();
+            _adapter?.Join(TimeSpan.FromSeconds(5));
+        }
+    }
+
+    /// <summary>A one-way in-memory pipe: writes append, reads block until data arrives or the pipe completes.</summary>
+    private sealed class PipeStream : Stream
+    {
+        private readonly object _gate = new();
+        private readonly Queue<byte> _buffer = new();
+        private bool _completed;
+
+        public void Complete()
+        {
+            lock (_gate)
+            {
+                _completed = true;
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            lock (_gate)
+            {
+                while (_buffer.Count == 0 && !_completed)
+                    Monitor.Wait(_gate);
+                int read = 0;
+                while (read < count && _buffer.Count > 0)
+                    buffer[offset + read++] = _buffer.Dequeue();
+                return read;
+            }
+        }
+
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            lock (_gate)
+            {
+                for (int index = 0; index < count; index++)
+                    _buffer.Enqueue(buffer[offset + index]);
+                Monitor.PulseAll(_gate);
+            }
+        }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+        public override void Flush()
+        {
+        }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+    }
+}

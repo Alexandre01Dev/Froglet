@@ -17,6 +17,18 @@ const int inputErrorExitCode = 66;
 
 Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
+// `froglet debug` speaks the Debug Adapter Protocol on stdin/stdout: an editor starts it and drives a program on
+// the VM through it (breakpoints, stepping, variables). See Docs/guide, "Déboguer".
+if (args.Length > 0 && args[0] == "debug")
+{
+    if (args.Length > 1)
+    {
+        Console.Error.WriteLine("froglet debug takes no argument: the editor sends the program in its launch request.");
+        return usageErrorExitCode;
+    }
+    return Froglet.DebugAdapter.FrogletDebugSession.RunOnStandardStreams();
+}
+
 if (args.Length == 1 && args[0] is "--help" or "-h")
 {
     PrintUsage();
@@ -260,6 +272,7 @@ static void PrintUsage()
         "Usage: dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- " +
         "[--il] [--port <port>] [--max-instructions <count>] [--invoke <event> [--arg <value>]...] <file.flet>");
     Console.WriteLine("  --il       run on the typed IL tier instead of the bytecode VM");
+    Console.WriteLine("  debug      start the debug adapter (Debug Adapter Protocol on stdin/stdout) for an editor");
     Console.WriteLine("  --port     impose the port every http server listens on (0 picks a free one)");
 }
 
