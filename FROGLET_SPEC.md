@@ -503,7 +503,7 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `LengthUnit` | enum used by `Length.unit` | `length.unit` |
 | `String` | Unicode string | `"frog"` |
 | `Object` | identity-based Froglet class instance | `Enemy()` |
-| user `record` | nongeneric immutable, structurally comparable record value | `Person(name: "Ada", age: 37)` |
+| user `record` | immutable, structurally comparable record value, optionally generic | `Person(name: "Ada", age: 37)` |
 | `List` | mutable ordered list | `[1, 2, 3]` |
 | `Map` | mutable ordered map | `{name: "Kat"}` |
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
@@ -512,11 +512,11 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Result<T, E>` | built-in success/error sum value, statically parameterized and runtime-erased to `Result` | `Ok(value)` |
 | `Error` | structured error data | `FileError("missing")` |
 
-A narrow non-generic subset of user-defined plain and positional-payload enums, enum matching, and contextual enum
-members is implemented in §9. The built-in `Result<T, E>` is also implemented; its type arguments flow through static
-inference and source-module signatures, while its immutable runtime payload uses the data-enum representation. `Result`
-is reserved and cannot be redeclared or constructed as a user-defined generic type. Nongeneric immutable user records
-and copy-with updates are implemented as described in §16.2. Generic user-defined types, newtypes, `ReadList<T>` /
+User-defined plain and positional-payload enums, enum matching, and contextual enum members are implemented in §9.
+The built-in `Result<T, E>` is also implemented; its type arguments flow through static inference and source-module
+signatures, while its immutable runtime payload uses the data-enum representation. `Result` is reserved and cannot be
+redeclared. Immutable user records and copy-with updates are implemented as described in §16.2. Functions, records and
+enums can be generic (§16.4): type parameters are checked statically and erased at runtime. Newtypes, `ReadList<T>` /
 `ReadMap<K, V>`, and match-based type narrowing remain planned, not implemented.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
@@ -761,7 +761,7 @@ branch types are kept; compatible numeric branches use the existing numeric prom
 are rejected. Parenthesize the entire conditional to apply a trailing operator to its result instead of to its
 `else` value.
 
-`enum` declarations define closed, non-generic sum types with plain or positional-payload variants:
+`enum` declarations define closed sum types with plain or positional-payload variants; an enum may be generic (§16.4):
 
 ```flet
 enum Direction { North, South, East, West }
@@ -774,8 +774,10 @@ var name = str(heading); // "North"
 
 Each enum constructor produces a typed value. Equality compares enum type, variant, and payload values; display and
 `str()` use the variant name for plain cases and `Variant(payload, ...)` for data-carrying cases. Payload arguments are
-checked against their declared types. Generic user enums, named payload fields, and enum imports are not part of this
-enum slice; nongeneric immutable records are described in §16.2.
+checked against their declared types. Named payload fields and enum imports are not part of this enum slice; immutable
+records are described in §16.2. A generic enum such as `enum Tree<T> { Leaf(T), Node(Tree<T>, Tree<T>), Empty }` infers
+its type argument from the payload (`Tree.Leaf(1)` is a `Tree<Int>`) and a match arm's payload bindings receive the
+subject's instantiated types.
 
 `Result<T, E>` is a built-in typed sum with the data variants `Ok(T)` and `Err(E)`. The unqualified constructors
 `Ok(value)` and `Err(error)` infer the active payload type; an expected `Result<T, E>` context checks the active payload
@@ -1698,7 +1700,7 @@ FLET4013 per-invocation budget does not match the generated IL module budget
 ```ebnf
 program         = separators, { declaration, separators } ;
 declaration     = importDecl | includeDecl | excludeDecl | exportDecl | classDecl | structDecl | recordDecl |
-                  variableDecl | functionDecl | statement ;
+                  enumDecl | variableDecl | functionDecl | statement ;
 
 importDecl      = "import", modulePath, ".", importSelection ;
 includeDecl     = "include", modulePath, ["as", IDENTIFIER] ;
@@ -1711,9 +1713,13 @@ classDecl       = ["abstract"], "class", IDENTIFIER,
                   {classMember, separators}, "}" ;
 structDecl      = "struct", IDENTIFIER, [":", typeRef, {",", typeRef}], "{", separators,
                   {classMember, separators}, "}" ;
-recordDecl      = "record", IDENTIFIER, "{", separators,
+recordDecl      = "record", IDENTIFIER, [typeParameters], "{", separators,
                   [recordField, {("," | NEWLINE | ";"), separators, recordField}], [separators], "}" ;
 recordField     = IDENTIFIER, ":", typeRef ;
+enumDecl        = "enum", IDENTIFIER, [typeParameters], "{", separators,
+                  [enumVariant, {("," | NEWLINE | ";"), separators, enumVariant}], [separators], "}" ;
+enumVariant     = IDENTIFIER, ["(", [typeRef, {",", typeRef}], ")"] ;
+typeParameters  = "<", IDENTIFIER, {",", IDENTIFIER}, ">" ;
 classMember     = {"private" | "readonly" | "static"}, variableDecl |
                   constructorDecl | {"abstract" | "override" | "static"}, functionDecl ;
 constructorDecl = "init", "(", [parameters], ")", block ;
@@ -1728,7 +1734,7 @@ inferredVariableDecl
 typeFirstVariableDecl
                 = [("var" | "const")], typeRef, IDENTIFIER,
                   "=", expression ;
-functionDecl    = "fun", IDENTIFIER, "(", [parameters], ")",
+functionDecl    = "fun", IDENTIFIER, [typeParameters], "(", [parameters], ")",
                   [":", typeRef], block ;
 parameters      = parameter, {",", parameter} ;
 parameter       = ["ref"], IDENTIFIER, [":", typeRef], ["=", expression] ;
@@ -1864,7 +1870,8 @@ abstract or override an instance method. VM and dynamic IL execution follow the 
 
 ### 16.2 Immutable Record Values
 
-User-defined records are nongeneric immutable value types with required, explicitly typed fields. A record body contains
+User-defined records are immutable value types with required, explicitly typed fields; a record may be generic (§16.4).
+A record body contains
 only field declarations; it has no constructor body, methods, inheritance, field defaults, or setters. Construction uses
 every field exactly once with named values. Field names and value types are checked at compile time, and annotated or
 dynamic boundaries check the runtime record type and field values:
@@ -1924,6 +1931,62 @@ unknown, the VM checks it at runtime and reports `FLET2001` on a mismatch. Typed
 constants as dynamic values and reuses the same unit rules, so a function that only uses dimensional values no longer
 falls back to the VM; `.value` and `.unit` resolve on both backends. `FLETIL1404` is retained as a reserved code and is
 no longer produced.
+
+### 16.4 Simple Generics
+
+Module-level functions, records and enums may declare type parameters after their name; there are no constraints,
+bounds, variance annotations or traits:
+
+```flet
+fun first<T>(items: List<T>): T? {
+    if (items.length == 0) {
+        return null;
+    }
+    return items[0];
+}
+record Pair<A, B> { first: A, second: B }
+enum Tree<T> { Leaf(T), Node(Tree<T>, Tree<T>), Empty }
+
+Int? head = first([3, 4, 5]);
+var pair = Pair(first: 1, second: "one");      // Pair<Int, String>
+Tree<Int> tree = Tree.Node(Tree.Leaf(1), Tree.Empty);
+```
+
+**Declarations.** A parameter name must be unique in its list and cannot be the name of an existing type (`FLET1277`).
+Methods, local functions, lambdas and classes cannot declare type parameters (`FLET1277`); a closure created inside a
+generic function may mention the enclosing function's parameters. Inside the declaration a type parameter is an opaque
+type: a value of type `T` can be stored, passed, returned, compared with `==`, converted with `str`, and assigned to
+`T?` or `Any`, but no member, operator or other type accepts it, and nothing but `T` (or `Never`, or a dynamic `Any`)
+is assignable to it. A generic record or enum named in a type must be given exactly its declared number of type
+arguments, and a type parameter takes none (`FLET1278`).
+
+**Instantiation.** A call, construction or variant value is instantiated by inference. The arguments of a call — the
+field values of a record construction, the payload of an enum variant — are lined up against the declared types; each
+parameter takes the widest type observed in its positions (an observation another is assignable to is absorbed, and
+incompatible observations keep the first, so the argument check then reports the other one with `FLET1216`, `FLET1275`
+or `FLET1215`). A parameter that no argument determines takes its type from the expected type when the context supplies
+one (a typed declaration, a parameter, a return, a record field), and otherwise `Any` for a function and `Never` for a
+record or enum: `var t: Tree<Int> = Tree.Empty` and `return Tree.Empty;` therefore both check. Type arguments can also
+be written: `first<Float>([1.5])`, `Pair<Int, String>(first: 1, second: "one")`; a wrong count reports `FLET1278`.
+Generic enums take their arguments from the payload or the context only.
+
+**Variance.** Records and enums are immutable, so every generic record or enum is covariant in each argument:
+`Tree<Int>` is assignable to `Tree<Number>` and `Pair<Int, String>` to `Pair<Number, String?>`, never the reverse.
+`List<T>` and `Map<K, V>` stay invariant. `if` and `match` arms of two instances of one generic record or enum join
+argument by argument.
+
+**Erasure.** Generics exist only in the checker. In every runtime contract — a parameter or return check, a record field,
+an enum payload, a local's declared type — a type parameter becomes `Any?`, a generic record or enum keeps only its
+nominal identity, `List` and `Map` mentioning a parameter keep only their kind, `Optional<T>` becomes `Any?`, and a
+function type mentioning a parameter becomes `Any` (a function value's signature is compared exactly at runtime, which
+an erased signature could not satisfy). Both backends read the same erased contracts, so the VM and typed IL check the
+same things; type arguments themselves are never checked at runtime, so a dynamic value reaching `Box<Int>` is only
+checked to be a `Box`, and the first typed boundary its fields reach checks their values. Because arguments do not
+exist at runtime, a runtime type test cannot name a generic instance or a type parameter (`is Box<Int>`, `is T`:
+`FLET1279`), and a generic function cannot be used as a function value (`FLET1279`): call it, or wrap the call in a
+non-generic function. Generic functions, records and enums travel through `export`, `import` and `include` like their
+non-generic forms. Typed IL lowers generic functions with their erased signatures; the native C backend refuses them
+with a `FLETC15xx` reason, since a type parameter is a dynamic value it does not represent.
 
 ## 17. Out of Scope for Froglet 0.1
 

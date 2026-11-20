@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Compilation.Semantics;
 using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -22,7 +23,12 @@ internal sealed partial class BytecodeCompiler
             Report("FLET1252", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;
         }
-        EnumBuilder builder = new(_enumBuilders.Count, name, declaration, _currentModule, isExported);
+        EnumBuilder builder = new(_enumBuilders.Count, name, declaration, _currentModule, isExported)
+        {
+            // Validated with the variants; the names are needed earlier, when a signature mentions this enum.
+            TypeParameters = declaration.TypeParameters?.Names.Where(parameter => parameter.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToArray() ?? []
+        };
         _currentModule.Enums.Add(name, builder);
         _enumBuilders.Add(builder);
     }
@@ -33,6 +39,8 @@ internal sealed partial class BytecodeCompiler
             return;
         if (declaration.Variants.Count == 0)
             Report("FLET1252", $"Enum '{builder.Name}' must declare at least one variant.", declaration.Span);
+        builder.TypeParameters = ValidateTypeParameterList(declaration.TypeParameters, $"enum '{builder.Name}'");
+        EnterTypeParameterScope(builder.TypeParameters);
         HashSet<string> variants = new(StringComparer.Ordinal);
         foreach (EnumVariantSyntax variant in declaration.Variants)
         {
@@ -45,15 +53,13 @@ internal sealed partial class BytecodeCompiler
                 ValidateTypeReference(type);
             builder.AddVariant(variant);
         }
+        LeaveTypeParameterScope();
     }
 
     private bool TryResolveEnum(string name, out EnumBuilder? builder)
     {
-        if (!FletTypeFacts.IsNullableType(name) &&
-            FletTypeFacts.TryGetResultTypes(name, out _, out _))
-        {
-            name = FletTypeFacts.Result;
-        }
+        if (!FletTypeFacts.IsNullableType(name) && name.EndsWith('>'))
+            name = GenericTypeNames.GetBaseName(name);
         return _currentModule.Enums.TryGetValue(name, out builder);
     }
 
@@ -91,7 +97,8 @@ internal sealed partial class BytecodeCompiler
         EmitEnumInstruction(OpCode.MakeEnum, enumBuilder.Id, variantIndex, member.Span);
     }
 
-    private bool CompileEnumConstructor(CallExpressionSyntax call, MemberAccessExpressionSyntax member)
+    private bool CompileEnumConstructor(CallExpressionSyntax call, MemberAccessExpressionSyntax member,
+        string? expectedType = null)
     {
         if (!TryGetEnumVariant(member, out EnumBuilder? enumBuilder, out int variantIndex) || enumBuilder is null)
             return false;
@@ -107,6 +114,8 @@ internal sealed partial class BytecodeCompiler
             return true;
         }
         FletEnumVariantDefinition variant = enumBuilder.Variants[variantIndex];
+        IReadOnlyDictionary<string, string> typeArguments =
+            GetEnumTypeArguments(call, enumBuilder, variant, call.Arguments, expectedType);
         call = RejectNamedArguments(call, "enum variant constructors take positional arguments only.");
         if (call.Arguments.Count != variant.PayloadTypes.Count)
         {
@@ -117,11 +126,12 @@ internal sealed partial class BytecodeCompiler
         for (int index = 0; index < count; index++)
         {
             ExpressionSyntax argument = call.Arguments[index];
-            string expectedType = variant.PayloadTypes[index];
-            CompileExpression(argument, expectedType);
-            ValidateTypeCompatibility(InferExpressionType(argument), expectedType, "enum payload",
+            string payloadType = SubstituteParameterType(
+                GetEnumPayloadDeclaredType(enumBuilder, variant, index), typeArguments);
+            CompileExpression(argument, payloadType);
+            ValidateTypeCompatibility(InferExpressionType(argument), payloadType, "enum payload",
                 $"{enumBuilder.Name}.{variant.Name}", argument.Span);
-            EmitTypeCheck(expectedType, argument.Span);
+            EmitTypeCheck(payloadType, argument.Span);
         }
         for (int index = count; index < call.Arguments.Count; index++)
         {
@@ -174,6 +184,7 @@ internal sealed partial class BytecodeCompiler
         public ModuleState Module { get; } = module;
         public bool IsExported { get; } = isExported;
         public bool IsBuiltInResult { get; } = isBuiltInResult;
+        public IReadOnlyList<string> TypeParameters { get; set; } = [];
         public List<FletEnumVariantDefinition> Variants { get; } = [];
 
         public static EnumBuilder CreateResult(int id, ModuleState module)

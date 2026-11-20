@@ -702,7 +702,8 @@ public sealed class FunctionDeclarationSyntax(
     SyntaxToken closeParenthesisToken,
     SyntaxToken? returnTypeColonToken,
     TypeReferenceSyntax? returnType,
-    BlockStatementSyntax? body) : StatementSyntax
+    BlockStatementSyntax? body,
+    TypeParameterListSyntax? typeParameters = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.FunctionDeclaration;
 
@@ -721,6 +722,9 @@ public sealed class FunctionDeclarationSyntax(
     public SyntaxToken FunKeyword { get; } = funKeyword;
 
     public SyntaxToken Identifier { get; } = identifier;
+
+    /// <summary>The <c>&lt;T, U&gt;</c> list of a generic function, or null.</summary>
+    public TypeParameterListSyntax? TypeParameters { get; } = typeParameters;
 
     public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
 

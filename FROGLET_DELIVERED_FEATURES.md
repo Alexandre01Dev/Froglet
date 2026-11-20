@@ -77,8 +77,16 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   dynamic values with the same assignability check, and also lowers a record type reaching a function signature, an
   object field type, a type test or an object method signature, checking the record's nominal identity at runtime
   against the module's definition table (`FLETIL1406` is now a reserved, unproduced code)
-- [ ] Match-based type narrowing, enum imports, record field patterns, generic user-defined types, newtypes,
-  `ReadList<T>` / `ReadMap<K, V>`, and read-only views remain open A7 work
+- [x] Simple generics for module-level functions, records and enums (`fun first<T>(items: List<T>): T?`,
+  `record Pair<A, B>`, `enum Tree<T>`), without constraints: opaque type parameters inside the declaration, inference
+  from arguments, field values and payloads with the expected type filling undetermined parameters, explicit
+  `first<Int>(…)` / `Pair<Int, String>(…)` instantiation, covariant generic records and enums with argument-wise
+  `if`/`match` joins, typed match payload bindings, and cross-module use. Erased at runtime: type parameters check as
+  `Any?`, generic records and enums keep their nominal identity, and both backends read the same erased contracts
+  (VM/IL differential tests); runtime type tests on erased types and generic function values are refused
+  (`FLET1277`–`FLET1279`); the native C backend refuses generic functions with a `FLETC15xx` reason
+- [ ] Match-based type narrowing, enum imports, record field patterns, newtypes, `ReadList<T>` / `ReadMap<K, V>`, and
+  read-only views remain open A7 work
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns
