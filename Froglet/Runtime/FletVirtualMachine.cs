@@ -518,6 +518,16 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                             throw new FletVmErrorException(error);
                         }
                         break;
+                    case OpCode.CreateCollection:
+                        if (!TryCreateEmptyCollection((FletValueKind)instruction.Operand, out FletValue createdCollection))
+                        {
+                            throw new FletVmErrorException(Error(
+                                "FLET9032",
+                                "Collection bytecode names a kind that is not a Set, Deque or PriorityQueue.",
+                                instruction.Span));
+                        }
+                        Push(createdCollection);
+                        break;
                     case OpCode.GetIndex:
                         error = ExecuteGetIndex(instruction);
                         if (error is not null)
@@ -1029,6 +1039,24 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
 
     FletValue IFletObjectRuntime.CreateDefaultMap() =>
         FletValue.FromMap(new FletMap(_nextObjectIdentity++, []));
+
+    FletValue IFletObjectRuntime.CreateEmptyCollection(FletValueKind kind) =>
+        TryCreateEmptyCollection(kind, out FletValue created)
+            ? created
+            : throw new InvalidOperationException($"'{kind}' is not an element collection.");
+
+    private bool TryCreateEmptyCollection(FletValueKind kind, out FletValue created)
+    {
+        created = kind switch
+        {
+            FletValueKind.Set => FletValue.FromSet(new FletSet(_nextObjectIdentity++)),
+            FletValueKind.Deque => FletValue.FromDeque(new FletDeque(_nextObjectIdentity++)),
+            FletValueKind.PriorityQueue =>
+                FletValue.FromPriorityQueue(new FletPriorityQueue(_nextObjectIdentity++)),
+            _ => FletValue.Null
+        };
+        return created.Kind != FletValueKind.Null;
+    }
 
     FletValue IFletObjectRuntime.CopyValue(FletValue value) => CopyValue(value);
 
@@ -1660,6 +1688,17 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             value = list[listIndex];
             return null;
         }
+        if (receiver.Kind == FletValueKind.Deque)
+        {
+            FletDeque deque = receiver.AsDeque();
+            if (!TryGetListIndex(index, deque.Count, out int dequeIndex))
+            {
+                value = FletValue.Null;
+                return Error("FLET2501", "Deque index must be an Int within bounds.", span);
+            }
+            value = deque[dequeIndex];
+            return null;
+        }
         if (receiver.Kind == FletValueKind.Map)
         {
             if (!receiver.AsMap().TryGetValue(index, out value))
@@ -1706,6 +1745,14 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 return Error("FLET2501", "List index must be an Int within bounds.", span);
             }
             list[listIndex] = value;
+            return null;
+        }
+        if (receiver.Kind == FletValueKind.Deque)
+        {
+            FletDeque deque = receiver.AsDeque();
+            if (!TryGetListIndex(index, deque.Count, out int dequeIndex))
+                return Error("FLET2501", "Deque index must be an Int within bounds.", span);
+            deque[dequeIndex] = value;
             return null;
         }
         if (receiver.Kind == FletValueKind.Map)
@@ -1821,9 +1868,13 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             return Error("FLET9022", "Collection bytecode contains an invalid iteration index.", instruction.Span);
         }
 
-        FletValue item = collection.Kind == FletValueKind.List
-            ? collection.AsList()[index]
-            : collection.AsMap().GetKeyAt(index);
+        FletValue item = collection.Kind switch
+        {
+            FletValueKind.List => collection.AsList()[index],
+            FletValueKind.Map => collection.AsMap().GetKeyAt(index),
+            FletValueKind.Set => collection.AsSet().GetKeyAt(index),
+            _ => collection.AsDeque()[index]
+        };
         Push(item);
         return null;
     }
@@ -1871,6 +1922,20 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             FletMap map = collection.AsMap();
             count = map.Count;
             version = map.Version;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.Set)
+        {
+            FletSet set = collection.AsSet();
+            count = set.Count;
+            version = set.Version;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.Deque)
+        {
+            FletDeque deque = collection.AsDeque();
+            count = deque.Count;
+            version = deque.Version;
             return true;
         }
 
@@ -2084,7 +2149,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     {
         FletValue index = Pop();
         FletValue receiver = Pop();
-        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map)
+        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque)
         {
             return Error(
                 "FLET2503",

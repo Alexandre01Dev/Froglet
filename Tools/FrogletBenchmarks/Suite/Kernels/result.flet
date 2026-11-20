@@ -1,0 +1,30 @@
+// Result and `?`: Ok/Err built, propagated by two `?` and matched; one call in ten takes the error path.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun parse(value: Int): Result<Int, String> {
+    if (value % 10 == 0) {
+        return Err("multiple of ten");
+    }
+    return Ok(value * 2);
+}
+
+fun combine(a: Int, b: Int): Result<Int, String> {
+    var left = parse(a)?;
+    var right = parse(b)?;
+    return Ok(left + right);
+}
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        match (combine(index % 97, index % 89)) {
+            Ok(value) => { checksum += value; },
+            Err(message) => { checksum += message.length; }
+        }
+        index += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

@@ -650,6 +650,22 @@
       "expected": "expected/records-with.out",
       "source": "LILLYFRAME_PROMPT.md phase coverage: A7 immutable records and with",
       "il": "match"
+    },
+    {
+      "id": "collections-stack-set-deque",
+      "path": "programs/collections-stack-set-deque.flet",
+      "entry": "script",
+      "expected": "expected/collections-stack-set-deque.out",
+      "source": "lf/collections: Set, Deque, List as a stack, Map removal order",
+      "il": "match"
+    },
+    {
+      "id": "collections-priority-queue",
+      "path": "programs/collections-priority-queue.flet",
+      "entry": "script",
+      "expected": "expected/collections-priority-queue.out",
+      "source": "lf/collections: PriorityQueue ordering and FIFO ties",
+      "il": "match"
     }
   ]
 }

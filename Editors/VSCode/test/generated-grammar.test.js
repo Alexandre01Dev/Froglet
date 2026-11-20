@@ -222,7 +222,7 @@ test("generated completion metadata contains exact types, members, globals, and 
     [
       "Any", "Null", "Bool", "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16",
       "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Disposable", "List", "Map",
-      "Optional", "Void",
+      "Set", "Deque", "PriorityQueue", "Optional", "Void",
       "Sprite"
     ]);
   assert.deepEqual(stringMembers, [
@@ -235,7 +235,18 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.deepEqual(spriteMembers, [
     "x", "y", "setPosition", "move", "setSize", "setColor", "setRotation", "setVisible", "destroy"
   ]);
-  assert.deepEqual(listMembers, ["length", "add", "removeAt", "contains", "indexOf", "clear"]);
+  assert.deepEqual(listMembers, ["length", "add", "removeAt", "contains", "indexOf", "clear", "pop", "last"]);
+  const membersOf = (typeName) => language.typeMembers
+    .filter((member) => member.type === typeName)
+    .map((member) => member.name);
+  assert.deepEqual(membersOf("Set"), ["length", "add", "remove", "contains", "clear"]);
+  assert.deepEqual(membersOf("Deque"),
+    ["length", "front", "back", "pushFront", "pushBack", "popFront", "popBack", "clear"]);
+  assert.deepEqual(membersOf("PriorityQueue"), ["length", "push", "pop", "peek", "clear"]);
+  assert.equal(language.typeMembers.find((member) => member.type === "PriorityQueue" && member.name === "push")
+    .signature, "push(item: T, priority: Number): Void");
+  assert.equal(language.typeMembers.find((member) => member.type === "Deque" && member.name === "front").returnType,
+    "T");
   assert.equal(language.typeMembers.find((member) => member.type === "List" && member.name === "add").signature,
     "add(value: T): Void");
   assert.equal(language.typeMembers.find((member) => member.type === "List" && member.name === "removeAt").returnType,
@@ -301,7 +312,7 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.variables.preserveDeclarationLayout, true);
   assert.equal(language.interfaces.extension, ".fleti");
   assert.equal(language.collections.iteration, true);
-  assert.deepEqual(language.collections.genericTypes, ["List", "Map"]);
+  assert.deepEqual(language.collections.genericTypes, ["List", "Map", "Set", "Deque", "PriorityQueue"]);
   assert.equal(language.collections.slices, true);
   assert.equal(language.collections.negativeIndexes, true);
   assert.equal(language.collections.rangeIteration, true);

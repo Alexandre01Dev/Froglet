@@ -1,0 +1,25 @@
+// Exact-width integers: UInt8, UInt16, UInt32 and Int32 with mixed-width arithmetic and range-checked narrowing.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Int32 accumulator = 0;
+    UInt8 small = 0;
+    UInt16 medium = 0;
+    UInt32 large = 0;
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        small = (small + 7) % 251;
+        medium = (medium + small * 3) % 65000;
+        large = (large + medium) % 4000000000;
+        accumulator = accumulator + medium - 32000;
+        if (accumulator > 1000000 || accumulator < -1000000) {
+            checksum += accumulator;
+            accumulator = 0;
+        }
+        index += 1;
+    }
+    return checksum + accumulator + small + medium + large;
+}
+
+Int checksum = kernel(iterationCount);

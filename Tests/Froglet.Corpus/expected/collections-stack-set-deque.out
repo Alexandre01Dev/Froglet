@@ -1,0 +1,9 @@
+undo fill then erase left 2
+first visit hall
+first visit cellar
+first visit attic
+Set{cellar, attic} 2 true
+breadth first 0 1 2 3 4 5 
+pear 1
+fig 2
+apple 5

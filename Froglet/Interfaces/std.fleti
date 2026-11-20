@@ -13,6 +13,46 @@ native fun print(values?: Any...): Void;
 /// Real-time: unsafe. Allocation: possible.
 native fun str(value: Any): String;
 
+native type Deque {
+
+    /// Returns the back value without removing it. Fails on an empty Deque.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property back: Any;
+
+    /// Removes every value from this Deque.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns the front value without removing it. Fails on an empty Deque.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property front: Any;
+
+    /// Returns the number of values in this Deque.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Removes and returns the back value. Fails on an empty Deque.
+    /// Real-time: safe. Allocation: none.
+    native fun popBack(): Any;
+
+    /// Removes and returns the front value. Fails on an empty Deque.
+    /// Real-time: safe. Allocation: none.
+    native fun popFront(): Any;
+
+    /// Appends a value at the back; with popFront, the Deque is a queue.
+    /// @param value Value to append.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun pushBack(value: Any): Void;
+
+    /// Inserts a value at the front.
+    /// @param value Value to insert.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun pushFront(value: Any): Void;
+}
+
 native type Error {
 
     /// Stable Froglet error code, such as FLET4000 for a thrown String.
@@ -52,10 +92,19 @@ native type List {
     /// Real-time: unsafe. Allocation: none.
     native fun indexOf(value: Any): Int;
 
+    /// Returns the last value without removing it. Fails on an empty List.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property last: Any;
+
     /// Returns the number of values in this List.
     /// Real-time: safe. Allocation: none.
     /// Writable: no.
     native property length: Int;
+
+    /// Removes and returns the last value, so a List works as a stack. Fails on an empty List.
+    /// Real-time: safe. Allocation: none.
+    native fun pop(): Any;
 
     /// Removes and returns the value at index.
     /// @param index Zero-based index to remove.
@@ -95,6 +144,59 @@ native type Map {
     /// @param value Value to store.
     /// Real-time: unsafe. Allocation: possible.
     native fun set(key: Any, value: Any): Any;
+}
+
+native type PriorityQueue {
+
+    /// Removes every item from this PriorityQueue.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns the number of items in this PriorityQueue.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns the item that pops next without removing it. Fails on an empty PriorityQueue.
+    /// Real-time: safe. Allocation: none.
+    native fun peek(): Any;
+
+    /// Removes and returns the item with the lowest priority. Fails on an empty PriorityQueue.
+    /// Real-time: safe. Allocation: none.
+    native fun pop(): Any;
+
+    /// Adds item with a priority. The lowest priority pops first; equal priorities pop in the order they were pushed.
+    /// @param item Item to add.
+    /// @param priority Ordering key; NaN is refused.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun push(item: Any, priority: Number): Void;
+}
+
+native type Set {
+
+    /// Adds value and returns whether it was absent. A present value is left in place.
+    /// @param value Value to add.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun add(value: Any): Bool;
+
+    /// Removes every value from this Set.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this Set contains value.
+    /// @param value Value to find.
+    /// Real-time: safe. Allocation: none.
+    native fun contains(value: Any): Bool;
+
+    /// Returns the number of values in this Set.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Removes value and returns whether it was present.
+    /// @param value Value to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun remove(value: Any): Bool;
 }
 
 native type String {

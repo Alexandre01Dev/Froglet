@@ -1,0 +1,25 @@
+// The String library on one sentence: trim, substring, toUpper, replace, indexOf, startsWith, endsWith.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    String sentence = "  The quick frog jumps over the lazy toad  ";
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        String trimmed = sentence.trim();
+        String word = trimmed.substring(index % 20, 5);
+        String upper = word.toUpper();
+        String swapped = trimmed.replace("frog", "newt");
+        checksum += upper.length + swapped.indexOf("newt");
+        if (trimmed.startsWith("The")) {
+            checksum += 1;
+        }
+        if (upper.endsWith("O")) {
+            checksum += 2;
+        }
+        index += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

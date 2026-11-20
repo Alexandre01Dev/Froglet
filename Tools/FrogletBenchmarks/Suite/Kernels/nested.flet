@@ -1,0 +1,36 @@
+// Nested records: a record holding two records, advanced by a function and updated with `with`.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+record Vec { x: Int, y: Int }
+record Body { position: Vec, velocity: Vec, mass: Int }
+
+fun advance(body: Body): Body {
+    var position = body.position;
+    return body with { position: Vec(x: position.x + body.velocity.x, y: position.y + body.velocity.y) };
+}
+
+fun kernel(iterations: Int): Int {
+    var body = Body(position: Vec(x: 0, y: 0), velocity: Vec(x: 3, y: -2), mass: 5);
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        body = advance(body);
+        if (body.position.x > 1000) {
+            body = body with { velocity: Vec(x: -3, y: body.velocity.y) };
+        }
+        if (body.position.x < 0) {
+            body = body with { velocity: Vec(x: 3, y: body.velocity.y) };
+        }
+        if (body.position.y < -1000) {
+            body = body with { velocity: Vec(x: body.velocity.x, y: 2) };
+        }
+        if (body.position.y > 0) {
+            body = body with { velocity: Vec(x: body.velocity.x, y: -2) };
+        }
+        checksum += body.position.x + body.mass;
+        index += 1;
+    }
+    return checksum + body.position.y;
+}
+
+Int checksum = kernel(iterationCount);

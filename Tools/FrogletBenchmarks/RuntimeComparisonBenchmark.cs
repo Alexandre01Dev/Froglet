@@ -11,7 +11,7 @@ namespace FrogletBenchmarks;
 
 public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
 {
-    private const string FrogletSource = """
+    internal const string FrogletSource = """
         fun kernel(iterations: Int): Int {
             Int checksum = 0;
             Int index = 0;
@@ -30,7 +30,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     /// the shape of a frame that builds data and drops it, which is where a collector costs something and
     /// where the integer kernel says nothing.
     /// </summary>
-    private const string AllocationFrogletSource = """
+    internal const string AllocationFrogletSource = """
         record Box { value: Int, tag: Int }
 
         fun kernel(iterations: Int): Int {
@@ -54,7 +54,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     /// all four runtimes can run, which is what makes it the one that compares them rather than their
     /// nearest available approximations.
     /// </summary>
-    private const string RecordFrogletSource = """
+    internal const string RecordFrogletSource = """
         record Box { value: Int, tag: Int }
 
         fun kernel(iterations: Int): Int {
@@ -76,7 +76,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     /// State updated with `with` around a loop, bouncing between two bounds. Nothing escapes the function,
     /// but the record is alive across the loop's back edge on every iteration.
     /// </summary>
-    private const string StateFrogletSource = """
+    internal const string StateFrogletSource = """
         record State { position: Int, velocity: Int, steps: Int }
 
         fun kernel(iterations: Int): Int {
@@ -95,7 +95,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         """;
 
     /// <summary>The same state, advanced by a function: a record into a call and a record out of it.</summary>
-    private const string StepFrogletSource = """
+    internal const string StepFrogletSource = """
         record State { position: Int, velocity: Int, steps: Int }
 
         fun step(state: State): State {
@@ -119,7 +119,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         """;
 
     /// <summary>A list built with add, rewritten through its indices, then iterated.</summary>
-    private const string ListFrogletSource = """
+    internal const string ListFrogletSource = """
         fun kernel(iterations: Int): Int {
             List<Int> values = [];
             Int index = 0;
@@ -143,7 +143,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         """;
 
     /// <summary>A thousand records in a list, each updated in place through its index on every pass.</summary>
-    private const string ParticlesFrogletSource = """
+    internal const string ParticlesFrogletSource = """
         record Particle { x: Int, velocity: Int }
 
         fun kernel(iterations: Int): Int {
@@ -476,7 +476,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         return null;
     }
 
-    private static long NativeKernel(int iterations)
+    internal static long NativeKernel(int iterations)
     {
         long checksum = 0;
         for (long index = 0; index < iterations; index++)
@@ -492,7 +492,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     /// and an array per iteration. Writing it with structs and no allocation would measure a different program
     /// and flatter C# for a choice Froglet cannot make.
     /// </summary>
-    private static long AllocationNativeKernel(int iterations)
+    internal static long AllocationNativeKernel(int iterations)
     {
         long checksum = 0;
         for (long index = 0; index < iterations; index++)
@@ -507,7 +507,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     }
 
     /// <summary>The C# counterpart of the record kernel: the same two allocations, without the array.</summary>
-    private static long RecordNativeKernel(int iterations)
+    internal static long RecordNativeKernel(int iterations)
     {
         long checksum = 0;
         for (long index = 0; index < iterations; index++)
@@ -523,7 +523,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     private sealed record State(long Position, long Velocity, long Steps);
 
     /// <summary>The C# counterpart of the state kernel, with the same `with` updates.</summary>
-    private static long StateNativeKernel(int iterations)
+    internal static long StateNativeKernel(int iterations)
     {
         State state = new(0, 1, 0);
         for (long index = 0; index < iterations; index++)
@@ -549,7 +549,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     }
 
     /// <summary>The C# counterpart of the step kernel: the state advanced by a function.</summary>
-    private static long StepNativeKernel(int iterations)
+    internal static long StepNativeKernel(int iterations)
     {
         State state = new(0, 1, 0);
         for (long index = 0; index < iterations; index++)
@@ -558,7 +558,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     }
 
     /// <summary>The C# counterpart of the list kernel, with List&lt;long&gt;.</summary>
-    private static long ListNativeKernel(int iterations)
+    internal static long ListNativeKernel(int iterations)
     {
         List<long> values = [];
         for (long index = 0; index < iterations; index++)
@@ -578,7 +578,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     /// a new particle, which is what a C# record is. A C# programmer after speed would reach for a mutable
     /// struct array instead; that is the hand-written C column's job to show.
     /// </summary>
-    private static long ParticlesNativeKernel(int iterations)
+    internal static long ParticlesNativeKernel(int iterations)
     {
         List<Particle> particles = [];
         for (long index = 0; index < 1000; index++)
@@ -614,7 +614,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     /// single duration cannot: how much a runtime allocates, and how fast its path is. The counter is
     /// per-thread, so another thread's work cannot be charged to this one.
     /// </summary>
-    private static long MeasureAllocatedBytes(Action pass)
+    internal static long MeasureAllocatedBytes(Action pass)
     {
         pass();
         GC.Collect();

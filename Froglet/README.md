@@ -640,11 +640,33 @@ Maps support `Map<K, V>` and `Map<K, V>()`. Typed maps validate keys and values 
 `List<Int>` is not assignable to `List<Any>` because the receiver could then insert a String. Raw `List` and `Map`
 remain gradual compatibility forms; use explicit generic arguments for strict library and engine APIs.
 
-`List` provides `length`, `add`, `removeAt`, `contains`, `indexOf`, and `clear`. `Map` provides `length`,
-`containsKey`, `get`, `set`, `remove`, and `clear`. Collection literals and growing mutations allocate, so they are
-rejected in real-time callbacks. `for (item in list)` visits List values, while `for (key in map)` visits Map keys in
-insertion order. Iteration itself is allocation-free and allowed in real-time callbacks when the collection was
-created beforehand. Mutating a collection during iteration reports `FLET2504`.
+`List` provides `length`, `add`, `removeAt`, `contains`, `indexOf`, `clear`, and, as a stack, `pop()` and `last`.
+`Map` provides `length`, `containsKey`, `get`, `set`, `remove` (amortised constant time), and `clear`. Collection
+literals and growing mutations allocate, so they are rejected in real-time callbacks. `for (item in list)` visits List
+values, while `for (key in map)` visits Map keys in insertion order. Iteration itself is allocation-free and allowed
+in real-time callbacks when the collection was created beforehand. Mutating a collection during iteration reports
+`FLET2504`.
+
+Three more collections take one type argument and are built with `Set<T>()`, `Deque<T>()` and
+`PriorityQueue<T>()` (or by a declaration without an initializer):
+
+```haxe
+Set<String> visited = Set<String>();
+if (visited.add("hall")) { print("first visit"); }
+
+Deque<Int> queue = Deque<Int>();
+queue.pushBack(1);
+var next = queue.popFront();
+
+PriorityQueue<String> tasks = PriorityQueue<String>();
+tasks.push("save", 2);
+tasks.push("load", 1);
+print(tasks.pop()); // load
+```
+
+A `Set` keeps insertion order and compares members as Map keys do. A `Deque` is a ring buffer, indexable like a List
+and iterable front to back; it is also the queue. A `PriorityQueue` pops the lowest priority first and equal
+priorities in push order; it is not iterable. Popping or reading an end of an empty collection reports `FLET2507`.
 
 Python-style slices support omitted or negative start, end, and step values: `values[:-1]`, `values[-3:]`,
 `values[-4:-1]`, `values[::-1]`, and `values[::-2]`. A slice creates a new `List<T>`, so slicing is rejected in

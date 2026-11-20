@@ -1,0 +1,36 @@
+List<String> undo = [];
+undo.add("draw");
+undo.add("erase");
+undo.add("fill");
+print("undo", undo.pop(), "then", undo.last, "left", undo.length);
+
+Set<String> visited = Set<String>();
+for (room in ["hall", "cellar", "hall", "attic", "cellar"]) {
+    if (visited.add(room)) {
+        print("first visit", room);
+    }
+}
+visited.remove("hall");
+print(visited, visited.length, visited.contains("attic"));
+
+Deque<Int> frontier = Deque<Int>();
+frontier.pushBack(1);
+frontier.pushBack(2);
+frontier.pushFront(0);
+var order = "";
+while (frontier.length > 0) {
+    var node = frontier.popFront();
+    order = "${order}${node} ";
+    if (node < 3) {
+        frontier.pushBack(node + 3);
+    }
+}
+print("breadth first", order);
+
+Map<String, Int> stock = {apple: 3, pear: 1, plum: 4, fig: 2};
+stock.remove("apple");
+stock.remove("plum");
+stock.set("apple", 5);
+for (fruit in stock) {
+    print(fruit, stock[fruit]);
+}

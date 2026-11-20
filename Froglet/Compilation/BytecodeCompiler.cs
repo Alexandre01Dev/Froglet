@@ -512,6 +512,7 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.IsFunctionType(inferredExpressionType) ||
             FletTypeFacts.IsListType(inferredExpressionType) ||
             FletTypeFacts.IsMapType(inferredExpressionType) ||
+            FletTypeFacts.IsElementCollectionType(inferredExpressionType) ||
             FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _);
         string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.LengthUnit
@@ -630,6 +631,8 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.CreateMap, 0, span);
             return baseTypeName;
         }
+        if (TryEmitEmptyElementCollection(baseTypeName, span))
+            return baseTypeName;
         if (TryResolveClass(baseTypeName, out ClassBuilder? classBuilder) && classBuilder is not null &&
             classBuilder.CanDefaultConstruct)
         {
@@ -2522,11 +2525,13 @@ internal sealed partial class BytecodeCompiler
 
         string collectionType = InferExpressionType(forStatement.Collection);
         string runtimeCollectionType = FletTypeFacts.GetRuntimeTypeName(collectionType);
-        if (runtimeCollectionType is not FletTypeFacts.Any and not FletTypeFacts.List and not FletTypeFacts.Map)
+        bool isIterableElementCollection = IsIterableElementCollection(collectionType, out string collectionItemType);
+        if (runtimeCollectionType is not FletTypeFacts.Any and not FletTypeFacts.List and not FletTypeFacts.Map &&
+            !isIterableElementCollection)
         {
             Report(
                 "FLET1219",
-                $"Cannot iterate over '{collectionType}'. A for-in collection must be a List or Map.",
+                $"Cannot iterate over '{collectionType}'. A for-in collection must be a List, Map, Set or Deque.",
                 forStatement.Collection.Span);
         }
 
@@ -2558,7 +2563,7 @@ internal sealed partial class BytecodeCompiler
             ? listElementType
             : FletTypeFacts.TryGetMapTypes(collectionType, out string mapKeyType, out _)
                 ? mapKeyType
-                : FletTypeFacts.Any;
+                : isIterableElementCollection ? collectionItemType : FletTypeFacts.Any;
         VariableSymbol item = AllocateTemporary("item", itemType);
         loopScope.Add(forStatement.Identifier.Text, item);
 
@@ -3259,6 +3264,8 @@ internal sealed partial class BytecodeCompiler
     private void CompileGenericConstructionExpression(GenericConstructionExpressionSyntax construction)
     {
         ValidateTypeReference(construction.Type);
+        if (TryCompileElementCollectionConstruction(construction))
+            return;
         bool isSupportedList = construction.Type.BaseName == FletTypeFacts.List &&
             construction.Type.TypeArguments.Count == 1 &&
             !construction.Type.IsNullable;
@@ -3272,8 +3279,8 @@ internal sealed partial class BytecodeCompiler
         {
             Report(
                 "FLET1225",
-                $"Generic construction is supported for List<T>, Map<K, V>, and Optional<T>, " +
-                $"not '{construction.Type.Name}'.",
+                $"Generic construction is supported for List<T>, Map<K, V>, Optional<T>, Set<T>, Deque<T>, " +
+                $"and PriorityQueue<T>, not '{construction.Type.Name}'.",
                 construction.Type.Span);
         }
 
@@ -4253,6 +4260,7 @@ internal sealed partial class BytecodeCompiler
         ValidateNativeMemberArguments(call, candidates);
         ValidateTypedListMemberArguments(call, memberAccess);
         ValidateTypedMapMemberArguments(call, memberAccess);
+        ValidateTypedElementCollectionMemberArguments(call, memberAccess);
 
         _instructions.Add(new Instruction(
             OpCode.CallNativeMethod,
@@ -4288,6 +4296,8 @@ internal sealed partial class BytecodeCompiler
             case VariableDeclarationSyntax variable:
                 if (variable.Initializer is not null)
                     ValidateRealTimeExpression(variable.Initializer, visitedFunctions);
+                else
+                    ValidateRealTimeDefaultCollection(variable);
                 break;
             case ExpressionStatementSyntax expressionStatement:
                 ValidateRealTimeExpression(expressionStatement.Expression, visitedFunctions);
@@ -4443,7 +4453,7 @@ internal sealed partial class BytecodeCompiler
                     ValidateRealTimeExpression(argument, visitedFunctions);
                 Report(
                     "FLET5004",
-                    "List construction allocates and is not allowed in a real-time callback.",
+                    $"{construction.Type.BaseName} construction allocates and is not allowed in a real-time callback.",
                     construction.Span);
                 break;
             case ListExpressionSyntax list:
@@ -5312,6 +5322,8 @@ internal sealed partial class BytecodeCompiler
                 _ => FletTypeFacts.Any
             };
         }
+        if (TryInferElementCollectionPropertyType(receiverType, memberAccess, out string collectionPropertyType))
+            return collectionPropertyType;
         string runtimeReceiverType = FletTypeFacts.GetRuntimeTypeName(receiverType);
         if (_host.TryResolveMember(
                 runtimeReceiverType,
@@ -5379,6 +5391,8 @@ internal sealed partial class BytecodeCompiler
         }
 
         string receiverType = InferExpressionType(memberAccess.Receiver);
+        if (TryInferElementCollectionMethodType(receiverType, memberAccess, out string collectionMemberType))
+            return collectionMemberType;
         if (memberAccess.NameToken.Text == "removeAt" &&
             FletTypeFacts.TryGetListElementType(receiverType, out string listElementType))
         {
@@ -5511,6 +5525,8 @@ internal sealed partial class BytecodeCompiler
         string receiverType = InferExpressionType(index.Receiver);
         if (FletTypeFacts.TryGetListElementType(receiverType, out string elementType))
             return elementType;
+        if (TryInferDequeIndexType(receiverType, out string dequeElementType))
+            return dequeElementType;
         return FletTypeFacts.TryGetMapTypes(receiverType, out _, out string valueType)
             ? valueType
             : FletTypeFacts.Any;
@@ -5524,6 +5540,8 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index)
     {
+        if (TryValidateDequeIndex(receiver, index))
+            return;
         string receiverType = InferExpressionType(receiver);
         if (FletTypeFacts.TryGetMapTypes(receiverType, out string keyType, out _))
         {
@@ -5542,6 +5560,8 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateListElementAssignment(ExpressionSyntax receiver, ExpressionSyntax value)
     {
+        if (TryValidateDequeElementAssignment(receiver, value))
+            return;
         string receiverType = InferExpressionType(receiver);
         if (!FletTypeFacts.TryGetListElementType(receiverType, out string elementType) ||
             elementType == FletTypeFacts.Any)
@@ -5707,6 +5727,11 @@ internal sealed partial class BytecodeCompiler
         {
             value = FletValue.Null;
             kind = FletFieldDefaultKind.EmptyMap;
+            return true;
+        }
+        if (TryGetElementCollectionFieldDefault(typeName, out kind))
+        {
+            value = FletValue.Null;
             return true;
         }
 
