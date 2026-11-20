@@ -47,12 +47,16 @@ internal sealed class SourceModuleGraph
 
 internal sealed class SourceModule
 {
-    public SourceModule(SyntaxTree syntaxTree, int sourceIndex, bool isEntry)
+    public SourceModule(SyntaxTree syntaxTree, int sourceIndex, bool isEntry, FletInstalledPackage? package = null)
     {
         SyntaxTree = syntaxTree;
         SourceIndex = sourceIndex;
         IsEntry = isEntry;
+        Package = package;
     }
+
+    /// <summary>The installed library package this module belongs to; null for the project's own modules.</summary>
+    public FletInstalledPackage? Package { get; }
 
     public SyntaxTree SyntaxTree { get; }
 
@@ -141,6 +145,7 @@ internal sealed class SourceModuleGraphBuilder
     private readonly Dictionary<string, FletFeatureManifest> _activeFeatures = new(StringComparer.Ordinal);
     private readonly Dictionary<string, FletConstantModule?> _constantModulesByPath = new(StringComparer.Ordinal);
     private readonly List<FletProviderModuleInfo> _providerModules = [];
+    private readonly HashSet<string> _validatedPackages = new(StringComparer.Ordinal);
 
     private readonly FletExtensionPipeline? _extensions;
 
@@ -196,13 +201,15 @@ internal sealed class SourceModuleGraphBuilder
         return entry;
     }
 
-    private SourceModule CreateModule(SyntaxTree syntaxTree, bool isEntry)
+    private SourceModule CreateModule(SyntaxTree syntaxTree, bool isEntry, FletInstalledPackage? package = null)
     {
         int sourceIndex = isEntry ? 0 : _sources.Count;
         if (!isEntry)
             _sources.Add(syntaxTree.Text);
 
-        SourceModule module = new(syntaxTree, sourceIndex, isEntry);
+        SourceModule module = new(syntaxTree, sourceIndex, isEntry, package);
+        if (package is not null)
+            ValidatePackageAutoIncludes(module, package);
         ScanDeclarations(module);
         return module;
     }
@@ -334,9 +341,10 @@ internal sealed class SourceModuleGraphBuilder
                 return;
             }
 
-            string modulePath = Path.GetFullPath(
-                Path.Combine(_sourceRoot, Path.Combine(moduleSegments) + ".flet"));
-            target = LoadImportedModule(modulePath, module, import);
+            if (!TryLocateModule(module, moduleSegments, import.Span, out string modulePath,
+                    out FletInstalledPackage? owner))
+                return;
+            target = LoadImportedModule(modulePath, module, import, owner);
         }
         if (target is null)
             return;
@@ -435,10 +443,11 @@ internal sealed class SourceModuleGraphBuilder
                 return;
             }
 
-            string modulePath = Path.GetFullPath(
-                Path.Combine(_sourceRoot, Path.Combine(include.PathSegments.Select(segment => segment.Text).ToArray())) +
-                ".flet");
-            target = LoadIncludedModule(modulePath, module, include);
+            string[] includeSegments = include.PathSegments.Select(segment => segment.Text).ToArray();
+            if (!TryLocateModule(module, includeSegments, include.Span, out string modulePath,
+                    out FletInstalledPackage? owner))
+                return;
+            target = LoadIncludedModule(modulePath, module, include, owner);
         }
         if (target is null)
             return;
@@ -496,7 +505,7 @@ internal sealed class SourceModuleGraphBuilder
         string extension = Path.GetExtension(fullPath);
         if (string.Equals(extension, ".flet", StringComparison.OrdinalIgnoreCase))
         {
-            SourceModule? target = LoadIncludedModule(fullPath, module, include);
+            SourceModule? target = LoadIncludedModule(fullPath, module, include, module.Package);
             if (target is not null)
                 AddSourceModuleExports(module, include, alias, target, importedNames);
             return;
@@ -835,12 +844,12 @@ internal sealed class SourceModuleGraphBuilder
     {
         HashSet<string> explicitNames = new(importedNames, StringComparer.Ordinal);
         HashSet<string> automaticNames = new(StringComparer.Ordinal);
-        foreach (FletAutoInclude include in _projectSettings.AutoIncludes)
+        foreach (string includeName in AutoIncludesOf(module))
         {
-            if (module.ExcludedAutoIncludes.Contains(include.ModuleName))
+            if (module.ExcludedAutoIncludes.Contains(includeName))
                 continue;
 
-            IReadOnlyList<NativeFunctionDescriptor> functions = _host.GetFunctionsForModule(include.ModuleName);
+            IReadOnlyList<NativeFunctionDescriptor> functions = _host.GetFunctionsForModule(includeName);
             foreach (NativeFunctionDescriptor function in functions.OrderBy(
                          function => function.Name,
                          StringComparer.Ordinal))
@@ -922,10 +931,10 @@ internal sealed class SourceModuleGraphBuilder
             .OfType<IncludeDeclarationSyntax>()
             .Select(include => include.ModuleQualifiedName)
             .ToHashSet(StringComparer.Ordinal);
-        foreach (FletAutoInclude include in _projectSettings.AutoIncludes)
+        foreach (string includeName in AutoIncludesOf(module))
         {
-            if (!module.ExcludedAutoIncludes.Contains(include.ModuleName))
-                availableModules.Add(include.ModuleName);
+            if (!module.ExcludedAutoIncludes.Contains(includeName))
+                availableModules.Add(includeName);
         }
 
         foreach (UseDeclarationSyntax use in module.SyntaxTree.Root.Statements.OfType<UseDeclarationSyntax>())
@@ -1012,7 +1021,8 @@ internal sealed class SourceModuleGraphBuilder
     private SourceModule? LoadImportedModule(
         string modulePath,
         SourceModule importingModule,
-        ImportDeclarationSyntax import)
+        ImportDeclarationSyntax import,
+        FletInstalledPackage? package)
     {
         string key = CanonicalKey(modulePath);
         if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
@@ -1040,7 +1050,7 @@ internal sealed class SourceModuleGraphBuilder
             return null;
         }
 
-        SourceModule module = CreateModule(tree, isEntry: false);
+        SourceModule module = CreateModule(tree, isEntry: false, package);
         _modulesByPath.Add(key, module);
         VisitModule(module, key);
         return module;
@@ -1056,7 +1066,8 @@ internal sealed class SourceModuleGraphBuilder
     private SourceModule? LoadIncludedModule(
         string modulePath,
         SourceModule includingModule,
-        IncludeDeclarationSyntax include)
+        IncludeDeclarationSyntax include,
+        FletInstalledPackage? package)
     {
         string key = CanonicalKey(modulePath);
         if (_modulesByPath.TryGetValue(key, out SourceModule? existing))
@@ -1084,10 +1095,74 @@ internal sealed class SourceModuleGraphBuilder
             return null;
         }
 
-        SourceModule module = CreateModule(tree, isEntry: false);
+        SourceModule module = CreateModule(tree, isEntry: false, package);
         _modulesByPath.Add(key, module);
         VisitModule(module, key);
         return module;
+    }
+
+    /// <summary>
+    /// Finds the file behind a dotted module path and the installed package owning it. The importing
+    /// module's own source root wins (the project folder, or its package folder); otherwise a first
+    /// segment naming an installed package resolves inside that package, provided the importer
+    /// declares it as a dependency — the project its manifest's dependencies, a package its own.
+    /// </summary>
+    private bool TryLocateModule(
+        SourceModule module,
+        string[] segments,
+        TextSpan span,
+        out string path,
+        out FletInstalledPackage? owner)
+    {
+        owner = module.Package;
+        string root = owner?.RootDirectory ?? _sourceRoot!;
+        path = Path.GetFullPath(Path.Combine(root, Path.Combine(segments)) + ".flet");
+        FletInstalledPackageSet installed = _projectSettings.InstalledPackages;
+        if (File.Exists(path) || !installed.TryGet(segments[0], out FletInstalledPackage? target) || target is null ||
+            ReferenceEquals(target, owner))
+            return true;
+
+        IReadOnlyList<string> visible = owner?.Dependencies ?? installed.DirectDependencies;
+        if (!visible.Contains(segments[0], StringComparer.Ordinal))
+        {
+            string moduleName = string.Join('.', segments);
+            Report(
+                "FLET1734",
+                owner is null
+                    ? $"Module '{moduleName}' comes from package '{target.Name}', which this project does not " +
+                      $"depend on directly; add it with 'frog add {target.Name}'."
+                    : $"Package '{owner.Name}' imports '{moduleName}' from package '{target.Name}' without " +
+                      "declaring it as a dependency.",
+                module,
+                span);
+            return false;
+        }
+
+        owner = target;
+        path = Path.GetFullPath(Path.Combine(target.RootDirectory, Path.Combine(segments)) + ".flet");
+        return true;
+    }
+
+    /// <summary>A package module gets its own manifest's auto-includes; project modules the project's.</summary>
+    private IEnumerable<string> AutoIncludesOf(SourceModule module) =>
+        module.Package is { } package
+            ? package.Manifest.AutoIncludes
+            : _projectSettings.AutoIncludes.Select(include => include.ModuleName);
+
+    private void ValidatePackageAutoIncludes(SourceModule module, FletInstalledPackage package)
+    {
+        if (!_validatedPackages.Add(package.Name))
+            return;
+        foreach (string include in package.Manifest.AutoIncludes)
+        {
+            if (_host.TryGetModuleInfo(include, out _))
+                continue;
+            Report(
+                "FLET1735",
+                $"Package '{package.Name}' auto-includes native module '{include}', which this host does not register.",
+                module,
+                new TextSpan(0, 0));
+        }
     }
 
     private void Report(string code, string message, SourceModule module, TextSpan span) =>

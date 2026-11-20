@@ -1,0 +1,212 @@
+using System.Text;
+using System.Text.Json;
+
+namespace Froglet.ProjectSystem;
+
+/// <summary>Where a project keeps its library-package state, relative to the manifest directory.</summary>
+public static class FletPackageLayout
+{
+    /// <summary>The lockfile written by <c>frog</c> next to <c>froglet.fletproj</c>.</summary>
+    public const string LockFileName = "frog.lock";
+
+    /// <summary>The project-local state folder; never committed.</summary>
+    public const string StateDirectory = ".frog";
+
+    /// <summary>Installed packages live in <c>.frog/packages/&lt;name&gt;/</c>, one folder per package.</summary>
+    public const string PackagesDirectory = ".frog/packages";
+
+    public static string LockPath(string projectDirectory) => Path.Combine(projectDirectory, LockFileName);
+
+    public static string PackageDirectory(string projectDirectory, string name) =>
+        Path.Combine(projectDirectory, ".frog", "packages", name);
+}
+
+/// <summary>One package pinned by <c>frog.lock</c>.</summary>
+/// <param name="Name">The package name.</param>
+/// <param name="Version">The exact, normalized SemVer version.</param>
+/// <param name="Integrity"><c>sha256:</c> followed by the lowercase hex SHA-256 of the package archive.</param>
+/// <param name="Froglet">The minimum Froglet language version the package declared, if any.</param>
+/// <param name="Dependencies">Each dependency's name and the exact version it resolved to.</param>
+public sealed record FletLockedLibrary(
+    string Name,
+    string Version,
+    string Integrity,
+    string? Froglet,
+    IReadOnlyDictionary<string, string> Dependencies);
+
+/// <summary>
+/// The <c>frog.lock</c> file: the root ranges the lock was computed from, and every package of the
+/// resolved graph with its exact version and archive hash. The bytes are a pure function of the
+/// content — keys sorted ordinally, two-space indentation, LF, final newline — so the same
+/// resolution always writes the same file on every machine. The lock records no registry URL:
+/// packages are content-addressed by <see cref="FletLockedLibrary.Integrity"/>, so any registry that
+/// serves identical bytes satisfies it.
+/// </summary>
+public sealed class FletDependencyLock
+{
+    public const int FormatVersion = 1;
+
+    public FletDependencyLock(
+        IReadOnlyDictionary<string, string> requires,
+        IEnumerable<FletLockedLibrary> packages)
+    {
+        ArgumentNullException.ThrowIfNull(requires);
+        ArgumentNullException.ThrowIfNull(packages);
+        Requires = new SortedDictionary<string, string>(requires.ToDictionary(), StringComparer.Ordinal);
+        Packages = packages.OrderBy(package => package.Name, StringComparer.Ordinal).ToArray();
+        if (Packages.Select(package => package.Name).Distinct(StringComparer.Ordinal).Count() != Packages.Count)
+            throw new ArgumentException("A lock cannot pin the same package twice.", nameof(packages));
+    }
+
+    /// <summary>The project's direct dependency ranges, by name, as written in the manifest.</summary>
+    public IReadOnlyDictionary<string, string> Requires { get; }
+
+    /// <summary>Every package of the graph, ordered by name.</summary>
+    public IReadOnlyList<FletLockedLibrary> Packages { get; }
+
+    public FletLockedLibrary? Find(string name) =>
+        Packages.FirstOrDefault(package => string.Equals(package.Name, name, StringComparison.Ordinal));
+
+    /// <summary>Whether the lock was computed for exactly these manifest dependencies.</summary>
+    public bool MatchesManifest(IReadOnlyList<FletProjectDependency> dependencies) =>
+        dependencies.Count == Requires.Count &&
+        dependencies.All(dependency => Requires.TryGetValue(dependency.Name, out string? range) &&
+                                       string.Equals(range, dependency.Range.Text, StringComparison.Ordinal));
+
+    public byte[] ToBytes()
+    {
+        using MemoryStream stream = new();
+        using (Utf8JsonWriter writer = new(stream, new JsonWriterOptions
+               {
+                   Indented = true,
+                   Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+               }))
+        {
+            writer.WriteStartObject();
+            writer.WriteNumber("formatVersion", FormatVersion);
+            writer.WriteStartObject("requires");
+            foreach ((string name, string range) in Requires)
+                writer.WriteString(name, range);
+            writer.WriteEndObject();
+            writer.WriteStartObject("packages");
+            foreach (FletLockedLibrary package in Packages)
+            {
+                writer.WriteStartObject(package.Name);
+                writer.WriteString("version", package.Version);
+                writer.WriteString("integrity", package.Integrity);
+                if (package.Froglet is not null)
+                    writer.WriteString("froglet", package.Froglet);
+                writer.WriteStartObject("dependencies");
+                foreach ((string name, string version) in package.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+                    writer.WriteString(name, version);
+                writer.WriteEndObject();
+                writer.WriteEndObject();
+            }
+            writer.WriteEndObject();
+            writer.WriteEndObject();
+        }
+        string text = Encoding.UTF8.GetString(stream.ToArray()).Replace("\r\n", "\n", StringComparison.Ordinal);
+        return Encoding.UTF8.GetBytes(text + "\n");
+    }
+
+    /// <summary>Reads untrusted lock bytes; returns null with a reason when they are malformed.</summary>
+    public static FletDependencyLock? Read(byte[] bytes, out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        error = null;
+        try
+        {
+            using JsonDocument document = JsonDocument.Parse(bytes);
+            JsonElement root = document.RootElement;
+            Expect(root.ValueKind == JsonValueKind.Object, "the lock must be a JSON object");
+            Expect(root.TryGetProperty("formatVersion", out JsonElement format) && format.ValueKind == JsonValueKind.Number,
+                "'formatVersion' is missing");
+            Expect(format.GetInt32() == FormatVersion, $"unsupported format version {format.GetInt32()}");
+
+            Dictionary<string, string> requires = new(StringComparer.Ordinal);
+            if (root.TryGetProperty("requires", out JsonElement requiresElement))
+            {
+                Expect(requiresElement.ValueKind == JsonValueKind.Object, "'requires' must be an object");
+                foreach (JsonProperty property in requiresElement.EnumerateObject())
+                {
+                    Expect(FletPackageMetadataBuilder.IsValidPackageName(property.Name), $"invalid package name '{property.Name}'");
+                    string range = property.Value.GetString() ?? "";
+                    Expect(FletVersionRange.TryParse(range, out _), $"invalid range '{range}' for '{property.Name}'");
+                    Expect(requires.TryAdd(property.Name, range), $"'{property.Name}' is required twice");
+                }
+            }
+
+            List<FletLockedLibrary> packages = [];
+            Expect(root.TryGetProperty("packages", out JsonElement packagesElement) &&
+                   packagesElement.ValueKind == JsonValueKind.Object, "'packages' must be an object");
+            HashSet<string> names = new(StringComparer.Ordinal);
+            foreach (JsonProperty property in packagesElement.EnumerateObject())
+            {
+                string name = property.Name;
+                Expect(FletPackageMetadataBuilder.IsValidPackageName(name), $"invalid package name '{name}'");
+                Expect(names.Add(name), $"'{name}' is pinned twice");
+                JsonElement entry = property.Value;
+                Expect(entry.ValueKind == JsonValueKind.Object, $"'{name}' must be an object");
+                string version = RequiredString(entry, "version", name);
+                Expect(FletPackageMetadataBuilder.IsFullSemanticVersion(version, out _), $"invalid version '{version}' for '{name}'");
+                string integrity = RequiredString(entry, "integrity", name);
+                Expect(IsIntegrity(integrity), $"invalid integrity for '{name}'");
+                string? froglet = entry.TryGetProperty("froglet", out JsonElement frogletElement)
+                    ? frogletElement.GetString()
+                    : null;
+                Dictionary<string, string> dependencies = new(StringComparer.Ordinal);
+                if (entry.TryGetProperty("dependencies", out JsonElement dependenciesElement))
+                {
+                    Expect(dependenciesElement.ValueKind == JsonValueKind.Object, $"dependencies of '{name}' must be an object");
+                    foreach (JsonProperty dependency in dependenciesElement.EnumerateObject())
+                    {
+                        string pinned = dependency.Value.GetString() ?? "";
+                        Expect(FletPackageMetadataBuilder.IsFullSemanticVersion(pinned, out _),
+                            $"invalid version '{pinned}' for dependency '{dependency.Name}' of '{name}'");
+                        Expect(dependencies.TryAdd(dependency.Name, pinned), $"'{name}' depends twice on '{dependency.Name}'");
+                    }
+                }
+                packages.Add(new FletLockedLibrary(name, version, integrity, froglet, dependencies));
+            }
+
+            foreach (FletLockedLibrary package in packages)
+            {
+                foreach ((string dependency, string version) in package.Dependencies)
+                {
+                    Expect(packages.Any(other => other.Name == dependency && other.Version == version),
+                        $"'{package.Name}' depends on {dependency} {version}, which the lock does not pin");
+                }
+            }
+            foreach (string required in requires.Keys)
+                Expect(names.Contains(required), $"required package '{required}' is not pinned");
+
+            return new FletDependencyLock(requires, packages);
+        }
+        catch (Exception exception) when (exception is JsonException or InvalidOperationException or FormatException)
+        {
+            error = exception.Message;
+            return null;
+        }
+    }
+
+    /// <summary>Formats a SHA-256 digest the way the lock stores it.</summary>
+    public static string FormatIntegrity(ReadOnlySpan<byte> sha256) =>
+        "sha256:" + Convert.ToHexString(sha256).ToLowerInvariant();
+
+    public static bool IsIntegrity(string text) =>
+        text.Length == 7 + 64 && text.StartsWith("sha256:", StringComparison.Ordinal) &&
+        text.AsSpan(7).IndexOfAnyExcept("0123456789abcdef") < 0;
+
+    private static string RequiredString(JsonElement element, string property, string owner)
+    {
+        Expect(element.TryGetProperty(property, out JsonElement value) && value.ValueKind == JsonValueKind.String,
+            $"'{owner}' has no '{property}'");
+        return value.GetString()!;
+    }
+
+    private static void Expect(bool condition, string message)
+    {
+        if (!condition)
+            throw new FormatException(message);
+    }
+}

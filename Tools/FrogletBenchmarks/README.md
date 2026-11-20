@@ -271,6 +271,61 @@ What this does **not** say: anything about allocation. This kernel allocates zer
 the native backend's scope today is scalars, so the measurement that actually decides the native port — a
 record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
 
+### Closing the list gap with hand-written C, 2026-11-20
+
+The three list kernels were behind the hand-written C on all three — `allocation` 4x, `list` 1.75x,
+`particles` 3.4x. Before changing the emitter, each candidate fix was applied by hand to the emitted C, one at
+a time, and timed in one harness against the hand-written kernel (best of 15, 300 000 iterations). What each
+was worth:
+
+| Fix, applied by hand to the emitted C | Kernel | Before | After |
+|---|---|---|---|
+| Lend the list to the index reference instead of retaining it per element | `particles` | 0.35 ms | 0.16 ms |
+| Skip the second bounds check, then the first | `particles` | 0.16 ms | 0.17 ms — nothing |
+| Read the length once, bump the version once on leaving the loop | `particles` | 0.16 ms | 0.10–0.12 ms |
+| The bounds checks again, once the version bumps are folded | `particles` | 0.19 ms | 0.13 ms |
+| `realloc` for every growth after the first | `list` | 1.03 ms | 0.99 ms |
+| Count and capacity in registers in the append loop | `list` | 1.01 ms | 0.49 ms |
+| The list of three on the stack instead of the pool | `allocation` | 1.50 ms | 0.86 ms |
+| The list of three as three scalars, like a virtual record | `allocation` | 1.50 ms | 0.36–0.40 ms |
+
+The bounds checks were worth nothing on their own and everything once the version bumps were gone: a
+dependency through memory hides whatever runs beside it. The real cost in all three kernels was memory, not
+checks. A store into the element array may alias the list's header as far as C knows — `count` is an
+`int64_t` like the elements — so every append, every length read and every version bump went through memory,
+from one iteration to the next.
+
+Implemented, after the measurements:
+
+- **Loans, and a use-after-free found on the way.** An index reference keeps a lent list lent. That is only
+  sound if a local's loans outlive what the local does next, and they did not: in
+  `pick(a, same(a.length, a = b))` the second read took the list, the call's result landed in the same owning
+  slot and freed it, and the pool handed its cell to the next list of that size while the first loan was still
+  waiting to be passed on. The address sanitizer cannot see a pooled cell; the live-cell count reaching -1
+  did. Loans now remember their local and get a count of their own just before it lets go.
+- **Calm loops** (`CLoopFacts`): no call, no iteration, no structural change to any list. There, a *steady*
+  list — read from a local the loop never writes or gives away — has its count read once, before the
+  outermost calm loop of a nest. That register answers its length reads and its bounds checks
+  (`froglet_list_slot_counted`). Its element writes set a flag, and the version is bumped once on every way
+  out: each jump leaving the loop, and the epilogue for a failure or a return inside it.
+- **Append loops**: a loop whose only use of any list is `add` on one steady local keeps that list's count,
+  capacity and element pointer in registers, writes the header only to grow, and writes it back on every way
+  out.
+
+Measured with this tool afterwards (`--iterations 300000 --repeats 9`), on a machine loaded by other
+sessions; the ratios against hand-written C come from the same run:
+
+| Kernel | Native C# | **Froglet native C** | C by hand | Native C against C by hand |
+|---|---|---|---|---|
+| `allocation` | 4.90 ms | **1.95 ms (0.40x)** | 0.48 ms | 4.06x — unchanged, next |
+| `list` | 1.98 ms | **0.68 ms (0.34x)** | 0.82 ms | **0.83x — faster than it** |
+| `particles` | 2.08 ms | **0.146 ms (0.07x)** | 0.129 ms | **1.13x** (was 3.4x) |
+
+`allocation` is what is left: its list of three never escapes and never changes length, so it can be three
+scalars, exactly as a record that never escapes is. Measured by hand, that is level with the hand-written C.
+It is the harder change — a list, unlike a record, is mutable and has an identity, so every local holding the
+same virtual list must see the same cell the moment one of them makes it real.
+
 ### Native lists, stored by element type, 2026-11-20
 
 Lists of `Int`, `Float`, `Bool` and of scalar records, with their elements laid out by type in one
