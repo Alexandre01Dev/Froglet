@@ -77,8 +77,32 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   dynamic values with the same assignability check, and also lowers a record type reaching a function signature, an
   object field type, a type test or an object method signature, checking the record's nominal identity at runtime
   against the module's definition table (`FLETIL1406` is now a reserved, unproduced code)
-- [ ] Match-based type narrowing, enum imports, record field patterns, generic user-defined types, newtypes,
-  `ReadList<T>` / `ReadMap<K, V>`, and read-only views remain open A7 work
+- [x] Simple generics for module-level functions, records and enums (`fun first<T>(items: List<T>): T?`,
+  `record Pair<A, B>`, `enum Tree<T>`), without constraints: opaque type parameters inside the declaration, inference
+  from arguments, field values and payloads with the expected type filling undetermined parameters, explicit
+  `first<Int>(…)` / `Pair<Int, String>(…)` instantiation, covariant generic records and enums with argument-wise
+  `if`/`match` joins, typed match payload bindings, and cross-module use. Erased at runtime: type parameters check as
+  `Any?`, generic records and enums keep their nominal identity, and both backends read the same erased contracts
+  (VM/IL differential tests); runtime type tests on erased types and generic function values are refused
+  (`FLET1277`–`FLET1279`); the native C backend refuses generic functions with a `FLETC15xx` reason
+- [x] Newtypes `type UserId = Int`: nominal and distinct from the underlying type and from other newtypes, built with
+  `UserId(x)` and read with `.value`, exported and imported like records; erased to the underlying type at runtime, so
+  both backends run the same bytecode and a C kernel over a newtype of a scalar compiles as the scalar one
+  (`FLET1288`; runtime type tests refused with `FLET1279`)
+- [x] `ReadList<T>` / `ReadMap<K, V>` read-only views: `List<T>` and `Map<K, V>` assign to them, reading members,
+  indexing, slicing (into a fresh `List<T>`) and iteration work unchanged, mutation through the view is refused
+  statically (`FLET1289`), covariant in the element and the map value (keys invariant), never assignable back to the
+  mutable collection; erased to the raw collection at runtime, with VM/IL differential tests
+- [x] Record field patterns in `match` arms (`Person { name, age: 37 }`, nested in enum payloads and other record
+  patterns, generic records at the subject's instantiated types, runtime identity test only when the subject is not
+  statically the record) with irrefutable record patterns counting as exhaustive (`FLET1248`); per-arm narrowing of a
+  variable subject (variant/record patterns narrow `Any` and nullable subjects, non-null literals and arms after a
+  `null` arm remove absence) and nullable enum/record subjects exhaustive once `null` is covered; VM/IL differential
+  tests
+- [x] Enum exports and imports across source modules (`export enum`, `import m.{ Direction }`, `include m as alias`
+  with `alias.Direction.North`), plain, payload and generic enums, both spellings naming one type; two different enums
+  with one declared name visible in a module are refused (`FLET1310`), since enum runtime identity is the declared
+  name; VM/IL differential test
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns

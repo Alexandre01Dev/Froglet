@@ -110,6 +110,9 @@ internal sealed partial class Parser
         if (IsRecordDeclarationStart())
             return ParseRecordDeclaration();
 
+        if (IsNewtypeDeclarationStart())
+            return ParseNewtypeDeclaration();
+
         if (Current.Kind == SyntaxKind.InitKeyword)
         {
             return ParseConstructorDeclaration();
@@ -397,7 +400,8 @@ internal sealed partial class Parser
 
     private bool IsRecordDeclarationStart() =>
         Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "record" &&
-        Peek(1).Kind == SyntaxKind.IdentifierToken && Peek(2).Kind == SyntaxKind.OpenBraceToken;
+        Peek(1).Kind == SyntaxKind.IdentifierToken &&
+        Peek(2 + GetTypeParameterListTokenLength(2)).Kind == SyntaxKind.OpenBraceToken;
 
     private RecordDeclarationSyntax ParseRecordDeclaration()
     {
@@ -405,6 +409,7 @@ internal sealed partial class Parser
         SyntaxToken keyword = new(
             SyntaxKind.RecordKeyword, sourceKeyword.Position, sourceKeyword.Text, sourceKeyword.Value);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        TypeParameterListSyntax? typeParameters = ParseOptionalTypeParameterList();
         SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
         List<RecordFieldSyntax> fields = [];
         SkipSeparators();
@@ -423,13 +428,14 @@ internal sealed partial class Parser
             SkipSeparators();
         }
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
-        return new RecordDeclarationSyntax(keyword, identifier, openBrace, fields, closeBrace);
+        return new RecordDeclarationSyntax(keyword, identifier, openBrace, fields, closeBrace, typeParameters);
     }
 
     private EnumDeclarationSyntax ParseEnumDeclaration()
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.EnumKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        TypeParameterListSyntax? typeParameters = ParseOptionalTypeParameterList();
         SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
         List<EnumVariantSyntax> variants = [];
         SkipSeparators();
@@ -463,7 +469,7 @@ internal sealed partial class Parser
             SkipSeparators();
         }
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
-        return new EnumDeclarationSyntax(keyword, identifier, openBrace, variants, closeBrace);
+        return new EnumDeclarationSyntax(keyword, identifier, openBrace, variants, closeBrace, typeParameters);
     }
 
     private InterfaceDeclarationSyntax ParseInterfaceDeclaration()
@@ -752,6 +758,7 @@ internal sealed partial class Parser
         }
         SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        TypeParameterListSyntax? typeParameters = ParseOptionalTypeParameterList();
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
         List<ParameterSyntax> parameters = [];
 
@@ -806,7 +813,8 @@ internal sealed partial class Parser
             closeParenthesis,
             returnTypeColon,
             returnType,
-            body);
+            body,
+            typeParameters: typeParameters);
     }
 
     /// <summary>
