@@ -243,7 +243,7 @@ public sealed class HttpServerTests
 
         Assert.Contains("Handler for GET /boom failed", server.Log);
         Assert.Contains("FLET3002", server.Log);
-        Assert.Contains("FLET3102", server.Log);
+        Assert.Contains("FLET3202", server.Log);
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public sealed class HttpServerTests
         FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
 
         Assert.False(execution.IsSuccess);
-        Assert.Equal("FLET3101", execution.Error?.Code);
+        Assert.Equal("FLET3201", execution.Error?.Code);
         Assert.False(http.IsServing);
     }
 

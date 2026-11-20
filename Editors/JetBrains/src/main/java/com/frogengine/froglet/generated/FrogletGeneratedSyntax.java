@@ -197,7 +197,8 @@ public final class FrogletGeneratedSyntax {
     ),
         List.of(
             new InterfaceModule("std", "std.fleti", "Froglet/Interfaces/std.fleti"),
-            new InterfaceModule("core", "core.fleti", "Core/Scripting/FrogletBindings/Interfaces/core.fleti")
+            new InterfaceModule("core", "core.fleti", "Core/Scripting/FrogletBindings/Interfaces/core.fleti"),
+            new InterfaceModule("http", "http.fleti", "Froglet/Interfaces/http.fleti")
         )
     );
     public static final ModuleSystem MODULES = new ModuleSystem(
@@ -1852,6 +1853,8 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET3002", "Invalid native function or member arguments, including String bounds."),
         new DiagnosticInfo("FLET3003", "Unknown legacy Sprite handle."),
         new DiagnosticInfo("FLET3004", "Receiver type does not expose the requested property or method."),
+        new DiagnosticInfo("FLET3201", "An http server could not listen on the requested address and port."),
+        new DiagnosticInfo("FLET3202", "An HttpRequest or HttpResponse was used after its handler returned."),
         new DiagnosticInfo("FLET4005", "C# used an invalid or stale Froglet object handle."),
         new DiagnosticInfo("FLET4006", "C# method invocation has the wrong argument count."),
         new DiagnosticInfo("FLET4007", "C# attempted to invoke a Froglet VM that is already executing."),
