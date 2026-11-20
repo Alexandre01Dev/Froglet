@@ -120,6 +120,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         // The native backend runs whichever kernel it can emit, and says why when it cannot rather than
         // being silently absent from the table.
         BenchmarkResult? nativeC = RunNativeC(out string? nativeNote);
+        BenchmarkResult? handWritten = RunHandWrittenC();
         ValidateChecksums(native, frogletIl, froglet, python);
         if (nativeC is { } compiled && compiled.Checksum != native.Checksum)
         {
@@ -127,8 +128,25 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
                 $"The native C kernel returned {compiled.Checksum} where C# returned {native.Checksum}; " +
                 "a benchmark whose runtimes disagree is measuring two different programs.");
         }
-        PrintResults(native, frogletIl, froglet, python, nativeC, nativeNote);
+        PrintResults(native, frogletIl, froglet, python, nativeC, handWritten, nativeNote);
         return options.Kernel == BenchmarkKernel.Integer && python is null ? 3 : 0;
+    }
+
+    /// <summary>
+    /// The same kernel written by hand in C, as a floor. It uses the native runtime's own reference count,
+    /// cell pool and checked arithmetic, so what separates it from the emitted column is the representation
+    /// of a field and nothing else — which is the number worth having.
+    /// </summary>
+    private BenchmarkResult? RunHandWrittenC()
+    {
+        if (NativeCRunner.FindCompiler(options.CCompiler) is not { } compiler)
+            return null;
+
+        NativeCRunner.Outcome? outcome = new NativeCRunner(options).TryRunHandWritten(compiler, out _);
+        return outcome is null
+            ? null
+            : new BenchmarkResult(
+                "C by hand", outcome.Checksum, outcome.Elapsed, AllocatedBytes: outcome.AllocatedBytes);
     }
 
     private BenchmarkResult? RunNativeC(out string? note)
@@ -429,6 +447,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         BenchmarkResult froglet,
         BenchmarkResult? python,
         BenchmarkResult? nativeC,
+        BenchmarkResult? handWritten,
         string? nativeNote)
     {
         Console.WriteLine(
@@ -436,6 +455,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         Console.WriteLine(new string('-', 92));
         foreach (BenchmarkResult result in new[] { native, frogletIl, froglet }
                      .Concat(nativeC is null ? [] : [nativeC])
+                     .Concat(handWritten is null ? [] : [handWritten])
                      .Concat(python is null ? [] : [python]))
         {
             double ratio = result.Median / native.Median;
@@ -448,6 +468,12 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
                 $"{allocated,16} {allocationRatio,10}");
         }
         Console.WriteLine();
+        if (nativeC is { } emitted && handWritten is { } hand)
+        {
+            Console.WriteLine(
+                $"Emitted C against C by hand: {emitted.Median / hand.Median,0:F2}x. " +
+                "What separates them is the representation of a record's fields.");
+        }
         if (nativeNote is not null)
             Console.WriteLine(nativeNote);
         Console.WriteLine($"Checksum: {native.Checksum}");

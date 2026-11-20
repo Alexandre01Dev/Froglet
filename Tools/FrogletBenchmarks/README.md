@@ -271,6 +271,63 @@ What this does **not** say: anything about allocation. This kernel allocates zer
 the native backend's scope today is scalars, so the measurement that actually decides the native port — a
 record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
 
+### Four changes to the emitted C, and C by hand as the floor, 2026-11-20
+
+The benchmark grew a `C by hand` column, which changed how all the others read. It is the record kernel
+written by hand in C, using the native runtime's *own* reference count, cell pool and checked arithmetic —
+so the only thing separating it from the emitted column is how a record's fields are represented, which is
+the number worth having. A ratio against C# says how Froglet compares with a managed language; a ratio
+against C by hand says how much of the distance is Froglet's own representation.
+
+```
+dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel record --iterations 300000 --repeats 9
+```
+
+| Runtime | Median | vs C# | Taken from the system |
+|---|---|---|---|
+| Native C# | 2.812 ms | 1.00 | 19 200 000 B |
+| Froglet IL (.NET) | 84.149 ms | 29.93 | 62 400 000 B |
+| Froglet VM | 231.686 ms | 82.39 | 62 400 000 B |
+| **Froglet native C** | **11.347 ms** | **4.04** | **0 B** |
+| **C by hand** | **1.157 ms** | **0.41** | **0 B** |
+
+C by hand at **0.41x** is the target: hand-written C with reference counting, a pool and overflow checks is
+2.4x faster than C#, so Froglet reaching it would land there too. The emitted column went from 13.66x C# to
+4.04x over four changes, each measured on its own:
+
+| Change | Median | vs C# |
+|---|---|---|
+| records on `calloc`/`free` | 39.52 ms | 13.66 |
+| the cell pool | 27.17 ms | 9.30 |
+| borrowing stack slots instead of counting them | 19.89 ms | 7.11 |
+| holding a scalar-contract slot as a scalar | 16.09 ms | 5.91 |
+| typed arithmetic and borrowed field reads | **11.35 ms** | **4.04** |
+
+What each one was, and why it was not obvious:
+
+1. **Borrowing.** Every slot-to-slot move went through retain-and-release, which is uniformly correct and
+   was half the remaining time: stripping the counting out of the emitted C by hand took it from 26.9 to
+   13.4 ms. A value loaded from a local does not need its own count, because the local keeps one for as long
+   as the slot is read. Owning and borrowing slots are now different C variables, so "must this be released?"
+   never depends on which path reached the epilogue.
+2. **Scalar slots.** The lowering types a record field read as a dynamic `Int`, and the backend was holding
+   it as a 16-byte value. A contract of exactly one scalar kind that cannot be null loses nothing as that
+   scalar — null is the only thing it could not hold, and the contract already forbids it.
+3. **Typed arithmetic.** `box.value + 1` was boxing two `int64_t` to call a dynamic helper whose first act
+   was to unbox them. The rules are identical either way: the runtime's dynamic path on two Integers *is*
+   the checked integer path.
+4. **Borrowed field reads.** Reading an `Int` field cost an increment, a temporary and a decrement for a
+   value that has no count at all.
+
+And one change that was measured and **not** made: eliding the field-contract and receiver checks that the
+static type already proves. Removing them by hand from the emitted C changed the time from 26.96 to 26.87 ms
+— nothing. Clang already folds them, because the boxing that feeds them is inlined and the kind is a
+constant. That work would have been wasted, and the measurement is what said so.
+
+What is left is the record cell itself: its fields are still 16-byte uniform values, so construction boxes,
+reading unboxes, and `with` copies 16 bytes a field. Laying them out by their declared types is the
+remaining lever, and it is also the one that takes a two-field record from 48 bytes to 32.
+
 ### The cell pool, and how far 1.1x C# actually is, 2026-11-20
 
 The record kernel is now a kernel of its own — `--kernel record`, the allocation kernel without the list,

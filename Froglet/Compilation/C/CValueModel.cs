@@ -35,10 +35,49 @@ internal static class CValueModel
     {
         if (type.IsReference)
             return null;
-        if (type.IsDynamic)
-            return IsRepresentableDynamic(module, type.DynamicTypeName, atBoundary) ? "FrogletValue" : null;
+        if (!type.IsDynamic)
+            return CTypeNames.TryGetScalarType(type);
+        if (!IsRepresentableDynamic(module, type.DynamicTypeName, atBoundary))
+            return null;
 
-        return CTypeNames.TryGetScalarType(type);
+        // A dynamic slot whose contract is exactly one scalar kind, and which cannot be null, is held as
+        // that scalar rather than as a 16-byte value. Reading a record field gives such a slot — the
+        // lowering types it `Int` — and keeping it boxed meant every field read paid a box and the
+        // arithmetic that followed went through the runtime's dynamic dispatch. Nothing is lost: the
+        // contract already forbids the one thing a scalar cannot represent, which is null.
+        return TryGetDynamicScalarType(module, type.DynamicTypeName) ?? "FrogletValue";
+    }
+
+    /// <summary>
+    /// The C scalar a dynamic contract reduces to, or null when the slot must stay a dynamic value. A
+    /// nullable contract always stays dynamic, since null is not a number.
+    /// </summary>
+    internal static string? TryGetDynamicScalarType(BytecodeModule module, string? typeName)
+    {
+        if (string.IsNullOrEmpty(typeName) || typeName.EndsWith('?'))
+            return null;
+
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(typeName);
+        if (resolved.Nullable)
+            return null;
+
+        return resolved.Shape switch
+        {
+            FletRuntimeTypeCheck.Kind.ExactKind => resolved.ValueKind switch
+            {
+                FletValueKind.Bool => "bool",
+                FletValueKind.Integer => "int64_t",
+                FletValueKind.Float => "double",
+                _ => null
+            },
+            FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric switch
+            {
+                { BitWidth: 64, IsInteger: true, IsSigned: true } => "int64_t",
+                { BitWidth: 64, IsInteger: false } => "double",
+                _ => null
+            },
+            _ => null
+        };
     }
 
     /// <summary>
@@ -118,6 +157,22 @@ internal static class CValueModel
             _ => false
         };
     }
+
+    /// <summary>
+    /// The suffix the runtime's helpers are named with, taken from the C type rather than from the
+    /// lowering's numeric facts. A dynamic slot whose contract is <c>Int</c> is held as an <c>int64_t</c> and
+    /// has no <c>FletNumericType</c> of its own, so asking the lowering would answer "not a number" about a
+    /// value that plainly is one.
+    /// </summary>
+    internal static string? TryGetHelperSuffix(string? cType) => cType switch
+    {
+        "int64_t" => "i64",
+        "double" => "f64",
+        _ => null
+    };
+
+    /// <summary>Whether a C type is one of the runtime's floating-point representations.</summary>
+    internal static bool IsFloatingPoint(string? cType) => cType is "double" or "float";
 
     /// <summary>The C identifier of a record definition's static table.</summary>
     internal static string RecordDefinitionName(int recordId) => $"flet_record_{recordId}";

@@ -80,6 +80,14 @@ internal static class CTypeNames
     /// the same depth carries different types on different paths through a function and a union would make
     /// the emitted C unreadable for no gain — the compiler coalesces the unused ones.
     /// </summary>
-    internal static string StackName(int depth, string cType) =>
-        $"s{depth}_{cType.Replace("_t", string.Empty, StringComparison.Ordinal)}";
+    /// <param name="depth">The operand-stack depth this slot holds.</param>
+    /// <param name="cType">The C type of the value, which is part of the name.</param>
+    /// <param name="owned">
+    /// Whether this slot holds a reference count of its own. Owning and borrowing slots are deliberately
+    /// different variables: a borrowed one must never be released, an owning one must always be, and
+    /// deciding which at the epilogue would mean knowing which path reached it. Separate names make the
+    /// question disappear — every <c>s</c> is released and no <c>b</c> ever is.
+    /// </param>
+    internal static string StackName(int depth, string cType, bool owned = true) =>
+        $"{(owned ? 's' : 'b')}{depth}_{cType.Replace("_t", string.Empty, StringComparison.Ordinal)}";
 }

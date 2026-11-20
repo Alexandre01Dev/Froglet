@@ -597,6 +597,18 @@ static inline FrogletValue froglet_record_field(FrogletValue record, int32_t ind
     return froglet_retain(froglet_as_record(record)->fields[index]);
 }
 
+/*
+ * Reads a field without taking a count, for a field whose declared type cannot hold a reference. The
+ * compiler knows that from the field's contract, and it matters: reading an Int field otherwise cost an
+ * increment, a temporary slot and a decrement for a value that has no count at all.
+ *
+ * The result is only valid while the record is, which is why this is not the default — a borrowed reference
+ * outliving its owner is the mistake reference counting exists to prevent.
+ */
+static inline FrogletValue froglet_record_field_borrowed(FrogletValue record, int32_t index) {
+    return froglet_as_record(record)->fields[index];
+}
+
 /* A second record over the same fields, which is what the virtual machine's record copy produces. */
 static inline FrogletValue froglet_record_copy(FrogletValue source, FrogletStatus *status) {
     FrogletRecord *from = froglet_as_record(source);
