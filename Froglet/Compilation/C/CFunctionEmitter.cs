@@ -157,6 +157,9 @@ internal sealed class CFunctionEmitter(
         module, typed, CLocalLiveness.Compute(module, typed),
         local => CValueModel.TryGetListElement(module, typed.LocalTypes[local]?.DynamicTypeName) is not null);
 
+    /// <summary>Append loops whose header this function keeps in registers.</summary>
+    private readonly HashSet<CLoopFacts.Loop> _appendLoops = [];
+
     /// <summary>The deferred version bumps declared so far, by flag, with the local whose list they bump.</summary>
     private readonly Dictionary<string, int> _foldedTouches = new(StringComparer.Ordinal);
 
@@ -440,8 +443,10 @@ internal sealed class CFunctionEmitter(
             // a field nobody looks at after a join is exactly what taking records apart makes cheap. The
             // attribute keeps -Werror from treating that as a mistake.
             // A hoisted count is read by the bounds checks of whichever element accesses still find its list
-            // lent from the steady local when they are emitted, which may turn out to be none of them.
-            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' && char.IsAsciiDigit(name[1])) ||
+            // lent from the steady local when they are emitted, which may turn out to be none of them; and a
+            // loan may be consumed by an operation that reads the list from registers instead, such as an
+            // append loop's add.
+            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' && char.IsAsciiDigit(name[1])) ||
                 name.StartsWith("flet_count", StringComparison.Ordinal);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
@@ -490,6 +495,8 @@ internal sealed class CFunctionEmitter(
             builder.Append("    if (").Append(flag).Append(") froglet_list_touch(froglet_as_list(")
                 .Append(CTypeNames.LocalName(local)).AppendLine("));");
         }
+        foreach (CLoopFacts.Loop loop in _appendLoops.OrderBy(loop => loop.Header))
+            builder.Append(AppendWriteBack(loop, "    "));
         foreach (string slot in _ownedSlots.Order(StringComparer.Ordinal))
             builder.Append("    froglet_release(&").Append(slot).AppendLine(");");
         foreach (string parameter in dynamicParameters)
@@ -1526,6 +1533,20 @@ internal sealed class CFunctionEmitter(
 
     private static string HoistedCountName(CLoopFacts.Loop loop, int local) => $"flet_count{loop.Header}_{local}";
 
+    private static string AppendName(CLoopFacts.Loop loop) => $"flet_append{loop.Header}";
+
+    /// <summary>
+    /// Writes an append loop's count back to its list and bumps the version once if anything was added, then
+    /// marks the list as written back, so the epilogue — reached from inside the loop by a failure, or from
+    /// anywhere else — knows whether it still has to.
+    /// </summary>
+    private static string AppendWriteBack(CLoopFacts.Loop loop, string indent)
+    {
+        string list = AppendName(loop);
+        return $"{indent}if ({list} != NULL) {{ {list}->count = {list}_n; " +
+               $"if ({list}_added) froglet_list_touch({list}); {list}_added = false; {list} = NULL; }}\n";
+    }
+
     private static string TouchFlagName(CLoopFacts.Loop loop, int local) => $"flet_touched{loop.Header}_{local}";
 
     /// <summary>
@@ -1539,6 +1560,21 @@ internal sealed class CFunctionEmitter(
         {
             if (loop.Header != header)
                 continue;
+            if (loop.AppendTarget is { } target)
+            {
+                // The list an append loop fills: its header in registers until the loop is left.
+                string list = AppendName(loop);
+                Declare(list, "FrogletList *", owned: false);
+                Declare(list + "_n", "int64_t", owned: false);
+                Declare(list + "_cap", "int64_t", owned: false);
+                Declare(list + "_items", "void *", owned: false);
+                Declare(list + "_added", "bool", owned: false);
+                _appendLoops.Add(loop);
+                _body.Append("    ").Append(list).Append(" = froglet_as_list(").Append(CTypeNames.LocalName(target)).AppendLine(");");
+                _body.Append("    ").Append(list).Append("_n = ").Append(list).AppendLine("->count;");
+                _body.Append("    ").Append(list).Append("_cap = ").Append(list).AppendLine("->capacity;");
+                _body.Append("    ").Append(list).Append("_items = ").Append(list).AppendLine("->items;");
+            }
             foreach (int local in loop.HoistedCounts.Order())
             {
                 string name = HoistedCountName(loop, local);
@@ -1575,6 +1611,8 @@ internal sealed class CFunctionEmitter(
         StringBuilder code = new();
         foreach (CLoopFacts.Loop loop in _loops.LeftBy(index, target))
         {
+            if (_appendLoops.Contains(loop))
+                code.Append(AppendWriteBack(loop, indent));
             foreach (int local in loop.FoldedTouches.Order())
             {
                 string flag = TouchFlagName(loop, local);
@@ -1616,6 +1654,29 @@ internal sealed class CFunctionEmitter(
             {
                 if (!TryElementValue(state, depth - 1, element!, out string? value, out reason))
                     return false;
+
+                // In an append loop, onto the registers: one compare against the capacity, one store, and the
+                // header written only when the array must grow. The list kernel's 300 000 appends went from a
+                // store-to-load dependency through list->count every turn to the hand-written loop's shape:
+                // 1.01 ms -> 0.49 ms measured by hand, against 0.62–0.65 ms for the hand-written C.
+                if (_loops.AppendLoopAt(index) is { } loop && _appendLoops.Contains(loop) &&
+                    IsBorrowed(receiverDepth) && _loanRoots.TryGetValue(receiverDepth, out int root) &&
+                    root == loop.AppendTarget)
+                {
+                    string target = AppendName(loop);
+                    _body.Append("    if (").Append(target).Append("_n == ").Append(target).AppendLine("_cap) {");
+                    _body.Append("        ").Append(target).Append("->count = ").Append(target).AppendLine("_n;");
+                    _body.Append("        if (!froglet_list_reserve_one(").Append(target).Append(", status)) goto ")
+                        .Append(EpilogueLabel).AppendLine(";");
+                    _body.Append("        ").Append(target).Append("_cap = ").Append(target).AppendLine("->capacity;");
+                    _body.Append("        ").Append(target).Append("_items = ").Append(target).AppendLine("->items;");
+                    _body.AppendLine("    }");
+                    _body.Append("    ((").Append(element!.CType).Append(" *)").Append(target).Append("_items)[")
+                        .Append(target).Append("_n++] = ").Append(value).AppendLine(";");
+                    _body.Append("    ").Append(target).AppendLine("_added = true;");
+                    ForgetSlot(receiverDepth);
+                    return true;
+                }
                 _body.Append("    if (!froglet_list_reserve_one(").Append(ListOf(list!)).Append(", status)) goto ")
                     .Append(EpilogueLabel).AppendLine(";");
                 _body.Append("    ").Append(Items(list!, element!)).Append('[').Append(ListOf(list!)).Append("->count++] = ")

@@ -627,6 +627,52 @@ public sealed class CBackendTests
             return values[0] + values[1] + values[2];
         }
         """, 4)]
+    // An append loop keeps its list's header in registers: the count and version are written back when it
+    // is left normally, by a return inside it, and by a failure inside it (an overflow after some appends).
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            Int index = 0;
+            while (index < iterations) {
+                values.add(index * 3);
+                index += 1;
+            }
+            Int total = 0;
+            for (value in values) { total += value; }
+            return total * 1000 + values.length;
+        }
+        """, 300)]
+    [InlineData("""
+        fun fill(values: List<Int>, count: Int): Int {
+            Int index = 0;
+            while (true) {
+                values.add(index);
+                if (index == count) {
+                    return index;
+                }
+                index += 1;
+            }
+            return -1;
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [7];
+            Int last = fill(values, iterations);
+            return values.length * 1000 + values[values.length - 1] * 10 + last;
+        }
+        """, 37)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            Int index = 0;
+            Int big = 9223372036854775800;
+            while (index < 20) {
+                values.add(index);
+                big = big + (iterations - 1);
+                index += 1;
+            }
+            return values.length;
+        }
+        """, 3)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)

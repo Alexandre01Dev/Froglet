@@ -64,6 +64,13 @@ internal sealed class CLoopFacts
         /// <summary>Length reads of a steady list, by instruction, answered from a hoisted count.</summary>
         internal Dictionary<int, int> LengthReads { get; } = [];
 
+        /// <summary>
+        /// The one list an <em>append loop</em> adds to: a loop with a preheader and no loop inside it, whose only
+        /// use of any list is <c>add</c> on this steady local. Its count, capacity and element pointer live in
+        /// registers for the length of the loop and are written back on every way out.
+        /// </summary>
+        internal int? AppendTarget { get; set; }
+
         internal bool Contains(int index) => index >= Header && index <= End;
     }
 
@@ -88,6 +95,10 @@ internal sealed class CLoopFacts
     /// <summary>The loops a jump from <paramref name="index"/> to <paramref name="target"/> leaves.</summary>
     internal IEnumerable<Loop> LeftBy(int index, int target) =>
         _loops.Where(loop => loop.Contains(index) && !loop.Contains(target));
+
+    /// <summary>The append loop containing <paramref name="index"/>, if any.</summary>
+    internal Loop? AppendLoopAt(int index) =>
+        _loops.FirstOrDefault(loop => loop.AppendTarget is not null && loop.Contains(index));
 
     /// <summary>The local whose hoisted count answers the length read at <paramref name="index"/>.</summary>
     internal int? LengthReadLocal(int index)
@@ -143,6 +154,16 @@ internal sealed class CLoopFacts
             loops.Add(loop);
         }
 
+        // An append loop keeps its list's header in registers, which two nested loops would both try to do.
+        foreach (Loop outer in loops)
+        {
+            if (outer.AppendTarget is not null &&
+                loops.Any(inner => inner != outer && outer.Contains(inner.Header) && outer.Contains(inner.End)))
+            {
+                outer.AppendTarget = null;
+            }
+        }
+
         // A count needed inside nested calm loops is read before the outermost one that allows it: once for the
         // whole nest rather than once per turn of the outer loop, and held by exactly one loop.
         foreach (Loop inner in loops)
@@ -170,6 +191,8 @@ internal sealed class CLoopFacts
             jumpsTo[loop.Header].All(loop.Contains);
 
         bool calm = true;
+        bool appendOnly = true;
+        List<(int Index, int Depth)> appends = [];
         HashSet<int> written = [];
         HashSet<int> loadedLists = [];
         List<(int Index, int Depth)> elementWrites = [];
@@ -197,17 +220,34 @@ internal sealed class CLoopFacts
 
                 case OpCode.CreateIndexReference:
                     elementWrites.Add((index, depth - 2));
+                    appendOnly = false;
                     break;
 
                 case OpCode.GetIndex:
                     elementReads.Add((index, depth - 2));
+                    appendOnly = false;
                     break;
 
                 case OpCode.SetIndex:
                     elementWrites.Add((index, depth - 3));
+                    appendOnly = false;
+                    break;
+
+                case OpCode.CallNativeMethod:
+                    calm = false;
+                    if (module.Constants[instruction.Operand] is { Kind: FletValueKind.String } method &&
+                        method.AsString() == "add" && instruction.Operand2 == 1)
+                    {
+                        appends.Add((index, depth - 2));
+                    }
+                    else
+                    {
+                        appendOnly = false;
+                    }
                     break;
 
                 case OpCode.GetNativeProperty:
+                    appendOnly = false;
                     if (module.Constants[instruction.Operand] is { Kind: FletValueKind.String } name &&
                         name.AsString() == "length")
                     {
@@ -226,13 +266,17 @@ internal sealed class CLoopFacts
                     or OpCode.Remainder or OpCode.Negate or OpCode.Not or OpCode.Equal or OpCode.NotEqual
                     or OpCode.Less or OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual
                     or OpCode.ToBoolean or OpCode.Jump or OpCode.JumpIfFalse or OpCode.Pop or OpCode.Return
-                    or OpCode.LoadReference or OpCode.StoreReference
-                    or OpCode.StoreReferenceDiscard or OpCode.CreateList or OpCode.MakeRecord
+                    or OpCode.CreateList or OpCode.MakeRecord
                     or OpCode.CopyRecord or OpCode.GetRecordField or OpCode.UpdateRecordField:
+                    break;
+
+                case OpCode.LoadReference or OpCode.StoreReference or OpCode.StoreReferenceDiscard:
+                    appendOnly = false;
                     break;
 
                 default:
                     calm = false;
+                    appendOnly = false;
                     break;
             }
         }
@@ -242,6 +286,16 @@ internal sealed class CLoopFacts
         {
             if (!written.Contains(local))
                 loop.SteadyLists.Add(local);
+        }
+
+        // Every add must be on the same steady local, and no other list may even be loaded: another local
+        // could hold the same list and see its header out of date.
+        if (appendOnly && loop.HasPreheader && appends.Count > 0 && loadedLists.Count == 1 &&
+            loop.SteadyLists.Count == 1)
+        {
+            int target = loop.SteadyLists.Single();
+            if (appends.All(site => ProducerLocal(module, typed, loop, site.Index, site.Depth, jumpsTo) == target))
+                loop.AppendTarget = target;
         }
         if (!calm)
             return;
