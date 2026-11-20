@@ -388,8 +388,10 @@ public static class IlDynamicOperations
         return FletValue.FromObjectFieldReference(target, fieldSlot);
     }
 
+    // The emitter allocates this array with `newarr` on every execution and drops it here, so the list takes
+    // it instead of copying it.
     public static FletValue CreateList(int contextId, FletValue[] values) =>
-        Contexts[contextId].CreateList(values);
+        Contexts[contextId].CreateListOwning(values);
 
     public static void AppendChildren(FletValue target, FletValue value)
     {
@@ -767,14 +769,16 @@ public static class IlDynamicOperations
             for (int index = 0; index < fields.Length; index++)
                 EnsureRecordFieldAssignable(definition, index, fields[index]);
 
-            return FletValue.FromRecord(definition, fields);
+            // The emitter allocates this array with `newarr` on every execution and drops it here, so the
+            // record takes it instead of copying it.
+            return FletValue.FromRecordOwning(definition, fields);
         }
 
         public FletValue CopyRecord(int recordId, FletValue receiver)
         {
             FletRecordDefinition definition = RecordDefinition(recordId);
             FletRecordValue record = ExpectRecord(definition, receiver);
-            return FletValue.FromRecord(definition, record.Fields);
+            return FletValue.FromRecordValue(record.Duplicate());
         }
 
         public FletValue GetRecordField(int recordId, int fieldIndex, FletValue receiver)
@@ -790,7 +794,7 @@ public static class IlDynamicOperations
             EnsureFieldIndex(definition, fieldIndex);
             FletRecordValue record = ExpectRecord(definition, receiver);
             EnsureRecordFieldAssignable(definition, fieldIndex, value);
-            return FletValue.FromRecord(definition, record.WithField(fieldIndex, value).Fields);
+            return FletValue.FromRecordValue(record.WithField(fieldIndex, value));
         }
 
         private FletRecordDefinition RecordDefinition(int recordId)
@@ -943,7 +947,8 @@ public static class IlDynamicOperations
                     $"'{variant.PayloadTypes[index]}', found '{FletTypeFacts.GetTypeName(payload[index])}'.");
             }
 
-            return FletValue.FromEnum(definition.Name, variant.Name, payload);
+            // The emitter builds this payload with a `newarr` it drops here, so the enum value takes it.
+            return FletValue.FromEnumOwning(definition.Name, variant.Name, payload);
         }
 
         public bool IsEnumVariant(FletValue value, int enumId, int variantIndex)
@@ -962,6 +967,13 @@ public static class IlDynamicOperations
 
         public FletValue CreateList(IEnumerable<FletValue> values) =>
             FletValue.FromList(new FletList(_nextIdentity++, values));
+
+        /// <summary>
+        /// Builds a list over an array the caller gives up, saving the copy. The array must be freshly
+        /// allocated and reachable from nowhere else.
+        /// </summary>
+        public FletValue CreateListOwning(FletValue[] ownedValues) =>
+            FletValue.FromList(FletList.Adopt(_nextIdentity++, ownedValues));
 
         public FletValue CreateMap(IReadOnlyList<FletValue> values)
         {

@@ -27,7 +27,8 @@ public sealed partial class FletVirtualMachine
                     $"found '{FletTypeFacts.GetTypeName(payload[index])}'.", instruction.Span);
             }
         }
-        Push(FletValue.FromEnum(definition.Name, variant.Name, payload));
+        // `payload` was just built off the stack and is reachable from nowhere else.
+        Push(FletValue.FromEnumOwning(definition.Name, variant.Name, payload));
         return null;
     }
 

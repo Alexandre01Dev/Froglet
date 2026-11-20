@@ -1582,7 +1582,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         FletValue[] values = _stack.AsSpan(start, count).ToArray();
         Array.Clear(_stack, start, count);
         _stackPointer = start;
-        Push(FletValue.FromList(new FletList(_nextObjectIdentity++, values)));
+        // `values` was copied off the stack a moment ago, so the list takes it rather than copying it again.
+        Push(FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, values)));
         return null;
     }
 

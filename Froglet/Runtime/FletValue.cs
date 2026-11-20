@@ -138,8 +138,39 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal static FletValue FromEnum(string enumName, string variantName, IReadOnlyList<FletValue> payload) =>
         new(FletValueKind.Enum, reference: new FletEnumValue(enumName, variantName, payload.ToArray()));
 
+    /// <summary>
+    /// Builds an enum value over a payload array the caller gives up, saving the copy. Both backends build
+    /// the payload off their stack and drop it, so the copy was never needed. The array must be freshly
+    /// allocated and reachable from nowhere else.
+    /// </summary>
+    internal static FletValue FromEnumOwning(string enumName, string variantName, FletValue[] ownedPayload) =>
+        new(FletValueKind.Enum, reference: new FletEnumValue(
+            enumName,
+            variantName,
+            // A variant carrying nothing — and most carry nothing — keeps the shared empty array rather than
+            // the one the backend was obliged to build for the call.
+            ownedPayload.Length == 0 ? [] : ownedPayload));
+
+    /// <summary>Wraps an enum value that already exists, where <see cref="FromEnum"/> would rebuild it.</summary>
+    internal static FletValue FromEnumValue(FletEnumValue value) =>
+        new(FletValueKind.Enum, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
     internal static FletValue FromRecord(FletRecordDefinition definition, IReadOnlyList<FletValue> fields) =>
         new(FletValueKind.Record, reference: new FletRecordValue(definition, fields));
+
+    /// <summary>
+    /// Wraps a record value that already exists. Free, where <see cref="FromRecord(FletRecordDefinition,
+    /// IReadOnlyList{FletValue})"/> would build a second one over a copy of the same fields.
+    /// </summary>
+    internal static FletValue FromRecordValue(FletRecordValue value) =>
+        new(FletValueKind.Record, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    /// <summary>
+    /// Builds a record over an array the caller gives up, saving the defensive copy. The array must be
+    /// freshly allocated and unreachable from anywhere else.
+    /// </summary>
+    internal static FletValue FromRecordOwning(FletRecordDefinition definition, FletValue[] ownedFields) =>
+        new(FletValueKind.Record, reference: FletRecordValue.Adopt(definition, ownedFields));
 
     internal FletRecordValue AsRecord() => Kind == FletValueKind.Record
         ? (FletRecordValue)_reference!
