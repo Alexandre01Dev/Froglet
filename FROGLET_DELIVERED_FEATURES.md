@@ -354,6 +354,10 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/Standard
   cached in the generated module; the C backend declares prototypes, calls directly and reports what to link
 - [x] C backend numeric width conversions: lossless widenings as casts, checked narrowings failing with the VM's
   `FLET2005`; calls to `Void` functions
+- [x] Exact-width lists (`List<Float32>`, `List<UInt8>`, `List<Int32>`…) as `T *` + `size_t`, and records of
+  exact-width fields (`Color { r, g, b, a: UInt8 }`, `Vec3f { x, y, z: Float32 }`) by value; natively stored at their
+  own width in list arrays, record cells and value structs, with the VM's range contracts on writes (`FLET2005`)
+  and `FLET2003` for a native `UInt64` above `Int64.MaxValue`
 - [x] Differential VM / IL / native C tests over libm and a C library compiled during the test, including stack-passed
   arguments of mixed widths
 

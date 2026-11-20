@@ -35,6 +35,13 @@ namespace Froglet.Runtime;
 /// pointer is valid for the duration of the call only, and may be null when the list is empty.
 /// </para>
 /// </remarks>
+/// <summary>A value that does not fit the C type it is converted to: the contract error FLET2005.</summary>
+internal sealed class FletExternContractException(string detail) : InvalidOperationException($"FLET2005: {detail}")
+{
+    /// <summary>The message without its code, for the virtual machine's own error.</summary>
+    public string Detail { get; } = detail;
+}
+
 internal static unsafe class FletExternCalls
 {
     /// <summary>A per-signature call: reads its arguments from 64-bit slots and writes the result to one.</summary>
@@ -160,7 +167,16 @@ internal static unsafe class FletExternCalls
                     : NativeMemory.Alloc((nuint)list.Count, (nuint)parameter.ScalarSize);
                 buffers[index] = buffer;
                 for (int element = 0; element < list.Count; element++)
-                    WriteElement(parameter.Scalar, buffer, element, list[element]);
+                {
+                    FletValue value = list[element];
+                    if (!FitsElement(parameter.Scalar, value))
+                    {
+                        throw new FletExternContractException(
+                            $"Extern function '{declaration.Name}' was given a '{parameter.FletTypeName}' whose " +
+                            $"element {element} is {value}, outside its C type.");
+                    }
+                    WriteElement(parameter.Scalar, buffer, element, value);
+                }
                 slots[slot++] = (ulong)(nuint)buffer;
                 slots[slot++] = (ulong)list.Count;
             }
@@ -238,6 +254,40 @@ internal static unsafe class FletExternCalls
         _ => FletValue.FromInteger((long)slot)
     };
 
+    /// <summary>
+    /// Whether an element is within its C type's range. A list's <c>List&lt;T&gt;</c> contract checks the
+    /// list rather than each element's width — <c>add</c> stores what it is given — so the width is checked
+    /// here, where the element becomes a C scalar, exactly as a scalar argument's is: out of range is the
+    /// contract error FLET2005, never a truncated value.
+    /// </summary>
+    private static bool FitsElement(FletExternScalar scalar, FletValue value)
+    {
+        if (scalar is FletExternScalar.Bool)
+            return value.Kind == FletValueKind.Bool;
+        if (scalar is FletExternScalar.Float32 or FletExternScalar.Float64)
+        {
+            if (value.Kind is not (FletValueKind.Float or FletValueKind.Integer))
+                return false;
+            double number = value.AsFloat();
+            return scalar == FletExternScalar.Float64 || !double.IsFinite(number) || Math.Abs(number) <= float.MaxValue;
+        }
+        if (value.Kind != FletValueKind.Integer)
+            return false;
+        long integer = value.AsInteger();
+        return scalar switch
+        {
+            FletExternScalar.Int8 => integer is >= sbyte.MinValue and <= sbyte.MaxValue,
+            FletExternScalar.Int16 => integer is >= short.MinValue and <= short.MaxValue,
+            FletExternScalar.Int32 => integer is >= int.MinValue and <= int.MaxValue,
+            FletExternScalar.UInt8 => integer is >= 0 and <= byte.MaxValue,
+            FletExternScalar.UInt16 => integer is >= 0 and <= ushort.MaxValue,
+            FletExternScalar.UInt32 => integer is >= 0 and <= uint.MaxValue,
+            FletExternScalar.UInt64 => integer >= 0,
+            _ => true
+        };
+    }
+
+    /// <summary>Writes one element at its C width; <see cref="FitsElement"/> has held, so no cast wraps.</summary>
     private static void WriteElement(FletExternScalar scalar, void* buffer, int index, FletValue value)
     {
         switch (scalar)
@@ -245,8 +295,32 @@ internal static unsafe class FletExternCalls
             case FletExternScalar.Bool:
                 ((byte*)buffer)[index] = value.AsBoolean() ? (byte)1 : (byte)0;
                 break;
+            case FletExternScalar.Int8:
+                ((sbyte*)buffer)[index] = (sbyte)value.AsInteger();
+                break;
+            case FletExternScalar.Int16:
+                ((short*)buffer)[index] = (short)value.AsInteger();
+                break;
+            case FletExternScalar.Int32:
+                ((int*)buffer)[index] = (int)value.AsInteger();
+                break;
             case FletExternScalar.Int64:
                 ((long*)buffer)[index] = value.AsInteger();
+                break;
+            case FletExternScalar.UInt8:
+                ((byte*)buffer)[index] = (byte)value.AsInteger();
+                break;
+            case FletExternScalar.UInt16:
+                ((ushort*)buffer)[index] = (ushort)value.AsInteger();
+                break;
+            case FletExternScalar.UInt32:
+                ((uint*)buffer)[index] = (uint)value.AsInteger();
+                break;
+            case FletExternScalar.UInt64:
+                ((ulong*)buffer)[index] = (ulong)value.AsInteger();
+                break;
+            case FletExternScalar.Float32:
+                ((float*)buffer)[index] = (float)value.AsFloat();
                 break;
             case FletExternScalar.Float64:
                 ((double*)buffer)[index] = value.AsFloat();
@@ -256,10 +330,20 @@ internal static unsafe class FletExternCalls
         }
     }
 
+    /// <summary>Reads back one element the native code may have written, widened as its C type says.</summary>
+    /// <exception cref="OverflowException">A <c>UInt64</c> above <c>Int64.MaxValue</c> (FLET2003).</exception>
     private static FletValue ReadElement(FletExternScalar scalar, void* buffer, int index) => scalar switch
     {
         FletExternScalar.Bool => FletValue.FromBoolean(((byte*)buffer)[index] != 0),
+        FletExternScalar.Int8 => FletValue.FromInteger(((sbyte*)buffer)[index]),
+        FletExternScalar.Int16 => FletValue.FromInteger(((short*)buffer)[index]),
+        FletExternScalar.Int32 => FletValue.FromInteger(((int*)buffer)[index]),
         FletExternScalar.Int64 => FletValue.FromInteger(((long*)buffer)[index]),
+        FletExternScalar.UInt8 => FletValue.FromInteger(((byte*)buffer)[index]),
+        FletExternScalar.UInt16 => FletValue.FromInteger(((ushort*)buffer)[index]),
+        FletExternScalar.UInt32 => FletValue.FromInteger(((uint*)buffer)[index]),
+        FletExternScalar.UInt64 => FromSlot(FletExternScalar.UInt64, ((ulong*)buffer)[index]),
+        FletExternScalar.Float32 => FletValue.FromFloat(((float*)buffer)[index]),
         FletExternScalar.Float64 => FletValue.FromFloat(((double*)buffer)[index]),
         _ => throw new InvalidOperationException($"Lists of '{scalar}' do not cross the C ABI.")
     };
@@ -429,7 +513,9 @@ internal static unsafe class FletExternCalls
         il.Emit(load);
     }
 
-    /// <summary>The list element scalars a list parameter may have: those every backend stores as C scalars.</summary>
-    internal static bool IsListElementSupported(FletExternScalar scalar) =>
-        scalar is FletExternScalar.Bool or FletExternScalar.Int64 or FletExternScalar.Float64;
+    /// <summary>
+    /// The scalars a list element or a record field crossing the C ABI may have: every one but Void, each of
+    /// which every backend stores at its own C width — natively in the list's own array or the struct itself.
+    /// </summary>
+    internal static bool IsListElementSupported(FletExternScalar scalar) => scalar != FletExternScalar.Void;
 }
