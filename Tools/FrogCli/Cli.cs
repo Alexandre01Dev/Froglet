@@ -10,7 +10,7 @@ using Froglet.StandardLibrary;
 
 namespace Froglet.Cli;
 
-/// <summary>The <c>frog</c> commands. Every string the user reads is French; code and comments are English.</summary>
+/// <summary>The <c>frog</c> commands.</summary>
 internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 {
     public const int FailureExitCode = 1;
@@ -60,8 +60,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             .Select(pair => pair.candidate)
             .FirstOrDefault();
         return close is null
-            ? $"commande inconnue « {command} »."
-            : $"commande inconnue « {command} ». Vouliez-vous dire « frog {close} » ?";
+            ? $"unknown command '{command}'."
+            : $"unknown command '{command}'. Did you mean 'frog {close}'?";
 
         static int Distance(string a, string b)
         {
@@ -99,7 +99,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         if (!_out.Interactive)
         {
-            _out.Error("erreur : " + title + (details is null ? "" : "\n" + Indent(details, "  ")));
+            _out.Error("error: " + title + (details is null ? "" : "\n" + Indent(details, "  ")));
             if (hint is not null)
                 _out.Error("  → " + hint);
             return;
@@ -125,7 +125,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         string.Join("\n", text.Split('\n').Select(line => prefix + line));
 
     private void Warn(string message) =>
-        _out.Line("  " + _out.Yellow(_out.Interactive ? "⚠ " : "attention : ") + message);
+        _out.Line("  " + _out.Yellow(_out.Interactive ? "⚠ " : "warning: ") + message);
 
     private string Code(string text) => _out.Cyan(text);
 
@@ -160,7 +160,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         project ??= FrogProject.Load(Environment.CurrentDirectory);
         using RegistryScope scope = new(OpenRegistry(project));
         FrogInstallReport report;
-        using (RiverLoader loader = new(_out, "Résolution des dépendances"))
+        using (RiverLoader loader = new(_out, "Resolving dependencies"))
         {
             report = await FrogInstaller.InstallAsync(new FrogInstallRequest
             {
@@ -187,17 +187,17 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
         int total = report.Lock.Packages.Count;
         string summary = report.Changes.Count == 0
-            ? (total == 0 ? "Aucune dépendance" : $"{FrogFormat.Count(total, "paquet", "paquets")}, tous à jour")
-            : $"{FrogFormat.Count(total, "paquet", "paquets")} en {FrogFormat.Duration(report.Elapsed)}" +
+            ? (total == 0 ? "No dependencies" : $"{FrogFormat.Count(total, "package", "packages")}, all up to date")
+            : $"{FrogFormat.Count(total, "package", "packages")} in {FrogFormat.Duration(report.Elapsed)}" +
               (report.Downloaded > 0
-                  ? $" · {FrogFormat.Count(report.Downloaded, "téléchargé", "téléchargés")} ({FrogFormat.Bytes(report.DownloadedBytes)})"
+                  ? $" · {report.Downloaded} downloaded ({FrogFormat.Bytes(report.DownloadedBytes)})"
                   : "");
         lines.Add(_out.Dim(summary));
 
-        Succeed(title ?? (report.Changes.Count == 0 && verb == "install" ? "Déjà à jour" : verb switch
+        Succeed(title ?? (report.Changes.Count == 0 && verb == "install" ? "Already up to date" : verb switch
         {
-            "update" => "Mis à jour",
-            _ => "Installé"
+            "update" => "Updated",
+            _ => "Installed"
         }), lines);
         foreach (string warning in report.Warnings)
             Warn(warning);
@@ -207,7 +207,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private async Task<int> Add()
     {
         if (_args.Positionals.Count == 0)
-            throw new CliUsageException("indiquez au moins un paquet : frog add json  (ou json@^1.2)");
+            throw new CliUsageException("name at least one package: frog add json  (or json@^1.2)");
 
         FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
         string original = project.ManifestText;
@@ -219,13 +219,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             {
                 (string name, string? range) = ParseSpec(spec);
                 if (name == project.Package.Name)
-                    throw new FrogPackageException($"Le projet « {name} » ne peut pas dépendre de lui-même.");
+                    throw new FrogPackageException($"Project '{name}' cannot depend on itself.");
                 if (range is null)
                 {
                     FrogPackageIndex? index = await scope.Registry.GetIndexAsync(name) ?? throw new FrogResolutionException(
-                        $"Le paquet « {name} » n'existe pas dans le registre {DisplayRegistry(scope.Registry)}.", null,
-                        "Cherchez-le : frog search " + name);
-                    FrogPublishedVersion latest = index.Latest ?? throw new FrogPackageException($"« {name} » n'a aucune version publiée.");
+                        $"Package '{name}' does not exist in the registry {DisplayRegistry(scope.Registry)}.", null,
+                        "Search for it: frog search " + name);
+                    FrogPublishedVersion latest = index.Latest ?? throw new FrogPackageException($"'{name}' has no published version.");
                     range = "^" + latest.Version;
                 }
                 text = FrogManifestEditor.SetDependency(text, name, range);
@@ -237,7 +237,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         try
         {
             return await Install(update: null, verb: "add", project,
-                title: added.Count == 1 ? "Ajouté : " + added[0] : "Ajoutés : " + string.Join(", ", added));
+                title: "Added " + string.Join(", ", added));
         }
         catch
         {
@@ -255,17 +255,17 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         if (!FletPackageMetadata.IsValidName(name))
         {
             throw new CliUsageException(
-                $"« {name} » n'est pas un nom de paquet valide (minuscules, chiffres et _, commençant par une lettre).");
+                $"'{name}' is not a valid package name (lowercase letters, digits and _, starting with a letter).");
         }
         if (range is not null && !FletVersionRange.TryParse(range, out _, out string? error))
-            throw new CliUsageException($"contrainte de version invalide pour {name} : {error}");
+            throw new CliUsageException($"invalid version range for {name}: {error}");
         return (name, range);
     }
 
     private async Task<int> Remove()
     {
         if (_args.Positionals.Count == 0)
-            throw new CliUsageException("indiquez le paquet à retirer : frog remove json");
+            throw new CliUsageException("name the package to remove: frog remove json");
         FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
         string original = project.ManifestText;
         string text = original;
@@ -274,15 +274,15 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             text = FrogManifestEditor.RemoveDependency(text, name, out bool removed);
             if (!removed)
             {
-                throw new FrogPackageException($"« {name} » n'est pas une dépendance de ce projet.",
-                    "Voir les dépendances : frog list");
+                throw new FrogPackageException($"'{name}' is not a dependency of this project.",
+                    "See the dependencies: frog list");
             }
         }
         project = project.WithManifestText(text);
         try
         {
             return await Install(update: null, verb: "remove", project,
-                title: "Retiré : " + string.Join(", ", _args.Positionals));
+                title: "Removed " + string.Join(", ", _args.Positionals));
         }
         catch
         {
@@ -298,7 +298,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         foreach (string name in _args.Positionals)
         {
             if (current?.Find(name) is null && project.Manifest.Dependencies.All(dependency => dependency.Name != name))
-                throw new FrogPackageException($"« {name} » ne fait pas partie des dépendances.", "Voir : frog list");
+                throw new FrogPackageException($"'{name}' is not among the dependencies.", "See: frog list");
         }
         return await Install(update: _args.Positionals.ToArray(), verb: "update", project);
     }
@@ -315,14 +315,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         _out.Line(_out.Bold(root));
         if (project.Manifest.Dependencies.Count == 0)
         {
-            _out.Line(_out.Dim("  (aucune dépendance — ajoutez-en avec frog add <paquet>)"));
+            _out.Line(_out.Dim("  (no dependencies — add one with frog add <package>)"));
             return 0;
         }
         if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Dependencies))
         {
             foreach (FletProjectDependency dependency in project.Manifest.Dependencies)
                 _out.Line($"  {dependency.Name} {_out.Dim(dependency.Range.Text)}");
-            Warn("frog.lock n'est pas à jour : lancez frog install.");
+            Warn("frog.lock is out of date: run frog install.");
             return 0;
         }
 
@@ -335,8 +335,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             Print(roots[index], "", index == roots.Count - 1);
 
         int indirect = packageLock.Packages.Count - roots.Count;
-        _out.Line(_out.Dim($"{FrogFormat.Count(roots.Count, "dépendance directe", "dépendances directes")}" +
-            (indirect > 0 ? $", {FrogFormat.Count(indirect, "indirecte", "indirectes")}" : "")));
+        _out.Line(_out.Dim($"{FrogFormat.Count(roots.Count, "direct dependency", "direct dependencies")}" +
+            (indirect > 0 ? $", {indirect} indirect" : "")));
         return 0;
 
         void Print(FletLockedLibrary package, string prefix, bool last)
@@ -345,10 +345,10 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             bool installed = File.Exists(Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package.Name),
                 FletProjectManifest.DefaultFileName));
             string label = package.Name + " " + _out.Dim(package.Version) +
-                (installed ? "" : " " + _out.Yellow("(non installé)"));
+                (installed ? "" : " " + _out.Yellow("(not installed)"));
             if (!shown.Add(package.Name))
             {
-                _out.Line(prefix + _out.Dim(branch) + label + _out.Dim(" (déjà listé)"));
+                _out.Line(prefix + _out.Dim(branch) + label + _out.Dim(" (listed above)"));
                 return;
             }
             _out.Line(prefix + _out.Dim(branch) + label);
@@ -370,10 +370,10 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         if (hits.Count == 0)
         {
             _out.Line(query.Length == 0
-                ? $"Le registre {DisplayRegistry(scope.Registry)} est vide pour l'instant."
-                : $"Aucun paquet ne correspond à « {query} » dans {DisplayRegistry(scope.Registry)}.");
+                ? $"The registry {DisplayRegistry(scope.Registry)} is empty so far."
+                : $"No package matches '{query}' in {DisplayRegistry(scope.Registry)}.");
             if (_out.Interactive)
-                _out.Line(_out.Dim("  Publiez le vôtre : frog publish"));
+                _out.Line(_out.Dim("  Publish yours: frog publish"));
             return 0;
         }
 
@@ -388,8 +388,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
         if (_out.Interactive)
         {
-            _out.Line(_out.Dim($"  {FrogFormat.Count(hits.Count, "résultat", "résultats")} · {DisplayRegistry(scope.Registry)}" +
-                " · ajoutez-en un avec frog add <paquet>"));
+            _out.Line(_out.Dim($"  {FrogFormat.Count(hits.Count, "result", "results")} · {DisplayRegistry(scope.Registry)}" +
+                " · add one with frog add <package>"));
         }
         return 0;
     }
@@ -412,37 +412,37 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
         FrogPublisher.FrogPackPreview preview;
-        using (RiverLoader loader = new(_out, "Vérification"))
+        using (RiverLoader loader = new(_out, "Checking"))
         {
-            loader.Report(0.1, "Vérification", project.Package.Name ?? "");
+            loader.Report(0.1, "Checking", project.Package.Name ?? "");
             CheckCompiles(project);
-            loader.Report(0.4, "Empaquetage", project.Package.Name ?? "");
+            loader.Report(0.4, "Packing", project.Package.Name ?? "");
             preview = FrogPublisher.Pack(project);
             if (_args.Flag("dry-run"))
             {
                 loader.Complete(success: true);
                 List<string> lines =
                 [
-                    _out.Dim($"{FrogFormat.Count(preview.Files.Count, "fichier", "fichiers")} · " +
+                    _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                              $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {preview.Integrity[..19]}…"),
                     .. preview.Files.Select(file => "  " + file)
                 ];
-                Succeed($"Prêt à publier : {preview.Name} {preview.Version} (simulation)", lines);
+                Succeed($"Ready to publish {preview.Name} {preview.Version} (dry run)", lines);
                 foreach (string warning in preview.Warnings)
                     Warn(warning);
                 return 0;
             }
 
             using RegistryScope scope = new(OpenRegistry(project));
-            loader.Report(0.6, "Envoi", DisplayRegistry(scope.Registry));
+            loader.Report(0.6, "Uploading", DisplayRegistry(scope.Registry));
             FrogPublishedVersion published = await FrogPublisher.PublishAsync(preview, scope.Registry, Token());
             loader.Complete(success: true);
-            Succeed($"Publié : {preview.Name} {published.Version}",
+            Succeed($"Published {preview.Name} {published.Version}",
             [
-                "sur " + DisplayRegistry(scope.Registry),
-                _out.Dim($"{FrogFormat.Count(preview.Files.Count, "fichier", "fichiers")} · " +
+                "to " + DisplayRegistry(scope.Registry),
+                _out.Dim($"{FrogFormat.Count(preview.Files.Count, "file", "files")} · " +
                          $"{FrogFormat.Bytes(preview.Archive.LongLength)} · {published.Integrity[..19]}…"),
-                _out.Dim("Pour l'utiliser : ") + Code($"frog add {preview.Name}"),
+                _out.Dim("To use it: ") + Code($"frog add {preview.Name}"),
             ]);
         }
         foreach (string warning in preview.Warnings)
@@ -462,9 +462,9 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         FletCompilationResult compilation = Compile(entry, Console.Out);
         if (!compilation.IsSuccess)
         {
-            throw new FrogPackageException($"{name}.flet ne compile pas, rien n'a été publié :\n" +
+            throw new FrogPackageException($"{name}.flet does not compile; nothing was published:\n" +
                 string.Join("\n", compilation.Diagnostics.Take(8).Select(diagnostic => "  " + diagnostic)),
-                "Corrigez ces erreurs, puis relancez frog publish.");
+                "Fix these errors, then run frog publish again.");
         }
     }
 

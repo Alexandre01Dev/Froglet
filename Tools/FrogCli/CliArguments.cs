@@ -68,7 +68,7 @@ internal sealed class CliArguments
                 {
                     string? value = inline ?? (index + 1 < args.Length ? args[++index] : null);
                     if (string.IsNullOrEmpty(value))
-                        throw new CliUsageException($"l'option --{name} attend une valeur.");
+                        throw new CliUsageException($"option --{name} needs a value.");
                     result._values[name] = value;
                     continue;
                 }
@@ -77,10 +77,10 @@ internal sealed class CliArguments
                     result._flags.Add(name);
                     continue;
                 }
-                throw new CliUsageException($"option inconnue « {argument} ».");
+                throw new CliUsageException($"unknown option '{argument}'.");
             }
             if (argument.StartsWith('-') && argument.Length > 1 && !char.IsDigit(argument[1]))
-                throw new CliUsageException($"option inconnue « {argument} ».");
+                throw new CliUsageException($"unknown option '{argument}'.");
 
             if (result.Command is null)
                 result.Command = argument;

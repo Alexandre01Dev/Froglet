@@ -33,13 +33,13 @@ Building needs the .NET SDK; running does not. Each build is one file (about 35 
 minimal Linux systems either, and carries the JIT, so the VM and the IL tier both work. `osx-arm64`, `osx-x64`,
 `linux-x64`, `linux-arm64`, `win-x64` and `win-arm64` are supported targets; `install.sh` also accepts a
 downloaded archive and clears the macOS quarantine flag. During development, `dotnet run --project
-Tools/FrogCli -- <commande>` still works.
+Tools/FrogCli -- <command>` still works.
 
 ## Quick start
 
 ```bash
-frog init meteo            # a new project in ./meteo (or `frog init` in the current folder)
-cd meteo
+frog init weather          # a new project in ./weather (or `frog init` in the current folder)
+cd weather
 frog add json              # adds `dependency json ^<latest>` and installs it
 frog run                   # installs if needed, compiles, runs on the VM
 ```
@@ -47,7 +47,7 @@ frog run                   # installs if needed, compiles, runs on the VM
 Publishing a library:
 
 ```bash
-frog init texte --lib      # texte.flet holds the exported API
+frog init text --lib       # text.flet holds the exported API
 frog publish --dry-run     # shows the archive without sending it
 frog publish               # to the configured registry (default: ~/.frog/registry)
 ```
@@ -63,21 +63,21 @@ comment, a trailing `;` is allowed, and every other declaration (`include`, `fea
 
 ```text
 # froglet.fletproj
-name        meteo                     # package name, required to publish
+name        weather                   # package name, required to publish
 version     1.2.0                     # full SemVer, required to publish
 froglet     0.1                       # minimum Froglet language version
-description Prévisions météo pour vos jeux
+description Weather forecasts for your games
 license     MIT
 author      Ada Lovelace              # repeatable
-repository  https://example.org/meteo
-keywords    meteo jeu                 # search terms
+repository  https://example.org/weather
+keywords    weather game              # search terms
 registry    http://localhost:4873     # optional: the registry this project uses
 
 include std
 startup main.flet root
 
 dependency json   ^1.2.0
-dependency texte  >=0.3.0 <0.5.0
+dependency text   >=0.3.0 <0.5.0
 
 native sqlite3 osx-arm64  native/osx-arm64/libsqlite3.dylib
 native sqlite3 linux-x64  native/linux-x64/libsqlite3.so
@@ -86,7 +86,7 @@ native sqlite3 win-x64    native/win-x64/sqlite3.dll
 
 | Line | Value | Rules |
 |------|-------|-------|
-| `name` | package name | lowercase letters, digits and `_`, starting with a letter, ≤ 64 chars, not a Froglet keyword. It is also the **import root** of the package (`import meteo.…`). `FLET1513` |
+| `name` | package name | lowercase letters, digits and `_`, starting with a letter, ≤ 64 chars, not a Froglet keyword. It is also the **import root** of the package (`import weather.…`). `FLET1513` |
 | `version` | SemVer | full `major.minor.patch[-prerelease][+build]`. `FLET1514` |
 | `froglet` | `major.minor` | the language version the package needs; a newer value than the compiler implements is an error. `FLET1515` |
 | `description`, `license`, `repository` | rest of the line | free text (no `#`). |
@@ -168,10 +168,10 @@ foreach (FletNativeLibrary library in package.NativeLibraries)   // absolute pat
       "integrity": "sha256:62d4faeac63b…",
       "froglet": "0.1",
       "dependencies": {
-        "texte": "0.1.0"
+        "text": "0.1.0"
       }
     },
-    "texte": {
+    "text": {
       "version": "0.1.0",
       "integrity": "sha256:d500bfb1087b…",
       "froglet": "0.1",
@@ -204,7 +204,7 @@ my-project/
         froglet.fletproj
         json.flet        → import json.{…}
         json/format.flet → import json.format.{…}
-      texte/
+      text/
 ~/.frog/                 FROG_HOME
   cache/<sha256>.zip     content-addressed archive cache, shared by all projects
   registry/              the default local registry
@@ -242,19 +242,19 @@ lock compile exactly as before.
 
 | Command | What it does |
 |---------|--------------|
-| `frog init [nom] [--lib]` | Creates `froglet.fletproj`, `main.flet` (or `<nom>.flet` + an example with `--lib`) and a `.gitignore` with `.frog/`. Without a name, in the current folder; with one, in a new folder. |
-| `frog add <paquet>[@range]…` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>`. The manifest edit is rolled back if the install fails. |
-| `frog remove <paquet>…` | Removes the lines, then installs (which prunes what is no longer needed). |
+| `frog init [name] [--lib]` | Creates `froglet.fletproj`, `main.flet` (or `<name>.flet` + an example with `--lib`) and a `.gitignore` with `.frog/`. Without a name, in the current folder; with one, in a new folder. |
+| `frog add <package>[@range]…` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>`. The manifest edit is rolled back if the install fails. |
+| `frog remove <package>…` | Removes the lines, then installs (which prunes what is no longer needed). |
 | `frog install [--frozen]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). |
-| `frog update [paquet…]` | Re-resolves everything, or only the named packages, to the newest versions the ranges allow. |
+| `frog update [package…]` | Re-resolves everything, or only the named packages, to the newest versions the ranges allow. |
 | `frog list` | The dependency tree from the lock, flagging packages that are not unpacked. |
-| `frog search <texte>` | Searches names, keywords and descriptions (case- and accent-insensitive). |
-| `frog publish [--dry-run] [--token <jeton>]` | Checks that `<name>.flet` compiles, packs the project, publishes. Warns about a missing `froglet`, `description`, `license` or declared native file. |
-| `frog run [fichier.flet] [--vm\|--il\|--native] [--entry F] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
+| `frog search <text>` | Searches names, keywords and descriptions (case- and accent-insensitive). |
+| `frog publish [--dry-run] [--token <token>]` | Checks that `<name>.flet` compiles, packs the project, publishes. Warns about a missing `froglet`, `description`, `license` or declared native file. |
+| `frog run [file.flet] [--vm\|--il\|--native] [--entry F] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
-| `frog help [commande]`, `frog --version` | Help, in French. |
+| `frog help [command]`, `frog --version` | Help. |
 
-Global options: `--registry <url|dossier>`, `--token <jeton>` (or `FROG_TOKEN`), `--plain` / `--no-color`.
+Global options: `--registry <url|folder>`, `--token <token>` (or `FROG_TOKEN`), `--plain` / `--no-color`.
 Exit codes: `0` success, `1` failure, `2` runtime error in `frog run`, `64` wrong usage.
 
 ### Running programs
@@ -269,8 +269,8 @@ and gets its dependencies installed first. `--help` only shows help when it is p
 | `--il` | the typed IL tier, JIT-compiled by .NET | refuses what it cannot type; cannot yet start on a `startup … function` |
 | `--native` | the C backend: emitted C built by `$CC`, else clang, gcc or cc, cached in `~/.frog/cache/native/<hash>` | starts from a parameterless function (`main`, `--entry`, or the `startup … function` line) and prints its result; the backend has no strings yet, so `print` programs are refused |
 
-When a tier refuses a program, frog says why in French (with the backend's reason code as a detail) and, on
-a terminal, offers to run it on the VM instead (`[O/n]`); elsewhere it prints the `--vm` command and exits 1.
+When a tier refuses a program, frog says why (with the backend's reason code as a detail) and, on a
+terminal, offers to run it on the VM instead (`[Y/n]`); elsewhere it prints the `--vm` command and exits 1.
 An entry function's result (`--entry`, `startup … function`) is printed on every tier, so the tiers can be
 compared directly. A command-line run has no instruction budget unless `--max-instructions` sets one; the
 host's native-library opt-in is on, so `extern` works for libraries a project lists with `native`, and the
@@ -296,11 +296,11 @@ satisfying every requirer. The result depends only on the registry content and t
 When nothing fits, the deepest dead end is explained with every clashing requirement and who made it:
 
 ```text
-Aucune version de « c » ne satisfait toutes ces contraintes à la fois :
-  • c ^1.0.0   ← demandé par a 1.0.0
-  • c ^2.0.0   ← demandé par b 1.0.0
-  Versions publiées : 1.5.0, 2.1.0
-→ Assouplissez une des contraintes dans froglet.fletproj, ou mettez à jour le paquet qui l'impose.
+No version of 'c' satisfies all of these at once:
+  • c ^1.0.0   ← required by a 1.0.0
+  • c ^2.0.0   ← required by b 1.0.0
+  Published versions: 1.5.0, 2.1.0
+→ Relax one of the ranges in froglet.fletproj, or update the package that imposes it.
 ```
 
 The other failures are an unknown package and versions requiring a newer Froglet.
@@ -327,7 +327,7 @@ to the base URL:
 | `PUT  v1/packages` | publish; body = archive; `Authorization: Bearer <token>` when the server has one; 201, 401, 409 (already published), 400 |
 | `GET  /` | a plain-text page listing the packages |
 
-Errors are `{"error": "…"}` with a French message shown to the user as is. The index carries the dependency
+Errors are `{"error": "…"}` with a message shown to the user as is. The index carries the dependency
 ranges, so resolution never downloads an archive. The server stores its packages as a folder registry: back
 up the folder, put a reverse proxy in front for TLS. It has no dependency beyond the base class library.
 
@@ -337,9 +337,9 @@ A package index entry:
 {
   "version": "1.0.0",
   "integrity": "sha256:…",
-  "dependencies": { "texte": "^0.1.0" },
+  "dependencies": { "text": "^0.1.0" },
   "froglet": "0.1",
-  "description": "Écrire des objets JSON simples depuis Froglet",
+  "description": "Write simple JSON objects from Froglet",
   "license": "MIT",
   "keywords": ["json", "format"],
   "nativePlatforms": ["linux-x64", "osx-arm64"],
@@ -362,14 +362,14 @@ executed at install time.
 
 ## Output
 
-French messages, frogs, and a Frogger-like progress river on an interactive terminal: during resolution,
+Frogs, and a Frogger-like progress river on an interactive terminal: during resolution,
 download and installation a frog hops from log to log across a river, one log per slice of progress (crossed
 logs fade, the current one warms up), and lands on the far bank when the work is done; it only appears when
 the work lasts more than a moment. A happy frog summarises success; a sad one explains a failure with a hint.
 
 When the output is not a terminal, or under `NO_COLOR`, `CI` (and GitHub/GitLab/Azure/Buildkite markers),
 `TERM=dumb` or `--plain`, the output is plain stable text: one line per stage, no colour, no drawing, errors
-prefixed with `erreur :` on standard error.
+prefixed with `error:` on standard error; progress lines go to standard error too.
 
 ## Code map
 

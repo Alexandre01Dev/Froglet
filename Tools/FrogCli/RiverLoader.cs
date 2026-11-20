@@ -373,9 +373,9 @@ internal sealed class InstallProgress(RiverLoader loader) : IFrogProgress
     {
         (double start, double weight, string label) = phase switch
         {
-            FrogPhase.Resolve => (0.0, 0.35, "Résolution des dépendances"),
-            FrogPhase.Download => (0.35, 0.45, "Téléchargement"),
-            _ => (0.80, 0.20, "Installation")
+            FrogPhase.Resolve => (0.0, 0.35, "Resolving dependencies"),
+            FrogPhase.Download => (0.35, 0.45, "Downloading"),
+            _ => (0.80, 0.20, "Installing")
         };
         loader.Report(start + weight * Math.Clamp(fraction, 0, 1), label, detail);
     }

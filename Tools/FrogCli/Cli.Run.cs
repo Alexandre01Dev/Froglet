@@ -45,9 +45,9 @@ internal sealed partial class Cli
         {
             entry = Path.GetFullPath(file);
             if (!File.Exists(entry))
-                throw new FrogPackageException($"Le fichier « {DisplayPath(entry)} » n'existe pas.");
+                throw new FrogPackageException($"The file '{DisplayPath(entry)}' does not exist.");
             if (!entry.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
-                throw new CliUsageException($"« {file} » n'est pas un fichier Froglet (.flet).");
+                throw new CliUsageException($"'{file}' is not a Froglet file (.flet).");
             // The project is the one governing the file, wherever frog is launched from — or none at all.
             string? root = FrogProject.FindRoot(Path.GetDirectoryName(entry)!);
             project = root is null ? null : FrogProject.LoadExact(root);
@@ -55,16 +55,16 @@ internal sealed partial class Cli
         else
         {
             string root = FrogProject.FindRoot(Environment.CurrentDirectory) ?? throw new FrogPackageException(
-                "Rien à exécuter ici : aucun fichier indiqué et aucun projet Froglet dans ce dossier.",
-                "Lancez un fichier directement (frog run hello.flet), ou créez un projet : frog init");
+                "Nothing to run here: no file given and no Froglet project in this folder.",
+                "Run a file directly (frog run hello.flet), or create a project: frog init");
             project = FrogProject.LoadExact(root);
             entry = project.Manifest.Startup is { } startup
                 ? Path.Combine(project.Directory, startup.FilePath)
                 : Path.Combine(project.Directory, "main.flet");
             if (!File.Exists(entry))
             {
-                throw new FrogPackageException($"Rien à exécuter : « {DisplayPath(entry)} » n'existe pas.",
-                    "Indiquez un fichier (frog run jeu.flet) ou une ligne « startup » dans froglet.fletproj.");
+                throw new FrogPackageException($"Nothing to run: '{DisplayPath(entry)}' does not exist.",
+                    "Give a file (frog run game.flet) or add a 'startup' line to froglet.fletproj.");
             }
         }
 
@@ -75,7 +75,7 @@ internal sealed partial class Cli
         // embedding default (a million instructions, meant for game scripts) would stop ordinary programs.
         long budget = long.MaxValue;
         if (_args.Value("max-instructions") is { } text && (!long.TryParse(text, out budget) || budget <= 0))
-            throw new CliUsageException("--max-instructions attend un entier positif.");
+            throw new CliUsageException("--max-instructions needs a positive integer.");
 
         // The manifest's startup applies when frog picked the file from it, not to an explicit file.
         FletProjectStartup? startupLine = file is null ? project?.Manifest.Startup : null;
@@ -87,7 +87,7 @@ internal sealed partial class Cli
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
-            Fail("La compilation a échoué",
+            Fail("Compilation failed",
                 string.Join("\n", compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())), null);
             return FailureExitCode;
         }
@@ -116,7 +116,7 @@ internal sealed partial class Cli
             .Select(option => option.Tier)
             .ToArray();
         if (chosen.Length > 1)
-            throw new CliUsageException("choisissez un seul tier d'exécution : --vm, --il ou --native.");
+            throw new CliUsageException("choose a single execution tier: --vm, --il or --native.");
         return chosen.Length == 0 ? RunTier.Vm : chosen[0];
     }
 
@@ -124,7 +124,7 @@ internal sealed partial class Cli
     {
         using RegistryScope scope = new(OpenRegistry(project));
         FrogInstallReport report;
-        using (RiverLoader loader = new(_out, "Résolution des dépendances"))
+        using (RiverLoader loader = new(_out, "Resolving dependencies"))
         {
             report = await FrogInstaller.InstallAsync(new FrogInstallRequest
             {
@@ -135,8 +135,8 @@ internal sealed partial class Cli
             });
             loader.Complete(success: true);
         }
-        _out.Error(_out.Dim($"  {FrogFormat.Count(report.Lock.Packages.Count, "dépendance installée", "dépendances installées")}" +
-            $" en {FrogFormat.Duration(report.Elapsed)}"));
+        _out.Error(_out.Dim($"  {FrogFormat.Count(report.Lock.Packages.Count, "dependency installed", "dependencies installed")}" +
+            $" in {FrogFormat.Duration(report.Elapsed)}"));
     }
 
     private static bool NeedsInstall(FrogProject project)
@@ -185,8 +185,8 @@ internal sealed partial class Cli
         if (!result.IsSuccess)
         {
             bool budgetExceeded = result.Error?.Code == "FLET5001";
-            Fail(budgetExceeded ? "Le budget d'instructions est épuisé" : "Erreur à l'exécution", result.Error?.ToString(),
-                budgetExceeded ? "Augmentez --max-instructions, ou retirez-le : frog run n'a pas de limite par défaut." : null);
+            Fail(budgetExceeded ? "The instruction budget ran out" : "Runtime error", result.Error?.ToString(),
+                budgetExceeded ? "Raise --max-instructions, or drop it: frog run has no cap by default." : null);
             return RuntimeErrorExitCode;
         }
         return 0;
@@ -198,16 +198,16 @@ internal sealed partial class Cli
     {
         if (run.EntryFunction is not null)
         {
-            return RefusedTier(run, "Le tier IL ne sait pas encore démarrer sur une fonction",
-                $"La fonction d'entrée « {run.EntryFunction} » (ligne startup ou --entry) se lance sur la VM ; " +
-                "le tier IL exécute le code de haut niveau du fichier et ses événements.");
+            return RefusedTier(run, "The IL tier cannot start on a function yet",
+                $"The entry function '{run.EntryFunction}' (a startup line or --entry) runs on the VM; " +
+                "the IL tier runs the file's top-level code and its events.");
         }
 
         FletIlModuleCompilationResult il = new FletIlCompiler(run.Module, run.Host).CompileModule();
         if (!il.IsSuccess)
         {
-            return RefusedTier(run, "Le tier IL ne sait pas encore compiler ce programme",
-                "Le tier IL couvre le code typé ; un programme qu'il refuse tourne tel quel sur la VM.",
+            return RefusedTier(run, "The IL tier cannot compile this program yet",
+                "The IL tier covers typed code; a program it refuses runs unchanged on the VM.",
                 il.FailureReason);
         }
 
@@ -223,7 +223,7 @@ internal sealed partial class Cli
             while (exception is TargetInvocationException { InnerException: { } inner })
                 exception = inner;
             Console.Out.Flush();
-            Fail("Erreur à l'exécution", IlDynamicOperations.GetExceptionValue(exception).AsError().ToString(), null);
+            Fail("Runtime error", IlDynamicOperations.GetExceptionValue(exception).AsError().ToString(), null);
             return RuntimeErrorExitCode;
         }
         Console.Out.Flush();
@@ -238,42 +238,42 @@ internal sealed partial class Cli
         Froglet.Bytecode.FletFunction? declared = run.Module.Functions.FirstOrDefault(candidate => candidate.Name == function);
         if (declared is null)
         {
-            return RefusedTier(run, "Le backend C compile une fonction, pas un script",
-                $"Ce fichier n'a pas de fonction « {function} ». Le backend C ne compile pas le code de haut niveau : " +
-                $"il part d'une fonction sans paramètre, par défaut main (ou celle de --entry / « startup … function »), " +
-                "et affiche ce qu'elle renvoie.\n" +
-                "Par exemple :  fun main(): Int { return fib(30); }");
+            return RefusedTier(run, "The C backend compiles a function, not a script",
+                $"This file has no function '{function}'. The C backend does not compile top-level code: " +
+                "it starts from a function without parameters — main by default, or the one named by --entry " +
+                "or a 'startup … function' line — and prints what it returns.\n" +
+                "For example:  fun main(): Int { return fib(30); }");
         }
         if (declared.ParameterCount != 0)
         {
-            return RefusedTier(run, "La fonction d'entrée prend des paramètres",
-                $"« {function} » attend {FrogFormat.Count(declared.ParameterCount, "paramètre", "paramètres")} ; " +
-                "le programme natif l'appelle sans argument.");
+            return RefusedTier(run, "The entry function takes parameters",
+                $"'{function}' expects {FrogFormat.Count(declared.ParameterCount, "parameter", "parameters")}; " +
+                "the native program calls it without arguments.");
         }
 
         FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host).CompileFunction(function);
         if (!emitted.IsSuccess)
         {
-            return RefusedTier(run, "Le backend C ne sait pas encore compiler ce programme",
-                "Il compile pour l'instant les nombres, booléens, records, énumérations et listes ; " +
-                "les chaînes de caractères et print n'existent pas encore en natif.",
+            return RefusedTier(run, "The C backend cannot compile this program yet",
+                "For now it compiles numbers, booleans, records, enums and lists; " +
+                "strings and print do not exist natively yet.",
                 emitted.FailureReason?.ToString());
         }
 
         if (!TryReadEntrySignature(emitted.Source!, emitted.EntryPointName!, out string returnType))
         {
-            return RefusedTier(run, "Le backend C a produit une fonction d'entrée inattendue",
-                $"La signature de « {function} » n'a pas pu être lue dans le C généré.");
+            return RefusedTier(run, "The C backend produced an unexpected entry function",
+                $"The signature of '{function}' could not be read from the generated C.");
         }
 
         string? compiler = FindCCompiler();
         if (compiler is null)
         {
-            return RefusedTier(run, "Aucun compilateur C trouvé",
-                "Le backend natif construit le programme avec clang, gcc ou cc (ou la variable CC).\n" +
+            return RefusedTier(run, "No C compiler found",
+                "The native backend builds the program with clang, gcc or cc (or the CC variable).\n" +
                 (OperatingSystem.IsMacOS()
-                    ? "Sur macOS : xcode-select --install"
-                    : OperatingSystem.IsWindows() ? "Sur Windows : installez LLVM (clang)." : "Sur Linux : installez gcc ou clang."));
+                    ? "On macOS: xcode-select --install"
+                    : OperatingSystem.IsWindows() ? "On Windows: install LLVM (clang)." : "On Linux: install gcc or clang."));
         }
 
         string mainSource = NativeMainSource(emitted.EntryPointName!, returnType);
@@ -282,27 +282,27 @@ internal sealed partial class Cli
         string[] flags = ["-std=c11", "-O2"];
         string key = NativeCacheKey(compiler, flags, linkerArguments, emitted.Source!, mainSource);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
-        string binary = Path.Combine(directory, OperatingSystem.IsWindows() ? "programme.exe" : "programme");
+        string binary = Path.Combine(directory, OperatingSystem.IsWindows() ? "program.exe" : "program");
 
         if (!File.Exists(binary))
         {
             Stopwatch clock = Stopwatch.StartNew();
             (int exitCode, string error) build;
-            using (RiverLoader loader = new(_out, "Compilation native"))
+            using (RiverLoader loader = new(_out, "Compiling natively"))
             {
-                loader.Report(0.2, "Compilation native", Path.GetFileName(compiler));
+                loader.Report(0.2, "Compiling natively", Path.GetFileName(compiler));
                 build = await BuildNative(compiler, flags, linkerArguments, directory, binary, emitted.Source!, mainSource);
                 loader.Complete(success: build.exitCode == 0);
             }
             if (build.exitCode != 0)
             {
-                Fail("Le compilateur C a refusé le code généré",
+                Fail("The C compiler rejected the generated code",
                     Terminal.Truncate(build.error.Trim(), 4000),
-                    "C'est un défaut du backend C, pas de votre programme : il tourne sur la VM (--vm).");
+                    "That is a C backend defect, not a problem with your program: it runs on the VM (--vm).");
                 return FailureExitCode;
             }
-            _out.Error(_out.Dim($"  compilé en natif avec {Path.GetFileName(compiler)} en {FrogFormat.Duration(clock.Elapsed)}, " +
-                "mis en cache"));
+            _out.Error(_out.Dim($"  compiled natively with {Path.GetFileName(compiler)} in {FrogFormat.Duration(clock.Elapsed)}, " +
+                "cached"));
         }
 
         return RunBinary(binary);
@@ -393,10 +393,10 @@ internal sealed partial class Cli
         {
             await File.WriteAllTextAsync(Path.Combine(staging, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
             await File.WriteAllTextAsync(Path.Combine(staging, "froglet-rt.c"), FletCCompiler.RuntimeSource);
-            await File.WriteAllTextAsync(Path.Combine(staging, "programme.c"), source);
+            await File.WriteAllTextAsync(Path.Combine(staging, "program.c"), source);
             await File.WriteAllTextAsync(Path.Combine(staging, "main.c"), mainSource);
             string output = Path.Combine(staging, Path.GetFileName(binary));
-            List<string> arguments = [.. flags, "-I", staging, Path.Combine(staging, "programme.c"),
+            List<string> arguments = [.. flags, "-I", staging, Path.Combine(staging, "program.c"),
                 Path.Combine(staging, "froglet-rt.c"), Path.Combine(staging, "main.c"), "-o", output, .. linkerArguments];
             if (!OperatingSystem.IsWindows())
                 arguments.Add("-lm");
@@ -409,7 +409,7 @@ internal sealed partial class Cli
             };
             foreach (string argument in arguments)
                 info.ArgumentList.Add(argument);
-            using Process process = Process.Start(info) ?? throw new FrogPackageException($"Impossible de lancer {compiler}.");
+            using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {compiler}.");
             Task<string> stdout = process.StandardOutput.ReadToEndAsync();
             Task<string> stderr = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
@@ -434,7 +434,7 @@ internal sealed partial class Cli
     {
         Console.Out.Flush();
         ProcessStartInfo info = new(binary) { UseShellExecute = false };
-        using Process process = Process.Start(info) ?? throw new FrogPackageException($"Impossible de lancer {binary}.");
+        using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
         process.WaitForExit();
         return process.ExitCode;
     }
@@ -476,20 +476,20 @@ internal sealed partial class Cli
     // ───────────────────────────── refused tier ─────────────────────────────
 
     /// <summary>
-    /// A tier that cannot take this program says why, in plain French, and offers the VM, which runs every
+    /// A tier that cannot take this program says why, in plain words, and offers the VM, which runs every
     /// Froglet program: on a terminal it asks, elsewhere it prints the command to rerun.
     /// </summary>
     private int RefusedTier(RunContext run, string title, string details, string? technical = null)
     {
         int width = Math.Clamp(_out.Width - 8, 40, 84);
         details = Wrap(details, width);
-        string? reason = technical is null ? null : Wrap("Détail : " + technical, width);
+        string? reason = technical is null ? null : Wrap("Detail: " + technical, width);
         string rerun = $"frog run {Path.GetRelativePath(Environment.CurrentDirectory, run.Entry)} --vm";
         bool canAsk = _out.Interactive && !Console.IsInputRedirected;
         if (!canAsk)
         {
             Fail(title, reason is null ? details : details + "\n" + reason,
-                "La VM exécute tous les programmes Froglet : " + rerun);
+                "The VM runs every Froglet program: " + rerun);
             return FailureExitCode;
         }
 
@@ -500,14 +500,14 @@ internal sealed partial class Cli
         if (reason is not null)
             _out.Error(_out.Dim(Indent(reason, "    ")));
         _out.Error();
-        Console.Error.Write("  Exécuter sur la VM à la place ? " + _out.Dim("[O/n] "));
+        Console.Error.Write("  Run it on the VM instead? " + _out.Dim("[Y/n] "));
         string? answer = Console.ReadLine()?.Trim();
         if (answer is { Length: > 0 } && answer[0] is 'n' or 'N')
         {
-            _out.Error(_out.Dim("  Rien n'a été exécuté. Plus tard : " + rerun));
+            _out.Error(_out.Dim("  Nothing was run. Later: " + rerun));
             return FailureExitCode;
         }
-        _out.Error(_out.Dim("  ↳ sur la VM"));
+        _out.Error(_out.Dim("  ↳ on the VM"));
         _out.Error();
         return RunOnVm(run);
     }

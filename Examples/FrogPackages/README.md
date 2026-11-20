@@ -3,17 +3,17 @@
 Three projects that use each other through a registry:
 
 ```text
-libraries/texte   a leaf library            (name texte, version 0.1.0)
-libraries/json    depends on texte ^0.1.0   (name json, version 1.0.0; module json/format.flet)
-meteo             an application            (dependency json ^1.0.0; imports json and json.format)
+libraries/text    a leaf library           (name text, version 0.1.0)
+libraries/json    depends on text ^0.1.0   (name json, version 1.0.0; module json/format.flet)
+weather           an application           (dependency json ^1.0.0; imports json and json.format)
 ```
 
 `run-sample.sh` builds `frog`, starts a self-hosted registry (`frog registry serve`, with a publish token) on
-port 4873 (`PORT=…` to change it), publishes `texte` then `json`, searches the registry, then installs, lists
-and runs `meteo`, which prints:
+port 4873 (`PORT=…` to change it), publishes `text` then `json`, searches the registry, then installs, lists
+and runs `weather`, which prints:
 
 ```text
-{ "ville": "Lyon", "ciel": "[ensoleillé]" }
+{ "city": "Lyon", "sky": "[sunny]" }
 ```
 
 Everything happens in a temporary folder with a private `FROG_HOME`, so neither these sources nor `~/.frog` are

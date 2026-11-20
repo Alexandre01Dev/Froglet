@@ -85,7 +85,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
             status = 500;
             try
             {
-                await WriteError(context.Response, 500, "Erreur interne du registre.").ConfigureAwait(false);
+                await WriteError(context.Response, 500, "Internal registry error.").ConfigureAwait(false);
             }
             catch (Exception) when (exception is not OutOfMemoryException)
             {
@@ -131,7 +131,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         {
             FrogPackageIndex? index = await _storage.GetIndexAsync(name, cancellation).ConfigureAwait(false);
             return index is null
-                ? await WriteError(response, 404, $"Le paquet « {name} » n'existe pas dans ce registre.").ConfigureAwait(false)
+                ? await WriteError(response, 404, $"Package '{name}' does not exist in this registry.").ConfigureAwait(false)
                 : await WriteJson(response, 200, FrogJson.Serialize(index)).ConfigureAwait(false);
         }
 
@@ -140,10 +140,10 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         {
             string version = file[..^4];
             if (!FletPackageMetadata.IsValidName(package) || !FletPackageMetadata.TryParseVersion(version, out _))
-                return await WriteError(response, 400, "Nom ou version invalide.").ConfigureAwait(false);
+                return await WriteError(response, 400, "Invalid name or version.").ConfigureAwait(false);
             FrogPackageIndex? index = await _storage.GetIndexAsync(package, cancellation).ConfigureAwait(false);
             if (index?.Find(version) is null)
-                return await WriteError(response, 404, $"{package} {version} n'existe pas dans ce registre.").ConfigureAwait(false);
+                return await WriteError(response, 404, $"{package} {version} does not exist in this registry.").ConfigureAwait(false);
             byte[] archive = await _storage.DownloadAsync(package, version, cancellation).ConfigureAwait(false);
             response.StatusCode = 200;
             response.ContentType = "application/zip";
@@ -155,15 +155,15 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         if (request.HttpMethod == "PUT" && segments is ["v1", "packages"])
         {
             if (_token is not null && !Authorized(request.Headers["Authorization"]))
-                return await WriteError(response, 401, "Jeton de publication absent ou invalide.").ConfigureAwait(false);
+                return await WriteError(response, 401, "Missing or invalid publish token.").ConfigureAwait(false);
             if (request.ContentLength64 > FrogArchive.MaxArchiveBytes)
-                return await WriteError(response, 413, "Archive trop grosse.").ConfigureAwait(false);
+                return await WriteError(response, 413, "Archive too large.").ConfigureAwait(false);
             byte[] body = await ReadBody(request, cancellation).ConfigureAwait(false);
             FrogPublishedVersion published = await _storage.PublishAsync(body, null, cancellation).ConfigureAwait(false);
             return await WriteJson(response, 201, FrogJson.Serialize(published)).ConfigureAwait(false);
         }
 
-        return await WriteError(response, 405, "Méthode non prise en charge sur cette route.").ConfigureAwait(false);
+        return await WriteError(response, 405, "Method not supported on this route.").ConfigureAwait(false);
     }
 
     private bool Authorized(string? header)
@@ -185,7 +185,7 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         {
             buffer.Write(chunk, 0, read);
             if (buffer.Length > FrogArchive.MaxArchiveBytes)
-                throw new FrogPackageException("Archive trop grosse.");
+                throw new FrogPackageException("Archive too large.");
         }
         return buffer.ToArray();
     }
@@ -196,10 +196,10 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         StringBuilder page = new();
         page.Append(FrogArt.RegistryBannerPlain);
         page.Append('\n');
-        page.Append($"Registre Froglet · {FrogFormat.Count(all.Count, "paquet", "paquets")}\n\n");
+        page.Append($"Froglet registry · {FrogFormat.Count(all.Count, "package", "packages")}\n\n");
         foreach (FrogSearchHit hit in all)
             page.Append($"  {hit.Name,-24} {hit.Version,-12} {hit.Description}\n");
-        page.Append("\nAPI : GET /v1/packages/{nom} · GET /v1/packages/{nom}/{version}.zip · GET /v1/search?q= · PUT /v1/packages\n");
+        page.Append("\nAPI: GET /v1/packages/{name} · GET /v1/packages/{name}/{version}.zip · GET /v1/search?q= · PUT /v1/packages\n");
         byte[] bytes = Encoding.UTF8.GetBytes(page.ToString());
         response.StatusCode = 200;
         response.ContentType = "text/plain; charset=utf-8";
