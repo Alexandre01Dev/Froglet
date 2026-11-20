@@ -619,4 +619,62 @@ What this still does not measure: a list, a string or an enum natively, none of 
 
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
-floating-point kernels should be reported separately rather than merged into this baseline.
+floating-point kernels are reported separately, as the suite's `widths` and `float`, rather than merged into this
+baseline.
+
+### The whole language, every tier, 2026-11-20
+
+The first full run of the suite: 31 kernels, 3 runs × (3 warm-ups + 7 samples), commit `4cdf6d9d`, Apple M1
+Pro, macOS 27.0, .NET 10.0.3, Apple clang 21. The full report, with every table, is
+[`Reports/suite-2026-11-20.md`](Reports/suite-2026-11-20.md). Four other sessions were building on the machine
+during the run, which is visible as wide ranges on a few rows (`units`, `calls` on IL, `closures`); the medians
+across runs are what is quoted. Every column with a figure returned C#'s checksum on every run, the `Float`
+kernel's bit for bit on all five columns, and the emitted C never left a live cell.
+
+Geometric means against C#, each over the kernels that column ran:
+
+| Column | Kernels | vs C# | vs C (reference) |
+|---|---|---|---|
+| Froglet VM | 31 | 97.2x | 272x |
+| Froglet IL | 28 | 16.9x | 53.8x |
+| **Froglet native C** | **12** | **0.58x** | **1.69x** |
+| C by hand, reference | 31 | 0.36x | 1.00x |
+
+On the 12 kernels all three tiers ran, the VM is 101x C#, the IL tier 14.9x and native C 0.58x. Between the
+tiers: the VM takes 6.9x the IL tier's time (geometric mean over 28 kernels, from 1.4x on `slices` to 887x on
+`refs`), and the IL tier 25.5x native C's (over 12, from 0.89x on `calls` to 299x on `step`).
+
+What the suite shows that the seven tuned kernels could not:
+
+1. **Native C covers 12 of 31 kernels**, and where it runs it is level with hand-written C on scalars and on
+   flat records — `integer` 1.02x the C reference, `float` 1.01x, `units` 0.96x, `calls` 1.11x, `state` 0.90x,
+   `record` 0.77x, `step` 0.77x. The 19 refusals, by code: `FLETC1501` (no representation) on 12 — function
+   values, `ref`, class and struct types, enums, `Result`, `String`, and a `Null` stack slot, which is what
+   refuses `sort`, `slices` and `optional` (a `Void` call, an omitted slice step, `Int?`); `FLETC1502` on 3 —
+   `CheckRangeStep` (`for … step`) and `CreateMap`; `FLETC1508` on `widths`, the checked `Int64` to `Int32`
+   narrowing; and `FLETC1503` on the three string kernels, inherited from the lowering.
+2. **Records holding records are cells natively.** `nested` is the one kernel the native backend runs slower
+   than C#: 3.25x C# and 30.9x the hand-written C, with 200 997 pool cells per pass — two per iteration, the
+   inner `Vec`s. Flat records are virtual and land below C; a record with a record field is not.
+3. **The IL tier refuses every string kernel**, with `FLETIL1317`: a native property or method on a statically
+   typed `String` (`.length`, `.trim()`) wants a dynamic receiver. One gap, and it also blocks the native
+   backend, which lowers through the same path.
+4. **The IL tier allocates more than the interpreter on objects and closures**: `methods` 448 bytes an
+   iteration against the VM's 48, `dispatch` 200 against 48, `structs` 2 384 against 1 160, `closures` 1 496
+   against 552. On those kernels the VM takes only 1.7–4.3x the IL tier's time, against 42–887x on the other
+   scalar kernels — what the IL tier buys is almost all on code that does not allocate.
+5. **Units are not scalars on the IL tier.** `units` (`Duration`, `Angle`) is 19.8x C# on IL where plain
+   `Float` arithmetic (`float`) is 1.15x: the dimensional values travel as dynamic values. Native C erases them
+   and is level with C.
+6. **Froglet's exceptions are cheap next to .NET's.** On `exceptions`, which throws once in fifty calls, the
+   IL tier is 1.32x C# and the VM 4.85x — the smallest VM ratio in the suite — because a C# throw costs about
+   4 µs. `setjmp`/`longjmp` C costs about what the VM does; error codes are about 250x cheaper than either.
+7. **Idiomatic C is not always the floor.** C# beats `snprintf`-based C on `strings` (C 2.34x C#) and
+   `string-build` (2.62x), and the runtime-shaped C — heap strings, heap environments — sits at 2.06x C# overall:
+   the representation, not the language, is what costs.
+
+Two defects in the measurement itself were found and fixed on the way, both recorded in the methodology above:
+C# measured on tier-0 code before the 250 ms first warm-up, and the IL column losing its generated methods at
+the first collection because `IlExecutionContext` holds them behind weak references
+(`Froglet/Compilation/Il/IlDynamicOperations.cs:731`). The second is a bug in the IL tier for any host that
+keeps only the delegate; it is not fixed here.

@@ -408,7 +408,8 @@ internal sealed class SuiteReport(
             markdown.AppendLine($"- **Between the tiers**: {string.Join("; ", tiers)}.");
 
         if (result.Backend(BackendKind.FrogletNativeC) is { IsMeasured: true, ReusedCells: long reused } && reused > 0)
-            markdown.AppendLine($"- **Froglet native C**: {FormatBytes(reused)} cells reused from the pool per pass.");
+            markdown.AppendLine(
+                $"- **Froglet native C**: {FormatBytes(reused)} {(reused == 1 ? "cell" : "cells")} reused from the pool per pass.");
 
         markdown.AppendLine();
     }
