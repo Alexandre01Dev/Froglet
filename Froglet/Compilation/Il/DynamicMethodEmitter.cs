@@ -7,10 +7,15 @@ using FletOpCode = Froglet.Bytecode.OpCode;
 
 namespace Froglet.Compilation.Il;
 
-internal sealed class DynamicMethodEmitter(
+/// <param name="types">
+/// The generated types of a refined compilation, whose dynamic assembly the module's functions join; null for
+/// an unrefined one, which defines its own assembly as it always has.
+/// </param>
+internal sealed partial class DynamicMethodEmitter(
     BytecodeModule module,
     FletHost? host,
-    FletIlCompilationOptions options)
+    FletIlCompilationOptions options,
+    IlGeneratedTypes? types = null)
 {
     private static int _nextAssemblyId;
 
@@ -43,12 +48,22 @@ internal sealed class DynamicMethodEmitter(
 
         IlDynamicOperations.IlContextLease contextLease = IlDynamicOperations.Register(module, host);
         int contextId = contextLease.ContextId;
-        int assemblyId = Interlocked.Increment(ref _nextAssemblyId);
-        AssemblyName assemblyName = new($"Froglet.DynamicIl.{assemblyId}");
-        AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(
-            assemblyName,
-            AssemblyBuilderAccess.RunAndCollect);
-        ModuleBuilder dynamicModule = assembly.DefineDynamicModule(assemblyName.Name!);
+        int assemblyId;
+        ModuleBuilder dynamicModule;
+        if (types is not null)
+        {
+            assemblyId = types.AssemblyId;
+            dynamicModule = types.Module;
+        }
+        else
+        {
+            assemblyId = Interlocked.Increment(ref _nextAssemblyId);
+            AssemblyName assemblyName = new($"Froglet.DynamicIl.{assemblyId}");
+            AssemblyBuilder assembly = AssemblyBuilder.DefineDynamicAssembly(
+                assemblyName,
+                AssemblyBuilderAccess.RunAndCollect);
+            dynamicModule = assembly.DefineDynamicModule(assemblyName.Name!);
+        }
         TypeBuilder typeBuilder = dynamicModule.DefineType(
             $"FrogletGeneratedModule_{assemblyId}",
             TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
@@ -95,12 +110,23 @@ internal sealed class DynamicMethodEmitter(
         {
             Type[] parameterTypes = ToMethodParameterTypes(function);
             Type returnType = ToSystemType(function.ReturnType);
+            // A body whose signature carries generated types is called directly by generated code only; the
+            // runtime, the host and function values reach it through the uniform wrapper defined below, which
+            // takes the name the method table looks for.
+            string prefix = HasNominalSignature(function) ? "FrogletTyped" : "Froglet";
             MethodBuilder method = typeBuilder.DefineMethod(
-                $"Froglet_{functionId}_{SanitizeName(function.Function.Name)}",
+                $"{prefix}_{functionId}_{SanitizeName(function.Function.Name)}",
                 MethodAttributes.Public | MethodAttributes.Static,
                 returnType,
                 parameterTypes);
             methods.Add(functionId, method);
+        }
+        Dictionary<int, MethodBuilder> uniformMethods = [];
+        foreach ((int functionId, TypedFunction function) in functions.OrderBy(pair => pair.Key))
+        {
+            uniformMethods[functionId] = HasNominalSignature(function)
+                ? DefineUniformWrapper(typeBuilder, function, functionId, methods[functionId], contextField)
+                : methods[functionId];
         }
 
         foreach ((int functionId, TypedFunction function) in functions.OrderBy(pair => pair.Key))
@@ -123,15 +149,16 @@ internal sealed class DynamicMethodEmitter(
         {
             TypedFunction rootFunction = functions[functionId];
             entryMethods[functionId] = budgetField is null
-                ? methods[functionId]
+                ? uniformMethods[functionId]
                 : DefineBudgetEntryMethod(
                     typeBuilder,
                     rootFunction,
-                    methods[functionId],
+                    uniformMethods[functionId],
                     budgetField,
                     functionId);
         }
 
+        types?.CreateTypes();
         Type generatedType = typeBuilder.CreateType()!;
         if (host is not null)
             generatedType.GetField("Host", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, host);
@@ -194,12 +221,12 @@ internal sealed class DynamicMethodEmitter(
         FletIlInstructionBudget? instructionBudget)
     {
         MethodInfo method = generatedType.GetMethod(entryMethod.Name)!;
-        Type[] parameterTypes = function.ParameterTypes.Select(ToSystemType).ToArray();
+        Type[] parameterTypes = function.ParameterTypes.Select(type => ToSystemType(type.Widen())).ToArray();
         return new FletIlCompiledFunction(
             function.Function.Name,
             method,
             parameterTypes,
-            ToSystemType(function.ReturnType),
+            ToSystemType(function.ReturnType.Widen()),
             instructionBudget);
     }
 
@@ -224,7 +251,7 @@ internal sealed class DynamicMethodEmitter(
 
         ExceptionRegion[] exceptionRegions = FindExceptionRegions(function);
         LocalBuilder? protectedReturn = exceptionRegions.Length > 0 && !function.ReturnType.IsVoid
-            ? il.DeclareLocal(function.ReturnType.ClrType)
+            ? il.DeclareLocal(function.ReturnType.IsNominal ? typeof(FletValue) : function.ReturnType.ClrType)
             : null;
         Label protectedReturnTarget = il.DefineLabel();
 
@@ -307,6 +334,8 @@ internal sealed class DynamicMethodEmitter(
             else
             {
                 il.Emit(OpCodes.Ldloc, protectedReturn!);
+                if (function.ReturnType.IsNominal)
+                    EmitReturnConversion(il, function, IlValueType.Dynamic, contextField);
                 EmitReturnContractCheck(il, function, contextField);
                 il.Emit(OpCodes.Ret);
             }
@@ -333,6 +362,7 @@ internal sealed class DynamicMethodEmitter(
         LocalBuilder? protectedReturn,
         Label protectedReturnTarget)
     {
+        state = BoxNominalOperands(il, instruction, state);
         switch (instruction.OpCode)
         {
             case FletOpCode.LoadConstant:
@@ -468,6 +498,8 @@ internal sealed class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsType)));
                 break;
             case FletOpCode.CopyValue:
+                if (state.Stack[^1].Nominal is IlRecordLayout)
+                    break;
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
                 il.Emit(OpCodes.Ldsfld, contextField);
                 EmitSwapTwo(il, typeof(FletValue), typeof(int));
@@ -563,6 +595,15 @@ internal sealed class DynamicMethodEmitter(
             case FletOpCode.CopyRecord:
             case FletOpCode.GetRecordField:
             case FletOpCode.UpdateRecordField:
+                int recordId = instruction.OpCode is FletOpCode.GetRecordField or FletOpCode.UpdateRecordField
+                    ? instruction.Operand2
+                    : instruction.Operand;
+                if (types?.GetRecord(recordId) is { } recordLayout)
+                {
+                    EmitTypedRecordOperation(il, instruction, state, recordLayout, contextField);
+                    break;
+                }
+                state = BoxNominalOperands(il, instruction, state, force: true);
                 EmitRecordOperation(il, instruction, state, contextField);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
@@ -714,8 +755,12 @@ internal sealed class DynamicMethodEmitter(
                     {
                         // The contract is not checked here: the virtual machine checks a return value
                         // after the call frame is gone, so a failure must not be caught by this function's
-                        // own handler. The check waits for the shared exit below, outside every region.
-                        EmitConversion(il, state.Stack[^1], function.ReturnType);
+                        // own handler. The check waits for the shared exit below, outside every region; a
+                        // nominal result waits there as its dynamic form, since converting it is the check.
+                        EmitConversion(il, state.Stack[^1],
+                            function.ReturnType.IsNominal ? state.Stack[^1].Widen() : function.ReturnType);
+                        if (function.ReturnType.IsNominal && !state.Stack[^1].Widen().IsDynamic)
+                            EmitConversion(il, state.Stack[^1].Widen(), IlValueType.Dynamic);
                         il.Emit(OpCodes.Stloc, protectedReturn!);
                     }
                     il.Emit(OpCodes.Leave, protectedReturnTarget);
@@ -728,7 +773,7 @@ internal sealed class DynamicMethodEmitter(
                     }
                     else
                     {
-                        EmitConversion(il, state.Stack[^1], function.ReturnType);
+                        EmitReturnConversion(il, function, state.Stack[^1], contextField);
                         EmitReturnContractCheck(il, function, contextField);
                     }
                     il.Emit(OpCodes.Ret);
@@ -775,7 +820,7 @@ internal sealed class DynamicMethodEmitter(
 
     private readonly record struct ExceptionRegion(int Start, int CatchStart, int End, int TryExitJump);
 
-    private static void EmitFletCall(
+    private void EmitFletCall(
         ILGenerator il,
         Instruction instruction,
         FlowState state,
@@ -786,6 +831,11 @@ internal sealed class DynamicMethodEmitter(
         TypedFunction callee = functions[instruction.Operand];
         int argumentCount = callee.ParameterTypes.Length;
         int argumentStart = state.Stack.Count - argumentCount;
+        if (RequiresCheckedArguments(callee, state, argumentStart))
+        {
+            EmitCheckedFletCall(il, instruction, state, callee, methods, contextField);
+            return;
+        }
         LocalBuilder[] arguments = new LocalBuilder[argumentCount];
         List<(LocalBuilder Reference, LocalBuilder Value)> writeBacks = [];
         for (int index = argumentCount - 1; index >= 0; index--)
@@ -1572,6 +1622,17 @@ internal sealed class DynamicMethodEmitter(
         FieldBuilder contextField)
     {
         string expectedName = module.Constants[instruction.Operand].AsString();
+        if (types is not null && types.TryResolve(expectedName, out IlValueType nominalType))
+        {
+            EmitCheckedToNominal(il, state.Stack[^1], nominalType, generator =>
+            {
+                generator.Emit(OpCodes.Ldstr, expectedName);
+                generator.Emit(OpCodes.Ldsfld, contextField);
+                generator.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+                generator.Emit(OpCodes.Pop);
+            });
+            return;
+        }
         if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expectedType))
             throw new InvalidOperationException($"Typed IL accepted unsupported type check '{expectedName}'.");
         if (expectedType.IsVoid)
@@ -1788,10 +1849,15 @@ internal sealed class DynamicMethodEmitter(
         return result;
     }
 
-    private static void EmitConversion(ILGenerator il, IlValueType source, IlValueType target)
+    internal static void EmitConversion(ILGenerator il, IlValueType source, IlValueType target)
     {
         if (source == target)
             return;
+        if (source.IsNominal || target.IsNominal)
+        {
+            EmitNominalConversion(il, source, target);
+            return;
+        }
         if (source.IsDynamic && target.IsDynamic)
             return;
         if (target.IsDynamic)
@@ -2049,6 +2115,11 @@ internal sealed class DynamicMethodEmitter(
                 EmitConversion(il, function.ParameterTypes[index], IlValueType.Dynamic);
                 il.Emit(OpCodes.Newobj, CellConstructor);
             }
+            else if (function.LocalTypes[index] is IlValueType localType)
+            {
+                // A refined lowering may keep a nominal parameter's slot uniform; the argument is boxed once.
+                EmitConversion(il, function.ParameterTypes[index], localType);
+            }
             il.Emit(OpCodes.Stloc, locals[index]!);
         }
 
@@ -2141,11 +2212,11 @@ internal sealed class DynamicMethodEmitter(
         FieldBuilder budgetField,
         int functionId)
     {
-        Type[] parameterTypes = rootFunction.ParameterTypes.Select(ToSystemType).ToArray();
+        Type[] parameterTypes = rootFunction.ParameterTypes.Select(type => ToSystemType(type.Widen())).ToArray();
         MethodBuilder entryMethod = typeBuilder.DefineMethod(
             $"FrogletEntry_{functionId}_{SanitizeName(rootFunction.Function.Name)}",
             MethodAttributes.Public | MethodAttributes.Static,
-            ToSystemType(rootFunction.ReturnType),
+            ToSystemType(rootFunction.ReturnType.Widen()),
             parameterTypes);
         ILGenerator il = entryMethod.GetILGenerator();
         il.Emit(OpCodes.Ldsfld, budgetField);
@@ -2394,6 +2465,6 @@ internal sealed class DynamicMethodEmitter(
         return state.Stack[^1];
     }
 
-    private static string SanitizeName(string name) =>
+    internal static string SanitizeName(string name) =>
         new(name.Select(character => char.IsLetterOrDigit(character) ? character : '_').ToArray());
 }

@@ -6,14 +6,54 @@ using Froglet.Text;
 
 namespace Froglet.Compilation.Il;
 
-internal sealed class TypedBytecodeLowerer(
+/// <param name="types">
+/// The IL tier's generated types, which switches on <em>refined</em> lowering: user-defined types become nominal
+/// IL types carried in generated .NET types, and values read out of them are typed by their contracts. The C
+/// backend passes nothing and gets exactly the lowering it always had; every refinement below is guarded by
+/// this parameter.
+/// </param>
+internal sealed partial class TypedBytecodeLowerer(
     FletLoweredModule loweredModule,
     FletHost? host = null,
-    IlValueType?[]? knownGlobalTypes = null)
+    IlValueType?[]? knownGlobalTypes = null,
+    IlGeneratedTypes? types = null)
 {
     private readonly BytecodeModule _module = loweredModule.Module;
 
+    /// <summary>Whether this lowering produces nominal types (the IL tier's refined mode).</summary>
+    private bool Refined => types is not null;
+
+    /// <summary>
+    /// Locals the current refined attempt keeps in the uniform representation, because some store into them
+    /// or some merge reaching them could not keep the nominal one.
+    /// </summary>
+    private HashSet<int> _uniformLocals = [];
+
+    /// <summary>The local a failed refined attempt could not type nominally, or -1.</summary>
+    private int _conflictingLocal = -1;
+
     public bool TryLower(
+        FletFunction function,
+        out TypedFunction? typedFunction,
+        out FletIlFallbackReason? failureReason)
+    {
+        if (!Refined)
+            return TryLowerOnce(function, out typedFunction, out failureReason);
+
+        // A refined attempt that trips over a local holding both a nominal and a uniform value is retried with
+        // that local kept uniform; each retry pins one more local, so this ends.
+        _uniformLocals = [];
+        while (true)
+        {
+            _conflictingLocal = -1;
+            if (TryLowerOnce(function, out typedFunction, out failureReason))
+                return true;
+            if (_conflictingLocal < 0 || !_uniformLocals.Add(_conflictingLocal))
+                return false;
+        }
+    }
+
+    private bool TryLowerOnce(
         FletFunction function,
         out TypedFunction? typedFunction,
         out FletIlFallbackReason? failureReason)
@@ -30,7 +70,11 @@ internal sealed class TypedBytecodeLowerer(
             ? new IlValueType?[_module.GlobalNames.Count]
             : (IlValueType?[])knownGlobalTypes.Clone();
         for (int index = 0; index < parameterTypes.Length; index++)
-            initialLocals[index] = parameterTypes[index];
+        {
+            initialLocals[index] = Refined && _uniformLocals.Contains(index)
+                ? parameterTypes[index].Widen()
+                : parameterTypes[index];
+        }
         // A captured slot lives in a shared FletReferenceCell, which holds a dynamic value, so the slot is
         // dynamic for the whole function. The set of captured globals is read from the module exactly as
         // the virtual machine reads it when it allocates its own global cells.
@@ -200,7 +244,7 @@ internal sealed class TypedBytecodeLowerer(
             {
                 parameterTypes[index] = IlValueType.Dynamic;
             }
-            else if (!TryMapType(parameterTypeName, out parameterTypes[index]))
+            else if (!MapParameterType(function, parameter, parameterTypeName, out parameterTypes[index]))
             {
                 failureReason = Fallback(
                     FletIlFallbackCode.UnsupportedParameterType,
@@ -224,7 +268,7 @@ internal sealed class TypedBytecodeLowerer(
         }
 
         string? returnTypeName = function.RuntimeReturnTypeName ?? function.ReturnTypeName;
-        if (!TryMapType(returnTypeName, out returnType))
+        if (!MapRefinedType(returnTypeName, out returnType))
         {
             failureReason = Fallback(
                 FletIlFallbackCode.UnsupportedReturnType,
@@ -249,6 +293,8 @@ internal sealed class TypedBytecodeLowerer(
     {
         successors = [];
         failureReason = null;
+        if (Refined && !IsNominalAware(instruction))
+            WidenNominalOperands(state, GetOperandCount(instruction));
         switch (instruction.OpCode)
         {
             case OpCode.LoadUpvalue:
@@ -344,10 +390,14 @@ internal sealed class TypedBytecodeLowerer(
                         instruction);
                     return false;
                 }
+                if (Refined && _uniformLocals.Contains(instruction.Operand))
+                    storedType = storedType.Widen();
                 if (state.Locals[instruction.Operand] is IlValueType existingType)
                 {
                     if (!CanConvert(storedType, existingType))
                     {
+                        if (Refined && (storedType.IsNominal || existingType.IsNominal))
+                            _conflictingLocal = instruction.Operand;
                         failureReason = Fallback(
                             FletIlFallbackCode.LocalTypeConflict,
                             $"Local slot {instruction.Operand} cannot convert '{storedType.DisplayName}' to " +
@@ -970,7 +1020,7 @@ internal sealed class TypedBytecodeLowerer(
             case OpCode.Return:
                 if (!TryPop(function, instruction, state, out IlValueType returnedType, out failureReason))
                     return false;
-                if (!CanConvert(returnedType, returnType))
+                if (!CanConvert(returnedType, returnType, isChecked: true))
                 {
                     failureReason = Fallback(
                         FletIlFallbackCode.ReturnTypeMismatch,
@@ -1084,7 +1134,7 @@ internal sealed class TypedBytecodeLowerer(
                 // dynamic representation and the call site boxes the argument into a FletValue.
                 parameterType = IlValueType.Dynamic;
             }
-            else if (!TryMapType(parameterTypeName, out parameterType) || parameterType.IsVoid)
+            else if (!MapParameterType(callee, parameter, parameterTypeName, out parameterType) || parameterType.IsVoid)
             {
                 failureReason = Fallback(
                     FletIlFallbackCode.CalleeParameterTypeUnsupported,
@@ -1101,7 +1151,7 @@ internal sealed class TypedBytecodeLowerer(
             if ((parameter.IsReference && argumentType != parameterType &&
                  (!argumentType.IsDynamicReference ||
                   !CanConvert(argumentType.ElementType, parameterType.ElementType))) ||
-                (!parameter.IsReference && !CanConvert(argumentType, parameterType)))
+                (!parameter.IsReference && !CanConvert(argumentType, parameterType, isChecked: true)))
             {
                 failureReason = Fallback(
                     FletIlFallbackCode.CallArgumentTypeMismatch,
@@ -1113,7 +1163,7 @@ internal sealed class TypedBytecodeLowerer(
             }
         }
 
-        if (!TryMapType(callee.RuntimeReturnTypeName ?? callee.ReturnTypeName, out IlValueType returnType))
+        if (!MapRefinedType(callee.RuntimeReturnTypeName ?? callee.ReturnTypeName, out IlValueType returnType))
         {
             failureReason = Fallback(
                 FletIlFallbackCode.CalleeReturnTypeUnsupported,
@@ -1277,30 +1327,56 @@ internal sealed class TypedBytecodeLowerer(
                 }
                 break;
             case OpCode.CopyRecord:
-                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                if (!TryPopRecordReceiver(caller, instruction, state, out failureReason))
                     return false;
                 break;
             case OpCode.GetRecordField:
-                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                if (!TryPopRecordReceiver(caller, instruction, state, out failureReason))
                     return false;
                 break;
             default:
                 if (!TryPop(caller, instruction, state, out _, out failureReason))
                     return false;
-                if (!TryPopDynamic(caller, instruction, state, out _, out failureReason))
+                if (!TryPopRecordReceiver(caller, instruction, state, out failureReason))
                     return false;
                 break;
         }
 
+        // Refined: a record with a generated layout is carried as its struct, and a field read is typed by
+        // the field's contract, which the record's construction checked.
+        IlRecordLayout? layout = types?.GetRecord(recordId);
         if (instruction.OpCode == OpCode.GetRecordField)
         {
             FletRecordFieldDefinition field = definition.Fields[instruction.Operand];
-            state.Stack.Add(IlValueType.FromDynamic(field.TypeName ?? FletTypeFacts.Any));
+            state.Stack.Add(layout is not null && !layout.FieldTypes[instruction.Operand].IsDynamic
+                ? layout.FieldTypes[instruction.Operand]
+                : IlValueType.FromDynamic(field.TypeName ?? FletTypeFacts.Any));
             return true;
         }
 
-        state.Stack.Add(IlValueType.FromDynamic(definition.Name));
+        state.Stack.Add(layout is not null
+            ? IlValueType.FromNominal(layout)
+            : IlValueType.FromDynamic(definition.Name));
         return true;
+    }
+
+    /// <summary>
+    /// A record operation's receiver: dynamic, as always, or in refined lowering any nominal value — one of
+    /// another type is boxed by the emitter and refused by the same check a dynamic one meets.
+    /// </summary>
+    private bool TryPopRecordReceiver(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out FletIlFallbackReason? failureReason)
+    {
+        if (Refined && state.Stack.Count > 0 && state.Stack[^1].IsNominal)
+        {
+            state.Stack.RemoveAt(state.Stack.Count - 1);
+            failureReason = null;
+            return true;
+        }
+        return TryPopDynamic(caller, instruction, state, out _, out failureReason);
     }
 
     /// <summary>
@@ -1555,7 +1631,7 @@ internal sealed class TypedBytecodeLowerer(
     /// <summary>A value widens only if the emitter can convert it to the dynamic representation.</summary>
     private static bool CanWidenToDynamic(IlValueType type) =>
         !type.IsReference && !type.IsVoid &&
-        (type.IsDynamic || type.IsNumeric || type.IsBoolean || type.IsString || type.IsNull);
+        (type.IsDynamic || type.IsNumeric || type.IsBoolean || type.IsString || type.IsNull || type.IsNominal);
 
     /// <summary>
     /// True when control can only arrive at this point through an unconditional jump: the instruction before
@@ -1623,6 +1699,8 @@ internal sealed class TypedBytecodeLowerer(
             }
             else if (incoming.Locals[index] is not null && existing.Locals[index] != incoming.Locals[index])
             {
+                if (Refined && (existing.Locals[index]!.Value.IsNominal || incoming.Locals[index]!.Value.IsNominal))
+                    _conflictingLocal = index;
                 failureReason = Fallback(
                     FletIlFallbackCode.ControlFlowLocalTypeMismatch,
                     $"Control-flow paths disagree about local slot {index} in function '{function.Name}'.",
@@ -1721,7 +1799,8 @@ internal sealed class TypedBytecodeLowerer(
         }
 
         string expectedName = _module.Constants[instruction.Operand].AsString();
-        if (!TryMapType(expectedName, out IlValueType expectedType) || !CanConvert(actualType, expectedType))
+        if (!MapRefinedType(expectedName, out IlValueType expectedType) ||
+            !CanConvert(actualType, expectedType, isChecked: true))
         {
             failureReason = Fallback(
                 FletIlFallbackCode.RuntimeTypeCheckUnprovable,
@@ -2022,10 +2101,23 @@ internal sealed class TypedBytecodeLowerer(
         return false;
     }
 
-    private static bool CanConvert(IlValueType source, IlValueType target)
+    /// <param name="isChecked">
+    /// Whether the virtual machine checks the value's contract at this point — a parameter, a return, a type
+    /// check — so that a dynamic value may enter a nominal slot through a conversion that repeats that check.
+    /// Anywhere else a nominal slot accepts only a value already proven to be of its type.
+    /// </param>
+    private static bool CanConvert(IlValueType source, IlValueType target, bool isChecked = false)
     {
         if (source == target)
             return true;
+        if (source.IsNominal || target.IsNominal)
+        {
+            if (source.IsNominal && target.IsNominal)
+                return ReferenceEquals(source.Nominal, target.Nominal);
+            if (source.IsNominal)
+                return target.IsDynamic;
+            return isChecked && source.IsDynamic;
+        }
         if (source.IsNull && target.IsVoid)
             return true;
         if (source.IsDynamic || target.IsDynamic)

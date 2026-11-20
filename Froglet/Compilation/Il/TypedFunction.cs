@@ -3,11 +3,17 @@ using Froglet.Runtime;
 
 namespace Froglet.Compilation.Il;
 
+/// <param name="Nominal">
+/// Set only by the IL tier's refined lowering: the value is a user-defined type the generated module carries in
+/// a .NET type of its own (<see cref="ClrType"/>) rather than as a <see cref="FletValue"/>. The C backend never
+/// sees one, since it lowers without refinement.
+/// </param>
 internal readonly record struct IlValueType(
     Type ClrType,
     FletNumericType? NumericType,
     string? DynamicTypeName = null,
-    bool IsDynamicReference = false)
+    bool IsDynamicReference = false,
+    IlNominalType? Nominal = null)
 {
     public static IlValueType Boolean { get; } = new(typeof(bool), null);
 
@@ -36,8 +42,23 @@ internal readonly record struct IlValueType(
                 $"Cannot create a reference to '{elementType.DisplayName}'.",
                 nameof(elementType));
         }
-        return new IlValueType(elementType.ClrType.MakeByRefType(), elementType.NumericType);
+        return elementType.Nominal is null
+            ? new IlValueType(elementType.ClrType.MakeByRefType(), elementType.NumericType)
+            : new IlValueType(
+                elementType.ClrType.MakeByRefType(), null, elementType.DynamicTypeName, false, elementType.Nominal);
     }
+
+    /// <summary>A value of a generated .NET type standing for a user-defined Froglet type.</summary>
+    public static IlValueType FromNominal(IlNominalType nominal) =>
+        new(nominal.SlotType, null, nominal.Name, false, nominal);
+
+    public bool IsNominal => Nominal is not null && !IsReference;
+
+    /// <summary>
+    /// The uniform representation of the same value: a nominal value as the dynamic value it boxes to, named
+    /// by its type; anything else unchanged.
+    /// </summary>
+    public IlValueType Widen() => IsNominal ? FromDynamic(Nominal!.Name) : this;
 
     public bool IsReference => ClrType.IsByRef || IsDynamicReference;
 
@@ -64,12 +85,16 @@ internal readonly record struct IlValueType(
             if (IsDynamicReference)
                 return FromDynamic(DynamicTypeName ?? FletTypeFacts.Any);
             Type elementClrType = ClrType.GetElementType()!;
-            return new IlValueType(elementClrType, NumericType);
+            return Nominal is null
+                ? new IlValueType(elementClrType, NumericType)
+                : new IlValueType(elementClrType, null, DynamicTypeName, false, Nominal);
         }
     }
 
     public string DisplayName => IsReference
         ? $"Ref<{ElementType.DisplayName}>"
+        : Nominal is not null
+            ? Nominal.Name
         : IsDynamic
             ? DynamicTypeName ?? FletTypeFacts.Any
             : NumericType?.CanonicalName ?? (ClrType == typeof(bool)
@@ -79,6 +104,21 @@ internal readonly record struct IlValueType(
             : ClrType == typeof(void)
                 ? FletTypeFacts.Void
                 : FletTypeFacts.Null);
+}
+
+/// <summary>
+/// A user-defined Froglet type the IL tier represents with a .NET type it generates. One instance per type per
+/// compilation, so reference equality is type identity.
+/// </summary>
+internal abstract class IlNominalType(string name)
+{
+    /// <summary>The Froglet display name, used in messages and when the value is widened.</summary>
+    public string Name { get; } = name;
+
+    /// <summary>The .NET type a slot holding such a value has.</summary>
+    public abstract Type SlotType { get; }
+
+    public override string ToString() => Name;
 }
 
 internal sealed record TypedFunction(

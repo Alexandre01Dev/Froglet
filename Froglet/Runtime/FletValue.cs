@@ -165,7 +165,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         new(FletValueKind.Enum, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     internal static FletValue FromRecord(FletRecordDefinition definition, IReadOnlyList<FletValue> fields) =>
-        new(FletValueKind.Record, reference: new FletRecordValue(definition, fields));
+        new(FletValueKind.Record, reference: FletRecordValue.Create(definition, fields));
 
     /// <summary>
     /// Wraps a record value that already exists. Free, where <see cref="FromRecord(FletRecordDefinition,
