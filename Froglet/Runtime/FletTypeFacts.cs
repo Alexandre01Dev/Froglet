@@ -429,15 +429,20 @@ public static partial class FletTypeFacts
         string nonNullableTypeName = typeName.EndsWith("?", StringComparison.Ordinal)
             ? typeName[..^1]
             : typeName;
-        string prefix = genericTypeName + "<";
-        if (!nonNullableTypeName.StartsWith(prefix, StringComparison.Ordinal) ||
-            !nonNullableTypeName.EndsWith('>'))
+        // Matched without building the prefix. Concatenating `genericTypeName + "<"` allocated a string on
+        // every call, before a test that fails for every ordinary type name — and this runs once per field of
+        // every record construction, per enum payload and per argument contract check.
+        int contentStart = genericTypeName.Length + 1;
+        if (nonNullableTypeName.Length <= contentStart ||
+            !nonNullableTypeName.EndsWith('>') ||
+            !nonNullableTypeName.StartsWith(genericTypeName, StringComparison.Ordinal) ||
+            nonNullableTypeName[genericTypeName.Length] != '<')
         {
             arguments = [];
             return false;
         }
 
-        string contents = nonNullableTypeName[prefix.Length..^1];
+        string contents = nonNullableTypeName[contentStart..^1];
         List<string> parsed = [];
         int depth = 0;
         int argumentStart = 0;
