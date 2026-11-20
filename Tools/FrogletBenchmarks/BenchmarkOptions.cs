@@ -27,7 +27,16 @@ public enum BenchmarkKernel
     /// `state = step(state)`: the same state, updated by a function. The game-loop shape, where a record
     /// crosses a call boundary both ways on every iteration.
     /// </summary>
-    Step
+    Step,
+
+    /// <summary>A List&lt;Int&gt; built with add, rewritten through its indices, then iterated.</summary>
+    List,
+
+    /// <summary>
+    /// A List of records updated in place through an index, many times over: the array of structs a vertex
+    /// or particle buffer is.
+    /// </summary>
+    Particles
 }
 
 public sealed record BenchmarkOptions(
@@ -41,7 +50,7 @@ public sealed record BenchmarkOptions(
     public const string Usage =
         "Usage: dotnet run -c Release --project Tools/FrogletBenchmarks -- " +
         "[--iterations N] [--warmups N] [--repeats N] [--python PATH] " +
-        "[--kernel integer|allocation|record|state|step] [--cc PATH]";
+        "[--kernel integer|allocation|record|state|step|list|particles] [--cc PATH]";
 
     public static BenchmarkOptions Parse(string[] args)
     {
@@ -86,8 +95,11 @@ public sealed record BenchmarkOptions(
                         "record" => BenchmarkKernel.Record,
                         "state" => BenchmarkKernel.State,
                         "step" => BenchmarkKernel.Step,
+                        "list" => BenchmarkKernel.List,
+                        "particles" => BenchmarkKernel.Particles,
                         _ => throw new ArgumentException(
-                            "'--kernel' expects 'integer', 'allocation', 'record', 'state' or 'step', " +
+                            "'--kernel' expects 'integer', 'allocation', 'record', 'state', 'step', 'list' or " +
+                            "'particles', " +
                             $"found '{value}'.")
                     };
                     break;

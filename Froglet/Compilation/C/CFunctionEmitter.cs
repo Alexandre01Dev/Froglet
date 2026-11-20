@@ -118,6 +118,21 @@ internal sealed class CFunctionEmitter(
     /// </remarks>
     private sealed record VirtualRecord(int RecordId, string[] FieldVariables, IlValueType[] FieldTypes);
 
+    /// <summary>
+    /// An index reference — what `values[i] = x` compiles to — that has not been stored through yet: the list
+    /// and the index it captured. The virtual machine builds a reference value; here it is two variables,
+    /// because the store that consumes it is always a few instructions later in the same block.
+    /// </summary>
+    private sealed record IndexReference(string List, string Index, CValueModel.ListElement Element);
+
+    private readonly Dictionary<int, IndexReference> _virtualReferences = [];
+    private readonly Dictionary<string, CValueModel.ListElement> _usedLists = new(StringComparer.Ordinal);
+
+    /// <summary>List element types this function needs a static definition for.</summary>
+    internal IReadOnlyDictionary<string, CValueModel.ListElement> UsedLists => _usedLists;
+
+    private static readonly IlValueType IntegerType = IlValueType.FromDynamic(FletTypeFacts.Int);
+
     private readonly Dictionary<int, VirtualRecord> _virtualSlots = [];
     private readonly Dictionary<int, VirtualRecord> _virtualLocals = [];
     private readonly CLocalLiveness _liveness = CLocalLiveness.Compute(module, typed);
@@ -325,7 +340,7 @@ internal sealed class CFunctionEmitter(
         signature = null;
         // A signature is the boundary: a value arriving here, or leaving, comes from code the C backend did
         // not emit, so `Any` is refused there even though it is accepted inside the body.
-        if (!TryGetCType(typed.ReturnType, "return type", out string? returnType, out reason, atBoundary: true))
+        if (!TryGetCType(typed.ReturnType, "return type", out string? returnType, out reason, atBoundary: IsEntryPoint))
             return false;
 
         StringBuilder builder = new();
@@ -346,7 +361,7 @@ internal sealed class CFunctionEmitter(
                 continue;
             }
             if (!TryGetCType(typed.ParameterTypes[index], $"parameter {index}", out string? parameter,
-                    out reason, atBoundary: true))
+                    out reason, atBoundary: IsEntryPoint))
                 return false;
             builder.Append(parameter).Append(' ').Append(CTypeNames.LocalName(index)).Append(", ");
         }
@@ -496,6 +511,7 @@ internal sealed class CFunctionEmitter(
                 _scalarSlots.Clear();
                 _virtualSlots.Clear();
                 _virtualLocals.Clear();
+                _virtualReferences.Clear();
                 EnterCarriedLabel(index);
                 _reachable = true;
             }
@@ -620,6 +636,12 @@ internal sealed class CFunctionEmitter(
                     SetVirtualSlot(depth, duplicated);
                     return true;
                 }
+                if (_virtualReferences.TryGetValue(depth - 1, out IndexReference? duplicatedReference))
+                {
+                    ForgetSlot(depth);
+                    _virtualReferences[depth] = duplicatedReference;
+                    return true;
+                }
 
                 IlValueType sourceType = Effective(state, depth - 1);
                 if (!TryPeek(state, depth - 1, out string? source, out reason))
@@ -662,7 +684,7 @@ internal sealed class CFunctionEmitter(
 
             case OpCode.JumpIfFalse:
             {
-                if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason))
+                if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason, survivingDepth: depth - 1))
                     return false;
                 if (!TryPeek(state, depth - 1, out string? condition, out reason))
                     return false;
@@ -687,6 +709,33 @@ internal sealed class CFunctionEmitter(
                 _body.AppendLine("    }");
                 return true;
             }
+
+            case OpCode.CreateList:
+                return TryEmitCreateList(index, instruction, state, depth, out reason);
+
+            case OpCode.GetIndex:
+                return TryEmitGetIndex(index, state, depth, out reason);
+
+            case OpCode.SetIndex:
+                return TryEmitSetIndex(index, state, depth, out reason);
+
+            case OpCode.CreateIndexReference:
+                return TryEmitCreateIndexReference(index, state, depth, out reason);
+
+            case OpCode.LoadReference:
+                return TryEmitLoadReference(index, depth, out reason);
+
+            case OpCode.StoreReference or OpCode.StoreReferenceDiscard:
+                return TryEmitStoreReference(index, instruction, state, depth, out reason);
+
+            case OpCode.GetIterationVersion or OpCode.GetIterationCount or OpCode.GetIterationItem:
+                return TryEmitIteration(index, instruction, state, depth, out reason);
+
+            case OpCode.GetNativeProperty:
+                return TryEmitListProperty(index, instruction, state, depth, out reason);
+
+            case OpCode.CallNativeMethod:
+                return TryEmitListMethod(index, instruction, state, depth, out reason);
 
             case OpCode.MakeRecord:
                 return TryEmitMakeRecord(index, instruction, state, depth, out reason);
@@ -1062,6 +1111,429 @@ internal sealed class CFunctionEmitter(
     }
 
 
+
+    // ---------------------------------------------------------------------------------------------------
+    // Lists
+    // ---------------------------------------------------------------------------------------------------
+
+    private bool TryGetListAt(FlowState state, int depth, out CValueModel.ListElement? element)
+    {
+        element = CValueModel.TryGetListElement(module, Effective(state, depth).DynamicTypeName);
+        if (element is null)
+            return false;
+        UseList(element);
+        return true;
+    }
+
+    private void UseList(CValueModel.ListElement element)
+    {
+        _usedLists[element.DefinitionName] = element;
+        if (element.IsRecord)
+            _usedRecords.Add(element.RecordId);
+    }
+
+    private static string ListOf(string list) => $"froglet_as_list({list})";
+
+    private static string Items(string list, CValueModel.ListElement element) =>
+        $"(({element.CType} *)froglet_as_list({list})->items)";
+
+    private static FletCFallbackReason UnsupportedList(string where) => new(
+        "FLETC1510",
+        $"The C backend does not emit {where} yet: its lists hold Int, Float, Bool or a record of scalars, " +
+        "stored by type.");
+
+    private void ForgetSlot(int depth)
+    {
+        _virtualSlots.Remove(depth);
+        _scalarSlots.Remove(depth);
+        _virtualReferences.Remove(depth);
+        SetBorrowed(depth, false);
+    }
+
+    /// <summary>
+    /// The value at <paramref name="depth"/> in the element's own representation. A value that would need a
+    /// kind-checked read to get there is refused: the virtual machine stores whatever a list is given, and a
+    /// typed array that failed where it succeeds would be a divergence rather than a check.
+    /// </summary>
+    private bool TryElementValue(FlowState state, int depth, CValueModel.ListElement element, out string? value,
+        out FletCFallbackReason? reason)
+    {
+        if (element.IsRecord)
+            return TryEmitByValue(state, depth, element.RecordId, out value, out reason);
+
+        value = null;
+        IlValueType source = Effective(state, depth);
+        if (ConversionCanFail(source, element.ElementType))
+        {
+            reason = UnsupportedList("a list element whose kind is only known at runtime");
+            return false;
+        }
+        if (!TryPeek(state, depth, out string? raw, out reason))
+            return false;
+        return TryConvert(raw!, source, element.ElementType, out value, out reason);
+    }
+
+    /// <summary>Checks an index against a list and leaves the element position in a variable.</summary>
+    private string EmitListSlot(int index, string list, string indexValue, string code, string message)
+    {
+        string slot = $"g{index}";
+        Declare(slot, "int64_t", owned: false);
+        _body.Append("    ").Append(slot).Append(" = froglet_list_slot(").Append(ListOf(list)).Append(", ")
+            .Append(indexValue).Append(", ").Append(code).Append(", \"").Append(message).AppendLine("\", status);");
+        EmitStatusCheck();
+        return slot;
+    }
+
+    /// <summary>
+    /// Pushes the element at a checked position: a scalar read straight out of the array, or — for a list of
+    /// records — a virtual record whose fields are copied out, which is a copy only in name since a record
+    /// is a value and nothing can tell the difference.
+    /// </summary>
+    private bool TryPushElement(int index, int depth, string list, string slot, CValueModel.ListElement element,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!element.IsRecord)
+        {
+            ForgetSlot(depth);
+            return TryStore(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, owned: false,
+                out reason);
+        }
+
+        string[] types = CValueModel.TryGetTypedFieldCTypes(module, module.Records[element.RecordId])!;
+        string[] variables = new string[types.Length];
+        for (int field = 0; field < types.Length; field++)
+        {
+            variables[field] = $"r{index}_f{field}";
+            Declare(variables[field], types[field], owned: false);
+            _body.Append("    ").Append(variables[field]).Append(" = ").Append(Items(list, element)).Append('[')
+                .Append(slot).Append("].").Append(CValueModel.RecordFieldName(field)).AppendLine(";");
+        }
+        SetVirtualSlot(depth, new VirtualRecord(element.RecordId, variables, DeclaredFieldTypes(element.RecordId)));
+        return true;
+    }
+
+    private bool TryEmitCreateList(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        int count = instruction.Operand;
+        if (!TryGetPushedType(index, out IlValueType pushed, out reason))
+            return false;
+        CValueModel.ListElement? element = CValueModel.TryGetListElement(module, pushed.DynamicTypeName);
+
+        // An empty literal is born `List<Any>` and typed by the check that follows it, so the element type is
+        // read from there. The check is then satisfied by construction and emitted as nothing.
+        bool fusesCheck = false;
+        if (index + 1 < typed.EndPoint && !_labels.Contains(index + 1) &&
+            module.Instructions[index + 1] is { OpCode: OpCode.CheckType } check &&
+            module.Constants[check.Operand].Kind == FletValueKind.String &&
+            CValueModel.TryGetListElement(module, module.Constants[check.Operand].AsString()) is { } checkedElement &&
+            (element is null || element.CType == checkedElement.CType))
+        {
+            element = checkedElement;
+            fusesCheck = true;
+        }
+        if (element is null)
+        {
+            reason = UnsupportedList($"a list of '{pushed.DisplayName}'");
+            return false;
+        }
+        UseList(element);
+
+        int resultDepth = depth - count;
+        string[] values = new string[count];
+        for (int item = 0; item < count; item++)
+        {
+            if (!TryElementValue(state, resultDepth + item, element, out values[item]!, out reason))
+                return false;
+        }
+
+        // The elements go straight into the cell's inline items, then the count: one block, from the pool.
+        string scratch = Scratch(resultDepth);
+        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new(&").Append(element.DefinitionName)
+            .Append(", ").Append(count).AppendLine(", status));");
+        EmitStatusCheck();
+        for (int item = 0; item < count; item++)
+        {
+            _body.Append("    ").Append(Items(scratch, element)).Append('[').Append(item).Append("] = ")
+                .Append(values[item]).AppendLine(";");
+        }
+        _body.Append("    ").Append(ListOf(scratch)).Append("->count = ").Append(count).AppendLine(";");
+
+        if (!fusesCheck)
+            return TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason);
+        _fused.Add(index + 1);
+        return TryStoreOwnedFromScratch(index + 1, resultDepth, scratch, out reason);
+    }
+
+    private bool TryEmitGetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!TryGetListAt(state, depth - 2, out CValueModel.ListElement? element))
+        {
+            reason = UnsupportedList($"indexing into '{Effective(state, depth - 2).DisplayName}'");
+            return false;
+        }
+        if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t")
+        {
+            reason = UnsupportedList("an index that is not statically an Int");
+            return false;
+        }
+        if (!TryPeek(state, depth - 2, out string? list, out reason) ||
+            !TryPeek(state, depth - 1, out string? position, out reason))
+            return false;
+
+        string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.");
+        return TryPushElement(index, depth - 2, list!, slot, element!, out reason);
+    }
+
+    private bool TryEmitSetIndex(int index, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!TryGetListAt(state, depth - 3, out CValueModel.ListElement? element) ||
+            CValueModel.TryGetCType(module, Effective(state, depth - 2)) != "int64_t")
+        {
+            reason = UnsupportedList("this indexed assignment");
+            return false;
+        }
+        if (!TryPeek(state, depth - 3, out string? list, out reason) ||
+            !TryPeek(state, depth - 2, out string? position, out reason) ||
+            !TryElementValue(state, depth - 1, element!, out string? value, out reason))
+            return false;
+
+        string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.");
+        _body.Append("    ").Append(Items(list!, element!)).Append('[').Append(slot).Append("] = ").Append(value).AppendLine(";");
+        _body.Append("    froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
+        // SetIndex leaves the assigned value on the stack.
+        return TryPushElement(index, depth - 3, list!, slot, element!, out reason);
+    }
+
+    private bool TryEmitCreateIndexReference(int index, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!TryGetListAt(state, depth - 2, out CValueModel.ListElement? element) ||
+            CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t")
+        {
+            reason = UnsupportedList($"an indexed assignment into '{Effective(state, depth - 2).DisplayName}'");
+            return false;
+        }
+        if (!TryPeek(state, depth - 2, out string? list, out reason) ||
+            !TryPeek(state, depth - 1, out string? position, out reason))
+            return false;
+
+        // The reference holds the list alive until the store, as the virtual machine's reference value does,
+        // and captures the index now: bounds are checked at the store, against the index as it was here.
+        string listVariable = $"x{index}_list";
+        string indexVariable = $"x{index}_index";
+        Declare(listVariable, "FrogletValue", owned: true);
+        Declare(indexVariable, "int64_t", owned: false);
+        _body.Append("    froglet_").Append(IsBorrowed(depth - 2) ? "assign" : "move").Append("(&").Append(listVariable)
+            .Append(", ").Append(IsBorrowed(depth - 2) ? list : $"froglet_take(&{list})").AppendLine(");");
+        _body.Append("    ").Append(indexVariable).Append(" = ").Append(position).AppendLine(";");
+
+        ForgetSlot(depth - 2);
+        _virtualReferences[depth - 2] = new IndexReference(listVariable, indexVariable, element!);
+        return true;
+    }
+
+    private bool TryEmitLoadReference(int index, int depth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!_virtualReferences.TryGetValue(depth - 1, out IndexReference? reference))
+        {
+            reason = FletCFallbackReason.UnsupportedOpCode(OpCode.LoadReference);
+            return false;
+        }
+        string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
+            "List index must be an Int within bounds.");
+        _virtualReferences.Remove(depth - 1);
+        return TryPushElement(index, depth - 1, reference.List, slot, reference.Element, out reason);
+    }
+
+    private bool TryEmitStoreReference(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!_virtualReferences.TryGetValue(depth - 2, out IndexReference? reference))
+        {
+            reason = FletCFallbackReason.UnsupportedOpCode(instruction.OpCode);
+            return false;
+        }
+        if (!TryElementValue(state, depth - 1, reference.Element, out string? value, out reason))
+            return false;
+
+        string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
+            "List index must be an Int within bounds.");
+        _body.Append("    ").Append(Items(reference.List, reference.Element)).Append('[').Append(slot).Append("] = ")
+            .Append(value).AppendLine(";");
+        _body.Append("    froglet_list_touch(").Append(ListOf(reference.List)).AppendLine(");");
+        _virtualReferences.Remove(depth - 2);
+        ForgetSlot(depth - 2);
+
+        // StoreReference keeps the stored value on the stack for an assignment used as an expression.
+        if (instruction.OpCode == OpCode.StoreReferenceDiscard)
+            return true;
+        return TryPushElement(index, depth - 2, reference.List, slot, reference.Element, out reason);
+    }
+
+    private bool TryEmitIteration(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        int operands = instruction.OpCode switch
+        {
+            OpCode.GetIterationVersion => 1,
+            OpCode.GetIterationCount => 2,
+            _ => 3
+        };
+        int listDepth = depth - operands;
+        if (!TryGetListAt(state, listDepth, out CValueModel.ListElement? element))
+        {
+            reason = UnsupportedList($"iterating over '{Effective(state, listDepth).DisplayName}'");
+            return false;
+        }
+        if (!TryPeek(state, listDepth, out string? list, out reason))
+            return false;
+
+        if (instruction.OpCode == OpCode.GetIterationVersion)
+        {
+            ForgetSlot(listDepth);
+            return TryStore(index, listDepth, $"(int64_t){ListOf(list!)}->version", IntegerType, owned: false,
+                out reason);
+        }
+
+        // Count and item both check the version taken when the loop started: a list changed while being
+        // iterated is the virtual machine's FLET2504, not a read of whatever the array now holds.
+        if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t" ||
+            !TryPeek(state, depth - 1, out string? version, out reason))
+        {
+            reason ??= UnsupportedList("an iteration version that is not an Int");
+            return false;
+        }
+        _body.Append("    if ((int64_t)").Append(ListOf(list!)).Append("->version != ").Append(version).AppendLine(") {");
+        _body.AppendLine("        froglet_fail(status, FROGLET_LIST_MODIFIED, \"A collection cannot be modified while it is being iterated.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+
+        if (instruction.OpCode == OpCode.GetIterationCount)
+        {
+            ForgetSlot(listDepth);
+            return TryStore(index, listDepth, $"{ListOf(list!)}->count", IntegerType, owned: false, out reason);
+        }
+
+        if (CValueModel.TryGetCType(module, Effective(state, depth - 2)) != "int64_t" ||
+            !TryPeek(state, depth - 2, out string? position, out reason))
+        {
+            reason ??= UnsupportedList("an iteration index that is not an Int");
+            return false;
+        }
+        string slot = EmitListSlot(index, list!, position!, "FROGLET_ITERATION_INDEX",
+            "Collection bytecode contains an invalid iteration index.");
+        return TryPushElement(index, listDepth, list!, slot, element!, out reason);
+    }
+
+    private bool TryEmitListProperty(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        string name = module.Constants[instruction.Operand].Kind == FletValueKind.String
+            ? module.Constants[instruction.Operand].AsString()
+            : string.Empty;
+        if (name != "length" || !TryGetListAt(state, depth - 1, out _))
+        {
+            reason = UnsupportedList($"the property '{name}' on '{Effective(state, depth - 1).DisplayName}'");
+            return false;
+        }
+        if (!TryPeek(state, depth - 1, out string? list, out reason))
+            return false;
+        ForgetSlot(depth - 1);
+        return TryStore(index, depth - 1, $"{ListOf(list!)}->count", IntegerType, owned: false, out reason);
+    }
+
+    /// <summary>
+    /// The standard library's List members, emitted natively by name. Their semantics are FletList's, member
+    /// by member — `add` and `removeAt` move the version, `clear` only when there was something to clear,
+    /// `removeAt` answers FLET3002 out of bounds — because a native list that agreed with the interpreter on
+    /// everything except one edge would be worse than one that refused.
+    /// </summary>
+    private bool TryEmitListMethod(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        string name = module.Constants[instruction.Operand].Kind == FletValueKind.String
+            ? module.Constants[instruction.Operand].AsString()
+            : string.Empty;
+        int arguments = instruction.Operand2;
+        int receiverDepth = depth - arguments - 1;
+        if (!TryGetListAt(state, receiverDepth, out CValueModel.ListElement? element))
+        {
+            reason = UnsupportedList($"the method '{name}' on '{Effective(state, receiverDepth).DisplayName}'");
+            return false;
+        }
+        if (!TryPeek(state, receiverDepth, out string? list, out reason))
+            return false;
+
+        switch (name, arguments)
+        {
+            case ("add", 1):
+            {
+                if (!TryElementValue(state, depth - 1, element!, out string? value, out reason))
+                    return false;
+                _body.Append("    if (!froglet_list_reserve_one(").Append(ListOf(list!)).Append(", status)) goto ")
+                    .Append(EpilogueLabel).AppendLine(";");
+                _body.Append("    ").Append(Items(list!, element!)).Append('[').Append(ListOf(list!)).Append("->count++] = ")
+                    .Append(value).AppendLine(";");
+                _body.Append("    froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
+                ForgetSlot(receiverDepth);
+                return true;
+            }
+
+            case ("clear", 0):
+                _body.Append("    froglet_list_clear(").Append(ListOf(list!)).AppendLine(");");
+                ForgetSlot(receiverDepth);
+                return true;
+
+            case ("removeAt", 1):
+            {
+                if (CValueModel.TryGetCType(module, Effective(state, depth - 1)) != "int64_t" ||
+                    !TryPeek(state, depth - 1, out string? position, out reason))
+                {
+                    reason ??= UnsupportedList("removeAt with an index that is not statically an Int");
+                    return false;
+                }
+                string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_REMOVE_INDEX",
+                    "removeAt index must be within the List bounds.");
+                // The element is read out before the gap is closed over it.
+                if (!TryPushElement(index, receiverDepth, list!, slot, element!, out reason))
+                    return false;
+                _body.Append("    froglet_list_remove_slot(").Append(ListOf(list!)).Append(", ").Append(slot).AppendLine(");");
+                return true;
+            }
+
+            case ("contains" or "indexOf", 1) when !element!.IsRecord:
+            {
+                if (!TryElementValue(state, depth - 1, element, out string? value, out reason))
+                    return false;
+                string suffix = element.CType.Replace("_t", string.Empty, StringComparison.Ordinal) switch
+                {
+                    "int64" => "i64",
+                    "double" => "f64",
+                    _ => "bool"
+                };
+                string search = $"froglet_list_index_of_{suffix}({ListOf(list!)}, {value})";
+                ForgetSlot(receiverDepth);
+                return name == "contains"
+                    ? TryStore(index, receiverDepth, $"({search} >= 0)", IlValueType.Boolean, owned: false, out reason)
+                    : TryStore(index, receiverDepth, search, IntegerType, owned: false, out reason);
+            }
+
+            default:
+                reason = UnsupportedList($"the method '{name}' with {arguments} argument(s)");
+                return false;
+        }
+    }
+
     // ---------------------------------------------------------------------------------------------------
     // Virtual records
     // ---------------------------------------------------------------------------------------------------
@@ -1079,6 +1551,8 @@ internal sealed class CFunctionEmitter(
             _virtualSlots.Remove(depth);
         foreach (int depth in _scalarSlots.Keys.Where(depth => depth >= stackCount).ToList())
             _scalarSlots.Remove(depth);
+        foreach (int depth in _virtualReferences.Keys.Where(depth => depth >= stackCount).ToList())
+            _virtualReferences.Remove(depth);
     }
 
     /// <summary>
@@ -1155,10 +1629,20 @@ internal sealed class CFunctionEmitter(
     /// read is left alone — materialising it would allocate for a value nobody will look at, and on a loop
     /// back edge that is an allocation per iteration.
     /// </summary>
-    private bool TryNormaliseAtBoundary(FlowState state, int target, out FletCFallbackReason? reason)
+    private bool TryNormaliseAtBoundary(FlowState state, int target, out FletCFallbackReason? reason,
+        int? survivingDepth = null)
     {
         reason = null;
-        foreach (int depth in _virtualSlots.Keys.Where(depth => depth < state.Stack.Count).Order().ToList())
+        // Only the slots that survive the edge are brought into shape. A conditional jump consumes its
+        // condition, and boxing that boolean on its way out — as the first version did — left the jump with
+        // a dynamic value to test instead of the bool it had a moment before.
+        int surviving = survivingDepth ?? state.Stack.Count;
+        if (_virtualReferences.Keys.Any(depth => depth < surviving))
+        {
+            reason = UnsupportedList("an index reference held across a jump");
+            return false;
+        }
+        foreach (int depth in _virtualSlots.Keys.Where(depth => depth < surviving).Order().ToList())
             MaterialiseSlot(depth);
         for (int local = 0; local < _function.LocalCount; local++)
         {
@@ -1181,7 +1665,7 @@ internal sealed class CFunctionEmitter(
                 MaterialiseLocal(local);
         }
 
-        MaterialiseBorrowedSlots(state);
+        MaterialiseBorrowedSlots(state, surviving);
         return true;
     }
 
@@ -1199,6 +1683,19 @@ internal sealed class CFunctionEmitter(
         if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expected) || expected.IsVoid)
         {
             reason = FletCFallbackReason.UnsupportedType(expectedName, "type check target");
+            return false;
+        }
+
+        // A list checked against the list type it already is: the elements are stored by that type, so the
+        // check cannot fail. Anything else would need the elements inspected at runtime, which is not here.
+        if (CValueModel.TryGetListElement(module, expectedName) is { } expectedList)
+        {
+            if (CValueModel.TryGetListElement(module, sourceType.DynamicTypeName) is { } sourceList &&
+                sourceList.CType == expectedList.CType)
+            {
+                return true;
+            }
+            reason = UnsupportedList($"a runtime check against '{expectedName}'");
             return false;
         }
 
@@ -1861,6 +2358,14 @@ internal sealed class CFunctionEmitter(
         name = null;
         reason = null;
 
+        // An index reference used as a value — passed on, compared — is not something the backend
+        // represents; refused rather than guessed at.
+        if (_virtualReferences.ContainsKey(depth))
+        {
+            reason = UnsupportedList("an index reference used as a value");
+            return false;
+        }
+
         // A consumer reading a virtual record generically gets a real cell. Only the operations that know
         // what a virtual is avoid this, so a case nobody thought of costs an allocation, never correctness.
         if (_virtualSlots.ContainsKey(depth))
@@ -1894,10 +2399,11 @@ internal sealed class CFunctionEmitter(
     /// which slots hold a count. Without it the epilogue would have to know which path reached it, and a
     /// borrowed slot released once would be a reference the program never took.
     /// </summary>
-    private void MaterialiseBorrowedSlots(FlowState state)
+    private void MaterialiseBorrowedSlots(FlowState state, int? survivingDepth = null)
     {
+        int surviving = survivingDepth ?? state.Stack.Count;
         // A deferred box is paid here, where every path has to agree on the representation of each slot.
-        for (int depth = 0; depth < state.Stack.Count; depth++)
+        for (int depth = 0; depth < surviving; depth++)
         {
             if (!_scalarSlots.TryGetValue(depth, out IlValueType scalar))
                 continue;
@@ -1918,7 +2424,7 @@ internal sealed class CFunctionEmitter(
             SetBorrowed(depth, false);
         }
 
-        for (int depth = 0; depth < state.Stack.Count; depth++)
+        for (int depth = 0; depth < surviving; depth++)
         {
             if (!IsBorrowed(depth))
                 continue;

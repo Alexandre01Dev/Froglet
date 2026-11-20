@@ -4,6 +4,7 @@ using Froglet.Compilation;
 using Froglet.Compilation.C;
 using Froglet.Hosting;
 using Froglet.Runtime;
+using Froglet.StandardLibrary;
 using Xunit;
 
 namespace Froglet.Tests;
@@ -27,7 +28,11 @@ namespace Froglet.Tests;
 /// </remarks>
 public sealed class CBackendTests
 {
-    private static readonly FletHost Host = new FletHostBuilder().Build();
+    // The standard library is there because List's members — add, length, removeAt — come from it. The
+    // output it would print to goes nowhere: these tests compare results and failure codes, not output.
+    private static readonly FletHost Host = new FletHostBuilder()
+        .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .Build();
 
     [Theory]
     // Arithmetic, a loop and a comparison: the shape every other case is built on.
@@ -293,6 +298,132 @@ public sealed class CBackendTests
             return p.x;
         }
         """, 2)]
+    // Lists, stored by element type. A mix of everything: an empty literal typed by its declaration, add,
+    // indexed assignment, a list of records read by index, length, and iteration over both kinds.
+    [InlineData("""
+        record Particle { x: Int, y: Int }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            values.add(iterations % 7);
+            values[0] = 5;
+            List<Particle> particles = [Particle(x: 1, y: 2)];
+            particles.add(Particle(x: iterations, y: 4));
+            Int total = values[0] + particles[1].x + values.length;
+            for (value in values) { total += value; }
+            for (p in particles) { total += p.y; }
+            return total;
+        }
+        """, 9)]
+    // Growing far past the inline capacity, so the array moves out of the cell and is freed separately.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2];
+            Int index = 0;
+            while (index < iterations) { values.add(index * 3 % 11); index += 1; }
+            Int total = 0;
+            for (value in values) { total += value; }
+            return total * 1000 + values.length;
+        }
+        """, 1000)]
+    // A list changed while it is being iterated is the interpreter's FLET2504, not a read of the new array.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            Int total = 0;
+            for (value in values) {
+                total += value;
+                if (value == 2) { values.add(iterations); }
+            }
+            return total;
+        }
+        """, 4)]
+    // Negative indices count from the end; one past either end is FLET2501.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            return values[-1] + values[-3] + values[iterations];
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            return values[iterations];
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            return values[0 - iterations];
+        }
+        """, 4)]
+    // removeAt hands back what it removed and answers FLET3002 out of bounds; indexOf, contains and clear.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30, 40];
+            Int removed = values.removeAt(iterations);
+            Int found = values.indexOf(30);
+            Int total = removed * 1000 + found * 100 + values.length;
+            if (values.contains(99)) { total += 7; }
+            values.clear();
+            return total + values.length;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20];
+            Int removed = values.removeAt(iterations);
+            return removed;
+        }
+        """, 5)]
+    // A compound assignment through an index, which reads and writes through the same reference.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            Int index = 0;
+            while (index < values.length) {
+                values[index] += iterations * index;
+                index += 1;
+            }
+            return values[0] * 10000 + values[1] * 100 + values[2];
+        }
+        """, 3)]
+    // A list passed into a function, filled there, and handed back: shared, not copied.
+    [InlineData("""
+        fun fill(values: List<Int>, count: Int): List<Int> {
+            Int index = 0;
+            while (index < count) { values.add(index * index); index += 1; }
+            return values;
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            List<Int> same = fill(values, iterations);
+            Int total = 0;
+            for (value in values) { total += value; }
+            return total * 10 + same.length;
+        }
+        """, 12)]
+    // Records in a list updated in place through an index: the array of structs a vertex buffer is.
+    [InlineData("""
+        record Particle { x: Int, velocity: Int }
+        fun kernel(iterations: Int): Int {
+            List<Particle> particles = [];
+            Int index = 0;
+            while (index < 50) { particles.add(Particle(x: index, velocity: index % 7 - 3)); index += 1; }
+            Int step = 0;
+            while (step < iterations) {
+                Int i = 0;
+                while (i < particles.length) {
+                    var p = particles[i];
+                    particles[i] = p with { x: p.x + p.velocity };
+                    i += 1;
+                }
+                step += 1;
+            }
+            Int checksum = 0;
+            for (p in particles) { checksum += p.x; }
+            return checksum;
+        }
+        """, 20)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)

@@ -5,6 +5,7 @@ using Froglet.Compilation;
 using Froglet.Compilation.Il;
 using Froglet.Hosting;
 using Froglet.Runtime;
+using Froglet.StandardLibrary;
 
 namespace FrogletBenchmarks;
 
@@ -117,6 +118,62 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         Int checksum = kernel(iterationCount);
         """;
 
+    /// <summary>A list built with add, rewritten through its indices, then iterated.</summary>
+    private const string ListFrogletSource = """
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            Int index = 0;
+            while (index < iterations) {
+                values.add(index % 97);
+                index += 1;
+            }
+            Int position = 0;
+            while (position < values.length) {
+                values[position] = values[position] * 3;
+                position += 1;
+            }
+            Int checksum = 0;
+            for (value in values) {
+                checksum += value;
+            }
+            return checksum;
+        }
+
+        Int checksum = kernel(iterationCount);
+        """;
+
+    /// <summary>A thousand records in a list, each updated in place through its index on every pass.</summary>
+    private const string ParticlesFrogletSource = """
+        record Particle { x: Int, velocity: Int }
+
+        fun kernel(iterations: Int): Int {
+            List<Particle> particles = [];
+            Int index = 0;
+            while (index < 1000) {
+                particles.add(Particle(x: index, velocity: index % 7 - 3));
+                index += 1;
+            }
+            Int step = 0;
+            Int steps = iterations / 1000;
+            while (step < steps) {
+                Int i = 0;
+                while (i < particles.length) {
+                    var p = particles[i];
+                    particles[i] = p with { x: p.x + p.velocity };
+                    i += 1;
+                }
+                step += 1;
+            }
+            Int checksum = 0;
+            for (p in particles) {
+                checksum += p.x;
+            }
+            return checksum;
+        }
+
+        Int checksum = kernel(iterationCount);
+        """;
+
     private const string PythonSource = """
         import sys
         import time
@@ -194,8 +251,9 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         {
             if (runner.TryRunHandWritten(compiler, source, out _) is { } outcome)
             {
-                results.Add(new BenchmarkResult(
-                    label, outcome.Checksum, outcome.Elapsed, AllocatedBytes: outcome.AllocatedBytes));
+                // Hand-written C allocates with malloc directly, which the runtime's counters never see, so
+                // its allocation is reported as unmeasured rather than as a zero it has not earned.
+                results.Add(new BenchmarkResult(label, outcome.Checksum, outcome.Elapsed));
             }
         }
 
@@ -254,8 +312,11 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
 
     private BenchmarkResult RunFrogletIl()
     {
-        BytecodeModule module = CompileFrogletModule();
-        FletIlCompilationResult compilation = new FletIlCompiler(module).CompileFunction("kernel");
+        // The typed IL tier resolves native members such as List.add through the host, so it gets the same
+        // one the interpreter does.
+        FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
+        BytecodeModule module = CompileFrogletModule(host);
+        FletIlCompilationResult compilation = new FletIlCompiler(module, host).CompileFunction("kernel");
         if (!compilation.IsSuccess)
             throw new InvalidOperationException($"Froglet IL compilation failed: {compilation.FailureReason}");
         Func<long, long> kernel = compilation.Function!.CreateDelegate<Func<long, long>>();
@@ -278,7 +339,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
 
     private BenchmarkResult RunFroglet()
     {
-        FletHost host = new FletHostBuilder().Build();
+        FletHost host = new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
         FletVirtualMachine vm = new(CompileFrogletModule(host), host);
         FletExecutionOptions executionOptions = new()
         {
@@ -293,6 +354,8 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
                     BenchmarkKernel.Record => 192L,
                     BenchmarkKernel.State => 192L,
                     BenchmarkKernel.Step => 256L,
+                    BenchmarkKernel.List => 192L,
+                    BenchmarkKernel.Particles => 192L,
                     _ => 32L
                 } + 10_000L)
         };
@@ -326,10 +389,12 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
             BenchmarkKernel.Record => RecordFrogletSource,
             BenchmarkKernel.State => StateFrogletSource,
             BenchmarkKernel.Step => StepFrogletSource,
+            BenchmarkKernel.List => ListFrogletSource,
+            BenchmarkKernel.Particles => ParticlesFrogletSource,
             _ => FrogletSource
         };
         string source = $"Int iterationCount = {options.Iterations};{Environment.NewLine}{kernelSource}";
-        FletHost compilationHost = host ?? new FletHostBuilder().Build();
+        FletHost compilationHost = host ?? new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
         FletCompilationResult compilation = FletCompilation
             .Create(source, "benchmark.flet")
             .Compile(compilationHost);
@@ -492,8 +557,51 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         return state.Position * 1_000_000 + state.Steps;
     }
 
+    /// <summary>The C# counterpart of the list kernel, with List&lt;long&gt;.</summary>
+    private static long ListNativeKernel(int iterations)
+    {
+        List<long> values = [];
+        for (long index = 0; index < iterations; index++)
+            values.Add(index % 97);
+        for (int position = 0; position < values.Count; position++)
+            values[position] = values[position] * 3;
+        long checksum = 0;
+        foreach (long value in values)
+            checksum += value;
+        return checksum;
+    }
+
+    private sealed record Particle(long X, long Velocity);
+
+    /// <summary>
+    /// The C# counterpart of the particles kernel, with the same record and `with` — so each update allocates
+    /// a new particle, which is what a C# record is. A C# programmer after speed would reach for a mutable
+    /// struct array instead; that is the hand-written C column's job to show.
+    /// </summary>
+    private static long ParticlesNativeKernel(int iterations)
+    {
+        List<Particle> particles = [];
+        for (long index = 0; index < 1000; index++)
+            particles.Add(new Particle(index, index % 7 - 3));
+        long steps = iterations / 1000;
+        for (long step = 0; step < steps; step++)
+        {
+            for (int i = 0; i < particles.Count; i++)
+            {
+                Particle p = particles[i];
+                particles[i] = p with { X = p.X + p.Velocity };
+            }
+        }
+        long checksum = 0;
+        foreach (Particle p in particles)
+            checksum += p.X;
+        return checksum;
+    }
+
     private long RunSelectedNativeKernel(int iterations) => options.Kernel switch
     {
+        BenchmarkKernel.List => ListNativeKernel(iterations),
+        BenchmarkKernel.Particles => ParticlesNativeKernel(iterations),
         BenchmarkKernel.Allocation => AllocationNativeKernel(iterations),
         BenchmarkKernel.Record => RecordNativeKernel(iterations),
         BenchmarkKernel.State => StateNativeKernel(iterations),

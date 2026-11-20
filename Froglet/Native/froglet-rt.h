@@ -249,7 +249,8 @@ typedef enum FrogletKind {
     FROGLET_BOOL,
     FROGLET_INTEGER,
     FROGLET_FLOAT,
-    FROGLET_RECORD
+    FROGLET_RECORD,
+    FROGLET_LIST
 } FrogletKind;
 
 /*
@@ -349,6 +350,37 @@ static inline size_t froglet_cell_size(const FrogletRecordDef *definition) {
         ? (size_t)definition->cell_size
         : froglet_record_size(definition->field_count);
 }
+
+/*
+ * A list: an identity, a version that iteration watches, and its elements laid out by their own type —
+ * int64_t for a List<Int>, the record's value struct for a List<Point> — in one contiguous array. No element
+ * is boxed and none holds a reference, which is what keeps lists in the reference-counted partition: a list
+ * of scalars or of scalar records cannot form a cycle, so its count is exact.
+ *
+ * A list built from a literal holds its first elements inline, in the same allocation as the cell, so a
+ * small list costs one block and comes from the pool like a record does. It moves to a separate array only
+ * when it grows past that, which is the case `add` in a loop exists for.
+ */
+typedef struct FrogletListDef {
+    const char *name;
+    uint8_t element_kind;
+    uint16_t element_size;
+    const FrogletRecordDef *record;
+} FrogletListDef;
+
+typedef struct FrogletList {
+    /* First, at offset zero, exactly as in a record's header: retaining or releasing either kind of cell
+     * touches the same word without knowing which it is. */
+    int32_t references;
+    int32_t version;
+    int64_t count;
+    int64_t capacity;
+    void *items;
+    const FrogletListDef *definition;
+    /* How many elements fit inline after the cell, fixed at creation; it decides the block's size, and so
+     * which pool the block goes back to. */
+    int64_t inline_capacity;
+} FrogletList;
 
 #define FROGLET_OUT_OF_MEMORY "FLET9030"
 #define FROGLET_FIELD_CONTRACT "FLET2005"
@@ -459,7 +491,14 @@ static inline double froglet_as_f64(FrogletValue value) {
     return result;
 }
 
-static inline bool froglet_is_reference(FrogletValue value) { return value.kind == FROGLET_RECORD; }
+static inline bool froglet_is_reference(FrogletValue value) {
+    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST;
+}
+
+static inline FrogletList *froglet_as_list(FrogletValue value) { return (FrogletList *)value.payload.reference; }
+
+/* The count both kinds of cell keep first. A pointer to a struct converts to a pointer to its first member. */
+static inline int32_t *froglet_references_of(FrogletValue value) { return (int32_t *)value.payload.reference; }
 
 static inline FrogletRecord *froglet_as_record(FrogletValue value) {
     return (FrogletRecord *)value.payload.reference;
@@ -468,11 +507,12 @@ static inline FrogletRecord *froglet_as_record(FrogletValue value) {
 /* Retains a value that is about to be stored in a second place. A scalar has nothing to retain. */
 static inline FrogletValue froglet_retain(FrogletValue value) {
     if (froglet_is_reference(value))
-        froglet_as_record(value)->header.references++;
+        (*froglet_references_of(value))++;
     return value;
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record);
+FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list);
 
 /*
  * Releases what a slot holds and empties it. Emptying matters: the generated C releases every slot it
@@ -490,10 +530,12 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
     *slot = froglet_null();
     if (!froglet_is_reference(value))
         return;
-    FrogletRecord *record = froglet_as_record(value);
-    if (--record->header.references > 0)
+    if (--*froglet_references_of(value) > 0)
         return;
-    froglet_release_cell(record);
+    if (value.kind == FROGLET_LIST)
+        froglet_release_list(froglet_as_list(value));
+    else
+        froglet_release_cell(froglet_as_record(value));
 }
 
 /*
@@ -517,9 +559,13 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                 record->fields[index] = froglet_null();
                 if (!froglet_is_reference(field))
                     continue;
-                FrogletRecord *child = froglet_as_record(field);
-                if (--child->header.references != 0)
+                if (--*froglet_references_of(field) != 0)
                     continue;
+                if (field.kind == FROGLET_LIST) {
+                    froglet_release_list(froglet_as_list(field));
+                    continue;
+                }
+                FrogletRecord *child = froglet_as_record(field);
                 /* The last field continues the loop instead of recursing, so a chain is walked flat. */
                 if (index + 1 == field_count)
                     next = child;
@@ -541,6 +587,30 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
             free(record);
         }
         record = next;
+    }
+}
+
+static inline size_t froglet_list_block_size(const FrogletListDef *definition, int64_t inline_capacity) {
+    return sizeof(FrogletList) + (size_t)inline_capacity * definition->element_size;
+}
+
+/*
+ * Frees a list whose count reached zero. Its elements hold no references, so there is nothing to walk: the
+ * separate array goes back to the system if the list grew into one, and the cell to its pool.
+ */
+FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
+    if (list->items != (void *)(list + 1))
+        free(list->items);
+    FROGLET_ON_DEAD();
+    size_t block = froglet_list_block_size(list->definition, list->inline_capacity);
+    int32_t pool_class = froglet_pool_class(block);
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < FROGLET_POOL_CAPACITY) {
+        FrogletRecord *cell = (FrogletRecord *)(void *)list;
+        cell->header.pool_next = froglet_pool[pool_class];
+        froglet_pool[pool_class] = cell;
+        froglet_pool_depth[pool_class]++;
+    } else {
+        free(list);
     }
 }
 
@@ -712,6 +782,118 @@ static inline void froglet_slot_write(
     }
 }
 
+/*
+ * Allocates an empty list with room for `capacity` elements inline. The emitter writes the elements of a
+ * literal straight into the items and sets the count afterwards.
+ */
+static inline FrogletValue froglet_list_new(
+        const FrogletListDef *definition, int64_t capacity, FrogletStatus *status) {
+    size_t block = froglet_list_block_size(definition, capacity);
+    int32_t pool_class = froglet_pool_class(block);
+    FrogletList *list;
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
+        list = (FrogletList *)(void *)froglet_pool[pool_class];
+        froglet_pool[pool_class] = froglet_pool[pool_class]->header.pool_next;
+        froglet_pool_depth[pool_class]--;
+        FROGLET_ON_REUSE();
+    } else {
+        list = (FrogletList *)malloc(block);
+        if (list == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not be allocated.");
+            return froglet_null();
+        }
+        FROGLET_ON_ALLOCATE(block);
+    }
+
+    FROGLET_ON_LIVE();
+    list->references = 1;
+    list->version = 0;
+    list->count = 0;
+    list->capacity = capacity;
+    list->inline_capacity = capacity;
+    list->items = (void *)(list + 1);
+    list->definition = definition;
+
+    FrogletValue value = froglet_null();
+    value.payload.reference = list;
+    value.kind = FROGLET_LIST;
+    return value;
+}
+
+/* Every mutation moves the version on, which is what lets iteration notice a list changing under it. The
+ * arithmetic is unsigned so it wraps as .NET's unchecked `Version++` does, rather than overflowing. */
+static inline void froglet_list_touch(FrogletList *list) {
+    list->version = (int32_t)((uint32_t)list->version + 1u);
+}
+
+/*
+ * Makes room for one more element, doubling the array. Out of line in effect — it is the rare branch of
+ * `add` — but kept inline-able so the common case, room already there, is a compare and a store.
+ */
+static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *status) {
+    if (list->count < list->capacity)
+        return true;
+    int64_t grown = list->capacity < 4 ? 4 : list->capacity * 2;
+    size_t element = list->definition->element_size;
+    if (grown > (int64_t)(SIZE_MAX / 2 / (element == 0 ? 1 : element))) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not grow.");
+        return false;
+    }
+    void *items = malloc((size_t)grown * element);
+    if (items == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not grow.");
+        return false;
+    }
+    /* Counted like any cell: a growing list's array is memory taken from the system, and leaving it out
+     * made a 300 000-element list report zero bytes. */
+    FROGLET_ON_ALLOCATE((size_t)grown * element);
+    if (list->count > 0)
+        memcpy(items, list->items, (size_t)list->count * element);
+    if (list->items != (void *)(list + 1))
+        free(list->items);
+    list->items = items;
+    list->capacity = grown;
+    return true;
+}
+
+#define FROGLET_LIST_INDEX "FLET2501"
+#define FROGLET_LIST_MODIFIED "FLET2504"
+#define FROGLET_LIST_REMOVE_INDEX "FLET3002"
+#define FROGLET_ITERATION_INDEX "FLET9022"
+
+/*
+ * The element position an index names, or -1 with the given failure. A negative index counts from the end,
+ * as it does on the virtual machine; the arithmetic cannot overflow because the count is non-negative.
+ */
+static inline int64_t froglet_list_slot(
+        const FrogletList *list, int64_t index, const char *code, const char *message, FrogletStatus *status) {
+    if (index < 0)
+        index += list->count;
+    if (index < 0 || index >= list->count) {
+        froglet_fail(status, code, message);
+        return -1;
+    }
+    return index;
+}
+
+/* Removes the element at a position already checked, closing the gap. */
+static inline void froglet_list_remove_slot(FrogletList *list, int64_t slot) {
+    size_t element = list->definition->element_size;
+    char *items = (char *)list->items;
+    memmove(items + (size_t)slot * element, items + (size_t)(slot + 1) * element,
+        (size_t)(list->count - slot - 1) * element);
+    list->count--;
+    froglet_list_touch(list);
+}
+
+/* `clear` moves the version only when there was something to clear, as FletList.Clear does. */
+static inline void froglet_list_clear(FrogletList *list) {
+    if (list->count == 0)
+        return;
+    list->count = 0;
+    froglet_list_touch(list);
+}
+
 /* Answers a resolved field contract. The resolution itself was done by the compiler, once, per name. */
 static inline bool froglet_check_accepts(const FrogletFieldCheck *check, FrogletValue value) {
     if (value.kind == FROGLET_NULL)
@@ -865,6 +1047,9 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
                 return froglet_eq_f64(froglet_as_f64(left), froglet_as_f64(right));
             case FROGLET_RECORD:
                 break;
+            case FROGLET_LIST:
+                /* A list is mutable and has an identity; FletValue.Equals compares two by reference. */
+                return left.payload.reference == right.payload.reference;
             default:
                 return false;
         }
@@ -1002,5 +1187,33 @@ FROGLET_DEFINE_DYNAMIC_COMPARISON(less, <)
 FROGLET_DEFINE_DYNAMIC_COMPARISON(less_or_equal, <=)
 FROGLET_DEFINE_DYNAMIC_COMPARISON(greater, >)
 FROGLET_DEFINE_DYNAMIC_COMPARISON(greater_or_equal, >=)
+
+/*
+ * The first position holding a value, or -1, for a list of scalars. Floats compare with double.Equals
+ * semantics — NaN finds NaN — because FletList.IndexOf goes through FletValue.Equals.
+ */
+static inline int64_t froglet_list_index_of_i64(const FrogletList *list, int64_t value) {
+    const int64_t *items = (const int64_t *)list->items;
+    for (int64_t index = 0; index < list->count; index++)
+        if (items[index] == value)
+            return index;
+    return -1;
+}
+
+static inline int64_t froglet_list_index_of_f64(const FrogletList *list, double value) {
+    const double *items = (const double *)list->items;
+    for (int64_t index = 0; index < list->count; index++)
+        if (froglet_eq_f64(items[index], value))
+            return index;
+    return -1;
+}
+
+static inline int64_t froglet_list_index_of_bool(const FrogletList *list, bool value) {
+    const bool *items = (const bool *)list->items;
+    for (int64_t index = 0; index < list->count; index++)
+        if (items[index] == value)
+            return index;
+    return -1;
+}
 
 #endif /* FROGLET_RT_H */

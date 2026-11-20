@@ -158,6 +158,76 @@ internal static class HandWrittenCKernels
         }
         """;
 
+    /// <summary>
+    /// The allocation kernel as a C programmer would write it: the records are gone and the list of three is
+    /// an array on the stack.
+    /// </summary>
+    internal const string Allocation = """
+        #include "froglet-rt.h"
+
+        int64_t hand_written_kernel(int64_t iterations, FrogletStatus *status) {
+            int64_t checksum = 0;
+            for (int64_t index = 0; index < iterations; index++) {
+                int64_t box_value = froglet_rem_i64(index, 97, status);
+                int64_t box_tag = froglet_rem_i64(index, 7, status);
+                int64_t moved_value = froglet_add_i64(box_value, 1, status);
+                int64_t items[3] = { box_value, moved_value, box_tag };
+                int64_t sum = froglet_add_i64(froglet_add_i64(items[0], items[1], status), items[2], status);
+                checksum = froglet_add_i64(checksum, sum, status);
+                if (froglet_failed(status)) return 0;
+            }
+            return checksum;
+        }
+        """;
+
+    /// <summary>The list kernel by hand: a growable int64_t array, doubled as it fills.</summary>
+    internal const string List = """
+        #include "froglet-rt.h"
+
+        int64_t hand_written_kernel(int64_t iterations, FrogletStatus *status) {
+            int64_t capacity = 4, count = 0;
+            int64_t *values = (int64_t *)malloc((size_t)capacity * sizeof(int64_t));
+            for (int64_t index = 0; index < iterations; index++) {
+                if (count == capacity) {
+                    capacity *= 2;
+                    values = (int64_t *)realloc(values, (size_t)capacity * sizeof(int64_t));
+                }
+                values[count++] = froglet_rem_i64(index, 97, status);
+            }
+            for (int64_t position = 0; position < count; position++)
+                values[position] = froglet_mul_i64(values[position], 3, status);
+            int64_t checksum = 0;
+            for (int64_t position = 0; position < count; position++)
+                checksum = froglet_add_i64(checksum, values[position], status);
+            free(values);
+            return froglet_failed(status) ? 0 : checksum;
+        }
+        """;
+
+    /// <summary>The particles kernel by hand: a struct array updated in place.</summary>
+    internal const string Particles = """
+        #include "froglet-rt.h"
+
+        typedef struct HandParticle { int64_t x, velocity; } HandParticle;
+
+        int64_t hand_written_kernel(int64_t iterations, FrogletStatus *status) {
+            HandParticle *particles = (HandParticle *)malloc(1000 * sizeof(HandParticle));
+            for (int64_t index = 0; index < 1000; index++) {
+                particles[index].x = index;
+                particles[index].velocity = froglet_sub_i64(froglet_rem_i64(index, 7, status), 3, status);
+            }
+            int64_t steps = iterations / 1000;
+            for (int64_t step = 0; step < steps; step++)
+                for (int64_t i = 0; i < 1000; i++)
+                    particles[i].x = froglet_add_i64(particles[i].x, particles[i].velocity, status);
+            int64_t checksum = 0;
+            for (int64_t i = 0; i < 1000; i++)
+                checksum = froglet_add_i64(checksum, particles[i].x, status);
+            free(particles);
+            return froglet_failed(status) ? 0 : checksum;
+        }
+        """;
+
     /// <summary>The integer kernel: checked arithmetic in a loop, no record and nothing allocated.</summary>
     internal const string Integer = """
         #include "froglet-rt.h"
@@ -181,8 +251,9 @@ internal static class HandWrittenCKernels
         BenchmarkKernel.Integer => [("C by hand", Integer)],
         BenchmarkKernel.State => [("C by hand, optimised", State)],
         BenchmarkKernel.Step => [("C by hand, optimised", Step)],
-        // The allocation kernel builds a list, which the native runtime has no representation for, so a
-        // hand-written counterpart would have to invent one and would no longer be the same program.
+        BenchmarkKernel.Allocation => [("C by hand, optimised", Allocation)],
+        BenchmarkKernel.List => [("C by hand", List)],
+        BenchmarkKernel.Particles => [("C by hand, struct array", Particles)],
         _ => []
     };
 }
