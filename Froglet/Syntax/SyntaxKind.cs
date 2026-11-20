@@ -168,5 +168,7 @@ public enum SyntaxKind
     ResultPropagationExpression,
     TypeParameterList,
     TypeKeyword,
-    NewtypeDeclaration
+    NewtypeDeclaration,
+    RecordPattern,
+    RecordFieldPattern
 }

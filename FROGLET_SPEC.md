@@ -849,7 +849,25 @@ stack, only when the depths match and nothing below differs, only on uncondition
 function that opens an exception region — a jump crossing one is emitted as `leave`, which empties the
 evaluation stack. Outside that shape the join still reports `FLETIL1305`. Matching the built-in `Result`
 against an `Any` subject emits a jump outside the function body, which the analysis refuses
-(`FLETIL1603`). Match-based type narrowing is not implemented.
+(`FLETIL1603`).
+
+A record pattern `Person { name, age: 37 }` matches a value of that record whose listed fields match: a field written
+alone binds a variable of the same name, `field: pattern` matches the field against any nested pattern (literal, `_`,
+binding, enum variant or another record pattern), and fields that are not listed are not tested. It can be a whole arm,
+an enum payload (`Shape.Line(Point { x, y }, _)`) or a field of another record pattern, and generic records bind their
+fields at the subject's instantiated types. A record pattern whose subject is not statically that record (an `Any`, a
+nullable record, a type parameter) tests the record's nominal identity at runtime first. An unknown record or field, a
+field listed twice, and a record pattern on a value of another static type report `FLET1248`. A record pattern whose
+field patterns all match every value covers its record type, so it makes the match exhaustive and later arms
+unreachable (`FLET1255`).
+
+When the subject is a variable, each arm sees it narrowed to what the arm's pattern established, as the then-branch of
+`if (x != null)` does: an enum-variant or record pattern narrows an `Any` subject to that enum or record and a nullable
+subject to its value type, a non-null literal removes absence, and `_` and every arm after a `null` arm see the value
+type (`match (name) { null => "anon", _ => name.toUpper() }`). Patterns are resolved against the subject's value type,
+and absence is covered by a `null` arm or `_`, so a nullable enum or record subject is exhaustive once every variant and
+`null` are covered; otherwise `FLET1254` lists `null` among the missing cases. The narrowing lasts for the arm only:
+there is no flow narrowing after the whole `match`, just as there is none after an `if` statement.
 
 Range starts are inclusive and ends are exclusive. Bounds and the optional step are evaluated once. The default step
 is `1`; zero is invalid. `step` is a contextual keyword, so event parameters and variables may still use that name.
@@ -1789,7 +1807,10 @@ matchExpression = "match", "(", expression, ")", "{", separators,
                   matchValueArm, {matchSeparator, matchValueArm}, [matchSeparator], "}" ;
 matchValueArm   = matchPattern, "=>", expression ;
 matchPattern    = ["+" | "-"], (INTEGER | FLOAT) | STRING | "true" | "false" | "null"
-                | enumVariantPattern | "_" ;
+                | enumVariantPattern | recordPattern | "_" ;
+recordPattern   = IDENTIFIER, [".", IDENTIFIER], "{", separators,
+                  [fieldPattern, {",", separators, fieldPattern}], [separators], "}" ;
+fieldPattern    = IDENTIFIER, [":", matchPattern] ;
 enumVariantPattern = qualifiedVariant | contextualVariant | unqualifiedVariant ;
 qualifiedVariant = IDENTIFIER, ".", IDENTIFIER, [enumPayload] ;
 contextualVariant = ".", IDENTIFIER, [enumPayload] ;
@@ -1864,8 +1885,8 @@ An expression beginning with a map literal in statement position must be parenth
 `match` is contextual and recognized only when the first arm starts with a literal, enum/Result variant, or `_`
 followed by `=>`; this keeps existing `match(...) { children }` calls intact. At statement start, match arms may contain
 blocks; in a value context they contain expressions only. Enum and `Ok`/`Err` patterns, including payload binding, and
-postfix `?` are implemented. Record values can be carried as enum or Result payloads; records do not yet have a
-field-pattern syntax. `record` is contextual: it starts a declaration only when followed by a type name and `{`.
+postfix `?` are implemented. Record values can be carried as enum or Result payloads and matched with record patterns;
+a first arm that is a record pattern followed by `=>` also starts a `match`. `record` is contextual: it starts a declaration only when followed by a type name and `{`.
 `with` is contextual as a postfix copy-update before `{`, so both words remain usable as identifiers elsewhere. `type` is
 contextual too: it starts a newtype declaration only at statement start when followed by a name and `=`, so
 `var type = 1`, `type = 2` and a parameter named `type` keep their meaning; as a consequence a type literally named

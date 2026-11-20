@@ -93,7 +93,13 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   indexing, slicing (into a fresh `List<T>`) and iteration work unchanged, mutation through the view is refused
   statically (`FLET1289`), covariant in the element and the map value (keys invariant), never assignable back to the
   mutable collection; erased to the raw collection at runtime, with VM/IL differential tests
-- [ ] Match-based type narrowing, enum imports and record field patterns remain open A7 work
+- [x] Record field patterns in `match` arms (`Person { name, age: 37 }`, nested in enum payloads and other record
+  patterns, generic records at the subject's instantiated types, runtime identity test only when the subject is not
+  statically the record) with irrefutable record patterns counting as exhaustive (`FLET1248`); per-arm narrowing of a
+  variable subject (variant/record patterns narrow `Any` and nullable subjects, non-null literals and arms after a
+  `null` arm remove absence) and nullable enum/record subjects exhaustive once `null` is covered; VM/IL differential
+  tests
+- [ ] Enum imports remain open A7 work
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns

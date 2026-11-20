@@ -7,52 +7,91 @@ namespace Froglet.Compilation;
 
 internal sealed partial class BytecodeCompiler
 {
+    /// <summary>
+    /// One step from a match subject to a nested value: an enum payload slot, or a record field.
+    /// </summary>
+    private readonly record struct MatchPathStep(bool IsRecordField, int Index, int RecordId)
+    {
+        public static MatchPathStep Payload(int index) => new(false, index, -1);
+        public static MatchPathStep Field(int index, int recordId) => new(true, index, recordId);
+    }
+
     private string InferMatchExpressionType(ExpressionSyntax subject, IReadOnlyList<MatchArmSyntax> arms)
     {
         string subjectType = InferExpressionType(subject);
         string? result = FletTypeFacts.Never;
-        foreach (MatchArmSyntax arm in arms)
+        for (int index = 0; index < arms.Count; index++)
         {
+            MatchArmSyntax arm = arms[index];
             if (arm.Value is not null)
-                result = FindIfExpressionType(result!, InferMatchArmValueType(arm, subjectType));
+                result = FindIfExpressionType(result!, InferMatchArmValueType(subject, arms, index, subjectType));
             if (result is null)
                 return FletTypeFacts.Any;
         }
         return result;
     }
 
-    private string InferMatchArmValueType(MatchArmSyntax arm, string subjectType)
+    private string InferMatchArmValueType(ExpressionSyntax subject, IReadOnlyList<MatchArmSyntax> arms, int armIndex,
+        string subjectType)
     {
+        MatchArmSyntax arm = arms[armIndex];
+        Dictionary<string, VariableSymbol>? narrowing = CreateMatchNarrowingScope(subject, subjectType, arms, armIndex);
+        if (narrowing is not null)
+            _scopes.Add(narrowing);
         _scopes.Add(new Dictionary<string, VariableSymbol>(StringComparer.Ordinal));
-        if (arm.VariantPattern is EnumVariantPatternSyntax pattern &&
-            TryResolvePatternVariant(pattern, subjectType, out EnumBuilder? enumBuilder, out _,
-                out FletEnumVariantDefinition? variant) && enumBuilder is not null && variant is not null)
-        {
-            AddPatternBindingSymbols(pattern, enumBuilder, variant, _scopes[^1], subjectType);
-        }
+        if (arm.VariantPattern is not null)
+            AddPatternBindingSymbols(arm.VariantPattern, GetPatternSubjectType(subjectType, arms), _scopes[^1]);
         string type = InferExpressionType(arm.Value!);
         _scopes.RemoveAt(_scopes.Count - 1);
+        if (narrowing is not null)
+            _scopes.RemoveAt(_scopes.Count - 1);
         return type;
     }
 
-    private void AddPatternBindingSymbols(EnumVariantPatternSyntax pattern, EnumBuilder enumBuilder,
-        FletEnumVariantDefinition variant, Dictionary<string, VariableSymbol> scope, string subjectType)
+    /// <summary>Adds the static symbols a pattern binds, for type inference of the arm's value.</summary>
+    private void AddPatternBindingSymbols(MatchPatternSyntax pattern, string? staticType,
+        Dictionary<string, VariableSymbol> scope)
     {
-        int count = Math.Min(pattern.PayloadPatterns.Count, variant.PayloadTypes.Count);
-        for (int index = 0; index < count; index++)
+        switch (pattern)
         {
-            MatchPatternSyntax child = pattern.PayloadPatterns[index];
-            string type = GetResultPayloadType(enumBuilder, variant, index, subjectType);
-            if (child is MatchBindingPatternSyntax binding)
+            case MatchBindingPatternSyntax binding:
             {
+                string type = staticType ?? FletTypeFacts.Any;
                 scope.TryAdd(binding.Identifier.Text, new VariableSymbol(0, true, VariableStorage.Local, type, type));
+                break;
             }
-            else if (child is EnumVariantPatternSyntax nested &&
-                     TryResolvePatternVariant(nested, type, out EnumBuilder? nestedEnum, out _,
-                         out FletEnumVariantDefinition? nestedVariant) && nestedEnum is not null &&
-                     nestedVariant is not null)
+            case EnumVariantPatternSyntax variantPattern
+                when TryResolvePatternVariant(variantPattern, staticType, out EnumBuilder? enumBuilder, out _,
+                    out FletEnumVariantDefinition? variant) && enumBuilder is not null && variant is not null:
             {
-                AddPatternBindingSymbols(nested, nestedEnum, nestedVariant, scope, type);
+                int count = Math.Min(variantPattern.PayloadPatterns.Count, variant.PayloadTypes.Count);
+                for (int index = 0; index < count; index++)
+                {
+                    AddPatternBindingSymbols(variantPattern.PayloadPatterns[index],
+                        GetResultPayloadType(enumBuilder, variant, index, staticType), scope);
+                }
+                break;
+            }
+            case RecordPatternSyntax recordPattern
+                when TryResolveRecord(recordPattern.TypeName, out RecordBuilder? record) && record is not null:
+            {
+                string recordType = GetRecordPatternValueType(record, staticType);
+                foreach (RecordFieldPatternSyntax field in recordPattern.Fields)
+                {
+                    if (!TryGetRecordField(record, field.FieldName.Text, out int fieldIndex))
+                        continue;
+                    string fieldType = GetRecordFieldType(record, fieldIndex, recordType);
+                    if (field.Pattern is null)
+                    {
+                        scope.TryAdd(field.FieldName.Text,
+                            new VariableSymbol(0, true, VariableStorage.Local, fieldType, fieldType));
+                    }
+                    else
+                    {
+                        AddPatternBindingSymbols(field.Pattern, fieldType, scope);
+                    }
+                }
+                break;
             }
         }
     }
@@ -60,11 +99,15 @@ internal sealed partial class BytecodeCompiler
     private void CompileMatch(ExpressionSyntax subject, IReadOnlyList<MatchArmSyntax> arms, TextSpan span,
         bool valueRequired, string? expectedType = null)
     {
-        string subjectType = InferExpressionType(subject);
+        string declaredSubjectType = InferExpressionType(subject);
+        // Patterns are resolved against the value type; absence is covered separately, by a `null` arm or `_`, so a
+        // nullable enum or record subject can be exhaustive once its null case is handled.
+        string subjectType = GetPatternSubjectType(declaredSubjectType, arms);
+        bool subjectIsNullable = FletTypeFacts.IsNullableType(declaredSubjectType);
         bool hasWildcard = arms.Any(arm => arm.Wildcard is not null);
         bool hasTrue = arms.Any(arm => IsBooleanPattern(arm, SyntaxKind.TrueKeyword));
         bool hasFalse = arms.Any(arm => IsBooleanPattern(arm, SyntaxKind.FalseKeyword));
-        bool exhaustiveBool = subjectType == FletTypeFacts.Bool && hasTrue && hasFalse;
+        bool exhaustiveBool = declaredSubjectType == FletTypeFacts.Bool && hasTrue && hasFalse;
         bool hasEnum = TryResolveEnum(subjectType, out EnumBuilder? enumBuilder) && enumBuilder is not null;
         HashSet<int> coveredVariants = [];
         HashSet<string> seenPatternKeys = new(StringComparer.Ordinal);
@@ -73,11 +116,15 @@ internal sealed partial class BytecodeCompiler
         bool analysisSawTrue = false;
         bool analysisSawFalse = false;
         bool seenWildcard = false;
+        bool coveredByRecordPattern = false;
 
         foreach (MatchArmSyntax arm in arms)
         {
             if (seenWildcard)
                 Report("FLET1255", "This match arm is unreachable after '_'.", arm.Span);
+            else if (coveredByRecordPattern)
+                Report("FLET1255", "This match arm is unreachable after a record pattern that matches every value.",
+                    arm.Span);
             if (arm.Wildcard is not null)
             {
                 if (seenWildcard)
@@ -94,6 +141,16 @@ internal sealed partial class BytecodeCompiler
                 analysisSawTrue |= IsBooleanPattern(arm, SyntaxKind.TrueKeyword);
                 analysisSawFalse |= IsBooleanPattern(arm, SyntaxKind.FalseKeyword);
                 seenBoolCoverage |= analysisSawTrue && analysisSawFalse;
+                continue;
+            }
+            if (arm.VariantPattern is RecordPatternSyntax recordPattern)
+            {
+                if (ValidateRecordPattern(recordPattern, subjectType, topLevel: true))
+                {
+                    if (!seenPatternKeys.Add(GetNestedPatternKey(recordPattern)))
+                        Report("FLET1255", "Duplicate record pattern match arm.", arm.Span);
+                    coveredByRecordPattern |= IsIrrefutablePattern(recordPattern, subjectType);
+                }
                 continue;
             }
             if (arm.VariantPattern is not EnumVariantPatternSyntax variantPattern)
@@ -115,6 +172,7 @@ internal sealed partial class BytecodeCompiler
             }
             if (variant is null)
                 continue;
+            ValidateNestedPatterns(variantPattern, patternEnum!, variant, subjectType);
             string patternKey = GetPatternKey(patternEnum!, variantPattern);
             if (!seenPatternKeys.Add(patternKey) || coveredVariants.Contains(variantIndex))
                 Report("FLET1255", $"Enum variant '{patternEnum!.Name}.{variant.Name}' is matched more than once or " +
@@ -124,21 +182,26 @@ internal sealed partial class BytecodeCompiler
                 Report("FLET1256", $"Pattern '{variant.Name}' expects {variant.PayloadTypes.Count} payload pattern(s), " +
                     $"but received {variantPattern.PayloadPatterns.Count}.", arm.Span);
             }
-            if (PatternCoversWholeVariant(variantPattern, variant))
+            if (PatternCoversWholeVariant(variantPattern, patternEnum!, variant, subjectType))
                 coveredVariants.Add(variantIndex);
         }
 
-        bool exhaustiveEnum = hasEnum && coveredVariants.Count == enumBuilder!.Variants.Count;
-        if (!hasWildcard && !exhaustiveBool && !exhaustiveEnum)
+        bool nullCovered = !subjectIsNullable || arms.Any(IsNullPattern);
+        bool exhaustiveEnum = hasEnum && nullCovered && coveredVariants.Count == enumBuilder!.Variants.Count;
+        bool exhaustiveRecord = coveredByRecordPattern && nullCovered;
+        if (!hasWildcard && !exhaustiveBool && !exhaustiveEnum && !exhaustiveRecord)
         {
             if (hasEnum)
             {
                 string[] missing = enumBuilder!.Variants.Select((variant, index) => (variant, index))
                     .Where(item => !coveredVariants.Contains(item.index))
-                    .Select(item => item.variant.Name).ToArray();
-                Report("FLET1254", $"Match on '{enumBuilder.Name}' is not exhaustive; missing: " +
+                    .Select(item => item.variant.Name)
+                    .Concat(nullCovered ? [] : ["null"]).ToArray();
+                Report("FLET1254", $"Match on '{declaredSubjectType}' is not exhaustive; missing: " +
                     string.Join(", ", missing) + ".", span);
             }
+            else if (coveredByRecordPattern)
+                Report("FLET1254", $"Match on '{declaredSubjectType}' is not exhaustive; missing: null.", span);
             else
                 Report("FLET1250", "A match requires '_' unless a Bool subject covers both true and false.", span);
         }
@@ -146,11 +209,12 @@ internal sealed partial class BytecodeCompiler
         string? resultType = FletTypeFacts.Never;
         if (valueRequired)
         {
-            foreach (MatchArmSyntax arm in arms)
+            for (int armIndex = 0; armIndex < arms.Count; armIndex++)
             {
+                MatchArmSyntax arm = arms[armIndex];
                 if (arm.Value is null)
                     continue;
-                string armType = InferMatchArmValueType(arm, subjectType);
+                string armType = InferMatchArmValueType(subject, arms, armIndex, declaredSubjectType);
                 string? joined = FindIfExpressionType(resultType!, armType);
                 if (joined is null)
                 {
@@ -166,14 +230,15 @@ internal sealed partial class BytecodeCompiler
         CompileExpression(subject);
         if (!hasWildcard && exhaustiveBool)
             EmitTypeCheck(FletTypeFacts.Bool, subject.Span);
-        else if (!hasWildcard && exhaustiveEnum)
-            EmitTypeCheck(subjectType, subject.Span);
+        else if (!hasWildcard && (exhaustiveEnum || exhaustiveRecord))
+            EmitTypeCheck(declaredSubjectType, subject.Span);
 
         List<int> endJumps = [];
         List<int> previousFailures = [];
         bool seenTrue = false;
         bool seenFalse = false;
         bool hasUnconditional = false;
+        bool nullHandled = !subjectIsNullable;
         HashSet<int> matchedVariants = [];
         for (int armIndex = 0; armIndex < arms.Count; armIndex++)
         {
@@ -188,17 +253,25 @@ internal sealed partial class BytecodeCompiler
                 (IsBooleanPattern(arm, SyntaxKind.TrueKeyword) || IsBooleanPattern(arm, SyntaxKind.FalseKeyword));
             bool enumFinal = false;
             if (hasEnum && arm.VariantPattern is EnumVariantPatternSyntax enumPattern &&
-                TryResolvePatternVariant(enumPattern, subjectType, out _, out int armVariantIndex,
-                    out FletEnumVariantDefinition? armVariant) && armVariant is not null &&
-                PatternCoversWholeVariant(enumPattern, armVariant))
+                TryResolvePatternVariant(enumPattern, subjectType, out EnumBuilder? armEnum, out int armVariantIndex,
+                    out FletEnumVariantDefinition? armVariant) && armEnum is not null && armVariant is not null &&
+                PatternCoversWholeVariant(enumPattern, armEnum, armVariant, subjectType))
             {
                 matchedVariants.Add(armVariantIndex);
-                enumFinal = exhaustiveEnum && matchedVariants.Count == enumBuilder!.Variants.Count;
+                // Only once absence has been ruled out can covering every variant stand in for a test.
+                enumFinal = exhaustiveEnum && nullHandled && matchedVariants.Count == enumBuilder!.Variants.Count;
             }
-            bool unconditional = arm.Wildcard is not null || boolFinal || enumFinal;
+            bool recordFinal = exhaustiveRecord && nullHandled && arm.VariantPattern is RecordPatternSyntax armRecord &&
+                IsIrrefutablePattern(armRecord, subjectType);
+            bool unconditional = arm.Wildcard is not null || boolFinal || enumFinal || recordFinal;
             if (!unconditional)
             {
-                if (arm.VariantPattern is EnumVariantPatternSyntax variantPattern && hasEnum)
+                if (arm.VariantPattern is RecordPatternSyntax recordPattern)
+                {
+                    CompilePatternTests(recordPattern, subjectIsNullable ? declaredSubjectType : subjectType, [],
+                        previousFailures);
+                }
+                else if (arm.VariantPattern is EnumVariantPatternSyntax variantPattern && hasEnum)
                 {
                     CompileEnumPatternTests(variantPattern, enumBuilder!, subjectType, [], previousFailures, arm.Span);
                 }
@@ -230,6 +303,10 @@ internal sealed partial class BytecodeCompiler
                 hasUnconditional = true;
             }
 
+            Dictionary<string, VariableSymbol>? narrowing =
+                CreateMatchNarrowingScope(subject, declaredSubjectType, arms, armIndex);
+            if (narrowing is not null)
+                _scopes.Add(narrowing);
             _scopes.Add(new Dictionary<string, VariableSymbol>(StringComparer.Ordinal));
             if (arm.VariantPattern is EnumVariantPatternSyntax bindingPattern &&
                 TryResolvePatternVariant(bindingPattern, hasEnum ? subjectType : null, out EnumBuilder? bindingEnum,
@@ -239,6 +316,10 @@ internal sealed partial class BytecodeCompiler
                 if (!unconditional && !hasEnum)
                     CompileEnumPatternTests(bindingPattern, bindingEnum, subjectType, [], [], arm.Span);
                 BindEnumPattern(bindingPattern, bindingEnum, bindingVariant, subjectType, [], arm.Span);
+            }
+            else if (arm.VariantPattern is RecordPatternSyntax bindingRecord)
+            {
+                BindPattern(bindingRecord, subjectType, []);
             }
             Emit(OpCode.Pop, arm.Span);
             if (arm.Body is not null)
@@ -252,11 +333,14 @@ internal sealed partial class BytecodeCompiler
                 CompileExpressionStatement(new ExpressionStatementSyntax(arm.Value));
             endJumps.Add(EmitJump(OpCode.Jump, arm.Span));
             _scopes.RemoveAt(_scopes.Count - 1);
+            if (narrowing is not null)
+                _scopes.RemoveAt(_scopes.Count - 1);
+            nullHandled |= IsNullPattern(arm);
         }
         foreach (int failure in previousFailures)
             PatchJump(failure, _instructions.Count);
 
-        if (!hasUnconditional && !exhaustiveEnum && !exhaustiveBool)
+        if (!hasUnconditional && !exhaustiveEnum && !exhaustiveBool && !exhaustiveRecord)
         {
             // Reached only for a diagnosed non-exhaustive match; keep the bytecode stack balanced.
             Emit(OpCode.Pop, span);
@@ -266,6 +350,12 @@ internal sealed partial class BytecodeCompiler
         foreach (int jump in endJumps)
             PatchJump(jump, _instructions.Count);
     }
+
+    private static string GetPatternSubjectType(string subjectType, IReadOnlyList<MatchArmSyntax> arms) =>
+        FletTypeFacts.GetNonNullableTypeName(subjectType);
+
+    private static bool IsNullPattern(MatchArmSyntax arm) =>
+        arm.Pattern is LiteralExpressionSyntax { LiteralToken.Kind: SyntaxKind.NullKeyword };
 
     private bool TryResolvePatternVariant(EnumVariantPatternSyntax pattern, string? inferredEnumName,
         out EnumBuilder? enumBuilder, out int variantIndex, out FletEnumVariantDefinition? variant)
@@ -283,13 +373,45 @@ internal sealed partial class BytecodeCompiler
         return variant is not null;
     }
 
-    private static bool PatternCoversWholeVariant(EnumVariantPatternSyntax pattern,
-        FletEnumVariantDefinition variant) =>
-        pattern.PayloadPatterns.Count == variant.PayloadTypes.Count &&
-        pattern.PayloadPatterns.All(IsIrrefutablePayloadPattern);
+    private bool PatternCoversWholeVariant(EnumVariantPatternSyntax pattern, EnumBuilder enumBuilder,
+        FletEnumVariantDefinition variant, string? subjectType)
+    {
+        if (pattern.PayloadPatterns.Count != variant.PayloadTypes.Count)
+            return false;
+        for (int index = 0; index < pattern.PayloadPatterns.Count; index++)
+        {
+            if (!IsIrrefutablePattern(pattern.PayloadPatterns[index],
+                    GetResultPayloadType(enumBuilder, variant, index, subjectType)))
+                return false;
+        }
+        return true;
+    }
 
-    private static bool IsIrrefutablePayloadPattern(MatchPatternSyntax pattern) =>
-        pattern is MatchWildcardPatternSyntax or MatchBindingPatternSyntax;
+    /// <summary>
+    /// Whether a pattern matches every value of its static type: a binding, <c>_</c>, or a record pattern on a value
+    /// statically of that record whose field patterns all do too.
+    /// </summary>
+    private bool IsIrrefutablePattern(MatchPatternSyntax pattern, string? staticType)
+    {
+        if (pattern is MatchWildcardPatternSyntax or MatchBindingPatternSyntax)
+            return true;
+        if (pattern is not RecordPatternSyntax recordPattern ||
+            !TryResolveRecord(recordPattern.TypeName, out RecordBuilder? record) || record is null ||
+            !IsStaticallyRecord(staticType, record))
+        {
+            return false;
+        }
+        string recordType = GetRecordPatternValueType(record, staticType);
+        foreach (RecordFieldPatternSyntax field in recordPattern.Fields)
+        {
+            if (field.Pattern is null)
+                continue;
+            if (!TryGetRecordField(record, field.FieldName.Text, out int fieldIndex) ||
+                !IsIrrefutablePattern(field.Pattern, GetRecordFieldType(record, fieldIndex, recordType)))
+                return false;
+        }
+        return true;
+    }
 
     private static string GetPatternKey(EnumBuilder enumBuilder, EnumVariantPatternSyntax pattern) =>
         enumBuilder.Name + "." + pattern.VariantName.Text + "(" +
@@ -307,11 +429,40 @@ internal sealed partial class BytecodeCompiler
         }),
         EnumVariantPatternSyntax variant => (variant.EnumName?.Text ?? string.Empty) + "." +
             variant.VariantName.Text + "(" + string.Join(",", variant.PayloadPatterns.Select(GetNestedPatternKey)) + ")",
+        RecordPatternSyntax record => "record:" + record.TypeName + "{" + string.Join(",", record.Fields
+            .OrderBy(field => field.FieldName.Text, StringComparer.Ordinal)
+            .Select(field => field.FieldName.Text + ":" +
+                (field.Pattern is null ? "_" : GetNestedPatternKey(field.Pattern)))) + "}",
         _ => pattern.Kind.ToString()
     };
 
+    /// <summary>Validates the record patterns nested in an enum variant pattern's payload.</summary>
+    private void ValidateNestedPatterns(EnumVariantPatternSyntax pattern, EnumBuilder enumBuilder,
+        FletEnumVariantDefinition variant, string? subjectType)
+    {
+        int count = Math.Min(pattern.PayloadPatterns.Count, variant.PayloadTypes.Count);
+        for (int index = 0; index < count; index++)
+            ValidateNestedPattern(pattern.PayloadPatterns[index], GetResultPayloadType(enumBuilder, variant, index,
+                subjectType));
+    }
+
+    private void ValidateNestedPattern(MatchPatternSyntax pattern, string? staticType)
+    {
+        switch (pattern)
+        {
+            case RecordPatternSyntax record:
+                ValidateRecordPattern(record, staticType, topLevel: false);
+                break;
+            case EnumVariantPatternSyntax variantPattern
+                when TryResolvePatternVariant(variantPattern, staticType, out EnumBuilder? nestedEnum, out _,
+                    out FletEnumVariantDefinition? nestedVariant) && nestedEnum is not null && nestedVariant is not null:
+                ValidateNestedPatterns(variantPattern, nestedEnum, nestedVariant, staticType);
+                break;
+        }
+    }
+
     private void CompileEnumPatternTests(EnumVariantPatternSyntax pattern, EnumBuilder enumBuilder,
-        string? subjectType, IReadOnlyList<int> payloadPath, List<int> failures, TextSpan span)
+        string? subjectType, IReadOnlyList<MatchPathStep> payloadPath, List<int> failures, TextSpan span)
     {
         int variantIndex = enumBuilder.Variants.FindIndex(variant => variant.Name == pattern.VariantName.Text);
         if (variantIndex < 0)
@@ -328,74 +479,99 @@ internal sealed partial class BytecodeCompiler
         {
             MatchPatternSyntax child = pattern.PayloadPatterns[index];
             string payloadType = GetResultPayloadType(enumBuilder, variant, index, subjectType);
-            List<int> childPath = [.. payloadPath, index];
-            if (child is MatchLiteralPatternSyntax literal)
-            {
-                EmitLoadMatchPath(childPath, child.Span);
-                CompileExpression(literal.Expression, payloadType);
-                Emit(OpCode.Equal, child.Span);
-                failures.Add(EmitJump(OpCode.JumpIfFalse, child.Span));
-            }
-            else if (child is EnumVariantPatternSyntax nested)
-            {
-                if (TryResolvePatternVariant(nested, payloadType, out EnumBuilder? nestedEnum,
-                        out _, out _) && nestedEnum is not null)
-                    CompileEnumPatternTests(nested, nestedEnum, payloadType, childPath, failures, child.Span);
+            CompilePatternTests(child, payloadType, [.. payloadPath, MatchPathStep.Payload(index)], failures);
+        }
+    }
+
+    /// <summary>Emits the tests a nested pattern makes on the value at <paramref name="path"/>.</summary>
+    private void CompilePatternTests(MatchPatternSyntax pattern, string? staticType,
+        IReadOnlyList<MatchPathStep> path, List<int> failures)
+    {
+        switch (pattern)
+        {
+            case MatchLiteralPatternSyntax literal:
+                EmitLoadMatchPath(path, literal.Span);
+                CompileExpression(literal.Expression, staticType);
+                Emit(OpCode.Equal, literal.Span);
+                failures.Add(EmitJump(OpCode.JumpIfFalse, literal.Span));
+                break;
+            case EnumVariantPatternSyntax nested:
+                if (TryResolvePatternVariant(nested, staticType, out EnumBuilder? nestedEnum, out _, out _) &&
+                    nestedEnum is not null)
+                    CompileEnumPatternTests(nested, nestedEnum, staticType, path, failures, nested.Span);
                 else
-                    Report("FLET1253", "Nested enum pattern does not match the payload type.", child.Span);
-            }
+                    Report("FLET1253", "Nested enum pattern does not match the payload type.", nested.Span);
+                break;
+            case RecordPatternSyntax record:
+                CompileRecordPatternTests(record, staticType, path, failures);
+                break;
         }
     }
 
     private void BindEnumPattern(EnumVariantPatternSyntax pattern, EnumBuilder enumBuilder,
-        FletEnumVariantDefinition variant, string? subjectType, IReadOnlyList<int> payloadPath, TextSpan span)
+        FletEnumVariantDefinition variant, string? subjectType, IReadOnlyList<MatchPathStep> payloadPath,
+        TextSpan span)
     {
         int count = Math.Min(pattern.PayloadPatterns.Count, variant.PayloadTypes.Count);
         for (int index = 0; index < count; index++)
         {
-            MatchPatternSyntax child = pattern.PayloadPatterns[index];
-            string payloadType = GetResultPayloadType(enumBuilder, variant, index, subjectType);
-            List<int> childPath = [.. payloadPath, index];
-            if (child is MatchBindingPatternSyntax binding)
-            {
-                if (_scopes[^1].ContainsKey(binding.Identifier.Text))
-                {
-                    Report("FLET1201", $"Pattern binding '{binding.Identifier.Text}' is already declared.",
-                        binding.Span);
-                    continue;
-                }
-                EmitLoadMatchPath(childPath, binding.Span);
-                if (_currentFunction is not null)
-                {
-                    int slot = _currentFunction.NextLocalSlot++;
-                    _scopes[^1].Add(binding.Identifier.Text, new VariableSymbol(slot, true,
-                        VariableStorage.Local, payloadType, payloadType));
-                    Emit(OpCode.StoreLocal, slot, binding.Span);
-                }
-                else
-                {
-                    int slot = _globalNames.Count;
-                    _globalNames.Add($"$match:{binding.Identifier.Text}:{slot}");
-                    _scopes[^1].Add(binding.Identifier.Text, new VariableSymbol(slot, true,
-                        VariableStorage.Global, payloadType, payloadType));
-                    Emit(OpCode.StoreGlobal, slot, binding.Span);
-                }
-            }
-            else if (child is EnumVariantPatternSyntax nested &&
-                     TryResolvePatternVariant(nested, payloadType, out EnumBuilder? nestedEnum,
-                         out _, out FletEnumVariantDefinition? nestedVariant) && nestedEnum is not null &&
-                     nestedVariant is not null)
-            {
-                BindEnumPattern(nested, nestedEnum, nestedVariant, payloadType, childPath, span);
-            }
+            BindPattern(pattern.PayloadPatterns[index], GetResultPayloadType(enumBuilder, variant, index, subjectType),
+                [.. payloadPath, MatchPathStep.Payload(index)]);
         }
     }
 
-    private void EmitLoadMatchPath(IReadOnlyList<int> payloadPath, TextSpan span)
+    /// <summary>Binds the names a nested pattern introduces to the values at <paramref name="path"/>.</summary>
+    private void BindPattern(MatchPatternSyntax pattern, string? staticType, IReadOnlyList<MatchPathStep> path)
+    {
+        switch (pattern)
+        {
+            case MatchBindingPatternSyntax binding:
+                BindMatchName(binding.Identifier, staticType ?? FletTypeFacts.Any, path);
+                break;
+            case EnumVariantPatternSyntax nested
+                when TryResolvePatternVariant(nested, staticType, out EnumBuilder? nestedEnum, out _,
+                    out FletEnumVariantDefinition? nestedVariant) && nestedEnum is not null && nestedVariant is not null:
+                BindEnumPattern(nested, nestedEnum, nestedVariant, staticType, path, nested.Span);
+                break;
+            case RecordPatternSyntax record:
+                BindRecordPattern(record, staticType, path);
+                break;
+        }
+    }
+
+    private void BindMatchName(SyntaxToken identifier, string type, IReadOnlyList<MatchPathStep> path)
+    {
+        if (_scopes[^1].ContainsKey(identifier.Text))
+        {
+            Report("FLET1201", $"Pattern binding '{identifier.Text}' is already declared.", identifier.Span);
+            return;
+        }
+        EmitLoadMatchPath(path, identifier.Span);
+        if (_currentFunction is not null)
+        {
+            int slot = _currentFunction.NextLocalSlot++;
+            _scopes[^1].Add(identifier.Text, new VariableSymbol(slot, true, VariableStorage.Local, type, type));
+            Emit(OpCode.StoreLocal, slot, identifier.Span);
+        }
+        else
+        {
+            int slot = _globalNames.Count;
+            _globalNames.Add($"$match:{identifier.Text}:{slot}");
+            _scopes[^1].Add(identifier.Text, new VariableSymbol(slot, true, VariableStorage.Global, type, type));
+            Emit(OpCode.StoreGlobal, slot, identifier.Span);
+        }
+    }
+
+    private void EmitLoadMatchPath(IReadOnlyList<MatchPathStep> path, TextSpan span)
     {
         Emit(OpCode.Duplicate, span);
-        foreach (int payloadIndex in payloadPath)
-            Emit(OpCode.GetEnumPayload, payloadIndex, span);
+        foreach (MatchPathStep step in path)
+        {
+            if (step.IsRecordField)
+                EmitRecordInstruction(OpCode.GetRecordField, step.Index, step.RecordId, span);
+            else
+                Emit(OpCode.GetEnumPayload, step.Index, span);
+        }
     }
 
     private void ValidateRealTimeMatch(ExpressionSyntax subject, IReadOnlyList<MatchArmSyntax> arms,
