@@ -33,6 +33,68 @@ The C# side of the allocation kernel allocates on purpose — a record, its copy
 Writing it with structs and no allocation would measure a different program and flatter C# for a choice
 Froglet cannot make today.
 
+## The suite: the whole language, every tier
+
+```bash
+dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel all \
+  --report Tools/FrogletBenchmarks/Reports/suite-$(date +%F).md
+```
+
+`--kernel all` runs 31 kernels — the seven above and 24 more, one per part of the language — on C#, on the
+three Froglet tiers (the VM, the typed IL tier, the native C backend) and on every hand-written C counterpart,
+then writes one Markdown report: a summary of geometric means against C# and against C, a table of every
+kernel at a glance, the list of refusals, and one table per kernel. `--kernel calls,strings` runs a list, and
+any kernel that exists only in the suite (`--kernel sort`) goes through it too. The seven kernels above keep
+their own single-kernel table when named alone, so the commands and figures recorded below still mean what
+they meant. The latest committed report is [`Reports/suite-2026-11-20.md`](Reports/suite-2026-11-20.md).
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--runs N` | 3 | How many times the whole comparison is repeated. The report gives the median of the run medians and their range. |
+| `--warmups N`, `--repeats N` | 3, 7 | Per run, per column. |
+| `--scale X` | 1 | Multiplies every kernel's own iteration count; `--scale 0.05` is a quick smoke run. |
+| `--iterations N` | the kernel's own | Overrides every selected kernel's count. |
+| `--report PATH` | `froglet-suite-<date>.md` | Where the report goes. |
+
+What it covers, by aspect: scalars and control flow (`integer`, `control`, `widths`, `float`, `units`),
+functions (`calls`, `closures`, `refs`), records (`record`, `state`, `step`, `nested`, `allocation`), collections
+(`list`, `particles`, `record-list`, `sort`, `slices`, `map-int`, `map-string`), classes, interfaces and structs
+(`methods`, `objects`, `dispatch`, `structs`), sum types and errors (`enums`, `optional`, `result`,
+`exceptions`), and strings (`strings`, `string-build`, `text`).
+
+The methodology is the one this README arrived at, applied to every kernel:
+
+- **Same program everywhere.** Every column must return C#'s checksum on every run, or its figure is withdrawn
+  and the disagreement printed in its place. A `Float` kernel returns its value and is compared by bit pattern,
+  so agreement means every operation rounded the same way; the hand-written C turns contraction off so that
+  no multiply-add is fused. The C# counterparts allocate where Froglet allocates — a record, a class instance,
+  an enum value, a string — and use a C# value type only where Froglet has one (a struct, `Int?`).
+- **Bytes as well as time.** Allocation is measured once per column, since it is exact; time on every run.
+  The emitted C is built twice, with and without the runtime's counters, and a native figure is refused if the
+  counted build ends with a live cell. Hand-written C allocates with `malloc`, so its allocation is
+  *unmeasured*, never a zero.
+- **Ranges, not one figure.** Each run measures every column once, in the same order, so a column's ratio to
+  C# is taken run by run against a baseline that saw the same machine.
+- **Hand-written C says how it was written**: *runtime-shaped* (the representation the Froglet program
+  implies: heap records, heap strings, heap environments), *idiomatic* (what a C programmer writes), or
+  *optimised* (the same program after a C programmer removed something it does not need). "vs C" is taken
+  against the optimised counterpart when there is one, else the idiomatic one. All of them use the runtime's
+  checked arithmetic, as the earlier counterparts do.
+- **A refusal is a result.** A tier that declines a kernel shows the column as absent with its code
+  (`FLETIL…`, `FLETC…`) and message; nothing is skipped silently and nothing crashes the run. A column that
+  compiled but threw, disagreed or leaked is *failed*, and the suite exits with code 4.
+- **Tiered compilation is let finish.** A C# pass is often under a millisecond, so a fixed handful of warm-ups
+  ends before .NET's tiering delay and measures tier-0 code — which once made C# look five times slower than
+  the IL tier on integer arithmetic. On its first run each in-process column warms up for at least 250 ms.
+
+The kernels live in [`Suite/Kernels`](Suite/Kernels) as real files — `name.flet` and one `name*.c` per
+hand-written variant — embedded into the tool; the C# counterparts are in
+[`Suite/CSharpCounterparts.cs`](Suite/CSharpCounterparts.cs) and the catalog that ties them together, with
+each kernel's iteration count, in [`Suite/KernelCatalog.cs`](Suite/KernelCatalog.cs). To add one: write the
+`.flet` (it reads `iterationCount`, defines `fun kernel(iterations: Int): Int` and stores `checksum`), its C#
+counterpart and at least one C file defining `hand_written_kernel`, then add a catalog entry. Its counts are
+chosen so the VM spends roughly 0.05–0.3 s a pass.
+
 ## Recorded measurements
 
 Kept here so a later change has something to be compared against, not as a claim about the engine. The kernel

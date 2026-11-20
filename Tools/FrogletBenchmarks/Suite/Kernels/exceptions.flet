@@ -1,0 +1,28 @@
+// Exceptions: try/catch around a call that throws an Error one time in fifty.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun check(value: Int): Int {
+    if (value % 50 == 0) {
+        throw Error("BAD_VALUE", "value is a multiple of fifty");
+    }
+    return value * 2;
+}
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        try {
+            checksum += check(index % 1000);
+        }
+        catch (error: Error) {
+            if (error.code == "BAD_VALUE") {
+                checksum += 9;
+            }
+        }
+        index += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

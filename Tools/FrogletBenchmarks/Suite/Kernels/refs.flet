@@ -1,0 +1,20 @@
+// ref parameters: a function mutating its caller's locals.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun bump(ref value: Int, amount: Int): Void {
+    value += amount;
+}
+
+fun kernel(iterations: Int): Int {
+    Int total = 0;
+    Int count = 0;
+    Int index = 0;
+    while (index < iterations) {
+        bump(ref total, index % 97);
+        bump(ref count, 1);
+        index += 1;
+    }
+    return total + count;
+}
+
+Int checksum = kernel(iterationCount);

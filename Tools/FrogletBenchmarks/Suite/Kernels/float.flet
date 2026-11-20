@@ -1,0 +1,20 @@
+// Float math: a non-linear spring integrated step by step; the Float result is compared by its bit pattern.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Float {
+    Float x = 1.0;
+    Float v = 0.0;
+    Float energy = 0.0;
+    Float dt = 0.0078125;
+    Int index = 0;
+    while (index < iterations) {
+        Float force = 0.0 - x / (1.0 + x * x);
+        v = v + force * dt;
+        x = x + v * dt;
+        energy = energy + (v * v + x * x) * 0.5;
+        index += 1;
+    }
+    return energy + x;
+}
+
+Float checksum = kernel(iterationCount);

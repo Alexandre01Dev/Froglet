@@ -1,0 +1,39 @@
+// Structs: a value type with a mutating method, copied on assignment and on a by-value call.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+struct Vec2 {
+    Int x = 0;
+    Int y = 0;
+
+    fun translate(dx: Int, dy: Int): Void {
+        this.x += dx;
+        this.y += dy;
+    }
+}
+
+fun moved(value: Vec2): Vec2 {
+    value.translate(1, 2);
+    return value;
+}
+
+fun kernel(iterations: Int): Int {
+    Vec2 position = Vec2();
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        Vec2 copy = position;
+        copy.translate(index % 3, 1);
+        position = moved(copy);
+        if (position.x > 10000) {
+            position.x = 0;
+        }
+        if (position.y > 10000) {
+            position.y = 0;
+        }
+        checksum += position.x + position.y;
+        index += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

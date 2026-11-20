@@ -1,0 +1,51 @@
+// Enums and match: a payload enum built by a literal match and destructured by another; a plain enum turned by
+// an exhaustive match.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+enum Shape { Circle(Int), Rect(Int, Int), Empty }
+enum Direction { North, East, South, West }
+
+fun area(shape: Shape): Int {
+    return match (shape) {
+        Shape.Circle(radius) => 3 * radius * radius,
+        Shape.Rect(width, height) => width * height,
+        Shape.Empty => 0
+    };
+}
+
+fun turn(direction: Direction): Direction {
+    return match (direction) {
+        Direction.North => Direction.East,
+        Direction.East => Direction.South,
+        Direction.South => Direction.West,
+        Direction.West => Direction.North
+    };
+}
+
+fun ordinal(direction: Direction): Int {
+    return match (direction) {
+        Direction.North => 0,
+        Direction.East => 1,
+        Direction.South => 2,
+        Direction.West => 3
+    };
+}
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Direction heading = Direction.North;
+    Int index = 0;
+    while (index < iterations) {
+        Shape shape = match (index % 3) {
+            0 => Shape.Circle(index % 13),
+            1 => Shape.Rect(index % 7, index % 11),
+            _ => Shape.Empty
+        };
+        checksum += area(shape) + ordinal(heading);
+        heading = turn(heading);
+        index += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

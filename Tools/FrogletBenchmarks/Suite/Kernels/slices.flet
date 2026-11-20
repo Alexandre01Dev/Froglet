@@ -1,0 +1,22 @@
+// List slices: a 32-element slice of a 64-element list per pass, read at [0] and [-1].
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    List<Int> values = [];
+    Int index = 0;
+    while (index < 64) {
+        values.add(index * 3 % 17);
+        index += 1;
+    }
+    Int checksum = 0;
+    Int pass = 0;
+    while (pass < iterations) {
+        Int start = pass % 16;
+        List<Int> window = values[start:start + 32];
+        checksum += window[0] + window[-1] + window.length;
+        pass += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);
