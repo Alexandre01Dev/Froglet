@@ -240,13 +240,14 @@ async function run() {
 
 ui.run.addEventListener("click", run);
 ui.stop.addEventListener("click", () => runner.stop());
-ui.clear.addEventListener("click", () => {
+function clearOutput() {
     ui.output.replaceChildren(Object.assign(document.createElement("span"), { className: "placeholder", textContent: "La sortie du programme s'affichera ici." }));
     ui.summary.textContent = "";
     state.runDiagnostics = [];
     state.editor.setRunMarkers([]);
     renderProblems();
-});
+}
+ui.clear.addEventListener("click", clearOutput);
 document.addEventListener("keydown", event => {
     if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) {
         event.preventDefault();
@@ -268,9 +269,8 @@ ui.example.addEventListener("change", () => {
     state.client?.flush();   // analyse the new text now, not after the typing debounce
     ui.stdin.value = example.stdin ?? "";
     ui.stdinPane.open = Boolean(example.stdin);
-    state.runDiagnostics = [];
-    state.editor.setRunMarkers([]);
-    renderProblems();
+    // The previous output belongs to another program.
+    clearOutput();
     ui.example.selectedIndex = 0;
     state.editor.focus();
 });

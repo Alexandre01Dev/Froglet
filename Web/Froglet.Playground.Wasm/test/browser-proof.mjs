@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Browser proof of the playground: a real Chromium (headless, CDP over the built-in WebSocket,
+// Browser proof of the playground: a real Chromium — Chrome, or Brave when Chrome is absent (headless, CDP over the built-in WebSocket,
 // no npm dependency) loads the published site from a static server that serves Brotli like a
 // production host, then:
 //
