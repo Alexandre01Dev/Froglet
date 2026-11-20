@@ -251,7 +251,10 @@ typedef enum FrogletKind {
     FROGLET_INTEGER,
     FROGLET_FLOAT,
     FROGLET_RECORD,
-    FROGLET_LIST
+    FROGLET_LIST,
+    /* Strings and maps: froglet-rt-text.h. */
+    FROGLET_STRING,
+    FROGLET_MAP
 } FrogletKind;
 
 /*
@@ -532,7 +535,8 @@ static inline double froglet_as_f64(FrogletValue value) {
 }
 
 static inline bool froglet_is_reference(FrogletValue value) {
-    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST;
+    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST ||
+        value.kind == FROGLET_STRING || value.kind == FROGLET_MAP;
 }
 
 static inline FrogletList *froglet_as_list(FrogletValue value) { return (FrogletList *)value.payload.reference; }
@@ -553,6 +557,10 @@ static inline FrogletValue froglet_retain(FrogletValue value) {
 
 FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record);
 FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list);
+/* Frees a string or a map whose count reached zero; froglet-rt-text.h. */
+FROGLET_MAYBE_UNUSED static void froglet_release_text_or_map(FrogletValue value);
+/* Ordinal string equality, for froglet_equals; froglet-rt-text.h. */
+static inline bool froglet_text_equal(FrogletValue left, FrogletValue right);
 
 /*
  * Releases what a slot holds and empties it. Emptying matters: the generated C releases every slot it
@@ -574,6 +582,8 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
         return;
     if (value.kind == FROGLET_LIST)
         froglet_release_list(froglet_as_list(value));
+    else if (value.kind == FROGLET_STRING || value.kind == FROGLET_MAP)
+        froglet_release_text_or_map(value);
     else
         froglet_release_cell(froglet_as_record(value));
 }
@@ -603,6 +613,10 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                     continue;
                 if (field.kind == FROGLET_LIST) {
                     froglet_release_list(froglet_as_list(field));
+                    continue;
+                }
+                if (field.kind == FROGLET_STRING || field.kind == FROGLET_MAP) {
+                    froglet_release_text_or_map(field);
                     continue;
                 }
                 FrogletRecord *child = froglet_as_record(field);
@@ -1109,8 +1123,11 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
             case FROGLET_RECORD:
                 break;
             case FROGLET_LIST:
-                /* A list is mutable and has an identity; FletValue.Equals compares two by reference. */
+            case FROGLET_MAP:
+                /* A list or a map is mutable and has an identity; FletValue.Equals compares two by reference. */
                 return left.payload.reference == right.payload.reference;
+            case FROGLET_STRING:
+                return froglet_text_equal(left, right);
             default:
                 return false;
         }
@@ -1276,5 +1293,9 @@ static inline int64_t froglet_list_index_of_bool(const FrogletList *list, bool v
             return index;
     return -1;
 }
+
+/* Strings, maps and list slices. FletCCompiler splices this file in place of the line when it embeds the
+ * header, so a generated unit still needs only froglet-rt.h beside it. */
+#include "froglet-rt-text.h"
 
 #endif /* FROGLET_RT_H */

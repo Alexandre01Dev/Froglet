@@ -76,7 +76,12 @@ public sealed class FletCCompiler
     /// The native runtime header, read from the assembly so the emitted C and the shipped
     /// <c>froglet-rt.h</c> cannot drift apart.
     /// </summary>
-    public static string RuntimeHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.h");
+    /// <remarks>
+    /// Strings, maps and slices live in their own file, <c>froglet-rt-text.h</c>, which <c>froglet-rt.h</c>
+    /// includes; it is spliced in here, so every consumer still writes one header beside the unit.
+    /// </remarks>
+    public static string RuntimeHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.h").Replace(
+        "#include \"froglet-rt-text.h\"", ReadEmbedded("Froglet.Native.froglet-rt-text.h"), StringComparison.Ordinal);
 
     /// <summary>
     /// The native runtime's translation unit. Nearly all of the runtime is <c>static inline</c> in the
