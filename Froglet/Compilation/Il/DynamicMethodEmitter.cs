@@ -138,7 +138,7 @@ internal sealed class DynamicMethodEmitter(
             generatedType.GetField("InstructionBudget", BindingFlags.NonPublic | BindingFlags.Static)!
                 .SetValue(null, instructionBudget);
         }
-        IlDynamicOperations.AttachMethods(contextId, generatedType);
+        IlDynamicOperations.AttachMethods(contextLease, generatedType);
 
         Dictionary<int, FletIlCompiledFunction> compiledFunctions = [];
         foreach ((int functionId, MethodBuilder entryMethod) in entryMethods)
