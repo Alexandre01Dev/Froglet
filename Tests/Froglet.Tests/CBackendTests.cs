@@ -230,6 +230,69 @@ public sealed class CBackendTests
             return holder.value;
         }
         """, 21)]
+    // Records carried across a label as join variables. Two locals carried at the same label that share
+    // field variables: copying one join variable before reading the other's source would hand it a value
+    // already overwritten, which is why each edge reads every source before writing any destination.
+    [InlineData("""
+        record P { x: Int, y: Int }
+        fun kernel(iterations: Int): Int {
+            var a = P(x: 1, y: 2);
+            var b = a;
+            Int index = 0;
+            while (index < iterations) {
+                b = a;
+                a = a with { x: a.x + b.y, y: b.x };
+                index += 1;
+            }
+            return a.x * 1000 + a.y * 10 + b.x;
+        }
+        """, 20)]
+    // A carried record that becomes a real cell on one path — read back out of a record that holds it. The
+    // optimistic assumption must be noticed as wrong there and withdrawn, not trusted.
+    [InlineData("""
+        record P { x: Int, y: Int }
+        record Pair { first: P, second: P }
+        fun kernel(iterations: Int): Int {
+            var p = P(x: 0, y: 1);
+            Int index = 0;
+            while (index < iterations) {
+                if (index % 3 == 0) {
+                    var pair = Pair(first: p, second: p with { x: p.x + 1 });
+                    p = pair.second;
+                } else {
+                    p = p with { y: p.y + p.x };
+                }
+                index += 1;
+            }
+            return p.x * 1000 + p.y;
+        }
+        """, 30)]
+    // Records by value across calls: a parameter that escapes inside the callee, a record returned from a
+    // real cell, and recursion with a record going in and out of every level.
+    [InlineData("""
+        record P { x: Int, y: Int }
+        record Pair { first: P, second: P }
+        fun wrap(p: P): Pair { return Pair(first: p, second: p with { y: p.y * 2 }); }
+        fun pick(pair: Pair): P { return pair.second; }
+        fun bump(p: P, n: Int): P {
+            if (n == 0) { return p; }
+            return bump(p with { x: p.x + n }, n - 1);
+        }
+        fun kernel(iterations: Int): Int {
+            var p = bump(P(x: 0, y: iterations), 10);
+            var q = pick(wrap(p));
+            return q.x * 1000 + q.y;
+        }
+        """, 7)]
+    // A by-value record failing inside the callee: the error crosses the call with the interpreter's code.
+    [InlineData("""
+        record P { x: Int, y: Int }
+        fun grow(p: P): P { return p with { x: p.x * 9223372036854775807 }; }
+        fun kernel(iterations: Int): Int {
+            var p = grow(P(x: iterations, y: 1));
+            return p.x;
+        }
+        """, 2)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)
@@ -286,12 +349,16 @@ public sealed class CBackendTests
         Assert.Contains("\"Point\"", emitted.Source);
         Assert.Contains("\"Other\"", emitted.Source);
 
-        // A real record — here one received as a parameter — has its receiver checked against the
-        // definition it must belong to, exactly as the virtual machine checks it. Eliding that check where
-        // the slot's type proves it was tried and measured slower (7.74 ms became 9.00 ms) because clang
-        // optimises the loads that follow on what the check establishes. A virtual record needs no check at
-        // all: its definition is known when the program is compiled.
-        Assert.Contains("froglet_is_record_of", emitted.Source);
+        // Between emitted functions a record crosses by value, and a virtual's definition is known when the
+        // program is compiled, so this program needs no runtime receiver check anywhere.
+        Assert.DoesNotContain("froglet_is_record_of", emitted.Source);
+
+        // The entry point is the exception: its record comes from the host, as a real cell the backend did
+        // not build, so it is checked against the definition it must belong to — exactly as the virtual
+        // machine checks it.
+        FletCCompilationResult entry = new FletCCompiler(module).CompileFunction("read");
+        Assert.True(entry.IsSuccess, entry.FailureReason?.ToString());
+        Assert.Contains("froglet_is_record_of", entry.Source);
     }
 
     [Fact]
@@ -446,6 +513,38 @@ public sealed class CBackendTests
                 // A leftover temporary directory is not a test failure.
             }
         }
+    }
+
+    [Fact]
+    public void AStateAdvancedByAFunctionInALoopIsNeverAllocated()
+    {
+        // The game-loop shape: a record carried around a loop and through a call on every iteration. It
+        // crosses the call as a value struct and the loop's back edge as join variables, so nothing in the
+        // unit allocates — which is how the step kernel goes from 6.8 ms to 0.41 ms.
+        BytecodeModule module = Compile("""
+            record State { position: Int, velocity: Int, steps: Int }
+            fun step(state: State): State {
+                var next = state with { position: state.position + state.velocity, steps: state.steps + 1 };
+                if (next.position > 1000) { return next with { velocity: -1 }; }
+                if (next.position < 0) { return next with { velocity: 1 }; }
+                return next;
+            }
+            fun kernel(iterations: Int): Int {
+                var state = State(position: 0, velocity: 1, steps: 0);
+                Int index = 0;
+                while (index < iterations) {
+                    state = step(state);
+                    index += 1;
+                }
+                return state.position * 1000000 + state.steps;
+            }
+            """);
+
+        FletCCompilationResult emitted = new FletCCompiler(module).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        Assert.DoesNotContain("froglet_record_new", emitted.Source);
+        Assert.DoesNotContain("froglet_record_copy", emitted.Source);
+        Assert.Contains("_value", emitted.Source);
     }
 
     [Fact]

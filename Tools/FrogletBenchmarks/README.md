@@ -271,6 +271,41 @@ What this does **not** say: anything about allocation. This kernel allocates zer
 the native backend's scope today is scalars, so the measurement that actually decides the native port — a
 record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
 
+### Records through loops and calls: the game-loop shape, 2026-11-20
+
+Two kernels added to isolate the cases the virtual records did not yet reach, each with a C# counterpart and
+a hand-optimised C one:
+
+- `--kernel state` — a record updated with `with` around a loop, with branches. It is alive across the
+  back edge and across the join after each `if`.
+- `--kernel step` — `state = step(state)`: the same update done by a function, so the record also crosses a
+  call, both ways, every iteration. This is the shape of a game loop.
+
+| Kernel | Before | After | vs C# | C by hand, optimised |
+|---|---|---|---|---|
+| `state` | 6.51 ms | **0.414 ms** | **0.27** | 0.428 ms |
+| `step` | 6.82 ms | **0.414 ms** | **0.30** | 0.542 ms |
+
+Zero cells on both, level with hand-optimised C on both. C# allocates 12 MB on each.
+
+1. **Join variables.** A virtual alive across a jump used to be materialised there — the state kernel built
+   two cells an iteration, one at the back edge and one at each join. Where every path into a label brings
+   the same local as a virtual of the same record, the label now receives its fields in variables of its
+   own: a φ, written by each incoming edge. Which pairs qualify is decided optimistically — assume every
+   candidate does, emit, withdraw the pairs some path contradicted, emit again until none is. Starting
+   pessimistic would never find the loop: the back edge brings a virtual only if the loop head already made
+   one. Each edge reads all its sources before writing any join variable, because two locals carried at the
+   same label can share field variables; a test pins that case, and another pins a record that becomes a real
+   cell on one path, where the assumption has to be withdrawn.
+2. **Records by value across calls.** Between emitted functions, a record whose fields are all scalars
+   crosses as a C struct — `flet_record_N_value` — in and out, and the callee is `static` so clang inlines it.
+   A parameter that arrives this way is a virtual from the first instruction; a record returned this way is
+   built in the result from its fields. Only the entry point keeps the host's ABI, which is now the one place
+   a runtime receiver check is still needed. Tests pin a parameter escaping inside the callee, a return built
+   from a real cell, recursion, and an overflow raised inside the callee crossing back with FLET2003.
+
+The integer control, 15 repeats: native 0.90x C#, C by hand 0.86x.
+
 ### Level with hand-optimised C: records that never escape are never built, 2026-11-20
 
 ```

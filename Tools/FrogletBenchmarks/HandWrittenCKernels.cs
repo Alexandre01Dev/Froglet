@@ -113,6 +113,51 @@ internal static class HandWrittenCKernels
         }
         """;
 
+    /// <summary>The state kernel as a C programmer would write it: three locals, the same checked updates.</summary>
+    internal const string State = """
+        #include "froglet-rt.h"
+
+        int64_t hand_written_kernel(int64_t iterations, FrogletStatus *status) {
+            int64_t position = 0, velocity = 1, steps = 0;
+            for (int64_t index = 0; index < iterations; index++) {
+                position = froglet_add_i64(position, velocity, status);
+                steps = froglet_add_i64(steps, 1, status);
+                if (position > 1000) velocity = -1;
+                if (position < 0) velocity = 1;
+                if (froglet_failed(status)) return 0;
+            }
+            return froglet_add_i64(froglet_mul_i64(position, 1000000, status), steps, status);
+        }
+        """;
+
+    /// <summary>
+    /// The step kernel as a C programmer would write it: the state is a struct passed and returned by value,
+    /// which the compiler keeps in registers once the function is inlined.
+    /// </summary>
+    internal const string Step = """
+        #include "froglet-rt.h"
+
+        typedef struct HandState { int64_t position, velocity, steps; } HandState;
+
+        static HandState hand_step(HandState state, FrogletStatus *status) {
+            HandState next = state;
+            next.position = froglet_add_i64(state.position, state.velocity, status);
+            next.steps = froglet_add_i64(state.steps, 1, status);
+            if (next.position > 1000) { next.velocity = -1; return next; }
+            if (next.position < 0) { next.velocity = 1; return next; }
+            return next;
+        }
+
+        int64_t hand_written_kernel(int64_t iterations, FrogletStatus *status) {
+            HandState state = { 0, 1, 0 };
+            for (int64_t index = 0; index < iterations; index++) {
+                state = hand_step(state, status);
+                if (froglet_failed(status)) return 0;
+            }
+            return froglet_add_i64(froglet_mul_i64(state.position, 1000000, status), state.steps, status);
+        }
+        """;
+
     /// <summary>The integer kernel: checked arithmetic in a loop, no record and nothing allocated.</summary>
     internal const string Integer = """
         #include "froglet-rt.h"
@@ -134,6 +179,8 @@ internal static class HandWrittenCKernels
     {
         BenchmarkKernel.Record => [("C by hand, heap records", Record), ("C by hand, optimised", RecordOptimised)],
         BenchmarkKernel.Integer => [("C by hand", Integer)],
+        BenchmarkKernel.State => [("C by hand, optimised", State)],
+        BenchmarkKernel.Step => [("C by hand, optimised", Step)],
         // The allocation kernel builds a list, which the native runtime has no representation for, so a
         // hand-written counterpart would have to invent one and would no longer be the same program.
         _ => []

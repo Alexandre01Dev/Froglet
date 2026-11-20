@@ -15,7 +15,19 @@ public enum BenchmarkKernel
     /// Records and copy-with updates, with no list. The only kernel the native C backend can also run, so
     /// it is the one that compares all four runtimes on the same program rather than on similar ones.
     /// </summary>
-    Record
+    Record,
+
+    /// <summary>
+    /// State carried around a loop and updated with `with` on every iteration, with branches. The shape of
+    /// any simulation step written inline, and the one where a record is alive across the back edge.
+    /// </summary>
+    State,
+
+    /// <summary>
+    /// `state = step(state)`: the same state, updated by a function. The game-loop shape, where a record
+    /// crosses a call boundary both ways on every iteration.
+    /// </summary>
+    Step
 }
 
 public sealed record BenchmarkOptions(
@@ -29,7 +41,7 @@ public sealed record BenchmarkOptions(
     public const string Usage =
         "Usage: dotnet run -c Release --project Tools/FrogletBenchmarks -- " +
         "[--iterations N] [--warmups N] [--repeats N] [--python PATH] " +
-        "[--kernel integer|allocation|record] [--cc PATH]";
+        "[--kernel integer|allocation|record|state|step] [--cc PATH]";
 
     public static BenchmarkOptions Parse(string[] args)
     {
@@ -72,8 +84,11 @@ public sealed record BenchmarkOptions(
                         "integer" => BenchmarkKernel.Integer,
                         "allocation" => BenchmarkKernel.Allocation,
                         "record" => BenchmarkKernel.Record,
+                        "state" => BenchmarkKernel.State,
+                        "step" => BenchmarkKernel.Step,
                         _ => throw new ArgumentException(
-                            $"'--kernel' expects 'integer', 'allocation' or 'record', found '{value}'.")
+                            "'--kernel' expects 'integer', 'allocation', 'record', 'state' or 'step', " +
+                            $"found '{value}'.")
                     };
                     break;
                 default:
