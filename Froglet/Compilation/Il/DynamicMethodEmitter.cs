@@ -152,7 +152,7 @@ internal sealed class DynamicMethodEmitter(
             generatedType.GetField("InstructionBudget", BindingFlags.NonPublic | BindingFlags.Static)!
                 .SetValue(null, instructionBudget);
         }
-        IlDynamicOperations.AttachMethods(contextId, generatedType);
+        IlDynamicOperations.AttachMethods(contextLease, generatedType);
 
         Dictionary<int, FletIlCompiledFunction> compiledFunctions = [];
         foreach ((int functionId, MethodBuilder entryMethod) in entryMethods)
@@ -631,6 +631,11 @@ internal sealed class DynamicMethodEmitter(
                 il.Emit(OpCodes.Ldsfld, contextField);
                 EmitSwapTwo(il, typeof(FletValue[]), typeof(int));
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateMap)));
+                break;
+            case FletOpCode.CreateCollection:
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateCollection)));
                 break;
             case FletOpCode.GetIndex:
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);

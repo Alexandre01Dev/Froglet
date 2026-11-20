@@ -1,0 +1,6 @@
+next load of 4
+load 3
+render 11
+save 12
+quit 12
+PriorityQueue[first: 0, c: 1, a: 1, b: 1]

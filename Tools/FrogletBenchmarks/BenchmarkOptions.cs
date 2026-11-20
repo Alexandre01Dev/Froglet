@@ -39,26 +39,58 @@ public enum BenchmarkKernel
     Particles
 }
 
+/// <param name="SuiteKernels">
+/// The kernels to run through the suite runner, or null for the single-kernel comparison of
+/// <see cref="Kernel"/>. Set by <c>--kernel all</c>, by a comma-separated list, or by any kernel that is
+/// only in the suite.
+/// </param>
+/// <param name="IterationsSpecified">Whether <c>--iterations</c> was given, which overrides the suite's own counts.</param>
+/// <param name="Runs">How many times the suite repeats the whole comparison.</param>
+/// <param name="Scale">Multiplies every suite kernel's iteration count.</param>
+/// <param name="ReportPath">Where the suite writes its Markdown report.</param>
 public sealed record BenchmarkOptions(
     int Iterations,
     int WarmupCount,
     int RepeatCount,
     string? PythonExecutable,
     BenchmarkKernel Kernel = BenchmarkKernel.Integer,
-    string? CCompiler = null)
+    string? CCompiler = null,
+    IReadOnlyList<string>? SuiteKernels = null,
+    bool IterationsSpecified = false,
+    int Runs = 3,
+    double Scale = 1.0,
+    string? ReportPath = null)
 {
     public const string Usage =
         "Usage: dotnet run -c Release --project Tools/FrogletBenchmarks -- " +
-        "[--iterations N] [--warmups N] [--repeats N] [--python PATH] " +
-        "[--kernel integer|allocation|record|state|step|list|particles] [--cc PATH]";
+        "[--kernel integer|allocation|record|state|step|list|particles|all|NAME[,NAME...]] " +
+        "[--iterations N] [--warmups N] [--repeats N] [--runs N] [--scale X] [--report PATH] " +
+        "[--python PATH] [--cc PATH]";
+
+    /// <summary>The kernels with a single-kernel table of their own, which the README's figures come from.</summary>
+    private static readonly Dictionary<string, BenchmarkKernel> SingleKernels = new(StringComparer.Ordinal)
+    {
+        ["integer"] = BenchmarkKernel.Integer,
+        ["allocation"] = BenchmarkKernel.Allocation,
+        ["record"] = BenchmarkKernel.Record,
+        ["state"] = BenchmarkKernel.State,
+        ["step"] = BenchmarkKernel.Step,
+        ["list"] = BenchmarkKernel.List,
+        ["particles"] = BenchmarkKernel.Particles
+    };
 
     public static BenchmarkOptions Parse(string[] args)
     {
         int iterations = 250_000;
+        bool iterationsSpecified = false;
         int warmups = 3;
         int repeats = 7;
+        int runs = 3;
+        double scale = 1.0;
+        string? report = null;
         string? python = Environment.GetEnvironmentVariable("FROGLET_PYTHON");
         BenchmarkKernel kernel = BenchmarkKernel.Integer;
+        IReadOnlyList<string>? suiteKernels = null;
         string? compiler = Environment.GetEnvironmentVariable("FROGLET_CC");
 
         for (int index = 0; index < args.Length; index++)
@@ -74,12 +106,26 @@ public sealed record BenchmarkOptions(
             {
                 case "--iterations":
                     iterations = ParsePositive(value, argument);
+                    iterationsSpecified = true;
                     break;
                 case "--warmups":
                     warmups = ParseNonNegative(value, argument);
                     break;
                 case "--repeats":
                     repeats = ParsePositive(value, argument);
+                    break;
+                case "--runs":
+                    runs = ParsePositive(value, argument);
+                    break;
+                case "--scale":
+                    if (!double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out scale) ||
+                        !(scale > 0))
+                    {
+                        throw new ArgumentException("'--scale' expects a positive number.");
+                    }
+                    break;
+                case "--report":
+                    report = value;
                     break;
                 case "--python":
                     python = value;
@@ -88,27 +134,43 @@ public sealed record BenchmarkOptions(
                     compiler = value;
                     break;
                 case "--kernel":
-                    kernel = value switch
+                    if (SingleKernels.TryGetValue(value, out BenchmarkKernel single))
                     {
-                        "integer" => BenchmarkKernel.Integer,
-                        "allocation" => BenchmarkKernel.Allocation,
-                        "record" => BenchmarkKernel.Record,
-                        "state" => BenchmarkKernel.State,
-                        "step" => BenchmarkKernel.Step,
-                        "list" => BenchmarkKernel.List,
-                        "particles" => BenchmarkKernel.Particles,
-                        _ => throw new ArgumentException(
-                            "'--kernel' expects 'integer', 'allocation', 'record', 'state', 'step', 'list' or " +
-                            "'particles', " +
-                            $"found '{value}'.")
-                    };
+                        kernel = single;
+                        suiteKernels = null;
+                    }
+                    else
+                    {
+                        suiteKernels = ParseSuiteKernels(value);
+                    }
                     break;
                 default:
                     throw new ArgumentException($"Unknown option '{argument}'.");
             }
         }
 
-        return new BenchmarkOptions(iterations, warmups, repeats, python, kernel, compiler);
+        return new BenchmarkOptions(
+            iterations, warmups, repeats, python, kernel, compiler, suiteKernels, iterationsSpecified, runs, scale,
+            report);
+    }
+
+    private static IReadOnlyList<string> ParseSuiteKernels(string value)
+    {
+        if (value == "all")
+            return Suite.KernelCatalog.All.Select(kernel => kernel.Name).ToArray();
+
+        string[] names = value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (string name in names)
+        {
+            if (Suite.KernelCatalog.Find(name) is null)
+            {
+                throw new ArgumentException(
+                    $"'--kernel' found '{name}', which is not a kernel. Known kernels: all, " +
+                    string.Join(", ", Suite.KernelCatalog.All.Select(kernel => kernel.Name)) + ".");
+            }
+        }
+
+        return names;
     }
 
     private static int ParsePositive(string value, string option)

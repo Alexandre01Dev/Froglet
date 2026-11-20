@@ -1,0 +1,34 @@
+// Methods: one long-lived class instance whose methods read and write its fields.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+class Counter {
+    var value: Int = 0;
+    var steps: Int = 0;
+
+    fun add(amount: Int): Int {
+        this.value = this.value + amount;
+        this.steps = this.steps + 1;
+        return this.value;
+    }
+
+    fun reset(): Void {
+        this.value = 0;
+    }
+}
+
+fun kernel(iterations: Int): Int {
+    Counter counter = Counter();
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        counter.add(index % 97);
+        if (counter.value > 100000) {
+            checksum += counter.value;
+            counter.reset();
+        }
+        index += 1;
+    }
+    return checksum + counter.value + counter.steps;
+}
+
+Int checksum = kernel(iterationCount);

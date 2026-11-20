@@ -220,6 +220,12 @@ public sealed class MemoryModelTests
             var objectRight = Box(item: Node());
             var functionLeft = Box(item: fun(x: Int): Int => x);
             var functionRight = Box(item: fun(x: Int): Int => x);
+            var setLeft = Box(item: Set<Int>());
+            var setRight = Box(item: Set<Int>());
+            var dequeLeft = Box(item: Deque<Int>());
+            var dequeRight = Box(item: Deque<Int>());
+            var priorityQueueLeft = Box(item: PriorityQueue<Int>());
+            var priorityQueueRight = Box(item: PriorityQueue<Int>());
 
             var sharedList = [];
             var sharedMap = {};
@@ -245,6 +251,9 @@ public sealed class MemoryModelTests
             var mapItem = mapLeft.item;
             var objectItem = objectLeft.item;
             var functionItem = functionLeft.item;
+            var setItem = setLeft.item;
+            var dequeItem = dequeLeft.item;
+            var priorityQueueItem = priorityQueueLeft.item;
             """));
 
         // Value kinds that compare by content: equal content means equal records.
@@ -261,13 +270,17 @@ public sealed class MemoryModelTests
         ];
 
         // Kinds that keep reference identity. Every one of them is a mutable container or a mutable capture
-        // holder: a List, a Map, a class instance with var fields, or a closure over cells.
+        // holder: a List, a Map, a Set, a Deque, a PriorityQueue, a class instance with var fields, or a
+        // closure over cells.
         (string Name, FletValueKind Kind)[] identity =
         [
             ("list", FletValueKind.List),
             ("map", FletValueKind.Map),
             ("object", FletValueKind.Object),
-            ("function", FletValueKind.Function)
+            ("function", FletValueKind.Function),
+            ("set", FletValueKind.Set),
+            ("deque", FletValueKind.Deque),
+            ("priorityQueue", FletValueKind.PriorityQueue)
         ];
 
         foreach ((string name, FletValueKind kind) in structural)

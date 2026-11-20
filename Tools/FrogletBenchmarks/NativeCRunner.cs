@@ -2,8 +2,22 @@ using System.Diagnostics;
 using System.Globalization;
 using Froglet.Bytecode;
 using Froglet.Compilation.C;
+using Froglet.Hosting;
 
 namespace FrogletBenchmarks;
+
+/// <summary>What a kernel returns, which decides the C type of its entry point and how its checksum is read.</summary>
+internal enum KernelResultKind
+{
+    /// <summary>An <c>Int</c>: the checksum is the value itself.</summary>
+    Int,
+
+    /// <summary>
+    /// A <c>Float</c>: the checksum is the IEEE bit pattern of the value, so two runtimes agree only when they
+    /// rounded every operation the same way — the strictest same-program test a float kernel can have.
+    /// </summary>
+    Float
+}
 
 /// <summary>
 /// Runs a kernel through the native C backend: emits C, builds it with the host's C compiler, runs the
@@ -63,117 +77,111 @@ internal sealed class NativeCRunner(BenchmarkOptions options)
 
     /// <summary>Builds and runs one hand-written C counterpart, as a reference for the other columns.</summary>
     internal Outcome? TryRunHandWritten(string compiler, string source, out string? failure) =>
-        Build(compiler, source, "hand_written_kernel", out failure);
+        Build(compiler, source, NativeBinary.HandWrittenEntryPoint, out failure);
 
     private Outcome? Build(string compiler, string kernelSource, string entryPoint, out string? failure)
     {
+        using NativeBinary? binary = NativeBinary.TryBuild(
+            compiler, kernelSource, entryPoint, KernelResultKind.Int, out failure);
+        if (binary is null)
+            return null;
+
+        NativeBinary.Counters counters = binary.RunCounted(options.Iterations, options.WarmupCount);
+        NativeBinary.Timings timings = binary.RunTimed(options.Iterations, options.WarmupCount, options.RepeatCount);
+        return new Outcome(
+            timings.Checksum, timings.Elapsed, counters.AllocatedBytes, counters.LiveCells, counters.ReusedCells);
+    }
+
+    internal static (int ExitCode, string Output, string Error) Execute(
+        string file, string[] arguments, string workingDirectory)
+    {
+        ProcessStartInfo info = new(file)
+        {
+            WorkingDirectory = workingDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (string argument in arguments)
+            info.ArgumentList.Add(argument);
+
+        using Process process = Process.Start(info)
+            ?? throw new InvalidOperationException($"'{file}' could not be started.");
+        // Both streams are drained concurrently: a child that fills one while this side waits on the other
+        // would otherwise deadlock.
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        string output = process.StandardOutput.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output, error.GetAwaiter().GetResult());
+    }
+}
+
+/// <summary>
+/// One kernel built twice — a timed binary and a counted one — kept on disk so it can be run as many times
+/// as the measurement needs without paying the C compiler again.
+/// </summary>
+internal sealed class NativeBinary : IDisposable
+{
+    /// <summary>The name every hand-written C counterpart gives its kernel.</summary>
+    internal const string HandWrittenEntryPoint = "hand_written_kernel";
+
+    /// <summary>The allocation counters of one counted run.</summary>
+    internal sealed record Counters(long AllocatedBytes, long LiveCells, long ReusedCells);
+
+    /// <summary>The samples of one timed run, and the checksum it ended with.</summary>
+    internal sealed record Timings(IReadOnlyList<double> Elapsed, long Checksum);
+
+    private readonly string _work;
+    private readonly string _timed;
+    private readonly string _counted;
+
+    private NativeBinary(string work, string timed, string counted)
+    {
+        _work = work;
+        _timed = timed;
+        _counted = counted;
+    }
+
+    /// <summary>The C the backend emits for a module's <c>kernel</c>, or why it refused.</summary>
+    internal static FletCCompilationResult Emit(BytecodeModule module, FletHost host) =>
+        // The host goes in because the typed lowering resolves native members through it: without one, a
+        // kernel that calls `str` or reads `.length` is refused for want of a host rather than for what the
+        // backend actually cannot represent, which is the refusal worth reporting.
+        new FletCCompiler(module, host).CompileFunction("kernel");
+
+    /// <summary>Builds both binaries, or says why the C did not compile.</summary>
+    internal static NativeBinary? TryBuild(
+        string compiler, string kernelSource, string entryPoint, KernelResultKind resultKind, out string? failure)
+    {
         failure = null;
         string work = Directory.CreateTempSubdirectory("froglet-native-benchmark").FullName;
-        try
-        {
-            File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
-            File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
-            File.WriteAllText(Path.Combine(work, "kernel.c"), kernelSource);
-            File.WriteAllText(Path.Combine(work, "main.c"), BuildHarness(entryPoint));
+        File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+        File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+        File.WriteAllText(Path.Combine(work, "kernel.c"), kernelSource);
+        File.WriteAllText(Path.Combine(work, "main.c"), BuildHarness(entryPoint, resultKind));
 
-            string[] shared =
-            [
-                "-std=c11", "-O2", "-I", work,
-                Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
-                Path.Combine(work, "main.c"), "-lm"
-            ];
+        string[] shared =
+        [
+            "-std=c11", "-O2", "-I", work,
+            Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
+            Path.Combine(work, "main.c"), "-lm"
+        ];
 
-            string timed = Path.Combine(work, "timed");
-            string counted = Path.Combine(work, "counted");
-            if (Compile(compiler, [.. shared, "-o", timed], work) is { } timedFailure)
-            {
-                failure = timedFailure;
-                return null;
-            }
-            if (Compile(compiler, [.. shared, "-DFROGLET_TRACK_ALLOCATIONS", "-o", counted], work)
-                is { } countedFailure)
-            {
-                failure = countedFailure;
-                return null;
-            }
+        string timed = Path.Combine(work, "timed");
+        string counted = Path.Combine(work, "counted");
+        failure = Compile(compiler, [.. shared, "-o", timed], work)
+            ?? Compile(compiler, [.. shared, "-DFROGLET_TRACK_ALLOCATIONS", "-o", counted], work);
+        if (failure is null)
+            return new NativeBinary(work, timed, counted);
 
-            Dictionary<string, long> counters = ReadCounters(counted, work);
-            (IReadOnlyList<double> elapsed, long checksum) = ReadTimings(timed, work);
-            return new Outcome(
-                checksum, elapsed,
-                counters.GetValueOrDefault("bytes"),
-                counters.GetValueOrDefault("live"),
-                counters.GetValueOrDefault("reused"));
-        }
-        finally
-        {
-            try
-            {
-                Directory.Delete(work, recursive: true);
-            }
-            catch (IOException)
-            {
-                // A leftover temporary directory is not a benchmark failure.
-            }
-        }
+        DeleteQuietly(work);
+        return null;
     }
 
-    private string BuildHarness(string entryPoint) => $$"""
-        #include "froglet-rt.h"
-        #include <stdio.h>
-        #include <stdlib.h>
-        #include <time.h>
-
-        int64_t {{entryPoint}}(int64_t, FrogletStatus *);
-
-        int main(int argc, char **argv) {
-            (void)argc;
-            long long iterations = atoll(argv[1]);
-            int warmups = atoi(argv[2]);
-            int repeats = atoi(argv[3]);
-            FrogletStatus status = FROGLET_OK;
-            volatile int64_t sink = 0;
-
-            for (int warm = 0; warm <= warmups; warm++)
-                sink = {{entryPoint}}(iterations, &status);
-
-        #ifdef FROGLET_TRACK_ALLOCATIONS
-            /* Counted after the warm-up, so the figure is what a steady iteration costs rather than what
-               filling the cell pool cost once. */
-            froglet_allocated_bytes = 0;
-            froglet_reused_cells = 0;
-            sink = {{entryPoint}}(iterations, &status);
-            printf("bytes %llu\n", (unsigned long long)froglet_allocated_bytes);
-            printf("live %llu\n", (unsigned long long)froglet_live_cells);
-            printf("reused %llu\n", (unsigned long long)froglet_reused_cells);
-        #endif
-
-            for (int repeat = 0; repeat < repeats; repeat++) {
-                struct timespec before, after;
-                clock_gettime(CLOCK_MONOTONIC, &before);
-                sink = {{entryPoint}}(iterations, &status);
-                clock_gettime(CLOCK_MONOTONIC, &after);
-                printf("elapsed %.6f\n",
-                    (after.tv_sec - before.tv_sec) * 1000.0 +
-                    (after.tv_nsec - before.tv_nsec) / 1000000.0);
-            }
-
-            printf("checksum %lld\n", (long long)sink);
-            froglet_pool_drain();
-            return status.code != NULL;
-        }
-        """;
-
-    private string? Compile(string compiler, string[] arguments, string work)
-    {
-        (int exitCode, _, string error) = Execute(compiler, arguments, work);
-        return exitCode == 0 ? null : $"the emitted C did not build:{Environment.NewLine}{error.Trim()}";
-    }
-
-    private Dictionary<string, long> ReadCounters(string binary, string work)
+    /// <summary>Runs the counted build once, after its warm-up, and reads the allocation counters.</summary>
+    internal Counters RunCounted(long iterations, int warmups)
     {
         Dictionary<string, long> counters = new(StringComparer.Ordinal);
-        foreach (string line in RunBinary(binary, work))
+        foreach (string line in RunBinary(_counted, iterations, warmups, repeats: 0))
         {
             string[] parts = line.Split(' ');
             if (parts.Length == 2 && parts[0] is "bytes" or "live" or "reused" &&
@@ -183,14 +191,18 @@ internal sealed class NativeCRunner(BenchmarkOptions options)
             }
         }
 
-        return counters;
+        return new Counters(
+            counters.GetValueOrDefault("bytes"),
+            counters.GetValueOrDefault("live"),
+            counters.GetValueOrDefault("reused"));
     }
 
-    private (IReadOnlyList<double> Elapsed, long Checksum) ReadTimings(string binary, string work)
+    /// <summary>Runs the timed build once: its own warm-ups, then one sample per repeat.</summary>
+    internal Timings RunTimed(long iterations, int warmups, int repeats)
     {
         List<double> elapsed = [];
         long checksum = 0;
-        foreach (string line in RunBinary(binary, work))
+        foreach (string line in RunBinary(_timed, iterations, warmups, repeats))
         {
             string[] parts = line.Split(' ');
             if (parts.Length != 2)
@@ -207,19 +219,88 @@ internal sealed class NativeCRunner(BenchmarkOptions options)
             }
         }
 
-        return (elapsed, checksum);
+        return new Timings(elapsed, checksum);
     }
 
-    private string[] RunBinary(string binary, string work)
+    public void Dispose() => DeleteQuietly(_work);
+
+    private static string BuildHarness(string entryPoint, KernelResultKind resultKind)
     {
-        (int exitCode, string output, string error) = Execute(
+        string returnType = resultKind == KernelResultKind.Float ? "double" : "int64_t";
+        return $$"""
+            #include "froglet-rt.h"
+            #include <stdio.h>
+            #include <stdlib.h>
+            #include <string.h>
+            #include <time.h>
+
+            {{returnType}} {{entryPoint}}(int64_t, FrogletStatus *);
+
+            /* The checksum is printed as a 64-bit integer whatever the kernel returns: a Float kernel's value
+               is compared by its bit pattern, so agreement means every operation rounded the same way. */
+            static long long checksum_bits({{returnType}} value) {
+                long long bits = 0;
+                memcpy(&bits, &value, sizeof value < sizeof bits ? sizeof value : sizeof bits);
+                return bits;
+            }
+
+            int main(int argc, char **argv) {
+                (void)argc;
+                long long iterations = atoll(argv[1]);
+                int warmups = atoi(argv[2]);
+                int repeats = atoi(argv[3]);
+                FrogletStatus status = FROGLET_OK;
+                volatile {{returnType}} sink = 0;
+
+                for (int warm = 0; warm <= warmups; warm++)
+                    sink = {{entryPoint}}(iterations, &status);
+
+            #ifdef FROGLET_TRACK_ALLOCATIONS
+                /* Counted after the warm-up, so the figure is what a steady iteration costs rather than what
+                   filling the cell pool cost once. */
+                froglet_allocated_bytes = 0;
+                froglet_reused_cells = 0;
+                sink = {{entryPoint}}(iterations, &status);
+                printf("bytes %llu\n", (unsigned long long)froglet_allocated_bytes);
+                printf("live %llu\n", (unsigned long long)froglet_live_cells);
+                printf("reused %llu\n", (unsigned long long)froglet_reused_cells);
+            #endif
+
+                for (int repeat = 0; repeat < repeats; repeat++) {
+                    struct timespec before, after;
+                    clock_gettime(CLOCK_MONOTONIC, &before);
+                    sink = {{entryPoint}}(iterations, &status);
+                    clock_gettime(CLOCK_MONOTONIC, &after);
+                    printf("elapsed %.6f\n",
+                        (after.tv_sec - before.tv_sec) * 1000.0 +
+                        (after.tv_nsec - before.tv_nsec) / 1000000.0);
+                }
+
+                printf("checksum %lld\n", checksum_bits(sink));
+                froglet_pool_drain();
+                if (status.code != NULL)
+                    fprintf(stderr, "%s: %s\n", status.code, status.message);
+                return status.code != NULL;
+            }
+            """;
+    }
+
+    private static string? Compile(string compiler, string[] arguments, string work)
+    {
+        (int exitCode, _, string error) = NativeCRunner.Execute(compiler, arguments, work);
+        return exitCode == 0 ? null : $"the C did not build:{Environment.NewLine}{error.Trim()}";
+    }
+
+    private string[] RunBinary(string binary, long iterations, int warmups, int repeats)
+    {
+        (int exitCode, string output, string error) = NativeCRunner.Execute(
             binary,
             [
-                options.Iterations.ToString(CultureInfo.InvariantCulture),
-                options.WarmupCount.ToString(CultureInfo.InvariantCulture),
-                options.RepeatCount.ToString(CultureInfo.InvariantCulture)
+                iterations.ToString(CultureInfo.InvariantCulture),
+                warmups.ToString(CultureInfo.InvariantCulture),
+                repeats.ToString(CultureInfo.InvariantCulture)
             ],
-            work);
+            _work);
         if (exitCode != 0)
         {
             throw new InvalidOperationException(
@@ -229,23 +310,15 @@ internal sealed class NativeCRunner(BenchmarkOptions options)
         return output.Split('\n', StringSplitOptions.RemoveEmptyEntries);
     }
 
-    private static (int ExitCode, string Output, string Error) Execute(
-        string file, string[] arguments, string workingDirectory)
+    private static void DeleteQuietly(string directory)
     {
-        ProcessStartInfo info = new(file)
+        try
         {
-            WorkingDirectory = workingDirectory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (string argument in arguments)
-            info.ArgumentList.Add(argument);
-
-        using Process process = Process.Start(info)
-            ?? throw new InvalidOperationException($"'{file}' could not be started.");
-        string output = process.StandardOutput.ReadToEnd();
-        string error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output, error);
+            Directory.Delete(directory, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A leftover temporary directory is not a benchmark failure.
+        }
     }
 }
