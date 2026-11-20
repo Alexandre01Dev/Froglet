@@ -20,40 +20,62 @@ namespace Froglet.Compilation.C;
 /// <para>
 /// Control flow is emitted as labels and <c>goto</c>. That reads oddly for hand-written C and is exactly
 /// right for generated C: bytecode jumps are absolute instruction indices, so a label per target is a
-/// faithful translation, and clang rebuilds the loops from it. Trying to recover structured <c>while</c> and
-/// <c>if</c> would mean a control-flow analysis whose bugs would be silent.
+/// faithful translation, and clang rebuilds the loops from it.
 /// </para>
 /// <para>
-/// Failure is propagated the way the virtual machine does, by returning early with a status set, so the two
-/// agree on which error a program hits and not merely on whether it fails.
+/// <b>Ownership.</b> Every slot holding a reference owns a count of it. A store therefore goes through
+/// <c>froglet_assign</c> when the value stays owned elsewhere, or <c>froglet_move</c> when the count is being
+/// handed over, and never through a plain assignment. All of them are released at <em>one</em> epilogue that
+/// every path reaches, including a failure: with <c>goto</c> for control flow there is no lexical scope to
+/// hang a release on, and a release per exit would have to be correct on every path separately. Returning
+/// goes through the epilogue too, with the result retained and the rest released, so the caller receives a
+/// count it owns.
+/// </para>
+/// <para>
+/// This is more retain and release traffic than a program strictly needs — a value moved from one slot to
+/// the next is counted up and down again. That is deliberate for a first version: it is uniformly correct,
+/// and the measurement comes before the optimisation rather than after it.
 /// </para>
 /// </remarks>
 internal sealed class CFunctionEmitter(
     BytecodeModule module,
     TypedFunction typed,
     int functionId,
-    Func<int, string?> calleeName)
+    Func<int, string?> calleeName,
+    Func<int, IlValueType[]?> calleeParameters,
+    Func<string, string?> checkTable)
 {
+    private const string EpilogueLabel = "flet_done";
+    private const string ResultName = "flet_result";
+
     private readonly FletFunction _function = typed.Function;
     private readonly SortedDictionary<string, string> _declarations = new(StringComparer.Ordinal);
+    private readonly List<string> _ownedSlots = [];
     private readonly HashSet<int> _labels = [];
+    private readonly HashSet<int> _usedRecords = [];
     private readonly StringBuilder _body = new();
 
     /// <summary>The emitted function's C name.</summary>
     internal string Name { get; } = CTypeNames.FunctionName(typed.Function.Name, functionId);
 
+    /// <summary>Record definitions this function needs a static table for.</summary>
+    internal IReadOnlySet<int> UsedRecords => _usedRecords;
+
     /// <summary>Emits the signature, for the forward declarations at the top of the unit.</summary>
     internal bool TryEmitSignature(out string? signature, out FletCFallbackReason? reason)
     {
         signature = null;
-        if (!TryGetScalar(typed.ReturnType, "return type", out string? returnType, out reason))
+        // A signature is the boundary: a value arriving here, or leaving, comes from code the C backend did
+        // not emit, so `Any` is refused there even though it is accepted inside the body.
+        if (!TryGetCType(typed.ReturnType, "return type", out string? returnType, out reason, atBoundary: true))
             return false;
 
         StringBuilder builder = new();
         builder.Append(returnType).Append(' ').Append(Name).Append('(');
         for (int index = 0; index < typed.ParameterTypes.Length; index++)
         {
-            if (!TryGetScalar(typed.ParameterTypes[index], $"parameter {index}", out string? parameter, out reason))
+            if (!TryGetCType(typed.ParameterTypes[index], $"parameter {index}", out string? parameter,
+                    out reason, atBoundary: true))
                 return false;
             builder.Append(parameter).Append(' ').Append(CTypeNames.LocalName(index)).Append(", ");
         }
@@ -75,18 +97,61 @@ internal sealed class CFunctionEmitter(
 
         StringBuilder builder = new();
         builder.Append(signature).AppendLine().AppendLine("{");
+
+        // A parameter arrives borrowed from the caller, and this function's epilogue releases every slot it
+        // holds, so a dynamic parameter is retained on entry. One increment, and in exchange a store into a
+        // parameter slot needs no special case anywhere else.
+        List<string> dynamicParameters = [];
+        for (int index = 0; index < typed.ParameterTypes.Length; index++)
+        {
+            if (CValueModel.TryGetCType(module, typed.ParameterTypes[index]) == "FrogletValue")
+                dynamicParameters.Add(CTypeNames.LocalName(index));
+        }
+
         foreach ((string name, string cType) in _declarations)
-            builder.Append("    ").Append(cType).Append(' ').Append(name).AppendLine(" = 0;");
-        if (_declarations.Count > 0)
+        {
+            if (IsParameterSlot(name))
+                continue;
+            builder.Append("    ").Append(cType).Append(' ').Append(name)
+                .AppendLine(cType == "FrogletValue" ? " = froglet_null();" : " = 0;");
+        }
+
+        if (!typed.ReturnType.IsVoid)
+        {
+            if (!TryGetCType(typed.ReturnType, "return type", out string? returnType, out reason))
+                return false;
+            builder.Append("    ").Append(returnType).Append(' ').Append(ResultName)
+                .AppendLine(returnType == "FrogletValue" ? " = froglet_null();" : " = 0;");
+        }
+
+        builder.AppendLine();
+        foreach (string parameter in dynamicParameters)
+            builder.Append("    froglet_retain(").Append(parameter).AppendLine(");");
+        if (dynamicParameters.Count > 0)
             builder.AppendLine();
+
         builder.Append(_body);
 
-        // A function whose last instruction is a jump leaves no fallthrough, but C still wants a return on
-        // every path it can see. Returning the zero of the return type is unreachable by construction.
-        if (!typed.ReturnType.IsVoid)
-            builder.AppendLine("    return 0;");
+        builder.Append(EpilogueLabel).AppendLine(":;");
+        foreach (string slot in _ownedSlots.Order(StringComparer.Ordinal))
+            builder.Append("    froglet_release(&").Append(slot).AppendLine(");");
+        foreach (string parameter in dynamicParameters)
+            builder.Append("    froglet_release(&").Append(parameter).AppendLine(");");
+        builder.AppendLine(typed.ReturnType.IsVoid ? "    return;" : $"    return {ResultName};");
+
         definition = builder.AppendLine("}").ToString();
         return true;
+    }
+
+    private bool IsParameterSlot(string name)
+    {
+        for (int index = 0; index < typed.ParameterTypes.Length; index++)
+        {
+            if (string.Equals(name, CTypeNames.LocalName(index), StringComparison.Ordinal))
+                return true;
+        }
+
+        return false;
     }
 
     private void CollectLabels()
@@ -132,44 +197,48 @@ internal sealed class CFunctionEmitter(
 
             case OpCode.LoadLocal:
             {
-                if (!TryPush(index, depth, out string? target, out reason))
+                if (!TryGetPushedType(index, out IlValueType pushed, out reason))
                     return false;
-                Assign(target!, CTypeNames.LocalName(instruction.Operand));
-                return true;
+                IlValueType localType = typed.LocalTypes[instruction.Operand] ?? pushed;
+                if (!TryDeclareLocal(instruction.Operand, localType, out reason))
+                    return false;
+                return TryStore(index, depth, CTypeNames.LocalName(instruction.Operand), localType,
+                    owned: false, out reason);
             }
 
             case OpCode.StoreLocal:
             {
+                IlValueType sourceType = state.Stack[depth - 1];
+                IlValueType localType = typed.LocalTypes[instruction.Operand] ?? sourceType;
                 if (!TryPeek(state, depth - 1, out string? source, out reason))
                     return false;
-                if (!TryGetScalar(typed.LocalTypes[instruction.Operand] ?? state.Stack[depth - 1],
-                        $"local {instruction.Operand}", out string? cType, out reason))
+                if (!TryDeclareLocal(instruction.Operand, localType, out reason))
                     return false;
-                Declare(CTypeNames.LocalName(instruction.Operand), cType!);
-                Assign(CTypeNames.LocalName(instruction.Operand), source!);
+                if (!TryConvert(source!, sourceType, localType, out string? converted, out reason))
+                    return false;
+                StoreInto(CTypeNames.LocalName(instruction.Operand), localType, converted!,
+                    owned: false, movedFrom: null);
                 return true;
             }
 
-            // For a scalar there is nothing to copy: the value is the bits, and an assignment already made a
-            // copy of them. The opcode exists for the dynamic path, where a struct may be shared.
+            // For a scalar there is nothing to copy: the value is the bits. A record is immutable, and the
+            // virtual machine's own copy of one is a shallow snapshot of fields it cannot change, so sharing
+            // the cell is indistinguishable from copying it.
             case OpCode.CopyValue:
                 return true;
 
             case OpCode.CheckType:
-                return TryEmitTypeCheck(instruction, state, depth, out reason);
+                return TryEmitTypeCheck(index, instruction, state, depth, out reason);
 
             case OpCode.Duplicate:
             {
+                IlValueType sourceType = state.Stack[depth - 1];
                 if (!TryPeek(state, depth - 1, out string? source, out reason))
                     return false;
-                if (!TryPush(index, depth, out string? target, out reason))
-                    return false;
-                Assign(target!, source!);
-                return true;
+                return TryStore(index, depth, source!, sourceType, owned: false, out reason);
             }
 
-            // The value stays in its C local and the stack depth is what the next instruction's state says,
-            // so dropping it costs nothing and needs no code.
+            // The value stays in its slot and is released at the epilogue, so dropping it needs no code.
             case OpCode.Pop:
                 return true;
 
@@ -183,10 +252,12 @@ internal sealed class CFunctionEmitter(
             {
                 if (!TryPeek(state, depth - 1, out string? source, out reason))
                     return false;
-                if (!TryPush(index, depth - 1, out string? target, out reason))
+                if (!state.Stack[depth - 1].IsBoolean)
+                {
+                    reason = FletCFallbackReason.UnsupportedType(state.Stack[depth - 1].DisplayName, "negation");
                     return false;
-                Assign(target!, $"!{source}");
-                return true;
+                }
+                return TryStore(index, depth - 1, $"!{source}", IlValueType.Boolean, owned: false, out reason);
             }
 
             case OpCode.Equal or OpCode.NotEqual or OpCode.Less or OpCode.LessOrEqual
@@ -212,6 +283,18 @@ internal sealed class CFunctionEmitter(
                 return true;
             }
 
+            case OpCode.MakeRecord:
+                return TryEmitMakeRecord(index, instruction, state, depth, out reason);
+
+            case OpCode.GetRecordField:
+                return TryEmitGetRecordField(index, instruction, state, depth, out reason);
+
+            case OpCode.UpdateRecordField:
+                return TryEmitUpdateRecordField(index, instruction, state, depth, out reason);
+
+            case OpCode.CopyRecord:
+                return TryEmitCopyRecord(index, instruction, state, depth, out reason);
+
             case OpCode.CallFlet:
                 return TryEmitCall(index, instruction, state, depth, out reason);
 
@@ -219,12 +302,20 @@ internal sealed class CFunctionEmitter(
             {
                 if (typed.ReturnType.IsVoid)
                 {
-                    _body.AppendLine("    return;");
+                    _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
                     return true;
                 }
                 if (!TryPeek(state, depth - 1, out string? result, out reason))
                     return false;
-                _body.Append("    return ").Append(result).AppendLine(";");
+                if (!TryConvert(result!, state.Stack[depth - 1], typed.ReturnType,
+                        out string? converted, out reason))
+                    return false;
+
+                // The result is retained before the epilogue releases the slot it came from, so the count
+                // the caller receives is one this function hands over rather than one it is still using.
+                StoreInto(ResultName, typed.ReturnType, converted!, owned: false, movedFrom: null,
+                    declare: false);
+                _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
                 return true;
             }
 
@@ -234,61 +325,236 @@ internal sealed class CFunctionEmitter(
         }
     }
 
-    /// <summary>
-    /// A type check whose contract the static type already proves. The typed IL tier treats this opcode as a
-    /// conversion in that case rather than a test, because a value with a concrete type cannot fail it, and
-    /// the C backend has to make the same judgement or the two would disagree about which programs run.
-    /// </summary>
-    private bool TryEmitTypeCheck(Instruction instruction, FlowState state, int depth,
+    // ---------------------------------------------------------------------------------------------------
+    // Records
+    // ---------------------------------------------------------------------------------------------------
+
+    private bool TryEmitMakeRecord(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!TryGetRecord(instruction.Operand, out FletRecordDefinition? definition, out reason))
+            return false;
+
+        int fieldCount = instruction.Operand2;
+        if (fieldCount != definition!.Fields.Count)
+        {
+            reason = FletCFallbackReason.UnexpectedStack(
+                $"'{definition.Name}' takes {definition.Fields.Count} fields, the bytecode supplies {fieldCount}");
+            return false;
+        }
+
+        // The record is built in a scratch slot: its own result sits at the depth of the first field, so
+        // writing it there before the fields are read would destroy field zero.
+        int resultDepth = depth - fieldCount;
+        string scratch = Scratch(resultDepth);
+        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_new(&")
+            .Append(CValueModel.RecordDefinitionName(instruction.Operand)).AppendLine(", status));");
+        EmitStatusCheck();
+
+        for (int field = 0; field < fieldCount; field++)
+        {
+            IlValueType fieldType = state.Stack[resultDepth + field];
+            if (!TryPeek(state, resultDepth + field, out string? value, out reason))
+                return false;
+            if (!TryConvert(value!, fieldType, IlValueType.FromDynamic(FletTypeFacts.Any),
+                    out string? boxed, out reason))
+                return false;
+
+            // The contract is checked here, as the virtual machine checks it, and the failure is the same
+            // FLET2005 — a native binary that accepted a field the interpreter refuses would be a type hole.
+            _body.Append("    if (!froglet_record_init_field(").Append(scratch).Append(", ").Append(field)
+                .Append(", ").Append(boxed).AppendLine(", status)) goto " + EpilogueLabel + ";");
+        }
+
+        return TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason);
+    }
+
+    private bool TryEmitGetRecordField(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!TryGetRecord(instruction.Operand2, out FletRecordDefinition? definition, out reason))
+            return false;
+        int fieldIndex = instruction.Operand;
+        if ((uint)fieldIndex >= (uint)definition!.Fields.Count)
+        {
+            reason = FletCFallbackReason.UnexpectedStack(
+                $"field {fieldIndex} is outside '{definition.Name}'");
+            return false;
+        }
+
+        if (!TryPeek(state, depth - 1, out string? receiver, out reason))
+            return false;
+        EmitReceiverCheck(receiver!, instruction.Operand2, definition.Name);
+
+        // Scratch again: the receiver and the result share a depth, so reading the field into that slot
+        // would release the record being read from.
+        string scratch = Scratch(depth - 1);
+        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_field(")
+            .Append(receiver).Append(", ").Append(fieldIndex).AppendLine("));");
+        return TryStoreOwnedFromScratch(index, depth - 1, scratch, out reason);
+    }
+
+    private bool TryEmitUpdateRecordField(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!TryGetRecord(instruction.Operand2, out FletRecordDefinition? definition, out reason))
+            return false;
+        int fieldIndex = instruction.Operand;
+        if ((uint)fieldIndex >= (uint)definition!.Fields.Count)
+        {
+            reason = FletCFallbackReason.UnexpectedStack($"field {fieldIndex} is outside '{definition.Name}'");
+            return false;
+        }
+
+        if (!TryPeek(state, depth - 2, out string? receiver, out reason) ||
+            !TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        if (!TryConvert(value!, state.Stack[depth - 1], IlValueType.FromDynamic(FletTypeFacts.Any),
+                out string? boxed, out reason))
+            return false;
+
+        EmitReceiverCheck(receiver!, instruction.Operand2, definition.Name);
+        string scratch = Scratch(depth - 2);
+        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_with(")
+            .Append(receiver).Append(", ").Append(fieldIndex).Append(", ").Append(boxed)
+            .AppendLine(", status));");
+        EmitStatusCheck();
+        return TryStoreOwnedFromScratch(index, depth - 2, scratch, out reason);
+    }
+
+    private bool TryEmitCopyRecord(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (!TryGetRecord(instruction.Operand, out FletRecordDefinition? definition, out reason))
+            return false;
+        if (!TryPeek(state, depth - 1, out string? receiver, out reason))
+            return false;
+
+        EmitReceiverCheck(receiver!, instruction.Operand, definition!.Name);
+        string scratch = Scratch(depth - 1);
+        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_copy(")
+            .Append(receiver).AppendLine(", status));");
+        EmitStatusCheck();
+        return TryStoreOwnedFromScratch(index, depth - 1, scratch, out reason);
+    }
+
+    private void EmitReceiverCheck(string receiver, int recordId, string recordName)
+    {
+        _body.Append("    if (!froglet_is_record_of(").Append(receiver).Append(", &")
+            .Append(CValueModel.RecordDefinitionName(recordId))
+            .AppendLine(")) {");
+        _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected record '")
+            .Append(recordName).AppendLine("'.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+    }
+
+    private bool TryGetRecord(int recordId, out FletRecordDefinition? definition,
+        out FletCFallbackReason? reason)
+    {
+        definition = null;
+        reason = null;
+        if ((uint)recordId >= (uint)module.Records.Count)
+        {
+            reason = FletCFallbackReason.UnexpectedStack($"record id {recordId} is outside the module");
+            return false;
+        }
+
+        definition = module.Records[recordId];
+        _usedRecords.Add(recordId);
+
+        // A record typed by another record needs that one's table too, or the field contract would point at
+        // a definition the unit never declared.
+        foreach (FletRecordFieldDefinition field in definition.Fields)
+        {
+            string contract = field.RuntimeTypeName ?? field.TypeName;
+            FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
+            int nested = resolved.Shape is FletRuntimeTypeCheck.Kind.Record
+                ? CValueModel.IndexOfRecord(module, resolved.Record!)
+                : CValueModel.TryResolveRecordByDisplayName(module, contract, out int named) ? named : -1;
+            if (nested >= 0 && _usedRecords.Add(nested))
+            {
+                // Reached transitively, so its own record-typed fields need declaring as well.
+                if (!TryGetRecord(nested, out _, out reason))
+                    return false;
+            }
+        }
+
+        return true;
+    }
+
+    // ---------------------------------------------------------------------------------------------------
+    // Scalars and arithmetic
+    // ---------------------------------------------------------------------------------------------------
+
+    private bool TryEmitTypeCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
         reason = null;
         string expectedName = module.Constants[instruction.Operand].AsString();
+        IlValueType sourceType = state.Stack[depth - 1];
 
-        // A record contract is nominal and no scalar can satisfy it, so a value reaching here with a scalar
-        // type would be refused by the virtual machine. Leave it to the interpreter rather than decide.
-        if (state.Stack[depth - 1].IsDynamic ||
-            TypedBytecodeLowerer.ContainsRecordRuntimeType(module, expectedName))
-        {
-            reason = FletCFallbackReason.UnsupportedType(expectedName, "runtime type check");
-            return false;
-        }
-
-        if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expected))
+        if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expected) || expected.IsVoid)
         {
             reason = FletCFallbackReason.UnsupportedType(expectedName, "type check target");
             return false;
         }
 
-        if (!TryGetScalar(state.Stack[depth - 1], "type check source", out string? sourceType, out reason))
-            return false;
-        if (expected.IsVoid)
+        // A dynamic value against a record contract is a real test, not a conversion, and the virtual
+        // machine performs it even when the static type looks sufficient. Both spellings of a record's name
+        // are accepted here — the runtime key a contract carries and the display name the lowering uses for
+        // a slot — because missing one would silently skip a check the interpreter makes.
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(expectedName);
+        int expectedRecord = resolved.Shape is FletRuntimeTypeCheck.Kind.Record
+            ? CValueModel.IndexOfRecord(module, resolved.Record!)
+            : CValueModel.TryResolveRecordByDisplayName(module, expectedName, out int named) ? named : -1;
+        if (expectedRecord >= 0)
         {
-            reason = FletCFallbackReason.UnsupportedType(expectedName, "type check target");
-            return false;
-        }
-        if (!TryGetScalar(expected, "type check target", out string? targetType, out reason))
-            return false;
+            if (!TryPeek(state, depth - 1, out string? subject, out reason))
+                return false;
+            if (!TryGetRecord(expectedRecord, out FletRecordDefinition? expectedDefinition, out reason))
+                return false;
 
-        if (string.Equals(sourceType, targetType, StringComparison.Ordinal))
+            EmitReceiverCheck(subject!, expectedRecord, expectedDefinition!.Name);
             return true;
+        }
 
-        // A conversion between two different widths is where the two backends could quietly part company:
-        // Froglet may check the range, C's cast never does. Refused until that rule is pinned by a
-        // differential test rather than assumed.
-        reason = new FletCFallbackReason(
-            "FLETC1508",
-            $"The C backend does not emit the numeric conversion from '{state.Stack[depth - 1].DisplayName}' " +
-            $"to '{expectedName}' yet; a C cast does not check a range and the virtual machine may.");
-        return false;
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+
+        // A dynamic value is really tested, as the virtual machine tests it, and the failure is the same
+        // FLET2005. A value that already has a concrete type cannot fail its own contract, so there the
+        // opcode is only the conversion that follows.
+        if (sourceType.IsDynamic)
+        {
+            if (checkTable(expectedName) is not { } table)
+            {
+                reason = FletCFallbackReason.UnsupportedType(expectedName, "runtime type check");
+                return false;
+            }
+
+            _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value)
+                .AppendLine(")) {");
+            _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
+                .Append(module.GetDisplayTypeName(expectedName).Replace("\"", "\\\"", StringComparison.Ordinal))
+                .AppendLine("'.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
+
+        // The opcode leaves the checked value typed as the contract, so the conversion is part of it: on a
+        // dynamic source that is the kind-checked read, and the slot it lands in is a different one.
+        return TryStore(index, depth - 1, value!, sourceType, owned: false, out reason);
     }
 
     private bool TryEmitLoadConstant(int index, Instruction instruction, int depth,
         out FletCFallbackReason? reason)
     {
         reason = null;
-        if (!TryPush(index, depth, out string? target, out reason))
-            return false;
         FletValue constant = module.Constants[instruction.Operand];
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
@@ -299,25 +565,14 @@ internal sealed class CFunctionEmitter(
             return false;
         }
 
-        Assign(target!, literal!);
-        return true;
+        return TryStore(index, depth, literal!, pushed, owned: false, out reason);
     }
 
     private bool TryEmitArithmetic(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
         reason = null;
-        if (!TryPeek(state, depth - 2, out string? left, out reason) ||
-            !TryPeek(state, depth - 1, out string? right, out reason))
-            return false;
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
-            return false;
-        if (CTypeNames.TryGetHelperSuffix(pushed) is not { } suffix)
-        {
-            reason = FletCFallbackReason.UnsupportedType(pushed.DisplayName, "arithmetic result");
-            return false;
-        }
-        if (!TryPush(index, depth - 2, out string? target, out reason))
             return false;
 
         string helper = instruction.OpCode switch
@@ -328,6 +583,38 @@ internal sealed class CFunctionEmitter(
             OpCode.Divide => "div",
             _ => "rem"
         };
+
+        // Arithmetic on dynamic values — which is what reading a record field gives — goes through the
+        // runtime, where the virtual machine's promotion and overflow rules live. The operands are boxed
+        // first if either arrived typed, so the one implementation of those rules sees both.
+        if (pushed.IsDynamic)
+        {
+            IlValueType dynamic = IlValueType.FromDynamic(FletTypeFacts.Any);
+            if (!TryPeek(state, depth - 2, out string? dynamicLeft, out reason) ||
+                !TryPeek(state, depth - 1, out string? dynamicRight, out reason))
+                return false;
+            if (!TryConvert(dynamicLeft!, state.Stack[depth - 2], dynamic, out string? boxedLeft, out reason) ||
+                !TryConvert(dynamicRight!, state.Stack[depth - 1], dynamic, out string? boxedRight, out reason))
+                return false;
+
+            string scratch = Scratch(depth - 2);
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_dyn_").Append(helper)
+                .Append('(').Append(boxedLeft).Append(", ").Append(boxedRight).AppendLine(", status));");
+            EmitStatusCheck();
+            return TryStoreOwnedFromScratch(index, depth - 2, scratch, out reason);
+        }
+
+        if (CTypeNames.TryGetHelperSuffix(pushed) is not { } suffix)
+        {
+            reason = FletCFallbackReason.UnsupportedType(pushed.DisplayName, "arithmetic result");
+            return false;
+        }
+        if (!TryPeek(state, depth - 2, out string? left, out reason) ||
+            !TryPeek(state, depth - 1, out string? right, out reason))
+            return false;
+        if (!TryConvert(left!, state.Stack[depth - 2], pushed, out string? leftValue, out reason) ||
+            !TryConvert(right!, state.Stack[depth - 1], pushed, out string? rightValue, out reason))
+            return false;
 
         // Floating point addition, subtraction and multiplication cannot fail, so they are emitted as plain
         // operators; division and remainder are errors on zero in Froglet rather than infinities, which is
@@ -341,11 +628,13 @@ internal sealed class CFunctionEmitter(
                 OpCode.Subtract => "-",
                 _ => "*"
             };
-            Assign(target!, $"{left} {@operator} {right}");
-            return true;
+            return TryStore(index, depth - 2, $"{leftValue} {@operator} {rightValue}", pushed,
+                owned: false, out reason);
         }
 
-        Assign(target!, $"froglet_{helper}_{suffix}({left}, {right}, status)");
+        if (!TryStore(index, depth - 2, $"froglet_{helper}_{suffix}({leftValue}, {rightValue}, status)",
+                pushed, owned: false, out reason))
+            return false;
         EmitStatusCheck();
         return true;
     }
@@ -353,25 +642,40 @@ internal sealed class CFunctionEmitter(
     private bool TryEmitNegate(int index, FlowState state, int depth, out FletCFallbackReason? reason)
     {
         reason = null;
-        if (!TryPeek(state, depth - 1, out string? source, out reason))
-            return false;
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
+
+        if (pushed.IsDynamic)
+        {
+            if (!TryPeek(state, depth - 1, out string? dynamicSource, out reason))
+                return false;
+            if (!TryConvert(dynamicSource!, state.Stack[depth - 1],
+                    IlValueType.FromDynamic(FletTypeFacts.Any), out string? boxed, out reason))
+                return false;
+
+            string scratch = Scratch(depth - 1);
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_dyn_neg(")
+                .Append(boxed).AppendLine(", status));");
+            EmitStatusCheck();
+            return TryStoreOwnedFromScratch(index, depth - 1, scratch, out reason);
+        }
+
         if (CTypeNames.TryGetHelperSuffix(pushed) is not { } suffix)
         {
             reason = FletCFallbackReason.UnsupportedType(pushed.DisplayName, "negation");
             return false;
         }
-        if (!TryPush(index, depth - 1, out string? target, out reason))
+        if (!TryPeek(state, depth - 1, out string? source, out reason))
+            return false;
+        if (!TryConvert(source!, state.Stack[depth - 1], pushed, out string? value, out reason))
             return false;
 
         if (pushed.NumericType is { IsFloatingPoint: true })
-        {
-            Assign(target!, $"-{source}");
-            return true;
-        }
+            return TryStore(index, depth - 1, $"-{value}", pushed, owned: false, out reason);
 
-        Assign(target!, $"froglet_neg_{suffix}({source}, status)");
+        if (!TryStore(index, depth - 1, $"froglet_neg_{suffix}({value}, status)", pushed,
+                owned: false, out reason))
+            return false;
         EmitStatusCheck();
         return true;
     }
@@ -380,11 +684,40 @@ internal sealed class CFunctionEmitter(
         out FletCFallbackReason? reason)
     {
         reason = null;
+        IlValueType leftType = state.Stack[depth - 2];
+        IlValueType rightType = state.Stack[depth - 1];
         if (!TryPeek(state, depth - 2, out string? left, out reason) ||
             !TryPeek(state, depth - 1, out string? right, out reason))
             return false;
-        IlValueType operandType = state.Stack[depth - 1];
-        if (!TryPush(index, depth - 2, out string? target, out reason))
+
+        // Two dynamic values compare structurally, which for records means definition by reference then
+        // field by field — the virtual machine's own rule, rendered in C rather than restated.
+        if (leftType.IsDynamic && rightType.IsDynamic)
+        {
+            if (instruction.OpCode is OpCode.Equal or OpCode.NotEqual)
+            {
+                string call = $"froglet_equals({left}, {right})";
+                return TryStore(index, depth - 2, instruction.OpCode == OpCode.Equal ? call : $"!{call}",
+                    IlValueType.Boolean, owned: false, out reason);
+            }
+
+            string ordering = instruction.OpCode switch
+            {
+                OpCode.Less => "less",
+                OpCode.LessOrEqual => "less_or_equal",
+                OpCode.Greater => "greater",
+                _ => "greater_or_equal"
+            };
+            if (!TryStore(index, depth - 2, $"froglet_dyn_{ordering}({left}, {right}, status)",
+                    IlValueType.Boolean, owned: false, out reason))
+                return false;
+            EmitStatusCheck();
+            return true;
+        }
+
+        IlValueType operandType = leftType.IsDynamic ? rightType : leftType;
+        if (!TryConvert(left!, leftType, operandType, out string? leftValue, out reason) ||
+            !TryConvert(right!, rightType, operandType, out string? rightValue, out reason))
             return false;
 
         // Float equality follows .NET's double.Equals, under which NaN equals NaN. Emitting `==` here would
@@ -393,9 +726,9 @@ internal sealed class CFunctionEmitter(
             operandType.NumericType is { IsFloatingPoint: true } &&
             CTypeNames.TryGetHelperSuffix(operandType) is { } suffix)
         {
-            string call = $"froglet_eq_{suffix}({left}, {right})";
-            Assign(target!, instruction.OpCode == OpCode.Equal ? call : $"!{call}");
-            return true;
+            string call = $"froglet_eq_{suffix}({leftValue}, {rightValue})";
+            return TryStore(index, depth - 2, instruction.OpCode == OpCode.Equal ? call : $"!{call}",
+                IlValueType.Boolean, owned: false, out reason);
         }
 
         if (!operandType.IsBoolean && operandType.NumericType is null)
@@ -413,15 +746,16 @@ internal sealed class CFunctionEmitter(
             OpCode.Greater => ">",
             _ => ">="
         };
-        Assign(target!, $"{left} {@operator} {right}");
-        return true;
+        return TryStore(index, depth - 2, $"{leftValue} {@operator} {rightValue}", IlValueType.Boolean,
+            owned: false, out reason);
     }
 
     private bool TryEmitCall(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
         reason = null;
-        if (calleeName(instruction.Operand) is not { } callee)
+        if (calleeName(instruction.Operand) is not { } callee ||
+            calleeParameters(instruction.Operand) is not { } parameters)
         {
             reason = new FletCFallbackReason(
                 "FLETC1505",
@@ -430,20 +764,23 @@ internal sealed class CFunctionEmitter(
             return false;
         }
 
-        FletFunction target = module.Functions[instruction.Operand];
-        int argumentCount = target.ParameterCount;
+        int argumentCount = parameters.Length;
         StringBuilder call = new(callee);
         call.Append('(');
         for (int argument = 0; argument < argumentCount; argument++)
         {
-            if (!TryPeek(state, depth - argumentCount + argument, out string? value, out reason))
+            int slot = depth - argumentCount + argument;
+            if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
-            call.Append(value).Append(", ");
+            if (!TryConvert(value!, state.Stack[slot], parameters[argument], out string? converted, out reason))
+                return false;
+            call.Append(converted).Append(", ");
         }
         call.Append("status)");
 
+        int resultDepth = depth - argumentCount;
         bool returnsValue = typed.States[index + 1 - _function.EntryPoint] is { } next &&
-            next.Stack.Count > depth - argumentCount;
+            next.Stack.Count > resultDepth;
         if (!returnsValue)
         {
             _body.Append("    (void)").Append(call).AppendLine(";");
@@ -451,39 +788,178 @@ internal sealed class CFunctionEmitter(
             return true;
         }
 
-        if (!TryPush(index, depth - argumentCount, out string? result, out reason))
+        // A callee hands back a count it no longer holds, so the result is stored as owned. The scratch slot
+        // is needed because the result's depth is an argument's depth.
+        string scratch = Scratch(resultDepth);
+        if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
-        Assign(result!, call.ToString());
+        if (CValueModel.TryGetCType(module, pushed) == "FrogletValue")
+        {
+            Declare(scratch, "FrogletValue", owned: true);
+            _body.Append("    froglet_move(&").Append(scratch).Append(", ").Append(call).AppendLine(");");
+            EmitStatusCheck();
+            return TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason);
+        }
+
+        if (!TryStore(index, resultDepth, call.ToString(), pushed, owned: false, out reason))
+            return false;
         EmitStatusCheck();
         return true;
     }
 
-    // A failure is returned, not thrown, so every call that can fail is followed by the same two lines the
-    // virtual machine's `if (error is not null) return error;` amounts to.
-    private void EmitStatusCheck()
+    // ---------------------------------------------------------------------------------------------------
+    // Slots, ownership and conversion
+    // ---------------------------------------------------------------------------------------------------
+
+    private string Scratch(int depth)
     {
-        _body.Append("    if (status->code != NULL) return")
-            .Append(typed.ReturnType.IsVoid ? string.Empty : " 0")
-            .AppendLine(";");
+        string name = $"flet_t{depth}";
+        Declare(name, "FrogletValue", owned: true);
+        return name;
     }
 
-    private void Assign(string target, string expression) =>
-        _body.Append("    ").Append(target).Append(" = ").Append(expression).AppendLine(";");
-
-    private void Declare(string name, string cType) => _declarations[name] = cType;
-
-    private bool TryPush(int index, int depth, out string? name, out FletCFallbackReason? reason)
+    /// <summary>Moves a scratch slot's count into the stack slot that should hold it.</summary>
+    private bool TryStoreOwnedFromScratch(int index, int depth, string scratch,
+        out FletCFallbackReason? reason)
     {
-        name = null;
+        return TryStore(index, depth, $"froglet_take(&{scratch})", null, owned: true, out reason);
+    }
+
+    /// <summary>
+    /// Stores an expression into the stack slot at <paramref name="depth"/>, whose type is whatever the
+    /// lowering says this instruction pushes.
+    /// </summary>
+    private bool TryStore(int index, int depth, string expression, IlValueType? expressionType, bool owned,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
-        if (!TryGetScalar(pushed, $"stack slot {depth}", out string? cType, out reason))
+        if (!TryGetCType(pushed, $"stack slot {depth}", out string? cType, out reason))
             return false;
 
-        name = CTypeNames.StackName(depth, cType!);
-        Declare(name, cType!);
+        string converted = expression;
+        if (expressionType is { } source && !owned &&
+            !TryConvert(expression, source, pushed, out converted!, out reason))
+            return false;
+
+        string name = CTypeNames.StackName(depth, cType!);
+        Declare(name, cType!, owned: cType == "FrogletValue");
+        StoreInto(name, pushed, converted, owned, movedFrom: null);
+
+        // Reading a scalar out of a dynamic value is kind-checked, and a mismatch means the lowering and the
+        // runtime disagree — a compiler bug rather than a program error, which is why the virtual machine
+        // throws there. It is reported rather than read, so the check is honoured here.
+        if (expressionType is { IsDynamic: true } && !pushed.IsDynamic)
+            EmitStatusCheck();
         return true;
     }
+
+    /// <summary>
+    /// Writes one store. A reference-holding slot never takes a plain assignment: it releases what it held,
+    /// and either retains the new value or accepts a count handed over to it.
+    /// </summary>
+    private void StoreInto(string slot, IlValueType slotType, string expression, bool owned,
+        string? movedFrom, bool declare = true)
+    {
+        if (declare && CValueModel.TryGetCType(module, slotType) is { } cType)
+            Declare(slot, cType, owned: cType == "FrogletValue");
+
+        if (CValueModel.TryGetCType(module, slotType) != "FrogletValue")
+        {
+            // A conversion that turns out to be the identity leaves the value where it already is. Emitting
+            // `x = x` would be dead code that clang rejects under -Wself-assign, and the build uses -Werror
+            // on purpose, so generated C has to be clean rather than merely valid.
+            if (string.Equals(slot, expression, StringComparison.Ordinal))
+                return;
+            _body.Append("    ").Append(slot).Append(" = ").Append(expression).AppendLine(";");
+            return;
+        }
+
+        _body.Append("    froglet_").Append(owned ? "move" : "assign").Append("(&").Append(slot)
+            .Append(", ").Append(expression).AppendLine(");");
+        _ = movedFrom;
+    }
+
+    private bool TryDeclareLocal(int slot, IlValueType type, out FletCFallbackReason? reason)
+    {
+        if (!TryGetCType(type, $"local {slot}", out string? cType, out reason))
+            return false;
+        Declare(CTypeNames.LocalName(slot), cType!, owned: cType == "FrogletValue");
+        return true;
+    }
+
+    private void Declare(string name, string cType, bool owned)
+    {
+        _declarations[name] = cType;
+        if (owned && !IsParameterSlot(name) && !_ownedSlots.Contains(name))
+            _ownedSlots.Add(name);
+    }
+
+    /// <summary>
+    /// The conversion between two typed slots. Boxing a scalar produces a value with no count; reading a
+    /// scalar back out is kind-checked, because reinterpreting the bits of the wrong kind is the one outcome
+    /// worse than stopping.
+    /// </summary>
+    private bool TryConvert(string expression, IlValueType source, IlValueType target,
+        out string? converted, out FletCFallbackReason? reason)
+    {
+        converted = expression;
+        reason = null;
+        if (source == target || (source.IsDynamic && target.IsDynamic))
+            return true;
+
+        if (target.IsDynamic)
+        {
+            converted = source switch
+            {
+                { IsNull: true } => "froglet_null()",
+                { IsBoolean: true } => $"froglet_from_bool({expression})",
+                { NumericType: { IsInteger: true, IsSigned: true, BitWidth: 64 } } =>
+                    $"froglet_from_i64({expression})",
+                { NumericType: { IsInteger: false, BitWidth: 64 } } => $"froglet_from_f64({expression})",
+                _ => null
+            };
+            if (converted is null)
+            {
+                reason = FletCFallbackReason.UnsupportedType(
+                    source.DisplayName, "boxing into a dynamic value");
+                return false;
+            }
+            return true;
+        }
+
+        if (source.IsDynamic)
+        {
+            converted = target switch
+            {
+                { IsBoolean: true } => $"froglet_unbox_bool({expression}, status)",
+                { NumericType: { IsInteger: true, IsSigned: true, BitWidth: 64 } } =>
+                    $"froglet_unbox_i64({expression}, status)",
+                { NumericType: { IsInteger: false, BitWidth: 64 } } =>
+                    $"froglet_unbox_f64({expression}, status)",
+                _ => null
+            };
+            if (converted is null)
+            {
+                reason = FletCFallbackReason.UnsupportedType(
+                    target.DisplayName, "reading a dynamic value as a typed one");
+                return false;
+            }
+            return true;
+        }
+
+        reason = new FletCFallbackReason(
+            "FLETC1508",
+            $"The C backend does not emit the numeric conversion from '{source.DisplayName}' to " +
+            $"'{target.DisplayName}' yet; a C cast does not check a range and the virtual machine may.");
+        return false;
+    }
+
+    // A failure is returned, not thrown, so every call that can fail jumps to the one epilogue — which
+    // releases what the function holds before returning, on the failing path as on every other.
+    private void EmitStatusCheck() =>
+        _body.Append("    if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
 
     private bool TryPeek(FlowState state, int depth, out string? name, out FletCFallbackReason? reason)
     {
@@ -495,11 +971,11 @@ internal sealed class CFunctionEmitter(
                 $"depth {depth} is outside a stack of {state.Stack.Count}");
             return false;
         }
-        if (!TryGetScalar(state.Stack[depth], $"stack slot {depth}", out string? cType, out reason))
+        if (!TryGetCType(state.Stack[depth], $"stack slot {depth}", out string? cType, out reason))
             return false;
 
         name = CTypeNames.StackName(depth, cType!);
-        Declare(name, cType!);
+        Declare(name, cType!, owned: cType == "FrogletValue");
         return true;
     }
 
@@ -525,10 +1001,10 @@ internal sealed class CFunctionEmitter(
         return true;
     }
 
-    private static bool TryGetScalar(IlValueType type, string where, out string? cType,
-        out FletCFallbackReason? reason)
+    private bool TryGetCType(IlValueType type, string where, out string? cType,
+        out FletCFallbackReason? reason, bool atBoundary = false)
     {
-        cType = CTypeNames.TryGetScalarType(type);
+        cType = type.IsVoid ? "void" : CValueModel.TryGetCType(module, type, atBoundary);
         reason = cType is null ? FletCFallbackReason.UnsupportedType(type.DisplayName, where) : null;
         return cType is not null;
     }
@@ -542,32 +1018,35 @@ internal sealed class CFunctionEmitter(
                 literal = constant.AsBoolean() ? "true" : "false";
                 return true;
 
-            case FletValueKind.Integer when pushed.NumericType is { IsInteger: true }:
+            case FletValueKind.Null when pushed.IsDynamic || pushed.IsNull:
+                literal = "froglet_null()";
+                return true;
+
+            case FletValueKind.Integer:
             {
                 long value = constant.AsInteger();
                 // The most negative literal cannot be written in C: it parses as unary minus applied to a
                 // value one past the maximum. The macro is the only portable spelling.
-                literal = value == long.MinValue
+                string text = value == long.MinValue
                     ? "INT64_MIN"
-                    : value.ToString(CultureInfo.InvariantCulture) + (pushed.NumericType.IsSigned
-                        ? "LL"
-                        : "ULL");
+                    : value.ToString(CultureInfo.InvariantCulture) + "LL";
+                literal = pushed.IsDynamic ? $"froglet_from_i64({text})" : text;
                 return true;
             }
 
-            case FletValueKind.Float when pushed.NumericType is { IsFloatingPoint: true }:
+            case FletValueKind.Float:
             {
                 double value = constant.AsFloat();
-                string suffix = pushed.NumericType.BitWidth == 32 ? "f" : string.Empty;
-                literal = double.IsNaN(value)
-                    ? $"((double)NAN){suffix}"
+                string text = double.IsNaN(value)
+                    ? "((double)NAN)"
                     : double.IsPositiveInfinity(value)
                         ? "INFINITY"
                         : double.IsNegativeInfinity(value)
                             ? "-INFINITY"
-                            : value.ToString("R", CultureInfo.InvariantCulture) + suffix;
-                if (literal.IndexOfAny(['.', 'e', 'E', 'N', 'I']) < 0)
-                    literal += ".0" + suffix;
+                            : value.ToString("R", CultureInfo.InvariantCulture);
+                if (text.IndexOfAny(['.', 'e', 'E', 'N', 'I']) < 0)
+                    text += ".0";
+                literal = pushed.IsDynamic ? $"froglet_from_f64({text})" : text;
                 return true;
             }
 

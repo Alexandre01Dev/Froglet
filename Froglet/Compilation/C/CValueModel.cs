@@ -1,0 +1,337 @@
+using System.Text;
+using Froglet.Bytecode;
+using Froglet.Compilation.Il;
+using Froglet.Runtime;
+
+namespace Froglet.Compilation.C;
+
+/// <summary>
+/// Which Froglet values the C runtime can hold, and the static tables the emitted unit needs for them.
+/// </summary>
+/// <remarks>
+/// <para>
+/// A record travels through the typed lowering as a dynamic value — <c>IlValueType.FromDynamic("Point")</c> —
+/// so supporting records means supporting a dynamic value, which in C is a 16-byte tagged union rather than
+/// .NET's 24-byte struct. But "dynamic" covers everything the backend has no representation for as well, so
+/// the question each dynamic type has to answer is: can the runtime hold whatever this name permits?
+/// </para>
+/// <para>
+/// That question is answered by <see cref="FletRuntimeTypeCheck"/>, the same resolver the virtual machine's
+/// field contracts go through, rather than by a list of names kept here. <c>Any</c> is refused precisely
+/// because it is honest to: a slot typed <c>Any</c> may hold a string at runtime, and the native runtime has
+/// no string yet, so accepting it would be a promise the backend could not keep for some input.
+/// </para>
+/// </remarks>
+internal static class CValueModel
+{
+    /// <summary>The C type for a value, or <see langword="null"/> when the runtime has no representation.</summary>
+    /// <param name="module">The module, for resolving a dynamic type's written name.</param>
+    /// <param name="type">The typed slot to find a C type for.</param>
+    /// <param name="atBoundary">
+    /// <see langword="true"/> for a parameter or a return type, where a value may come from code the backend
+    /// did not emit. See <see cref="IsRepresentableDynamic"/> for why that changes the answer for <c>Any</c>.
+    /// </param>
+    internal static string? TryGetCType(BytecodeModule module, IlValueType type, bool atBoundary = false)
+    {
+        if (type.IsReference)
+            return null;
+        if (type.IsDynamic)
+            return IsRepresentableDynamic(module, type.DynamicTypeName, atBoundary) ? "FrogletValue" : null;
+
+        return CTypeNames.TryGetScalarType(type);
+    }
+
+    /// <summary>
+    /// A record named the way the typed lowering names a stack slot: by its display name, as
+    /// <c>IlValueType.FromDynamic(definition.Name)</c>, rather than by the opaque runtime key a field
+    /// contract carries.
+    /// </summary>
+    /// <remarks>
+    /// This is a lookup, not a second resolver, and the distinction matters. It decides one thing only — the
+    /// C type of a slot, a 16-byte value rather than a scalar — and never whether a value is acceptable;
+    /// that stays with the resolved contract and its definition pointer. Were two records in a module to
+    /// share a display name this would not tell them apart, which is exactly as precise as the lowering it
+    /// is reading: the lowering types the slot by that same name. Acceptance is never decided from it, so
+    /// the imprecision cannot become a type hole.
+    /// </remarks>
+    internal static bool TryResolveRecordByDisplayName(
+        BytecodeModule module, string? typeName, out int recordId)
+    {
+        recordId = -1;
+        if (string.IsNullOrEmpty(typeName))
+            return false;
+
+        string name = typeName.EndsWith('?') ? typeName[..^1] : typeName;
+        for (int index = 0; index < module.Records.Count; index++)
+        {
+            if (string.Equals(module.Records[index].Name, name, StringComparison.Ordinal))
+            {
+                recordId = index;
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>Whether a dynamic slot of this written type can only ever hold a value the runtime has.</summary>
+    /// <remarks>
+    /// <para>
+    /// <c>Any</c> is the interesting case, and the answer depends on where the slot is. Written as a
+    /// parameter or a return type it is refused: a value crossing that boundary comes from code the backend
+    /// did not emit, and it could be a string, which the native runtime has no representation for.
+    /// </para>
+    /// <para>
+    /// Inside a function it is accepted, and the reason is a property of the whole-function refusal rather
+    /// than wishful thinking. The backend declines every operation that could bring an unrepresentable value
+    /// into existence — a string constant, a list, a map, an enum, a class, a closure — and declines a
+    /// function whose callee it could not emit. So within a function it accepted, the only values that exist
+    /// are the ones its own emitted code produced: null, a boolean, a number, or a record. An <c>Any</c>
+    /// slot there cannot hold anything else, because nothing else can be made.
+    /// </para>
+    /// <para>
+    /// That argument is only as good as the refusal being airtight, which is why the subset is a refusal
+    /// list rather than an allowance list: a new opcode is unsupported until someone writes its case, so a
+    /// gap shows up as a function that falls back and not as a value the runtime cannot hold.
+    /// </para>
+    /// </remarks>
+    private static bool IsRepresentableDynamic(BytecodeModule module, string? typeName, bool atBoundary)
+    {
+        if (string.IsNullOrEmpty(typeName))
+            return false;
+        if (TryResolveRecordByDisplayName(module, typeName, out _))
+            return true;
+
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(typeName);
+        return resolved.Shape switch
+        {
+            // A record, by its definition. The one case the whole exercise is about.
+            FletRuntimeTypeCheck.Kind.Record => true,
+            // An Integer or a Float, both of which the runtime holds.
+            FletRuntimeTypeCheck.Kind.Number => true,
+            FletRuntimeTypeCheck.Kind.ExactKind => resolved.ValueKind is
+                FletValueKind.Bool or FletValueKind.Integer or FletValueKind.Float,
+            // A numeric type with a range is held, but only at the widths the runtime has.
+            FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric is
+                { BitWidth: 64, IsInteger: true, IsSigned: true } or { BitWidth: 64, IsInteger: false },
+            FletRuntimeTypeCheck.Kind.Any => !atBoundary,
+            _ => false
+        };
+    }
+
+    /// <summary>The C identifier of a record definition's static table.</summary>
+    internal static string RecordDefinitionName(int recordId) => $"flet_record_{recordId}";
+
+    /// <summary>
+    /// The static contract tables a unit needs for its runtime type checks, beyond the per-field ones. A
+    /// <c>CheckType</c> against a written name is the same resolved contract as a field's, so it is rendered
+    /// the same way and from the same resolver.
+    /// </summary>
+    internal sealed class CheckRegistry(BytecodeModule module, Action<int> useRecord)
+    {
+        private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
+        private readonly List<string> _definitions = [];
+
+        /// <summary>Registers a type name and returns its table's C identifier, or null if unrenderable.</summary>
+        internal string? TryRegister(string typeName)
+        {
+            if (_names.TryGetValue(typeName, out string? existing))
+                return existing;
+            if (!TryRenderCheck(module, typeName, useRecord, out string? rendered))
+                return null;
+
+            string name = $"flet_check_{_names.Count}";
+            _names[typeName] = name;
+            _definitions.Add($"static const FrogletFieldCheck {name} = {rendered};");
+            return name;
+        }
+
+        internal string Render() => _definitions.Count == 0
+            ? string.Empty
+            : string.Join(Environment.NewLine, _definitions) + Environment.NewLine + Environment.NewLine;
+    }
+
+    /// <summary>
+    /// Emits the static tables: one definition per record, each with its fields' resolved contracts. Identity
+    /// is the address of the definition, which is what makes two records with identical fields different
+    /// types natively, exactly as comparing <c>FletRecordDefinition</c> by reference does interpreted.
+    /// </summary>
+    /// <summary>
+    /// The record id a contract names, in either spelling: the opaque runtime key a field contract carries,
+    /// or the source-visible name the typed lowering uses for a stack slot.
+    /// </summary>
+    internal static bool TryResolveRecordId(BytecodeModule module, string contract, out int recordId)
+    {
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
+        if (resolved.Shape is FletRuntimeTypeCheck.Kind.Record)
+        {
+            recordId = IndexOfRecord(module, resolved.Record!);
+            return recordId >= 0;
+        }
+
+        return TryResolveRecordByDisplayName(module, contract, out recordId);
+    }
+
+    /// <summary>
+    /// Adds every record reachable through the field contracts of the given ones. A record typed by another
+    /// needs that one's table declared too, or its contract would point at a definition the unit never
+    /// emitted — which C would reject, but only after the emitter had already decided it was finished.
+    /// </summary>
+    internal static void ExpandRecordClosure(BytecodeModule module, HashSet<int> recordIds)
+    {
+        Queue<int> pending = new(recordIds);
+        while (pending.Count > 0)
+        {
+            FletRecordDefinition definition = module.Records[pending.Dequeue()];
+            foreach (FletRecordFieldDefinition field in definition.Fields)
+            {
+                string contract = field.RuntimeTypeName ?? field.TypeName;
+                if (TryResolveRecordId(module, contract, out int nested) && recordIds.Add(nested))
+                    pending.Enqueue(nested);
+            }
+        }
+    }
+
+    internal static bool TryEmitRecordTables(
+        BytecodeModule module, IReadOnlySet<int> recordIds, out string? tables, out FletCFallbackReason? reason)
+    {
+        tables = null;
+        reason = null;
+        if (recordIds.Count == 0)
+        {
+            tables = string.Empty;
+            return true;
+        }
+
+        StringBuilder builder = new();
+
+        // Forward declarations first, so a record whose field is typed by a later record still compiles.
+        foreach (int recordId in recordIds.Order())
+            builder.Append("static const FrogletRecordDef ").Append(RecordDefinitionName(recordId)).AppendLine(";");
+        builder.AppendLine();
+
+        foreach (int recordId in recordIds.Order())
+        {
+            FletRecordDefinition definition = module.Records[recordId];
+            builder.Append("static const FrogletFieldCheck ").Append(RecordDefinitionName(recordId))
+                .AppendLine("_fields[] = {");
+            foreach (FletRecordFieldDefinition field in definition.Fields)
+            {
+                string contract = field.RuntimeTypeName ?? field.TypeName;
+                if (!TryRenderCheck(module, contract, _ => { }, out string? rendered))
+                {
+                    reason = new FletCFallbackReason(
+                        "FLETC1509",
+                        $"Record field '{definition.Name}.{field.Name}' has the contract '{contract}', which " +
+                        "the native runtime cannot check; the backend refuses rather than accept a value the " +
+                        "interpreter would reject.");
+                    return false;
+                }
+                builder.Append("    ").Append(rendered).AppendLine(",");
+            }
+
+            // A zero-field record still needs an array, because C has no zero-length one.
+            if (definition.Fields.Count == 0)
+                builder.AppendLine("    { FROGLET_CHECK_ANY, 0, true, NULL },");
+            builder.AppendLine("};");
+
+            builder.Append("static const FrogletRecordDef ").Append(RecordDefinitionName(recordId))
+                .Append(" = { \"").Append(definition.Name).Append("\", ").Append(definition.Fields.Count)
+                .Append(", ").Append(RecordDefinitionName(recordId)).AppendLine("_fields };");
+            builder.AppendLine();
+        }
+
+        tables = builder.ToString();
+        return true;
+    }
+
+    /// <summary>
+    /// Renders one resolved contract as a C initialiser. The resolution is read from
+    /// <see cref="FletRuntimeTypeCheck"/>; nothing is decided here, which is the point — a second resolver
+    /// would eventually accept a value the first one refuses, and natively that is a type hole.
+    /// </summary>
+    private static bool TryRenderCheck(
+        BytecodeModule module, string contract, Action<int> useRecord, out string? rendered)
+    {
+        rendered = null;
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
+        string nullable = resolved.Nullable ? "true" : "false";
+
+        // A field declared with a record's source-visible name, where the compiler did not also record a
+        // runtime contract for it. The resolver keys on the runtime name, so the display name reaches here
+        // unresolved; the check it produces is the same nominal one, against the same definition.
+        if (resolved.Shape is FletRuntimeTypeCheck.Kind.Unresolved &&
+            TryResolveRecordByDisplayName(module, contract, out int namedRecord))
+        {
+            useRecord(namedRecord);
+            rendered = $"{{ FROGLET_CHECK_RECORD, 0, {(contract.EndsWith('?') ? "true" : "false")}, " +
+                $"&{RecordDefinitionName(namedRecord)} }}";
+            return true;
+        }
+
+        switch (resolved.Shape)
+        {
+            case FletRuntimeTypeCheck.Kind.Any:
+                // An Any field accepts whatever exists, and inside a function the backend accepted the only
+                // values that exist are ones it emitted. A record is never written from outside that.
+                rendered = $"{{ FROGLET_CHECK_ANY, 0, {nullable}, NULL }}";
+                return true;
+
+            case FletRuntimeTypeCheck.Kind.Number:
+                rendered = $"{{ FROGLET_CHECK_NUMBER, 0, {nullable}, NULL }}";
+                return true;
+
+            case FletRuntimeTypeCheck.Kind.ExactKind:
+            {
+                if (TryRenderKind(resolved.ValueKind) is not { } kind)
+                    return false;
+                rendered = $"{{ FROGLET_CHECK_EXACT_KIND, {kind}, {nullable}, NULL }}";
+                return true;
+            }
+
+            case FletRuntimeTypeCheck.Kind.Numeric:
+            {
+                // The runtime's integers are 64-bit, so a narrower contract would need a range test it does
+                // not have. Refused rather than widened.
+                if (resolved.Numeric is not { BitWidth: 64 } numeric)
+                    return false;
+                string kind = numeric.IsInteger ? "FROGLET_INTEGER" : "FROGLET_FLOAT";
+                rendered = $"{{ FROGLET_CHECK_EXACT_KIND, {kind}, {nullable}, NULL }}";
+                return true;
+            }
+
+            case FletRuntimeTypeCheck.Kind.Record:
+            {
+                int recordId = IndexOfRecord(module, resolved.Record!);
+                if (recordId < 0)
+                    return false;
+                useRecord(recordId);
+                rendered = $"{{ FROGLET_CHECK_RECORD, 0, {nullable}, &{RecordDefinitionName(recordId)} }}";
+                return true;
+            }
+
+            default:
+                return false;
+        }
+    }
+
+    private static string? TryRenderKind(FletValueKind kind) => kind switch
+    {
+        FletValueKind.Bool => "FROGLET_BOOL",
+        FletValueKind.Integer => "FROGLET_INTEGER",
+        FletValueKind.Float => "FROGLET_FLOAT",
+        _ => null
+    };
+
+    /// <summary>The module index of a record definition, which the resolved contract holds by reference.</summary>
+    internal static int IndexOfRecord(BytecodeModule module, FletRecordDefinition definition)
+    {
+        for (int index = 0; index < module.Records.Count; index++)
+        {
+            if (ReferenceEquals(module.Records[index], definition))
+                return index;
+        }
+
+        return -1;
+    }
+}

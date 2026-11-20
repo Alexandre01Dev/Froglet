@@ -13,6 +13,7 @@
     <!-- The native runtime is a real C file, compilable and reviewable on its own, and it is also embedded
          so the C backend emits against exactly the header that ships rather than against a copy of it. -->
     <EmbeddedResource Include="Native/froglet-rt.h" LogicalName="Froglet.Native.froglet-rt.h" />
+    <EmbeddedResource Include="Native/froglet-rt.c" LogicalName="Froglet.Native.froglet-rt.c" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Interfaces/*.fleti">

@@ -271,6 +271,44 @@ What this does **not** say: anything about allocation. This kernel allocates zer
 the native backend's scope today is scalars, so the measurement that actually decides the native port — a
 record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
 
+### Records natively: the reference-counted partition, 2026-11-20
+
+A record built and updated per iteration, with no list, so the same kernel runs on all three runtimes — the
+native backend has no list yet, and comparing different kernels would compare nothing. 300 000 iterations,
+7 repeats, `-O2`.
+
+| Runtime | Median | vs C# | Allocated | B/iteration | vs C# |
+|---|---|---|---|---|---|
+| Native C# | 2.89 ms | 1.00 | 19 200 000 B | 64 | 1.00 |
+| Froglet IL (.NET) | 85.54 ms | 29.57 | 62 400 000 B | 208 | 3.25 |
+| **Froglet native C** | **39.52 ms** | **13.66** | **28 800 000 B** | **96** | **1.50** |
+
+Identical checksums on all three, and zero live cells after the run.
+
+The footprint is the headline, because it is what the whole native-port argument rested on. A value is
+**16 bytes** natively against .NET's 24 — the payload is a union, since a value is either a scalar or a
+reference and never both, where .NET keeps the two in separate fields. A two-field record is **48 bytes**
+against 104: a reference count, the definition it belongs to, and its fields inline, with no object header,
+no type handle, no separate array and no collector walking any of it. Per iteration that is 96 bytes against
+the IL tier's 208, and 1.50x hand-written C# where the IL tier is 3.25x.
+
+Time halved too, 85.5 to 39.5 ms, but it is still 13.66x C# and the reason was measured rather than guessed.
+Substituting a bump pointer with no reclamation for `calloc`/`free` in the same kernel:
+
+| Allocator | Median |
+|---|---|
+| `calloc` + `free` | 39.30 ms |
+| bump pointer, no reclamation | 26.91 ms |
+
+So **`malloc` and `free` are about 32% of what remains** — roughly what the frame arenas in the plan would
+recover — and the other two thirds are the reference-counting traffic and the dynamic-value dispatch. The
+traffic is reducible: a value moved from one slot to the next is currently counted up and down again,
+because the first version of an ownership convention should be uniformly correct rather than clever. Beyond
+that sits typed field layout, which would put two `Int` fields in two `int64_t` and take a two-field record
+from 48 bytes to 32 — level with C#.
+
+What this still does not measure: a list, a string or an enum natively, none of which the backend emits yet.
+
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
 floating-point kernels should be reported separately rather than merged into this baseline.
