@@ -336,6 +336,23 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/Standard
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.Externs.cs`, `Froglet/Runtime/FletExternCalls.cs`,
 `Froglet/Hosting/FletNativeLibraries.cs`, and `Tests/Froglet.Tests/ExternFunctionTests.cs`; specification §14.6.
 
+## HTTP Server Module
+
+- [x] `http` native module with `HttpServer`, `HttpRequest`, `HttpResponse` and `escapeHtml`, and its physical
+  `Froglet/Interfaces/http.fleti` contract asserted equal to the generator's output
+- [x] Route handlers as Froglet function values (`get`, `post`, `route`, `notFound`), with `{name}` path parameters
+- [x] Request method, decoded path, query, headers, path parameters, UTF-8 body and URL-encoded form; response
+  status, headers, text, HTML and JSON encoding of `Map`, `List`, records and scalars
+- [x] Threading contract kept: sockets on thread-pool threads, every handler on the thread that drains the host
+  scheduler, through `IFletCallbackInvoker.InvokeFunctionValue` on the VM and on typed IL
+- [x] Strict HTTP/1.1 parsing with bounded heads and bodies, timeouts, a connection cap, keep-alive,
+  `Expect: 100-continue`, graceful closes and refused response splitting; loopback binding by default
+- [x] Froglet CLI hosting with a blocking `FletEventLoop`, SIGINT/SIGTERM shutdown, `--port` and `--il`
+- [x] Integration tests over real HTTP on an ephemeral port on both the VM and the IL tier
+
+Primary evidence: `Froglet/StandardLibrary/Http`, `Froglet/Hosting/FletEventLoop.cs`,
+`Examples/Froglet/web_server`, and `Tests/Froglet.Tests/HttpServerTests.cs`.
+
 ## C# Source Generation
 
 - [x] Build-time C# proxy generation for exported Froglet globals, classes, and structs
