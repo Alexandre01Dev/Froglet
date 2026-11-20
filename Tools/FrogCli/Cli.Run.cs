@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -11,6 +13,7 @@ using Froglet.Hosting;
 using Froglet.Packages;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
+using Froglet.StandardLibrary.Http;
 
 namespace Froglet.Cli;
 
@@ -32,12 +35,25 @@ internal sealed partial class Cli
     private const int RuntimeErrorExitCode = 2;
 
     /// <summary>
-    /// <c>frog run [fichier.flet] [--vm|--il|--native] [--entry fonction]</c>. A file runs on its own when no
-    /// manifest governs it; inside a project, dependencies are installed first if needed.
+    /// <c>frog run [file.flet] [--vm|--il|--native] [--entry function] [--port n] [--invoke event [--arg v]…]</c>.
+    /// A file runs on its own when no manifest governs it; inside a project, dependencies are installed first
+    /// if needed. A program that starts an <c>http</c> server keeps running until Ctrl+C or SIGTERM.
     /// </summary>
     private async Task<int> RunProject()
     {
         RunTier tier = SelectTier();
+        IReadOnlyList<EventInvocation> invocations = ParseInvocations();
+        int? port = null;
+        if (_args.Value("port") is { } portText)
+        {
+            if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value > 65535)
+                throw new CliUsageException("--port needs a TCP port between 0 and 65535 (0 picks a free one).");
+            port = value;
+        }
+        if (tier != RunTier.Vm && _args.Value("max-instructions") is not null)
+            throw new CliUsageException("--max-instructions caps the VM only; the IL tier and the C backend have no instruction budget.");
+        if (tier == RunTier.Native && invocations.Count > 0)
+            throw new CliUsageException("--invoke needs the VM or the IL tier: the C backend runs one function.");
         string? file = _args.Positionals.FirstOrDefault();
         string entry;
         FrogProject? project;
@@ -83,16 +99,24 @@ internal sealed partial class Cli
             (startupLine is { Kind: FletProjectStartupKind.Function } ? startupLine.Target : null);
         string? startupEvent = startupLine is { Kind: FletProjectStartupKind.Event } ? startupLine.Target : null;
 
-        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project));
+        // Froglet runs on this thread only. The http module serves sockets on the thread pool and posts each
+        // request to this loop, which Serve drains for as long as a server listens.
+        FletEventLoop loop = new();
+        using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
+        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http);
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
-            Fail("Compilation failed",
-                string.Join("\n", compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())), null);
+            Console.Out.Flush();
+            int errors = PrintDiagnostics(compilation.Diagnostics);
+            Fail(errors == 0 ? "Compilation failed" : $"Compilation failed: {FrogFormat.Count(errors, "error", "errors")}",
+                null, "frog check lists every problem of the project without running it.");
             return FailureExitCode;
         }
+        if (compilation.Diagnostics.Count > 0)
+            PrintDiagnostics(compilation.Diagnostics);
 
-        RunContext run = new(entry, compilation.Module!, host, budget, entryFunction, startupEvent);
+        RunContext run = new(entry, compilation.Module!, host, budget, entryFunction, startupEvent, http, loop, invocations);
         return tier switch
         {
             RunTier.Il => RunOnIl(run),
@@ -107,7 +131,72 @@ internal sealed partial class Cli
         FletHost Host,
         long Budget,
         string? EntryFunction,
-        string? StartupEvent);
+        string? StartupEvent,
+        HttpFletModule Http,
+        FletEventLoop Loop,
+        IReadOnlyList<EventInvocation> Invocations);
+
+    /// <summary>An event to dispatch after initialization: <c>--invoke name --arg value…</c>.</summary>
+    internal sealed record EventInvocation(string EventName, IReadOnlyList<FletValue> Arguments);
+
+    private IReadOnlyList<EventInvocation> ParseInvocations()
+    {
+        List<(string Name, List<FletValue> Arguments)> invocations = [];
+        foreach ((string option, string value) in _args.Repeated)
+        {
+            if (option == "invoke")
+            {
+                invocations.Add((value, []));
+                continue;
+            }
+            if (invocations.Count == 0)
+                throw new CliUsageException("--arg belongs to the --invoke before it: --invoke tick --arg 0.5");
+            invocations[^1].Arguments.Add(ParseArgument(value));
+        }
+        return invocations.Select(invocation => new EventInvocation(invocation.Name, invocation.Arguments)).ToArray();
+    }
+
+    /// <summary>A command-line value as Froglet sees it: null, a Bool, an Int, a Float, else a String.</summary>
+    internal static FletValue ParseArgument(string text)
+    {
+        if (string.Equals(text, "null", StringComparison.Ordinal))
+            return FletValue.Null;
+        if (bool.TryParse(text, out bool boolean))
+            return FletValue.FromBoolean(boolean);
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long integer))
+            return FletValue.FromInteger(integer);
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
+            return FletValue.FromFloat(number);
+        return FletValue.FromString(text);
+    }
+
+    /// <summary>
+    /// Keeps the process alive while a server the program started is listening, running each request's
+    /// handler on this thread. Ctrl+C and SIGTERM (what a container or a service manager sends) stop the
+    /// servers, and the process then exits normally instead of being torn down mid-response.
+    /// </summary>
+    private void Serve(RunContext run)
+    {
+        if (!run.Http.IsServing)
+            return;
+        Console.Out.Flush();
+        if (_out.Interactive)
+            _out.Error(_out.Dim("  Serving until Ctrl+C."));
+
+        void Stop(PosixSignalContext signal)
+        {
+            signal.Cancel = true;
+            // On a terminal, \r writes over the "^C" it echoed.
+            _out.Error((_out.Interactive ? "\r" : "") + _out.Dim("  Stopping the server…"));
+            run.Http.StopAll();
+        }
+
+        using PosixSignalRegistration onInterrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
+        using PosixSignalRegistration onTerminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
+        run.Loop.RunUntil(() => !run.Http.IsServing, Timeout.InfiniteTimeSpan);
+        Console.Out.Flush();
+        _out.Error(_out.Dim("  Server stopped."));
+    }
 
     private RunTier SelectTier()
     {
@@ -171,6 +260,8 @@ internal sealed partial class Cli
     {
         using FletVirtualMachine machine = new(run.Module, run.Host);
         FletExecutionOptions options = new() { InstructionBudget = run.Budget };
+        run.Http.AttachRuntime(machine);
+        run.Http.HandlerExecutionOptions = options;
         FletExecutionResult result = machine.Execute(options);
         if (result.IsSuccess && run.EntryFunction is not null)
         {
@@ -181,14 +272,23 @@ internal sealed partial class Cli
         }
         if (result.IsSuccess && run.StartupEvent is not null)
             result = machine.InvokeEvent(run.StartupEvent, ReadOnlySpan<FletValue>.Empty, options);
+        foreach (EventInvocation invocation in run.Invocations)
+        {
+            if (!result.IsSuccess)
+                break;
+            result = machine.InvokeEvent(invocation.EventName, invocation.Arguments.ToArray(), options);
+        }
         Console.Out.Flush();
         if (!result.IsSuccess)
         {
             bool budgetExceeded = result.Error?.Code == "FLET5001";
-            Fail(budgetExceeded ? "The instruction budget ran out" : "Runtime error", result.Error?.ToString(),
+            if (result.Error is { } error)
+                PrintRuntimeError(error);
+            Fail(budgetExceeded ? "The instruction budget ran out" : "Runtime error", null,
                 budgetExceeded ? "Raise --max-instructions, or drop it: frog run has no cap by default." : null);
             return RuntimeErrorExitCode;
         }
+        Serve(run);
         return 0;
     }
 
@@ -212,11 +312,14 @@ internal sealed partial class Cli
         }
 
         using FletIlCompiledModule module = il.Module!;
+        run.Http.AttachRuntime(module);
         try
         {
             module.Initialize();
             if (run.StartupEvent is not null)
                 module.InvokeEventValues(run.StartupEvent);
+            foreach (EventInvocation invocation in run.Invocations)
+                module.InvokeEventValues(invocation.EventName, invocation.Arguments.ToArray());
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -227,6 +330,7 @@ internal sealed partial class Cli
             return RuntimeErrorExitCode;
         }
         Console.Out.Flush();
+        Serve(run);
         return 0;
     }
 

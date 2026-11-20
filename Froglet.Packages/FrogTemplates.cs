@@ -92,6 +92,25 @@ public static class FrogTemplates
         };
     }
 
+    /// <summary>
+    /// The manifest alone, for <c>frog init</c> in a folder that already holds Froglet code: without a
+    /// <c>main.flet</c> to point at, it has no <c>startup</c> line.
+    /// </summary>
+    public static FrogTemplateFile Manifest(FrogTemplateKind kind, string name, bool startup)
+    {
+        if (!FletPackageMetadata.IsValidName(name))
+            throw new ArgumentException($"'{name}' is not a valid package name.", nameof(name));
+        return Manifest(name, Description(kind), startup && kind != FrogTemplateKind.Lib);
+    }
+
+    private static string Description(FrogTemplateKind kind) => kind switch
+    {
+        FrogTemplateKind.Lib => "A Froglet library",
+        FrogTemplateKind.Game => "A Froglet game",
+        FrogTemplateKind.Web => "A web site in Froglet",
+        _ => "A Froglet program"
+    };
+
     // ───────────────────────────── shared pieces ─────────────────────────────
 
     private static FrogTemplateFile Manifest(string name, string description, bool startup) => new(
@@ -172,7 +191,7 @@ public static class FrogTemplates
 
     private static IReadOnlyList<FrogTemplateFile> Application(string name) =>
     [
-        Manifest(name, "A Froglet program", startup: true),
+        Manifest(name, Description(FrogTemplateKind.App), startup: true),
         new("main.flet",
             $$"""
             // The entry point of {{name}}. Run it with: frog run
@@ -218,7 +237,7 @@ public static class FrogTemplates
 
     private static IReadOnlyList<FrogTemplateFile> Library(string name) =>
     [
-        Manifest(name, "A Froglet library", startup: false),
+        Manifest(name, Description(FrogTemplateKind.Lib), startup: false),
         new(name + ".flet",
             $$"""
             // The public module of {{name}}: whatever is exported can be used with
@@ -273,7 +292,7 @@ public static class FrogTemplates
 
     private static IReadOnlyList<FrogTemplateFile> Game(string name) =>
     [
-        Manifest(name, "A Froglet game", startup: true),
+        Manifest(name, Description(FrogTemplateKind.Game), startup: true),
         new("main.flet",
             $$"""
             // The game loop of {{name}}: update the state, then draw it, one frame after the other.
@@ -391,7 +410,7 @@ public static class FrogTemplates
 
     private static IReadOnlyList<FrogTemplateFile> Web(string name) =>
     [
-        Manifest(name, "A web site in Froglet", startup: true),
+        Manifest(name, Description(FrogTemplateKind.Web), startup: true),
         new("main.flet",
             $$"""
             // The web server of {{name}}. Run it with: frog run   then open http://127.0.0.1:8080
