@@ -8,6 +8,9 @@ public sealed class FletHost
     private readonly Dictionary<long, NativeObjectRegistration> _nativeObjectsByHandle = [];
     private readonly Dictionary<object, NativeObjectRegistration> _nativeObjectsByValue =
         new(ReferenceEqualityComparer.Instance);
+    // Handles only ever grow. A released handle is never issued again, so a Froglet value still holding one fails to
+    // resolve instead of silently reaching whatever object was registered after it.
+    private long _lastNativeObjectHandle;
     private readonly IReadOnlyDictionary<string, NativeFunctionDescriptor> _functionsByName;
     private readonly NativeFunctionDescriptor[] _functionsById;
     private readonly IReadOnlyDictionary<(string TypeName, string Name), NativeMemberDescriptor> _membersByType;
@@ -162,7 +165,7 @@ public sealed class FletHost
                 return FletValue.FromNativeObject(typeName, existing.Handle);
             }
 
-            long handle = checked(_nativeObjectsByHandle.Count + 1L);
+            long handle = checked(++_lastNativeObjectHandle);
             NativeObjectRegistration registration = new(typeName, handle, value);
             _nativeObjectsByHandle.Add(handle, registration);
             _nativeObjectsByValue.Add(value, registration);
@@ -189,6 +192,63 @@ public sealed class FletHost
             }
             return entry.Value as T ?? throw new InvalidOperationException(
                 $"Native object type '{typeName}' is not compatible with CLR type '{typeof(T).FullName}'.");
+        }
+    }
+
+    /// <summary>How many CLR objects are registered as native objects right now.</summary>
+    /// <remarks>
+    /// A registration keeps its object alive for as long as it lasts, because a Froglet value holds only the
+    /// handle. An object the host no longer needs is dropped with <see cref="ReleaseNativeObject(object)"/>.
+    /// </remarks>
+    public int NativeObjectCount
+    {
+        get
+        {
+            lock (_nativeObjectGate)
+            {
+                return _nativeObjectsByHandle.Count;
+            }
+        }
+    }
+
+    /// <summary>
+    /// Drops the registration of a CLR object, so the host stops keeping it alive. Froglet values that still hold
+    /// its handle fail to resolve from now on. Registering the same object again issues a new handle. The object
+    /// itself is left alone: the host owns it, disposal included.
+    /// </summary>
+    /// <returns>Whether the object was registered.</returns>
+    public bool ReleaseNativeObject(object value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        lock (_nativeObjectGate)
+        {
+            if (!_nativeObjectsByValue.Remove(value, out NativeObjectRegistration? registration))
+                return false;
+            _nativeObjectsByHandle.Remove(registration.Handle);
+            return true;
+        }
+    }
+
+    /// <summary>
+    /// Drops the registration a Froglet native-object value refers to, such as the argument of a
+    /// <c>destroy</c> function. A value of another type, or a handle already released, releases nothing.
+    /// </summary>
+    /// <returns>Whether a registration was dropped.</returns>
+    public bool ReleaseNativeObject(FletValue value)
+    {
+        if (value.Kind != FletValueKind.NativeObject)
+            return false;
+        lock (_nativeObjectGate)
+        {
+            if (!_nativeObjectsByHandle.TryGetValue(value.AsNativeHandle(), out NativeObjectRegistration? registration) ||
+                !string.Equals(registration.TypeName, value.NativeTypeName, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            _nativeObjectsByHandle.Remove(registration.Handle);
+            _nativeObjectsByValue.Remove(registration.Value);
+            return true;
         }
     }
 

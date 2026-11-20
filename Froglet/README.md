@@ -1042,6 +1042,13 @@ calls, preserve identity when it is returned again, and support object parameter
 The manual equivalent is `NativeObjectType<T>` plus `FletCallContext.RegisterNativeObject` and
 `ResolveNativeObject<T>`.
 
+A registration keeps its CLR object alive, because a Froglet value holds only the handle. A host that creates
+objects as it runs — per frame, per request — drops each one it is done with: `FletCallContext.ReleaseNativeObject`
+from a native call such as `destroy(value)`, or `FletHost.ReleaseNativeObject(clrObject)` from host code.
+`FletHost.NativeObjectCount` reports what is still registered. A released handle is never issued again, so a stale
+Froglet value fails to resolve instead of reaching another object; registering the same object again gives it a new
+handle. Releasing does not dispose the object, which stays the host's.
+
 The generated interface contains `native init(...)` inside `native type Counter`. The marker method for
 `[FletEvent]` is never invoked; it supplies the host-owned event signature and policy. Generated functions and methods
 may expose multiple scalar, nullable, or registered-object C# `ref` parameters. Froglet calls them with `ref`, the
