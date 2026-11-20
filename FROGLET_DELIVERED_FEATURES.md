@@ -111,6 +111,13 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   `popBack`, `front`, `back`, `length`, `clear`, negative indexing and front-to-back iteration
 - [x] `PriorityQueue<T>`: binary min-heap with `push(item, priority)`, `pop`, `peek`, `length` and `clear`; equal
   priorities pop in push order; not iterable (FLET1219)
+- [x] Map and Set on a compact ordered hash table with Swiss-table probing (`Vector128` group matching): 80 bytes per
+  Map entry instead of 125, constant-time removal, insertion-ordered iteration
+- [x] `PersistentList<T>` (32-way trie with a tail) and `PersistentMap<K, V>` (canonical CHAMP trie): immutable values
+  with structural sharing, structural equality and hashing, usable in records and as Map keys, covariant in their
+  elements or values, built empty or from a source; FLET1259 for an indexed write or a dropped update
+- [x] Deterministic value hashing (`FletHashing`): a value hashes the same in every process, so a hash-ordered
+  PersistentMap iterates identically on every run
 - [x] Allocation-free `Optional<T>` view over nullable values
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,

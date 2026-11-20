@@ -226,6 +226,10 @@ public sealed class MemoryModelTests
             var dequeRight = Box(item: Deque<Int>());
             var priorityQueueLeft = Box(item: PriorityQueue<Int>());
             var priorityQueueRight = Box(item: PriorityQueue<Int>());
+            var persistentListLeft = Box(item: PersistentList<Int>([1, 2]));
+            var persistentListRight = Box(item: PersistentList<Int>().add(1).add(2));
+            var persistentMapLeft = Box(item: PersistentMap<String, Int>({frog: 1, toad: 2}));
+            var persistentMapRight = Box(item: PersistentMap<String, Int>().set("toad", 2).set("frog", 1));
 
             var sharedList = [];
             var sharedMap = {};
@@ -254,6 +258,8 @@ public sealed class MemoryModelTests
             var setItem = setLeft.item;
             var dequeItem = dequeLeft.item;
             var priorityQueueItem = priorityQueueLeft.item;
+            var persistentListItem = persistentListLeft.item;
+            var persistentMapItem = persistentMapLeft.item;
             """));
 
         // Value kinds that compare by content: equal content means equal records.
@@ -266,7 +272,10 @@ public sealed class MemoryModelTests
             ("string", FletValueKind.String),
             ("length", FletValueKind.Length),
             ("record", FletValueKind.Record),
-            ("enum", FletValueKind.Enum)
+            ("enum", FletValueKind.Enum),
+            // Immutable values built from values that already existed: traversing them cannot loop.
+            ("persistentList", FletValueKind.PersistentList),
+            ("persistentMap", FletValueKind.PersistentMap)
         ];
 
         // Kinds that keep reference identity. Every one of them is a mutable container or a mutable capture

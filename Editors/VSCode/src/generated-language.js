@@ -377,14 +377,18 @@ module.exports = {
       "Map",
       "Set",
       "Deque",
-      "PriorityQueue"
+      "PriorityQueue",
+      "PersistentList",
+      "PersistentMap"
     ],
     "genericArity": {
       "List": 1,
       "Map": 2,
       "Set": 1,
       "Deque": 1,
-      "PriorityQueue": 1
+      "PriorityQueue": 1,
+      "PersistentList": 1,
+      "PersistentMap": 2
     },
     "mutableVariance": "invariant",
     "rawTypes": "gradual",
@@ -416,7 +420,9 @@ module.exports = {
       "List",
       "Map",
       "Set",
-      "Deque"
+      "Deque",
+      "PersistentList",
+      "PersistentMap"
     ],
     "listIterationValue": "value",
     "mapIterationValue": "key",
@@ -1238,6 +1244,16 @@ module.exports = {
       "name": "PriorityQueue",
       "kind": "builtin",
       "documentation": "Mutable identity-based binary min-heap: the lowest priority pops first, ties in push order."
+    },
+    {
+      "name": "PersistentList",
+      "kind": "builtin",
+      "documentation": "Immutable list value with structural sharing (32-way trie): updates return a new list."
+    },
+    {
+      "name": "PersistentMap",
+      "kind": "builtin",
+      "documentation": "Immutable map value with structural sharing (CHAMP trie): updates return a new map; iterates in hash order."
     },
     {
       "name": "Optional",
@@ -2365,6 +2381,248 @@ module.exports = {
       "module": "std",
       "interfaceFileName": "std.fleti",
       "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of values in this PersistentList.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "last",
+      "kind": "property",
+      "signature": "last: T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the last value. Fails on an empty PersistentList.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "add",
+      "kind": "method",
+      "signature": "add(value: T): PersistentList",
+      "returnType": "PersistentList",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentList with value appended; this one is unchanged.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to append."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "set",
+      "kind": "method",
+      "signature": "set(index: Int, value: T): PersistentList",
+      "returnType": "PersistentList",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentList with the value at index replaced; this one is unchanged.",
+      "parameters": [
+        {
+          "name": "index",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Zero-based index; negative counts from the end."
+        },
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Replacement value."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "removeLast",
+      "kind": "method",
+      "signature": "removeLast(): PersistentList",
+      "returnType": "PersistentList",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentList without its last value. Fails on an empty PersistentList.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "contains",
+      "kind": "method",
+      "signature": "contains(value: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Returns whether this PersistentList contains value.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of entries in this PersistentMap.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "containsKey",
+      "kind": "method",
+      "signature": "containsKey(key: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether this PersistentMap contains key.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "get",
+      "kind": "method",
+      "signature": "get(key: Any, fallback?: Any): Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the value for key, an optional fallback, or null.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to read."
+        },
+        {
+          "name": "fallback",
+          "type": "Any",
+          "optional": true,
+          "variadic": false,
+          "description": "Value used when missing."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "set",
+      "kind": "method",
+      "signature": "set(key: Any, value: Any): PersistentMap",
+      "returnType": "PersistentMap",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentMap with key bound to value; this one is unchanged.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to store."
+        },
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to store."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "remove",
+      "kind": "method",
+      "signature": "remove(key: Any): PersistentMap",
+      "returnType": "PersistentMap",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentMap without key; this one is unchanged.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to remove."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     }
   ],
   "diagnostics": [
@@ -2511,6 +2769,10 @@ module.exports = {
     {
       "code": "FLET1245",
       "summary": "Optional member access requires ?. or a non-null flow check."
+    },
+    {
+      "code": "FLET1259",
+      "summary": "A persistent collection is written in place, or the new collection an update returns is dropped."
     },
     {
       "code": "FLET1260",

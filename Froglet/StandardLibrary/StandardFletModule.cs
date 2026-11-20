@@ -51,6 +51,8 @@ public sealed class StandardFletModule : IFletModule
         RegisterSetMembers(module);
         RegisterDequeMembers(module);
         RegisterPriorityQueueMembers(module);
+        RegisterPersistentListMembers(module);
+        RegisterPersistentMapMembers(module);
         RegisterErrorMembers(module);
     }
 
@@ -202,6 +204,52 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.Any));
         module.NativeMethod(FletTypeFacts.PriorityQueue, "clear", 0, 0, PriorityQueueClear, false, false,
             Method("Removes every item from this PriorityQueue.", FletTypeFacts.Void));
+    }
+
+    private static void RegisterPersistentListMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.PersistentList, "length", PersistentListLength, true, false,
+            Property("Returns the number of values in this PersistentList.", FletTypeFacts.Int));
+        module.NativeProperty(FletTypeFacts.PersistentList, "last", PersistentListLast, true, false,
+            Property("Returns the last value. Fails on an empty PersistentList.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.PersistentList, "add", 1, 1, PersistentListAdd, false, true,
+            Method("Returns a new PersistentList with value appended; this one is unchanged.",
+                FletTypeFacts.PersistentList,
+                Parameter("value", FletTypeFacts.Any, "Value to append.")));
+        module.NativeMethod(FletTypeFacts.PersistentList, "set", 2, 2, PersistentListSet, false, true,
+            Method("Returns a new PersistentList with the value at index replaced; this one is unchanged.",
+                FletTypeFacts.PersistentList,
+                Parameter("index", FletTypeFacts.Int, "Zero-based index; negative counts from the end."),
+                Parameter("value", FletTypeFacts.Any, "Replacement value.")));
+        module.NativeMethod(FletTypeFacts.PersistentList, "removeLast", 0, 0, PersistentListRemoveLast, false, true,
+            Method("Returns a new PersistentList without its last value. Fails on an empty PersistentList.",
+                FletTypeFacts.PersistentList));
+        module.NativeMethod(FletTypeFacts.PersistentList, "contains", 1, 1, PersistentListContains, false, false,
+            Method("Returns whether this PersistentList contains value.", FletTypeFacts.Bool,
+                Parameter("value", FletTypeFacts.Any, "Value to find.")));
+    }
+
+    private static void RegisterPersistentMapMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.PersistentMap, "length", PersistentMapLength, true, false,
+            Property("Returns the number of entries in this PersistentMap.", FletTypeFacts.Int));
+        module.NativeMethod(FletTypeFacts.PersistentMap, "containsKey", 1, 1, PersistentMapContainsKey, true, false,
+            Method("Returns whether this PersistentMap contains key.", FletTypeFacts.Bool,
+                Parameter("key", FletTypeFacts.Any, "Key to find.")));
+        module.NativeMethod(FletTypeFacts.PersistentMap, "get", 1, 2, PersistentMapGet, true, false,
+            Method(
+                "Returns the value for key, an optional fallback, or null.",
+                FletTypeFacts.Any,
+                Parameter("key", FletTypeFacts.Any, "Key to read."),
+                Parameter("fallback", FletTypeFacts.Any, "Value used when missing.", isOptional: true)));
+        module.NativeMethod(FletTypeFacts.PersistentMap, "set", 2, 2, PersistentMapSet, false, true,
+            Method("Returns a new PersistentMap with key bound to value; this one is unchanged.",
+                FletTypeFacts.PersistentMap,
+                Parameter("key", FletTypeFacts.Any, "Key to store."),
+                Parameter("value", FletTypeFacts.Any, "Value to store.")));
+        module.NativeMethod(FletTypeFacts.PersistentMap, "remove", 1, 1, PersistentMapRemove, false, true,
+            Method("Returns a new PersistentMap without key; this one is unchanged.", FletTypeFacts.PersistentMap,
+                Parameter("key", FletTypeFacts.Any, "Key to remove.")));
     }
 
     private static void RegisterErrorMembers(FletModuleBuilder module)
@@ -466,6 +514,81 @@ public sealed class StandardFletModule : IFletModule
         arguments[0].AsPriorityQueue().Clear();
         return FletCallResult.Success(FletValue.Null);
     }
+
+    private static FletCallResult PersistentListLength(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsPersistentList().Count));
+
+    private static FletCallResult PersistentListLast(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletPersistentList list = arguments[0].AsPersistentList();
+        return list.Count == 0
+            ? Empty("last requires a non-empty PersistentList.")
+            : FletCallResult.Success(list.Last);
+    }
+
+    private static FletCallResult PersistentListAdd(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromPersistentList(arguments[0].AsPersistentList().Add(arguments[1])));
+
+    private static FletCallResult PersistentListSet(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletPersistentList list = arguments[0].AsPersistentList();
+        if (!TryListIndex(arguments[1], list.Count, out int index))
+            return FletCallResult.Failure("FLET2501", "PersistentList index must be an Int within bounds.");
+        return FletCallResult.Success(FletValue.FromPersistentList(list.Set(index, arguments[2])));
+    }
+
+    private static FletCallResult PersistentListRemoveLast(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletPersistentList list = arguments[0].AsPersistentList();
+        return list.Count == 0
+            ? Empty("removeLast() requires a non-empty PersistentList.")
+            : FletCallResult.Success(FletValue.FromPersistentList(list.RemoveLast()));
+    }
+
+    private static FletCallResult PersistentListContains(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsPersistentList().Contains(arguments[1])));
+
+    private static FletCallResult PersistentMapLength(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsPersistentMap().Count));
+
+    private static FletCallResult PersistentMapContainsKey(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsPersistentMap().ContainsKey(arguments[1])));
+
+    private static FletCallResult PersistentMapGet(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        if (arguments[0].AsPersistentMap().TryGetValue(arguments[1], out FletValue value))
+            return FletCallResult.Success(value);
+        return FletCallResult.Success(arguments.Length == 3 ? arguments[2] : FletValue.Null);
+    }
+
+    private static FletCallResult PersistentMapSet(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromPersistentMap(
+            arguments[0].AsPersistentMap().Set(arguments[1], arguments[2])));
+
+    private static FletCallResult PersistentMapRemove(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromPersistentMap(arguments[0].AsPersistentMap().Remove(arguments[1])));
 
     /// <summary>FLET2507: reading or removing an end of an empty collection.</summary>
     private static FletCallResult Empty(string message) => FletCallResult.Failure("FLET2507", message);

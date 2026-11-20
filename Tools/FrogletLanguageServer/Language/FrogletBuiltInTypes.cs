@@ -49,6 +49,12 @@ public static class FrogletBuiltInTypes
         [FletTypeFacts.PriorityQueue] = new("PriorityQueue<T>",
             "A mutable min-heap, such as `PriorityQueue<Job>()`: `push(item, priority)`, and `pop()` returns the " +
             "lowest priority first, ties in push order."),
+        [FletTypeFacts.PersistentList] = new("PersistentList<T>",
+            "An immutable list value, such as `PersistentList<Int>([1, 2])`. Updates return a new list and share the " +
+            "rest: `list = list.add(3)`. Usable in records; equal contents mean equal lists."),
+        [FletTypeFacts.PersistentMap] = new("PersistentMap<K, V>",
+            "An immutable map value, such as `PersistentMap<String, Int>({hp: 3})`. Updates return a new map: " +
+            "`map = map.set(key, value)`. Iterates in hash order, the same in every run."),
         [FletTypeFacts.Optional] = new("Optional<T>",
             "An explicit, allocation-free view of `T?`: `hasValue`, `value` and `orElse(fallback)`."),
         [FletTypeFacts.Result] = new("Result<T, E>",

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -28,7 +28,12 @@ const coreModule = await readFile(
   path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletModule.cs"),
   "utf8"
 );
-const compiler = await readFile(path.join(repositoryRoot, "Froglet/Compilation/BytecodeCompiler.cs"), "utf8");
+// The compiler is one partial class across several files; its diagnostics live in all of them.
+const compilationDirectory = path.join(repositoryRoot, "Froglet/Compilation");
+const compiler = (await Promise.all((await readdir(compilationDirectory))
+  .filter((fileName) => /^BytecodeCompiler(\.[A-Za-z]+)?\.cs$/u.test(fileName))
+  .sort()
+  .map((fileName) => readFile(path.join(compilationDirectory, fileName), "utf8")))).join("\n");
 const nativeGenerator = await readFile(
   path.join(repositoryRoot, "Froglet.Generators/FrogletNativeSourceGenerator.cs"),
   "utf8"
@@ -541,7 +546,7 @@ assert.deepEqual(
 );
 for (const member of metadata.typeMembers) {
   const moduleName = member.type === "Sprite" ? "core" : "std";
-  const interfaceSignature = ["List", "Set", "Deque", "PriorityQueue"].includes(member.type)
+  const interfaceSignature = ["List", "Set", "Deque", "PriorityQueue", "PersistentList"].includes(member.type)
     ? member.signature.replace(/\bT\b/gu, "Any")
     : member.signature;
   assert.equal(
@@ -601,7 +606,7 @@ const registeredSpriteMembers = [...coreModule.matchAll(
 )].map((match) => match[1]).sort();
 assert.deepEqual(editorSpriteMembers, registeredSpriteMembers, "Sprite member metadata drifted from CoreFletModule.");
 
-for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue"]) {
+for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap"]) {
   const editorMembers = metadata.typeMembers
     .filter((member) => member.type === typeName)
     .map((member) => member.name)
@@ -612,8 +617,10 @@ for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue"]
   ))].map((match) => match[1]).sort();
   assert.deepEqual(editorMembers, registeredMembers, `${typeName} member metadata drifted from the standard library.`);
 }
-assert.deepEqual(metadata.collections.genericTypes, ["List", "Map", "Set", "Deque", "PriorityQueue"]);
-assert.deepEqual(metadata.collections.genericArity, { List: 1, Map: 2, Set: 1, Deque: 1, PriorityQueue: 1 });
+assert.deepEqual(metadata.collections.genericTypes,
+  ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap"]);
+assert.deepEqual(metadata.collections.genericArity,
+  { List: 1, Map: 2, Set: 1, Deque: 1, PriorityQueue: 1, PersistentList: 1, PersistentMap: 2 });
 assert.equal(metadata.collections.mutableVariance, "invariant");
 assert.equal(metadata.collections.rawTypes, "gradual");
 assert.equal(metadata.collections.recursiveTypeReferences, true);
@@ -635,7 +642,8 @@ assert.equal(metadata.collections.iteration, true);
 assert.equal(metadata.collections.iterationSyntax, "for (item in collection)");
 assert.equal(metadata.collections.iterationItemType, "Any");
 assert.equal(metadata.collections.iterationVariableScope, "body");
-assert.deepEqual(metadata.collections.supportedIterationTypes, ["List", "Map", "Set", "Deque"]);
+assert.deepEqual(metadata.collections.supportedIterationTypes,
+  ["List", "Map", "Set", "Deque", "PersistentList", "PersistentMap"]);
 assert.equal(metadata.collections.listIterationValue, "value");
 assert.equal(metadata.collections.mapIterationValue, "key");
 assert.equal(metadata.collections.evaluateCollectionOnce, true);

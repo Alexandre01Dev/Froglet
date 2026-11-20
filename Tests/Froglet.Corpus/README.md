@@ -75,6 +75,7 @@ delivered phase, because this corpus is also the acceptance suite for the native
 | `records-with` | A7 immutable records, copy-with, equality | `match` |
 | `collections-stack-set-deque` | `Set`, `Deque`, `List.pop`/`last`, Map removal order | `match` |
 | `collections-priority-queue` | `PriorityQueue` order, ties in push order | `match` |
+| `collections-persistent` | `PersistentList`/`PersistentMap` in records, an undo history | `match` |
 
 Read as a measurement, that table is the distance between the language and a backend that consumes the
 typed IR. **All ten are lowered**, and the corpus caught every transition on its own, which is what it is

@@ -148,6 +148,8 @@ public final class FrogletGeneratedSyntax {
         "Set",
         "Deque",
         "PriorityQueue",
+        "PersistentList",
+        "PersistentMap",
         "Optional",
         "Void",
         "Sprite"
@@ -338,7 +340,9 @@ public final class FrogletGeneratedSyntax {
         "Map",
         "Set",
         "Deque",
-        "PriorityQueue"
+        "PriorityQueue",
+        "PersistentList",
+        "PersistentMap"
     ),
         true,
         true,
@@ -359,7 +363,14 @@ public final class FrogletGeneratedSyntax {
         "for (item in collection)",
         "Any",
         "body",
-        List.of("List", "Map", "Set", "Deque"),
+        List.of(
+        "List",
+        "Map",
+        "Set",
+        "Deque",
+        "PersistentList",
+        "PersistentMap"
+    ),
         "value",
         "key",
         true,
@@ -426,6 +437,8 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("Set", "builtin", "Mutable identity-based insertion-ordered hash set; members compare as Map keys do."),
         new TypeInfo("Deque", "builtin", "Mutable identity-based double-ended queue over a ring buffer; also the queue type."),
         new TypeInfo("PriorityQueue", "builtin", "Mutable identity-based binary min-heap: the lowest priority pops first, ties in push order."),
+        new TypeInfo("PersistentList", "builtin", "Immutable list value with structural sharing (32-way trie): updates return a new list."),
+        new TypeInfo("PersistentMap", "builtin", "Immutable map value with structural sharing (CHAMP trie): updates return a new map; iterates in hash order."),
         new TypeInfo("Optional", "builtin", "Allocation-free explicit view of T? with hasValue, value, and orElse presence operations."),
         new TypeInfo("Void", "builtin", "Function returns null and has no useful result."),
         new TypeInfo("Sprite", "native", "Opaque FrogEngine Sprite engine object.")
@@ -1724,6 +1737,188 @@ public final class FrogletGeneratedSyntax {
             false,
             false,
             "Removes every item from this PriorityQueue."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the number of values in this PersistentList."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "last",
+            "property",
+            "last: T",
+            "T",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the last value. Fails on an empty PersistentList."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "add",
+            "method",
+            "add(value: T): PersistentList",
+            "PersistentList",
+            List.of(
+                new NativeParameter("value", "T", false, "Value to append.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentList with value appended; this one is unchanged."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "set",
+            "method",
+            "set(index: Int, value: T): PersistentList",
+            "PersistentList",
+            List.of(
+                new NativeParameter("index", "Int", false, "Zero-based index; negative counts from the end."),
+                new NativeParameter("value", "T", false, "Replacement value.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentList with the value at index replaced; this one is unchanged."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "removeLast",
+            "method",
+            "removeLast(): PersistentList",
+            "PersistentList",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentList without its last value. Fails on an empty PersistentList."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "contains",
+            "method",
+            "contains(value: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("value", "Any", false, "Value to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Returns whether this PersistentList contains value."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the number of entries in this PersistentMap."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "containsKey",
+            "method",
+            "containsKey(key: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns whether this PersistentMap contains key."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "get",
+            "method",
+            "get(key: Any, fallback?: Any): Any",
+            "Any",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to read."),
+                new NativeParameter("fallback", "Any", true, "Value used when missing.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the value for key, an optional fallback, or null."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "set",
+            "method",
+            "set(key: Any, value: Any): PersistentMap",
+            "PersistentMap",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to store."),
+                new NativeParameter("value", "Any", false, "Value to store.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentMap with key bound to value; this one is unchanged."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "remove",
+            "method",
+            "remove(key: Any): PersistentMap",
+            "PersistentMap",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to remove.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentMap without key; this one is unchanged."
         )
     );
 
@@ -1764,6 +1959,10 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1243", "A using resource must implement Disposable."),
         new DiagnosticInfo("FLET1244", "A safe member access cannot be assigned or used as a ref target."),
         new DiagnosticInfo("FLET1245", "Optional member access requires ?. or a non-null flow check."),
+        new DiagnosticInfo(
+            "FLET1259",
+            "A persistent collection is written in place, or the new collection an update returns is dropped."
+        ),
         new DiagnosticInfo("FLET1260", "Duplicate event contract."),
         new DiagnosticInfo("FLET1261", "Event contract parameters require types."),
         new DiagnosticInfo("FLET1262", "Event is not available in this module."),

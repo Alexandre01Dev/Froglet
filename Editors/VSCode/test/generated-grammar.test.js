@@ -222,7 +222,7 @@ test("generated completion metadata contains exact types, members, globals, and 
     [
       "Any", "Null", "Bool", "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16",
       "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Disposable", "List", "Map",
-      "Set", "Deque", "PriorityQueue", "Optional", "Void",
+      "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "Optional", "Void",
       "Sprite"
     ]);
   assert.deepEqual(stringMembers, [
@@ -243,6 +243,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.deepEqual(membersOf("Deque"),
     ["length", "front", "back", "pushFront", "pushBack", "popFront", "popBack", "clear"]);
   assert.deepEqual(membersOf("PriorityQueue"), ["length", "push", "pop", "peek", "clear"]);
+  assert.deepEqual(membersOf("PersistentList"), ["length", "last", "add", "set", "removeLast", "contains"]);
+  assert.deepEqual(membersOf("PersistentMap"), ["length", "containsKey", "get", "set", "remove"]);
   assert.equal(language.typeMembers.find((member) => member.type === "PriorityQueue" && member.name === "push")
     .signature, "push(item: T, priority: Number): Void");
   assert.equal(language.typeMembers.find((member) => member.type === "Deque" && member.name === "front").returnType,
@@ -312,7 +314,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.variables.preserveDeclarationLayout, true);
   assert.equal(language.interfaces.extension, ".fleti");
   assert.equal(language.collections.iteration, true);
-  assert.deepEqual(language.collections.genericTypes, ["List", "Map", "Set", "Deque", "PriorityQueue"]);
+  assert.deepEqual(language.collections.genericTypes,
+    ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap"]);
   assert.equal(language.collections.slices, true);
   assert.equal(language.collections.negativeIndexes, true);
   assert.equal(language.collections.rangeIteration, true);

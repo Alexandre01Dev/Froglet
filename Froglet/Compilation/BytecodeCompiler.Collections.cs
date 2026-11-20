@@ -7,24 +7,26 @@ using Froglet.Text;
 namespace Froglet.Compilation;
 
 /// <summary>
-/// Static checking of the element collections (<c>Set&lt;T&gt;</c>, <c>Deque&lt;T&gt;</c>,
-/// <c>PriorityQueue&lt;T&gt;</c>) and of the List stack members (<c>pop</c>, <c>last</c>).
+/// Static checking of the collections beside List and Map — the mutable <c>Set&lt;T&gt;</c>, <c>Deque&lt;T&gt;</c>
+/// and <c>PriorityQueue&lt;T&gt;</c>, the immutable <c>PersistentList&lt;T&gt;</c> and
+/// <c>PersistentMap&lt;K, V&gt;</c> — and of the List stack members (<c>pop</c>, <c>last</c>).
 /// </summary>
 /// <remarks>
 /// The members themselves are ordinary standard-library natives declared with <c>Any</c>; this file is what
-/// specialises them on <c>T</c>, the way the List and Map rules in the main compiler do for <c>removeAt</c>,
-/// <c>add</c> and <c>get</c>. The main compiler calls into it through a handful of one-line hooks, so the rules
+/// specialises them on their type arguments, the way the List and Map rules in the main compiler do for
+/// <c>removeAt</c>, <c>add</c> and <c>get</c>. The main compiler calls into it through one-line hooks, so the rules
 /// live in one place.
 /// </remarks>
 internal sealed partial class BytecodeCompiler
 {
     /// <summary>
-    /// Compiles <c>Set&lt;T&gt;()</c>, <c>Deque&lt;T&gt;()</c> and <c>PriorityQueue&lt;T&gt;()</c>. Returns false
-    /// for any other construction, which then takes the List, Map and Optional path unchanged.
+    /// Compiles <c>Set&lt;T&gt;()</c>, <c>Deque&lt;T&gt;()</c>, <c>PriorityQueue&lt;T&gt;()</c>, and the persistent
+    /// collections with or without a source (<c>PersistentList&lt;T&gt;(list)</c>). Returns false for any other
+    /// construction, which then takes the List, Map and Optional path unchanged.
     /// </summary>
     private bool TryCompileElementCollectionConstruction(GenericConstructionExpressionSyntax construction)
     {
-        if (!TryGetElementCollectionKind(construction.Type.BaseName, out FletValueKind kind))
+        if (!TryGetCollectionKind(construction.Type.BaseName, out FletValueKind kind))
             return false;
 
         if (construction.Type.IsNullable)
@@ -34,14 +36,27 @@ internal sealed partial class BytecodeCompiler
                 $"Generic construction builds a value, so '{construction.Type.Name}' cannot be nullable.",
                 construction.Type.Span);
         }
-        if (construction.Arguments.Count > 0)
+
+        int maximum = FletCollectionFactory.AcceptsSource(kind) ? 1 : 0;
+        if (construction.Arguments.Count > maximum)
         {
             Report(
                 "FLET1205",
-                $"{construction.Type.BaseName} expects at most 0 argument(s), but received " +
+                $"{construction.Type.BaseName} expects at most {maximum} argument(s), but received " +
                 $"{construction.Arguments.Count}.",
                 construction.Span);
         }
+
+        if (maximum == 1 && construction.Arguments.Count == 1)
+        {
+            ExpressionSyntax source = construction.Arguments[0];
+            CompileValueArgument(source);
+            ValidateCollectionSource(construction.Type.Name, source);
+            _instructions.Add(new Instruction(
+                OpCode.CreateCollection, (int)kind, 1, construction.Span, _currentModule.Source.SourceIndex));
+            return true;
+        }
+
         foreach (ExpressionSyntax argument in construction.Arguments)
         {
             CompileValueArgument(argument);
@@ -52,11 +67,11 @@ internal sealed partial class BytecodeCompiler
         return true;
     }
 
-    /// <summary>The default value of a declaration typed with an element collection: an empty one.</summary>
+    /// <summary>The default value of a declaration typed with one of these collections: an empty one.</summary>
     private bool TryEmitEmptyElementCollection(string baseTypeName, TextSpan span)
     {
-        if (!FletTypeFacts.TryGetElementCollectionType(baseTypeName, out string collectionName, out _) ||
-            !TryGetElementCollectionKind(collectionName, out FletValueKind kind))
+        if (!TryGetCollectionName(baseTypeName, out string collectionName) ||
+            !TryGetCollectionKind(collectionName, out FletValueKind kind))
         {
             return false;
         }
@@ -65,63 +80,172 @@ internal sealed partial class BytecodeCompiler
         return true;
     }
 
-    private static bool TryGetElementCollectionFieldDefault(string typeName, out FletFieldDefaultKind kind)
+    /// <summary>
+    /// The default of a field typed with one of these collections. A mutable one is built per object; a persistent
+    /// one is the shared empty value, which nothing can change.
+    /// </summary>
+    private static bool TryGetElementCollectionFieldDefault(
+        string typeName,
+        out FletValue value,
+        out FletFieldDefaultKind kind)
     {
+        value = FletValue.Null;
         kind = FletFieldDefaultKind.Value;
-        if (!FletTypeFacts.TryGetElementCollectionType(typeName, out string collectionName, out _))
+        if (!TryGetCollectionName(typeName, out string collectionName))
             return false;
 
-        kind = collectionName switch
-        {
-            FletTypeFacts.Set => FletFieldDefaultKind.EmptySet,
-            FletTypeFacts.Deque => FletFieldDefaultKind.EmptyDeque,
-            _ => FletFieldDefaultKind.EmptyPriorityQueue
-        };
-        return true;
-    }
-
-    private static bool TryGetElementCollectionKind(string collectionName, out FletValueKind kind)
-    {
         switch (collectionName)
         {
             case FletTypeFacts.Set:
-                kind = FletValueKind.Set;
+                kind = FletFieldDefaultKind.EmptySet;
                 return true;
             case FletTypeFacts.Deque:
-                kind = FletValueKind.Deque;
+                kind = FletFieldDefaultKind.EmptyDeque;
                 return true;
             case FletTypeFacts.PriorityQueue:
-                kind = FletValueKind.PriorityQueue;
+                kind = FletFieldDefaultKind.EmptyPriorityQueue;
+                return true;
+            case FletTypeFacts.PersistentList:
+                value = FletValue.FromPersistentList(FletPersistentList.Empty);
+                return true;
+            case FletTypeFacts.PersistentMap:
+                value = FletValue.FromPersistentMap(FletPersistentMap.Empty);
                 return true;
             default:
-                kind = default;
                 return false;
         }
     }
 
+    private static bool TryGetCollectionName(string typeName, out string collectionName)
+    {
+        if (FletTypeFacts.TryGetElementCollectionType(typeName, out collectionName, out _))
+            return true;
+        return FletTypeFacts.TryGetKeyedCollectionType(typeName, out collectionName, out _, out _);
+    }
+
+    private static bool TryGetCollectionKind(string collectionName, out FletValueKind kind)
+    {
+        kind = collectionName switch
+        {
+            FletTypeFacts.Set => FletValueKind.Set,
+            FletTypeFacts.Deque => FletValueKind.Deque,
+            FletTypeFacts.PriorityQueue => FletValueKind.PriorityQueue,
+            FletTypeFacts.PersistentList => FletValueKind.PersistentList,
+            FletTypeFacts.PersistentMap => FletValueKind.PersistentMap,
+            _ => FletValueKind.Null
+        };
+        return kind != FletValueKind.Null;
+    }
+
     /// <summary>
-    /// Whether a for-in may iterate this collection type. Sets yield their values in insertion order and Deques
-    /// from front to back; a PriorityQueue is not iterable, because its storage order is not its pop order.
+    /// The source of a persistent construction: a List, Set, Deque or PersistentList whose elements fit <c>T</c> for
+    /// a PersistentList, a Map or PersistentMap with the same keys and fitting values for a PersistentMap.
+    /// </summary>
+    private void ValidateCollectionSource(string targetType, ExpressionSyntax source)
+    {
+        string sourceType = InferExpressionType(source);
+        if (sourceType == FletTypeFacts.Any)
+            return;
+
+        if (FletTypeFacts.TryGetCollectionElementType(targetType, FletTypeFacts.PersistentList, out string element))
+        {
+            string? sourceElement =
+                FletTypeFacts.IsListType(sourceType) ? FletTypeFacts.TryGetListElementType(sourceType, out string listed)
+                    ? listed
+                    : FletTypeFacts.Any
+                : FletTypeFacts.TryGetElementCollectionType(sourceType, out string collection, out string held) &&
+                  collection is FletTypeFacts.Set or FletTypeFacts.Deque or FletTypeFacts.PersistentList
+                    ? held
+                    : null;
+            if (sourceElement is null)
+            {
+                Report("FLET1215",
+                    $"A {targetType} is built from a List, Set, Deque or PersistentList, not '{sourceType}'.",
+                    source.Span);
+            }
+            else if (element != FletTypeFacts.Any && sourceElement != FletTypeFacts.Any &&
+                     !IsTypeAssignableTo(sourceElement, element))
+            {
+                Report("FLET1226",
+                    $"PersistentList element expects '{element}', but the source holds '{sourceElement}'.",
+                    source.Span);
+            }
+            return;
+        }
+
+        FletTypeFacts.TryGetCollectionEntryTypes(targetType, FletTypeFacts.PersistentMap, out string key, out string value);
+        string sourceKey;
+        string sourceValue;
+        if (FletTypeFacts.IsMapType(sourceType))
+        {
+            FletTypeFacts.TryGetMapTypes(sourceType, out sourceKey, out sourceValue);
+        }
+        else if (!FletTypeFacts.TryGetCollectionEntryTypes(sourceType, FletTypeFacts.PersistentMap, out sourceKey,
+                     out sourceValue))
+        {
+            Report("FLET1215", $"A {targetType} is built from a Map or PersistentMap, not '{sourceType}'.",
+                source.Span);
+            return;
+        }
+
+        if (key != FletTypeFacts.Any && sourceKey != FletTypeFacts.Any && sourceKey != key ||
+            value != FletTypeFacts.Any && sourceValue != FletTypeFacts.Any && !IsTypeAssignableTo(sourceValue, value))
+        {
+            Report("FLET1215",
+                $"A {targetType} cannot be built from '{sourceType}': keys must match and values must fit.",
+                source.Span);
+        }
+    }
+
+    /// <summary>
+    /// Whether a for-in may iterate this collection type, and what it yields. Sets yield their values in insertion
+    /// order, Deques front to back, PersistentLists in order, and PersistentMaps their keys in hash order. A
+    /// PriorityQueue is not iterable, because its storage order is not its pop order.
     /// </summary>
     private static bool IsIterableElementCollection(string collectionType, out string itemType)
     {
         if (FletTypeFacts.TryGetElementCollectionType(collectionType, out string collectionName, out itemType) &&
-            collectionName is FletTypeFacts.Set or FletTypeFacts.Deque)
+            collectionName is FletTypeFacts.Set or FletTypeFacts.Deque or FletTypeFacts.PersistentList)
         {
             return true;
         }
+        if (FletTypeFacts.TryGetCollectionEntryTypes(collectionType, FletTypeFacts.PersistentMap, out itemType, out _))
+            return true;
 
         itemType = FletTypeFacts.Any;
         return false;
     }
 
-    /// <summary>The element type a collection method returns, where the native declaration says only Any.</summary>
+    /// <summary>
+    /// What a collection method returns, where the native declaration says only Any or the bare collection: the
+    /// element a pop yields, the value a PersistentMap lookup yields, and, for a persistent update, a collection of
+    /// the receiver's own type.
+    /// </summary>
     private static bool TryInferElementCollectionMethodType(
         string receiverType,
         MemberAccessExpressionSyntax memberAccess,
         out string type)
     {
         string member = memberAccess.NameToken.Text;
+        string receiver = FletTypeFacts.GetNonNullableTypeName(receiverType);
+        if (member is "add" or "set" or "removeLast" &&
+                FletTypeFacts.TryGetCollectionElementType(receiver, FletTypeFacts.PersistentList, out _) ||
+            member is "set" or "remove" &&
+                FletTypeFacts.TryGetCollectionEntryTypes(receiver, FletTypeFacts.PersistentMap, out _, out _))
+        {
+            type = TypeAnalysisFacts.MakeSafeResultType(receiver, memberAccess.IsSafe);
+            return true;
+        }
+        if (member == "get" &&
+            FletTypeFacts.TryGetCollectionEntryTypes(receiver, FletTypeFacts.PersistentMap, out _, out string mapValue) &&
+            mapValue != FletTypeFacts.Any)
+        {
+            type = TypeAnalysisFacts.MakeSafeResultType(
+                TypeAnalysisFacts.MakeSafeResultType(mapValue, true),
+                memberAccess.IsSafe);
+            return true;
+        }
+
         string elementType = FletTypeFacts.Any;
         bool returnsElement =
             member == "pop" && FletTypeFacts.TryGetListElementType(receiverType, out elementType) ||
@@ -139,7 +263,28 @@ internal sealed partial class BytecodeCompiler
         return true;
     }
 
-    /// <summary>The element type a collection property returns: <c>List.last</c>, <c>Deque.front</c> and <c>back</c>.</summary>
+    /// <summary><c>persistentMap.get(key, fallback)</c> returns <c>V</c>, not <c>V?</c>.</summary>
+    private static bool TryInferCollectionLookupWithFallback(
+        CallExpressionSyntax call,
+        string receiverType,
+        MemberAccessExpressionSyntax memberAccess,
+        out string type)
+    {
+        if (memberAccess.NameToken.Text == "get" && call.Arguments.Count > 1 &&
+            FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out _, out string value))
+        {
+            type = TypeAnalysisFacts.MakeSafeResultType(value, memberAccess.IsSafe);
+            return true;
+        }
+
+        type = FletTypeFacts.Any;
+        return false;
+    }
+
+    /// <summary>
+    /// The element type a collection property returns: <c>List.last</c>, <c>Deque.front</c> and <c>back</c>,
+    /// <c>PersistentList.last</c>.
+    /// </summary>
     private static bool TryInferElementCollectionPropertyType(
         string receiverType,
         MemberAccessExpressionSyntax memberAccess,
@@ -149,6 +294,8 @@ internal sealed partial class BytecodeCompiler
         string elementType = FletTypeFacts.Any;
         bool returnsElement =
             member == "last" && FletTypeFacts.TryGetListElementType(receiverType, out elementType) ||
+            member == "last" &&
+                FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.PersistentList, out elementType) ||
             member is "front" or "back" &&
                 FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.Deque, out elementType);
         if (!returnsElement || elementType == FletTypeFacts.Any)
@@ -162,9 +309,10 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>
-    /// Checks the arguments that carry a <c>T</c>: <c>Set.add</c>, <c>remove</c> and <c>contains</c>,
-    /// <c>Deque.pushFront</c> and <c>pushBack</c>, and the item of <c>PriorityQueue.push</c>. A statically known
-    /// incompatible value is FLET1226, as for <c>List.add</c>.
+    /// Checks the arguments that carry a type argument: <c>Set.add</c>, <c>remove</c> and <c>contains</c>,
+    /// <c>Deque.pushFront</c> and <c>pushBack</c>, the item of <c>PriorityQueue.push</c>, the value of
+    /// <c>PersistentList.add</c> and <c>set</c> (FLET1226, as for <c>List.add</c>), and the keys and values of
+    /// <c>PersistentMap</c> (FLET1215, as for Map).
     /// </summary>
     private void ValidateTypedElementCollectionMemberArguments(
         CallExpressionSyntax call,
@@ -174,65 +322,158 @@ internal sealed partial class BytecodeCompiler
             return;
 
         string receiverType = InferExpressionType(memberAccess.Receiver);
+        string member = memberAccess.NameToken.Text;
+        if (FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out string keyType,
+                out string valueType))
+        {
+            if (member is "containsKey" or "get" or "set" or "remove")
+            {
+                ValidateTypeCompatibility(InferExpressionType(call.Arguments[0]), keyType, "PersistentMap key", "key",
+                    call.Arguments[0].Span);
+            }
+            if (member is "set" or "get" && call.Arguments.Count > 1)
+            {
+                ValidateTypeCompatibility(InferExpressionType(call.Arguments[1]), valueType,
+                    member == "set" ? "PersistentMap value" : "PersistentMap fallback",
+                    member == "set" ? "value" : "fallback",
+                    call.Arguments[1].Span);
+            }
+            return;
+        }
+
         if (!FletTypeFacts.TryGetElementCollectionType(receiverType, out string collectionName, out string elementType) ||
             elementType == FletTypeFacts.Any)
         {
             return;
         }
 
-        bool takesElement = (collectionName, memberAccess.NameToken.Text) switch
+        int elementArgument = (collectionName, member) switch
         {
-            (FletTypeFacts.Set, "add" or "remove" or "contains") => true,
-            (FletTypeFacts.Deque, "pushFront" or "pushBack") => true,
-            (FletTypeFacts.PriorityQueue, "push") => true,
-            _ => false
+            (FletTypeFacts.Set, "add" or "remove" or "contains") => 0,
+            (FletTypeFacts.Deque, "pushFront" or "pushBack") => 0,
+            (FletTypeFacts.PriorityQueue, "push") => 0,
+            (FletTypeFacts.PersistentList, "add") => 0,
+            (FletTypeFacts.PersistentList, "set") => 1,
+            _ => -1
         };
-        if (takesElement)
-            ValidateCollectionElement(collectionName, elementType, call.Arguments[0]);
+        if (elementArgument >= 0 && elementArgument < call.Arguments.Count)
+            ValidateCollectionElement(collectionName, elementType, call.Arguments[elementArgument]);
     }
 
-    /// <summary><c>deque[index] = value</c> checks the value against <c>T</c>. False for any other receiver.</summary>
-    private bool TryValidateDequeElementAssignment(ExpressionSyntax receiver, ExpressionSyntax value)
+    /// <summary>
+    /// <c>collection[index] = value</c>: a Deque checks the value against <c>T</c>; a persistent collection cannot
+    /// be written at all. False for any other receiver.
+    /// </summary>
+    private bool TryValidateCollectionElementAssignment(ExpressionSyntax receiver, ExpressionSyntax value)
     {
-        if (!FletTypeFacts.TryGetCollectionElementType(
-                InferExpressionType(receiver), FletTypeFacts.Deque, out string elementType))
-        {
+        string receiverType = InferExpressionType(receiver);
+        if (IsPersistentCollectionType(receiverType))
+            return true;
+        if (!FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.Deque, out string elementType))
             return false;
-        }
 
         if (elementType != FletTypeFacts.Any)
             ValidateCollectionElement(FletTypeFacts.Deque, elementType, value);
         return true;
     }
 
-    /// <summary>A Deque index must be an Int, as a List index must. False for any other receiver.</summary>
-    private bool TryValidateDequeIndex(ExpressionSyntax receiver, ExpressionSyntax index)
+    /// <summary>
+    /// FLET1259: a persistent collection is a value, so an indexed write, a compound one included, can never change
+    /// it. Checked for every assignment operator, because <c>+=</c> writes too.
+    /// </summary>
+    private void ValidatePersistentIndexAssignment(IndexAssignmentExpressionSyntax assignment)
     {
-        if (!FletTypeFacts.TryGetCollectionElementType(InferExpressionType(receiver), FletTypeFacts.Deque, out _))
+        string receiverType = InferExpressionType(assignment.Target.Receiver);
+        if (!IsPersistentCollectionType(receiverType))
+            return;
+
+        string update = FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.PersistentList, out _)
+            ? "list = list.set(index, value)"
+            : "map = map.set(key, value)";
+        Report(
+            "FLET1259",
+            $"'{FletTypeFacts.GetNonNullableTypeName(receiverType)}' is immutable: an indexed write cannot change " +
+            $"it. Keep the new value instead: {update}.",
+            assignment.Span);
+    }
+
+    /// <summary>
+    /// FLET1259: a persistent update returns the new collection and leaves the receiver as it was, so an update
+    /// whose result is dropped does nothing at all. That is always a mistake, never a style.
+    /// </summary>
+    private void ValidateDiscardedPersistentUpdate(ExpressionStatementSyntax statement)
+    {
+        if (statement.Expression is not CallExpressionSyntax { Target: MemberAccessExpressionSyntax memberAccess })
+            return;
+
+        string receiverType = InferExpressionType(memberAccess.Receiver);
+        string member = memberAccess.NameToken.Text;
+        bool isUpdate =
+            member is "add" or "set" or "removeLast" &&
+                FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.PersistentList, out _) ||
+            member is "set" or "remove" &&
+                FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out _, out _);
+        if (!isUpdate)
+            return;
+
+        Report(
+            "FLET1259",
+            $"'{member}' returns a new {FletTypeFacts.GetRuntimeTypeName(receiverType)} and leaves this one " +
+            "unchanged, so dropping its result does nothing. Keep it: " +
+            $"value = value.{member}(...).",
+            statement.Span);
+    }
+
+    private static bool IsPersistentCollectionType(string typeName) =>
+        TryGetCollectionName(typeName, out string collectionName) &&
+        FletTypeFacts.IsPersistentCollectionName(collectionName);
+
+    /// <summary>
+    /// The index of a Deque or a PersistentList must be an Int, as a List index must; a PersistentMap key must fit
+    /// its key type. False for any other receiver.
+    /// </summary>
+    private bool TryValidateCollectionIndex(ExpressionSyntax receiver, ExpressionSyntax index)
+    {
+        string receiverType = InferExpressionType(receiver);
+        if (FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out string keyType, out _))
+        {
+            ValidateTypeCompatibility(InferExpressionType(index), keyType, "PersistentMap key", "index", index.Span);
+            return true;
+        }
+        if (!FletTypeFacts.TryGetElementCollectionType(receiverType, out string collectionName, out _) ||
+            collectionName is not (FletTypeFacts.Deque or FletTypeFacts.PersistentList))
+        {
             return false;
+        }
 
         string indexType = InferExpressionType(index);
         if (indexType != FletTypeFacts.Any && !FletTypeFacts.IsIntegerType(indexType))
-            Report("FLET1227", $"Deque index expects 'Int', but received '{indexType}'.", index.Span);
+            Report("FLET1227", $"{collectionName} index expects 'Int', but received '{indexType}'.", index.Span);
         return true;
     }
 
-    private static bool TryInferDequeIndexType(string receiverType, out string elementType) =>
-        FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.Deque, out elementType);
+    /// <summary>What an indexed read yields: a Deque's or PersistentList's element, a PersistentMap's value.</summary>
+    private static bool TryInferCollectionIndexType(string receiverType, out string elementType)
+    {
+        if (FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out _, out elementType))
+            return true;
+        return FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.Deque, out elementType) ||
+            FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.PersistentList, out elementType);
+    }
 
     /// <summary>
-    /// A declaration without a value whose type defaults to an empty collection builds one, which allocates as
-    /// a literal would: FLET5004 in a real-time callback, for List and Map as for the element collections.
+    /// A declaration without a value whose type defaults to an empty mutable collection builds one, which allocates
+    /// as a literal would: FLET5004 in a real-time callback, for List and Map as for the element collections. An
+    /// empty persistent collection is a shared value and allocates nothing.
     /// </summary>
     private void ValidateRealTimeDefaultCollection(VariableDeclarationSyntax variable)
     {
         if (variable.Type is not { } type || FletTypeFacts.IsNullableType(type.Name))
             return;
-        if (!FletTypeFacts.IsListType(type.Name) && !FletTypeFacts.IsMapType(type.Name) &&
-            !FletTypeFacts.IsElementCollectionType(type.Name))
-        {
+        bool buildsMutable = FletTypeFacts.IsListType(type.Name) || FletTypeFacts.IsMapType(type.Name) ||
+            FletTypeFacts.IsElementCollectionType(type.Name) && !IsPersistentCollectionType(type.Name);
+        if (!buildsMutable)
             return;
-        }
 
         Report(
             "FLET5004",

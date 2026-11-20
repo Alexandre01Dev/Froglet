@@ -82,7 +82,10 @@ public static partial class FletTypeFacts
 
     // The collections of one type argument beside List (see FletTypeFacts.Collections.cs). Declared in this file, ahead
     // of BuiltInTypeNames, because static initializers run in textual order only within one file of a partial class.
-    private static readonly string[] ElementCollectionNames = [Set, Deque, PriorityQueue];
+    private static readonly string[] ElementCollectionNames = [Set, Deque, PriorityQueue, PersistentList];
+
+    // The collections of a key and a value beside Map, under the same rule.
+    private static readonly string[] KeyedCollectionNames = [PersistentMap];
 
     // The non-numeric names IsBuiltIn accepts written bare. Kept as one array, read both by IsBuiltIn and by
     // BuiltInTypeNames, so the checker and anything that lists types to a user (the language server's completion)
@@ -101,7 +104,7 @@ public static partial class FletTypeFacts
     /// <c>Never</c> are absent on purpose: the checker produces them, a source file cannot name them.
     /// </remarks>
     public static IReadOnlyList<string> BuiltInTypeNames { get; } =
-        [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result, .. ElementCollectionNames];
+        [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result, .. ElementCollectionNames, .. KeyedCollectionNames];
 
     /// <summary>
     /// Gets how many type arguments a built-in generic takes when written with them, or zero for a type that
@@ -109,8 +112,8 @@ public static partial class FletTypeFacts
     /// </summary>
     public static int GetTypeArgumentCount(string baseTypeName) => baseTypeName switch
     {
-        List or Optional or Set or Deque or PriorityQueue => 1,
-        Map or Result => 2,
+        List or Optional or Set or Deque or PriorityQueue or PersistentList => 1,
+        Map or Result or PersistentMap => 2,
         _ => 0
     };
 
@@ -131,7 +134,8 @@ public static partial class FletTypeFacts
             TryGetListElementType(nonNullableTypeName, out _) ||
             TryGetMapTypes(nonNullableTypeName, out _, out _) ||
             TryGetResultTypes(nonNullableTypeName, out _, out _) ||
-            IsElementCollectionType(nonNullableTypeName);
+            IsElementCollectionType(nonNullableTypeName) ||
+            TryGetKeyedCollectionType(nonNullableTypeName, out _, out _, out _);
     }
 
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
@@ -303,6 +307,8 @@ public static partial class FletTypeFacts
             return Map;
         if (TryGetElementCollectionType(nonNullableTypeName, out string collectionName, out _))
             return collectionName;
+        if (TryGetKeyedCollectionType(nonNullableTypeName, out string keyedName, out _, out _))
+            return keyedName;
         return nonNullableTypeName;
     }
 
@@ -352,6 +358,8 @@ public static partial class FletTypeFacts
         FletValueKind.Set => Set,
         FletValueKind.Deque => Deque,
         FletValueKind.PriorityQueue => PriorityQueue,
+        FletValueKind.PersistentList => PersistentList,
+        FletValueKind.PersistentMap => PersistentMap,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 

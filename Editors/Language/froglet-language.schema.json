@@ -812,17 +812,19 @@
       "properties": {
         "listType": { "const": "List" },
         "mapType": { "const": "Map" },
-        "genericTypes": { "const": ["List", "Map", "Set", "Deque", "PriorityQueue"] },
+        "genericTypes": { "const": ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap"] },
         "genericArity": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["List", "Map", "Set", "Deque", "PriorityQueue"],
+          "required": ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap"],
           "properties": {
             "List": { "const": 1 },
             "Map": { "const": 2 },
             "Set": { "const": 1 },
             "Deque": { "const": 1 },
-            "PriorityQueue": { "const": 1 }
+            "PriorityQueue": { "const": 1 },
+            "PersistentList": { "const": 1 },
+            "PersistentMap": { "const": 2 }
           }
         },
         "mutableVariance": { "const": "invariant" },
@@ -846,7 +848,7 @@
         "iterationSyntax": { "const": "for (item in collection)" },
         "iterationItemType": { "const": "Any" },
         "iterationVariableScope": { "const": "body" },
-        "supportedIterationTypes": { "const": ["List", "Map", "Set", "Deque"] },
+        "supportedIterationTypes": { "const": ["List", "Map", "Set", "Deque", "PersistentList", "PersistentMap"] },
         "listIterationValue": { "const": "value" },
         "mapIterationValue": { "const": "key" },
         "evaluateCollectionOnce": { "const": true },

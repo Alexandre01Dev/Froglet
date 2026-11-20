@@ -666,6 +666,14 @@
       "expected": "expected/collections-priority-queue.out",
       "source": "lf/collections: PriorityQueue ordering and FIFO ties",
       "il": "match"
+    },
+    {
+      "id": "collections-persistent",
+      "path": "programs/collections-persistent.flet",
+      "entry": "script",
+      "expected": "expected/collections-persistent.out",
+      "source": "lf/collections: PersistentList and PersistentMap as record fields, an undo history",
+      "il": "match"
     }
   ]
 }

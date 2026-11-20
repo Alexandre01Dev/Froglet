@@ -125,7 +125,7 @@
         },
         {
           "name": "support.type.froglet",
-          "match": "\\b(?:PriorityQueue|Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b"
+          "match": "\\b(?:PersistentList|PersistentMap|PriorityQueue|Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b"
         },
         {
           "name": "entity.name.type.froglet",
@@ -396,7 +396,7 @@
       "end": "(?=\\()"
     },
     "knownTypeFirstDeclaration": {
-      "match": "\\b(?:(var|const)\\s+)?(PriorityQueue|Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)(\\?)?\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:=|;|$))",
+      "match": "\\b(?:(var|const)\\s+)?(PersistentList|PersistentMap|PriorityQueue|Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)(\\?)?\\s+([\\p{L}_][\\p{L}\\p{Nd}_]*)(?=\\s*(?:=|;|$))",
       "captures": {
         "1": {
           "name": "storage.modifier.froglet"
@@ -430,7 +430,7 @@
       }
     },
     "knownTypeReference": {
-      "match": "(:)(\\s*)(PriorityQueue|Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b(\\?)?",
+      "match": "(:)(\\s*)(PersistentList|PersistentMap|PriorityQueue|Disposable|Optional|Float32|Float64|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b(\\?)?",
       "captures": {
         "1": {
           "name": "punctuation.separator.type.froglet"

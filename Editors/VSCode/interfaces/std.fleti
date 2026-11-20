@@ -146,6 +146,69 @@ native type Map {
     native fun set(key: Any, value: Any): Any;
 }
 
+native type PersistentList {
+
+    /// Returns a new PersistentList with value appended; this one is unchanged.
+    /// @param value Value to append.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun add(value: Any): PersistentList;
+
+    /// Returns whether this PersistentList contains value.
+    /// @param value Value to find.
+    /// Real-time: unsafe. Allocation: none.
+    native fun contains(value: Any): Bool;
+
+    /// Returns the last value. Fails on an empty PersistentList.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property last: Any;
+
+    /// Returns the number of values in this PersistentList.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns a new PersistentList without its last value. Fails on an empty PersistentList.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun removeLast(): PersistentList;
+
+    /// Returns a new PersistentList with the value at index replaced; this one is unchanged.
+    /// @param index Zero-based index; negative counts from the end.
+    /// @param value Replacement value.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(index: Int, value: Any): PersistentList;
+}
+
+native type PersistentMap {
+
+    /// Returns whether this PersistentMap contains key.
+    /// @param key Key to find.
+    /// Real-time: safe. Allocation: none.
+    native fun containsKey(key: Any): Bool;
+
+    /// Returns the value for key, an optional fallback, or null.
+    /// @param key Key to read.
+    /// @param fallback Value used when missing.
+    /// Real-time: safe. Allocation: none.
+    native fun get(key: Any, fallback?: Any): Any;
+
+    /// Returns the number of entries in this PersistentMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns a new PersistentMap without key; this one is unchanged.
+    /// @param key Key to remove.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun remove(key: Any): PersistentMap;
+
+    /// Returns a new PersistentMap with key bound to value; this one is unchanged.
+    /// @param key Key to store.
+    /// @param value Value to store.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(key: Any, value: Any): PersistentMap;
+}
+
 native type PriorityQueue {
 
     /// Removes every item from this PriorityQueue.

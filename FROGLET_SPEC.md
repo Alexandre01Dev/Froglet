@@ -345,12 +345,14 @@ script yet.
 
 #### 2.7.1 Record and enum acyclicity
 
-**Rule.** The structural graph formed by record fields and enum payloads is acyclic. A structural cycle is not
-constructible by any Froglet program.
+**Rule.** The structural graph formed by record fields, enum payloads and the contents of the persistent collections
+is acyclic. A structural cycle is not constructible by any Froglet program.
 
-**Cause.** Structural traversal of a value follows record fields and enum payloads **and nothing else**. A child of
-any other kind — `List`, `Map`, a class instance, a function value — is compared, hashed and traversed as a
-*reference identity*, never entered. Traversal therefore never crosses a mutable container, so it can never come
+**Cause.** Structural traversal of a value follows record fields, enum payloads and the elements of a
+`PersistentList` or the entries of a `PersistentMap`, **and nothing else**. All four are immutable values built from
+values that already existed, so following them cannot come back to where it started. A child of any other kind —
+`List`, `Map`, `Set`, `Deque`, `PriorityQueue`, a class instance, a function value — is compared, hashed and traversed
+as a *reference identity*, never entered. Traversal therefore never crosses a mutable container, so it can never come
 back out through one. Record fields and enum payloads are themselves fixed at construction from values that already
 exist, which rules out a direct self-reference.
 
@@ -509,6 +511,8 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Set<T>` | mutable insertion-ordered hash set | `Set<String>()` |
 | `Deque<T>` | mutable double-ended queue (also the queue) | `Deque<Int>()` |
 | `PriorityQueue<T>` | mutable min-heap keyed by a numeric priority | `PriorityQueue<Job>()` |
+| `PersistentList<T>` | immutable list value with structural sharing | `PersistentList<Int>([1, 2])` |
+| `PersistentMap<K, V>` | immutable map value with structural sharing | `PersistentMap<String, Int>({hp: 3})` |
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
@@ -730,6 +734,33 @@ without an initializer, and identity equality. None has a literal: `{}` is alrea
   priorities pop in the order they were pushed, so the pop order is deterministic. A NaN or non-numeric priority
   produces `FLET3002`. A PriorityQueue is not iterable (`FLET1219`): its storage order is not its pop order.
 
+Two further collections are **persistent**: immutable values whose updates return a new collection and share every
+unchanged part with the old one, so keeping old versions (an undo history, a replay, a snapshot per frame) costs only
+what changed.
+
+- `PersistentList<T>` is a 32-way trie with a tail (Clojure's persistent vector). It reads `length`, `last`, indexes
+  (negative included, `FLET2501` out of range) and iterates in order; `add(value)`, `set(index, value)` and
+  `removeLast()` return a new list. `contains` searches it.
+- `PersistentMap<K, V>` is a hash array mapped trie in the canonical CHAMP layout. It reads `length`, `containsKey`,
+  `get(key)` (`V?`), `get(key, fallback)` and `map[key]` (`FLET2502` when missing), and iterates its keys;
+  `set(key, value)` and `remove(key)` return a new map. Keys compare and hash as Map keys do. It iterates in an order
+  fixed by its keys' hashes, not by insertion; value hashes are deterministic, so that order is the same in every
+  run, except for Function and Error keys, which hash by identity.
+
+Both are built empty with `PersistentList<T>()` / `PersistentMap<K, V>()`, or from a source:
+`PersistentList<T>(source)` copies a List, Set, Deque or PersistentList, and `PersistentMap<K, V>(source)` a Map or
+PersistentMap. A declaration without an initializer holds the shared empty value. They are values, unlike every other
+collection: two with equal contents are equal (`==`) and hash alike, they can be record fields and Map keys, and an
+immutable record holding one stays a value. Because nothing can write into them they are covariant where no
+conversion is needed — a `PersistentList<Int>` is a `PersistentList<Number>` or a `PersistentList<Any>`, and a
+`PersistentMap<K, Int>` a `PersistentMap<K, Number>` — while concrete numeric widening (`Int` to `Float`) and a map's
+key type stay exact. An indexed write into one, and an update whose result is dropped (`list.add(3);` changes
+nothing), are `FLET1259`.
+
+They are not the planned `ReadList<T>` / `ReadMap<K, V>`: those are read-only *views* of a mutable List or Map, which
+the owner can still change underneath, and which compare by identity. A persistent collection is a value that
+nobody can change.
+
 `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, and `last` produce `FLET2507` on an empty collection. Element
 arguments are checked against `T` with `FLET1226`, and every member that returns an element returns `T`. The native C
 backend does not emit these collections yet and refuses a function that uses one with a `FLETC15xx` reason.
@@ -742,7 +773,8 @@ Collection literals, collection construction, and declarations that default to a
 forbidden in real-time callbacks. List and Deque indexed replacement is allocation-free; Map insertion and every
 growing operation (`add`, `pushFront`, `pushBack`, `push`) remain forbidden there, while reading and shrinking members
 (`contains`, `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, `last`, `length`) are real-time safe. `remove` and
-`clear` keep the List/Map rule and are not. The reference implementation supports allocation-free iteration with
+`clear` keep the List/Map rule and are not. Every persistent update allocates a new version and is forbidden there; a
+persistent collection's reads, iteration, and an empty one declared without an initializer are allowed. The reference implementation supports allocation-free iteration with
 `for (item in list)`, `for (key in map)`, `for (value in set)`, and `for (item in deque)`. Maps yield keys and Sets
 values in insertion order. A collection is evaluated once before iteration, and structural or value mutation during
 iteration produces `FLET2504`.
