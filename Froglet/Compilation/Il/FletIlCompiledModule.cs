@@ -1,12 +1,13 @@
 using System.Reflection;
 using Froglet.Bytecode;
+using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.Text;
 
 namespace Froglet.Compilation.Il;
 
 /// <summary>Represents one generated IL artifact containing module initialization and callable exports.</summary>
-public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHandleOwner, IDisposable
+public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHandleOwner, IFletCallbackInvoker, IDisposable
 {
     private readonly BytecodeModule _bytecodeModule;
     private readonly IReadOnlyDictionary<int, FletIlCompiledFunction> _functions;
@@ -97,6 +98,87 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
                 result = handler.InvokeFletValues(arguments);
             return result;
         });
+    }
+
+    /// <summary>
+    /// Calls a function value this module built — a callback a native module was handed — once initialization
+    /// has completed. A value built by a virtual machine or by another module is refused with <c>FLET2028</c>.
+    /// </summary>
+    /// <remarks>
+    /// Call it from the thread that drains the host scheduler, between executions. The instruction budget is
+    /// compiled into the module, so <paramref name="options"/> must match it as it must for exported methods.
+    /// </remarks>
+    public FletExecutionResult InvokeFunctionValue(
+        FletValue function,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (!_isInitialized)
+            return Failure("FLET4001", "Module initialization must complete before function values can be invoked.");
+        if (function.Kind != FletValueKind.Function)
+            return Failure("FLET2028", "The called value is not a function belonging to this runtime.");
+
+        _functions.TryGetValue(function.AsClosure().FunctionId, out FletIlCompiledFunction? compiled);
+        if (options is not null && compiled is not null && options.InstructionBudget != compiled.InstructionBudgetLimit)
+        {
+            string generatedBudget = compiled.InstructionBudgetLimit?.ToString() ?? "off";
+            return Failure(
+                "FLET4013",
+                $"This IL module was compiled with instruction budget '{generatedBudget}'; " +
+                $"the invocation requested '{options.InstructionBudget}'.");
+        }
+        if (Interlocked.CompareExchange(ref _executionState, 1, 0) != 0)
+            return Failure("FLET4007", "The Froglet IL module is already executing.");
+
+        try
+        {
+            FletValue[] invocationArguments = new FletValue[arguments.Length];
+            for (int index = 0; index < arguments.Length; index++)
+                invocationArguments[index] = CopyBoundaryValue(arguments[index]);
+            FletValue result = IlDynamicOperations.CallFunctionValue(
+                _contextLease.ContextId,
+                function,
+                invocationArguments);
+            return FletExecutionResult.Success(result, compiled?.ExecutedInstructionCount ?? 0);
+        }
+        catch (Exception exception)
+        {
+            FletValue thrown = IlDynamicOperations.GetExceptionValue(Unwrap(exception));
+            return FletExecutionResult.Failure(ToRuntimeError(thrown), compiled?.ExecutedInstructionCount ?? 0);
+        }
+        finally
+        {
+            Volatile.Write(ref _executionState, 0);
+        }
+    }
+
+    /// <summary>
+    /// The error a host sees for a value thrown out of generated code. Froglet may throw any value: an Error is
+    /// reported as it is, an object of an Error class by its code and message, and anything else — a String
+    /// most often — as <c>FLET4000</c> with its display text, which is what the virtual machine reports.
+    /// </summary>
+    private static FletRuntimeError ToRuntimeError(FletValue thrown)
+    {
+        if (thrown.Kind == FletValueKind.Error)
+            return thrown.AsError();
+
+        string code = "FLET4000";
+        string message = thrown.ToDisplayString();
+        if (thrown.Kind == FletValueKind.Object)
+        {
+            FletObject value = thrown.AsObject();
+            if (value.TryGetField("code", out FletValue codeField) && codeField.Kind == FletValueKind.String)
+                code = codeField.AsString();
+            if (value.TryGetField("message", out FletValue messageField) && messageField.Kind == FletValueKind.String)
+                message = messageField.AsString();
+        }
+        else if (thrown.Kind == FletValueKind.String)
+        {
+            message = thrown.AsString();
+        }
+
+        return new FletRuntimeError(code, message, "<generated-il>", new TextSpan(0, 0), new TextPosition(1, 1));
     }
 
     /// <summary>Tries to get a generated event handler without throwing for missing events.</summary>
