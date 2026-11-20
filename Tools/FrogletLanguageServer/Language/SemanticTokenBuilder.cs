@@ -144,10 +144,11 @@ public static class SemanticTokenBuilder
     {
         DeclarationKind.Function => FrogletTokenType.Function,
         DeclarationKind.Method or DeclarationKind.Constructor or DeclarationKind.Event => FrogletTokenType.Method,
-        DeclarationKind.Class or DeclarationKind.Struct => FrogletTokenType.Class,
+        DeclarationKind.Class or DeclarationKind.Struct or DeclarationKind.Record or DeclarationKind.Enum =>
+            FrogletTokenType.Class,
         DeclarationKind.Interface => FrogletTokenType.Interface,
         DeclarationKind.Parameter => FrogletTokenType.Parameter,
-        DeclarationKind.Field => FrogletTokenType.Property,
+        DeclarationKind.Field or DeclarationKind.EnumMember => FrogletTokenType.Property,
         DeclarationKind.Import => FrogletTokenType.Namespace,
         _ => FrogletTokenType.Variable,
     };

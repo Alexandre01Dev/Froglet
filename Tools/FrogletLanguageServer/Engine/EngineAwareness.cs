@@ -134,7 +134,7 @@ public sealed class EngineAwareness
                 .Select(entity => new CompletionEntry(
                     entity.Name,
                     CompletionEntryKind.Variable,
-                    $"entité de « {entity.SceneName} »",
+                    $"entity in scene '{entity.SceneName}'",
                     entity.ComponentTypes.Count == 0
                         ? null
                         : $"Composants : {string.Join(", ", entity.ComponentTypes)}"))
@@ -142,7 +142,7 @@ public sealed class EngineAwareness
 
             EngineValueKind.ComponentType => project.ComponentTypes
                 .Select(component => new CompletionEntry(
-                    component, CompletionEntryKind.Class, "composant du projet", null))
+                    component, CompletionEntryKind.Class, "project component", null))
                 .ToArray(),
 
             EngineValueKind.ComponentProperty => PropertiesFor(project, slot.ComponentHint)
@@ -152,7 +152,7 @@ public sealed class EngineAwareness
 
             EngineValueKind.AssetPath => project.Assets
                 .Select(asset => new CompletionEntry(
-                    asset, CompletionEntryKind.Field, "asset du projet", null))
+                    asset, CompletionEntryKind.Field, "project asset", null))
                 .ToArray(),
 
             _ => [],
