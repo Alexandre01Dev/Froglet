@@ -226,6 +226,10 @@ internal sealed class DynamicMethodEmitter(
         LocalBuilder? protectedReturn = exceptionRegions.Length > 0 && !function.ReturnType.IsVoid
             ? il.DeclareLocal(function.ReturnType.ClrType)
             : null;
+        // Set when a return inside a region did not fit an exact-width return type; raised at the exit.
+        LocalBuilder? protectedReturnFailed = protectedReturn is not null && function.ReturnType.IsNumeric
+            ? il.DeclareLocal(typeof(bool))
+            : null;
         Label protectedReturnTarget = il.DefineLabel();
 
         int entryPoint = function.Function.EntryPoint;
@@ -288,6 +292,7 @@ internal sealed class DynamicMethodEmitter(
                 globalFields,
                 exceptionRegions,
                 protectedReturn,
+                protectedReturnFailed,
                 protectedReturnTarget);
         }
 
@@ -306,6 +311,15 @@ internal sealed class DynamicMethodEmitter(
             }
             else
             {
+                if (protectedReturnFailed is not null)
+                {
+                    Label fitted = il.DefineLabel();
+                    il.Emit(OpCodes.Ldloc, protectedReturnFailed);
+                    il.Emit(OpCodes.Brfalse, fitted);
+                    il.Emit(OpCodes.Ldstr, ReturnNarrowing(function).Describe(function.ReturnType));
+                    il.Emit(OpCodes.Call, NumericConversion(nameof(IlNumericConversions.FailContract)));
+                    il.MarkLabel(fitted);
+                }
                 il.Emit(OpCodes.Ldloc, protectedReturn!);
                 EmitReturnContractCheck(il, function, contextField);
                 il.Emit(OpCodes.Ret);
@@ -331,6 +345,7 @@ internal sealed class DynamicMethodEmitter(
         FieldBuilder?[] globalFields,
         IReadOnlyList<ExceptionRegion> exceptionRegions,
         LocalBuilder? protectedReturn,
+        LocalBuilder? protectedReturnFailed,
         Label protectedReturnTarget)
     {
         switch (instruction.OpCode)
@@ -716,8 +731,10 @@ internal sealed class DynamicMethodEmitter(
                     {
                         // The contract is not checked here: the virtual machine checks a return value
                         // after the call frame is gone, so a failure must not be caught by this function's
-                        // own handler. The check waits for the shared exit below, outside every region.
-                        EmitConversion(il, state.Stack[^1], function.ReturnType);
+                        // own handler. The check waits for the shared exit below, outside every region —
+                        // a numeric narrowing included, whose outcome is recorded here and raised there.
+                        EmitConversion(il, state.Stack[^1], function.ReturnType,
+                            ReturnNarrowing(function, protectedReturnFailed));
                         il.Emit(OpCodes.Stloc, protectedReturn!);
                     }
                     il.Emit(OpCodes.Leave, protectedReturnTarget);
@@ -730,7 +747,7 @@ internal sealed class DynamicMethodEmitter(
                     }
                     else
                     {
-                        EmitConversion(il, state.Stack[^1], function.ReturnType);
+                        EmitConversion(il, state.Stack[^1], function.ReturnType, ReturnNarrowing(function));
                         EmitReturnContractCheck(il, function, contextField);
                     }
                     il.Emit(OpCodes.Ret);
@@ -808,7 +825,11 @@ internal sealed class DynamicMethodEmitter(
                 writeBacks.Add((reference, value));
                 continue;
             }
-            EmitConversion(il, sourceType, targetType);
+            EmitConversion(il, sourceType, targetType, index < callee.Function.Parameters.Count
+                ? Narrowing.Parameter(
+                    callee.Function.Parameters[index].Name,
+                    callee.Function.Parameters[index].TypeName ?? targetType.DisplayName)
+                : Narrowing.TypeContract);
             arguments[index] = il.DeclareLocal(ToSystemType(targetType));
             il.Emit(OpCodes.Stloc, arguments[index]);
         }
@@ -1657,7 +1678,7 @@ internal sealed class DynamicMethodEmitter(
         EmitIntegerZero(il, type);
         il.Emit(OpCodes.Ldloc, scratch);
         il.Emit(OpCodes.Sub_Ovf);
-        EmitConversion(il, IntegerStackType(type), type);
+        EmitConversion(il, IntegerStackType(type), type, Narrowing.Overflow);
     }
 
     private static void EmitEquality(
@@ -1792,7 +1813,15 @@ internal sealed class DynamicMethodEmitter(
         return result;
     }
 
-    private static void EmitConversion(ILGenerator il, IlValueType source, IlValueType target)
+    /// <summary>
+    /// Converts the top of the stack between IL types. A value that does not fit fails as the virtual machine's
+    /// type check fails, which is what most conversions are: the value meeting a slot of exact width. The
+    /// sites whose contract is a different one — a parameter, a return, an arithmetic result — say so.
+    /// </summary>
+    private static void EmitConversion(ILGenerator il, IlValueType source, IlValueType target) =>
+        EmitConversion(il, source, target, Narrowing.TypeContract);
+
+    private static void EmitConversion(ILGenerator il, IlValueType source, IlValueType target, Narrowing narrowing)
     {
         if (source == target)
             return;
@@ -1829,6 +1858,15 @@ internal sealed class DynamicMethodEmitter(
         }
         if (source.IsDynamic)
         {
+            // A dynamic value meeting an exact width is a contract like a typed one: it is read at the width the
+            // virtual machine holds it in, then narrowed by the same test, so it fails with the same error.
+            if (!narrowing.IsOverflow && target.NumericType is { } exact && IsExactWidth(exact))
+            {
+                IlValueType held = exact.IsFloatingPoint ? FloatType() : IntType();
+                EmitConversion(il, source, held, narrowing);
+                EmitConversion(il, held, target, narrowing);
+                return;
+            }
             string unboxMethod = target switch
             {
                 { IsBoolean: true } => nameof(IlDynamicOperations.UnboxBoolean),
@@ -1868,9 +1906,15 @@ internal sealed class DynamicMethodEmitter(
                 sourceNumeric.BitWidth == 64 &&
                 targetNumeric.BitWidth == 32)
             {
-                il.Emit(
-                    OpCodes.Call,
-                    typeof(IlNumericConversions).GetMethod(nameof(IlNumericConversions.ToFloat32Checked))!);
+                if (narrowing.IsOverflow)
+                {
+                    il.Emit(OpCodes.Call, NumericConversion(nameof(IlNumericConversions.ToFloat32Checked)));
+                    return;
+                }
+                il.Emit(OpCodes.Dup);
+                il.Emit(OpCodes.Call, NumericConversion(nameof(IlNumericConversions.FitsFloat32)));
+                EmitNarrowingOutcome(il, target, narrowing);
+                il.Emit(OpCodes.Conv_R4);
                 return;
             }
             if (sourceNumeric.IsUnsigned)
@@ -1879,8 +1923,158 @@ internal sealed class DynamicMethodEmitter(
             return;
         }
 
-        bool unsignedSource = sourceNumeric.IsUnsigned;
-        il.Emit(GetCheckedIntegerConversion(targetNumeric, unsignedSource));
+        // A conversion that keeps every value cannot fail, and an arithmetic result is checked as overflow;
+        // both stay one checked instruction. So does a float becoming an integer, which no contract performs.
+        if (narrowing.IsOverflow || sourceNumeric.IsFloatingPoint || IsLosslessInteger(sourceNumeric, targetNumeric))
+        {
+            il.Emit(GetCheckedIntegerConversion(targetNumeric, sourceNumeric.IsUnsigned));
+            return;
+        }
+        EmitIntegerContractNarrowing(il, sourceNumeric, target, narrowing);
+    }
+
+    /// <summary>
+    /// Narrows an integer at a contract. The value is widened to 64 bits, tested against the target's range,
+    /// and only then cut to the target's width, which loses nothing once the test has passed. A UInt64 is
+    /// tested as unsigned, since above Int64's range it has no signed view.
+    /// </summary>
+    private static void EmitIntegerContractNarrowing(
+        ILGenerator il,
+        FletNumericType source,
+        IlValueType target,
+        Narrowing narrowing)
+    {
+        FletNumericType targetNumeric = target.NumericType!;
+        decimal maximum = targetNumeric.MaximumIntegerValue!.Value;
+        if (source.IsUnsigned && source.BitWidth == 64)
+        {
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Ldc_I8, unchecked((long)(ulong)maximum));
+            il.Emit(OpCodes.Call, NumericConversion(nameof(IlNumericConversions.FitsUnsigned)));
+        }
+        else
+        {
+            if (source.BitWidth < 64)
+                il.Emit(source.IsUnsigned ? OpCodes.Conv_U8 : OpCodes.Conv_I8);
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Ldc_I8, (long)targetNumeric.MinimumIntegerValue!.Value);
+            il.Emit(OpCodes.Ldc_I8, (long)Math.Min(maximum, long.MaxValue));
+            il.Emit(OpCodes.Call, NumericConversion(nameof(IlNumericConversions.FitsSigned)));
+        }
+        EmitNarrowingOutcome(il, target, narrowing);
+
+        System.Reflection.Emit.OpCode? cut = targetNumeric.ClrType switch
+        {
+            Type type when type == typeof(sbyte) => OpCodes.Conv_I1,
+            Type type when type == typeof(byte) => OpCodes.Conv_U1,
+            Type type when type == typeof(short) => OpCodes.Conv_I2,
+            Type type when type == typeof(ushort) => OpCodes.Conv_U2,
+            Type type when type == typeof(int) => OpCodes.Conv_I4,
+            Type type when type == typeof(uint) => OpCodes.Conv_U4,
+            // A 64-bit target is the 64 bits already on the stack.
+            _ => null
+        };
+        if (cut is { } instruction)
+            il.Emit(instruction);
+    }
+
+    /// <summary>
+    /// Consumes the range test left on top of the value: throws the contract's error when it failed, or, for
+    /// a return inside a <c>try</c>, records the failure for the function's exit to raise.
+    /// </summary>
+    private static void EmitNarrowingOutcome(ILGenerator il, IlValueType target, Narrowing narrowing)
+    {
+        if (narrowing.DeferredFailure is { } failed)
+        {
+            il.Emit(OpCodes.Ldc_I4_0);
+            il.Emit(OpCodes.Ceq);
+            il.Emit(OpCodes.Stloc, failed);
+            return;
+        }
+        Label fits = il.DefineLabel();
+        il.Emit(OpCodes.Brtrue, fits);
+        il.Emit(OpCodes.Ldstr, narrowing.Describe(target));
+        il.Emit(OpCodes.Call, NumericConversion(nameof(IlNumericConversions.FailContract)));
+        il.MarkLabel(fits);
+    }
+
+    /// <summary>Whether every value of <paramref name="source"/> is a value of <paramref name="target"/>.</summary>
+    private static bool IsLosslessInteger(FletNumericType source, FletNumericType target) =>
+        source.IsSigned == target.IsSigned
+            ? target.BitWidth >= source.BitWidth
+            : source.IsUnsigned && target.IsSigned && target.BitWidth > source.BitWidth;
+
+    /// <summary>
+    /// Whether a numeric type is narrower than the virtual machine holds its kind — Int64 for integers, Float64
+    /// for floats — so that a value can fail to fit it.
+    /// </summary>
+    private static bool IsExactWidth(FletNumericType type) =>
+        type.IsFloatingPoint ? type.BitWidth == 32 : type.BitWidth < 64 || type.IsUnsigned;
+
+    private static MethodInfo NumericConversion(string name) => typeof(IlNumericConversions).GetMethod(name)!;
+
+    /// <summary>The narrowing of a function's return value, as the virtual machine reports it.</summary>
+    private static Narrowing ReturnNarrowing(TypedFunction function, LocalBuilder? deferredFailure = null) =>
+        Narrowing.Return(
+            function.Function.Name,
+            function.Function.ReturnTypeName ?? function.ReturnType.DisplayName,
+            deferredFailure);
+
+    /// <summary>
+    /// What a numeric conversion does with a value that does not fit its target. The virtual machine holds
+    /// every integer in 64 bits and every float in 64, so a value only meets an exact width at a contract and
+    /// fails with that contract's error — FLET2005, or FLET2006 for a return — which is what generated code
+    /// must report too. Overflow, FLET2003, belongs to arithmetic, whose result is checked as it is computed.
+    /// </summary>
+    private sealed class Narrowing
+    {
+        private readonly Func<string, string, string>? _describe;
+
+        private Narrowing(Func<string, string, string>? describe, LocalBuilder? deferredFailure)
+        {
+            _describe = describe;
+            DeferredFailure = deferredFailure;
+        }
+
+        /// <summary>An arithmetic result outside its own type: overflow, as <c>checked</c> reports it.</summary>
+        public static Narrowing Overflow { get; } = new(null, null);
+
+        /// <summary>
+        /// The virtual machine's type check: a typed local or global, an assignment, a record field, a store
+        /// through a reference — any slot of exact width a value is put in.
+        /// </summary>
+        public static Narrowing TypeContract { get; } = new(
+            (type, found) => $"FLET2005: Expected a value of type '{type}', found '{found}'.",
+            null);
+
+        /// <summary>A parameter's contract, which the virtual machine checks as it enters the call.</summary>
+        public static Narrowing Parameter(string name, string declaredType) => new(
+            (_, found) => $"FLET2005: Parameter '{name}' expects '{declaredType}', but received '{found}'.",
+            null);
+
+        /// <summary>
+        /// A return value's contract, which the virtual machine checks once the frame is gone. Inside a
+        /// <c>try</c> the outcome goes to <paramref name="deferredFailure"/> and is raised at the function's
+        /// shared exit, outside every region, so the function's own handler cannot catch it.
+        /// </summary>
+        public static Narrowing Return(string functionName, string declaredType, LocalBuilder? deferredFailure) =>
+            new(
+                (_, found) => $"FLET2006: Function '{functionName}' expects return type '{declaredType}', " +
+                    $"but returned '{found}'.",
+                deferredFailure);
+
+        public bool IsOverflow => _describe is null;
+
+        /// <summary>Where a failure is recorded instead of thrown, for a return inside a <c>try</c>.</summary>
+        public LocalBuilder? DeferredFailure { get; }
+
+        /// <summary>
+        /// The error for a value that does not fit <paramref name="target"/>. The value is named as the virtual
+        /// machine names it — Int or Float — since that is the only width it ever holds one at.
+        /// </summary>
+        public string Describe(IlValueType target) => _describe!(
+            target.DisplayName,
+            target.NumericType!.IsFloatingPoint ? FletTypeFacts.Float : FletTypeFacts.Int);
     }
 
     private static System.Reflection.Emit.OpCode GetCheckedIntegerConversion(
@@ -2342,6 +2536,12 @@ internal sealed class DynamicMethodEmitter(
     private static IlValueType IntType()
     {
         FletTypeFacts.TryGetNumericType(FletTypeFacts.Int, out FletNumericType? type);
+        return IlValueType.FromNumeric(type!);
+    }
+
+    private static IlValueType FloatType()
+    {
+        FletTypeFacts.TryGetNumericType(FletTypeFacts.Float, out FletNumericType? type);
         return IlValueType.FromNumeric(type!);
     }
 

@@ -302,9 +302,8 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
     public void AnArgumentOutsideItsCTypeIsTheContractErrorNotAWrappedValue(long argument, string expected)
     {
         // An Int handed to an int32_t parameter is range-checked, never truncated: the virtual machine fails
-        // the parameter contract with FLET2005, and the native binary checks the narrowing before the call
-        // and fails with the same code. (The IL tier's checked conversion reports FLET2003 for every
-        // exact-width contract, extern or not, so it is left out of the error case here.)
+        // the parameter contract with FLET2005, and the typed IL tier and the native binary check the
+        // narrowing before the call and fail with the same code.
         if (library.LibraryPath is null)
             return;
 
@@ -315,8 +314,7 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             """, host);
 
         Assert.Equal(expected, RunOnVirtualMachine(module, host, argument));
-        if (expected.StartsWith("ok", StringComparison.Ordinal))
-            Assert.Equal(expected, RunOnIl(module, host, argument));
+        Assert.Equal(expected, RunOnIl(module, host, argument));
         if (library.Compiler is not null)
             Assert.Equal(expected, RunNatively(module, host, argument));
     }
