@@ -516,6 +516,11 @@ internal sealed class DynamicMethodEmitter(
                 EmitTruthiness(il, state.Stack[^1]);
                 break;
             case FletOpCode.Jump:
+                // The merged state at the target may have widened its top to the dynamic representation; a
+                // path arriving with a concrete type converts here, on its own edge. The lowerer only widens
+                // in functions without exception regions, so this jump is never a stack-clearing `leave`
+                // when a conversion is pending.
+                EmitMergeConversion(il, function, instruction.Operand, state);
                 il.Emit(
                     RequiresLeave(instructionIndex, instruction.Operand, exceptionRegions)
                         ? OpCodes.Leave
@@ -2251,6 +2256,32 @@ internal sealed class DynamicMethodEmitter(
         return numericType is not null
             ? IlValueType.FromNumeric(numericType)
             : throw new InvalidOperationException($"Unsupported generated CLR type '{type.Name}'.");
+    }
+
+    /// <summary>
+    /// Converts the top of the stack to the type the merge target recorded, when a widening happened there.
+    /// Does nothing when the depths disagree or no widening applies, so it is inert on every path the
+    /// lowerer did not widen.
+    /// </summary>
+    private static void EmitMergeConversion(
+        ILGenerator il,
+        TypedFunction function,
+        int target,
+        FlowState state)
+    {
+        int index = target - function.Function.EntryPoint;
+        if ((uint)index >= (uint)function.States.Length ||
+            function.States[index] is not FlowState merged ||
+            merged.Stack.Count == 0 ||
+            state.Stack.Count != merged.Stack.Count)
+        {
+            return;
+        }
+
+        IlValueType source = state.Stack[^1];
+        IlValueType destination = merged.Stack[^1];
+        if (source != destination)
+            EmitConversion(il, source, destination);
     }
 
     private static IlValueType GetNextStackType(TypedFunction function, int instructionIndex)
