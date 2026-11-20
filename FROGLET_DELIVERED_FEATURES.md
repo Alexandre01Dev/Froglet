@@ -23,6 +23,11 @@ not imply that every future backend or ecosystem integration is complete.
 - [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
 - [x] Interpolated strings with nested expressions, nested strings/braces, and escaped dollar signs
 - [x] Stack-based bytecode VM with source-mapped runtime failures
+- [x] Async substrate, host-side only: a `Future` value kind compared by identity, `FletFuture` completing
+  exactly once with a `Result`, and `IFletScheduler` plus a queue whose single pass never runs work queued
+  during it and whose drain refuses to spin forever. A continuation is always posted, never run inline, so a
+  program sees the same ordering whether the value was ready or not. No `await`, no async inference and no
+  Froglet surface yet
 - [x] All declared bytecode opcodes have explicit typed-IL handling; typed IL lowers function values, the shared cells
   they capture and function types in signatures (build, call, and module ownership checked), while a function that
   captures as an entry point or a direct-call target, and a function value called with a `ref` argument, intentionally

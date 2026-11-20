@@ -317,7 +317,12 @@ public sealed class MemoryModelTests
             FletValueKind.NativeObject,
             FletValueKind.Error,
             FletValueKind.Reference,
-            FletValueKind.LengthUnit
+            FletValueKind.LengthUnit,
+            // A future compares by identity — two futures carrying the same result are still two futures —
+            // and FletValue already treats it that way. It sits here rather than in the identity list only
+            // because no Froglet syntax can produce one yet, so the list above cannot build the pair this
+            // test needs. It moves up as soon as the language can hold a future in a record field.
+            FletValueKind.Future
         ];
         Assert.Equal(
             Enum.GetValues<FletValueKind>().Order().ToArray(),

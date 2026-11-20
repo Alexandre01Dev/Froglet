@@ -1929,7 +1929,12 @@ no longer produced.
 
 - constructor overloads;
 - downloadable packages, version resolution, and re-exports;
-- complete coroutines and `async`/`await`;
+- complete coroutines and `async`/`await`. The host-side substrate exists and is tested — a `Future` value
+  kind, `FletFuture`, and `IFletScheduler` with its queue implementation — and the one rule it fixes is that a
+  continuation never runs on the thread that handed it over, a callback given to an already completed future
+  included. There is no `await`, no async inference and no Froglet-visible way to make a future yet: that
+  surface is **planned, not implemented**, and its naming is open, because the module builder exposes free
+  functions and instance members but neither statics on a type nor namespaces;
 - generators and `yield`;
 - operator overloading;
 - macros and metaprogramming;

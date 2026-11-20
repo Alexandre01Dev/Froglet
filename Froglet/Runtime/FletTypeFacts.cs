@@ -32,6 +32,7 @@ public static partial class FletTypeFacts
     public const string Optional = "Optional";
     public const string Void = "Void";
     public const string Error = "Error";
+    public const string Future = "Future";
     public const string Disposable = "Disposable";
     public const string Never = "Never";
 
@@ -305,6 +306,9 @@ public static partial class FletTypeFacts
         FletValueKind.Function => "Function",
         FletValueKind.Enum => value.AsEnum().EnumName,
         FletValueKind.Record => value.AsRecord().RecordName,
+        // Unparameterised, like every generic a runtime value reports: the awaited type lives in the written
+        // type, not in the value.
+        FletValueKind.Future => Future,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 

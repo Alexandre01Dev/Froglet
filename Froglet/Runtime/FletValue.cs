@@ -152,6 +152,15 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal static FletValue FromClosure(FletClosure value) =>
         new(FletValueKind.Function, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
+    /// <summary>Wraps a future. A future is told apart by identity, never by the value it will carry.</summary>
+    public static FletValue FromFuture(FletFuture value) =>
+        new(FletValueKind.Future, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    /// <summary>The wrapped future.</summary>
+    public FletFuture AsFuture() => Kind == FletValueKind.Future
+        ? (FletFuture)_reference!
+        : throw new InvalidOperationException($"Expected Future, found {Kind}.");
+
     internal FletClosure AsClosure() => Kind == FletValueKind.Function
         ? (FletClosure)_reference!
         : throw new InvalidOperationException($"Expected Function, found {Kind}.");
@@ -356,6 +365,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Error => FormatError(AsError(), context),
             FletValueKind.Reference => context.Append("<ref>"),
             FletValueKind.Function => context.Append("<function>"),
+            FletValueKind.Future => context.Append("<future>"),
             FletValueKind.Enum => FormatEnum(AsEnum(), context, depth),
             FletValueKind.Record => FormatRecord(AsRecord(), context, depth),
             _ => throw new InvalidOperationException($"Unknown Froglet value kind: {Kind}.")
@@ -442,7 +452,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.NativeObject =>
             _bits == other._bits && string.Equals(ReferenceText, other.ReferenceText, StringComparison.Ordinal),
         FletValueKind.Object => AsObject().Owner.AreObjectsEqual(AsObject(), other.AsObject()),
-        FletValueKind.List or FletValueKind.Map or FletValueKind.Function =>
+        FletValueKind.List or FletValueKind.Map or FletValueKind.Function or FletValueKind.Future =>
             ReferenceEquals(_reference, other._reference),
         FletValueKind.Error => Equals(_reference, other._reference),
         FletValueKind.Reference => _auxiliary == other._auxiliary && _bits == other._bits &&
@@ -528,6 +538,7 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
             FletValueKind.Error or FletValueKind.Function => _reference!.GetHashCode(),
+            FletValueKind.Future => StableIdentityHash(AsFuture().Identity),
             FletValueKind.Reference => HashCode.Combine(
                 Kind,
                 _auxiliary,
