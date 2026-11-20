@@ -191,6 +191,11 @@ internal sealed partial class BytecodeCompiler
                     LinkNewtypeImport(module, import, importedNewtype);
                     continue;
                 }
+                if (target.LocalEnums.TryGetValue(import.SourceSymbolName!, out EnumBuilder? importedEnum))
+                {
+                    LinkEnumImport(module, import, importedEnum);
+                    continue;
+                }
                 if (target.LocalRecords.TryGetValue(import.SourceSymbolName!, out RecordBuilder? importedRecord))
                 {
                     if (module.Classes.ContainsKey(import.LocalName) || module.Enums.ContainsKey(import.LocalName))
@@ -270,7 +275,8 @@ internal sealed partial class BytecodeCompiler
                 if (import.SourceModule is not null)
                 {
                     ModuleState sourceTarget = _modules[import.SourceModule];
-                    if (sourceTarget.LocalNewtypes.ContainsKey(import.SourceSymbolName!))
+                    if (sourceTarget.LocalNewtypes.ContainsKey(import.SourceSymbolName!) ||
+                        sourceTarget.LocalEnums.ContainsKey(import.SourceSymbolName!))
                         continue;
                     if (sourceTarget.LocalRecords.TryGetValue(
                             import.SourceSymbolName!, out RecordBuilder? importedRecord))
@@ -4753,6 +4759,8 @@ internal sealed partial class BytecodeCompiler
             return newtypeAssignable;
         if (TryGetReadOnlyViewAssignability(sourceTypeName, targetTypeName, out bool viewAssignable))
             return viewAssignable;
+        if (TryGetEnumAssignability(sourceTypeName, targetTypeName, out bool enumAssignable))
+            return enumAssignable;
         bool isSourceRecord = _currentModule.Records.TryGetValue(
             FletTypeFacts.GetNonNullableTypeName(sourceTypeName), out RecordBuilder? sourceRecord);
         bool isTargetRecord = _currentModule.Records.TryGetValue(
@@ -5944,6 +5952,8 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveVisibleNewtypeName(declaringModule, concreteType, out string visibleNewtype))
             return isNullable ? visibleNewtype + "?" : visibleNewtype;
+        if (TryResolveVisibleEnumName(declaringModule, concreteType, out string visibleEnum))
+            return isNullable ? visibleEnum + "?" : visibleEnum;
         if (!declaringModule.Classes.TryGetValue(concreteType, out ClassBuilder? declaredClass))
         {
             if (!declaringModule.Records.TryGetValue(concreteType, out RecordBuilder? declaredRecord))
@@ -6108,6 +6118,8 @@ internal sealed partial class BytecodeCompiler
         public Dictionary<string, ClassBuilder> LocalClasses { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, EnumBuilder> Enums { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, EnumBuilder> LocalEnums { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, RecordBuilder> Records { get; } = new(StringComparer.Ordinal);
 

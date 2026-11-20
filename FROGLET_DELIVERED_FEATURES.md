@@ -99,7 +99,10 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   variable subject (variant/record patterns narrow `Any` and nullable subjects, non-null literals and arms after a
   `null` arm remove absence) and nullable enum/record subjects exhaustive once `null` is covered; VM/IL differential
   tests
-- [ ] Enum imports remain open A7 work
+- [x] Enum exports and imports across source modules (`export enum`, `import m.{ Direction }`, `include m as alias`
+  with `alias.Direction.North`), plain, payload and generic enums, both spellings naming one type; two different enums
+  with one declared name visible in a module are refused (`FLET1310`), since enum runtime identity is the declared
+  name; VM/IL differential test
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns

@@ -28,7 +28,7 @@ internal sealed partial class BytecodeCompiler
         "set", "remove", "clear"
     };
 
-    /// <summary>Refuses <c>view.add(…)</c>, <c>view.set(…)</c> and the other members that would mutate a view.</summary>
+    /// <summary>Refuses <c>view.add(…)</c>, <c>view.set(…)</c> and every other member that mutates.</summary>
     private void ValidateReadOnlyMethodCall(MemberAccessExpressionSyntax memberAccess)
     {
         string receiverType = FletTypeFacts.GetNonNullableTypeName(InferExpressionType(memberAccess.Receiver));

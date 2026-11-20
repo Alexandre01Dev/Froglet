@@ -109,7 +109,7 @@ internal sealed partial class BytecodeCompiler
     private bool IsGenericFunction(FunctionBuilder function) =>
         _functionTypeParameters.TryGetValue(function, out IReadOnlyList<string>? parameters) && parameters.Count > 0;
 
-    /// <summary>The type parameters visible in a function body: its own and those of every enclosing function.</summary>
+    /// <summary>The type parameters visible in a function body: its own and every enclosing function's.</summary>
     private IReadOnlyList<string> GetTypeParameterScope(FunctionBuilder function)
     {
         List<string> scope = [];
@@ -210,7 +210,8 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     private string EraseGenericTypeName(ModuleState module, string typeName, IReadOnlyCollection<string> parameters)
     {
-        if (parameters.Count == 0 && typeName.IndexOf('<') < 0 && module.Newtypes.Count == 0)
+        if (parameters.Count == 0 && typeName.IndexOf('<') < 0 && typeName.IndexOf('.') < 0 &&
+            module.Newtypes.Count == 0)
             return typeName;
         TypeShape? shape = GenericTypeNames.TryParse(typeName);
         return shape is null ? typeName : Erase(module, shape, parameters).ToString();
@@ -234,10 +235,21 @@ internal sealed partial class BytecodeCompiler
         {
             if (parameters.Contains(shape.Name))
                 return new TypeShape(FletTypeFacts.Any, [], true);
-            return module.Newtypes.ContainsKey(shape.Name) ? EraseNewtype(module, shape) : shape;
+            if (module.Newtypes.ContainsKey(shape.Name))
+                return EraseNewtype(module, shape);
+            // An enum value carries its declared name at runtime, whatever alias the source spelled it with.
+            return module.Enums.TryGetValue(shape.Name, out EnumBuilder? spelledEnum) &&
+                spelledEnum.Name != shape.Name
+                ? shape with { Name = spelledEnum.Name }
+                : shape;
         }
         if (IsUserGenericTypeName(module, shape.Name))
-            return new TypeShape(shape.Name, [], shape.IsNullable);
+        {
+            string runtimeName = module.Enums.TryGetValue(shape.Name, out EnumBuilder? genericEnum)
+                ? genericEnum.Name
+                : shape.Name;
+            return new TypeShape(runtimeName, [], shape.IsNullable);
+        }
         if (shape.Name == FletTypeFacts.ReadList)
             return new TypeShape(FletTypeFacts.List, [], shape.IsNullable);
         if (shape.Name == FletTypeFacts.ReadMap)
@@ -249,7 +261,10 @@ internal sealed partial class BytecodeCompiler
             if (shape.Name is FletTypeFacts.List or FletTypeFacts.Map)
                 return new TypeShape(shape.Name, [], shape.IsNullable);
         }
-        return shape with { Arguments = shape.Arguments.Select(argument => Erase(module, argument, parameters)).ToArray() };
+        return shape with
+        {
+            Arguments = shape.Arguments.Select(argument => Erase(module, argument, parameters)).ToArray()
+        };
     }
 
     private Func<ModuleState, string, string> CreateErasingNormalizer(IReadOnlyCollection<string> parameters) =>
@@ -272,7 +287,8 @@ internal sealed partial class BytecodeCompiler
         // Compared by declaration, not by spelling: `Pair` and an alias-qualified `pairs.Pair` are one type.
         object? sourceDeclaration = ResolveGenericDeclaration(GenericTypeNames.GetBaseName(sourceTypeName));
         if (sourceDeclaration is null ||
-            !ReferenceEquals(sourceDeclaration, ResolveGenericDeclaration(GenericTypeNames.GetBaseName(targetTypeName))))
+            !ReferenceEquals(sourceDeclaration,
+                ResolveGenericDeclaration(GenericTypeNames.GetBaseName(targetTypeName))))
         {
             return false;
         }
@@ -547,7 +563,7 @@ internal sealed partial class BytecodeCompiler
         return map;
     }
 
-    /// <summary>The static type of a record field read through a receiver of the given (possibly generic) type.</summary>
+    /// <summary>The static type of a record field read through a receiver of the given, maybe generic, type.</summary>
     private string GetRecordFieldType(RecordBuilder builder, int fieldIndex, string receiverType)
     {
         string declared = ResolveVisibleTypeName(builder.Module, builder.Fields[fieldIndex].TypeName);
@@ -582,7 +598,7 @@ internal sealed partial class BytecodeCompiler
             GenericTypeNames.Unify(GetEnumPayloadDeclaredType(builder, variant, index),
                 InferExpressionType(payload[index]), builder.TypeParameters, observations);
         }
-        string declared = $"{builder.Name}<{string.Join(", ", builder.TypeParameters)}>";
+        string declared = $"{GetVisibleEnumName(builder)}<{string.Join(", ", builder.TypeParameters)}>";
         return CompleteInstantiation(node, expectedType, builder.TypeParameters,
             ResolveObservations(builder.TypeParameters, observations), declared, builder.Module,
             FletTypeFacts.Never);
@@ -590,12 +606,12 @@ internal sealed partial class BytecodeCompiler
 
     /// <summary>The static type of an enum variant construction, with its inferred type arguments.</summary>
     private string InferEnumConstructionType(CallExpressionSyntax call, EnumBuilder builder, int variantIndex) =>
-        MakeGenericInstanceName(builder.Name, builder.TypeParameters,
+        MakeGenericInstanceName(GetVisibleEnumName(builder), builder.TypeParameters,
             GetEnumTypeArguments(call, builder, builder.Variants[variantIndex], call.Arguments, null));
 
     /// <summary>The static type of a plain variant named as <c>Tree.Empty</c>.</summary>
     private string InferEnumMemberType(MemberAccessExpressionSyntax member, EnumBuilder builder, int variantIndex) =>
-        MakeGenericInstanceName(builder.Name, builder.TypeParameters,
+        MakeGenericInstanceName(GetVisibleEnumName(builder), builder.TypeParameters,
             GetEnumTypeArguments(member, builder, builder.Variants[variantIndex], [], null));
 
     /// <summary>A payload's static type for a subject of the given (possibly generic) enum type.</summary>
@@ -611,7 +627,7 @@ internal sealed partial class BytecodeCompiler
 
     // ---------------------------------------------------------------- explicit instantiation
 
-    /// <summary>Compiles <c>first&lt;Int&gt;(items)</c> or <c>Pair&lt;Int, String&gt;(first: 1, second: "a")</c>.</summary>
+    /// <summary>Compiles <c>first&lt;Int&gt;(items)</c> or <c>Pair&lt;Int, String&gt;(first: 1, …)</c>.</summary>
     private bool TryCompileExplicitGenericConstruction(GenericConstructionExpressionSyntax construction)
     {
         TypeReferenceSyntax type = construction.Type;

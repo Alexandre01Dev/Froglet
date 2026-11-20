@@ -77,7 +77,8 @@ internal sealed partial class BytecodeCompiler
         builder.UnderlyingType = underlyingName;
     }
 
-    private static bool NewtypeReachesItself(NewtypeBuilder origin, NewtypeBuilder current, HashSet<NewtypeBuilder> seen)
+    private static bool NewtypeReachesItself(
+        NewtypeBuilder origin, NewtypeBuilder current, HashSet<NewtypeBuilder> seen)
     {
         if (!seen.Add(current))
             return false;
@@ -140,7 +141,7 @@ internal sealed partial class BytecodeCompiler
     private string GetNewtypeUnderlyingType(NewtypeBuilder builder) =>
         ResolveVisibleTypeName(builder.Module, builder.UnderlyingType ?? FletTypeFacts.Any);
 
-    /// <summary>Two spellings of one newtype (an import and an alias) are the same type; two newtypes never are.</summary>
+    /// <summary>Two spellings of one newtype (import, alias) are one type; two newtypes never are.</summary>
     private bool TryGetNewtypeAssignability(string sourceTypeName, string targetTypeName, out bool assignable)
     {
         assignable = false;
@@ -193,7 +194,7 @@ internal sealed partial class BytecodeCompiler
         EmitTypeCheck(underlying, value.Span);
     }
 
-    /// <summary>Compiles <c>id.value</c>, which reads the value a newtype wraps; returns false for other receivers.</summary>
+    /// <summary>Compiles <c>id.value</c>, the value a newtype wraps; returns false for other receivers.</summary>
     private bool TryCompileNewtypeMember(MemberAccessExpressionSyntax memberAccess)
     {
         if (!TryResolveReceiverNewtype(memberAccess.Receiver, out NewtypeBuilder? builder) || builder is null)

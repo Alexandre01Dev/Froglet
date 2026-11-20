@@ -8,7 +8,7 @@ namespace Froglet.Parsing;
 /// </summary>
 internal sealed partial class Parser
 {
-    /// <summary>Parses a <c>&lt;T, U&gt;</c> list when the current token opens one, and returns null otherwise.</summary>
+    /// <summary>Parses a <c>&lt;T, U&gt;</c> list when the current token opens one; null otherwise.</summary>
     private TypeParameterListSyntax? ParseOptionalTypeParameterList()
     {
         if (Current.Kind != SyntaxKind.LessToken)

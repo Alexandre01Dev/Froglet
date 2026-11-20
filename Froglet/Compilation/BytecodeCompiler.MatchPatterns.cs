@@ -100,7 +100,8 @@ internal sealed partial class BytecodeCompiler
         {
             EmitLoadMatchPath(path, pattern.Span);
             Emit(OpCode.TypeIs,
-                AddConstant(FletValue.FromString(EncodeRuntimeTypeName(_currentModule, GetVisibleRecordTypeName(record)))),
+                AddConstant(FletValue.FromString(
+                    EncodeRuntimeTypeName(_currentModule, GetVisibleRecordTypeName(record)))),
                 pattern.Span);
             failures.Add(EmitJump(OpCode.JumpIfFalse, pattern.Span));
         }
@@ -123,7 +124,8 @@ internal sealed partial class BytecodeCompiler
         HashSet<string> bound = new(StringComparer.Ordinal);
         foreach (RecordFieldPatternSyntax field in pattern.Fields)
         {
-            if (!TryGetRecordField(record, field.FieldName.Text, out int fieldIndex) || !bound.Add(field.FieldName.Text))
+            if (!TryGetRecordField(record, field.FieldName.Text, out int fieldIndex) ||
+                !bound.Add(field.FieldName.Text))
                 continue;
             string fieldType = GetRecordFieldType(record, fieldIndex, recordType);
             IReadOnlyList<MatchPathStep> fieldPath = [.. path, MatchPathStep.Field(fieldIndex, record.Id)];
@@ -180,7 +182,7 @@ internal sealed partial class BytecodeCompiler
                 {
                     return enumBuilder.IsBuiltInResult
                         ? FletTypeFacts.MakeResultType(FletTypeFacts.Any, FletTypeFacts.Any)
-                        : MakeDynamicInstanceName(enumBuilder.Name, enumBuilder.TypeParameters);
+                        : MakeDynamicInstanceName(GetVisibleEnumName(enumBuilder), enumBuilder.TypeParameters);
                 }
                 return nullable ? valueType : null;
             case RecordPatternSyntax recordPattern

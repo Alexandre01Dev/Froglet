@@ -792,8 +792,12 @@ var name = str(heading); // "North"
 
 Each enum constructor produces a typed value. Equality compares enum type, variant, and payload values; display and
 `str()` use the variant name for plain cases and `Variant(payload, ...)` for data-carrying cases. Payload arguments are
-checked against their declared types. Named payload fields and enum imports are not part of this enum slice; immutable
-records are described in §16.2. A generic enum such as `enum Tree<T> { Leaf(T), Node(Tree<T>, Tree<T>), Empty }` infers
+checked against their declared types. Named payload fields are not part of this enum slice; immutable records are
+described in §16.2. An enum can be declared in an imported source module and exported with `export enum`; `import
+m.{ Direction }` and `include m as alias` make it available as `Direction` or `alias.Direction`, both spellings name
+the same type, and `alias.Direction.North` / `alias.Load.Ready(1)` construct its values. Patterns name an imported enum
+by its imported name or contextually (`.North`). An enum value carries its declared name at runtime, so two different
+enums sharing a declared name cannot both be visible in one module (`FLET1310`). A generic enum such as `enum Tree<T> { Leaf(T), Node(Tree<T>, Tree<T>), Empty }` infers
 its type argument from the payload (`Tree.Leaf(1)` is a `Tree<Int>`) and a match arm's payload bindings receive the
 subject's instantiated types.
 
@@ -1743,7 +1747,8 @@ includeDecl     = "include", modulePath, ["as", IDENTIFIER] ;
 excludeDecl     = "exclude", modulePath ;
 modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
 importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;
-exportDecl      = "export", (functionDecl | classDecl | structDecl | recordDecl | newtypeDecl | variableDecl) ;
+exportDecl      = "export", (functionDecl | classDecl | structDecl | recordDecl | enumDecl | newtypeDecl |
+                  variableDecl) ;
 classDecl       = ["abstract"], "class", IDENTIFIER,
                   ["extends", typeRef], [":", typeRef, {",", typeRef}], "{", separators,
                   {classMember, separators}, "}" ;

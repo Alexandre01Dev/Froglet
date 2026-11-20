@@ -165,7 +165,8 @@ internal sealed partial class BytecodeCompiler
                 continue;
             }
             if (patternEnum is not null && subjectType != FletTypeFacts.Any &&
-                !string.Equals(patternEnum.Name, GetMatchEnumTypeName(subjectType), StringComparison.Ordinal))
+                !(TryResolveEnum(GetMatchEnumTypeName(subjectType), out EnumBuilder? subjectEnum) &&
+                  ReferenceEquals(subjectEnum, patternEnum)))
             {
                 Report("FLET1253", $"Enum '{patternEnum.Name}' is not the subject type '{subjectType}'.", arm.Span);
                 continue;
@@ -455,7 +456,8 @@ internal sealed partial class BytecodeCompiler
                 break;
             case EnumVariantPatternSyntax variantPattern
                 when TryResolvePatternVariant(variantPattern, staticType, out EnumBuilder? nestedEnum, out _,
-                    out FletEnumVariantDefinition? nestedVariant) && nestedEnum is not null && nestedVariant is not null:
+                    out FletEnumVariantDefinition? nestedVariant) &&
+                    nestedEnum is not null && nestedVariant is not null:
                 ValidateNestedPatterns(variantPattern, nestedEnum, nestedVariant, staticType);
                 break;
         }
@@ -530,7 +532,8 @@ internal sealed partial class BytecodeCompiler
                 break;
             case EnumVariantPatternSyntax nested
                 when TryResolvePatternVariant(nested, staticType, out EnumBuilder? nestedEnum, out _,
-                    out FletEnumVariantDefinition? nestedVariant) && nestedEnum is not null && nestedVariant is not null:
+                    out FletEnumVariantDefinition? nestedVariant) &&
+                    nestedEnum is not null && nestedVariant is not null:
                 BindEnumPattern(nested, nestedEnum, nestedVariant, staticType, path, nested.Span);
                 break;
             case RecordPatternSyntax record:
