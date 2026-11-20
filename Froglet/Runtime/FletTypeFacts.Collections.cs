@@ -11,8 +11,6 @@ public static partial class FletTypeFacts
     public const string Deque = "Deque";
     public const string PriorityQueue = "PriorityQueue";
 
-    private static readonly string[] ElementCollectionNames = [Set, Deque, PriorityQueue];
-
     /// <summary>The bare names of the element collections, in declaration order.</summary>
     public static IReadOnlyList<string> ElementCollectionTypeNames => ElementCollectionNames;
 

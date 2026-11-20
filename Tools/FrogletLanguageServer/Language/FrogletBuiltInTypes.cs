@@ -41,6 +41,14 @@ public static class FrogletBuiltInTypes
             "leaves it open."),
         [FletTypeFacts.Map] = new("Map<K, V>",
             "An ordered, mutable map, such as `{name: \"Kat\"}`. `Map<K, V>` fixes the key and value types."),
+        [FletTypeFacts.Set] = new("Set<T>",
+            "A mutable hash set that keeps insertion order, such as `Set<String>()`. Members compare as Map keys do."),
+        [FletTypeFacts.Deque] = new("Deque<T>",
+            "A mutable double-ended queue, such as `Deque<Int>()`: push and pop at both ends in O(1). It is also the " +
+            "queue: `pushBack` then `popFront`."),
+        [FletTypeFacts.PriorityQueue] = new("PriorityQueue<T>",
+            "A mutable min-heap, such as `PriorityQueue<Job>()`: `push(item, priority)`, and `pop()` returns the " +
+            "lowest priority first, ties in push order."),
         [FletTypeFacts.Optional] = new("Optional<T>",
             "An explicit, allocation-free view of `T?`: `hasValue`, `value` and `orElse(fallback)`."),
         [FletTypeFacts.Result] = new("Result<T, E>",

@@ -80,6 +80,10 @@ public static partial class FletTypeFacts
         [Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
             Float32Type, Float64Type];
 
+    // The collections of one type argument beside List (see FletTypeFacts.Collections.cs). Declared in this file, ahead
+    // of BuiltInTypeNames, because static initializers run in textual order only within one file of a partial class.
+    private static readonly string[] ElementCollectionNames = [Set, Deque, PriorityQueue];
+
     // The non-numeric names IsBuiltIn accepts written bare. Kept as one array, read both by IsBuiltIn and by
     // BuiltInTypeNames, so the checker and anything that lists types to a user (the language server's completion)
     // cannot disagree about which names exist. IsBuiltIn scans it linearly: fifteen ordinal comparisons, most
@@ -97,7 +101,7 @@ public static partial class FletTypeFacts
     /// <c>Never</c> are absent on purpose: the checker produces them, a source file cannot name them.
     /// </remarks>
     public static IReadOnlyList<string> BuiltInTypeNames { get; } =
-        [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result];
+        [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result, .. ElementCollectionNames];
 
     /// <summary>
     /// Gets how many type arguments a built-in generic takes when written with them, or zero for a type that
