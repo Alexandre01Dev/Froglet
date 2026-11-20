@@ -9,8 +9,12 @@ internal sealed class FletProjectSettings(
     bool authorizeRegisteredFeatures,
     IReadOnlyList<string>? packageReferences = null,
     string? projectDirectory = null,
-    FletProjectManifest? manifest = null)
+    FletProjectManifest? manifest = null,
+    FletInstalledPackageSet? installedPackages = null)
 {
+    /// <summary>The library packages installed for this project (<c>frog.lock</c> + <c>.frog/packages</c>).</summary>
+    public FletInstalledPackageSet InstalledPackages { get; } = installedPackages ?? FletInstalledPackageSet.Empty;
+
     /// <summary>The manifest these settings come from, when one was found.</summary>
     public FletProjectManifest? Manifest { get; } = manifest;
 
@@ -40,12 +44,15 @@ internal sealed class FletProjectSettings(
         Array.Empty<FletProjectFeatureAuthorization>(),
         authorizeRegisteredFeatures: false);
 
-    public static FletProjectSettings FromManifest(FletProjectManifest manifest) => new(
+    public static FletProjectSettings FromManifest(
+        FletProjectManifest manifest,
+        FletInstalledPackageSet? installedPackages = null) => new(
         enforceAutoIncludes: true,
         manifest.Includes,
         manifest.AuthorizedFeatures,
         authorizeRegisteredFeatures: false,
         manifest.PackageReferences,
         Path.GetDirectoryName(Path.GetFullPath(manifest.FilePath)),
-        manifest);
+        manifest,
+        installedPackages);
 }
