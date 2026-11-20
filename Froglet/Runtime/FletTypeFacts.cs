@@ -93,7 +93,8 @@ public static partial class FletTypeFacts
             TryGetNumericType(nonNullableTypeName, out _) ||
             TryGetListElementType(nonNullableTypeName, out _) ||
             TryGetMapTypes(nonNullableTypeName, out _, out _) ||
-            TryGetResultTypes(nonNullableTypeName, out _, out _);
+            TryGetResultTypes(nonNullableTypeName, out _, out _) ||
+            IsElementCollectionType(nonNullableTypeName);
     }
 
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
@@ -263,6 +264,8 @@ public static partial class FletTypeFacts
             return List;
         if (IsMapType(nonNullableTypeName))
             return Map;
+        if (TryGetElementCollectionType(nonNullableTypeName, out string collectionName, out _))
+            return collectionName;
         return nonNullableTypeName;
     }
 
@@ -309,6 +312,9 @@ public static partial class FletTypeFacts
         // Unparameterised, like every generic a runtime value reports: the awaited type lives in the written
         // type, not in the value.
         FletValueKind.Future => Future,
+        FletValueKind.Set => Set,
+        FletValueKind.Deque => Deque,
+        FletValueKind.PriorityQueue => PriorityQueue,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 
@@ -407,6 +413,8 @@ public static partial class FletTypeFacts
         {
             return sourceKeyType == targetKeyType && sourceValueType == targetMapValueType;
         }
+        if (TryGetElementCollectionAssignability(sourceTypeName, targetTypeName, out bool collectionAssignable))
+            return collectionAssignable;
         if (targetTypeName == Number)
             return IsNumericType(sourceTypeName);
         if (TryGetNumericType(sourceTypeName, out FletNumericType? sourceNumericType) &&

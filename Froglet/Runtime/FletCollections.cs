@@ -1,4 +1,5 @@
 using System.Collections;
+using System.Runtime.InteropServices;
 
 namespace Froglet.Runtime;
 
@@ -171,64 +172,237 @@ internal sealed class FletList : IReadOnlyList<FletValue>
     }
 }
 
-internal sealed class FletMap
+/// <summary>
+/// The insertion-ordered hash table behind <see cref="FletMap"/> and <see cref="FletSet"/>: entries sit in one
+/// array in insertion order, and a dictionary maps each key to its slot.
+/// </summary>
+/// <remarks>
+/// <para>
+/// Removing a key leaves a tombstone in its slot rather than closing the gap, so removal costs one dictionary
+/// removal instead of the linear shift a key list needed. Tombstones are reclaimed three ways, each amortised
+/// constant: trailing ones are trimmed at once (a table used like a stack never holds any), the table compacts in
+/// place when they outnumber the live entries, and an insertion that finds the array full compacts rather than
+/// grows when at least a quarter of it is dead.
+/// </para>
+/// <para>
+/// Iteration reads entries by logical index, so the first indexed read after a removal compacts the table; a
+/// table that is not mutated during iteration (FLET2504) then reads each index in constant time. Compaction
+/// moves entries but never changes <see cref="Version"/>: the order and the contents a program can observe are
+/// unchanged.
+/// </para>
+/// </remarks>
+internal abstract class FletOrderedTable<TPayload>
 {
-    private readonly Dictionary<FletValue, FletValue> _values = [];
-    private readonly List<FletValue> _keys = [];
+    private readonly Dictionary<FletValue, int> _slots = [];
+    private Entry[] _entries = [];
+    private int _used;
 
-    public FletMap(long identity, IEnumerable<KeyValuePair<FletValue, FletValue>> entries)
+    private protected FletOrderedTable(long identity)
     {
         Identity = identity;
-        foreach (KeyValuePair<FletValue, FletValue> entry in entries)
-        {
-            Set(entry.Key, entry.Value);
-        }
     }
 
     public long Identity { get; }
 
-    public int Count => _values.Count;
+    public int Count => _slots.Count;
 
     public int Version { get; private set; }
 
-    public IEnumerable<KeyValuePair<FletValue, FletValue>> Entries =>
-        _keys.Select(key => new KeyValuePair<FletValue, FletValue>(key, _values[key]));
+    /// <summary>The slots handed out, live and dead: the length of the scanned prefix of the entry array.</summary>
+    internal int UsedSlots => _used;
 
-    public bool TryGetValue(FletValue key, out FletValue value) => _values.TryGetValue(key, out value);
+    public bool ContainsKey(FletValue key) => _slots.ContainsKey(key);
 
-    public FletValue GetKeyAt(int index) => _keys[index];
-
-    public void Set(FletValue key, FletValue value)
+    public FletValue GetKeyAt(int index)
     {
-        if (!_values.ContainsKey(key))
-        {
-            _keys.Add(key);
-        }
-        _values[key] = value;
-        Version++;
+        if ((uint)index >= (uint)_slots.Count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        if (_used != _slots.Count)
+            Compact();
+        return _entries[index].Key;
     }
 
-    public bool ContainsKey(FletValue key) => _values.ContainsKey(key);
-
-    public bool Remove(FletValue key)
+    private protected bool TryGetPayload(FletValue key, out TPayload payload)
     {
-        if (!_values.Remove(key))
+        if (_slots.TryGetValue(key, out int slot))
         {
+            payload = _entries[slot].Payload;
+            return true;
+        }
+
+        payload = default!;
+        return false;
+    }
+
+    /// <summary>
+    /// Stores a key, appending it when it is new. Returns whether it was new; an existing key keeps its slot and
+    /// takes the payload only when <paramref name="replacePayload"/> is set.
+    /// </summary>
+    private protected bool Store(FletValue key, TPayload payload, bool replacePayload)
+    {
+        ref int slot = ref CollectionsMarshal.GetValueRefOrAddDefault(_slots, key, out bool exists);
+        if (exists)
+        {
+            if (replacePayload)
+                _entries[slot].Payload = payload;
             return false;
         }
 
-        _keys.Remove(key);
+        // Making room may compact, which rewrites the slots of live keys; it never adds or removes a dictionary
+        // entry, so the reference to the new key's slot stays valid.
+        if (_used == _entries.Length)
+            MakeRoom();
+        slot = _used;
+        _entries[_used++] = new Entry { Key = key, Payload = payload, IsLive = true };
+        return true;
+    }
+
+    private protected void Touch() => Version++;
+
+    private protected bool RemoveKey(FletValue key)
+    {
+        if (!_slots.Remove(key, out int slot))
+            return false;
+
+        _entries[slot] = default;
+        while (_used > 0 && !_entries[_used - 1].IsLive)
+            _used--;
+        if ((_used - _slots.Count) * 2 > _used)
+            Compact();
         Version++;
         return true;
     }
 
     public void Clear()
     {
-        if (_values.Count > 0)
+        if (_slots.Count == 0)
+            return;
+
+        _slots.Clear();
+        Array.Clear(_entries, 0, _used);
+        _used = 0;
+        Version++;
+    }
+
+    /// <summary>Visits the live entries in insertion order; for display and host code, not for hot paths.</summary>
+    private protected IEnumerable<(FletValue Key, TPayload Payload)> LiveEntries()
+    {
+        int version = Version;
+        for (int slot = 0; slot < _used; slot++)
         {
-            _values.Clear();
-            _keys.Clear();
-            Version++;
+            if (version != Version)
+                throw new InvalidOperationException("The collection was modified while it was being read.");
+            if (_entries[slot].IsLive)
+                yield return (_entries[slot].Key, _entries[slot].Payload);
         }
     }
+
+    private void MakeRoom()
+    {
+        int dead = _used - _slots.Count;
+        if (dead > 0 && dead * 4 >= _used)
+        {
+            Compact();
+            return;
+        }
+
+        Array.Resize(ref _entries, _entries.Length == 0 ? 4 : _entries.Length * 2);
+    }
+
+    private void Compact()
+    {
+        int write = 0;
+        for (int read = 0; read < _used; read++)
+        {
+            if (!_entries[read].IsLive)
+                continue;
+            if (read != write)
+            {
+                _entries[write] = _entries[read];
+                CollectionsMarshal.GetValueRefOrNullRef(_slots, _entries[write].Key) = write;
+            }
+            write++;
+        }
+
+        Array.Clear(_entries, write, _used - write);
+        _used = write;
+    }
+
+    // A cleared entry is a tombstone: default leaves IsLive false and drops both references.
+    private struct Entry
+    {
+        public FletValue Key;
+        public TPayload Payload;
+        public bool IsLive;
+    }
+}
+
+/// <summary>An insertion-ordered map: Python's dict, or Java's LinkedHashMap.</summary>
+internal sealed class FletMap : FletOrderedTable<FletValue>
+{
+    public FletMap(long identity, IEnumerable<KeyValuePair<FletValue, FletValue>> entries)
+        : base(identity)
+    {
+        foreach (KeyValuePair<FletValue, FletValue> entry in entries)
+            Set(entry.Key, entry.Value);
+    }
+
+    public IEnumerable<KeyValuePair<FletValue, FletValue>> Entries
+    {
+        get
+        {
+            foreach ((FletValue key, FletValue value) in LiveEntries())
+                yield return new KeyValuePair<FletValue, FletValue>(key, value);
+        }
+    }
+
+    public bool TryGetValue(FletValue key, out FletValue value) => TryGetPayload(key, out value);
+
+    /// <summary>Stores a value for a key. Every store moves the version, a replaced value included.</summary>
+    public void Set(FletValue key, FletValue value)
+    {
+        Store(key, value, replacePayload: true);
+        Touch();
+    }
+
+    public bool Remove(FletValue key) => RemoveKey(key);
+}
+
+/// <summary>
+/// An insertion-ordered hash set. Members compare and hash exactly as Map keys do: by identity for objects and
+/// mutable collections, by content for records, enums, strings and numbers.
+/// </summary>
+internal sealed class FletSet : FletOrderedTable<FletSet.NoPayload>
+{
+    public FletSet(long identity)
+        : base(identity)
+    {
+    }
+
+    public IEnumerable<FletValue> Values
+    {
+        get
+        {
+            foreach ((FletValue key, NoPayload _) in LiveEntries())
+                yield return key;
+        }
+    }
+
+    public bool Contains(FletValue value) => ContainsKey(value);
+
+    /// <summary>
+    /// Adds a value and returns whether it was absent. Adding a present value changes nothing, so it does not
+    /// move the version and is not a mutation during iteration.
+    /// </summary>
+    public bool Add(FletValue value)
+    {
+        if (!Store(value, default, replacePayload: false))
+            return false;
+        Touch();
+        return true;
+    }
+
+    public bool Remove(FletValue value) => RemoveKey(value);
+
+    internal readonly struct NoPayload;
 }

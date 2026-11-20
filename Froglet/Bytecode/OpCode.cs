@@ -75,5 +75,8 @@ public enum OpCode : byte
     MakeRecord,
     CopyRecord,
     GetRecordField,
-    UpdateRecordField
+    UpdateRecordField,
+
+    /// <summary>Pushes an empty Set, Deque or PriorityQueue; the operand is its <c>FletValueKind</c>.</summary>
+    CreateCollection
 }

@@ -102,13 +102,23 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `%` unit-versus-modulo lexer lookahead, including whitespace, digit, identifier, and parenthesis cases
 - [x] Same-dimension arithmetic, scalar scaling, Length-unit checks, and FLET1246/FLET1247 diagnostics
 - [x] Mutable typed and gradual Lists and Maps
+- [x] List as a stack: `pop()` and `last`, both real-time safe, FLET2507 on an empty List
+- [x] Map removal in amortised constant time: entries in insertion order with tombstones, compacted in place, so
+  iteration order and the FLET2504 version rules are unchanged
+- [x] `Set<T>`: insertion-ordered hash set whose members compare as Map keys do (identity for objects and mutable
+  collections, content for records), with `add`, `remove`, `contains`, `length`, `clear` and `for (x in set)`
+- [x] `Deque<T>`: ring-buffer double-ended queue, also the queue type, with `pushFront`, `pushBack`, `popFront`,
+  `popBack`, `front`, `back`, `length`, `clear`, negative indexing and front-to-back iteration
+- [x] `PriorityQueue<T>`: binary min-heap with `push(item, priority)`, `pop`, `peek`, `length` and `clear`; equal
+  priorities pop in push order; not iterable (FLET1219)
 - [x] Allocation-free `Optional<T>` view over nullable values
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,
 `Tests/Froglet.Tests/UnitLiteralTests.cs`, `Tests/Froglet.Tests/CollectionTests.cs`,
 `Tests/Froglet.Tests/NamedArgumentTests.cs`, `Tests/Froglet.Tests/IfExpressionTests.cs`,
 `Tests/Froglet.Tests/MatchTests.cs`, `Tests/Froglet.Tests/ResultPropagationTests.cs`,
-`Tests/Froglet.Tests/ClosureTests.cs`, `Tests/Froglet.Tests/ChildBlockTests.cs`, and `Tests/Froglet.Tests/TypeAnnotationTests.cs`.
+`Tests/Froglet.Tests/ClosureTests.cs`, `Tests/Froglet.Tests/ChildBlockTests.cs`, `Tests/Froglet.Tests/TypeAnnotationTests.cs`,
+and `Tests/Froglet.Tests/CollectionTypeTests.cs`.
 
 ## Type System and Nullability
 
@@ -120,6 +130,10 @@ Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLi
 - [x] Required initializers for `const`, `ref`, untyped, and non-defaultable non-nullable declarations
 - [x] Independent mutable collection defaults for each object instance
 - [x] Typed `List<T>` and `Map<K, V>` construction, access, mutation, and invariant compatibility
+- [x] Typed `Set<T>`, `Deque<T>` and `PriorityQueue<T>` construction (`Set<T>()`) and default initialization, element
+  checks (FLET1226), element propagation through pops, `front`/`back`/`last`, indexing and iteration, invariance with
+  a gradual bare form, and the List/Map real-time rules (growing operations and default-built collections are
+  FLET5004)
 - [x] Statically distinct `Duration`/`Angle` types and allocation-free inline `Length { value, unit }` values
 - [x] Constructor definite assignment across `try`, catches, `finally`, returns, and throws
 - [x] Promotion of direct `try` declarations only when every catch path terminates
@@ -359,6 +373,9 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet.Generators/FrogletNativeSou
 - [x] Record types in function signatures, object fields, type tests and object method signatures lowered by typed IL,
   with the nominal record contract checked at the argument and return boundaries the way the VM checks it; proven by
   differential tests over equal, foreign and wrong-definition records (FLETIL1406 is now a reserved, unproduced code)
+- [x] `Set<T>`, `Deque<T>`, `PriorityQueue<T>` and the List stack members run identically on the VM and typed IL,
+  proven by differential tests and two corpus programs recorded `match`; the native C backend refuses each of them
+  with a FLETC15xx reason; their hot operations allocate zero bytes per operation on the VM once storage has grown
 - [x] Shared backend-neutral runtime export handles
 - [x] Shared module artifacts for initialization and event handlers
 - [x] Non-graphical Froglet examples validated in VM and typed IL

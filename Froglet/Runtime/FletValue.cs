@@ -130,6 +130,15 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal static FletValue FromMap(FletMap value) =>
         new(FletValueKind.Map, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
+    internal static FletValue FromSet(FletSet value) =>
+        new(FletValueKind.Set, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromDeque(FletDeque value) =>
+        new(FletValueKind.Deque, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromPriorityQueue(FletPriorityQueue value) =>
+        new(FletValueKind.PriorityQueue, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
     internal static FletValue FromError(FletRuntimeError value) =>
         new(FletValueKind.Error, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
@@ -295,6 +304,18 @@ public readonly struct FletValue : IEquatable<FletValue>
         ? (FletMap)_reference!
         : throw new InvalidOperationException($"Expected Map, found {Kind}.");
 
+    internal FletSet AsSet() => Kind == FletValueKind.Set
+        ? (FletSet)_reference!
+        : throw new InvalidOperationException($"Expected Set, found {Kind}.");
+
+    internal FletDeque AsDeque() => Kind == FletValueKind.Deque
+        ? (FletDeque)_reference!
+        : throw new InvalidOperationException($"Expected Deque, found {Kind}.");
+
+    internal FletPriorityQueue AsPriorityQueue() => Kind == FletValueKind.PriorityQueue
+        ? (FletPriorityQueue)_reference!
+        : throw new InvalidOperationException($"Expected PriorityQueue, found {Kind}.");
+
     public FletRuntimeError AsError() => Kind == FletValueKind.Error
         ? (FletRuntimeError)_reference!
         : throw new InvalidOperationException($"Expected Error, found {Kind}.");
@@ -393,6 +414,9 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Object => FormatObject(AsObject(), context, depth),
             FletValueKind.List => FormatList(AsList(), context, depth),
             FletValueKind.Map => FormatMap(AsMap(), context, depth),
+            FletValueKind.Set => FormatSequence(AsSet(), "Set{", AsSet().Values, "}", context, depth),
+            FletValueKind.Deque => FormatSequence(AsDeque(), "Deque[", AsDeque().Values, "]", context, depth),
+            FletValueKind.PriorityQueue => FormatPriorityQueue(AsPriorityQueue(), context, depth),
             FletValueKind.Error => FormatError(AsError(), context),
             FletValueKind.Reference => context.Append("<ref>"),
             FletValueKind.Function => context.Append("<function>"),
@@ -483,7 +507,8 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.NativeObject =>
             _bits == other._bits && string.Equals(ReferenceText, other.ReferenceText, StringComparison.Ordinal),
         FletValueKind.Object => AsObject().Owner.AreObjectsEqual(AsObject(), other.AsObject()),
-        FletValueKind.List or FletValueKind.Map or FletValueKind.Function or FletValueKind.Future =>
+        FletValueKind.List or FletValueKind.Map or FletValueKind.Function or FletValueKind.Future or
+            FletValueKind.Set or FletValueKind.Deque or FletValueKind.PriorityQueue =>
             ReferenceEquals(_reference, other._reference),
         FletValueKind.Error => Equals(_reference, other._reference),
         FletValueKind.Reference => _auxiliary == other._auxiliary && _bits == other._bits &&
@@ -568,6 +593,9 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Object => AsObject().Owner.GetObjectHashCode(AsObject()),
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
+            FletValueKind.Set => StableIdentityHash(AsSet().Identity),
+            FletValueKind.Deque => StableIdentityHash(AsDeque().Identity),
+            FletValueKind.PriorityQueue => StableIdentityHash(AsPriorityQueue().Identity),
             FletValueKind.Error or FletValueKind.Function => _reference!.GetHashCode(),
             FletValueKind.Future => StableIdentityHash(AsFuture().Identity),
             FletValueKind.Reference => HashCode.Combine(
@@ -663,6 +691,9 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.String => ReferenceText!.Length != 0,
         FletValueKind.List => AsList().Count != 0,
         FletValueKind.Map => AsMap().Count != 0,
+        FletValueKind.Set => AsSet().Count != 0,
+        FletValueKind.Deque => AsDeque().Count != 0,
+        FletValueKind.PriorityQueue => AsPriorityQueue().Count != 0,
         _ => true
     };
 
@@ -811,6 +842,75 @@ public readonly struct FletValue : IEquatable<FletValue>
             }
             if (!context.IsLimited)
                 result.Append(context.Append("}"));
+            return result.ToString();
+        }
+        finally
+        {
+            context.LeaveComposite(value);
+        }
+    }
+
+    private static string FormatSequence(
+        object identity,
+        string open,
+        IEnumerable<FletValue> values,
+        string close,
+        FletValueDisplayContext context,
+        int depth)
+    {
+        if (!context.EnterComposite(identity))
+            return context.Append(open + "..." + close);
+        try
+        {
+            StringBuilder result = new();
+            result.Append(context.Append(open));
+            bool first = true;
+            foreach (FletValue value in values)
+            {
+                if (context.IsLimited)
+                    break;
+                if (!first)
+                    result.Append(context.Append(", "));
+                first = false;
+                if (!context.IsLimited)
+                    result.Append(value.ToDisplayString(context, depth + 1));
+            }
+            if (!context.IsLimited)
+                result.Append(context.Append(close));
+            return result.ToString();
+        }
+        finally
+        {
+            context.LeaveComposite(identity);
+        }
+    }
+
+    // A heap's array order means nothing to a reader, so the queue prints in the order it would pop, each item
+    // with its priority.
+    private static string FormatPriorityQueue(FletPriorityQueue value, FletValueDisplayContext context, int depth)
+    {
+        if (!context.EnterComposite(value))
+            return context.Append("PriorityQueue[...]");
+        try
+        {
+            StringBuilder result = new();
+            result.Append(context.Append("PriorityQueue["));
+            bool first = true;
+            foreach ((FletValue item, double priority) in value.InPopOrder())
+            {
+                if (context.IsLimited)
+                    break;
+                if (!first)
+                    result.Append(context.Append(", "));
+                first = false;
+                if (context.IsLimited)
+                    break;
+                result.Append(item.ToDisplayString(context, depth + 1));
+                if (!context.IsLimited)
+                    result.Append(context.Append(": " + FletPriorityQueue.FormatPriority(priority)));
+            }
+            if (!context.IsLimited)
+                result.Append(context.Append("]"));
             return result.ToString();
         }
         finally

@@ -404,10 +404,15 @@ public static class IlDynamicOperations
     public static FletValue CreateMap(int contextId, FletValue[] values) =>
         Contexts[contextId].CreateMap(values);
 
+    public static FletValue CreateCollection(int contextId, int kind) =>
+        Contexts[contextId].CreateEmptyCollection((FletValueKind)kind);
+
     public static FletValue GetIndex(FletValue receiver, FletValue index)
     {
         if (receiver.Kind == FletValueKind.List)
             return receiver.AsList()[GetListIndex(index, receiver.AsList().Count)];
+        if (receiver.Kind == FletValueKind.Deque)
+            return receiver.AsDeque()[GetDequeIndex(index, receiver.AsDeque().Count)];
         if (receiver.Kind == FletValueKind.Map && receiver.AsMap().TryGetValue(index, out FletValue value))
             return value;
         if (receiver.Kind == FletValueKind.Map)
@@ -421,6 +426,12 @@ public static class IlDynamicOperations
         {
             FletList list = receiver.AsList();
             list[GetListIndex(index, list.Count)] = value;
+            return value;
+        }
+        if (receiver.Kind == FletValueKind.Deque)
+        {
+            FletDeque deque = receiver.AsDeque();
+            deque[GetDequeIndex(index, deque.Count)] = value;
             return value;
         }
         if (receiver.Kind == FletValueKind.Map)
@@ -440,7 +451,7 @@ public static class IlDynamicOperations
 
     public static FletValue CreateIndexReference(FletValue receiver, FletValue index)
     {
-        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map)
+        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque)
             throw NotIndexable(receiver, "indexed assignment");
         return FletValue.FromIndexReference(receiver, index);
     }
@@ -505,9 +516,13 @@ public static class IlDynamicOperations
     {
         ValidateIterationVersion(collection, expectedVersion, out int count);
         int normalized = GetListIndex(FletValue.FromInteger(index), count);
-        return collection.Kind == FletValueKind.List
-            ? collection.AsList()[normalized]
-            : collection.AsMap().GetKeyAt(normalized);
+        return collection.Kind switch
+        {
+            FletValueKind.List => collection.AsList()[normalized],
+            FletValueKind.Map => collection.AsMap().GetKeyAt(normalized),
+            FletValueKind.Set => collection.AsSet().GetKeyAt(normalized),
+            _ => collection.AsDeque()[normalized]
+        };
     }
 
     public static long CheckRangeStep(long step)
@@ -613,6 +628,19 @@ public static class IlDynamicOperations
         throw new InvalidOperationException("FLET2501: List index must be an Int within bounds.");
     }
 
+    private static int GetDequeIndex(FletValue value, int count)
+    {
+        if (value.Kind == FletValueKind.Integer)
+        {
+            long candidate = value.AsInteger();
+            if (candidate < 0)
+                candidate += count;
+            if (candidate >= 0 && candidate < count)
+                return (int)candidate;
+        }
+        throw new InvalidOperationException("FLET2501: Deque index must be an Int within bounds.");
+    }
+
     private static long? GetSlicePart(FletValue value) => value.Kind switch
     {
         FletValueKind.Null => null,
@@ -662,6 +690,18 @@ public static class IlDynamicOperations
         {
             count = collection.AsMap().Count;
             version = collection.AsMap().Version;
+            return;
+        }
+        if (collection.Kind == FletValueKind.Set)
+        {
+            count = collection.AsSet().Count;
+            version = collection.AsSet().Version;
+            return;
+        }
+        if (collection.Kind == FletValueKind.Deque)
+        {
+            count = collection.AsDeque().Count;
+            version = collection.AsDeque().Version;
             return;
         }
         throw new InvalidOperationException(
@@ -986,6 +1026,15 @@ public static class IlDynamicOperations
         public FletValue CreateDefaultList() => FletValue.FromList(new FletList(_nextIdentity++, []));
 
         public FletValue CreateDefaultMap() => FletValue.FromMap(new FletMap(_nextIdentity++, []));
+
+        public FletValue CreateEmptyCollection(FletValueKind kind) => kind switch
+        {
+            FletValueKind.Set => FletValue.FromSet(new FletSet(_nextIdentity++)),
+            FletValueKind.Deque => FletValue.FromDeque(new FletDeque(_nextIdentity++)),
+            FletValueKind.PriorityQueue => FletValue.FromPriorityQueue(new FletPriorityQueue(_nextIdentity++)),
+            _ => throw new InvalidOperationException(
+                "FLET9032: Collection bytecode names a kind that is not a Set, Deque or PriorityQueue.")
+        };
 
         public FletValue CopyValue(FletValue value) =>
             value.Kind == FletValueKind.Object && value.AsObject().ClassDefinition.IsStruct

@@ -837,6 +837,25 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 }
                 break;
+            case OpCode.CreateCollection:
+                string? collectionName = (FletValueKind)instruction.Operand switch
+                {
+                    FletValueKind.Set => FletTypeFacts.Set,
+                    FletValueKind.Deque => FletTypeFacts.Deque,
+                    FletValueKind.PriorityQueue => FletTypeFacts.PriorityQueue,
+                    _ => null
+                };
+                if (collectionName is null)
+                {
+                    failureReason = Fallback(
+                        FletIlFallbackCode.InvalidOperandMetadata,
+                        $"Function '{function.Name}' creates a collection of an unknown kind.",
+                        function,
+                        instruction);
+                    return false;
+                }
+                state.Stack.Add(IlValueType.FromDynamic(collectionName));
+                break;
             case OpCode.CreateMap:
                 int mapValueCount = instruction.Operand * 2;
                 if (instruction.Operand < 0 || state.Stack.Count < mapValueCount)
