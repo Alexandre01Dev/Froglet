@@ -146,6 +146,11 @@ internal sealed class CFunctionEmitter(
     /// <summary>List element types this function needs a static definition for.</summary>
     internal IReadOnlyDictionary<string, CValueModel.ListElement> UsedLists => _usedLists;
 
+    private readonly SortedSet<int> _usedExterns = [];
+
+    /// <summary>The externs this function calls, whose prototypes the unit has to declare.</summary>
+    internal IReadOnlySet<int> UsedExterns => _usedExterns;
+
     private static readonly IlValueType IntegerType = IlValueType.FromDynamic(FletTypeFacts.Int);
 
     private readonly Dictionary<int, VirtualRecord> _virtualSlots = [];
@@ -476,7 +481,8 @@ internal sealed class CFunctionEmitter(
                 .AppendLine(";");
         }
         // The status too: a function made only of operations that cannot fail — one that hands back the list
-        // it was given — never reads it, and that is a correct function rather than a mistake to report.
+        // it was given, or an extern's, which is only the native call — never reads it, and that is a correct
+        // function rather than a mistake to report.
         builder.AppendLine("    (void)status;");
         foreach (string parameter in dynamicParameters)
             builder.Append("    froglet_retain(").Append(parameter).AppendLine(");");
@@ -801,6 +807,9 @@ internal sealed class CFunctionEmitter(
 
             case OpCode.CallFlet:
                 return TryEmitCall(index, instruction, state, depth, out reason);
+
+            case OpCode.CallExtern:
+                return TryEmitExternCall(index, instruction, state, depth, out reason);
 
             case OpCode.Return:
             {
@@ -2238,6 +2247,10 @@ internal sealed class CFunctionEmitter(
         int resultDepth = depth - argumentCount;
         bool returnsValue = typed.States[index + 1 - _function.EntryPoint] is { } next &&
             next.Stack.Count > resultDepth;
+        // A Void callee leaves the null every Froglet call has a value of, and null has no C representation;
+        // the statement that discards it needs none. A use of it would fail to peek and be refused there.
+        if (returnsValue && calleeReturn?.Invoke(instruction.Operand) is { IsVoid: true })
+            returnsValue = false;
         if (!returnsValue)
         {
             _body.Append("    (void)").Append(call).AppendLine(";");
@@ -2262,6 +2275,107 @@ internal sealed class CFunctionEmitter(
             return false;
         EmitStatusCheck();
         return true;
+    }
+
+    /// <summary>
+    /// A call to a native function, which is the reason the C backend exists as much as speed is: it is a
+    /// plain C call to the declared symbol, with nothing between Froglet and the library. A list crosses as
+    /// a pointer to its own storage and its element count, so what the library writes is what the list holds.
+    /// The arguments are the extern function's own parameters, already of their exact C types.
+    /// </summary>
+    private bool TryEmitExternCall(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if ((uint)instruction.Operand >= (uint)module.Externs.Count ||
+            module.Externs[instruction.Operand].Parameters.Count != instruction.Operand2)
+        {
+            reason = FletCFallbackReason.UnexpectedStack("an extern call with invalid metadata");
+            return false;
+        }
+
+        FletExternFunction declaration = module.Externs[instruction.Operand];
+        int argumentCount = declaration.Parameters.Count;
+        StringBuilder call = new(declaration.Symbol);
+        call.Append('(');
+        for (int argument = 0; argument < argumentCount; argument++)
+        {
+            if (argument > 0)
+                call.Append(", ");
+            int slot = depth - argumentCount + argument;
+            FletExternType parameter = declaration.Parameters[argument];
+            if (parameter.IsRecord)
+            {
+                // The record's value struct is the C struct the library declares: its fields in order, each
+                // the same C scalar. A virtual record is passed without ever becoming a cell.
+                if (!TryGetExternRecord(parameter, out reason) ||
+                    !TryEmitByValue(state, slot, parameter.RecordId, out string? byValue, out reason))
+                    return false;
+                call.Append(byValue);
+                continue;
+            }
+            if (parameter.IsList)
+            {
+                if (!TryGetListAt(state, slot, out CValueModel.ListElement? element) ||
+                    !string.Equals(element!.CType, parameter.CScalarName, StringComparison.Ordinal))
+                {
+                    reason = UnsupportedList($"passing '{Effective(state, slot).DisplayName}' to a native function");
+                    return false;
+                }
+                if (!TryPeek(state, slot, out string? list, out reason))
+                    return false;
+                call.Append(Items(list!, element)).Append(", (size_t)").Append(ListOf(list!)).Append("->count");
+                continue;
+            }
+
+            if (!TryPeek(state, slot, out string? value, out reason))
+                return false;
+            if (!TryConvert(value!, Effective(state, slot), TypedBytecodeLowerer.MapExternResult(parameter),
+                    out string? converted, out reason))
+                return false;
+            call.Append(converted);
+        }
+        call.Append(')');
+        _usedExterns.Add(instruction.Operand);
+
+        int resultDepth = depth - argumentCount;
+        if (declaration.ReturnType.IsRecord)
+        {
+            // A struct result becomes a virtual over its members, exactly as a record returned by value from
+            // another emitted function does: no cell unless it escapes.
+            int recordId = declaration.ReturnType.RecordId;
+            if (!TryGetExternRecord(declaration.ReturnType, out reason))
+                return false;
+            string received = $"c{index}";
+            Declare(received, CValueModel.RecordValueName(recordId), owned: false);
+            _body.Append("    ").Append(received).Append(" = ").Append(call).AppendLine(";");
+            SetVirtualSlot(resultDepth, new VirtualRecord(
+                recordId, ByValueFields(recordId, received), DeclaredFieldTypes(recordId)));
+            _usedRecords.Add(recordId);
+            return true;
+        }
+        if (declaration.ReturnType.Scalar == FletExternScalar.Void)
+        {
+            _body.Append("    ").Append(call).AppendLine(";");
+            return true;
+        }
+
+        return TryStore(index, resultDepth, call.ToString(),
+            TypedBytecodeLowerer.MapExternResult(declaration.ReturnType), owned: false, out reason);
+    }
+
+    /// <summary>Whether an extern's record has the typed layout its C struct is: one C scalar per field.</summary>
+    private bool TryGetExternRecord(FletExternType type, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if ((uint)type.RecordId < (uint)module.Records.Count &&
+            CValueModel.TryGetTypedFieldCTypes(module, module.Records[type.RecordId]) is not null)
+        {
+            _usedRecords.Add(type.RecordId);
+            return true;
+        }
+        reason = FletCFallbackReason.UnsupportedType(type.FletTypeName, "a record passed to a native function");
+        return false;
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -2525,11 +2639,78 @@ internal sealed class CFunctionEmitter(
             return true;
         }
 
+        if (TryConvertNumeric(expression, from!, to!, out converted))
+            return true;
+
         reason = new FletCFallbackReason(
             "FLETC1508",
             $"The C backend does not emit the numeric conversion from '{source.DisplayName}' to " +
             $"'{target.DisplayName}' yet; a C cast does not check a range and the virtual machine may.");
         return false;
+    }
+
+    /// <summary>How a C numeric type is built: integer or not, signed or not, and its width.</summary>
+    private static (bool Integer, bool Signed, int Bits)? NumericShape(string? cType) => cType switch
+    {
+        "int8_t" => (true, true, 8),
+        "int16_t" => (true, true, 16),
+        "int32_t" => (true, true, 32),
+        "int64_t" => (true, true, 64),
+        "uint8_t" => (true, false, 8),
+        "uint16_t" => (true, false, 16),
+        "uint32_t" => (true, false, 32),
+        "uint64_t" => (true, false, 64),
+        "float" => (false, true, 32),
+        "double" => (false, true, 64),
+        _ => null
+    };
+
+    private int _narrowings;
+
+    /// <summary>
+    /// A conversion between numeric widths, as the virtual machine performs it. A widening keeps every value
+    /// and is a cast. A narrowing is a range check first, as the interpreter checks an exact-width contract,
+    /// and it fails with the same FLET2005: the check is written into its own variable and followed by the
+    /// status check here, so a failing value never reaches the expression that uses it — a call, a store, a
+    /// native function's argument. A float becoming an integer is not implicit in Froglet and is refused.
+    /// </summary>
+    private bool TryConvertNumeric(string expression, string from, string to, out string? converted)
+    {
+        converted = null;
+        if (NumericShape(from) is not { } source || NumericShape(to) is not { } destination)
+            return false;
+
+        string? check = null;
+        if (!destination.Integer)
+        {
+            if (!source.Integer && source.Bits == 64 && destination.Bits == 32)
+                check = $"froglet_narrow_f32({expression}, status)";
+            else
+                converted = $"(({to})({expression}))";
+        }
+        else
+        {
+            if (!source.Integer)
+                return false;
+            bool lossless = source.Signed == destination.Signed
+                ? destination.Bits >= source.Bits
+                : !source.Signed && destination.Signed && destination.Bits > source.Bits;
+            if (lossless)
+                converted = $"(({to})({expression}))";
+            else if (!source.Signed && source.Bits == 64)
+                return false;
+            else
+                check = $"froglet_narrow_{(destination.Signed ? 'i' : 'u')}{destination.Bits}((int64_t)({expression}), status)";
+        }
+
+        if (check is null)
+            return true;
+        string variable = $"flet_n{_narrowings++}";
+        Declare(variable, to, owned: false);
+        _body.Append("    ").Append(variable).Append(" = ").Append(check).AppendLine(";");
+        EmitStatusCheck();
+        converted = variable;
+        return true;
     }
 
     /// <summary>
