@@ -170,6 +170,22 @@ Method note, since it cost three wrong diagnoses to learn: the arena was the ass
 right one, the cost was assumed to be either shared or in the IL tier and was both, and the fixed cost
 assumed from one table did not exist. Each was corrected by a measurement rather than by more reading.
 
+### A negative result worth keeping, 2026-11-20
+
+The next candidate was the array the emitter builds per construction purely to carry the field values into
+the runtime helper. Overloads taking the values as individual parameters, with the ids last so the stack
+order falls out, were written and measured: **allocation came back byte-identical at 216 000 000 B**, and the
+ratios did not move (24.88x to 24.75x for the IL tier, 64.17x to 63.27x for the VM). The absolute times fell
+in that run, but the native C# column fell by as much, so that was the machine and not the change.
+
+The reason is simple once measured: the helper then builds the same array itself to give the record its field
+storage. The allocation was relocated, not removed. Removing it for real means a record that does not need a
+separate `FletValue[]` at all — that is, type-specialised storage, not a calling-convention change.
+
+The change was reverted rather than kept: complexity for no measured gain. It is recorded here because the
+next person to look at that array deserves to know it was tried, and because it is the measurement that
+narrows what is left to the representation of a value itself.
+
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
 floating-point kernels should be reported separately rather than merged into this baseline.
