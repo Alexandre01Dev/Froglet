@@ -475,10 +475,24 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         return FletCompilation.Create(source, entry).Compile(host);
     }
 
-    private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
-        .AddStandardLoweringHandlers()
-        .AddModule(new StandardFletModule(output), exposeGlobally: true)
-        .Build();
+    /// <summary>
+    /// The host every frog command compiles and runs with: the standard library, and native libraries
+    /// allowed — the project still has to list each one with a <c>native</c> line — with the files
+    /// installed packages ship for this platform mapped to their logical names.
+    /// </summary>
+    private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries = null) =>
+        new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AllowNativeLibraries(options =>
+            {
+                foreach (FletNativeLibrary library in packageLibraries ?? [])
+                {
+                    if (library.Platform == FletNativeLibrary.CurrentPlatform && File.Exists(library.Path))
+                        options.Map(library.Name, library.Path);
+                }
+            })
+            .Build();
 }
 
 /// <summary>Disposes HTTP registries at the end of a command.</summary>

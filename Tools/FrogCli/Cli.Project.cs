@@ -20,7 +20,7 @@ internal sealed partial class Cli
             _out.Line(_out.Bold("frog " + entry.Usage));
             _out.Line();
             foreach (string line in entry.Text)
-                _out.Line("  " + line);
+                _out.Line(line.Length == 0 ? "" : "  " + line);
             _out.Line();
             return 0;
         }
@@ -48,7 +48,7 @@ internal sealed partial class Cli
             ("install [--frozen]", "installe ce que fixe frog.lock, ou le crée"),
             ("update [paquet…]", "passe aux versions permises les plus récentes"),
             ("list", "montre l'arbre des dépendances"),
-            ("run [fichier.flet]", "compile et exécute le projet"),
+            ("run [fichier.flet]", "exécute un fichier ou le projet (--vm, --il, --native)"),
         ]);
         Section("Registre",
         [
@@ -114,10 +114,22 @@ internal sealed partial class Cli
             "Une version publiée ne change plus : augmentez « version » pour republier.",
             "--dry-run montre l'archive sans rien envoyer.",
         ]),
-        ["run"] = ("run [fichier.flet] [-- arguments]",
+        ["run"] = ("run [fichier.flet] [--vm | --il | --native] [--entry <fonction>] [--max-instructions <n>]",
         [
-            "Installe les dépendances si besoin, compile puis exécute sur la VM Froglet.",
-            "Sans fichier : la ligne « startup » du manifeste, sinon main.flet.",
+            "Compile puis exécute un fichier Froglet, qu'il fasse partie d'un projet ou non.",
+            "Sans fichier : la ligne « startup » du manifeste, sinon le main.flet du projet.",
+            "Dans un projet, les dépendances sont d'abord installées si besoin.",
+            "",
+            "--vm       la machine virtuelle (par défaut) : exécute tout programme Froglet.",
+            "--il       le tier IL : compilé en IL puis optimisé par le JIT de .NET.",
+            "--native   le backend C : construit avec clang, gcc ou cc (ou $CC), mis en cache.",
+            "           Il part d'une fonction sans paramètre, main par défaut, et affiche son",
+            "           résultat ; il ne gère pas encore les chaînes de caractères.",
+            "Quand un tier refuse un programme, frog explique pourquoi et propose la VM.",
+            "",
+            "--entry <fonction>        appelle cette fonction après l'initialisation et affiche",
+            "                          son résultat (comme « startup … function »).",
+            "--max-instructions <n>    limite la VM à n instructions ; aucune limite par défaut.",
         ]),
         ["registry"] = ("registry serve [--root <dossier>] [--port 4873] [--host localhost] [--token <jeton>]",
         [
@@ -275,87 +287,6 @@ internal sealed partial class Cli
         print(saluer("grenouille"));
 
         """;
-
-    // ───────────────────────────── run ─────────────────────────────
-
-    private async Task<int> RunProject()
-    {
-        FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
-        string? file = _args.Positionals.FirstOrDefault();
-        string entry = file is not null
-            ? Path.GetFullPath(file)
-            : project.Manifest.Startup is { } startup
-                ? Path.Combine(project.Directory, startup.FilePath)
-                : Path.Combine(project.Directory, "main.flet");
-        if (!File.Exists(entry))
-        {
-            throw new FrogPackageException($"Rien à exécuter : « {DisplayPath(entry)} » n'existe pas.",
-                "Indiquez un fichier (frog run jeu.flet) ou une ligne « startup » dans froglet.fletproj.");
-        }
-
-        if (NeedsInstall(project))
-        {
-            using RegistryScope scope = new(OpenRegistry(project));
-            FrogInstallReport report;
-            using (RiverLoader loader = new(_out, "Résolution des dépendances"))
-            {
-                report = await FrogInstaller.InstallAsync(new FrogInstallRequest
-                {
-                    Project = project,
-                    Registry = scope.Registry,
-                    Cache = new FrogCache(FrogPaths.Cache),
-                    Progress = new InstallProgress(loader)
-                });
-                loader.Complete(success: true);
-            }
-            _out.Error(_out.Dim($"  {FrogFormat.Count(report.Lock.Packages.Count, "dépendance installée", "dépendances installées")}" +
-                $" en {FrogFormat.Duration(report.Elapsed)}"));
-        }
-
-        long budget = FletExecutionOptions.DefaultInstructionBudget;
-        if (_args.Value("max-instructions") is { } text && (!long.TryParse(text, out budget) || budget <= 0))
-            throw new CliUsageException("--max-instructions attend un entier positif.");
-
-        FletHost host = CreateHost(Console.Out);
-        FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
-        if (!compilation.IsSuccess)
-        {
-            Fail("La compilation a échoué",
-                string.Join("\n", compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())), null);
-            return FailureExitCode;
-        }
-
-        using FletVirtualMachine machine = new(compilation.Module!, host);
-        FletExecutionOptions options = new() { InstructionBudget = budget };
-        FletExecutionResult result = machine.Execute(options);
-        if (result.IsSuccess && project.Manifest.Startup is { } start && file is null)
-        {
-            result = start.Kind switch
-            {
-                FletProjectStartupKind.Function => machine.InvokeFunction(start.Target!, ReadOnlySpan<FletValue>.Empty, options),
-                FletProjectStartupKind.Event => machine.InvokeEvent(start.Target!, ReadOnlySpan<FletValue>.Empty, options),
-                _ => result
-            };
-        }
-        Console.Out.Flush();
-        if (!result.IsSuccess)
-        {
-            Fail("Erreur à l'exécution", result.Error?.ToString(), null);
-            return 2;
-        }
-        return 0;
-    }
-
-    private static bool NeedsInstall(FrogProject project)
-    {
-        if (project.Manifest.Dependencies.Count == 0 && !File.Exists(project.LockPath))
-            return false;
-        FletDependencyLock? packageLock = project.ReadLock();
-        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Dependencies))
-            return true;
-        return packageLock.Packages.Any(package => !File.Exists(Path.Combine(
-            FletPackageLayout.PackageDirectory(project.Directory, package.Name), FletProjectManifest.DefaultFileName)));
-    }
 
     // ───────────────────────────── registry serve ─────────────────────────────
 

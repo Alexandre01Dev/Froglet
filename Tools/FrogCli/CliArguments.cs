@@ -11,12 +11,12 @@ internal sealed class CliArguments
 {
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
-        "registry", "token", "root", "port", "host", "max-instructions"
+        "registry", "token", "root", "port", "host", "max-instructions", "entry"
     };
 
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {
-        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames"
+        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);

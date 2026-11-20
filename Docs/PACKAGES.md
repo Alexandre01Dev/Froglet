@@ -250,12 +250,31 @@ lock compile exactly as before.
 | `frog list` | The dependency tree from the lock, flagging packages that are not unpacked. |
 | `frog search <texte>` | Searches names, keywords and descriptions (case- and accent-insensitive). |
 | `frog publish [--dry-run] [--token <jeton>]` | Checks that `<name>.flet` compiles, packs the project, publishes. Warns about a missing `froglet`, `description`, `license` or declared native file. |
-| `frog run [fichier.flet] [--max-instructions N]` | Installs if needed, compiles, runs on the VM; without a file, the manifest's `startup` (function and event forms included), else `main.flet`. |
+| `frog run [fichier.flet] [--vm\|--il\|--native] [--entry F] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
 | `frog help [commande]`, `frog --version` | Help, in French. |
 
 Global options: `--registry <url|dossier>`, `--token <jeton>` (or `FROG_TOKEN`), `--plain` / `--no-color`.
 Exit codes: `0` success, `1` failure, `2` runtime error in `frog run`, `64` wrong usage.
+
+### Running programs
+
+`frog run hello.flet` works anywhere: a file no manifest governs compiles with the standard library and no
+dependencies; a file inside a project uses that project (found from the file, not from the current folder)
+and gets its dependencies installed first. `--help` only shows help when it is passed.
+
+| Tier | What runs | Notes |
+|------|-----------|-------|
+| `--vm` (default) | the bytecode virtual machine | runs every Froglet program |
+| `--il` | the typed IL tier, JIT-compiled by .NET | refuses what it cannot type; cannot yet start on a `startup … function` |
+| `--native` | the C backend: emitted C built by `$CC`, else clang, gcc or cc, cached in `~/.frog/cache/native/<hash>` | starts from a parameterless function (`main`, `--entry`, or the `startup … function` line) and prints its result; the backend has no strings yet, so `print` programs are refused |
+
+When a tier refuses a program, frog says why in French (with the backend's reason code as a detail) and, on
+a terminal, offers to run it on the VM instead (`[O/n]`); elsewhere it prints the `--vm` command and exits 1.
+An entry function's result (`--entry`, `startup … function`) is printed on every tier, so the tiers can be
+compared directly. A command-line run has no instruction budget unless `--max-instructions` sets one; the
+host's native-library opt-in is on, so `extern` works for libraries a project lists with `native`, and the
+files installed packages ship for the current platform are mapped to their logical names.
 
 **Which registry.** `--registry`, else `FROG_REGISTRY`, else the manifest's `registry` line, else the local folder
 `~/.frog/registry` (`$FROG_HOME/registry`), which works offline and makes `publish` → `add` work across the

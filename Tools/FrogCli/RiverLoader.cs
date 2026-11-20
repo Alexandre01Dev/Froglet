@@ -94,7 +94,8 @@ internal sealed class RiverLoader : IDisposable
                 return;
             _lastPlainLabel = label;
         }
-        _terminal.Line("· " + label + "…");
+        // Progress is not output: it goes to standard error, so `frog run … > fichier` keeps only the program's.
+        _terminal.Error("· " + label + "…");
     }
 
     /// <summary>Lets the frog reach the far bank (on success), then removes the scene.</summary>
