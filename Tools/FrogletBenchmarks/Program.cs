@@ -6,6 +6,8 @@ public static class Program
     {
         try
         {
+            if (args.Length > 0 && args[0] == "structures")
+                return Structures.StructureBenchmark.Run(args);
             BenchmarkOptions options = BenchmarkOptions.Parse(args);
             if (options.SuiteKernels is { } suiteKernels)
                 return Suite.SuiteCommand.Run(options, suiteKernels, args);

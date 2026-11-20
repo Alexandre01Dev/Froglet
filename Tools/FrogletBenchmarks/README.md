@@ -736,3 +736,31 @@ collection between columns provoked it on every object and closure kernel. The r
 compiled function held alive as a workaround. The bug was fixed afterwards in `dea9ee5a`: the method table
 now belongs to the context lease, which the generated type holds, so it lives as long as the code can be
 called and no longer, and the suite now keeps only the delegate.
+
+### Map layouts: the compact Swiss-probed table, 2026-11-20
+
+`dotnet run -c Release --project Tools/FrogletBenchmarks -- structures [sizes]` measures the runtime's Map at the
+data-structure level, on the same keys, against the two layouts it replaced: the Dictionary plus key List that
+shipped until c0d91a28, and the Dictionary plus tombstoned entry array of 2a4748db (both reproduced in
+`Structures/ReferenceMaps.cs`). The new layout is CPython's compact dict (dense entries in insertion order, each with
+its hash) indexed by a Swiss table: one control byte per slot holding seven bits of the hash, sixteen bytes compared
+at once with `Vector128`.
+
+Bytes are retained bytes per entry at 100 000 entries, keys excluded; they are exact and identical across runs.
+Times are the minimum of fifteen samples, at load averages of 60 to 80, two runs each; the range is the two runs.
+
+| 100 000 keys | Layout | insert ns | hit ns | miss ns | iterate ns/key | remove from front ns | bytes/entry |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Int | Dictionary + key list | 47–65 | 36–38 | 26 | 0.9–1.0 | 55 000–211 000 | 125.3 |
+| Int | Dictionary + tombstones | 46–50 | 29–44 | 23–28 | 1.4 | 38–41 | 142.2 |
+| Int | compact, Swiss-probed | 41–42 | 38–50 | 23–24 | 1.2–1.4 | 37–38 | **80.0** |
+| String | Dictionary + key list | 80–82 | 75–155 | 45–53 | 0.9 | 199 000–218 000 | 125.3 |
+| String | Dictionary + tombstones | 59–62 | 68–76 | 44–48 | 1.9–2.0 | 58–66 | 142.2 |
+| String | compact, Swiss-probed | 42–55 | 64–67 | 34 | 1.5–1.7 | 50 | **80.0** |
+
+What it bought: 36% fewer bytes per entry than the original layout and 44% fewer than the tombstoned one, removal
+in constant time instead of a shift of the whole key list (four orders of magnitude at this size), and inserts and
+misses at least level with both. What it cost: iteration walks 56-byte entries instead of a 24-byte key list, so it
+is 0.3 to 0.8 ns slower per key, still far below the interpreter's own cost per loop iteration. Hits are level within
+the noise. At 1 000 entries the per-entry bytes are dominated by the fixed arrays and move between runs, so they are
+not quoted. The timings say nothing beyond this machine and this load; the byte column is the one to compare against.
