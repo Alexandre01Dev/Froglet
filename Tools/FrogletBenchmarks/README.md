@@ -113,9 +113,33 @@ construction at about 1 microsecond for two fields, roughly 3000 cycles, after i
 building a record is not allocation-bound. A record with a single `Any` field costs about 470 ns, which
 suggests 250-500 ns *per field* for what should be a type test. Reading the code points at the string-keyed
 definition lookup and the name comparisons that follow, but that does not account for 3000 cycles, so the
-cause is not established. The next step is a profiler, and a cheap first question: does the same construction
-cost the same microsecond on the VM? If it does, the cost is in the shared runtime path; if not, it is in the
-IL tier's helper plumbing.
+cause is not established. That question was then answered, and the either/or in it was wrong.
+
+### Where the construction cost sits, 2026-11-20
+
+Each backend measured against its own baseline, so interpretation overhead is subtracted from the VM column.
+20 000 iterations, Release.
+
+| Operation | IL, cost above baseline | VM, cost above baseline |
+|---|---|---|
+| record, 2 `Int` fields | 1 004 ns | 2 038 ns |
+| record, 1 `Any` field | 611 ns | 687 ns |
+| class instance, 2 fields | 902 ns | 2 791 ns |
+
+Three things follow, none of which was visible from the kernel table alone.
+
+1. **It is not purely a shared cost.** The VM pays about twice the IL tier for the same record, so part of it is
+   interpretation and part is the runtime path both share. Not one or the other.
+2. **It is not record-specific.** A class instance costs about the same as a record on the IL tier, so this is
+   the price of constructing anything through the runtime, not something records introduced.
+3. **Its shape is a fixed cost plus a per-field cost.** One `Any` field costs 611 ns and two `Int` fields
+   1 004 ns, so roughly 600 ns is paid per construction whatever it holds, and roughly 200 ns per field whose
+   type is actually checked.
+
+What the 600 ns fixed cost is remains **not established**. One candidate was ruled out cheaply: the context
+lookup the generated IL performs is a `ConcurrentDictionary` read, tens of nanoseconds rather than hundreds.
+Attributing the rest needs a profiler; reading the code has now produced two wrong guesses in a row, and the
+numbers above are the useful part of that.
 
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
