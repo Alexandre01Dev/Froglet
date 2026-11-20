@@ -153,6 +153,83 @@ public sealed class CBackendTests
             return m.count;
         }
         """, 6)]
+    // Escape cases for virtual records, which is where taking a record apart into its fields could go wrong.
+    // A record alive across the loop's back edge: it has to be a real cell there, every iteration.
+    [InlineData("""
+        record Acc { total: Int, count: Int }
+        fun kernel(iterations: Int): Int {
+            var acc = Acc(total: 0, count: 0);
+            Int index = 0;
+            while (index < iterations) {
+                acc = acc with { total: acc.total + index, count: acc.count + 1 };
+                index += 1;
+            }
+            return acc.total * 1000 + acc.count;
+        }
+        """, 200)]
+    // A record changed on one branch only and read after the join, so both paths must agree on it.
+    [InlineData("""
+        record P { x: Int, y: Int }
+        fun kernel(iterations: Int): Int {
+            var p = P(x: iterations, y: 2);
+            if (iterations > 3) { p = p with { x: 100 }; }
+            return p.x + p.y;
+        }
+        """, 7)]
+    [InlineData("""
+        record P { x: Int, y: Int }
+        fun kernel(iterations: Int): Int {
+            var p = P(x: iterations, y: 2);
+            if (iterations > 3) { p = p with { x: 100 }; }
+            return p.x + p.y;
+        }
+        """, 1)]
+    // A virtual passed to a function escapes there, and only there.
+    [InlineData("""
+        record Point { x: Int, y: Int }
+        fun measure(p: Point): Int { return p.x * 10 + p.y; }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                total += measure(Point(x: index, y: 1));
+                index += 1;
+            }
+            return total;
+        }
+        """, 50)]
+    // A record built before the loop and only read inside it: materialised once, at the loop's edge.
+    [InlineData("""
+        record Step { size: Int, bias: Int }
+        fun kernel(iterations: Int): Int {
+            var step = Step(size: 3, bias: 1);
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                total += step.size * index + step.bias;
+                index += 1;
+            }
+            return total;
+        }
+        """, 100)]
+    // A dynamic value of the wrong kind reaching a typed field fails with the interpreter's own code.
+    [InlineData("""
+        record Holder { value: Int }
+        fun kernel(iterations: Int): Int {
+            Any candidate = 1.5;
+            var holder = Holder(value: candidate);
+            return holder.value;
+        }
+        """, 1)]
+    // And one of the right kind is accepted through the same path.
+    [InlineData("""
+        record Holder { value: Int }
+        fun kernel(iterations: Int): Int {
+            Any candidate = iterations * 2;
+            var holder = Holder(value: candidate);
+            return holder.value;
+        }
+        """, 21)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)
@@ -190,28 +267,58 @@ public sealed class CBackendTests
     {
         // Pinned because it is the property nominal typing rests on natively: two records with identical
         // fields are different types because they are different addresses, which is what comparing
-        // FletRecordDefinition by reference means interpreted. Checked on the text rather than by running,
-        // so it holds on a machine with no C compiler.
+        // FletRecordDefinition by reference means interpreted.
         BytecodeModule module = Compile("""
             record Point { x: Int }
             record Other { x: Int }
+            fun read(point: Point): Int { return point.x; }
             fun kernel(iterations: Int): Int {
                 var a = Point(x: iterations);
                 var b = Other(x: iterations);
-                return a.x + b.x;
+                return read(a) + b.x;
             }
             """);
 
         FletCCompilationResult emitted = new FletCCompiler(module).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        Assert.Contains("static const FrogletRecordDef flet_record_0", emitted.Source);
-        Assert.Contains("static const FrogletRecordDef flet_record_1", emitted.Source);
+        Assert.Contains("FrogletRecordDef flet_record_0", emitted.Source);
+        Assert.Contains("FrogletRecordDef flet_record_1", emitted.Source);
         Assert.Contains("\"Point\"", emitted.Source);
         Assert.Contains("\"Other\"", emitted.Source);
 
-        // And the receiver of every record operation is checked against the definition it must belong to,
-        // exactly as the virtual machine checks it.
+        // A real record — here one received as a parameter — has its receiver checked against the
+        // definition it must belong to, exactly as the virtual machine checks it. Eliding that check where
+        // the slot's type proves it was tried and measured slower (7.74 ms became 9.00 ms) because clang
+        // optimises the loads that follow on what the check establishes. A virtual record needs no check at
+        // all: its definition is known when the program is compiled.
         Assert.Contains("froglet_is_record_of", emitted.Source);
+    }
+
+    [Fact]
+    public void ARecordThatNeverEscapesIsNeverAllocated()
+    {
+        // The largest single gain in the native backend, and the property that makes it legal: a Froglet
+        // record is immutable and has no identity a program can observe, so taking it apart into its fields
+        // is indistinguishable from keeping it whole. Checked on the text, so it holds without a C compiler.
+        BytecodeModule module = Compile("""
+            record Box { value: Int, tag: Int }
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    var box = Box(value: index % 97, tag: index % 7);
+                    var moved = box with { value: box.value + 1 };
+                    checksum += box.value + moved.value + moved.tag;
+                    index += 1;
+                }
+                return checksum;
+            }
+            """);
+
+        FletCCompilationResult emitted = new FletCCompiler(module).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        Assert.DoesNotContain("froglet_record_new", emitted.Source);
+        Assert.DoesNotContain("froglet_record_copy", emitted.Source);
     }
 
     [Fact]
@@ -264,9 +371,9 @@ public sealed class CBackendTests
                     { FROGLET_CHECK_ANY, 0, true, NULL },
                     { FROGLET_CHECK_ANY, 0, true, NULL },
                 };
-                static const FrogletRecordDef two = { "Two", 2, two_fields };
+                static const FrogletRecordDef two = { "Two", 2, two_fields, 0, NULL };
                 static const FrogletFieldCheck no_fields[] = { { FROGLET_CHECK_ANY, 0, true, NULL } };
-                static const FrogletRecordDef none = { "None", 0, no_fields };
+                static const FrogletRecordDef none = { "None", 0, no_fields, 0, NULL };
 
                 int main(void) {
                     FrogletStatus status = FROGLET_OK;
@@ -296,11 +403,14 @@ public sealed class CBackendTests
                     FrogletValue burst[BURST];
                     for (int i = 0; i < BURST; i++) burst[i] = froglet_record_new(&two, &status);
                     for (int i = 0; i < BURST; i++) froglet_release(&burst[i]);
-                    printf("capped=%d ", froglet_pool_depth[2] == FROGLET_POOL_CAPACITY);
+                    /* Keyed by size now, not by field count: a typed cell and a uniform one of the same
+                       arity are different sizes and are not interchangeable. */
+                    int32_t pool_class = froglet_pool_class(froglet_cell_size(&two));
+                    printf("capped=%d ", froglet_pool_depth[pool_class] == FROGLET_POOL_CAPACITY);
                     printf("live=%llu ", (unsigned long long)froglet_live_cells);
 
                     froglet_pool_drain();
-                    printf("drained=%d ", froglet_pool_depth[2] == 0);
+                    printf("drained=%d ", froglet_pool_depth[pool_class] == 0);
                     printf("failed=%d", froglet_failed(&status));
                     return 0;
                 }

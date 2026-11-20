@@ -271,6 +271,59 @@ What this does **not** say: anything about allocation. This kernel allocates zer
 the native backend's scope today is scalars, so the measurement that actually decides the native port — a
 record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
 
+### Level with hand-optimised C: records that never escape are never built, 2026-11-20
+
+```
+dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel record --iterations 300000 --repeats 15
+```
+
+| Runtime | Median | Minimum | vs C# |
+|---|---|---|---|
+| Native C# | 2.212 ms | 2.093 ms | 1.00 |
+| Froglet IL (.NET) | 65.202 ms | 64.717 ms | 29.47 |
+| Froglet VM | 178.954 ms | 177.956 ms | 80.88 |
+| **Froglet native C** | **0.436 ms** | **0.417 ms** | **0.20** |
+| C by hand, heap records | 1.274 ms | 0.878 ms | 0.58 |
+| C by hand, optimised | 0.496 ms | 0.494 ms | 0.22 |
+
+There are two hand-written C references now, and the distinction is the honest part of the claim. *Heap
+records* is C written the way the backend used to work — records as reference-counted cells from the pool.
+*Optimised* is the same kernel after a C programmer noticed that the records never escape and replaced them
+with their fields. Froglet native beats the first by 2.9x and is **level with the second** — slightly ahead on
+this run, within the range one run can resolve. So: Froglet emits what someone hand-optimising C would write,
+from source that still says `Box(...)` and `with`.
+
+How it got from 7.09 ms to 0.44 ms, every step measured by hand on the emitted C before it was implemented:
+
+1. **Records that never escape are never allocated.** A record whose fields are all scalars is built as a
+   *virtual*: its fields live in C variables, and it becomes a cell only where it escapes — passed to a
+   call, returned, stored in another record, compared, or still alive across a jump. Applied by hand to the
+   emitted kernel first: 4.81 ms became 0.50 ms. It is legal in Froglet without the conditions C# would need,
+   because a Froglet record is immutable and has no identity a program can observe, so taking one apart and
+   putting it back together is indistinguishable from keeping it whole. Every generic consumer of a stack
+   slot materialises a virtual on the way in, so an operation nobody taught about virtuals costs an
+   allocation, never a wrong value.
+2. **A backward liveness analysis over locals**, which the virtuals need: one alive across a loop's back edge
+   has to be a real cell there, and materialising the dead ones would allocate every iteration. It also gives
+   last-use moves — the final read of a local takes its count instead of lending it, measured at 31% on the
+   escaping version of the kernel.
+3. **The release fast path inlined.** With everything virtual the emitted loop was the hand-written one,
+   yet it measured 1.30 ms against 0.36. The assembly still had four calls to `froglet_release` per
+   iteration, on locals nothing ever wrote: the release was one recursive function, clang will not inline a
+   function caught in a cycle, so each released local's address escaped into a call and could no longer be
+   proven null. Split into an inline decrement and an out-of-line free that only recurses into itself, the
+   calls fold away to nothing — 1.30 to 0.37 ms, and zero calls left in the kernel's assembly.
+
+Measured and not done, because the numbers said no: branch hints on the status checks (0.50 against 0.49 ms
+— the checks are free), and, earlier, eliding the receiver checks (slower).
+
+One correctness fix fell out of this work and is pinned by a test: a dynamic value of the wrong kind reaching
+a typed record field was unboxed directly and reported as FLET9031, where the interpreter says FLET2005. The
+field's contract is now checked before the value is read out.
+
+The integer kernel is the control, at 15 repeats over three runs: native 0.94–0.96x C#, C by hand
+0.93–0.96x — level with C there too.
+
 ### Four changes to the emitted C, and C by hand as the floor, 2026-11-20
 
 The benchmark grew a `C by hand` column, which changed how all the others read. It is the record kernel

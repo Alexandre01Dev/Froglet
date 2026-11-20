@@ -61,18 +61,9 @@ internal sealed class NativeCRunner(BenchmarkOptions options)
         return Build(compiler, emitted.Source!, emitted.EntryPointName!, out failure);
     }
 
-    /// <summary>Builds and runs the hand-written C counterpart, as a floor for the other columns.</summary>
-    internal Outcome? TryRunHandWritten(string compiler, out string? failure)
-    {
-        failure = null;
-        if (HandWrittenCKernels.TryGetSource(options.Kernel) is not { } source)
-        {
-            failure = "no hand-written C counterpart exists for this kernel";
-            return null;
-        }
-
-        return Build(compiler, source, "hand_written_kernel", out failure);
-    }
+    /// <summary>Builds and runs one hand-written C counterpart, as a reference for the other columns.</summary>
+    internal Outcome? TryRunHandWritten(string compiler, string source, out string? failure) =>
+        Build(compiler, source, "hand_written_kernel", out failure);
 
     private Outcome? Build(string compiler, string kernelSource, string entryPoint, out string? failure)
     {
