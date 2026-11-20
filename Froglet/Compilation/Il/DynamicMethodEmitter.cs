@@ -696,6 +696,8 @@ internal sealed class DynamicMethodEmitter(
                 }
                 break;
             case FletOpCode.GetNativeProperty:
+                // A typed String, Bool or number receiver is boxed into the Froglet value the member takes.
+                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
                 EmitNativeProperty(il, instruction, contextField);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
@@ -979,10 +981,12 @@ internal sealed class DynamicMethodEmitter(
             return;
         }
 
+        IlValueType receiverType = state.Stack[state.Stack.Count - instruction.Operand2 - 1];
         EmitDynamicArray(il, state, instruction.Operand2);
         LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
         LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
         il.Emit(OpCodes.Stloc, arguments);
+        EmitConversion(il, receiverType, IlValueType.Dynamic);
         il.Emit(OpCodes.Stloc, receiver);
         il.Emit(OpCodes.Ldsfld, contextField);
         il.Emit(OpCodes.Ldloc, receiver);
