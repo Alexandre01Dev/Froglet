@@ -311,6 +311,19 @@ public static class IlDynamicOperations
         return FletValue.FromError(CreateRuntimeError(code, message));
     }
 
+    /// <summary>
+    /// The address of an extern, for the typed call generated code makes through it. Generated code caches
+    /// the answer in a static field, so this runs once per extern per module until it succeeds.
+    /// </summary>
+    public static nint ResolveExtern(int contextId, int externId) => Contexts[contextId].ResolveExtern(externId);
+
+    /// <summary>
+    /// Calls an extern through the marshalling the virtual machine uses, for the signatures generated code
+    /// does not call directly (a list parameter).
+    /// </summary>
+    public static FletValue CallExtern(int contextId, int externId, FletValue[] arguments) =>
+        Contexts[contextId].CallExtern(externId, arguments);
+
     public static FletValue CreateObject(int contextId, int classId) => Contexts[contextId].CreateObject(classId);
 
     public static FletValue GetObjectField(FletValue receiver, int fieldSlot, int classId) =>
@@ -730,6 +743,27 @@ public static class IlDynamicOperations
     {
         private readonly Dictionary<int, WeakReference<MethodInfo>> _methods = [];
         private long _nextIdentity = 1;
+
+        public nint ResolveExtern(int externId)
+        {
+            FletExternFunction declaration = module.Externs[externId];
+            if (!FletExternCalls.TryResolve(host, module, declaration, out nint address,
+                    out string? code, out string? message))
+            {
+                throw new InvalidOperationException($"{code}: {message}");
+            }
+            return address;
+        }
+
+        public FletValue CallExtern(int externId, FletValue[] arguments)
+        {
+            FletExternFunction declaration = module.Externs[externId];
+            return FletExternCalls.Invoke(
+                FletExternCalls.GetStub(declaration),
+                ResolveExtern(externId),
+                declaration,
+                arguments);
+        }
 
         /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
         public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>

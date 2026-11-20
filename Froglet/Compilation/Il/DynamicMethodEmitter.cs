@@ -14,6 +14,12 @@ internal sealed class DynamicMethodEmitter(
 {
     private static int _nextAssemblyId;
 
+    /// <summary>
+    /// One static field per extern in the generated module, holding its address once resolved: the typed
+    /// call loads it, and only an empty field pays for the resolution.
+    /// </summary>
+    private FieldBuilder[] _externAddressFields = [];
+
     public FletIlCompiledFunction Emit(
         IReadOnlyDictionary<int, TypedFunction> functions,
         int rootFunctionId)
@@ -75,6 +81,14 @@ internal sealed class DynamicMethodEmitter(
                     capturedGlobals.Contains(index) ? typeof(FletReferenceCell) : ToSystemType(globalType),
                     FieldAttributes.Private | FieldAttributes.Static);
             }
+        }
+        _externAddressFields = new FieldBuilder[module.Externs.Count];
+        for (int index = 0; index < module.Externs.Count; index++)
+        {
+            _externAddressFields[index] = typeBuilder.DefineField(
+                $"Extern_{index}_{SanitizeName(module.Externs[index].Symbol)}",
+                typeof(nint),
+                FieldAttributes.Private | FieldAttributes.Static);
         }
         Dictionary<int, MethodBuilder> methods = [];
         foreach ((int functionId, TypedFunction function) in functions.OrderBy(pair => pair.Key))
@@ -565,6 +579,11 @@ internal sealed class DynamicMethodEmitter(
                 break;
             case FletOpCode.CallNative:
                 EmitNativeCall(il, instruction, state, hostField!, contextField);
+                break;
+            case FletOpCode.CallExtern:
+                EmitExternCall(il, instruction, state, contextField);
+                EmitConversion(il, TypedBytecodeLowerer.MapExternResult(module.Externs[instruction.Operand].ReturnType),
+                    GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CreateObject:
                 il.Emit(OpCodes.Ldsfld, contextField);
@@ -1232,6 +1251,79 @@ internal sealed class DynamicMethodEmitter(
         il.Emit(OpCodes.Stloc, first);
         il.Emit(OpCodes.Ldloc, second);
         il.Emit(OpCodes.Ldloc, first);
+    }
+
+    /// <summary>
+    /// Calls an extern. A signature of scalars is called directly — every argument converted to its exact C
+    /// type and the address passed to <c>calli unmanaged cdecl</c>, which is what a C#
+    /// <c>delegate* unmanaged[Cdecl]</c> call compiles to — so a typed function calling <c>cos</c> pays for
+    /// the call and nothing else. A signature with a list goes through the virtual machine's marshalling,
+    /// which copies the list into a native buffer and back; it is shared rather than repeated so the two
+    /// backends cannot disagree on what a list looks like natively.
+    /// </summary>
+    private void EmitExternCall(ILGenerator il, Instruction instruction, FlowState state, FieldBuilder contextField)
+    {
+        FletExternFunction declaration = module.Externs[instruction.Operand];
+        int count = instruction.Operand2;
+        int start = state.Stack.Count - count;
+        if (declaration.Parameters.Any(parameter => parameter.IsList))
+        {
+            EmitDynamicArray(il, state, count);
+            LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));
+            il.Emit(OpCodes.Stloc, arguments);
+            il.Emit(OpCodes.Ldsfld, contextField);
+            il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+            il.Emit(OpCodes.Ldloc, arguments);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CallExtern)));
+            EmitConversion(il, IlValueType.Dynamic, TypedBytecodeLowerer.MapExternResult(declaration.ReturnType));
+            return;
+        }
+
+        LocalBuilder[] spilled = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            spilled[index] = il.DeclareLocal(ToSystemType(state.Stack[start + index]));
+            il.Emit(OpCodes.Stloc, spilled[index]);
+        }
+        Type[] parameterTypes = new Type[count];
+        for (int index = 0; index < count; index++)
+        {
+            il.Emit(OpCodes.Ldloc, spilled[index]);
+            FletExternType parameter = declaration.Parameters[index];
+            // A Bool on the evaluation stack is 0 or 1, which is exactly the one byte C expects.
+            EmitConversion(il, state.Stack[start + index], TypedBytecodeLowerer.MapExternResult(parameter));
+            parameterTypes[index] = parameter.ClrScalarType;
+        }
+
+        FieldBuilder addressField = _externAddressFields[instruction.Operand];
+        Label resolved = il.DefineLabel();
+        il.Emit(OpCodes.Ldsfld, addressField);
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Brtrue, resolved);
+        il.Emit(OpCodes.Pop);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.ResolveExtern)));
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Stsfld, addressField);
+        il.MarkLabel(resolved);
+        il.EmitCalli(
+            OpCodes.Calli,
+            System.Runtime.InteropServices.CallingConvention.Cdecl,
+            declaration.ReturnType.ClrScalarType,
+            parameterTypes);
+
+        switch (declaration.ReturnType.Scalar)
+        {
+            case FletExternScalar.Void:
+                il.Emit(OpCodes.Ldnull);
+                break;
+            case FletExternScalar.Bool:
+                // C promises 0 or 1; any non-zero byte is read as true, as the virtual machine reads it.
+                il.Emit(OpCodes.Ldc_I4_0);
+                il.Emit(OpCodes.Cgt_Un);
+                break;
+        }
     }
 
     private void EmitNativeCall(

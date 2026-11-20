@@ -724,6 +724,10 @@ internal sealed class TypedBytecodeLowerer(
                 if (!TryTransferNativeCall(function, instruction, state, out failureReason))
                     return false;
                 break;
+            case OpCode.CallExtern:
+                if (!TryTransferExternCall(function, instruction, state, out failureReason))
+                    return false;
+                break;
             case OpCode.MakeEnum:
                 if ((uint)instruction.Operand >= (uint)_module.Enums.Count ||
                     (uint)instruction.Operand2 >= (uint)_module.Enums[instruction.Operand].Variants.Count)
@@ -1101,6 +1105,44 @@ internal sealed class TypedBytecodeLowerer(
         }
         state.Stack.Add(returnType.IsVoid ? IlValueType.Null : returnType);
         return true;
+    }
+
+    /// <summary>
+    /// An extern's arguments are its function's own parameters, so they arrive typed; its result is the
+    /// exact C type mapped back, and a <c>Void</c> one is null, as for a native function.
+    /// </summary>
+    private bool TryTransferExternCall(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out FletIlFallbackReason? failureReason)
+    {
+        failureReason = null;
+        if ((uint)instruction.Operand >= (uint)_module.Externs.Count ||
+            instruction.Operand2 != _module.Externs[instruction.Operand].Parameters.Count ||
+            state.Stack.Count < instruction.Operand2)
+        {
+            failureReason = Fallback(
+                FletIlFallbackCode.InvalidOperandMetadata,
+                $"Function '{caller.Name}' calls an invalid extern function.",
+                caller,
+                instruction);
+            return false;
+        }
+
+        FletExternFunction declaration = _module.Externs[instruction.Operand];
+        state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
+        state.Stack.Add(MapExternResult(declaration.ReturnType));
+        return true;
+    }
+
+    /// <summary>The IL type an extern's C result is held in: null for Void, as for a native function.</summary>
+    internal static IlValueType MapExternResult(FletExternType type)
+    {
+        if (type.Scalar == FletExternScalar.Void)
+            return IlValueType.Null;
+        TryMapType(FletExternType.ScalarTypeName(type.Scalar), out IlValueType mapped);
+        return mapped;
     }
 
     private bool TryTransferNativeCall(

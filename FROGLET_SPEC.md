@@ -1053,6 +1053,12 @@ string interpolation, and `FLET1109` reports an empty `${}` interpolation. `FLET
 `if` expression, `FLET1299` reports incompatible branch types, and `FLET1801` reports a non-`Bool` condition in a
 strict `if` expression.
 
+`FLET1850`–`FLET1856` report `extern` declarations (§14.6): the host does not allow native libraries (`FLET1850`),
+the project manifest does not list the library (`FLET1851`), a type with no C representation (`FLET1852`), a
+missing library name or a symbol that is not a C identifier (`FLET1853`), a body or a declaration outside module
+scope (`FLET1854`), a `ref` parameter (`FLET1855`), and one symbol declared with two signatures (`FLET1856`). Their
+runtime counterparts are `FLET3101`–`FLET3104`.
+
 ### Host analyzers and allow annotations (FLET27xx)
 
 Hosts may register `IFletAnalyzer` instances explicitly with `FletHostBuilder.AddAnalyzer`. An analyzer receives a
@@ -1303,6 +1309,180 @@ Interop rules:
 - unexpected C# failure becomes fatal `NativeError`;
 - no C# exception crosses the Froglet boundary directly.
 
+### 14.6 Native Libraries Through the C ABI (`extern`)
+
+The C ABI is the one calling convention every systems language can speak, so it is how Froglet reaches
+libraries written in other languages: C, and anything that exports C symbols — Rust `#[no_mangle] extern "C"`,
+Zig `export fn`, Go `//export` built with `-buildmode=c-shared`, C++ `extern "C"`, or a GPU API such as OpenGL,
+Vulkan or Metal's C entry points. The reverse direction, other languages calling Froglet, is in §14.6.7.
+
+#### 14.6.1 Declaration
+
+```haxe
+extern "m" fun cos(x: Float): Float
+extern "m" fun pow(base: Float, exponent: Float = 2.0): Float
+extern "m" fun root(x: Float): Float as "sqrt"
+extern "sqlite3" fun sqlite3_libversion_number(): Int32
+extern "game" fun draw_sprites(positions: List<Float>, count: Int): Void
+
+var length = root(pow(3.0) + pow(4.0));   // 5.0
+```
+
+```ebnf
+externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", typeRef], ["as", STRING] ;
+```
+
+- The string after `extern` names the library (§14.6.3). `as "symbol"` binds to an exported C symbol other than the
+  Froglet name, for a symbol that is not a valid or convenient Froglet name or that collides with one; the symbol
+  must be a C identifier (`[A-Za-z_][A-Za-z0-9_]*`).
+- `extern` is a contextual keyword: it starts a declaration only when a string literal follows, so `extern` remains
+  usable as an ordinary name.
+- An extern has no body. It is a module-scope declaration (`export extern ...` exports it); inside a function or a
+  block it is `FLET1854`.
+- Every parameter has an explicit type, and so does the result; an omitted result type means `Void`.
+- An extern **is a Froglet function**. Calls bind named arguments and defaults at the call site, arity and argument
+  types are checked statically and at the parameter contracts at runtime, and the extern can be passed as a
+  function value (`fun(Float, Float): Float`). Only its body is native.
+
+#### 14.6.2 Types across the boundary
+
+| Froglet | C | Notes |
+|---|---|---|
+| `Bool` | `bool` | one byte, 0 or 1; any non-zero byte returned is `true` |
+| `Int8`, `Int16`, `Int32`, `Int` / `Int64` | `int8_t` … `int64_t` | |
+| `Byte` / `UInt8`, `UInt16`, `UInt32`, `UInt64` | `uint8_t` … `uint64_t` | a `UInt64` result above `Int64.MaxValue` is `FLET2003` on the VM, as any dynamic `UInt64` is |
+| `Float32` | `float` | never widened to `double` on the way |
+| `Float` / `Float64` | `double` | |
+| `Void` (result only) | `void` | the call's value is `null` |
+| `List<Int>`, `List<Float>`, `List<Bool>` (parameter only) | `int64_t *`, `double *`, `bool *`, followed by `size_t` | one Froglet parameter is two C parameters: the elements and their count |
+
+An argument is converted to its C type exactly as an exact-width parameter contract converts it: out of range is the
+contract error (`FLET2005` on the VM and natively), never a truncated value. Strings, maps, nullable types, objects,
+records and `ref` parameters have no C representation yet (`FLET1852`, `FLET1855`); records by value are planned
+(§14.6.8).
+
+A list is passed as a pointer to its elements, valid for the duration of the call only, and its element count. The
+library may read and write the elements; what it writes is what the list holds afterwards, on every backend. Writing
+through the pointer is not a Froglet mutation: it does not count as changing a list that is being iterated. When the
+count is 0 the pointer may be null and must not be dereferenced. A library must not keep the pointer, change the
+count, or free it. Lists of exact-width elements (`List<Int32>`, `List<Float32>`) wait for typed list storage of
+those widths in every backend, so that they too can be passed without a copy natively.
+
+#### 14.6.3 Naming a library
+
+A library is named by a **logical name** so that the same source runs on every platform. A name is resolved, in order:
+
+1. a host mapping — `FletNativeLibraryOptions.Map("sqlite3", "/opt/app/lib/libsqlite3.so.0")` — which is how a
+   package manager binds a package's per-platform files to the name its Froglet code uses;
+2. a file path: a name containing `/` or `\`, or ending in `.dylib`, `.so`, `.so.N` or `.dll`. A relative path is
+   resolved against the directory of the source file that declares the extern;
+3. the C runtime and libm, as `c` and `m`: `libSystem.B.dylib` on macOS, `libc.so.6` / `libm.so.6` on Linux and
+   `ucrtbase.dll` on Windows;
+4. the platform's conventions — `libNAME.dylib`, `NAME.dylib` on macOS; `libNAME.so` on Linux; `NAME.dll`,
+   `libNAME.dll` on Windows — first in the host's search directories
+   (`FletNativeLibraryOptions.AddSearchDirectory`) and the declaring source's directory, then on the system's own
+   search path.
+
+`FletHost.NativeLibraries.GetCandidates(name)` returns the files a name stands for on the current machine.
+
+#### 14.6.4 The opt-in
+
+Native code runs with the host's privileges and outside every guarantee Froglet makes: a declaration whose signature
+does not match the library's, a bad pointer inside the library or a C++ exception unwinding through the call takes
+the process down. Calling native code is therefore opt-in, twice:
+
+- **The host** allows it with `FletHostBuilder.AllowNativeLibraries(options => ...)`, because the host is the
+  process the library is loaded into. Without it every `extern` declaration is `FLET1850`, and
+  `FletHost.AllowsNativeLibraries` is false. A module compiled on another host still cannot call native code on
+  this one: the call fails with `FLET3101`.
+- **The project** lists each library its code may load, when the compilation is governed by `froglet.fletproj`:
+
+  ```text
+  include std
+  native m
+  native sqlite3
+  ```
+
+  An extern naming a library the manifest does not list is `FLET1851`, so a dependency cannot start loading native
+  code without the project saying so. The line authorizes; it loads nothing by itself. Embedded source (no
+  manifest) is governed by the host's opt-in alone.
+
+#### 14.6.5 Resolution and failure
+
+A library is loaded and its symbol resolved on the first call to an extern, not when the module loads, so a program
+that declares an extern it never calls runs where the library is absent. Failure is a Froglet runtime error at the
+declaration, never a crash, and the next call tries again:
+
+| Code | Meaning |
+|---|---|
+| `FLET3101` | the executing host does not allow native libraries |
+| `FLET3102` | the library could not be loaded; the message lists every file tried |
+| `FLET3103` | the library does not export the symbol |
+| `FLET3104` | the runtime cannot generate the native call stub (no dynamic code, e.g. NativeAOT) |
+
+Libraries are never unloaded: a function pointer held by generated code has no owner that could know its last
+call has returned.
+
+#### 14.6.6 Backends
+
+All three backends call the same symbol with the same C signature and are verified against each other: the same
+program over libm and over a C library compiled by the test suite gives identical results, bit for bit, on the VM,
+in typed IL and as a native binary, including more integer arguments than any ABI passes in registers.
+
+- **VM.** `NativeLibrary.Load` and `GetExport` resolve the symbol. The call goes through one stub per C signature,
+  built once with `calli unmanaged cdecl` — what a C# `delegate* unmanaged[Cdecl]<...>` call compiles to — so every
+  combination of the eleven scalar types works, including arguments passed on the stack, where arm64 macOS packs
+  them by natural size. Arguments are converted to 64-bit slots in C# and read back by the stub as their exact C
+  type; lists are copied into a native buffer and back.
+- **Typed IL.** A signature of scalars is called directly: each argument converted to its exact C type and the
+  address passed to `calli unmanaged cdecl`, the address held in a static field of the generated module once
+  resolved. A signature with a list goes through the VM's marshalling, so the two cannot disagree on what a list
+  looks like natively.
+- **Native C.** The unit declares each extern's prototype as the library's own header would
+  (`double cos(double);`) and calls it directly; clang inlines the extern's Froglet function away.
+  `FletCCompilationResult.Externs` and `NativeLibraries` say what the unit calls, and
+  `FletNativeLibraries.GetLinkerArguments(result.NativeLibraries)` turns that into linker arguments (`-lm`, a mapped
+  library's file, or `-L`/`-l` for a logical name). A missing library or symbol is then the linker's error when the
+  binary is built. A symbol colliding with a name the unit or the runtime (`froglet_*`) already uses is `FLETC1509`.
+
+Two externs may bind one symbol (for two Froglet names) only with the same signature; otherwise `FLET1856`, since
+the backends would disagree on the program and the C one could not compile it.
+
+#### 14.6.7 The other direction: calling Froglet from C, Rust, Go, Zig or C++
+
+A Froglet function compiled by the native C backend is a plain C function, so any language with a C FFI calls it
+directly. `FletCCompiler.CompileFunction("kernel")` emits a translation unit whose entry point is named by
+`FletCCompilationResult.EntryPointName` (`flet_<name>_<function id>`), with the Froglet parameters as C scalars of
+their exact type (`Int` is `int64_t`, `Float32` is `float`, ...) followed by a `FrogletStatus *`:
+
+```c
+/* kernel.c (generated) + froglet-rt.c + froglet-rt.h (FletCCompiler.RuntimeSource / RuntimeHeaderSource) */
+int64_t flet_kernel_0(int64_t iterations, FrogletStatus *status);
+
+FrogletStatus status = FROGLET_OK;
+int64_t result = flet_kernel_0(1000, &status);
+if (status.code != NULL)          /* a Froglet runtime error: "FLET2003", "Integer arithmetic overflow." */
+    fprintf(stderr, "%s: %s\n", status.code, status.message);
+```
+
+```rust
+#[repr(C)] struct FrogletStatus { code: *const c_char, message: *const c_char }
+extern "C" { fn flet_kernel_0(iterations: i64, status: *mut FrogletStatus) -> i64; }
+```
+
+The status carries the same error codes the VM reports; when `code` is non-null the result is meaningless. A
+record or list at the entry point is a `FrogletValue` built with the runtime header's API (`froglet_record_new`,
+...); between functions inside one unit, records cross as C structs by value. Compile the unit with a C11 compiler
+together with `froglet-rt.c`, as a static or shared library, and export the entry point the usual way for the
+platform. A stable, id-free export name is planned.
+
+#### 14.6.8 Not yet
+
+Records passed and returned by value as C structs, pointers and opaque handles, strings (`const char *`), callbacks
+(a Froglet function as a C function pointer), variadic functions such as `printf`, and calling conventions other
+than the platform's C one. Extern calls are not checked by the real-time validator: an extern called from a
+real-time callback is trusted to be real-time safe.
+
 ## 15. Source Modules and Classes
 
 Froglet source files form a compile-time module graph rooted at the entry file. An import names one symbol:
@@ -1377,8 +1557,10 @@ feature core.ecs runtime
 startup Scripts/Game.flet function main
 ```
 
-Each non-empty declaration is an include, a feature authorization, or one startup declaration, with an optional
-trailing semicolon. `#` begins a comment. Startup has one of these forms:
+Each non-empty declaration is an include, a feature authorization, a package, a native library authorization
+(`native <library>`, §14.6.4), or one startup declaration, with an optional trailing semicolon. A `native` line
+names a library an `extern` declaration may load, exactly as the declaration writes it; it loads nothing by itself,
+and a duplicate or empty one is `FLET1512`. `#` begins a comment. Startup has one of these forms:
 
 ```ebnf
 startup = "startup", relativeFletPath,
@@ -1698,14 +1880,14 @@ FLET4013 per-invocation budget does not match the generated IL module budget
 ```ebnf
 program         = separators, { declaration, separators } ;
 declaration     = importDecl | includeDecl | excludeDecl | exportDecl | classDecl | structDecl | recordDecl |
-                  variableDecl | functionDecl | statement ;
+                  variableDecl | functionDecl | externDecl | statement ;
 
 importDecl      = "import", modulePath, ".", importSelection ;
 includeDecl     = "include", modulePath, ["as", IDENTIFIER] ;
 excludeDecl     = "exclude", modulePath ;
 modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
 importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;
-exportDecl      = "export", (functionDecl | classDecl | structDecl | recordDecl | variableDecl) ;
+exportDecl      = "export", (functionDecl | externDecl | classDecl | structDecl | recordDecl | variableDecl) ;
 classDecl       = ["abstract"], "class", IDENTIFIER,
                   ["extends", typeRef], [":", typeRef, {",", typeRef}], "{", separators,
                   {classMember, separators}, "}" ;
@@ -1730,6 +1912,8 @@ typeFirstVariableDecl
                   "=", expression ;
 functionDecl    = "fun", IDENTIFIER, "(", [parameters], ")",
                   [":", typeRef], block ;
+externDecl      = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")",
+                  [":", typeRef], ["as", STRING] ;   (* module scope only; see §14.6 *)
 parameters      = parameter, {",", parameter} ;
 parameter       = ["ref"], IDENTIFIER, [":", typeRef], ["=", expression] ;
 typeRef         = IDENTIFIER, ["<", typeRef, {",", typeRef}, ">"], ["?"]

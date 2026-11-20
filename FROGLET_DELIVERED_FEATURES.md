@@ -293,6 +293,27 @@ prompt are not Froglet diagnostic codes.
 Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/StandardLibrary`,
 `Core/Scripting/FrogletBindings`, and native binding tests under `Tests/Froglet.Tests` and `Tests/Core.Tests`.
 
+## Native Libraries Through the C ABI
+
+- [x] `extern "library" fun name(parameters): Result as "symbol"` declarations: contextual keyword, module scope,
+  compiled to an ordinary Froglet function whose body is one `CallExtern`, so named arguments, defaults, arity,
+  parameter contracts and function values all apply
+- [x] Scalars of every width (`Bool`, `Int8`…`Int64`, `UInt8`…`UInt64`, `Float32`, `Float64`, `Void` results) and
+  `List<Int>`/`List<Float>`/`List<Bool>` parameters as pointer + `size_t`, with native writes visible afterwards
+- [x] Two-part opt-in: `FletHostBuilder.AllowNativeLibraries` (`FLET1850` without it, `FLET3101` at runtime) and a
+  `native <library>` line per library in `froglet.fletproj` (`FLET1851`)
+- [x] Logical library names resolved by host mapping, path, `c`/`m`, then platform conventions; lazy resolution with
+  `FLET3102` (library) and `FLET3103` (symbol) runtime errors instead of crashes
+- [x] VM calls through per-signature `calli unmanaged cdecl` stubs; typed IL calls scalars directly with the address
+  cached in the generated module; the C backend declares prototypes, calls directly and reports what to link
+- [x] C backend numeric width conversions: lossless widenings as casts, checked narrowings failing with the VM's
+  `FLET2005`; calls to `Void` functions
+- [x] Differential VM / IL / native C tests over libm and a C library compiled during the test, including stack-passed
+  arguments of mixed widths
+
+Primary evidence: `Froglet/Compilation/BytecodeCompiler.Externs.cs`, `Froglet/Runtime/FletExternCalls.cs`,
+`Froglet/Hosting/FletNativeLibraries.cs`, and `Tests/Froglet.Tests/ExternFunctionTests.cs`; specification §14.6.
+
 ## C# Source Generation
 
 - [x] Build-time C# proxy generation for exported Froglet globals, classes, and structs

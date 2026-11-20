@@ -164,7 +164,8 @@ internal sealed partial class BytecodeCompiler
             _classBuilders.Select(classBuilder => classBuilder.ToClass(EncodeRuntimeTypeName)).ToArray(),
             _enumBuilders.Select(enumBuilder => enumBuilder.ToDefinition(EncodeRuntimeTypeName)).ToArray(),
             _recordBuilders.Select(recordBuilder => recordBuilder.ToDefinition(EncodeRuntimeTypeName)).ToArray(),
-            _eventBuilders.Select(function => function.ToEventHandler()).ToArray());
+            _eventBuilders.Select(function => function.ToEventHandler()).ToArray(),
+            _externs.ToArray());
         return new FletCompilationResult(module, Array.Empty<Diagnostic>(), _sourceGraph.Features);
     }
 
@@ -884,6 +885,11 @@ internal sealed partial class BytecodeCompiler
         if (function.IsOverride)
         {
             Report("FLET1432", $"Method '{name}' marked override must be declared inside a class.", function.Span);
+        }
+        if (function.IsExtern)
+        {
+            DeclareExternFunction(function);
+            return;
         }
         if (!function.HasBody)
         {
@@ -1984,16 +1990,23 @@ internal sealed partial class BytecodeCompiler
             }
         }
 
-        CompileBlockStatement(function.Body);
-        if (function.IsConstructor)
+        if (function.IsExtern)
         {
-            Emit(OpCode.LoadLocal, 0, function.Body.CloseBraceToken.Span);
+            CompileExternBody(function);
         }
         else
         {
-            Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), function.Body.CloseBraceToken.Span);
+            CompileBlockStatement(function.Body);
+            if (function.IsConstructor)
+            {
+                Emit(OpCode.LoadLocal, 0, function.Body.CloseBraceToken.Span);
+            }
+            else
+            {
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), function.Body.CloseBraceToken.Span);
+            }
+            Emit(OpCode.Return, function.Body.CloseBraceToken.Span);
         }
-        Emit(OpCode.Return, function.Body.CloseBraceToken.Span);
 
         function.LocalCount = function.NextLocalSlot;
         _scopes.RemoveAt(_scopes.Count - 1);
@@ -6087,6 +6100,12 @@ internal sealed partial class BytecodeCompiler
         public bool IsStatic { get; } = isStatic;
 
         public int EntryPoint { get; set; }
+
+        /// <summary>Whether this function is an <c>extern</c> declaration rather than a Froglet body.</summary>
+        public bool IsExtern { get; init; }
+
+        /// <summary>The extern this function's body calls, or -1 when the declaration was refused.</summary>
+        public int ExternId { get; init; } = -1;
 
         public int LocalCount { get; set; }
 
