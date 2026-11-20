@@ -10,6 +10,11 @@
     <ProjectReference Include="../Froglet.InterfaceModel/Froglet.InterfaceModel.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <!-- The native runtime is a real C file, compilable and reviewable on its own, and it is also embedded
+         so the C backend emits against exactly the header that ships rather than against a copy of it. -->
+    <EmbeddedResource Include="Native/froglet-rt.h" LogicalName="Froglet.Native.froglet-rt.h" />
+  </ItemGroup>
+  <ItemGroup>
     <Content Include="Interfaces/*.fleti">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>

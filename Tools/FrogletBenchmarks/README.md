@@ -246,6 +246,31 @@ residual is the uniform 24-byte `FletValue` and one object header per record and
 means typed field storage — a record of two `Int` fields holding two `long`s — which is a different
 representation of a record, not a copy to delete, and the thing a native backend would get for free.
 
+### The native C backend's first figure, 2026-11-20
+
+The integer kernel above, verbatim, compiled to C by the native backend and built by clang with `-O2`.
+2 000 000 iterations, 7 repeats, and the whole comparison run four times — one run of it says less than the
+spread does.
+
+| Runtime | Median across four runs | vs C# |
+|---|---|---|
+| Native C# | 2.180 – 2.311 ms | 1.00 |
+| Froglet IL | 3.090 – 3.099 ms | 1.34 – 1.42 |
+| **Froglet native C** | **2.019 – 2.251 ms** | **0.89 – 1.03** |
+
+A range rather than a figure, deliberately: the native binary's own times barely move (2.019, 2.022, 2.048,
+2.251) while the C# baseline wanders by 6%, so a single ratio would be an artefact of whichever run was
+quoted. What the spread does support is the plain statement — **Froglet compiled to C matches hand-written C#
+on allocation-free integer work**, where the typed IL tier is about 40% behind it.
+
+Worth drawing out, because it was not obvious beforehand: the native binary carries a checked-arithmetic
+helper on *every* operation, with an overflow test and a status check after it, and still lands here. The
+`checked` semantics the virtual machine pays so dearly for are nearly free once compiled.
+
+What this does **not** say: anything about allocation. This kernel allocates zero bytes on every runtime, and
+the native backend's scope today is scalars, so the measurement that actually decides the native port — a
+record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
+
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
 floating-point kernels should be reported separately rather than merged into this baseline.
