@@ -1357,4 +1357,51 @@ static inline int64_t froglet_list_index_of_bool(const FrogletList *list, bool v
     return -1;
 }
 
+/* The exact-width lists. The value searched for has already been converted to the element's own type. */
+#define FROGLET_DEFINE_INDEX_OF(SUFFIX, TYPE, EQUALS)                                               \
+    static inline int64_t froglet_list_index_of_##SUFFIX(const FrogletList *list, TYPE value) {    \
+        const TYPE *items = (const TYPE *)list->items;                                              \
+        for (int64_t index = 0; index < list->count; index++)                                       \
+            if (EQUALS(items[index], value))                                                        \
+                return index;                                                                       \
+        return -1;                                                                                  \
+    }
+#define FROGLET_SAME_BITS(LEFT, RIGHT) ((LEFT) == (RIGHT))
+FROGLET_DEFINE_INDEX_OF(i8, int8_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(i16, int16_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(i32, int32_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(u8, uint8_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(u16, uint16_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(u32, uint32_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(u64, uint64_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(f32, float, froglet_eq_f32)
+#undef FROGLET_SAME_BITS
+#undef FROGLET_DEFINE_INDEX_OF
+
+/*
+ * What native code hands back as a uint64_t. The virtual machine holds an integer in 64 signed bits, so a
+ * UInt64 above INT64_MAX — returned, written into a List<UInt64>, or a struct field — is its FLET2003 rather
+ * than a value it cannot represent. Checking here keeps every uint64_t the emitted code holds within int64_t,
+ * which is what lets it be widened to one with a cast.
+ */
+#define FROGLET_NATIVE_U64_MESSAGE "A native function returned a UInt64 above Int64.MaxValue."
+
+static inline uint64_t froglet_native_u64(uint64_t value, FrogletStatus *status) {
+    if (value > (uint64_t)INT64_MAX) {
+        froglet_fail(status, FROGLET_OVERFLOW, FROGLET_NATIVE_U64_MESSAGE);
+        return 0;
+    }
+    return value;
+}
+
+static inline void froglet_native_list_u64(const FrogletList *list, FrogletStatus *status) {
+    const uint64_t *items = (const uint64_t *)list->items;
+    for (int64_t index = 0; index < list->count; index++) {
+        if (items[index] > (uint64_t)INT64_MAX) {
+            froglet_fail(status, FROGLET_OVERFLOW, FROGLET_NATIVE_U64_MESSAGE);
+            return;
+        }
+    }
+}
+
 #endif /* FROGLET_RT_H */

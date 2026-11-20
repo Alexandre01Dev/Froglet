@@ -1390,16 +1390,19 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 | `Float32` | `float` | never widened to `double` on the way |
 | `Float` / `Float64` | `double` | |
 | `Void` (result only) | `void` | the call's value is `null` |
-| `List<Int>`, `List<Float>`, `List<Bool>` (parameter only) | `int64_t *`, `double *`, `bool *`, followed by `size_t` | one Froglet parameter is two C parameters: the elements and their count |
-| a `record` whose fields are all `Int`, `Float` or `Bool` | a `struct` of those fields, in declaration order | passed and returned by value |
+| `List<T>` of any type above but `Void` (parameter only) | `T *` at its C width, followed by `size_t` | one Froglet parameter is two C parameters: the elements and their count — `List<Float32>` is `float *, size_t`, `List<UInt8>` is `uint8_t *, size_t` |
+| a `record` whose fields are all of the scalar types above | a `struct` of those fields, in declaration order | passed and returned by value |
 
 A record crosses as the C struct a library would declare for it: `record Vec2 { x: Float, y: Float }` is
-`struct { double x; double y; }`, and `record Item { id: Int, weight: Float, active: Bool }` is
-`struct { int64_t id; double weight; bool active; }`, with C's own alignment and padding. Each backend passes it by
+`struct { double x; double y; }`, `record Item { id: Int, weight: Float, active: Bool }` is
+`struct { int64_t id; double weight; bool active; }`, `record Color { r: UInt8, g: UInt8, b: UInt8, a: UInt8 }` is
+`struct { uint8_t r, g, b, a; }` (four bytes) and `record Vec3f { x: Float32, y: Float32, z: Float32 }` is
+`struct { float x, y, z; }`, with C's own alignment and padding. Each backend passes it by
 the platform's struct rules — in floating-point registers for a homogeneous aggregate on arm64, by eightbyte class on
 x64 System V, through a hidden pointer when it is too large — because each hands the call a real struct of that
 layout rather than its fields. A returned struct becomes a new record value. Field names do not cross; only their
-order and types do. A record with any other field type, a nested record, or no fields is `FLET1852`.
+order and types do. A record with any other field type, a nested record, or no fields is `FLET1852`. An exact-width
+field keeps its contract: `Color(r: 300, ...)` is `FLET2005` on every backend before any struct is built.
 
 An argument is converted to its C type exactly as an exact-width parameter contract converts it: out of range is the
 contract error (`FLET2005` on the VM and natively), never a truncated value. Strings, maps, nullable types, objects
@@ -1409,8 +1412,24 @@ A list is passed as a pointer to its elements, valid for the duration of the cal
 library may read and write the elements; what it writes is what the list holds afterwards, on every backend. Writing
 through the pointer is not a Froglet mutation: it does not count as changing a list that is being iterated. When the
 count is 0 the pointer may be null and must not be dereferenced. A library must not keep the pointer, change the
-count, or free it. Lists of exact-width elements (`List<Int32>`, `List<Float32>`) wait for typed list storage of
-those widths in every backend, so that they too can be passed without a copy natively.
+count, or free it.
+
+Natively a list of an exact-width type is stored at that width — a `List<Float32>` is a `float` array, so a vertex
+buffer is handed to a library as it is, without a copy — and a record of exact-width fields is laid out the same way
+in its cell and as the struct above. Reading one widens it to the `Int` or `Float` the VM holds; writing one applies
+the contract the VM applies: an indexed assignment (`values[i] = x`) is range-checked (`FLET2005` on the VM and
+natively; the IL tier's checked conversion reports `FLET2003`, as for every exact-width contract). `add` and a list
+literal built from variables are not checked on the VM, which can therefore hold `300` in a `List<UInt8>` where a
+`uint8_t` array cannot. Handing such a list to a library is `FLET2005` on the VM and in IL, where each element is
+checked as it becomes a C scalar, exactly as a scalar argument is; the C backend refuses a function that stores such
+a value (`FLETC1510`) rather than fail where the VM succeeds, and accepts an `add` or a literal element that already
+fits — of a narrower or equal width, or a constant in range. A `UInt64` above `Int64.MaxValue` that the library writes into a list or a returned struct is
+`FLET2003` on every backend, as a returned one is.
+
+The VM holds a `Float32` as a double that is only range-checked, while typed IL and native C round it to a `float`:
+`Float32 x = 0.1` is `0.1` on the VM and `0.100000001…` elsewhere. Values written by a library are `float`s on every
+backend, so they agree; a program that needs the same answer everywhere from values it computes itself should keep
+them exact in `float`.
 
 #### 14.6.3 Naming a library
 
@@ -1525,7 +1544,7 @@ platform. A stable, id-free export name is planned.
 
 #### 14.6.8 Not yet
 
-Records with exact-width or nested fields, pointers and opaque handles, strings (`const char *`), callbacks
+Records with nested fields, pointers and opaque handles, strings (`const char *`), callbacks
 (a Froglet function as a C function pointer), variadic functions such as `printf`, and calling conventions other
 than the platform's C one. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
