@@ -123,6 +123,21 @@ Two copies were removed on the strength of that:
 2. **A list held two arrays of identical content.** The elements arrived as an array and were copied into a
    `List<FletValue>`, which cost its own object as well. A list of three went from 264 bytes to 136.
 
+The same copy was then found on the enum path, which `Result` goes through, so it is paid by any program that
+propagates an error. An enum value costs **64 + 24n bytes** — eight more than a record, because it holds two
+strings where a record holds one definition reference — and the payload array was copied exactly as the record
+fields were. Measured before and after, same probe:
+
+| Variant | Before | After |
+|---|---|---|
+| a variant carrying nothing | 64 | 64 |
+| a variant carrying one value | 136 | **88** |
+| a variant carrying two | 184 | **112** |
+
+A variant carrying nothing does not move, and that is not an oversight: the copy it avoided was already free,
+since copying an empty array returns the shared empty one. The backend still builds a zero-length array to
+make the call, which is what the 64 bytes are.
+
 | Stage | IL median | VM median | Allocated by either | vs C# |
 |---|---|---|---|---|
 | start of 2026-11-20 | 180.8 ms | 401.8 ms | 408 000 000 B | 12.14 |

@@ -947,7 +947,8 @@ public static class IlDynamicOperations
                     $"'{variant.PayloadTypes[index]}', found '{FletTypeFacts.GetTypeName(payload[index])}'.");
             }
 
-            return FletValue.FromEnum(definition.Name, variant.Name, payload);
+            // The emitter builds this payload with a `newarr` it drops here, so the enum value takes it.
+            return FletValue.FromEnumOwning(definition.Name, variant.Name, payload);
         }
 
         public bool IsEnumVariant(FletValue value, int enumId, int variantIndex)
