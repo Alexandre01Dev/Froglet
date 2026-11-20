@@ -1,9 +1,70 @@
 using Froglet.Bytecode;
+using Froglet.Hosting;
+using Froglet.Text;
 
 namespace Froglet.Runtime;
 
-public sealed partial class FletVirtualMachine
+public sealed partial class FletVirtualMachine : IFletCallbackInvoker
 {
+    /// <summary>
+    /// Calls a function value this virtual machine built — a callback a native module was handed — once module
+    /// initialization has completed. A value built by another runtime is refused with the code a Froglet call
+    /// uses for the same mistake.
+    /// </summary>
+    /// <remarks>
+    /// Call it from the thread that drains the host scheduler, between executions: a native function running
+    /// inside this VM must not call back into it.
+    /// </remarks>
+    public FletExecutionResult InvokeFunctionValue(
+        FletValue function,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        FletExecutionOptions executionOptions = ValidateOptions(options);
+        if (!_isInitialized)
+        {
+            return FletExecutionResult.Failure(Error(
+                "FLET4001",
+                "Module initialization must complete before function values can be invoked."));
+        }
+
+        if (function.Kind != FletValueKind.Function || !ReferenceEquals(function.AsClosure().Owner, this))
+        {
+            return FletExecutionResult.Failure(Error(
+                "FLET2028",
+                "The called value is not a function belonging to this runtime."));
+        }
+
+        FletClosure closure = function.AsClosure();
+        FletFunction definition = _module.Functions[closure.FunctionId];
+        if (arguments.Length != definition.ParameterCount)
+        {
+            return FletExecutionResult.Failure(Error(
+                "FLET2029",
+                $"Function expects {definition.ParameterCount} argument(s), but received {arguments.Length}."));
+        }
+
+        BeginExecution(executionOptions);
+        try
+        {
+            ResetExecutionState(clearGlobals: false);
+            for (int index = 0; index < arguments.Length; index++)
+                Push(arguments[index]);
+
+            Instruction call = new(OpCode.CallFlet, closure.FunctionId, arguments.Length, new TextSpan(0, 0), 0);
+            FletRuntimeError? error = EnterFunction(call, -1, out int entryPoint, closure);
+            if (error is not null)
+                return FletExecutionResult.Failure(error, _executedInstructionCount);
+
+            return ExecuteInstructions(entryPoint, executionOptions, stopOnRootReturn: true);
+        }
+        finally
+        {
+            EndExecution();
+        }
+    }
+
     private FletRuntimeError? ExecuteMakeClosure(Instruction instruction)
     {
         if ((uint)instruction.Operand >= (uint)_module.Functions.Count)
