@@ -1402,7 +1402,7 @@ layout rather than its fields. A returned struct becomes a new record value. Fie
 order and types do. A record with any other field type, a nested record, or no fields is `FLET1852`.
 
 An argument is converted to its C type exactly as an exact-width parameter contract converts it: out of range is the
-contract error (`FLET2005` on the VM and natively), never a truncated value. Strings, maps, nullable types, objects
+contract error (`FLET2005` on every backend), never a truncated value. Strings, maps, nullable types, objects
 and `ref` parameters have no C representation yet (`FLET1852`, `FLET1855`).
 
 A list is passed as a pointer to its elements, valid for the duration of the call only, and its element count. The
