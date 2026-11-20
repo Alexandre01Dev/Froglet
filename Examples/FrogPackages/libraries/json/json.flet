@@ -1,0 +1,15 @@
+// Public module of the json package: `import json.{champ, texteJson};`
+// Sub-modules live under json/: `import json.format.{objet};`
+import texte.{encadrer};
+
+export fun texteJson(valeur: String): String {
+    return "\"" + valeur + "\"";
+}
+
+export fun champ(nom: String, valeur: String): String {
+    return texteJson(nom) + ": " + texteJson(valeur);
+}
+
+export fun champDecore(nom: String, valeur: String): String {
+    return texteJson(nom) + ": " + texteJson(encadrer(valeur));
+}

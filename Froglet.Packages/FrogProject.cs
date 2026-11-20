@@ -1,0 +1,246 @@
+using System.Text;
+using Froglet.ProjectSystem;
+
+namespace Froglet.Packages;
+
+/// <summary>A project folder seen by the package manager: its manifest, lock and install state.</summary>
+public sealed class FrogProject
+{
+    private FrogProject(string directory, string manifestText, FletProjectManifest manifest)
+    {
+        Directory = directory;
+        ManifestText = manifestText;
+        Manifest = manifest;
+    }
+
+    public string Directory { get; }
+
+    public string ManifestPath => Path.Combine(Directory, FletProjectManifest.DefaultFileName);
+
+    public string LockPath => FletPackageLayout.LockPath(Directory);
+
+    public string PackagesDirectory => Path.Combine(Directory, ".frog", "packages");
+
+    public string ManifestText { get; }
+
+    public FletProjectManifest Manifest { get; }
+
+    public FletPackageMetadata Package => Manifest.Package;
+
+    /// <summary>The nearest folder at or above <paramref name="start"/> holding a <c>froglet.fletproj</c>.</summary>
+    public static string? FindRoot(string start)
+    {
+        string? directory = Path.GetFullPath(start);
+        while (directory is not null)
+        {
+            if (File.Exists(Path.Combine(directory, FletProjectManifest.DefaultFileName)))
+                return directory;
+            directory = Path.GetDirectoryName(directory);
+        }
+        return null;
+    }
+
+    /// <summary>Loads the project of <paramref name="directory"/> (or the nearest parent with a manifest).</summary>
+    public static FrogProject Load(string directory)
+    {
+        string root = FindRoot(directory) ?? throw new FrogPackageException(
+            $"Aucun projet Froglet ici : pas de {FletProjectManifest.DefaultFileName} dans « {Path.GetFullPath(directory)} » " +
+            "ni au-dessus.", "Créez-en un avec : frog init");
+        return LoadExact(root);
+    }
+
+    /// <summary>Loads the manifest of exactly <paramref name="directory"/>.</summary>
+    public static FrogProject LoadExact(string directory)
+    {
+        string root = Path.GetFullPath(directory);
+        string path = Path.Combine(root, FletProjectManifest.DefaultFileName);
+        string text;
+        try
+        {
+            text = File.ReadAllText(path, Encoding.UTF8);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            throw new FrogPackageException($"Impossible de lire {path} : {exception.Message}", exception);
+        }
+
+        // Tolerant: the CLI does not know the directive keywords a host such as the Studio claims.
+        FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text, path);
+        if (!result.IsSuccess)
+        {
+            string details = string.Join("\n", result.Diagnostics.Select(diagnostic =>
+                $"  {Path.GetFileName(diagnostic.FilePath)}:{diagnostic.Position.Line} {diagnostic.Message}"));
+            throw new FrogPackageException($"Le manifeste {FletProjectManifest.DefaultFileName} est invalide :\n{details}");
+        }
+        return new FrogProject(root, text, result.Manifest!);
+    }
+
+    /// <summary>The current lock, or null when there is none. A malformed lock is an error.</summary>
+    public FletDependencyLock? ReadLock()
+    {
+        if (!File.Exists(LockPath))
+            return null;
+        FletDependencyLock? packageLock = FletDependencyLock.Read(File.ReadAllBytes(LockPath), out string? error);
+        return packageLock ?? throw new FrogPackageException(
+            $"{FletPackageLayout.LockFileName} est illisible : {error}.",
+            $"Supprimez {FletPackageLayout.LockFileName} puis relancez : frog install");
+    }
+
+    /// <summary>Rewrites the manifest with <paramref name="text"/> and returns the reloaded project.</summary>
+    public FrogProject WithManifestText(string text)
+    {
+        FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text, ManifestPath);
+        if (!result.IsSuccess)
+        {
+            throw new FrogPackageException("La modification rendrait le manifeste invalide : " +
+                string.Join(" ; ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
+        }
+        File.WriteAllText(ManifestPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
+        return new FrogProject(Directory, text, result.Manifest!);
+    }
+}
+
+/// <summary>Where the frog tooling keeps user-level state: <c>FROG_HOME</c>, or <c>~/.frog</c>.</summary>
+public static class FrogPaths
+{
+    public static string Home
+    {
+        get
+        {
+            string? configured = Environment.GetEnvironmentVariable("FROG_HOME");
+            return !string.IsNullOrWhiteSpace(configured)
+                ? Path.GetFullPath(configured)
+                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".frog");
+        }
+    }
+
+    /// <summary>The content-addressed archive cache shared by every project of the user.</summary>
+    public static string Cache => Path.Combine(Home, "cache");
+
+    /// <summary>The registry used when nothing else is configured: a local folder, usable offline.</summary>
+    public static string DefaultRegistry => Path.Combine(Home, "registry");
+}
+
+/// <summary>
+/// The content-addressed archive cache: <c>&lt;cache&gt;/&lt;sha256&gt;.zip</c>. Every read is re-hashed,
+/// so a corrupted entry is discarded rather than installed.
+/// </summary>
+public sealed class FrogCache(string directory)
+{
+    public string Directory { get; } = Path.GetFullPath(directory);
+
+    private string PathOf(string integrity) =>
+        Path.Combine(Directory, integrity["sha256:".Length..] + ".zip");
+
+    public bool TryRead(string integrity, out byte[] archive)
+    {
+        archive = [];
+        if (!FletDependencyLock.IsIntegrity(integrity))
+            return false;
+        string path = PathOf(integrity);
+        if (!File.Exists(path))
+            return false;
+        byte[] bytes = File.ReadAllBytes(path);
+        if (FrogArchive.Integrity(bytes) != integrity)
+        {
+            File.Delete(path);
+            return false;
+        }
+        archive = bytes;
+        return true;
+    }
+
+    public void Write(string integrity, byte[] archive)
+    {
+        System.IO.Directory.CreateDirectory(Directory);
+        string path = PathOf(integrity);
+        string temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        File.WriteAllBytes(temporary, archive);
+        File.Move(temporary, path, overwrite: true);
+    }
+}
+
+/// <summary>
+/// Line-level edits of <c>froglet.fletproj</c> that keep everything else — comments, order, blank
+/// lines, line endings — exactly as the user wrote it.
+/// </summary>
+public static class FrogManifestEditor
+{
+    /// <summary>Adds <c>dependency name range</c>, or replaces the range of an existing line.</summary>
+    public static string SetDependency(string text, string name, string range)
+    {
+        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        List<string> lines = SplitLines(text);
+        int lastDependency = -1;
+        for (int index = 0; index < lines.Count; index++)
+        {
+            if (!IsDependencyLine(lines[index], out string? existing))
+                continue;
+            lastDependency = index;
+            if (existing != name)
+                continue;
+            string line = lines[index];
+            int comment = line.IndexOf('#');
+            string trailing = comment >= 0 ? "  " + line[comment..] : "";
+            string indent = line[..(line.Length - line.TrimStart().Length)];
+            lines[index] = $"{indent}dependency {name} {range}{trailing}";
+            return Join(lines, newline, text);
+        }
+
+        string added = $"dependency {name} {range}";
+        if (lastDependency >= 0)
+        {
+            lines.Insert(lastDependency + 1, added);
+        }
+        else
+        {
+            // The first dependency goes at the end, right under a closing comment such as the
+            // « # Dépendances » header frog init writes, otherwise after one blank line.
+            while (lines.Count > 0 && lines[^1].Trim().Length == 0)
+                lines.RemoveAt(lines.Count - 1);
+            if (lines.Count > 0 && !lines[^1].TrimStart().StartsWith('#'))
+                lines.Add("");
+            lines.Add(added);
+        }
+        return Join(lines, newline, text, forceFinalNewline: true);
+    }
+
+    /// <summary>Removes the <c>dependency name …</c> line; <paramref name="removed"/> says whether one existed.</summary>
+    public static string RemoveDependency(string text, string name, out bool removed)
+    {
+        string newline = text.Contains("\r\n", StringComparison.Ordinal) ? "\r\n" : "\n";
+        List<string> lines = SplitLines(text);
+        int before = lines.Count;
+        lines.RemoveAll(line => IsDependencyLine(line, out string? existing) && existing == name);
+        removed = lines.Count != before;
+        return removed ? Join(lines, newline, text) : text;
+    }
+
+    private static bool IsDependencyLine(string line, out string? name)
+    {
+        name = null;
+        string content = line;
+        int comment = content.IndexOf('#');
+        if (comment >= 0)
+            content = content[..comment];
+        string[] parts = content.Trim().TrimEnd(';').Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
+        if (parts.Length < 2 || parts[0] != "dependency")
+            return false;
+        name = parts[1];
+        return true;
+    }
+
+    private static List<string> SplitLines(string text)
+    {
+        List<string> lines = [.. text.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')];
+        if (lines.Count > 0 && lines[^1].Length == 0)
+            lines.RemoveAt(lines.Count - 1);
+        return lines;
+    }
+
+    private static string Join(List<string> lines, string newline, string original, bool forceFinalNewline = false)
+    {
+        bool finalNewline = forceFinalNewline || original.Length == 0 || original.EndsWith('\n');
+        return string.Join(newline, lines) + (finalNewline && lines.Count > 0 ? newline : "");
+    }
+}

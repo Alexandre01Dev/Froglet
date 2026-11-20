@@ -1,0 +1,11 @@
+# froglet.fletproj — a JSON-ish formatting library that depends on texte.
+name        json
+version     1.0.0
+froglet     0.1
+description Écrire des objets JSON simples depuis Froglet
+license     MIT
+keywords    json format
+
+include std
+
+dependency texte ^0.1.0

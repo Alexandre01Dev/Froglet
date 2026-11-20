@@ -1,0 +1,92 @@
+namespace Froglet.Cli;
+
+/// <summary>A wrong command line; the message is shown to the user.</summary>
+internal sealed class CliUsageException(string message) : Exception(message);
+
+/// <summary>
+/// The command line: a command, its positional arguments, and <c>--option value</c> / <c>--flag</c>
+/// pairs anywhere after it. Options taking a value are declared here so a typo is an error.
+/// </summary>
+internal sealed class CliArguments
+{
+    private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
+    {
+        "registry", "token", "root", "port", "host", "max-instructions"
+    };
+
+    private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
+    {
+        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames"
+    };
+
+    private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _flags = new(StringComparer.Ordinal);
+
+    public string? Command { get; private set; }
+
+    public List<string> Positionals { get; } = [];
+
+    /// <summary>Arguments after <c>--</c>, passed through untouched (to <c>frog run</c>).</summary>
+    public List<string> Passthrough { get; } = [];
+
+    public bool Flag(string name) => _flags.Contains(name);
+
+    public string? Value(string name) => _values.GetValueOrDefault(name);
+
+    public static CliArguments Parse(string[] args)
+    {
+        CliArguments result = new();
+        for (int index = 0; index < args.Length; index++)
+        {
+            string argument = args[index];
+            if (argument == "--")
+            {
+                result.Passthrough.AddRange(args[(index + 1)..]);
+                break;
+            }
+            if (argument is "-h")
+            {
+                result._flags.Add("help");
+                continue;
+            }
+            if (argument is "-v" or "-V")
+            {
+                result._flags.Add("version");
+                continue;
+            }
+            if (argument.StartsWith("--", StringComparison.Ordinal) && argument.Length > 2)
+            {
+                string name = argument[2..];
+                string? inline = null;
+                int equals = name.IndexOf('=');
+                if (equals >= 0)
+                {
+                    inline = name[(equals + 1)..];
+                    name = name[..equals];
+                }
+                if (ValueOptions.Contains(name))
+                {
+                    string? value = inline ?? (index + 1 < args.Length ? args[++index] : null);
+                    if (string.IsNullOrEmpty(value))
+                        throw new CliUsageException($"l'option --{name} attend une valeur.");
+                    result._values[name] = value;
+                    continue;
+                }
+                if (FlagOptions.Contains(name) && inline is null)
+                {
+                    result._flags.Add(name);
+                    continue;
+                }
+                throw new CliUsageException($"option inconnue « {argument} ».");
+            }
+            if (argument.StartsWith('-') && argument.Length > 1 && !char.IsDigit(argument[1]))
+                throw new CliUsageException($"option inconnue « {argument} ».");
+
+            if (result.Command is null)
+                result.Command = argument;
+            else
+                result.Positionals.Add(argument);
+        }
+        return result;
+    }
+}

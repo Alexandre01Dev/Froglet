@@ -1464,8 +1464,9 @@ errors still apply. The hash detects changes relative to a trusted lock; it is n
 No API writes a lock implicitly. A host should read and validate an existing lock on normal builds, and resolve,
 create, and atomically save a new lock only on explicit update. The current Froglet standalone CLI, project compiler
 and language server do **not** automatically read, enforce, create or update `froglet.lock`, nor register sources;
-LillyFrame must wire this host API and its update command before claiming locked builds. The existing project manifest
-continues to accept only package paths, not versioned root declarations.
+LillyFrame must wire this host API and its update command before claiming locked builds. JSON language-extension
+packages are still installed by package paths only; versioned *library* dependencies are a separate mechanism
+(§15.1.2) with its own lockfile, `frog.lock`.
 
 Activated syntaxes parse into intermediate extension nodes that never survive the lowering boundary: a pure,
 deterministic pass expands every extension into standard Froglet declarations (classes, structs, globals,
@@ -1498,8 +1499,9 @@ by two auto-includes are rejected. Auto-includes are linked to descriptor IDs an
 or frame-loop cost.
 
 Compilations whose source is embedded in memory retain the C# host's `exposeGlobally` behavior because they have no
-project directory to discover. `exclude` can still hide one of those globally exposed modules. Fetching packages
-and versioned manifest root declarations are not implemented; source resolution is an opt-in host API as above.
+project directory to discover. `exclude` can still hide one of those globally exposed modules. Fetching JSON
+extension packages is not implemented; their source resolution is an opt-in host API as above. Library packages,
+fetched and installed by the `frog` tool, are §15.1.2.
 
 ### 15.1.1 Host Module Providers, Editions, and Manifest Directives
 
@@ -1538,8 +1540,50 @@ recorded on the compilation result and the syntax tree. Either form requires `Bo
 manifest lines (for example `web`, `server`, `db`). All claimed lines of a manifest are passed, in order, to the
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
-`startup`, `edition`) cannot be claimed, and a first word no provider claims is still rejected with `FLET1501`, so
-existing manifests parse exactly as before.
+`startup`, `edition`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
+`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`) cannot be claimed, and a first
+word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.
+
+### 15.1.2 Library Packages
+
+A project can depend on Froglet libraries published to a registry, and publish itself as one. The `frog` tool
+(`Tools/FrogCli`) resolves, installs and publishes; the compiler only reads its results. The complete reference —
+commands, registry protocol, archive format — is `Docs/PACKAGES.md`.
+
+**Manifest.** The package lines extend `froglet.fletproj`:
+
+```text
+name        json                      # lowercase identifier, not a keyword; also the import root
+version     1.2.0                     # full SemVer
+froglet     0.1                       # minimum language version
+description Écrire du JSON            # also license, author (repeatable), repository, keywords, registry
+dependency  texte ^0.3.1              # the range is the rest of the line
+native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so
+```
+
+`name` and `version` make a project publishable. A `froglet` value newer than the compiler is an error.
+Dependency ranges are npm-style (`FletVersionRange`): exact, `^`, `~`, partial and `x`/`*` wildcards,
+comparators joined by spaces, hyphen ranges and `||` alternatives; a prerelease only satisfies a range naming a
+prerelease of the same `major.minor.patch`. `native` declares one shipped file per (library, .NET runtime
+identifier); it is metadata for the C FFI, nothing loads it here. Diagnostics: `FLET1513` name, `FLET1514`
+version, `FLET1515` language version, `FLET1516` dependency, `FLET1512` native line (shared with the `native
+<library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry. `FletProjectManifest.ParsePackageManifest` reads a dependency's manifest
+tolerantly, skipping host-claimed directive lines.
+
+**Lock and install.** `frog.lock` (JSON format 1, next to the manifest, committed) records the manifest's ranges
+(`requires`) and every package of the graph with its exact version, `sha256:` archive integrity, declared language
+version and the exact versions of its dependencies; its bytes are deterministic. Packages are unpacked into
+`.frog/packages/<name>/` (not committed).
+
+**Compilation.** When the manifest declares dependencies or a `frog.lock` exists, the compiler loads the
+installed set before parsing modules: a missing lock (`FLET1730`), a malformed lock (`FLET1731`), a lock that no
+longer matches the manifest (`FLET1732`) or a package missing or differing from the lock (`FLET1733`) stops
+compilation with a message naming the `frog` command to run. A package folder is a source root owning the
+namespace of its name. A dotted module path resolves first in the importing module's own root (the entry folder,
+or the package folder for package modules), then, when its first segment names an installed package, inside that
+package (`json` → `json.flet`, `json.lexer` → `json/lexer.flet`) — only if the importer declares that package: the
+project in its manifest, a package in its own (`FLET1734` otherwise). Package modules use their own manifest's
+auto-includes; one the host does not register is `FLET1735`. Projects without dependencies or lock are unaffected.
 
 ### 15.2 C# Binding Exports
 
@@ -1645,6 +1689,13 @@ FLET1503 project manifest cannot be read
 FLET1504 auto-included native module is not registered by the host
 FLET1507 invalid feature authorization in froglet.fletproj
 FLET1508 duplicate feature authorization in froglet.fletproj
+FLET1512 invalid or duplicate native library line
+FLET1513 invalid package name in froglet.fletproj
+FLET1514 invalid package version in froglet.fletproj
+FLET1515 invalid or unsupported Froglet language version in froglet.fletproj
+FLET1516 invalid, duplicate or self-referencing dependency
+FLET1517 repeated or empty package metadata line
+FLET1518 invalid registry line
 FLET1601 feature manifest is not installed
 FLET1701 invalid package JSON document or schema violation
 FLET1702 package requires an incompatible Froglet version
@@ -1666,6 +1717,12 @@ FLET1717 internal: extension node survived the lowering boundary
 FLET1718 extension construct does not match its declared pattern
 FLET1719 invalid or unsupported froglet.lock
 FLET1720 froglet.lock does not match current roots, package content, or dependency graph
+FLET1730 project declares library dependencies but has no frog.lock
+FLET1731 invalid or unreadable frog.lock
+FLET1732 frog.lock does not match the manifest dependencies
+FLET1733 locked library package missing from .frog/packages or different from the lock
+FLET1734 import of a library package the importer does not declare as a dependency
+FLET1735 library package auto-includes a native module the host does not register
 FLET1602 feature is not authorized by froglet.fletproj
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module

@@ -233,6 +233,12 @@ Primary evidence: the feature-manifest types under `Froglet`, project loading, a
 - [x] Opt-in host-supplied `IFletPackageSource` candidates, safe local project source, deterministic backtracking
   selection, and stable `froglet.lock` serialization and verification (`FLET1719`–`FLET1720`); no network or
   executable package loading. Explicit host/CLI wiring is still required: the compiler does not enforce locks.
+- [x] Library packages and the `frog` package manager (`Tools/FrogCli`, `Froglet.Packages`, `Docs/PACKAGES.md`):
+  `name`/`version`/`froglet`/`dependency`/`native` manifest lines (`FLET1512`–`FLET1518`), npm-style version ranges,
+  a backtracking resolver with conflict explanations, a deterministic `frog.lock` with SHA-256 integrity, folder and
+  HTTP registries plus a self-hostable server, a content-addressed cache, and compiler resolution of `import` /
+  `include` through installed packages restricted to declared dependencies (`FLET1730`–`FLET1735`); commands
+  `init`, `add`, `remove`, `install`, `update`, `list`, `search`, `publish`, `run`, `registry serve`
 - [x] `use`-driven activation of package features through the existing authorization pipeline, scanned before
   parsing so activated keywords parse through controlled JSON-declared pattern shapes
 - [x] Pattern model: keyword, punctuation, identifier, qualifiedName, typeReference, parameterList, expression,
