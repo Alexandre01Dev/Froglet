@@ -93,6 +93,30 @@ What this does not establish: how much of the 40x is the collector and how much 
 the runtime helpers. Allocating 12x the bytes does not account for 40x the time on its own, so some of it is
 dispatch and boxing. Separating the two needs a third measurement, not an argument.
 
+### The same kernel after one fix, 2026-11-20
+
+This table is what made the one above worth writing. `TryGetGenericArguments` was building a prefix string on
+every call, before the test that fails for every ordinary type name — and that test runs once per field of
+every record construction. Removing the concatenation changed nothing about what the check decides:
+
+| Runtime | Median | vs C# | Allocated | vs C# |
+|---|---|---|---|---|
+| Native C# | 4.679 ms | 1.00 | 33 600 000 B | 1.00 |
+| Froglet IL | 143.554 ms | 30.68 | 216 000 000 B | **6.43** |
+| Froglet VM | 350.997 ms | 75.02 | 206 400 000 B | **6.14** |
+
+The IL tier allocates half of what it did, the VM 2.4x less, and the native column is unchanged as it must
+be. The allocation ratio of the whole kernel went from 12.14x to 6.43x on one line.
+
+**And the time barely moved**, which is the more useful half of the result. Per-operation probing puts record
+construction at about 1 microsecond for two fields, roughly 3000 cycles, after its allocation was halved: so
+building a record is not allocation-bound. A record with a single `Any` field costs about 470 ns, which
+suggests 250-500 ns *per field* for what should be a type test. Reading the code points at the string-keyed
+definition lookup and the name comparisons that follow, but that does not account for 3000 cycles, so the
+cause is not established. The next step is a profiler, and a cheap first question: does the same construction
+cost the same microsecond on the VM? If it does, the cost is in the shared runtime path; if not, it is in the
+IL tier's helper plumbing.
+
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
 floating-point kernels should be reported separately rather than merged into this baseline.
