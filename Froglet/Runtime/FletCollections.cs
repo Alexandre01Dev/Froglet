@@ -1,32 +1,105 @@
+using System.Collections;
+
 namespace Froglet.Runtime;
 
-internal sealed class FletList(long identity, IEnumerable<FletValue> values)
+/// <summary>A Froglet list: an identity, its elements, and a version that iteration watches.</summary>
+/// <remarks>
+/// <para>
+/// The elements live in an array this list owns, rather than in a <see cref="List{T}"/>. A wrapper would cost
+/// its own object and, worse, a copy: both backends build the elements into an array before calling here —
+/// the virtual machine off its stack, the typed IL with a <c>newarr</c> — so a list of three held two arrays
+/// of identical content. <see cref="Adopt"/> takes that array instead of copying it, which brought a list of
+/// three from 264 bytes to 136.
+/// </para>
+/// <para>
+/// A list is mutable, so it grows; <see cref="Values"/> is this list seen as a read-only view, which costs
+/// nothing where returning a separate collection would.
+/// </para>
+/// </remarks>
+internal sealed class FletList : IReadOnlyList<FletValue>
 {
-    private readonly List<FletValue> _values = [.. values];
+    private FletValue[] _items;
+    private int _count;
 
-    public long Identity { get; } = identity;
+    /// <summary>Builds a list from elements the caller keeps; they are copied into this list's own array.</summary>
+    public FletList(long identity, IEnumerable<FletValue> values)
+    {
+        Identity = identity;
+        if (values.TryGetNonEnumeratedCount(out int known))
+        {
+            _items = known == 0 ? [] : new FletValue[known];
+            foreach (FletValue value in values)
+                _items[_count++] = value;
+            return;
+        }
 
-    public int Count => _values.Count;
+        _items = [];
+        foreach (FletValue value in values)
+        {
+            EnsureRoom();
+            _items[_count++] = value;
+        }
+    }
+
+    private FletList(long identity, FletValue[] ownedItems)
+    {
+        Identity = identity;
+        _items = ownedItems;
+        _count = ownedItems.Length;
+    }
+
+    /// <summary>
+    /// Builds a list over an array the caller gives up. The array must be freshly allocated and reachable
+    /// from nowhere else, since this list writes through it.
+    /// </summary>
+    internal static FletList Adopt(long identity, FletValue[] ownedItems) => new(identity, ownedItems);
+
+    public long Identity { get; }
+
+    public int Count => _count;
 
     public int Version { get; private set; }
 
     public FletValue this[int index]
     {
-        get => _values[index];
+        get
+        {
+            if ((uint)index >= (uint)_count)
+                throw new ArgumentOutOfRangeException(nameof(index));
+            return _items[index];
+        }
         set
         {
-            _values[index] = value;
+            if ((uint)index >= (uint)_count)
+                throw new ArgumentOutOfRangeException(nameof(index));
+            _items[index] = value;
             Version++;
         }
     }
 
-    public IReadOnlyList<FletValue> Values => _values;
+    public IReadOnlyList<FletValue> Values => this;
 
     public void Add(FletValue value)
     {
-        _values.Add(value);
+        EnsureRoom();
+        _items[_count++] = value;
         Version++;
     }
+
+    private void EnsureRoom()
+    {
+        if (_count < _items.Length)
+            return;
+        Array.Resize(ref _items, _items.Length == 0 ? 4 : _items.Length * 2);
+    }
+
+    public IEnumerator<FletValue> GetEnumerator()
+    {
+        for (int index = 0; index < _count; index++)
+            yield return _items[index];
+    }
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 
     // Only Lists splice; active-path tracking permits shared sublists but rejects cycles.
     public bool TryAppendChildren(FletValue value)
@@ -64,24 +137,38 @@ internal sealed class FletList(long identity, IEnumerable<FletValue> values)
 
     public FletValue RemoveAt(int index)
     {
-        FletValue value = _values[index];
-        _values.RemoveAt(index);
+        if ((uint)index >= (uint)_count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        FletValue value = _items[index];
+        Array.Copy(_items, index + 1, _items, index, _count - index - 1);
+        // Cleared rather than left behind: a removed element must not keep what it referenced alive.
+        _items[--_count] = default;
         Version++;
         return value;
     }
 
     public void Clear()
     {
-        if (_values.Count == 0)
+        if (_count == 0)
             return;
 
-        _values.Clear();
+        Array.Clear(_items, 0, _count);
+        _count = 0;
         Version++;
     }
 
-    public bool Contains(FletValue value) => _values.Contains(value);
+    public bool Contains(FletValue value) => IndexOf(value) >= 0;
 
-    public int IndexOf(FletValue value) => _values.IndexOf(value);
+    public int IndexOf(FletValue value)
+    {
+        for (int index = 0; index < _count; index++)
+        {
+            if (_items[index].Equals(value))
+                return index;
+        }
+
+        return -1;
+    }
 }
 
 internal sealed class FletMap

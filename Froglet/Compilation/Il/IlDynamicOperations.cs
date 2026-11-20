@@ -388,8 +388,10 @@ public static class IlDynamicOperations
         return FletValue.FromObjectFieldReference(target, fieldSlot);
     }
 
+    // The emitter allocates this array with `newarr` on every execution and drops it here, so the list takes
+    // it instead of copying it.
     public static FletValue CreateList(int contextId, FletValue[] values) =>
-        Contexts[contextId].CreateList(values);
+        Contexts[contextId].CreateListOwning(values);
 
     public static void AppendChildren(FletValue target, FletValue value)
     {
@@ -964,6 +966,13 @@ public static class IlDynamicOperations
 
         public FletValue CreateList(IEnumerable<FletValue> values) =>
             FletValue.FromList(new FletList(_nextIdentity++, values));
+
+        /// <summary>
+        /// Builds a list over an array the caller gives up, saving the copy. The array must be freshly
+        /// allocated and reachable from nowhere else.
+        /// </summary>
+        public FletValue CreateListOwning(FletValue[] ownedValues) =>
+            FletValue.FromList(FletList.Adopt(_nextIdentity++, ownedValues));
 
         public FletValue CreateMap(IReadOnlyList<FletValue> values)
         {
