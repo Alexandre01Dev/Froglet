@@ -37,7 +37,7 @@ namespace Froglet.Compilation.C;
 /// and the measurement comes before the optimisation rather than after it.
 /// </para>
 /// </remarks>
-internal sealed class CFunctionEmitter(
+internal sealed partial class CFunctionEmitter(
     BytecodeModule module,
     TypedFunction typed,
     int functionId,
@@ -468,7 +468,7 @@ internal sealed class CFunctionEmitter(
             if (!TryGetCType(typed.ReturnType, "return type", out string? returnType, out reason))
                 return false;
             builder.Append("    ").Append(returnType).Append(' ').Append(ResultName)
-                .AppendLine(returnType == "FrogletValue" ? " = froglet_null();" : " = 0;");
+                .AppendLine(returnType == "FrogletValue" ? " = froglet_null();" : IsStructType(returnType!) ? " = {0};" : " = 0;");
         }
 
         builder.AppendLine();
@@ -577,7 +577,7 @@ internal sealed class CFunctionEmitter(
 
             if (_fused.Contains(index))
                 continue;
-            if (!TryEmitInstruction(index, module.Instructions[index], state, out reason))
+            if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
                 return false;
             if (module.Instructions[index].OpCode is OpCode.Jump or OpCode.Return)
                 _reachable = false;

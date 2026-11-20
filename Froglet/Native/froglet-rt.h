@@ -1277,4 +1277,115 @@ static inline int64_t froglet_list_index_of_bool(const FrogletList *list, bool v
     return -1;
 }
 
+/* ======================================================================================================
+ * BEGIN sum types and errors: enums, Result, Optional, and try/catch/finally/throw.
+ *
+ * An enum whose payloads are all scalars is not a cell at all: the emitter declares a value struct per enum,
+ * a tag and the payload fields, and passes it by value like any C struct, so clang takes it apart into
+ * registers exactly as it does a hand-written tagged union. Nothing for that is needed here.
+ *
+ * What is needed here is the error half. A failure in Froglet — a `throw`, or any runtime error such as an
+ * overflow — is catchable, and it travels natively the way every failure already does: in the FrogletStatus,
+ * out through each function's single epilogue. A `try` body's failures jump to its handler instead of the
+ * epilogue, and that is the only difference. No setjmp, no longjmp: a longjmp out of a frame skips the
+ * releases that frame owes, which on reference-counted values is a leak at best (see
+ * Tools/FrogletBenchmarks/Suite/Kernels/exceptions.longjmp.c, which is also 500 times slower).
+ * ====================================================================================================== */
+
+/* The interpreter's codes for the failures this section introduces. */
+#define FROGLET_ENUM_PAYLOAD "FLET2001"
+#define FROGLET_THROWN_VALUE "FLET4000"
+#define FROGLET_LEAVE_CATCH "FLET9025"
+#define FROGLET_BARE_THROW "FLET9026"
+
+/*
+ * An Error value: what `Error(code, message)` makes and what a catch clause receives. It is the status's own
+ * two fields, so catching a failure is a copy and throwing one is a copy back. Both strings have static
+ * storage duration, as every status string does — a code and a message are literals in the emitted unit or
+ * in this header — so the value owns nothing and needs no release.
+ */
+typedef struct froglet_error_value {
+    const char *code;
+    const char *message;
+} froglet_error_value;
+
+/*
+ * Whether a handler may receive a failure. The interpreter turns every runtime error into a catchable Error,
+ * with four exceptions: running out of memory is a .NET OutOfMemoryException that never reaches its handlers;
+ * a value of the wrong kind in a typed slot is an InvalidOperationException, reported outside every handler;
+ * and LEAVE_CATCH or a bare `throw` with no caught error are returned directly rather than thrown. The
+ * emitter refuses an Error constructed with one of these four codes, so a code alone tells them apart.
+ */
+static inline bool froglet_catchable(const FrogletStatus *status) {
+    return strcmp(status->code, FROGLET_OUT_OF_MEMORY) != 0 &&
+        strcmp(status->code, FROGLET_KIND_MISMATCH) != 0 &&
+        strcmp(status->code, FROGLET_LEAVE_CATCH) != 0 &&
+        strcmp(status->code, FROGLET_BARE_THROW) != 0;
+}
+
+/* Ordinal equality of two static strings, which is .NET's string equality for text that encodes to UTF-8. */
+static inline bool froglet_cstr_equals(const char *left, const char *right) {
+    return left == right || strcmp(left, right) == 0;
+}
+
+/*
+ * The caught-error stack, which is the interpreter's `_caughtErrors` reproduced rather than approximated.
+ * A handler pushes the error it receives, LEAVE_CATCH pops it, and a bare `throw` rethrows and pops the top.
+ * The interpreter does not pop on every way out of a catch block — a `return` inside one leaves its entry
+ * behind — so a bare `throw` further out can rethrow an error other than the one its own catch received.
+ * Reproducing the stack is what keeps the native answer equal to the interpreter's in that case too.
+ *
+ * Static per unit, like everything else in this header, because a unit is one thread's code.
+ */
+FROGLET_MAYBE_UNUSED static froglet_error_value *froglet_caught_errors;
+FROGLET_MAYBE_UNUSED static int64_t froglet_caught_count;
+FROGLET_MAYBE_UNUSED static int64_t froglet_caught_capacity;
+
+/* Takes the failure out of the status, which is how a handler starts: the status is clean again. */
+static inline froglet_error_value froglet_catch(FrogletStatus *status) {
+    froglet_error_value caught = { status->code, status->message };
+    status->code = NULL;
+    status->message = NULL;
+    return caught;
+}
+
+static inline bool froglet_caught_push(froglet_error_value error, FrogletStatus *status) {
+    if (froglet_caught_count == froglet_caught_capacity) {
+        int64_t grown = froglet_caught_capacity < 8 ? 8 : froglet_caught_capacity * 2;
+        froglet_error_value *errors = (froglet_error_value *)realloc(
+            froglet_caught_errors, (size_t)grown * sizeof(froglet_error_value));
+        if (errors == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The caught-error stack could not grow.");
+            return false;
+        }
+        froglet_caught_errors = errors;
+        froglet_caught_capacity = grown;
+    }
+    froglet_caught_errors[froglet_caught_count++] = error;
+    return true;
+}
+
+static inline bool froglet_leave_catch(FrogletStatus *status) {
+    if (froglet_caught_count == 0) {
+        froglet_fail(status, FROGLET_LEAVE_CATCH, "LEAVE_CATCH was executed without an active caught error.");
+        return false;
+    }
+    froglet_caught_count--;
+    return true;
+}
+
+/* A bare `throw`: the top caught error fails again, and leaves the stack. Always reports a failure. */
+static inline void froglet_rethrow(FrogletStatus *status) {
+    if (froglet_caught_count == 0) {
+        froglet_fail(status, FROGLET_BARE_THROW, "A bare throw was executed without an active caught error.");
+        return;
+    }
+    froglet_error_value error = froglet_caught_errors[--froglet_caught_count];
+    froglet_fail(status, error.code, error.message);
+}
+
+/* ====================================================================================================== *
+ * END sum types and errors.
+ * ====================================================================================================== */
+
 #endif /* FROGLET_RT_H */
