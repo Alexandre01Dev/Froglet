@@ -165,29 +165,16 @@ internal sealed class SuiteRunner(SuiteSettings settings, TextWriter log)
             return Contender.Declined(measurement);
         }
 
-        // The compiled function is held for as long as its delegate is called. The IL tier keeps the methods
-        // it generated for class methods and function values behind weak references, so a host holding only
-        // the delegate loses them at the next collection and the kernel fails with FLET2404 or FLET2028 —
-        // which the suite's own GC.Collect between columns reliably provokes.
-        FletIlCompiledFunction compiled = compilation.Function!;
+        // Only the delegate is kept, as a host keeps it. The suite collects between columns, so a generated
+        // method the IL tier failed to keep alive would show up here as FLET2404 or FLET2028.
         if (kernel.ResultKind == KernelResultKind.Float)
         {
-            Func<long, double> function = compiled.CreateDelegate<Func<long, double>>();
-            return Contender.InProcess(measurement, () =>
-            {
-                long bits = BitConverter.DoubleToInt64Bits(function(iterations));
-                GC.KeepAlive(compiled);
-                return bits;
-            });
+            Func<long, double> function = compilation.Function!.CreateDelegate<Func<long, double>>();
+            return Contender.InProcess(measurement, () => BitConverter.DoubleToInt64Bits(function(iterations)));
         }
 
-        Func<long, long> integer = compiled.CreateDelegate<Func<long, long>>();
-        return Contender.InProcess(measurement, () =>
-        {
-            long checksum = integer(iterations);
-            GC.KeepAlive(compiled);
-            return checksum;
-        });
+        Func<long, long> integer = compilation.Function!.CreateDelegate<Func<long, long>>();
+        return Contender.InProcess(measurement, () => integer(iterations));
     }
 
     private Contender PrepareNativeC(SuiteKernel kernel, BytecodeModule module, FletHost host)

@@ -673,8 +673,11 @@ What the suite shows that the seven tuned kernels could not:
    `string-build` (2.62x), and the runtime-shaped C — heap strings, heap environments — sits at 2.06x C# overall:
    the representation, not the language, is what costs.
 
-Two defects in the measurement itself were found and fixed on the way, both recorded in the methodology above:
-C# measured on tier-0 code before the 250 ms first warm-up, and the IL column losing its generated methods at
-the first collection because `IlExecutionContext` holds them behind weak references
-(`Froglet/Compilation/Il/IlDynamicOperations.cs:731`). The second is a bug in the IL tier for any host that
-keeps only the delegate; it is not fixed here.
+Two defects were found on the way. One was in the measurement: C# was measured on tier-0 code until the 250 ms
+first warm-up recorded in the methodology above. The other was in the IL tier, for any host: the context the
+generated code calls back into held its class methods and function values only weakly, so a host keeping just
+the delegate lost them at the next collection and failed with `FLET2404` or `FLET2028` — the suite's own
+collection between columns provoked it on every object and closure kernel. The run above was taken with the
+compiled function held alive as a workaround. The bug was fixed afterwards in `dea9ee5a`: the method table
+now belongs to the context lease, which the generated type holds, so it lives as long as the code can be
+called and no longer, and the suite now keeps only the delegate.
