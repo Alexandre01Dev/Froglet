@@ -82,5 +82,8 @@ public enum OpCode : byte
     /// and pushes its result (<c>null</c> for a <c>Void</c> one). It is only ever the body of the function an
     /// <c>extern</c> declaration compiles to, so its arguments have already met the parameter contracts.
     /// </summary>
-    CallExtern
+    CallExtern,
+
+    /// <summary>Pushes an empty Set, Deque or PriorityQueue; the operand is its <c>FletValueKind</c>.</summary>
+    CreateCollection
 }

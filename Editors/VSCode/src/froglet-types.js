@@ -92,6 +92,10 @@ function typeArguments(typeName) {
   return result;
 }
 
+// The mutable, invariant collections: List and Map, and the element collections beside them.
+const ELEMENT_COLLECTIONS = ["Set", "Deque", "PriorityQueue"];
+const MUTABLE_COLLECTIONS = ["List", "Map", ...ELEMENT_COLLECTIONS];
+
 function genericBase(typeName) {
   return withoutNullable(typeName)?.split("<", 1)[0] ?? typeName;
 }
@@ -145,7 +149,7 @@ function isTypeAssignable(source, target) {
   }
   const sourceBase = genericBase(source);
   const targetBase = genericBase(target);
-  if (["List", "Map"].includes(sourceBase) && ["List", "Map"].includes(targetBase)) {
+  if (MUTABLE_COLLECTIONS.includes(sourceBase) && MUTABLE_COLLECTIONS.includes(targetBase)) {
     if (sourceBase !== targetBase) return false;
     const sourceArgs = typeArguments(source);
     const targetArgs = typeArguments(target);
@@ -162,6 +166,7 @@ function listElementType(typeName) {
 
 function runtimeType(typeName) {
   const base = withoutNullable(typeName);
+  if (ELEMENT_COLLECTIONS.includes(genericBase(base))) return genericBase(base);
   return isListType(base) ? "List" : isMapType(base) ? "Map" : isOptionalType(base) ? "Optional" : base;
 }
 
