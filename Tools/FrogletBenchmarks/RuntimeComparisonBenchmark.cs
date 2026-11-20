@@ -24,6 +24,30 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         Int checksum = kernel(iterationCount);
         """;
 
+    /// <summary>
+    /// The allocation kernel: a record, a copy-with update and a list per iteration, then thrown away. It is
+    /// the shape of a frame that builds data and drops it, which is where a collector costs something and
+    /// where the integer kernel says nothing.
+    /// </summary>
+    private const string AllocationFrogletSource = """
+        record Box { value: Int, tag: Int }
+
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                var box = Box(value: index % 97, tag: index % 7);
+                var moved = box with { value: box.value + 1 };
+                var items = [box.value, moved.value, moved.tag];
+                checksum += items[0] + items[1] + items[2];
+                index += 1;
+            }
+            return checksum;
+        }
+
+        Int checksum = kernel(iterationCount);
+        """;
+
     private const string PythonSource = """
         import sys
         import time
@@ -65,26 +89,33 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         BenchmarkResult native = RunNative();
         BenchmarkResult frogletIl = RunFrogletIl();
         BenchmarkResult froglet = RunFroglet();
-        BenchmarkResult? python = await RunPythonAsync();
+        // Python runs only for the integer kernel. Its allocation behaviour is a different question, and
+        // mixing it in would add noise to the one this kernel exists to answer.
+        BenchmarkResult? python = options.Kernel == BenchmarkKernel.Integer
+            ? await RunPythonAsync()
+            : null;
         ValidateChecksums(native, frogletIl, froglet, python);
         PrintResults(native, frogletIl, froglet, python);
-        return python is null ? 3 : 0;
+        return options.Kernel == BenchmarkKernel.Integer && python is null ? 3 : 0;
     }
 
     private BenchmarkResult RunNative()
     {
         for (int index = 0; index < options.WarmupCount; index++)
-            NativeKernel(options.Iterations);
+            RunSelectedNativeKernel(options.Iterations);
 
         List<double> elapsed = new(options.RepeatCount);
         long checksum = 0;
         for (int index = 0; index < options.RepeatCount; index++)
         {
             long start = Stopwatch.GetTimestamp();
-            checksum = NativeKernel(options.Iterations);
+            checksum = RunSelectedNativeKernel(options.Iterations);
             elapsed.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
-        return new BenchmarkResult("Native C#", checksum, elapsed);
+
+        return new BenchmarkResult(
+            "Native C#", checksum, elapsed, AllocatedBytes: MeasureAllocatedBytes(
+                () => RunSelectedNativeKernel(options.Iterations)));
     }
 
     private BenchmarkResult RunFrogletIl()
@@ -106,7 +137,9 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
             checksum = kernel(options.Iterations);
             elapsed.Add(Stopwatch.GetElapsedTime(start).TotalMilliseconds);
         }
-        return new BenchmarkResult("Froglet IL", checksum, elapsed);
+        return new BenchmarkResult(
+            "Froglet IL", checksum, elapsed, AllocatedBytes: MeasureAllocatedBytes(
+                () => kernel(options.Iterations)));
     }
 
     private BenchmarkResult RunFroglet()
@@ -115,7 +148,12 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         FletVirtualMachine vm = new(CompileFrogletModule(host), host);
         FletExecutionOptions executionOptions = new()
         {
-            InstructionBudget = Math.Max(1_000_000L, options.Iterations * 32L + 10_000L)
+            // Per-iteration cost differs by kernel: the allocation one builds a record, a copy and a list
+            // where the integer one does arithmetic, so the budget follows the kernel instead of being a
+            // constant that happens to fit the first workload written.
+            InstructionBudget = Math.Max(
+                1_000_000L,
+                options.Iterations * (options.Kernel == BenchmarkKernel.Allocation ? 256L : 32L) + 10_000L)
         };
         for (int index = 0; index < options.WarmupCount; index++)
             EnsureSuccess(vm.Execute(executionOptions));
@@ -134,12 +172,17 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
                 throw new InvalidOperationException("Froglet benchmark did not expose its checksum global.");
             checksum = value.AsInteger();
         }
-        return new BenchmarkResult("Froglet VM", checksum, elapsed, executedInstructions);
+        return new BenchmarkResult(
+            "Froglet VM", checksum, elapsed, executedInstructions,
+            MeasureAllocatedBytes(() => EnsureSuccess(vm.Execute(executionOptions))));
     }
 
     private BytecodeModule CompileFrogletModule(FletHost? host = null)
     {
-        string source = $"Int iterationCount = {options.Iterations};{Environment.NewLine}{FrogletSource}";
+        string kernelSource = options.Kernel == BenchmarkKernel.Allocation
+            ? AllocationFrogletSource
+            : FrogletSource;
+        string source = $"Int iterationCount = {options.Iterations};{Environment.NewLine}{kernelSource}";
         FletHost compilationHost = host ?? new FletHostBuilder().Build();
         FletCompilationResult compilation = FletCompilation
             .Create(source, "benchmark.flet")
@@ -230,6 +273,48 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         return checksum;
     }
 
+    /// <summary>A record with value semantics, so the C# side allocates what the Froglet side allocates.</summary>
+    private sealed record Box(long Value, long Tag);
+
+    /// <summary>
+    /// The C# counterpart of the allocation kernel. It deliberately allocates: a record, its copy-with update
+    /// and an array per iteration. Writing it with structs and no allocation would measure a different program
+    /// and flatter C# for a choice Froglet cannot make.
+    /// </summary>
+    private static long AllocationNativeKernel(int iterations)
+    {
+        long checksum = 0;
+        for (long index = 0; index < iterations; index++)
+        {
+            Box box = new(index % 97, index % 7);
+            Box moved = box with { Value = box.Value + 1 };
+            long[] items = [box.Value, moved.Value, moved.Tag];
+            checksum += items[0] + items[1] + items[2];
+        }
+
+        return checksum;
+    }
+
+    private long RunSelectedNativeKernel(int iterations) => options.Kernel == BenchmarkKernel.Allocation
+        ? AllocationNativeKernel(iterations)
+        : NativeKernel(iterations);
+
+    /// <summary>
+    /// Bytes the managed heap received during one pass of a kernel, on this thread. It separates two costs a
+    /// single duration cannot: how much a runtime allocates, and how fast its path is. The counter is
+    /// per-thread, so another thread's work cannot be charged to this one.
+    /// </summary>
+    private static long MeasureAllocatedBytes(Action pass)
+    {
+        pass();
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        GC.Collect();
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        pass();
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
     private static void EnsureSuccess(FletExecutionResult result)
     {
         if (!result.IsSuccess)
@@ -256,14 +341,20 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         BenchmarkResult froglet,
         BenchmarkResult? python)
     {
-        Console.WriteLine($"{"Runtime",-24} {"Median",12} {"Minimum",12} {"vs C#",10}");
-        Console.WriteLine(new string('-', 62));
+        Console.WriteLine(
+            $"{"Runtime",-24} {"Median",12} {"Minimum",12} {"vs C#",10} {"Allocated",16} {"vs C#",10}");
+        Console.WriteLine(new string('-', 92));
         foreach (BenchmarkResult result in new[] { native, frogletIl, froglet }
                      .Concat(python is null ? [] : [python]))
         {
             double ratio = result.Median / native.Median;
+            string allocated = result.AllocatedBytes is long bytes ? $"{bytes:N0} B" : "not measured";
+            string allocationRatio = result.AllocatedBytes is long own && native.AllocatedBytes is long baseline
+                ? baseline == 0 ? "n/a" : $"{(double)own / baseline,0:F2}x"
+                : "";
             Console.WriteLine(
-                $"{result.Runtime,-24} {result.Median,9:F3} ms {result.Minimum,9:F3} ms {ratio,9:F2}x");
+                $"{result.Runtime,-24} {result.Median,9:F3} ms {result.Minimum,9:F3} ms {ratio,9:F2}x " +
+                $"{allocated,16} {allocationRatio,10}");
         }
         Console.WriteLine();
         Console.WriteLine($"Checksum: {native.Checksum}");

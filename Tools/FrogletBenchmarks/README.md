@@ -22,6 +22,17 @@ not a rendering, ECS, garbage-collection, or native-call benchmark. Add separate
 than drawing general engine conclusions from this first arithmetic comparison. The initial IL tier does not yet
 include instruction-budget polling; that cost must be measured when backedge polling is implemented.
 
+## Kernels
+
+`--kernel integer` (the default) runs integer arithmetic in a loop. `--kernel allocation` builds a record, a
+copy-with update and a list per iteration and drops them, which is the shape of a frame that allocates. They
+answer different questions and are never merged into one table; Python runs only for the integer kernel,
+because its allocation behaviour is a separate question.
+
+The C# side of the allocation kernel allocates on purpose — a record, its copy and an array per iteration.
+Writing it with structs and no allocation would measure a different program and flatter C# for a choice
+Froglet cannot make today.
+
 ## Recorded measurements
 
 Kept here so a later change has something to be compared against, not as a claim about the engine. The kernel
@@ -52,6 +63,35 @@ that. A measurement isolating a single commit would need its own run.
 What this benchmark does not measure, and what matters most for the native port: the gap between the two
 Froglet columns is about 129x here. Every fallback closed in the IL backend moves a function from the slower
 column to the faster one, which is the value of that work — not a speed-up of code that already compiled.
+
+### The allocation kernel, 2026-11-20
+
+Same machine and settings as above, `--kernel allocation --iterations 300000 --warmups 3 --repeats 7`.
+
+| Runtime | Median | vs C# | Allocated | vs C# | Bytes per iteration |
+|---|---|---|---|---|---|
+| Native C# | 4.535 ms | 1.00 | 33 600 000 B | 1.00 | 112 |
+| Froglet IL | 180.802 ms | **39.87** | 408 000 000 B | **12.14** | 1 360 |
+| Froglet VM | 401.821 ms | 88.61 | 494 400 960 B | 14.71 | 1 648 |
+
+For comparison the integer kernel allocates **nothing** at all: 0 B for native C# and for Froglet IL, 960 B
+for the VM over two million iterations. It was therefore structurally unable to say anything about the cost
+of the collector, and the 1.41x it reports for the IL tier must not be quoted as "Froglet's speed".
+
+Three things this table says, which the first one could not:
+
+1. **The IL tier is 40x native C# on work that builds data**, not 1.4x. The gap between the two figures is
+   the whole difference between an allocation-free loop and a frame that allocates.
+2. **The headroom is not in the interpreter.** Between IL and the VM there is 2.2x here, against roughly 130x
+   on the integer kernel. Removing interpretation buys almost nothing on this workload; what costs is how
+   much is allocated and how values are represented.
+3. **Froglet allocates about 12x the bytes C# does for the same logical work** — 1 360 against 112 per
+   iteration. That number, not a duration, is the target: escape analysis and a frame arena attack it
+   directly, and so would native structs in a future backend.
+
+What this does not establish: how much of the 40x is the collector and how much is the dynamic path through
+the runtime helpers. Allocating 12x the bytes does not account for 40x the time on its own, so some of it is
+dispatch and boxing. Separating the two needs a third measurement, not an argument.
 
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
