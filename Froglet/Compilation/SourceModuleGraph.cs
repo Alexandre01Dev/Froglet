@@ -16,8 +16,10 @@ internal sealed class SourceModuleGraph
         IReadOnlyList<SourceText> sources,
         bool enforceAutoIncludes,
         FletFeatureRegistry features,
-        IReadOnlyList<FletProviderModuleInfo>? providerModules = null)
+        IReadOnlyList<FletProviderModuleInfo>? providerModules = null,
+        FletProjectSettings? projectSettings = null)
     {
+        ProjectSettings = projectSettings ?? FletProjectSettings.ForEmbeddedSource();
         Entry = entry;
         Modules = modules;
         Sources = sources;
@@ -25,6 +27,9 @@ internal sealed class SourceModuleGraph
         Features = features;
         ProviderModules = providerModules ?? Array.Empty<FletProviderModuleInfo>();
     }
+
+    /// <summary>The project settings this graph was resolved under, for project-level opt-ins.</summary>
+    public FletProjectSettings ProjectSettings { get; }
 
     /// <summary>Provider-backed modules (constant and generated) the graph depends on.</summary>
     public IReadOnlyList<FletProviderModuleInfo> ProviderModules { get; }
@@ -177,7 +182,8 @@ internal sealed class SourceModuleGraphBuilder
             builder._sources,
             projectSettings.EnforceAutoIncludes,
             new FletFeatureRegistry(builder._activeFeatures.Values),
-            builder._providerModules);
+            builder._providerModules,
+            projectSettings);
         return new SourceModuleGraphResult(graph, Array.Empty<Diagnostic>());
     }
 

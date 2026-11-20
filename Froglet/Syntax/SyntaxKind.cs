@@ -81,6 +81,7 @@ public enum SyntaxKind
     EnumKeyword,
     RecordKeyword,
     WithKeyword,
+    ExternKeyword,
     ExtendsKeyword,
     InitKeyword,
     PrivateKeyword,

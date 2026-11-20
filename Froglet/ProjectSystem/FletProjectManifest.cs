@@ -15,7 +15,8 @@ public sealed class FletProjectManifest
         FletProjectStartup? startup,
         IReadOnlyList<string>? packageReferences = null,
         FletEdition edition = FletEdition.Gradual,
-        IReadOnlyDictionary<string, object?>? directives = null)
+        IReadOnlyDictionary<string, object?>? directives = null,
+        IReadOnlyList<string>? nativeLibraries = null)
     {
         FilePath = filePath;
         AutoIncludes = autoIncludes.Select(include => include.ModuleName).ToArray();
@@ -25,7 +26,14 @@ public sealed class FletProjectManifest
         PackageReferences = packageReferences ?? Array.Empty<string>();
         Edition = edition;
         Directives = directives ?? new Dictionary<string, object?>(StringComparer.Ordinal);
+        NativeLibraries = nativeLibraries ?? Array.Empty<string>();
     }
+
+    /// <summary>
+    /// The native libraries this project's <c>extern</c> declarations may load, one <c>native &lt;library&gt;</c>
+    /// line each. A library not listed here is a compile error (FLET1851) in a project-governed compilation.
+    /// </summary>
+    public IReadOnlyList<string> NativeLibraries { get; }
 
     /// <summary>The project edition from <c>edition gradual|strict</c>; <see cref="FletEdition.Gradual"/> by default.</summary>
     /// <remarks>Stored only: the strict edition has no semantics yet.</remarks>

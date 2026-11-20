@@ -428,6 +428,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         if (error is not null)
                             throw new FletVmErrorException(error);
                         break;
+                    case OpCode.CallExtern:
+                        error = ExecuteExternCall(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
                     case OpCode.CreateObject:
                         error = ExecuteCreateObject(instruction);
                         if (error is not null)

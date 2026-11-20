@@ -860,7 +860,11 @@ public sealed class FletExtensionLowerer
                         function.CloseParenthesisToken,
                         function.ReturnTypeColonToken,
                         function.ReturnType,
-                        body);
+                        body,
+                        function.ExternKeyword,
+                        function.ExternLibrary,
+                        function.ExternAsKeyword,
+                        function.ExternSymbol);
             }
             case ConstructorDeclarationSyntax constructor:
             {

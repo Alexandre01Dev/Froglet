@@ -41,6 +41,7 @@ internal static class FletProjectManifestLoader
         List<FletProjectFeatureAuthorization> features = [];
         HashSet<string> authorizedFeatures = new(StringComparer.Ordinal);
         List<string> packageReferences = [];
+        List<string> nativeLibraries = [];
         FletProjectStartup? startup = null;
         int lineStart = 0;
 
@@ -59,6 +60,7 @@ internal static class FletProjectManifestLoader
                 features,
                 authorizedFeatures,
                 packageReferences,
+                nativeLibraries,
                 ref startup,
                 ref edition,
                 providersByKeyword,
@@ -88,7 +90,8 @@ internal static class FletProjectManifestLoader
             startup,
             packageReferences,
             edition ?? FletEdition.Gradual,
-            directives);
+            directives,
+            nativeLibraries);
         return new FletProjectManifestResult(manifest, Array.Empty<Diagnostic>());
     }
 
@@ -116,7 +119,7 @@ internal static class FletProjectManifestLoader
 
     private static readonly HashSet<string> BuiltInKeywords = new(StringComparer.Ordinal)
     {
-        "include", "feature", "package", "startup", "edition"
+        "include", "feature", "package", "startup", "edition", "native"
     };
 
     private static Dictionary<string, object?> RunDirectiveProviders(
@@ -221,6 +224,7 @@ internal static class FletProjectManifestLoader
         List<FletProjectFeatureAuthorization> features,
         HashSet<string> authorizedFeatures,
         List<string> packageReferences,
+        List<string> nativeLibraries,
         ref FletProjectStartup? startup,
         ref FletEdition? edition,
         Dictionary<string, IFletManifestDirectiveProvider> providersByKeyword,
@@ -257,6 +261,12 @@ internal static class FletProjectManifestLoader
         if (string.Equals(parts[0], "edition", StringComparison.Ordinal))
         {
             ParseEdition(parts, source, span, ref edition, diagnostics);
+            return;
+        }
+
+        if (string.Equals(parts[0], "native", StringComparison.Ordinal))
+        {
+            ParseNativeLibrary(parts, source, span, nativeLibraries, diagnostics);
             return;
         }
 
@@ -303,7 +313,7 @@ internal static class FletProjectManifestLoader
         {
             diagnostics.Report(
                 "FLET1501",
-                "Expected an 'include', 'feature', 'package', 'startup', or 'edition' declaration " +
+                "Expected an 'include', 'feature', 'package', 'native', 'startup', or 'edition' declaration " +
                 "in the Froglet project manifest.",
                 source,
                 span);
@@ -382,6 +392,42 @@ internal static class FletProjectManifestLoader
             return;
         }
         edition = parsed;
+    }
+
+    /// <summary>
+    /// <c>native &lt;library&gt;</c>: the project half of the native-library opt-in. It names a library an
+    /// <c>extern</c> declaration may load, exactly as the declaration writes it — a logical name such as
+    /// <c>m</c>, or a quoted path. The host must also allow native libraries; this line alone loads nothing.
+    /// </summary>
+    private static void ParseNativeLibrary(
+        IReadOnlyList<string> parts,
+        SourceText source,
+        TextSpan span,
+        List<string> nativeLibraries,
+        DiagnosticBag diagnostics)
+    {
+        string? library = parts.Count == 2 ? parts[1] : null;
+        if (library is { Length: >= 2 } && library[0] == '"' && library[^1] == '"')
+            library = library[1..^1];
+        if (string.IsNullOrWhiteSpace(library))
+        {
+            diagnostics.Report(
+                "FLET1512",
+                "Expected 'native <library>' in the Froglet project manifest, for example 'native m'.",
+                source,
+                span);
+            return;
+        }
+        if (nativeLibraries.Contains(library, StringComparer.Ordinal))
+        {
+            diagnostics.Report(
+                "FLET1512",
+                $"Native library '{library}' is already authorized by this project.",
+                source,
+                span);
+            return;
+        }
+        nativeLibraries.Add(library);
     }
 
     private static void ParseFeature(
