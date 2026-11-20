@@ -424,6 +424,85 @@ public sealed class CBackendTests
             return checksum;
         }
         """, 20)]
+    // A local lent to the stack and then overwritten before the loan is read: the old list must outlive the
+    // assignment that drops it, exactly as it does in the virtual machine.
+    [InlineData("""
+        fun pick(first: List<Int>, second: List<Int>): Int { return first[0] * 100 + second[0]; }
+        fun kernel(iterations: Int): Int {
+            List<Int> a = [iterations, 2];
+            List<Int> b = [7];
+            return pick(a, a = b);
+        }
+        """, 4)]
+    // The same with an index reference: the list the reference captured is dropped by its own right-hand side.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            List<Int> kept = values;
+            List<Int> other = [40, 50];
+            values[0] = (values = other).length + iterations;
+            return kept[0] * 100 + values[0];
+        }
+        """, 5)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            List<Int> other = [40, 50];
+            values[0] = (values = other).length + iterations;
+            return values[0];
+        }
+        """, 5)]
+    // A loan read twice, then overwritten: the second read takes the list, a later push at the same depth
+    // drops it, and a new list of the same size could reuse the cell while the first loan is still unread.
+    [InlineData("""
+        fun pick(first: List<Int>, second: Int): Int { return first[0] * 100 + second; }
+        fun kernel(iterations: Int): Int {
+            List<Int> a = [iterations, 2];
+            List<Int> b = [7];
+            return pick(a, a.length + (a = b).length + [9, 9].length + [8, 8][0]);
+        }
+        """, 4)]
+    [InlineData("""
+        fun pick(first: List<Int>, second: Int, third: Int): Int { return first[0] * 10000 + second * 100 + third; }
+        fun kernel(iterations: Int): Int {
+            List<Int> a = [iterations, 2];
+            List<Int> b = [7];
+            return pick(a, a.length, (a = b).length + [9, 9].length + [8, 8][0]);
+        }
+        """, 4)]
+    // The loan's owner taken by a second read, then dropped when a call result lands in the same owning slot,
+    // and its cell reused by the next list of the same size before the loan is read.
+    [InlineData("""
+        fun same(count: Int, values: List<Int>): List<Int> { return values; }
+        fun pick(first: List<Int>, second: List<Int>): Int {
+            List<Int> fresh = [5, 5];
+            return first[0] * 10000 + second[0] * 100 + fresh[0];
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> a = [iterations, 2];
+            List<Int> b = [7];
+            return pick(a, same(a.length, a = b));
+        }
+        """, 4)]
+    // A lent list held by an index reference whose right-hand side makes the lending local let go of it:
+    // first by a read that takes it, then by an assignment. The write still lands in the old list.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            List<Int> kept = values;
+            List<Int> other = [40, 50];
+            values[0] = values.length + (values = other).length + iterations;
+            return kept[0] * 100 + values[0] + values.length;
+        }
+        """, 4)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            List<Int> other = [40, 50];
+            values[0] = values.length + (values = other).length + [9, 9, 9].length + iterations;
+            return values[0] + values.length;
+        }
+        """, 4)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)

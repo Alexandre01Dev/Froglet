@@ -68,6 +68,21 @@ internal sealed class CFunctionEmitter(
     private readonly List<bool> _borrowed = [];
 
     /// <summary>
+    /// For a borrowed slot that is a loan from a local, which local. A loan is only as good as its owner's
+    /// hold on the value, and a local can let go of it in the middle of an expression: a later read takes it
+    /// at its last use, or an assignment overwrites it. Before either, every loan of that local still on the
+    /// stack is turned into a count of its own — see <see cref="OwnLoansOf"/>.
+    /// </summary>
+    /// <remarks>
+    /// Found by a test rather than by reading: in <c>pick(a, same(a.length, a = b))</c> the first <c>a</c> was
+    /// lent, the second took the list at its last use, and when the call's result landed in the same owning
+    /// slot the list was freed and its cell handed to the next list of that size — while the loan was still
+    /// waiting to be passed to <c>pick</c>. The cell pool kept that invisible to the address sanitizer; the
+    /// live-cell count going to -1 is what gave it away.
+    /// </remarks>
+    private readonly Dictionary<int, int> _loanRoots = [];
+
+    /// <summary>
     /// For a slot the lowering calls dynamic but which is holding a plain scalar, the type of that scalar.
     /// </summary>
     /// <remarks>
@@ -123,7 +138,7 @@ internal sealed class CFunctionEmitter(
     /// and the index it captured. The virtual machine builds a reference value; here it is two variables,
     /// because the store that consumes it is always a few instructions later in the same block.
     /// </summary>
-    private sealed record IndexReference(string List, string Index, CValueModel.ListElement Element);
+    private sealed record IndexReference(string List, string Index, CValueModel.ListElement Element, int? LoanRoot);
 
     private readonly Dictionary<int, IndexReference> _virtualReferences = [];
     private readonly Dictionary<string, CValueModel.ListElement> _usedLists = new(StringComparer.Ordinal);
@@ -444,6 +459,9 @@ internal sealed class CFunctionEmitter(
                 .Append(ByValueParameter(index) >= 0 ? ByValueParameterName(index) : CTypeNames.LocalName(index))
                 .AppendLine(";");
         }
+        // The status too: a function made only of operations that cannot fail — one that hands back the list
+        // it was given — never reads it, and that is a correct function rather than a mistake to report.
+        builder.AppendLine("    (void)status;");
         foreach (string parameter in dynamicParameters)
             builder.Append("    froglet_retain(").Append(parameter).AppendLine(");");
         if (dynamicParameters.Count > 0)
@@ -567,15 +585,17 @@ internal sealed class CFunctionEmitter(
                 if (!_liveness.IsLiveOut(index, instruction.Operand) &&
                     IsDynamicValue(localType) && IsDynamicValue(pushed))
                 {
+                    OwnLoansOf(instruction.Operand, state);
                     return TryStore(index, depth, $"froglet_take(&{localName})", null, owned: true,
                         out reason);
                 }
 
-                return TryBorrow(index, depth, localName, localType, out reason);
+                return TryBorrow(index, depth, localName, localType, out reason, loanRoot: instruction.Operand);
             }
 
             case OpCode.StoreLocal:
             {
+                OwnLoansOf(instruction.Operand, state);
                 // Storing a virtual record keeps it virtual: the local now names the same field variables.
                 // Whatever the local held before is released, which for a local that has only ever held
                 // virtual records is a release of null — and clang deletes it, because nothing ever writes
@@ -646,7 +666,8 @@ internal sealed class CFunctionEmitter(
                 IlValueType sourceType = Effective(state, depth - 1);
                 if (!TryPeek(state, depth - 1, out string? source, out reason))
                     return false;
-                return TryBorrow(index, depth, source!, sourceType, out reason);
+                return TryBorrow(index, depth, source!, sourceType, out reason,
+                    loanRoot: IsBorrowed(depth - 1) && _loanRoots.TryGetValue(depth - 1, out int root) ? root : null);
             }
 
             // The value stays in its slot and is released at the epilogue, so dropping it needs no code.
@@ -1324,16 +1345,26 @@ internal sealed class CFunctionEmitter(
 
         // The reference holds the list alive until the store, as the virtual machine's reference value does,
         // and captures the index now: bounds are checked at the store, against the index as it was here.
+        //
+        // A list that was lent stays lent. The reference is consumed a few instructions later in the same
+        // block, and its owner is either a local — whose loans are given a count of their own the moment it
+        // lets go, see OwnLoansOf — or a slot deeper in the stack, which outlives everything above it. A count
+        // taken here was an increment and a decrement per element written, and on the particles kernel it was
+        // more than half the loop: 0.35 ms against 0.16 ms without it, measured on the emitted C by hand.
         string listVariable = $"x{index}_list";
         string indexVariable = $"x{index}_index";
-        Declare(listVariable, "FrogletValue", owned: true);
+        bool lent = IsBorrowed(depth - 2);
+        int? loanRoot = lent && _loanRoots.TryGetValue(depth - 2, out int root) ? root : null;
+        Declare(listVariable, "FrogletValue", owned: !lent);
         Declare(indexVariable, "int64_t", owned: false);
-        _body.Append("    froglet_").Append(IsBorrowed(depth - 2) ? "assign" : "move").Append("(&").Append(listVariable)
-            .Append(", ").Append(IsBorrowed(depth - 2) ? list : $"froglet_take(&{list})").AppendLine(");");
+        if (lent)
+            _body.Append("    ").Append(listVariable).Append(" = ").Append(list).AppendLine(";");
+        else
+            _body.Append("    froglet_move(&").Append(listVariable).Append(", froglet_take(&").Append(list).AppendLine("));");
         _body.Append("    ").Append(indexVariable).Append(" = ").Append(position).AppendLine(";");
 
         ForgetSlot(depth - 2);
-        _virtualReferences[depth - 2] = new IndexReference(listVariable, indexVariable, element!);
+        _virtualReferences[depth - 2] = new IndexReference(listVariable, indexVariable, element!, loanRoot);
         return true;
     }
 
@@ -2113,7 +2144,7 @@ internal sealed class CFunctionEmitter(
     /// slot is read, and no release, because this slot never held one.
     /// </summary>
     private bool TryBorrow(int index, int depth, string expression, IlValueType expressionType,
-        out FletCFallbackReason? reason)
+        out FletCFallbackReason? reason, int? loanRoot = null)
     {
         _virtualSlots.Remove(depth);
         reason = null;
@@ -2132,6 +2163,8 @@ internal sealed class CFunctionEmitter(
         if (!string.Equals(name, converted, StringComparison.Ordinal))
             _body.Append("    ").Append(name).Append(" = ").Append(converted).AppendLine(";");
         SetBorrowed(depth, isCopy);
+        if (isCopy && loanRoot is { } root)
+            _loanRoots[depth] = root;
         _scalarSlots.Remove(depth);
 
         if (ConversionCanFail(expressionType, pushed))
@@ -2392,6 +2425,41 @@ internal sealed class CFunctionEmitter(
         while (_borrowed.Count <= depth)
             _borrowed.Add(false);
         _borrowed[depth] = borrowed;
+        if (!borrowed)
+            _loanRoots.Remove(depth);
+    }
+
+    /// <summary>
+    /// Gives every loan of <paramref name="local"/> still on the stack a count of its own, because the local
+    /// is about to stop holding the value it lent. A loan of a scalar is a copy of the bits and needs nothing.
+    /// </summary>
+    private void OwnLoansOf(int local, FlowState state)
+    {
+        foreach ((int depth, int root) in _loanRoots.ToList())
+        {
+            if (root != local || depth >= state.Stack.Count || !IsBorrowed(depth))
+                continue;
+            if (CValueModel.TryGetCType(module, state.Stack[depth]) is not "FrogletValue")
+            {
+                _loanRoots.Remove(depth);
+                continue;
+            }
+            string borrowed = CTypeNames.StackName(depth, "FrogletValue", owned: false);
+            string owned = CTypeNames.StackName(depth, "FrogletValue", owned: true);
+            Declare(owned, "FrogletValue", owned: true);
+            _body.Append("    froglet_assign(&").Append(owned).Append(", ").Append(borrowed).AppendLine(");");
+            SetBorrowed(depth, false);
+        }
+
+        foreach ((int depth, IndexReference reference) in _virtualReferences.ToList())
+        {
+            if (reference.LoanRoot != local)
+                continue;
+            string keeper = reference.List + "_owned";
+            Declare(keeper, "FrogletValue", owned: true);
+            _body.Append("    froglet_assign(&").Append(keeper).Append(", ").Append(reference.List).AppendLine(");");
+            _virtualReferences[depth] = reference with { LoanRoot = null };
+        }
     }
 
     /// <summary>
