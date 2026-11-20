@@ -58,13 +58,32 @@ internal sealed class NativeCRunner(BenchmarkOptions options)
             return null;
         }
 
+        return Build(compiler, emitted.Source!, emitted.EntryPointName!, out failure);
+    }
+
+    /// <summary>Builds and runs the hand-written C counterpart, as a floor for the other columns.</summary>
+    internal Outcome? TryRunHandWritten(string compiler, out string? failure)
+    {
+        failure = null;
+        if (HandWrittenCKernels.TryGetSource(options.Kernel) is not { } source)
+        {
+            failure = "no hand-written C counterpart exists for this kernel";
+            return null;
+        }
+
+        return Build(compiler, source, "hand_written_kernel", out failure);
+    }
+
+    private Outcome? Build(string compiler, string kernelSource, string entryPoint, out string? failure)
+    {
+        failure = null;
         string work = Directory.CreateTempSubdirectory("froglet-native-benchmark").FullName;
         try
         {
             File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
             File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
-            File.WriteAllText(Path.Combine(work, "kernel.c"), emitted.Source!);
-            File.WriteAllText(Path.Combine(work, "main.c"), BuildHarness(emitted.EntryPointName!));
+            File.WriteAllText(Path.Combine(work, "kernel.c"), kernelSource);
+            File.WriteAllText(Path.Combine(work, "main.c"), BuildHarness(entryPoint));
 
             string[] shared =
             [
@@ -75,12 +94,12 @@ internal sealed class NativeCRunner(BenchmarkOptions options)
 
             string timed = Path.Combine(work, "timed");
             string counted = Path.Combine(work, "counted");
-            if (Build(compiler, [.. shared, "-o", timed], work) is { } timedFailure)
+            if (Compile(compiler, [.. shared, "-o", timed], work) is { } timedFailure)
             {
                 failure = timedFailure;
                 return null;
             }
-            if (Build(compiler, [.. shared, "-DFROGLET_TRACK_ALLOCATIONS", "-o", counted], work)
+            if (Compile(compiler, [.. shared, "-DFROGLET_TRACK_ALLOCATIONS", "-o", counted], work)
                 is { } countedFailure)
             {
                 failure = countedFailure;
@@ -154,7 +173,7 @@ internal sealed class NativeCRunner(BenchmarkOptions options)
         }
         """;
 
-    private string? Build(string compiler, string[] arguments, string work)
+    private string? Compile(string compiler, string[] arguments, string work)
     {
         (int exitCode, _, string error) = Execute(compiler, arguments, work);
         return exitCode == 0 ? null : $"the emitted C did not build:{Environment.NewLine}{error.Trim()}";
