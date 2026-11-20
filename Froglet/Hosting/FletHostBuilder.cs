@@ -13,6 +13,24 @@ public sealed class FletHostBuilder
         new(StringComparer.Ordinal);
     private readonly List<Froglet.ProjectSystem.IFletManifestDirectiveProvider> _manifestDirectiveProviders = [];
     private readonly List<IFletAnalyzer> _analyzers = [];
+    private FletNativeLibraryOptions? _nativeLibraries;
+
+    /// <summary>
+    /// Lets Froglet code on this host call native libraries through <c>extern</c> declarations.
+    /// </summary>
+    /// <remarks>
+    /// This is the host half of a two-part opt-in, and it is off by default because native code runs with the
+    /// host's privileges and outside every guarantee Froglet makes: a wrong signature or a bad pointer in the
+    /// library crashes the process. A project governed by <c>froglet.fletproj</c> must also list each library
+    /// it loads with a <c>native &lt;name&gt;</c> line. Calling this again adds to the same options.
+    /// </remarks>
+    /// <param name="configure">Maps logical library names to files and adds search directories.</param>
+    public FletHostBuilder AllowNativeLibraries(Action<FletNativeLibraryOptions>? configure = null)
+    {
+        _nativeLibraries ??= new FletNativeLibraryOptions();
+        configure?.Invoke(_nativeLibraries);
+        return this;
+    }
 
     /// <summary>
     /// Registers a provider turning files with its claimed extensions into typed constant modules for
@@ -259,6 +277,7 @@ public sealed class FletHostBuilder
             StringComparer.Ordinal);
         host.ManifestDirectiveProviders = _manifestDirectiveProviders.ToArray();
         host.Analyzers = Array.AsReadOnly(_analyzers.ToArray());
+        host.NativeLibraries = _nativeLibraries is null ? null : new FletNativeLibraries(_nativeLibraries);
         host.LoweringHandlers = new Dictionary<string, Froglet.Extensions.IFletLoweringHandler>(
             _loweringHandlers,
             StringComparer.Ordinal);
