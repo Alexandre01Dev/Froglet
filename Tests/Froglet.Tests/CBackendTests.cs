@@ -86,6 +86,73 @@ public sealed class CBackendTests
             return iterations - 2;
         }
         """, 4)]
+    // Records, which is where the native port's gain lives: a cell with a reference count, no object
+    // header, and no collector. Built and dropped many times over, so a miscounted reference shows up as a
+    // leak or a double free rather than staying hidden behind one correct answer.
+    [InlineData("""
+        record Box { value: Int, tag: Int }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                var box = Box(value: index % 97, tag: index % 7);
+                var moved = box with { value: box.value + 1 };
+                checksum += box.value + moved.value + moved.tag;
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 500)]
+    // A record holding records: releasing the outer one must release what it held, and the field contract
+    // is nominal, so the inner definition has to be declared in the unit too.
+    [InlineData("""
+        record Point { x: Int, y: Int }
+        record Segment { from: Point, to: Point }
+        fun kernel(iterations: Int): Int {
+            var a = Point(x: iterations, y: iterations * 2);
+            var b = Point(x: iterations * 3, y: iterations * 4);
+            var segment = Segment(from: a, to: b);
+            return segment.from.x + segment.to.y;
+        }
+        """, 7)]
+    // Equality on records is structural, and two records with identical fields are still different types.
+    [InlineData("""
+        record Point { x: Int, y: Int }
+        fun kernel(iterations: Int): Int {
+            var a = Point(x: iterations, y: 2);
+            var b = Point(x: iterations, y: 2);
+            if (a == b) { return 1; }
+            return 0;
+        }
+        """, 5)]
+    // A record crossing a function boundary: the callee hands over the count it no longer holds.
+    [InlineData("""
+        record Pair { a: Int, b: Int }
+        fun build(seed: Int): Pair { return Pair(a: seed, b: seed + 1); }
+        fun kernel(iterations: Int): Int {
+            var p = build(iterations);
+            return p.a * 100 + p.b;
+        }
+        """, 4)]
+    // Failing inside a record's field: the epilogue still runs, so the partly built record is released and
+    // the error is the virtual machine's own FLET2003 rather than a wrapped integer.
+    [InlineData("""
+        record Holder { value: Int }
+        fun kernel(iterations: Int): Int {
+            var h = Holder(value: 9223372036854775807);
+            return h.value + iterations;
+        }
+        """, 1)]
+    // A record mixing a Float and an Int field, so the dynamic arithmetic and comparison paths — where the
+    // virtual machine promotes to double — are exercised rather than the typed ones.
+    [InlineData("""
+        record Mixed { ratio: Float, count: Int }
+        fun kernel(iterations: Int): Int {
+            var m = Mixed(ratio: 2.5, count: iterations);
+            if (m.ratio > 2.0) { return m.count * 2; }
+            return m.count;
+        }
+        """, 6)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)
@@ -115,6 +182,63 @@ public sealed class CBackendTests
         Assert.Contains("#include \"froglet-rt.h\"", emitted.Source);
         Assert.Contains(emitted.EntryPointName!, emitted.Source);
         Assert.Contains("FROGLET_RT_H", FletCCompiler.RuntimeHeaderSource);
+        Assert.Contains("froglet_runtime_version", FletCCompiler.RuntimeSource);
+    }
+
+    [Fact]
+    public void ARecordsDefinitionIsEmittedAsStaticDataAndItsAddressIsItsIdentity()
+    {
+        // Pinned because it is the property nominal typing rests on natively: two records with identical
+        // fields are different types because they are different addresses, which is what comparing
+        // FletRecordDefinition by reference means interpreted. Checked on the text rather than by running,
+        // so it holds on a machine with no C compiler.
+        BytecodeModule module = Compile("""
+            record Point { x: Int }
+            record Other { x: Int }
+            fun kernel(iterations: Int): Int {
+                var a = Point(x: iterations);
+                var b = Other(x: iterations);
+                return a.x + b.x;
+            }
+            """);
+
+        FletCCompilationResult emitted = new FletCCompiler(module).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        Assert.Contains("static const FrogletRecordDef flet_record_0", emitted.Source);
+        Assert.Contains("static const FrogletRecordDef flet_record_1", emitted.Source);
+        Assert.Contains("\"Point\"", emitted.Source);
+        Assert.Contains("\"Other\"", emitted.Source);
+
+        // And the receiver of every record operation is checked against the definition it must belong to,
+        // exactly as the virtual machine checks it.
+        Assert.Contains("froglet_is_record_of", emitted.Source);
+    }
+
+    [Fact]
+    public void AnAnyTypedParameterIsRefusedWhileAnAnyValueInsideAFunctionIsNot()
+    {
+        // The boundary rule, worth a test because it is a judgement rather than a limitation. Inside a
+        // function the backend accepted, the only values that exist are ones its own code produced, so an
+        // Any slot is safe. A parameter is different: the value comes from code the backend did not emit
+        // and could be a string, which the native runtime has no representation for.
+        BytecodeModule boundary = Compile("""
+            fun kernel(value: Any): Int { return 1; }
+            """);
+        FletCCompilationResult refused = new FletCCompiler(boundary).CompileFunction("kernel");
+        Assert.False(refused.IsSuccess);
+        Assert.Equal("FLETC1501", refused.FailureReason!.Code);
+
+        // Reading a record field yields a dynamic value and adding to it leaves the lowering with `Any`,
+        // which is accepted — the same program would otherwise be unreachable for the backend entirely.
+        BytecodeModule inside = Compile("""
+            record Holder { value: Int }
+            fun kernel(iterations: Int): Int {
+                var h = Holder(value: iterations);
+                return h.value + 1;
+            }
+            """);
+        FletCCompilationResult accepted = new FletCCompiler(inside).CompileFunction("kernel");
+        Assert.True(accepted.IsSuccess, accepted.FailureReason?.ToString());
     }
 
     [Fact]
@@ -178,10 +302,17 @@ public sealed class CBackendTests
         try
         {
             File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+            File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
             File.WriteAllText(Path.Combine(work, "kernel.c"), emitted.Source!);
 
             // The harness prints the same two shapes the virtual machine's result is rendered as, so the
             // comparison is a string equality and not a mapping that could itself be wrong.
+            //
+            // It also reports a leak before anything else, because a reference-counting mistake shows up as
+            // a surviving cell rather than as a wrong answer: every record a function built must be gone by
+            // the time it returns, and a result that happens to be right while a cell survives is still a
+            // bug. The count is exact for this allocator, which a platform leak checker may not even offer
+            // — LeakSanitizer does not exist on arm64 macOS.
             File.WriteAllText(Path.Combine(work, "main.c"), $$"""
                 #include "froglet-rt.h"
                 #include <stdio.h>
@@ -191,6 +322,10 @@ public sealed class CBackendTests
                     (void)argc;
                     FrogletStatus status = FROGLET_OK;
                     int64_t result = {{emitted.EntryPointName}}(atoll(argv[1]), &status);
+                    if (froglet_live_cells != 0) {
+                        printf("leaked %llu", (unsigned long long)froglet_live_cells);
+                        return 0;
+                    }
                     if (status.code != NULL) {
                         printf("error %s", status.code);
                         return 0;
@@ -201,12 +336,16 @@ public sealed class CBackendTests
                 """);
 
             // -Werror on purpose: generated C that warns is generated C that is about to be wrong, and a
-            // warning here is a defect in the emitter rather than noise to tolerate.
+            // warning here is a defect in the emitter rather than noise to tolerate. The sanitizers catch
+            // what a result comparison cannot — a double free or a use after free from a miscounted
+            // reference — and the allocation counters make the leak check possible.
             string binary = Path.Combine(work, "kernel");
             (int exitCode, string output, string error) build = Execute(
                 compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O2", "-I", work,
-                    Path.Combine(work, "kernel.c"), Path.Combine(work, "main.c"), "-o", binary, "-lm"],
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
+                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
+                    Path.Combine(work, "main.c"), "-o", binary, "-lm"],
                 work);
             Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");
 

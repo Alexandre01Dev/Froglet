@@ -58,15 +58,20 @@ internal readonly struct FletRuntimeTypeCheck
         Record = record;
     }
 
+    // These five are read by the C backend, which renders a resolved contract as a static C table instead of
+    // answering it here. That keeps one implementation of assignability and two renderings of it; a second
+    // resolver in the emitter would be the "two implementations of one rule" mistake this type exists to
+    // avoid, and the one it would make is the worst kind — a native binary accepting a value the interpreter
+    // refuses.
     internal Kind Shape { get; }
 
-    private bool Nullable { get; }
+    internal bool Nullable { get; }
 
-    private FletValueKind ValueKind { get; }
+    internal FletValueKind ValueKind { get; }
 
-    private FletNumericType? Numeric { get; }
+    internal FletNumericType? Numeric { get; }
 
-    private FletRecordDefinition? Record { get; }
+    internal FletRecordDefinition? Record { get; }
 
     internal static readonly FletRuntimeTypeCheck Unresolved = new(Kind.Unresolved, false);
 
