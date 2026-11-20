@@ -37,7 +37,7 @@ namespace Froglet.Compilation.C;
 /// and the measurement comes before the optimisation rather than after it.
 /// </para>
 /// </remarks>
-internal sealed class CFunctionEmitter(
+internal sealed partial class CFunctionEmitter(
     BytecodeModule module,
     TypedFunction typed,
     int functionId,
@@ -789,6 +789,9 @@ internal sealed class CFunctionEmitter(
 
             case OpCode.GetNativeProperty:
                 return TryEmitListProperty(index, instruction, state, depth, out reason);
+
+            case OpCode.CheckRangeStep:
+                return TryEmitCheckRangeStep(state, depth, out reason);
 
             case OpCode.CallNativeMethod:
                 return TryEmitListMethod(index, instruction, state, depth, out reason);

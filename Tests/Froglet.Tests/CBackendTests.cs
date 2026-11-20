@@ -673,6 +673,48 @@ public sealed class CBackendTests
             return values.length;
         }
         """, 3)]
+    // Range loops with a step: positive, negative, a step that does not divide the range, a break and a
+    // continue, and a step computed at runtime that is zero (FLET2505). kernel(1) runs at initialisation.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            for (i in 0..iterations) {
+                if (i % 11 == 0) {
+                    continue;
+                }
+                Int bucket = match (i % 4) { 0 => 3, 1 => 5, 2 => 7, _ => 11 };
+                checksum += if (i % 2 == 0) bucket else 0 - bucket;
+                for (j in 0..10 step 3) {
+                    if (j > 6) {
+                        break;
+                    }
+                    checksum += j;
+                }
+            }
+            return checksum;
+        }
+        """, 500)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            for (i in 20..0 step -3) {
+                total = total * 3 + i;
+            }
+            for (k in 0..iterations step 4) {
+                total += k;
+            }
+            return total;
+        }
+        """, 17)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            for (i in 0..10 step iterations - 3) {
+                total += i;
+            }
+            return total;
+        }
+        """, 3)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)
