@@ -33,13 +33,60 @@ public enum FletExternScalar : byte
 }
 
 /// <summary>
-/// How one Froglet parameter or return value crosses the C ABI: a scalar passed by value, or a list of scalars
-/// passed as a pointer to its first element followed by a <c>size_t</c> element count.
+/// How one Froglet parameter or return value crosses the C ABI: a scalar passed by value, a list of scalars
+/// passed as a pointer to its first element followed by a <c>size_t</c> element count, or a record passed and
+/// returned by value as the C struct of its fields.
 /// </summary>
 public readonly record struct FletExternType(FletExternScalar Scalar, bool IsList = false)
 {
+    // The record's id plus one, so the default value of this struct is a scalar rather than record 0.
+    private readonly int _recordSlot;
+    private readonly FletExternScalar[]? _recordFields;
+    private readonly string? _recordName;
+
+    private FletExternType(int recordId, string recordName, FletExternScalar[] fields)
+        : this(FletExternScalar.Void)
+    {
+        _recordSlot = recordId + 1;
+        _recordName = recordName;
+        _recordFields = fields;
+    }
+
+    /// <summary>
+    /// A record crossing by value as a C struct whose members are its fields, in declaration order, each the
+    /// C type of its scalar — exactly the struct a C library would declare for it.
+    /// </summary>
+    public static FletExternType Record(int recordId, string recordName, IReadOnlyList<FletExternScalar> fields)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(recordId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(recordName);
+        ArgumentNullException.ThrowIfNull(fields);
+        return new FletExternType(recordId, recordName, fields.ToArray());
+    }
+
+    /// <summary>Whether this is a record passed by value.</summary>
+    public bool IsRecord => _recordSlot > 0;
+
+    /// <summary>The record's id in its module, or -1.</summary>
+    public int RecordId => _recordSlot - 1;
+
+    /// <summary>The record's Froglet name, for a record.</summary>
+    public string? RecordName => _recordName;
+
+    /// <summary>The C scalar of each field, in declaration order, for a record.</summary>
+    public IReadOnlyList<FletExternScalar> RecordFields => _recordFields ?? [];
+
+    /// <summary>Two extern types are the same C type: the same scalar, list-ness and record.</summary>
+    public bool Equals(FletExternType other) =>
+        Scalar == other.Scalar && IsList == other.IsList && _recordSlot == other._recordSlot;
+
+    /// <inheritdoc />
+    public override int GetHashCode() => HashCode.Combine(Scalar, IsList, _recordSlot);
+
     /// <summary>The Froglet type this C type is written as in an extern declaration.</summary>
-    public string FletTypeName => IsList ? $"{FletTypeFacts.List}<{ScalarTypeName(Scalar)}>" : ScalarTypeName(Scalar);
+    public string FletTypeName => IsRecord
+        ? _recordName!
+        : IsList ? $"{FletTypeFacts.List}<{ScalarTypeName(Scalar)}>" : ScalarTypeName(Scalar);
 
     /// <summary>The C spelling of the scalar (the element type for a list).</summary>
     public string CScalarName => Scalar switch
@@ -163,7 +210,12 @@ public readonly record struct FletExternType(FletExternScalar Scalar, bool IsLis
     }
 
     /// <inheritdoc />
-    public override string ToString() => IsList ? $"{CScalarName} *, size_t" : CScalarName;
+    public override string ToString() => IsRecord
+        ? $"struct {_recordName}"
+        : IsList ? $"{CScalarName} *, size_t" : CScalarName;
+
+    /// <summary>The C scalar spelling of one record field.</summary>
+    public static string CScalarNameOf(FletExternScalar scalar) => new FletExternType(scalar).CScalarName;
 }
 
 /// <summary>

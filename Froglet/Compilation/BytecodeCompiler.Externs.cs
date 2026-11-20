@@ -122,6 +122,17 @@ internal sealed partial class BytecodeCompiler
                 continue;
             }
             string? typeName = parameter.Type?.Name;
+            if (TryResolveExternRecord(typeName, parameter.Type?.Span ?? parameter.Span, out FletExternType record,
+                    out bool recordRefused))
+            {
+                parameters.Add(record);
+                continue;
+            }
+            if (recordRefused)
+            {
+                valid = false;
+                continue;
+            }
             if (!FletExternType.TryFromFletTypeName(typeName, allowVoid: false, out FletExternType type))
             {
                 Report("FLET1852",
@@ -144,7 +155,18 @@ internal sealed partial class BytecodeCompiler
         }
 
         FletExternType returnType = new(FletExternScalar.Void);
-        if (function.ReturnType is not null &&
+        bool returnIsRecord = false;
+        bool returnRefused = false;
+        if (function.ReturnType is not null)
+        {
+            returnIsRecord = TryResolveExternRecord(function.ReturnType.Name, function.ReturnType.Span,
+                out FletExternType returned, out returnRefused);
+            if (returnIsRecord)
+                returnType = returned;
+            else if (returnRefused)
+                valid = false;
+        }
+        if (function.ReturnType is not null && !returnIsRecord && !returnRefused &&
             (!FletExternType.TryFromFletTypeName(function.ReturnType.Name, allowVoid: true, out returnType) ||
              returnType.IsList))
         {
@@ -166,6 +188,47 @@ internal sealed partial class BytecodeCompiler
             returnType,
             _currentModule.Source.SourceIndex,
             function.Span);
+        return true;
+    }
+
+    /// <summary>
+    /// A record crossing by value: a C struct of its fields, which exists when every field is an Int, a Float
+    /// or a Bool — the record layouts every backend already holds as a plain struct of C scalars. The field
+    /// types are read from the record's declaration, so an extern may be written before the record it uses.
+    /// </summary>
+    /// <returns>Whether <paramref name="typeName"/> named a record that crosses by value.</returns>
+    private bool TryResolveExternRecord(string? typeName, TextSpan span, out FletExternType type, out bool refused)
+    {
+        type = default;
+        refused = false;
+        if (typeName is null || !TryResolveRecord(typeName, out RecordBuilder? record) || record is null)
+            return false;
+
+        List<FletExternScalar> fields = [];
+        foreach (RecordFieldSyntax field in record.Declaration.Fields)
+        {
+            if (!FletExternType.TryFromFletTypeName(field.Type.Name, allowVoid: false, out FletExternType fieldType) ||
+                fieldType.IsList || !FletExternCalls.IsListElementSupported(fieldType.Scalar))
+            {
+                Report("FLET1852",
+                    $"Record '{record.Name}' cannot cross the C ABI: its field '{field.Identifier.Text}' is " +
+                    $"'{field.Type.Name}', and a record passes as a C struct only when every field is an Int, a " +
+                    "Float or a Bool.",
+                    span);
+                refused = true;
+                return false;
+            }
+            fields.Add(fieldType.Scalar);
+        }
+
+        if (fields.Count == 0)
+        {
+            Report("FLET1852", $"Record '{record.Name}' has no fields, and C has no empty struct.", span);
+            refused = true;
+            return false;
+        }
+
+        type = FletExternType.Record(record.Id, record.Name, fields);
         return true;
     }
 

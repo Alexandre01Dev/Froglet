@@ -300,6 +300,8 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/Standard
   parameter contracts and function values all apply
 - [x] Scalars of every width (`Bool`, `Int8`…`Int64`, `UInt8`…`UInt64`, `Float32`, `Float64`, `Void` results) and
   `List<Int>`/`List<Float>`/`List<Bool>` parameters as pointer + `size_t`, with native writes visible afterwards
+- [x] Records of `Int`/`Float`/`Bool` fields passed and returned by value as C structs (register aggregates and
+  hidden-pointer returns alike), never allocated by the C backend when taken apart
 - [x] Two-part opt-in: `FletHostBuilder.AllowNativeLibraries` (`FLET1850` without it, `FLET3101` at runtime) and a
   `native <library>` line per library in `froglet.fletproj` (`FLET1851`)
 - [x] Logical library names resolved by host mapping, path, `c`/`m`, then platform conventions; lazy resolution with

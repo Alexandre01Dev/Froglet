@@ -152,6 +152,46 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             }
             """, 5
         },
+        // Records by value as C structs. Two doubles is a homogeneous aggregate — passed and returned in
+        // floating-point registers on arm64 and SSE registers on x64 — and the record is declared after the
+        // externs that use it.
+        {
+            """
+            extern "frogtest" fun ft_vec2_add(a: Vec2, b: Vec2): Vec2
+            extern "frogtest" fun ft_vec2_dot(a: Vec2, b: Vec2): Float
+            record Vec2 { x: Float, y: Float }
+            fun kernel(iterations: Int): Float {
+                var position = Vec2(x: 0.0, y: 1.0);
+                var velocity = Vec2(x: 0.5, y: -0.25);
+                Int index = 0;
+                while (index < iterations) {
+                    position = ft_vec2_add(position, velocity);
+                    index += 1;
+                }
+                return ft_vec2_dot(position, velocity) + position.x;
+            }
+            """, 16
+        },
+        // Twenty-four bytes of mixed fields, a bool among them: too large for registers, so it is returned
+        // through a hidden pointer, and on Windows passed through a hidden copy.
+        {
+            """
+            record Item { id: Int, weight: Float, active: Bool }
+            extern "frogtest" fun ft_item_bump(item: Item, by: Int): Item
+            extern "frogtest" fun ft_item_score(item: Item): Int
+            fun kernel(iterations: Int): Int {
+                var item = Item(id: iterations, weight: 1.5, active: true);
+                Int index = 0;
+                while (index < 3) {
+                    item = ft_item_bump(item, index + 1);
+                    index += 1;
+                }
+                Int bonus = 0;
+                if (item.weight > 10.0) { bonus = 500; }
+                return ft_item_score(item) + bonus;
+            }
+            """, 7
+        },
         // An empty list: the length is zero and the library must not touch the pointer.
         {
             """
@@ -356,6 +396,9 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
     [InlineData("extern \"m\" fun f(x: List<Int32>): Float", "FLET1852")]
     [InlineData("extern \"m\" fun f(x: Float): List<Float>", "FLET1852")]
     [InlineData("extern \"m\" fun f(ref x: Float): Float", "FLET1855")]
+    [InlineData("record Named { name: String }\nextern \"m\" fun f(x: Named): Float", "FLET1852")]
+    [InlineData("record P { x: Float }\nrecord Q { p: P }\nextern \"m\" fun f(x: Float): Q", "FLET1852")]
+    [InlineData("record E { }\nextern \"m\" fun f(x: E): Float", "FLET1852")]
     [InlineData("extern \"\" fun f(x: Float): Float", "FLET1853")]
     [InlineData("extern \"m\" fun f(x: Float): Float as \"not-a-symbol\"", "FLET1853")]
     [InlineData("extern \"m\" fun f(x: Float): Float { return x; }", "FLET1854")]
@@ -451,6 +494,32 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
         Assert.Equal("-lm", link[0]);
         if (library.LibraryPath is not null)
             Assert.Equal(library.LibraryPath, link[1]);
+    }
+
+    [Fact]
+    public void ARecordPassedToANativeFunctionIsNeverAllocatedNatively()
+    {
+        // The record crosses as its value struct, built from the fields a virtual record is held in and read
+        // back into fields on return, so a loop advancing a position through a C function allocates nothing.
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            record Vec2 { x: Float, y: Float }
+            extern "frogtest" fun ft_vec2_add(a: Vec2, b: Vec2): Vec2
+            fun kernel(iterations: Int): Float {
+                var position = Vec2(x: 0.0, y: 0.0);
+                Int index = 0;
+                while (index < iterations) {
+                    position = ft_vec2_add(position, Vec2(x: 1.0, y: 2.0));
+                    index += 1;
+                }
+                return position.x + position.y;
+            }
+            """, host);
+
+        FletCCompilationResult emitted = new FletCCompiler(module, host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        Assert.Contains("flet_record_0_value ft_vec2_add(flet_record_0_value, flet_record_0_value);", emitted.Source);
+        Assert.DoesNotContain("froglet_record_new", emitted.Source);
     }
 
     [Fact]
@@ -672,6 +741,19 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             FT_EXPORT void ft_halve_all(double *values, size_t count) {
                 for (size_t index = 0; index < count; index++) values[index] /= 2.0;
             }
+
+            typedef struct { double x; double y; } ft_vec2;
+            FT_EXPORT ft_vec2 ft_vec2_add(ft_vec2 a, ft_vec2 b) { ft_vec2 sum = { a.x + b.x, a.y + b.y }; return sum; }
+            FT_EXPORT double ft_vec2_dot(ft_vec2 a, ft_vec2 b) { return a.x * b.x + a.y * b.y; }
+
+            typedef struct { int64_t id; double weight; bool active; } ft_item;
+            FT_EXPORT ft_item ft_item_bump(ft_item item, int64_t by) {
+                item.id += by;
+                item.weight *= 2.0;
+                item.active = !item.active;
+                return item;
+            }
+            FT_EXPORT int64_t ft_item_score(ft_item item) { return item.id * 10 + (item.active ? 1 : 0); }
             """;
 
         private readonly string _directory;

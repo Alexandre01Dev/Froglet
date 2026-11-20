@@ -107,31 +107,38 @@ internal static unsafe class FletExternCalls
     /// <summary>
     /// Calls the extern with Froglet arguments that have already met the declaration's parameter contracts.
     /// </summary>
+    /// <param name="stub">The stub for the declaration's signature.</param>
+    /// <param name="function">The resolved address.</param>
+    /// <param name="declaration">The extern.</param>
+    /// <param name="arguments">One value per Froglet parameter.</param>
+    /// <param name="module">The declaring module, whose definition a returned record is built from.</param>
     /// <exception cref="OverflowException">A <c>UInt64</c> result above <c>Int64.MaxValue</c>, which the
     /// portable value representation cannot hold (FLET2003, as for any overflow).</exception>
     internal static FletValue Invoke(
         Stub stub,
         nint function,
         FletExternFunction declaration,
-        ReadOnlySpan<FletValue> arguments)
+        ReadOnlySpan<FletValue> arguments,
+        BytecodeModule module)
     {
         IReadOnlyList<FletExternType> parameters = declaration.Parameters;
         int slotCount = 0;
         bool hasList = false;
         for (int index = 0; index < parameters.Count; index++)
         {
-            slotCount += parameters[index].IsList ? 2 : 1;
+            slotCount += SlotCount(parameters[index]);
             hasList |= parameters[index].IsList;
         }
 
         ulong* slots = stackalloc ulong[Math.Max(1, slotCount)];
-        ulong result = 0;
+        ulong* result = stackalloc ulong[Math.Max(1, SlotCount(declaration.ReturnType))];
         if (!hasList)
         {
+            int next = 0;
             for (int index = 0; index < parameters.Count; index++)
-                slots[index] = ToSlot(parameters[index].Scalar, arguments[index]);
-            stub(function, slots, &result);
-            return FromSlot(declaration.ReturnType.Scalar, result);
+                next = WriteSlots(parameters[index], arguments[index], slots, next);
+            stub(function, slots, result);
+            return FromSlots(declaration.ReturnType, result, module);
         }
 
         void*[] buffers = new void*[parameters.Count];
@@ -143,7 +150,7 @@ internal static unsafe class FletExternCalls
                 FletExternType parameter = parameters[index];
                 if (!parameter.IsList)
                 {
-                    slots[slot++] = ToSlot(parameter.Scalar, arguments[index]);
+                    slot = WriteSlots(parameter, arguments[index], slots, slot);
                     continue;
                 }
 
@@ -158,7 +165,7 @@ internal static unsafe class FletExternCalls
                 slots[slot++] = (ulong)list.Count;
             }
 
-            stub(function, slots, &result);
+            stub(function, slots, result);
 
             for (int index = 0; index < parameters.Count; index++)
             {
@@ -168,7 +175,7 @@ internal static unsafe class FletExternCalls
                 for (int element = 0; element < list.Count; element++)
                     list.SetFromNative(element, ReadElement(parameters[index].Scalar, buffers[index], element));
             }
-            return FromSlot(declaration.ReturnType.Scalar, result);
+            return FromSlots(declaration.ReturnType, result, module);
         }
         finally
         {
@@ -178,6 +185,35 @@ internal static unsafe class FletExternCalls
                     NativeMemory.Free(buffer);
             }
         }
+    }
+
+    /// <summary>How many 64-bit slots a value occupies: one per scalar or record field, two for a list.</summary>
+    private static int SlotCount(FletExternType type) =>
+        type.IsRecord ? type.RecordFields.Count : type.IsList ? 2 : 1;
+
+    private static int WriteSlots(FletExternType type, FletValue value, ulong* slots, int next)
+    {
+        if (!type.IsRecord)
+        {
+            slots[next] = ToSlot(type.Scalar, value);
+            return next + 1;
+        }
+
+        FletRecordValue record = value.AsRecord();
+        for (int field = 0; field < type.RecordFields.Count; field++)
+            slots[next + field] = ToSlot(type.RecordFields[field], record.GetField(field));
+        return next + type.RecordFields.Count;
+    }
+
+    private static FletValue FromSlots(FletExternType type, ulong* slots, BytecodeModule module)
+    {
+        if (!type.IsRecord)
+            return FromSlot(type.Scalar, slots[0]);
+
+        FletValue[] fields = new FletValue[type.RecordFields.Count];
+        for (int field = 0; field < fields.Length; field++)
+            fields[field] = FromSlot(type.RecordFields[field], slots[field]);
+        return FletValue.FromRecordOwning(module.Records[type.RecordId], fields);
     }
 
     private static ulong ToSlot(FletExternScalar scalar, FletValue value) => scalar switch
@@ -229,24 +265,51 @@ internal static unsafe class FletExternCalls
     };
 
     private static string SignatureKey(FletExternFunction declaration) =>
-        $"{declaration.ReturnType}({string.Join(",", declaration.Parameters)})";
+        $"{LayoutKey(declaration.ReturnType)}({string.Join(",", declaration.Parameters.Select(LayoutKey))})";
+
+    /// <summary>A type as the ABI sees it: a record by its field layout, never by its name.</summary>
+    private static string LayoutKey(FletExternType type) =>
+        type.IsRecord ? $"{{{string.Join(",", type.RecordFields)}}}" : type.ToString();
+
+    private static readonly object StructGate = new();
+    private static readonly Dictionary<string, Type> StructTypes = new(StringComparer.Ordinal);
+    private static ModuleBuilder? _structModule;
+
+    /// <summary>
+    /// A blittable CLR struct with the record's layout — sequential fields of the C scalars, a C <c>bool</c>
+    /// as a byte — so the JIT passes and returns it by the platform's own struct rules: in floating-point
+    /// registers for a homogeneous aggregate on arm64, by eightbyte class on x64 System V, through a hidden
+    /// copy on Windows. One type per layout, kept for the process, as the stubs that use it are.
+    /// </summary>
+    private static Type GetStructType(IReadOnlyList<FletExternScalar> fields)
+    {
+        string key = string.Join(",", fields);
+        lock (StructGate)
+        {
+            if (StructTypes.TryGetValue(key, out Type? existing))
+                return existing;
+            _structModule ??= AssemblyBuilder
+                .DefineDynamicAssembly(new System.Reflection.AssemblyName("Froglet.ExternStructs"),
+                    AssemblyBuilderAccess.Run)
+                .DefineDynamicModule("Froglet.ExternStructs");
+            TypeBuilder builder = _structModule.DefineType(
+                $"FrogletExternStruct{StructTypes.Count}",
+                System.Reflection.TypeAttributes.Public | System.Reflection.TypeAttributes.Sealed |
+                System.Reflection.TypeAttributes.SequentialLayout,
+                typeof(ValueType));
+            for (int index = 0; index < fields.Count; index++)
+            {
+                builder.DefineField($"f{index}", new FletExternType(fields[index]).ClrScalarType,
+                    System.Reflection.FieldAttributes.Public);
+            }
+            Type created = builder.CreateType();
+            StructTypes.Add(key, created);
+            return created;
+        }
+    }
 
     private static Stub BuildStub(FletExternFunction declaration)
     {
-        List<Type> nativeParameters = [];
-        foreach (FletExternType parameter in declaration.Parameters)
-        {
-            if (parameter.IsList)
-            {
-                nativeParameters.Add(typeof(nint));
-                nativeParameters.Add(typeof(nuint));
-            }
-            else
-            {
-                nativeParameters.Add(parameter.ClrScalarType);
-            }
-        }
-
         DynamicMethod method = new(
             $"FrogletExtern_{declaration.Symbol}",
             typeof(void),
@@ -254,32 +317,82 @@ internal static unsafe class FletExternCalls
             typeof(FletExternCalls).Module,
             skipVisibility: true);
         ILGenerator il = method.GetILGenerator();
-        FletExternScalar returnScalar = declaration.ReturnType.Scalar;
-        if (returnScalar != FletExternScalar.Void)
+        FletExternType returnType = declaration.ReturnType;
+        FletExternScalar returnScalar = returnType.Scalar;
+        bool scalarResult = !returnType.IsRecord && returnScalar != FletExternScalar.Void;
+        if (scalarResult)
             il.Emit(OpCodes.Ldarg_2);
 
-        for (int slot = 0; slot < nativeParameters.Count; slot++)
+        List<Type> nativeParameters = [];
+        int slot = 0;
+        foreach (FletExternType parameter in declaration.Parameters)
         {
-            il.Emit(OpCodes.Ldarg_1);
-            if (slot > 0)
+            if (parameter.IsRecord)
             {
-                il.Emit(OpCodes.Ldc_I4, slot * sizeof(ulong));
-                il.Emit(OpCodes.Add);
+                // The struct is assembled in a local from one slot per field, then passed by value.
+                Type structType = GetStructType(parameter.RecordFields);
+                LocalBuilder value = il.DeclareLocal(structType);
+                for (int field = 0; field < parameter.RecordFields.Count; field++)
+                {
+                    il.Emit(OpCodes.Ldloca, value);
+                    EmitSlotAddress(il, OpCodes.Ldarg_1, slot++);
+                    Type fieldType = new FletExternType(parameter.RecordFields[field]).ClrScalarType;
+                    EmitLoadIndirect(il, fieldType);
+                    il.Emit(OpCodes.Stfld, structType.GetField($"f{field}")!);
+                }
+                il.Emit(OpCodes.Ldloc, value);
+                nativeParameters.Add(structType);
+                continue;
             }
-            EmitLoadIndirect(il, nativeParameters[slot]);
+
+            Type[] types = parameter.IsList ? [typeof(nint), typeof(nuint)] : [parameter.ClrScalarType];
+            foreach (Type type in types)
+            {
+                EmitSlotAddress(il, OpCodes.Ldarg_1, slot++);
+                EmitLoadIndirect(il, type);
+                nativeParameters.Add(type);
+            }
         }
 
+        Type nativeReturn = returnType.IsRecord ? GetStructType(returnType.RecordFields) : returnType.ClrScalarType;
         il.Emit(OpCodes.Ldarg_0);
-        il.EmitCalli(
-            OpCodes.Calli,
-            CallingConvention.Cdecl,
-            declaration.ReturnType.ClrScalarType,
-            nativeParameters.ToArray());
+        il.EmitCalli(OpCodes.Calli, CallingConvention.Cdecl, nativeReturn, nativeParameters.ToArray());
 
-        switch (returnScalar)
+        if (returnType.IsRecord)
         {
-            case FletExternScalar.Void:
-                break;
+            LocalBuilder received = il.DeclareLocal(nativeReturn);
+            il.Emit(OpCodes.Stloc, received);
+            for (int field = 0; field < returnType.RecordFields.Count; field++)
+            {
+                EmitSlotAddress(il, OpCodes.Ldarg_2, field);
+                il.Emit(OpCodes.Ldloca, received);
+                il.Emit(OpCodes.Ldfld, nativeReturn.GetField($"f{field}")!);
+                EmitStoreResult(il, returnType.RecordFields[field]);
+            }
+        }
+        else if (scalarResult)
+        {
+            EmitStoreResult(il, returnScalar);
+        }
+
+        il.Emit(OpCodes.Ret);
+        return method.CreateDelegate<Stub>();
+    }
+
+    private static void EmitSlotAddress(ILGenerator il, System.Reflection.Emit.OpCode pointer, int slot)
+    {
+        il.Emit(pointer);
+        if (slot == 0)
+            return;
+        il.Emit(OpCodes.Ldc_I4, slot * sizeof(ulong));
+        il.Emit(OpCodes.Add);
+    }
+
+    /// <summary>Widens a C result to its 64-bit slot with the extension its type calls for, and stores it.</summary>
+    private static void EmitStoreResult(ILGenerator il, FletExternScalar scalar)
+    {
+        switch (scalar)
+        {
             case FletExternScalar.Float64:
                 il.Emit(OpCodes.Stind_R8);
                 break;
@@ -298,9 +411,6 @@ internal static unsafe class FletExternCalls
                 il.Emit(OpCodes.Stind_I8);
                 break;
         }
-
-        il.Emit(OpCodes.Ret);
-        return method.CreateDelegate<Stub>();
     }
 
     private static void EmitLoadIndirect(ILGenerator il, Type type)

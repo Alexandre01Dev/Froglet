@@ -1257,16 +1257,17 @@ internal sealed class DynamicMethodEmitter(
     /// Calls an extern. A signature of scalars is called directly — every argument converted to its exact C
     /// type and the address passed to <c>calli unmanaged cdecl</c>, which is what a C#
     /// <c>delegate* unmanaged[Cdecl]</c> call compiles to — so a typed function calling <c>cos</c> pays for
-    /// the call and nothing else. A signature with a list goes through the virtual machine's marshalling,
-    /// which copies the list into a native buffer and back; it is shared rather than repeated so the two
-    /// backends cannot disagree on what a list looks like natively.
+    /// the call and nothing else. A signature with a list or a record goes through the virtual machine's
+    /// marshalling, which copies a list into a native buffer and back and lays a record out as its C struct;
+    /// it is shared rather than repeated so the two backends cannot disagree on what either looks like natively.
     /// </summary>
     private void EmitExternCall(ILGenerator il, Instruction instruction, FlowState state, FieldBuilder contextField)
     {
         FletExternFunction declaration = module.Externs[instruction.Operand];
         int count = instruction.Operand2;
         int start = state.Stack.Count - count;
-        if (declaration.Parameters.Any(parameter => parameter.IsList))
+        if (declaration.Parameters.Any(parameter => parameter.IsList || parameter.IsRecord) ||
+            declaration.ReturnType.IsRecord)
         {
             EmitDynamicArray(il, state, count);
             LocalBuilder arguments = il.DeclareLocal(typeof(FletValue[]));

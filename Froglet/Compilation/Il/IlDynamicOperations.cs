@@ -762,7 +762,8 @@ public static class IlDynamicOperations
                 FletExternCalls.GetStub(declaration),
                 ResolveExtern(externId),
                 declaration,
-                arguments);
+                arguments,
+                module);
         }
 
         /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>

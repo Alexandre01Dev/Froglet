@@ -1324,6 +1324,8 @@ extern "m" fun pow(base: Float, exponent: Float = 2.0): Float
 extern "m" fun root(x: Float): Float as "sqrt"
 extern "sqlite3" fun sqlite3_libversion_number(): Int32
 extern "game" fun draw_sprites(positions: List<Float>, count: Int): Void
+record Vec2 { x: Float, y: Float }
+extern "physics" fun integrate(position: Vec2, velocity: Vec2, dt: Float): Vec2
 
 var length = root(pow(3.0) + pow(4.0));   // 5.0
 ```
@@ -1355,11 +1357,19 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 | `Float` / `Float64` | `double` | |
 | `Void` (result only) | `void` | the call's value is `null` |
 | `List<Int>`, `List<Float>`, `List<Bool>` (parameter only) | `int64_t *`, `double *`, `bool *`, followed by `size_t` | one Froglet parameter is two C parameters: the elements and their count |
+| a `record` whose fields are all `Int`, `Float` or `Bool` | a `struct` of those fields, in declaration order | passed and returned by value |
+
+A record crosses as the C struct a library would declare for it: `record Vec2 { x: Float, y: Float }` is
+`struct { double x; double y; }`, and `record Item { id: Int, weight: Float, active: Bool }` is
+`struct { int64_t id; double weight; bool active; }`, with C's own alignment and padding. Each backend passes it by
+the platform's struct rules — in floating-point registers for a homogeneous aggregate on arm64, by eightbyte class on
+x64 System V, through a hidden pointer when it is too large — because each hands the call a real struct of that
+layout rather than its fields. A returned struct becomes a new record value. Field names do not cross; only their
+order and types do. A record with any other field type, a nested record, or no fields is `FLET1852`.
 
 An argument is converted to its C type exactly as an exact-width parameter contract converts it: out of range is the
-contract error (`FLET2005` on the VM and natively), never a truncated value. Strings, maps, nullable types, objects,
-records and `ref` parameters have no C representation yet (`FLET1852`, `FLET1855`); records by value are planned
-(§14.6.8).
+contract error (`FLET2005` on the VM and natively), never a truncated value. Strings, maps, nullable types, objects
+and `ref` parameters have no C representation yet (`FLET1852`, `FLET1855`).
 
 A list is passed as a pointer to its elements, valid for the duration of the call only, and its element count. The
 library may read and write the elements; what it writes is what the list holds afterwards, on every backend. Writing
@@ -1433,13 +1443,16 @@ in typed IL and as a native binary, including more integer arguments than any AB
   built once with `calli unmanaged cdecl` — what a C# `delegate* unmanaged[Cdecl]<...>` call compiles to — so every
   combination of the eleven scalar types works, including arguments passed on the stack, where arm64 macOS packs
   them by natural size. Arguments are converted to 64-bit slots in C# and read back by the stub as their exact C
-  type; lists are copied into a native buffer and back.
+  type; lists are copied into a native buffer and back, and a record is laid out as a generated blittable struct of
+  its fields, so the JIT applies the platform's struct convention.
 - **Typed IL.** A signature of scalars is called directly: each argument converted to its exact C type and the
   address passed to `calli unmanaged cdecl`, the address held in a static field of the generated module once
-  resolved. A signature with a list goes through the VM's marshalling, so the two cannot disagree on what a list
-  looks like natively.
+  resolved. A signature with a list or a record goes through the VM's marshalling, so the two cannot disagree on
+  what either looks like natively.
 - **Native C.** The unit declares each extern's prototype as the library's own header would
-  (`double cos(double);`) and calls it directly; clang inlines the extern's Froglet function away.
+  (`double cos(double);`) and calls it directly; clang inlines the extern's Froglet function away. A record is the
+  unit's own value struct for it, and a record taken apart into its fields is passed and received without ever
+  being allocated.
   `FletCCompilationResult.Externs` and `NativeLibraries` say what the unit calls, and
   `FletNativeLibraries.GetLinkerArguments(result.NativeLibraries)` turns that into linker arguments (`-lm`, a mapped
   library's file, or `-L`/`-l` for a logical name). A missing library or symbol is then the linker's error when the
@@ -1478,7 +1491,7 @@ platform. A stable, id-free export name is planned.
 
 #### 14.6.8 Not yet
 
-Records passed and returned by value as C structs, pointers and opaque handles, strings (`const char *`), callbacks
+Records with exact-width or nested fields, pointers and opaque handles, strings (`const char *`), callbacks
 (a Froglet function as a C function pointer), variadic functions such as `printf`, and calling conventions other
 than the platform's C one. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.

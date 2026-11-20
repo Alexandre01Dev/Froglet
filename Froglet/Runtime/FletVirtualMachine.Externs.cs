@@ -49,7 +49,8 @@ public sealed partial class FletVirtualMachine
                 binding.Stub,
                 binding.Address,
                 declaration,
-                _stack.AsSpan(_stackPointer - argumentCount, argumentCount));
+                _stack.AsSpan(_stackPointer - argumentCount, argumentCount),
+                _module);
         }
         catch (OverflowException exception)
         {

@@ -1139,6 +1139,9 @@ internal sealed class TypedBytecodeLowerer(
     /// <summary>The IL type an extern's C result is held in: null for Void, as for a native function.</summary>
     internal static IlValueType MapExternResult(FletExternType type)
     {
+        // A record travels through the typed lowering as a dynamic value named by its display name.
+        if (type.IsRecord)
+            return IlValueType.FromDynamic(type.RecordName!);
         if (type.Scalar == FletExternScalar.Void)
             return IlValueType.Null;
         TryMapType(FletExternType.ScalarTypeName(type.Scalar), out IlValueType mapped);

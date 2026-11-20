@@ -2108,6 +2108,16 @@ internal sealed class CFunctionEmitter(
                 call.Append(", ");
             int slot = depth - argumentCount + argument;
             FletExternType parameter = declaration.Parameters[argument];
+            if (parameter.IsRecord)
+            {
+                // The record's value struct is the C struct the library declares: its fields in order, each
+                // the same C scalar. A virtual record is passed without ever becoming a cell.
+                if (!TryGetExternRecord(parameter, out reason) ||
+                    !TryEmitByValue(state, slot, parameter.RecordId, out string? byValue, out reason))
+                    return false;
+                call.Append(byValue);
+                continue;
+            }
             if (parameter.IsList)
             {
                 if (!TryGetListAt(state, slot, out CValueModel.ListElement? element) ||
@@ -2133,6 +2143,21 @@ internal sealed class CFunctionEmitter(
         _usedExterns.Add(instruction.Operand);
 
         int resultDepth = depth - argumentCount;
+        if (declaration.ReturnType.IsRecord)
+        {
+            // A struct result becomes a virtual over its members, exactly as a record returned by value from
+            // another emitted function does: no cell unless it escapes.
+            int recordId = declaration.ReturnType.RecordId;
+            if (!TryGetExternRecord(declaration.ReturnType, out reason))
+                return false;
+            string received = $"c{index}";
+            Declare(received, CValueModel.RecordValueName(recordId), owned: false);
+            _body.Append("    ").Append(received).Append(" = ").Append(call).AppendLine(";");
+            SetVirtualSlot(resultDepth, new VirtualRecord(
+                recordId, ByValueFields(recordId, received), DeclaredFieldTypes(recordId)));
+            _usedRecords.Add(recordId);
+            return true;
+        }
         if (declaration.ReturnType.Scalar == FletExternScalar.Void)
         {
             _body.Append("    ").Append(call).AppendLine(";");
@@ -2141,6 +2166,20 @@ internal sealed class CFunctionEmitter(
 
         return TryStore(index, resultDepth, call.ToString(),
             TypedBytecodeLowerer.MapExternResult(declaration.ReturnType), owned: false, out reason);
+    }
+
+    /// <summary>Whether an extern's record has the typed layout its C struct is: one C scalar per field.</summary>
+    private bool TryGetExternRecord(FletExternType type, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if ((uint)type.RecordId < (uint)module.Records.Count &&
+            CValueModel.TryGetTypedFieldCTypes(module, module.Records[type.RecordId]) is not null)
+        {
+            _usedRecords.Add(type.RecordId);
+            return true;
+        }
+        reason = FletCFallbackReason.UnsupportedType(type.FletTypeName, "a record passed to a native function");
+        return false;
     }
 
     // ---------------------------------------------------------------------------------------------------
