@@ -419,6 +419,40 @@ public sealed class TypeAnnotationTests
     }
 
     [Fact]
+    public void Compile_AcceptsEveryPublishedBuiltInTypeName()
+    {
+        // BuiltInTypeNames is what editors offer as completion; each must be a name the checker accepts, in the
+        // form it is offered: bare, nullable where the suffix is allowed, and with its type arguments.
+        foreach (string name in FletTypeFacts.BuiltInTypeNames)
+        {
+            int arity = FletTypeFacts.GetTypeArgumentCount(name);
+            string written = arity == 0 ? name : $"{name}<{string.Join(", ", Enumerable.Repeat("Int", arity))}>";
+            string source = $"fun bare(value: {written}) {{ }}";
+            if (arity == 0 && FletTypeFacts.AcceptsNullableSuffix(name))
+                source += $"\nfun nullable(value: {name}?) {{ }}";
+
+            FletCompilationResult compilation = FletCompilation.Create(source).Compile(CreateHost());
+
+            Assert.DoesNotContain(compilation.Diagnostics, diagnostic =>
+                diagnostic.Code is "FLET1214" or "FLET1225" or "FLET1235" or "FLET1258");
+        }
+
+        // Left out because a source file cannot write them; if that changes, they belong in the list.
+        foreach ((string name, string written) in new[]
+                 {
+                     (FletTypeFacts.Future, $"{FletTypeFacts.Future}<Int>"),
+                     (FletTypeFacts.Never, FletTypeFacts.Never),
+                 })
+        {
+            Assert.DoesNotContain(name, FletTypeFacts.BuiltInTypeNames);
+            FletCompilationResult compilation = FletCompilation
+                .Create($"fun f(value: {written}) {{ }}")
+                .Compile(CreateHost());
+            Assert.Contains(compilation.Diagnostics, diagnostic => diagnostic.Code == "FLET1214");
+        }
+    }
+
+    [Fact]
     public void Compile_ReportsUnknownTypes()
     {
         FletCompilationResult compilation = FletCompilation

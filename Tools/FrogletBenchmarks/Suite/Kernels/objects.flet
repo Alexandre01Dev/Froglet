@@ -1,0 +1,30 @@
+// Objects: two class instances constructed with `init` per iteration and combined by a method.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+class Vector {
+    var x: Int = 0;
+    var y: Int = 0;
+
+    init(x: Int, y: Int) {
+        this.x = x;
+        this.y = y;
+    }
+
+    fun dot(other: Vector): Int {
+        return this.x * other.x + this.y * other.y;
+    }
+}
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        Vector a = Vector(index % 97, index % 13);
+        Vector b = Vector(index % 7, 3);
+        checksum += a.dot(b);
+        index += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

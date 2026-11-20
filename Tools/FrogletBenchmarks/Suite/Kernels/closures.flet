@@ -1,0 +1,26 @@
+// Closures and function values: a higher-order call, a loop-local capture (a fresh closure per iteration) and a
+// mutated captured accumulator.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun apply(f: fun(Int): Int, value: Int): Int {
+    return f(value);
+}
+
+fun kernel(iterations: Int): Int {
+    Int total = 0;
+    var accumulate = fun(amount: Int): Int {
+        total += amount;
+        return total;
+    };
+    var triple = fun(x: Int): Int => x * 3;
+    Int index = 0;
+    while (index < iterations) {
+        Int bias = index % 5;
+        var shift = fun(x: Int): Int => x + bias;
+        accumulate(apply(shift, apply(triple, index % 97)));
+        index += 1;
+    }
+    return total;
+}
+
+Int checksum = kernel(iterationCount);

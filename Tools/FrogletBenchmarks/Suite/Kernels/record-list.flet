@@ -1,0 +1,31 @@
+// Lists of records: a fresh list of 256 records per pass, scanned for a total and a maximum.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+record Item { id: Int, price: Int, quantity: Int }
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Int pass = 0;
+    Int passes = iterations / 256;
+    while (pass < passes) {
+        List<Item> items = [];
+        Int index = 0;
+        while (index < 256) {
+            items.add(Item(id: index, price: (index * 37 + pass) % 101, quantity: index % 5));
+            index += 1;
+        }
+        Int total = 0;
+        Int best = 0;
+        for (item in items) {
+            total += item.price * item.quantity;
+            if (item.price > best) {
+                best = item.price;
+            }
+        }
+        checksum += total + best;
+        pass += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

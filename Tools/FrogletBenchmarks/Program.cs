@@ -7,6 +7,8 @@ public static class Program
         try
         {
             BenchmarkOptions options = BenchmarkOptions.Parse(args);
+            if (options.SuiteKernels is { } suiteKernels)
+                return Suite.SuiteCommand.Run(options, suiteKernels, args);
             return await new RuntimeComparisonBenchmark(options).RunAsync();
         }
         catch (ArgumentException exception)

@@ -703,9 +703,34 @@ public sealed class FunctionDeclarationSyntax(
     SyntaxToken? returnTypeColonToken,
     TypeReferenceSyntax? returnType,
     BlockStatementSyntax? body,
+    SyntaxToken? externKeyword = null,
+    SyntaxToken? externLibrary = null,
+    SyntaxToken? externAsKeyword = null,
+    SyntaxToken? externSymbol = null,
     TypeParameterListSyntax? typeParameters = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.FunctionDeclaration;
+
+    /// <summary>The contextual <c>extern</c> keyword of <c>extern "lib" fun name(...): T</c>.</summary>
+    public SyntaxToken? ExternKeyword { get; } = externKeyword;
+
+    /// <summary>The string literal naming the native library an extern function comes from.</summary>
+    public SyntaxToken? ExternLibrary { get; } = externLibrary;
+
+    /// <summary>The <c>as</c> of <c>... as "symbol"</c>, when the C symbol differs from the Froglet name.</summary>
+    public SyntaxToken? ExternAsKeyword { get; } = externAsKeyword;
+
+    /// <summary>The string literal naming the exported C symbol, when it differs from the Froglet name.</summary>
+    public SyntaxToken? ExternSymbol { get; } = externSymbol;
+
+    /// <summary>Whether this declares a function implemented by a native library rather than by a body.</summary>
+    public bool IsExtern => ExternKeyword is not null;
+
+    /// <summary>The decoded library name of an extern function.</summary>
+    public string? ExternLibraryName => ExternLibrary?.Value as string;
+
+    /// <summary>The C symbol an extern function binds to: the <c>as</c> literal, or the Froglet name.</summary>
+    public string? ExternSymbolName => IsExtern ? ExternSymbol?.Value as string ?? Identifier.Text : null;
 
     public SyntaxToken? OverrideKeyword { get; } = overrideKeyword;
 
@@ -741,8 +766,9 @@ public sealed class FunctionDeclarationSyntax(
     public bool HasBody => Body is not null;
 
     public override TextSpan Span => TextSpan.FromBounds(
-        OverrideKeyword?.Span.Start ?? AbstractKeyword?.Span.Start ?? StaticKeyword?.Span.Start ?? FunKeyword.Span.Start,
-        Body?.Span.End ?? ReturnType?.Span.End ?? CloseParenthesisToken.Span.End);
+        ExternKeyword?.Span.Start ?? OverrideKeyword?.Span.Start ?? AbstractKeyword?.Span.Start ??
+            StaticKeyword?.Span.Start ?? FunKeyword.Span.Start,
+        Body?.Span.End ?? ExternSymbol?.Span.End ?? ReturnType?.Span.End ?? CloseParenthesisToken.Span.End);
 }
 
 public sealed class ConstructorDeclarationSyntax(

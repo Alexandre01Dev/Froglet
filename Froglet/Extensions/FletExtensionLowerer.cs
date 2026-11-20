@@ -861,6 +861,10 @@ public sealed class FletExtensionLowerer
                         function.ReturnTypeColonToken,
                         function.ReturnType,
                         body,
+                        function.ExternKeyword,
+                        function.ExternLibrary,
+                        function.ExternAsKeyword,
+                        function.ExternSymbol,
                         function.TypeParameters);
             }
             case ConstructorDeclarationSyntax constructor:

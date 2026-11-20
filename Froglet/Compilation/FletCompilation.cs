@@ -48,9 +48,20 @@ public sealed class FletCompilation
                 return new FletCompilationResult(null, manifestResult.Diagnostics);
             manifest = manifestResult.Manifest;
 
-            projectSettings = manifestResult.Manifest is null
+            FletInstalledPackageSet? installed = null;
+            if (manifest is not null)
+            {
+                // Library packages come from frog.lock and .frog/packages; a missing or stale
+                // install is reported here, before any module is read.
+                DiagnosticBag installDiagnostics = new();
+                installed = FletInstalledPackageSet.Load(manifest, installDiagnostics);
+                if (installed is null)
+                    return new FletCompilationResult(null, installDiagnostics.ToArray());
+            }
+
+            projectSettings = manifest is null
                 ? FletProjectSettings.WithDefaultStandardLibrary(SyntaxTree.Text)
-                : FletProjectSettings.FromManifest(manifestResult.Manifest);
+                : FletProjectSettings.FromManifest(manifest, installed);
         }
         else
         {

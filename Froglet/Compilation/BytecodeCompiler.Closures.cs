@@ -21,6 +21,14 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileLocalFunction(FunctionDeclarationSyntax syntax)
     {
+        if (syntax.IsExtern)
+        {
+            Report("FLET1854",
+                $"Extern function '{syntax.Identifier.Text}' must be declared at module scope, not inside a " +
+                "function or block.",
+                syntax.Span);
+            return;
+        }
         if (!syntax.HasBody)
         {
             Report("FLET1417", $"Function '{syntax.Identifier.Text}' requires a body.", syntax.Span);

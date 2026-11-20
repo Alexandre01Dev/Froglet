@@ -88,6 +88,7 @@ public sealed class ReadOnlyViewTests
     [InlineData("view.add(4);")]
     [InlineData("view.removeAt(0);")]
     [InlineData("view.clear();")]
+    [InlineData("view.pop();")]
     [InlineData("view[0] = 5;")]
     [InlineData("view[0] += 5;")]
     [InlineData("maybe?.add(4);")]

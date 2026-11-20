@@ -1,0 +1,23 @@
+// Maps with Int keys: 1 024 keys counted with containsKey and indexed reads and writes, then iterated.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Map<Int, Int> counts = Map<Int, Int>();
+    Int index = 0;
+    while (index < iterations) {
+        Int key = (index * 7) % 1024;
+        if (counts.containsKey(key)) {
+            counts[key] = counts[key] + 1;
+        } else {
+            counts[key] = 1;
+        }
+        index += 1;
+    }
+    Int checksum = 0;
+    for (key in counts) {
+        checksum += key * counts[key];
+    }
+    return checksum + counts.length;
+}
+
+Int checksum = kernel(iterationCount);

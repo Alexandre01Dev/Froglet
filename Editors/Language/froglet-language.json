@@ -402,11 +402,17 @@
     "mapType": "Map",
     "genericTypes": [
       "List",
-      "Map"
+      "Map",
+      "Set",
+      "Deque",
+      "PriorityQueue"
     ],
     "genericArity": {
       "List": 1,
-      "Map": 2
+      "Map": 2,
+      "Set": 1,
+      "Deque": 1,
+      "PriorityQueue": 1
     },
     "mutableVariance": "invariant",
     "rawTypes": "gradual",
@@ -436,7 +442,9 @@
     "iterationVariableScope": "body",
     "supportedIterationTypes": [
       "List",
-      "Map"
+      "Map",
+      "Set",
+      "Deque"
     ],
     "listIterationValue": "value",
     "mapIterationValue": "key",
@@ -1051,6 +1059,21 @@
       "documentation": "Mutable identity-based insertion-ordered map."
     },
     {
+      "name": "Set",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based insertion-ordered hash set; members compare as Map keys do."
+    },
+    {
+      "name": "Deque",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based double-ended queue over a ring buffer; also the queue type."
+    },
+    {
+      "name": "PriorityQueue",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based binary min-heap: the lowest priority pops first, ties in push order."
+    },
+    {
       "name": "Optional",
       "kind": "builtin",
       "documentation": "Allocation-free explicit view of T? with hasValue, value, and orElse presence operations."
@@ -1360,6 +1383,26 @@
       "documentation": "Removes every value from this List."
     },
     {
+      "type": "List",
+      "name": "pop",
+      "kind": "method",
+      "signature": "pop(): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Removes and returns the last value, so a List works as a stack. Fails on an empty List."
+    },
+    {
+      "type": "List",
+      "name": "last",
+      "kind": "property",
+      "signature": "last: T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the last value without removing it. Fails on an empty List."
+    },
+    {
       "type": "Map",
       "name": "length",
       "kind": "property",
@@ -1418,6 +1461,186 @@
       "realTimeSafe": false,
       "mayAllocate": false,
       "documentation": "Removes every entry from this Map."
+    },
+    {
+      "type": "Set",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of values in this Set."
+    },
+    {
+      "type": "Set",
+      "name": "add",
+      "kind": "method",
+      "signature": "add(value: T): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Adds value and returns whether it was absent. A present value is left in place."
+    },
+    {
+      "type": "Set",
+      "name": "remove",
+      "kind": "method",
+      "signature": "remove(value: T): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes value and returns whether it was present."
+    },
+    {
+      "type": "Set",
+      "name": "contains",
+      "kind": "method",
+      "signature": "contains(value: T): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether this Set contains value."
+    },
+    {
+      "type": "Set",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every value from this Set."
+    },
+    {
+      "type": "Deque",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of values in this Deque."
+    },
+    {
+      "type": "Deque",
+      "name": "front",
+      "kind": "property",
+      "signature": "front: T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the front value without removing it. Fails on an empty Deque."
+    },
+    {
+      "type": "Deque",
+      "name": "back",
+      "kind": "property",
+      "signature": "back: T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the back value without removing it. Fails on an empty Deque."
+    },
+    {
+      "type": "Deque",
+      "name": "pushFront",
+      "kind": "method",
+      "signature": "pushFront(value: T): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Inserts a value at the front."
+    },
+    {
+      "type": "Deque",
+      "name": "pushBack",
+      "kind": "method",
+      "signature": "pushBack(value: T): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Appends a value at the back; with popFront, the Deque is a queue."
+    },
+    {
+      "type": "Deque",
+      "name": "popFront",
+      "kind": "method",
+      "signature": "popFront(): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Removes and returns the front value. Fails on an empty Deque."
+    },
+    {
+      "type": "Deque",
+      "name": "popBack",
+      "kind": "method",
+      "signature": "popBack(): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Removes and returns the back value. Fails on an empty Deque."
+    },
+    {
+      "type": "Deque",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every value from this Deque."
+    },
+    {
+      "type": "PriorityQueue",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of items in this PriorityQueue."
+    },
+    {
+      "type": "PriorityQueue",
+      "name": "push",
+      "kind": "method",
+      "signature": "push(item: T, priority: Number): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Adds item with a priority. The lowest priority pops first; equal priorities pop in the order they were pushed."
+    },
+    {
+      "type": "PriorityQueue",
+      "name": "pop",
+      "kind": "method",
+      "signature": "pop(): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Removes and returns the item with the lowest priority. Fails on an empty PriorityQueue."
+    },
+    {
+      "type": "PriorityQueue",
+      "name": "peek",
+      "kind": "method",
+      "signature": "peek(): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the item that pops next without removing it. Fails on an empty PriorityQueue."
+    },
+    {
+      "type": "PriorityQueue",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every item from this PriorityQueue."
     }
   ],
   "diagnostics": [
@@ -1475,7 +1698,7 @@
     },
     {
       "code": "FLET1219",
-      "summary": "Statically known for-loop collection is not a List or Map."
+      "summary": "Statically known for-loop collection is not a List, Map, Set or Deque."
     },
     {
       "code": "FLET1220",
@@ -1503,7 +1726,7 @@
     },
     {
       "code": "FLET1226",
-      "summary": "Statically incompatible typed List mutation."
+      "summary": "Statically incompatible typed collection element."
     },
     {
       "code": "FLET1227",
@@ -1888,6 +2111,10 @@
     {
       "code": "FLET2506",
       "summary": "Dynamic List slice step is zero."
+    },
+    {
+      "code": "FLET2507",
+      "summary": "An end of an empty List, Deque or PriorityQueue was read or removed."
     },
     {
       "code": "FLET3002",

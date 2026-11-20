@@ -1,0 +1,23 @@
+// Maps with String keys: a key built by concatenation, hashed and compared on every update.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Map<String, Int> totals = Map<String, Int>();
+    Int index = 0;
+    while (index < iterations) {
+        String key = "k" + str(index % 256);
+        if (totals.containsKey(key)) {
+            totals[key] = totals[key] + index % 7;
+        } else {
+            totals[key] = index % 7;
+        }
+        index += 1;
+    }
+    Int checksum = 0;
+    for (key in totals) {
+        checksum += totals[key] * key.length;
+    }
+    return checksum + totals.length;
+}
+
+Int checksum = kernel(iterationCount);

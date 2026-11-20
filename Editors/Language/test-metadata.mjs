@@ -22,7 +22,8 @@ const eventNames = await readFile(
   path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletEventNames.cs"),
   "utf8"
 );
-const typeFacts = await readFile(path.join(repositoryRoot, "Froglet/Runtime/FletTypeFacts.cs"), "utf8");
+const typeFacts = (await Promise.all(["FletTypeFacts.cs", "FletTypeFacts.Collections.cs"].map((fileName) =>
+  readFile(path.join(repositoryRoot, "Froglet/Runtime", fileName), "utf8")))).join("\n");
 const coreModule = await readFile(
   path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletModule.cs"),
   "utf8"
@@ -540,7 +541,9 @@ assert.deepEqual(
 );
 for (const member of metadata.typeMembers) {
   const moduleName = member.type === "Sprite" ? "core" : "std";
-  const interfaceSignature = member.type === "List" ? member.signature.replace(/\bT\b/gu, "Any") : member.signature;
+  const interfaceSignature = ["List", "Set", "Deque", "PriorityQueue"].includes(member.type)
+    ? member.signature.replace(/\bT\b/gu, "Any")
+    : member.signature;
   assert.equal(
     interfaceDeclarations.get(moduleName).members.get(`${member.type}.${member.name}`),
     interfaceSignature,
@@ -598,7 +601,7 @@ const registeredSpriteMembers = [...coreModule.matchAll(
 )].map((match) => match[1]).sort();
 assert.deepEqual(editorSpriteMembers, registeredSpriteMembers, "Sprite member metadata drifted from CoreFletModule.");
 
-for (const typeName of ["Error", "List", "Map"]) {
+for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue"]) {
   const editorMembers = metadata.typeMembers
     .filter((member) => member.type === typeName)
     .map((member) => member.name)
@@ -609,8 +612,8 @@ for (const typeName of ["Error", "List", "Map"]) {
   ))].map((match) => match[1]).sort();
   assert.deepEqual(editorMembers, registeredMembers, `${typeName} member metadata drifted from the standard library.`);
 }
-assert.deepEqual(metadata.collections.genericTypes, ["List", "Map"]);
-assert.deepEqual(metadata.collections.genericArity, { List: 1, Map: 2 });
+assert.deepEqual(metadata.collections.genericTypes, ["List", "Map", "Set", "Deque", "PriorityQueue"]);
+assert.deepEqual(metadata.collections.genericArity, { List: 1, Map: 2, Set: 1, Deque: 1, PriorityQueue: 1 });
 assert.equal(metadata.collections.mutableVariance, "invariant");
 assert.equal(metadata.collections.rawTypes, "gradual");
 assert.equal(metadata.collections.recursiveTypeReferences, true);
@@ -632,7 +635,7 @@ assert.equal(metadata.collections.iteration, true);
 assert.equal(metadata.collections.iterationSyntax, "for (item in collection)");
 assert.equal(metadata.collections.iterationItemType, "Any");
 assert.equal(metadata.collections.iterationVariableScope, "body");
-assert.deepEqual(metadata.collections.supportedIterationTypes, ["List", "Map"]);
+assert.deepEqual(metadata.collections.supportedIterationTypes, ["List", "Map", "Set", "Deque"]);
 assert.equal(metadata.collections.listIterationValue, "value");
 assert.equal(metadata.collections.mapIterationValue, "key");
 assert.equal(metadata.collections.evaluateCollectionOnce, true);
@@ -701,7 +704,7 @@ for (const code of [
   "FLET1219", "FLET1220", "FLET1221", "FLET1222", "FLET1223", "FLET1224", "FLET1225", "FLET1226",
   "FLET1227",
   "FLET2401", "FLET2402", "FLET2403",
-  "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003",
+  "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET2507", "FLET3003",
   "FLET4005", "FLET4006", "FLET4007",
   "FROGGEN101", "FROGGEN102", "FROGGEN103", "FROGGEN104", "FROGGEN105", "FROGGEN106",
   "FROGGEN107", "FROGGEN108", "FROGGEN109", "FROGGEN110", "FROGGEN111", "FROGGEN112", "FROGGEN113", "FROGGEN114"

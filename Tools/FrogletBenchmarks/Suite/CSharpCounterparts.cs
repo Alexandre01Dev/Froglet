@@ -1,0 +1,736 @@
+using System.Diagnostics;
+using System.Globalization;
+
+namespace FrogletBenchmarks.Suite;
+
+/// <summary>
+/// The C# counterparts of the suite's kernels: the same program, written as a C# programmer would.
+/// </summary>
+/// <remarks>
+/// <para>
+/// "The same program" is the rule each one is held to, and it is the README's rule: where the Froglet
+/// program allocates — a record, a class instance, an enum value, a string — the C# one allocates too, with a
+/// C# record or class. Writing it with structs and no allocation would measure a different program and
+/// flatter C# for a choice Froglet cannot make. Where Froglet has a value type (a struct, an optional), C#
+/// uses its own.
+/// </para>
+/// <para>
+/// Within that rule each one is idiomatic: pattern matching over records for enums, delegates for closures,
+/// a <see cref="Dictionary{TKey,TValue}"/> for a map, exceptions for <c>throw</c>. None is tuned, and none
+/// uses unchecked tricks Froglet could not.
+/// </para>
+/// </remarks>
+internal static class CSharpCounterparts
+{
+    internal static class Calls
+    {
+        private static long Fib(long n) => n < 2 ? n : Fib(n - 1) + Fib(n - 2);
+
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+                checksum += Fib(10 + index % 8);
+            return checksum;
+        }
+    }
+
+    internal static class Closures
+    {
+        private static long Apply(Func<long, long> f, long value) => f(value);
+
+        /// <remarks>
+        /// <c>total</c> is captured, so it lives in a closure object created once; <c>bias</c> is declared in
+        /// the loop and captured, so each iteration gets a fresh closure object and delegate — what Froglet's
+        /// fresh cell per iteration is.
+        /// </remarks>
+        internal static long Run(int iterations)
+        {
+            long total = 0;
+            Func<long, long> accumulate = amount =>
+            {
+                total += amount;
+                return total;
+            };
+            Func<long, long> triple = x => x * 3;
+            for (long index = 0; index < iterations; index++)
+            {
+                long bias = index % 5;
+                Func<long, long> shift = x => x + bias;
+                accumulate(Apply(shift, Apply(triple, index % 97)));
+            }
+
+            return total;
+        }
+    }
+
+    internal static class Methods
+    {
+        private sealed class Counter
+        {
+            public long Value { get; private set; }
+
+            public long Steps { get; private set; }
+
+            public long Add(long amount)
+            {
+                Value += amount;
+                Steps += 1;
+                return Value;
+            }
+
+            public void Reset() => Value = 0;
+        }
+
+        internal static long Run(int iterations)
+        {
+            Counter counter = new();
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                counter.Add(index % 97);
+                if (counter.Value > 100000)
+                {
+                    checksum += counter.Value;
+                    counter.Reset();
+                }
+            }
+
+            return checksum + counter.Value + counter.Steps;
+        }
+    }
+
+    internal static class Objects
+    {
+        private sealed class Vector(long x, long y)
+        {
+            public long X { get; } = x;
+
+            public long Y { get; } = y;
+
+            public long Dot(Vector other) => X * other.X + Y * other.Y;
+        }
+
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                Vector a = new(index % 97, index % 13);
+                Vector b = new(index % 7, 3);
+                checksum += a.Dot(b);
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Dispatch
+    {
+        private interface IShape
+        {
+            long Area();
+        }
+
+        private sealed class Square(long side) : IShape
+        {
+            public long Area() => side * side;
+        }
+
+        private sealed class Rect(long width, long height) : IShape
+        {
+            public long Area() => width * height;
+        }
+
+        internal static long Run(int iterations)
+        {
+            List<IShape> shapes = [];
+            for (long index = 0; index < 64; index++)
+                shapes.Add(index % 2 == 0 ? new Square(index % 13) : new Rect(index % 7, index % 11));
+
+            long checksum = 0;
+            long passes = iterations / 64;
+            for (long pass = 0; pass < passes; pass++)
+            {
+                foreach (IShape shape in shapes)
+                    checksum += shape.Area();
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Enums
+    {
+        private abstract record Shape;
+
+        private sealed record Circle(long Radius) : Shape;
+
+        private sealed record Rect(long Width, long Height) : Shape;
+
+        private sealed record Empty : Shape;
+
+        private enum Direction
+        {
+            North,
+            East,
+            South,
+            West
+        }
+
+        private static long Area(Shape shape) => shape switch
+        {
+            Circle(var radius) => 3 * radius * radius,
+            Rect(var width, var height) => width * height,
+            Empty => 0,
+            _ => throw new UnreachableException()
+        };
+
+        private static Direction Turn(Direction direction) => direction switch
+        {
+            Direction.North => Direction.East,
+            Direction.East => Direction.South,
+            Direction.South => Direction.West,
+            _ => Direction.North
+        };
+
+        private static long Ordinal(Direction direction) => direction switch
+        {
+            Direction.North => 0,
+            Direction.East => 1,
+            Direction.South => 2,
+            _ => 3
+        };
+
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            Direction heading = Direction.North;
+            for (long index = 0; index < iterations; index++)
+            {
+                Shape shape = (index % 3) switch
+                {
+                    0 => new Circle(index % 13),
+                    1 => new Rect(index % 7, index % 11),
+                    _ => new Empty()
+                };
+                checksum += Area(shape) + Ordinal(heading);
+                heading = Turn(heading);
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Results
+    {
+        private abstract record Result;
+
+        private sealed record Ok(long Value) : Result;
+
+        private sealed record Err(string Message) : Result;
+
+        private static Result Parse(long value) =>
+            value % 10 == 0 ? new Err("multiple of ten") : new Ok(value * 2);
+
+        /// <summary>The two `?` of the Froglet version: return the error as soon as one arrives.</summary>
+        private static Result Combine(long a, long b)
+        {
+            Result first = Parse(a);
+            if (first is not Ok(var left))
+                return first;
+            Result second = Parse(b);
+            if (second is not Ok(var right))
+                return second;
+            return new Ok(left + right);
+        }
+
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                switch (Combine(index % 97, index % 89))
+                {
+                    case Ok(var value):
+                        checksum += value;
+                        break;
+                    case Err(var message):
+                        checksum += message.Length;
+                        break;
+                }
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Strings
+    {
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                string name = "frog" + (index % 1000).ToString(CultureInfo.InvariantCulture);
+                string label = $"{name}:{index % 7}";
+                checksum += label.Length;
+                if (label.Contains('7'))
+                    checksum += 1;
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class StringBuild
+    {
+        /// <remarks>
+        /// Concatenation, not a <see cref="System.Text.StringBuilder"/>: Froglet has no builder, so the
+        /// program is "a new string one character longer, every iteration", and C# is measured doing that.
+        /// </remarks>
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            string line = "";
+            for (long index = 0; index < iterations; index++)
+            {
+                line = line + (index % 10).ToString(CultureInfo.InvariantCulture);
+                if (line.Length >= 64)
+                {
+                    checksum += line.IndexOf('9') + line.Length;
+                    line = "";
+                }
+            }
+
+            return checksum + line.Length;
+        }
+    }
+
+    internal static class Text
+    {
+        internal static long Run(int iterations)
+        {
+            const string sentence = "  The quick frog jumps over the lazy toad  ";
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                string trimmed = sentence.Trim();
+                string word = trimmed.Substring((int)(index % 20), 5);
+                string upper = word.ToUpperInvariant();
+                string swapped = trimmed.Replace("frog", "newt", StringComparison.Ordinal);
+                checksum += upper.Length + swapped.IndexOf("newt", StringComparison.Ordinal);
+                if (trimmed.StartsWith("The", StringComparison.Ordinal))
+                    checksum += 1;
+                if (upper.EndsWith('O'))
+                    checksum += 2;
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class MapInt
+    {
+        internal static long Run(int iterations)
+        {
+            Dictionary<long, long> counts = [];
+            for (long index = 0; index < iterations; index++)
+            {
+                long key = index * 7 % 1024;
+                if (counts.ContainsKey(key))
+                    counts[key] = counts[key] + 1;
+                else
+                    counts[key] = 1;
+            }
+
+            long checksum = 0;
+            foreach ((long key, long count) in counts)
+                checksum += key * count;
+            return checksum + counts.Count;
+        }
+    }
+
+    internal static class MapString
+    {
+        internal static long Run(int iterations)
+        {
+            Dictionary<string, long> totals = [];
+            for (long index = 0; index < iterations; index++)
+            {
+                string key = "k" + (index % 256).ToString(CultureInfo.InvariantCulture);
+                if (totals.ContainsKey(key))
+                    totals[key] = totals[key] + index % 7;
+                else
+                    totals[key] = index % 7;
+            }
+
+            long checksum = 0;
+            foreach ((string key, long total) in totals)
+                checksum += total * key.Length;
+            return checksum + totals.Count;
+        }
+    }
+
+    internal static class FloatMath
+    {
+        internal static double Run(int iterations)
+        {
+            double x = 1.0;
+            double v = 0.0;
+            double energy = 0.0;
+            double dt = 0.0078125;
+            for (long index = 0; index < iterations; index++)
+            {
+                double force = 0.0 - x / (1.0 + x * x);
+                v = v + force * dt;
+                x = x + v * dt;
+                energy = energy + (v * v + x * x) * 0.5;
+            }
+
+            return energy + x;
+        }
+    }
+
+    internal static class Widths
+    {
+        /// <remarks>
+        /// C# promotes the narrow operands to <see cref="int"/> as Froglet promotes them to at least 32 bits,
+        /// and the explicit casts back are the narrowing Froglet range-checks; every value here fits.
+        /// </remarks>
+        internal static long Run(int iterations)
+        {
+            int accumulator = 0;
+            byte small = 0;
+            ushort medium = 0;
+            uint large = 0;
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                small = (byte)((small + 7) % 251);
+                medium = (ushort)((medium + small * 3) % 65000);
+                large = (uint)((large + medium) % 4_000_000_000u);
+                accumulator = accumulator + medium - 32000;
+                if (accumulator > 1_000_000 || accumulator < -1_000_000)
+                {
+                    checksum += accumulator;
+                    accumulator = 0;
+                }
+            }
+
+            return checksum + accumulator + small + medium + large;
+        }
+    }
+
+    internal static class Nested
+    {
+        private sealed record Vec(long X, long Y);
+
+        private sealed record Body(Vec Position, Vec Velocity, long Mass);
+
+        private static Body Advance(Body body)
+        {
+            Vec position = body.Position;
+            return body with { Position = new Vec(position.X + body.Velocity.X, position.Y + body.Velocity.Y) };
+        }
+
+        internal static long Run(int iterations)
+        {
+            Body body = new(new Vec(0, 0), new Vec(3, -2), 5);
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                body = Advance(body);
+                if (body.Position.X > 1000)
+                    body = body with { Velocity = new Vec(-3, body.Velocity.Y) };
+                if (body.Position.X < 0)
+                    body = body with { Velocity = new Vec(3, body.Velocity.Y) };
+                if (body.Position.Y < -1000)
+                    body = body with { Velocity = new Vec(body.Velocity.X, 2) };
+                if (body.Position.Y > 0)
+                    body = body with { Velocity = new Vec(body.Velocity.X, -2) };
+                checksum += body.Position.X + body.Mass;
+            }
+
+            return checksum + body.Position.Y;
+        }
+    }
+
+    internal static class RecordList
+    {
+        private sealed record Item(long Id, long Price, long Quantity);
+
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            long passes = iterations / 256;
+            for (long pass = 0; pass < passes; pass++)
+            {
+                List<Item> items = [];
+                for (long index = 0; index < 256; index++)
+                    items.Add(new Item(index, (index * 37 + pass) % 101, index % 5));
+
+                long total = 0;
+                long best = 0;
+                foreach (Item item in items)
+                {
+                    total += item.Price * item.Quantity;
+                    if (item.Price > best)
+                        best = item.Price;
+                }
+
+                checksum += total + best;
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Sort
+    {
+        private static int Partition(List<long> values, int low, int high)
+        {
+            long pivot = values[high];
+            int i = low;
+            for (int j = low; j < high; j++)
+            {
+                if (values[j] < pivot)
+                {
+                    (values[i], values[j]) = (values[j], values[i]);
+                    i += 1;
+                }
+            }
+
+            (values[i], values[high]) = (values[high], values[i]);
+            return i;
+        }
+
+        private static void Quicksort(List<long> values, int low, int high)
+        {
+            if (low < high)
+            {
+                int middle = Partition(values, low, high);
+                Quicksort(values, low, middle - 1);
+                Quicksort(values, middle + 1, high);
+            }
+        }
+
+        /// <remarks>
+        /// The same Lomuto quicksort, not <see cref="List{T}.Sort()"/>: Froglet has no sort, so the program is
+        /// the algorithm, and a different algorithm would be a different program.
+        /// </remarks>
+        internal static long Run(int iterations)
+        {
+            List<long> values = [];
+            long seed = 12345;
+            for (long index = 0; index < iterations; index++)
+            {
+                seed = (seed * 1103515245 + 12345) % 2147483648;
+                values.Add(seed % 100000);
+            }
+
+            Quicksort(values, 0, values.Count - 1);
+            long checksum = 0;
+            for (int position = 0; position < values.Count; position++)
+                checksum += values[position] * (position % 7 + 1);
+            return checksum;
+        }
+    }
+
+    internal static class Control
+    {
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            for (long i = 0; i < iterations; i++)
+            {
+                if (i % 11 == 0)
+                    continue;
+                long bucket = (i % 4) switch
+                {
+                    0 => 3,
+                    1 => 5,
+                    2 => 7,
+                    _ => 11
+                };
+                checksum += i % 2 == 0 ? bucket : 0 - bucket;
+                for (long j = 0; j < 10; j += 3)
+                {
+                    if (j > 6)
+                        break;
+                    checksum += j;
+                }
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Structs
+    {
+        private struct Vec2
+        {
+            public long X;
+            public long Y;
+
+            public void Translate(long dx, long dy)
+            {
+                X += dx;
+                Y += dy;
+            }
+        }
+
+        private static Vec2 Moved(Vec2 value)
+        {
+            value.Translate(1, 2);
+            return value;
+        }
+
+        internal static long Run(int iterations)
+        {
+            Vec2 position = default;
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                Vec2 copy = position;
+                copy.Translate(index % 3, 1);
+                position = Moved(copy);
+                if (position.X > 10000)
+                    position.X = 0;
+                if (position.Y > 10000)
+                    position.Y = 0;
+                checksum += position.X + position.Y;
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Optional
+    {
+        private static long? Lookup(long index) => index % 3 == 0 ? null : index % 97;
+
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                long? found = Lookup(index);
+                checksum += found ?? 5;
+                if (found != null)
+                    checksum += 1;
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Refs
+    {
+        private static void Bump(ref long value, long amount) => value += amount;
+
+        internal static long Run(int iterations)
+        {
+            long total = 0;
+            long count = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                Bump(ref total, index % 97);
+                Bump(ref count, 1);
+            }
+
+            return total + count;
+        }
+    }
+
+    internal static class Exceptions
+    {
+        private sealed class BadValueException(string code, string message) : Exception(message)
+        {
+            public string Code { get; } = code;
+        }
+
+        private static long Check(long value)
+        {
+            if (value % 50 == 0)
+                throw new BadValueException("BAD_VALUE", "value is a multiple of fifty");
+            return value * 2;
+        }
+
+        internal static long Run(int iterations)
+        {
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                try
+                {
+                    checksum += Check(index % 1000);
+                }
+                catch (BadValueException error)
+                {
+                    if (error.Code == "BAD_VALUE")
+                        checksum += 9;
+                }
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Slices
+    {
+        internal static long Run(int iterations)
+        {
+            List<long> values = [];
+            for (long index = 0; index < 64; index++)
+                values.Add(index * 3 % 17);
+
+            long checksum = 0;
+            for (long pass = 0; pass < iterations; pass++)
+            {
+                int start = (int)(pass % 16);
+                List<long> window = values[start..(start + 32)];
+                checksum += window[0] + window[^1] + window.Count;
+            }
+
+            return checksum;
+        }
+    }
+
+    internal static class Units
+    {
+        /// <remarks>
+        /// A Duration and an Angle are erased to a double of seconds and of radians, and the literals are
+        /// normalised as the lexer normalises them, so the constants carry the same bits.
+        /// </remarks>
+        internal static long Run(int iterations)
+        {
+            double elapsed = 0 / 1000d;
+            double step = 16 / 1000d;
+            double heading = 0 * (Math.PI / 180d);
+            const double second = 1.0;
+            double threeDegrees = 3 * (Math.PI / 180d);
+            double fullTurn = 360 * (Math.PI / 180d);
+            long ticks = 0;
+            long turns = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                elapsed = elapsed + step;
+                heading = heading + threeDegrees;
+                if (elapsed >= second)
+                {
+                    ticks += 1;
+                    elapsed = elapsed - second;
+                }
+
+                if (heading >= fullTurn)
+                {
+                    turns += 1;
+                    heading = heading - fullTurn;
+                }
+            }
+
+            return ticks * 1000 + turns;
+        }
+    }
+}

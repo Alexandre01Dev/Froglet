@@ -812,14 +812,17 @@
       "properties": {
         "listType": { "const": "List" },
         "mapType": { "const": "Map" },
-        "genericTypes": { "const": ["List", "Map"] },
+        "genericTypes": { "const": ["List", "Map", "Set", "Deque", "PriorityQueue"] },
         "genericArity": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["List", "Map"],
+          "required": ["List", "Map", "Set", "Deque", "PriorityQueue"],
           "properties": {
             "List": { "const": 1 },
-            "Map": { "const": 2 }
+            "Map": { "const": 2 },
+            "Set": { "const": 1 },
+            "Deque": { "const": 1 },
+            "PriorityQueue": { "const": 1 }
           }
         },
         "mutableVariance": { "const": "invariant" },
@@ -843,7 +846,7 @@
         "iterationSyntax": { "const": "for (item in collection)" },
         "iterationItemType": { "const": "Any" },
         "iterationVariableScope": { "const": "body" },
-        "supportedIterationTypes": { "const": ["List", "Map"] },
+        "supportedIterationTypes": { "const": ["List", "Map", "Set", "Deque"] },
         "listIterationValue": { "const": "value" },
         "mapIterationValue": { "const": "key" },
         "evaluateCollectionOnce": { "const": true },

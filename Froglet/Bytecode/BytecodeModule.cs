@@ -16,7 +16,8 @@ public sealed class BytecodeModule
         FletClass[] classes,
         FletEnumDefinition[] enums,
         FletRecordDefinition[] records,
-        FletEventHandler[] eventHandlers)
+        FletEventHandler[] eventHandlers,
+        FletExternFunction[]? externs = null)
     {
         if (sources.Length == 0)
             throw new ArgumentException("A bytecode module requires at least one source.", nameof(sources));
@@ -31,6 +32,7 @@ public sealed class BytecodeModule
         Enums = enums;
         Records = records;
         EventHandlers = eventHandlers;
+        Externs = externs ?? [];
     }
 
     public SourceText Source => Sources[0];
@@ -54,6 +56,11 @@ public sealed class BytecodeModule
     public IReadOnlyList<FletRecordDefinition> Records { get; }
 
     public IReadOnlyList<FletEventHandler> EventHandlers { get; }
+
+    /// <summary>
+    /// Functions implemented by native libraries, indexed by the operand of <see cref="OpCode.CallExtern"/>.
+    /// </summary>
+    public IReadOnlyList<FletExternFunction> Externs { get; }
 
     private readonly ConcurrentDictionary<string, FletRuntimeTypeCheck> _runtimeTypeChecks =
         new(StringComparer.Ordinal);

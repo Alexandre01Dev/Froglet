@@ -88,6 +88,9 @@ internal sealed partial class Parser
         if (Current.Kind == SyntaxKind.ExportKeyword)
             return ParseExportDeclaration();
 
+        if (IsExternDeclarationStart())
+            return ParseExternFunctionDeclaration();
+
         if (Current.Kind == SyntaxKind.AbstractKeyword &&
             Peek(1).Kind is SyntaxKind.ClassKeyword or SyntaxKind.StructKeyword)
             return ParseClassDeclaration();
@@ -811,7 +814,73 @@ internal sealed partial class Parser
             returnTypeColon,
             returnType,
             body,
-            typeParameters);
+            typeParameters: typeParameters);
+    }
+
+    /// <summary>
+    /// <c>extern</c> is contextual: it starts a declaration only when a library string follows, so a program
+    /// that already uses <c>extern</c> as a name keeps compiling.
+    /// </summary>
+    private bool IsExternDeclarationStart() =>
+        Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "extern" &&
+        Peek(1).Kind == SyntaxKind.StringToken;
+
+    /// <summary>
+    /// Parses <c>extern "library" fun name(parameters): Return as "symbol"</c>. The signature is parsed exactly
+    /// as a function's; an extern has no body, and one written anyway is kept so the compiler can say so.
+    /// </summary>
+    private FunctionDeclarationSyntax ParseExternFunctionDeclaration()
+    {
+        SyntaxToken sourceKeyword = NextToken();
+        SyntaxToken externKeyword = new(
+            SyntaxKind.ExternKeyword, sourceKeyword.Position, sourceKeyword.Text, sourceKeyword.Value);
+        SyntaxToken library = MatchToken(SyntaxKind.StringToken);
+        SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
+        SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
+        List<ParameterSyntax> parameters = [];
+        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
+        {
+            parameters.Add(ParseParameter());
+            if (Current.Kind != SyntaxKind.CommaToken)
+                break;
+            NextToken();
+        }
+
+        SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
+        SyntaxToken? returnTypeColon = null;
+        TypeReferenceSyntax? returnType = null;
+        if (Current.Kind == SyntaxKind.ColonToken)
+        {
+            returnTypeColon = NextToken();
+            returnType = ParseTypeReference();
+        }
+
+        SyntaxToken? asKeyword = null;
+        SyntaxToken? symbol = null;
+        if (Current.Kind == SyntaxKind.AsKeyword)
+        {
+            asKeyword = NextToken();
+            symbol = MatchToken(SyntaxKind.StringToken);
+        }
+
+        BlockStatementSyntax? body = Current.Kind == SyntaxKind.OpenBraceToken ? ParseBlockStatement() : null;
+        return new FunctionDeclarationSyntax(
+            overrideKeyword: null,
+            abstractKeyword: null,
+            staticKeyword: null,
+            funKeyword,
+            identifier,
+            openParenthesis,
+            parameters,
+            closeParenthesis,
+            returnTypeColon,
+            returnType,
+            body,
+            externKeyword,
+            library,
+            asKeyword,
+            symbol);
     }
 
     private bool IsFunctionDeclarationStart() =>

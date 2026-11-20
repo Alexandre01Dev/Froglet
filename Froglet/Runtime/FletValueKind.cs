@@ -18,5 +18,8 @@ public enum FletValueKind : byte
     Function,
     Enum,
     Record,
-    Future
+    Future,
+    Set,
+    Deque,
+    PriorityQueue
 }
