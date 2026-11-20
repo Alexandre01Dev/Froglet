@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Froglet.Runtime;
 using Froglet.Text;
 
@@ -53,6 +54,19 @@ public sealed class BytecodeModule
     public IReadOnlyList<FletRecordDefinition> Records { get; }
 
     public IReadOnlyList<FletEventHandler> EventHandlers { get; }
+
+    private readonly ConcurrentDictionary<string, FletRuntimeTypeCheck> _runtimeTypeChecks =
+        new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// The runtime contract of a written type name, resolved once. A field's type is fixed at compile time,
+    /// so re-reading its name on every check was work with a constant answer.
+    /// </summary>
+    internal FletRuntimeTypeCheck GetRuntimeTypeCheck(string typeName) =>
+        _runtimeTypeChecks.GetOrAdd(
+            typeName,
+            static (name, module) => FletRuntimeTypeCheck.Resolve(module, name),
+            this);
 
     internal bool TryGetRecordDefinition(string typeName, out FletRecordDefinition? definition)
     {
