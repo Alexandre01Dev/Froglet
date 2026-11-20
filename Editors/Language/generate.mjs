@@ -14,6 +14,9 @@ const metadata = JSON.parse(await readFile(metadataPath, "utf8"));
 const frogIconIco = await readFile(path.join(repositoryDirectory, "Core/Assets/Icons/frog_normal.ico"));
 const frogIconPng = await readFile(path.join(repositoryDirectory, "Core/Assets/Icons/frog_normal.png"));
 
+// The collections whose members the metadata writes over their element type T, where the .fleti says Any.
+const elementCollectionTypes = new Set(["List", "Set", "Deque", "PriorityQueue"]);
+
 validateMetadata(metadata);
 const interfaceSources = new Map(await Promise.all(metadata.interfaces.modules.map(async (entry) => [
   entry.fileName,
@@ -308,7 +311,7 @@ function validateMetadata(value) {
 
   assert.equal(value.collections.listType, "List");
   assert.equal(value.collections.mapType, "Map");
-  assert.deepEqual(value.collections.genericTypes, ["List", "Map"]);
+  assert.deepEqual(value.collections.genericTypes, ["List", "Map", "Set", "Deque", "PriorityQueue"]);
   assert.equal(value.collections.recursiveTypeReferences, true);
   assert.equal(value.collections.listElementInference, true);
   assert.equal(value.collections.mixedIntFloatElementType, "Float");
@@ -328,7 +331,7 @@ function validateMetadata(value) {
   assert.equal(value.collections.iterationSyntax, "for (item in collection)");
   assert.equal(value.collections.iterationItemType, "Any");
   assert.equal(value.collections.iterationVariableScope, "body");
-  assert.deepEqual(value.collections.supportedIterationTypes, ["List", "Map"]);
+  assert.deepEqual(value.collections.supportedIterationTypes, ["List", "Map", "Set", "Deque"]);
   assert.equal(value.collections.listIterationValue, "value");
   assert.equal(value.collections.mapIterationValue, "key");
   assert.equal(value.collections.evaluateCollectionOnce, true);
@@ -376,8 +379,9 @@ function validateMetadata(value) {
   assert.deepEqual(
     typeNames.filter((name) => name !== "Sprite").sort(),
     [
-      "Any", "Bool", "Byte", "Disposable", "Error", "Float", "Float32", "Float64", "Int", "Int16", "Int32", "Int64", "Int8",
-      "List", "Map", "Null", "Number", "Optional", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
+      "Any", "Bool", "Byte", "Deque", "Disposable", "Error", "Float", "Float32", "Float64", "Int", "Int16", "Int32", "Int64",
+      "Int8", "List", "Map", "Null", "Number", "Optional", "PriorityQueue", "Set", "String", "UInt16", "UInt32", "UInt64",
+      "UInt8", "Void"
     ],
     "Canonical built-in types must match Froglet."
   );
@@ -387,7 +391,8 @@ function validateMetadata(value) {
   for (const member of value.typeMembers) {
     assert.ok(typeNames.includes(member.type), `Unknown member receiver type: ${member.type}`);
     assert.ok(typeNames.includes(member.returnType) ||
-      member.type === "List" && member.returnType === "T", `Unknown member return type: ${member.returnType}`);
+      elementCollectionTypes.has(member.type) && member.returnType === "T",
+      `Unknown member return type: ${member.returnType}`);
     assert.ok(!memberKeys.has(`${member.type}.${member.name}`), `Duplicate member: ${member.type}.${member.name}`);
     assert.equal(typeof (member.isWritable ?? false), "boolean");
     memberKeys.add(`${member.type}.${member.name}`);
@@ -501,14 +506,16 @@ function enrichNativeMemberMetadata(value, sources) {
       ...descriptor,
       isWritable: descriptor.isWritable ?? member.isWritable ?? false
     };
-    if (member.type === "List" && member.signature.includes("T")) {
-      const semanticParameters = parseInterfaceParameters(member.signature, []);
+    if (elementCollectionTypes.has(member.type) && /\bT\b/u.test(member.signature)) {
       merged.signature = member.signature;
       merged.returnType = member.returnType;
-      merged.parameters = descriptor.parameters.map((parameter, index) => ({
-        ...parameter,
-        type: semanticParameters[index]?.type ?? parameter.type
-      }));
+      if (member.kind === "method") {
+        const semanticParameters = parseInterfaceParameters(member.signature, []);
+        merged.parameters = descriptor.parameters.map((parameter, index) => ({
+          ...parameter,
+          type: semanticParameters[index]?.type ?? parameter.type
+        }));
+      }
     }
     return merged;
   });

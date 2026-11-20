@@ -506,6 +506,9 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | user `record` | nongeneric immutable, structurally comparable record value | `Person(name: "Ada", age: 37)` |
 | `List` | mutable ordered list | `[1, 2, 3]` |
 | `Map` | mutable ordered map | `{name: "Kat"}` |
+| `Set<T>` | mutable insertion-ordered hash set | `Set<String>()` |
+| `Deque<T>` | mutable double-ended queue (also the queue) | `Deque<Int>()` |
+| `PriorityQueue<T>` | mutable min-heap keyed by a numeric priority | `PriorityQueue<Job>()` |
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
@@ -686,9 +689,11 @@ The current reference implementation provides `length`, `isEmpty`, `contains`, `
 `substring`, `replace`, `trim`, `toUpper`, and `toLower`. Search operations are ordinal. Methods that produce a new
 String are not real-time safe. String indexing remains planned work.
 
-Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`, and
-`clear`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`; `-1` selects the
-last value. Non-integer and out-of-range indexes produce `FLET2501`.
+Lists are mutable and ordered. The implemented members are `length`, `add`, `removeAt`, `contains`, `indexOf`,
+`clear`, `pop`, and `last`. Negative indexes count backward from the end for indexed reads, writes, and `removeAt`;
+`-1` selects the last value. Non-integer and out-of-range indexes produce `FLET2501`. A List is also Froglet's stack:
+`pop()` removes and returns the last value and `last` reads it without removing it; both are real-time safe, and both
+produce `FLET2507` on an empty List. There is no separate Stack type.
 
 `List<T>` and `Map<K, V>` are the implemented generic collection contracts. Homogeneous List literals infer their exact element type. An
 Numeric combinations use the central promotion rules from section 5; combinations without a concrete safe result
@@ -706,12 +711,41 @@ propagate `K` into key iteration, and return `V?` from `get`. Mutable generic co
 `List` and `Map` remain gradual compatibility forms. The implemented members are `length`,
 `containsKey`, `get`, `set`, `remove`, and `clear`. Direct access to a missing key produces `FLET2502`;
 `map.get(key, fallback)` returns the fallback or `null`. Froglet objects and mutable collections use identity hashing,
-so content mutation never invalidates a map key.
+so content mutation never invalidates a map key. Removal costs amortised constant time: a removed entry leaves a
+tombstone that the map compacts in place, never changing the insertion order a program iterates.
 
-Collection literals allocate and are forbidden in real-time callbacks. List indexed replacement is allocation-free;
-Map insertion and growing operations remain forbidden there. The reference implementation supports allocation-free
-iteration with `for (item in list)` and `for (key in map)`. Maps yield keys in insertion order. A collection is
-evaluated once before iteration, and structural or value mutation during iteration produces `FLET2504`.
+Three further collections take one type argument each and follow the mutable-collection rules: invariant in `T`, the
+bare name (`Set`, `Deque`, `PriorityQueue`) as the gradual form, an empty value from `Set<T>()` or from a declaration
+without an initializer, and identity equality. None has a literal: `{}` is already the empty Map.
+
+- `Set<T>` is an insertion-ordered hash set with `length`, `add`, `remove`, `contains`, and `clear`. Members compare
+  and hash exactly as Map keys do: by content for numbers, Strings, records and enums, by identity for objects and
+  mutable collections. `add` returns whether the value was absent; adding a present value changes nothing and is not
+  a mutation during iteration. `for (value in set)` yields values in insertion order.
+- `Deque<T>` is a double-ended queue over a ring buffer with `length`, `front`, `back`, `pushFront`, `pushBack`,
+  `popFront`, `popBack`, and `clear`, plus List-style indexing (negative indexes included, `FLET2501` out of range)
+  and front-to-back iteration. `pushBack` with `popFront` is Froglet's queue; there is no separate Queue type.
+- `PriorityQueue<T>` is a binary min-heap with `length`, `push(item, priority)`, `pop`, `peek`, and `clear`. The
+  priority is an `Int` or `Float` compared as Froglet's `<` compares numbers; the lowest pops first, and equal
+  priorities pop in the order they were pushed, so the pop order is deterministic. A NaN or non-numeric priority
+  produces `FLET3002`. A PriorityQueue is not iterable (`FLET1219`): its storage order is not its pop order.
+
+`pop`, `popFront`, `popBack`, `peek`, `front`, `back`, and `last` produce `FLET2507` on an empty collection. Element
+arguments are checked against `T` with `FLET1226`, and every member that returns an element returns `T`. The native C
+backend does not emit these collections yet and refuses a function that uses one with a `FLETC15xx` reason.
+
+Linked lists are deliberately absent. A contiguous array beats a linked list for iteration and for almost every
+update on current hardware, and under the reference-counted native memory model a doubly linked list forms cycles
+that leak while freeing a long chain recurses.
+
+Collection literals, collection construction, and declarations that default to an empty collection allocate and are
+forbidden in real-time callbacks. List and Deque indexed replacement is allocation-free; Map insertion and every
+growing operation (`add`, `pushFront`, `pushBack`, `push`) remain forbidden there, while reading and shrinking members
+(`contains`, `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, `last`, `length`) are real-time safe. `remove` and
+`clear` keep the List/Map rule and are not. The reference implementation supports allocation-free iteration with
+`for (item in list)`, `for (key in map)`, `for (value in set)`, and `for (item in deque)`. Maps yield keys and Sets
+values in insertion order. A collection is evaluated once before iteration, and structural or value mutation during
+iteration produces `FLET2504`.
 
 ## 9. Control Flow
 

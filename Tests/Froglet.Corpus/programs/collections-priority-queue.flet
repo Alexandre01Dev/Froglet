@@ -1,0 +1,21 @@
+record Job { name: String, cost: Int }
+
+PriorityQueue<Job> jobs = PriorityQueue<Job>();
+jobs.push(Job(name: "render", cost: 8), 2);
+jobs.push(Job(name: "load", cost: 3), 1);
+jobs.push(Job(name: "save", cost: 1), 2);
+jobs.push(Job(name: "quit", cost: 0), 9.5);
+print("next", jobs.peek().name, "of", jobs.length);
+var total = 0;
+while (jobs.length > 0) {
+    var job = jobs.pop();
+    total = total + job.cost;
+    print(job.name, total);
+}
+
+PriorityQueue<String> ties = PriorityQueue<String>();
+for (name in ["c", "a", "b"]) {
+    ties.push(name, 1);
+}
+ties.push("first", 0);
+print(ties);

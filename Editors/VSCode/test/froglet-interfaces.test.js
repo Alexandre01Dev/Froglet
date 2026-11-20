@@ -66,9 +66,10 @@ test("all standard physical declarations agree with generated editor descriptors
       const expected = actual.kind === "function"
         ? expectedFunctions.find((entry) => entry.name === actual.name)
         : expectedMembers.find((entry) => entry.type === actual.type && entry.name === actual.name);
-      // List<T> is a compiler/editor specialization of the host's raw List/Any contract.
-      const rawType = (type) => actual.type === "List" && type === "T" ? "Any" : type;
-      const rawSignature = actual.type === "List" ? expected.signature.replace(/\bT\b/gu, "Any") : expected.signature;
+      // List<T> and the element collections are a compiler/editor specialization of the host's raw Any contract.
+      const isElementCollection = ["List", "Set", "Deque", "PriorityQueue"].includes(actual.type);
+      const rawType = (type) => isElementCollection && type === "T" ? "Any" : type;
+      const rawSignature = isElementCollection ? expected.signature.replace(/\bT\b/gu, "Any") : expected.signature;
       assert.equal(actual.kind, expected.kind ?? "function");
       assert.equal(actual.signature, rawSignature);
       assert.equal(actual.returnType, rawType(expected.returnType));

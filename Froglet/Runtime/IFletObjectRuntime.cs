@@ -8,6 +8,9 @@ internal interface IFletObjectRuntime
 
     FletValue CreateDefaultMap();
 
+    /// <summary>An empty Set, Deque or PriorityQueue, for a field typed with one and declared without a value.</summary>
+    FletValue CreateEmptyCollection(FletValueKind kind);
+
     FletValue CopyValue(FletValue value);
 
     bool AreObjectsEqual(FletObject left, FletObject right);

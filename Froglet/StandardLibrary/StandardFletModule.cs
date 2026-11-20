@@ -48,6 +48,9 @@ public sealed class StandardFletModule : IFletModule
         RegisterStringMembers(module);
         RegisterListMembers(module);
         RegisterMapMembers(module);
+        RegisterSetMembers(module);
+        RegisterDequeMembers(module);
+        RegisterPriorityQueueMembers(module);
         RegisterErrorMembers(module);
     }
 
@@ -107,6 +110,11 @@ public sealed class StandardFletModule : IFletModule
                 Parameter("value", FletTypeFacts.Any, "Value to find.")));
         module.NativeMethod(FletTypeFacts.List, "clear", 0, 0, ListClear, false, false,
             Method("Removes every value from this List.", FletTypeFacts.Void));
+        module.NativeMethod(FletTypeFacts.List, "pop", 0, 0, ListPop, true, false,
+            Method("Removes and returns the last value, so a List works as a stack. Fails on an empty List.",
+                FletTypeFacts.Any));
+        module.NativeProperty(FletTypeFacts.List, "last", ListLast, true, false,
+            Property("Returns the last value without removing it. Fails on an empty List.", FletTypeFacts.Any));
     }
 
     private static void RegisterMapMembers(FletModuleBuilder module)
@@ -133,6 +141,67 @@ public sealed class StandardFletModule : IFletModule
                 Parameter("key", FletTypeFacts.Any, "Key to remove.")));
         module.NativeMethod(FletTypeFacts.Map, "clear", 0, 0, MapClear, false, false,
             Method("Removes every entry from this Map.", FletTypeFacts.Void));
+    }
+
+    private static void RegisterSetMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.Set, "length", SetLength, true, false,
+            Property("Returns the number of values in this Set.", FletTypeFacts.Int));
+        module.NativeMethod(FletTypeFacts.Set, "add", 1, 1, SetAdd, false, true,
+            Method("Adds value and returns whether it was absent. A present value is left in place.",
+                FletTypeFacts.Bool,
+                Parameter("value", FletTypeFacts.Any, "Value to add.")));
+        module.NativeMethod(FletTypeFacts.Set, "remove", 1, 1, SetRemove, false, false,
+            Method("Removes value and returns whether it was present.", FletTypeFacts.Bool,
+                Parameter("value", FletTypeFacts.Any, "Value to remove.")));
+        module.NativeMethod(FletTypeFacts.Set, "contains", 1, 1, SetContains, true, false,
+            Method("Returns whether this Set contains value.", FletTypeFacts.Bool,
+                Parameter("value", FletTypeFacts.Any, "Value to find.")));
+        module.NativeMethod(FletTypeFacts.Set, "clear", 0, 0, SetClear, false, false,
+            Method("Removes every value from this Set.", FletTypeFacts.Void));
+    }
+
+    private static void RegisterDequeMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.Deque, "length", DequeLength, true, false,
+            Property("Returns the number of values in this Deque.", FletTypeFacts.Int));
+        module.NativeProperty(FletTypeFacts.Deque, "front", DequeFront, true, false,
+            Property("Returns the front value without removing it. Fails on an empty Deque.", FletTypeFacts.Any));
+        module.NativeProperty(FletTypeFacts.Deque, "back", DequeBack, true, false,
+            Property("Returns the back value without removing it. Fails on an empty Deque.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.Deque, "pushFront", 1, 1, DequePushFront, false, true,
+            Method("Inserts a value at the front.", FletTypeFacts.Void,
+                Parameter("value", FletTypeFacts.Any, "Value to insert.")));
+        module.NativeMethod(FletTypeFacts.Deque, "pushBack", 1, 1, DequePushBack, false, true,
+            Method("Appends a value at the back; with popFront, the Deque is a queue.", FletTypeFacts.Void,
+                Parameter("value", FletTypeFacts.Any, "Value to append.")));
+        module.NativeMethod(FletTypeFacts.Deque, "popFront", 0, 0, DequePopFront, true, false,
+            Method("Removes and returns the front value. Fails on an empty Deque.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.Deque, "popBack", 0, 0, DequePopBack, true, false,
+            Method("Removes and returns the back value. Fails on an empty Deque.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.Deque, "clear", 0, 0, DequeClear, false, false,
+            Method("Removes every value from this Deque.", FletTypeFacts.Void));
+    }
+
+    private static void RegisterPriorityQueueMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.PriorityQueue, "length", PriorityQueueLength, true, false,
+            Property("Returns the number of items in this PriorityQueue.", FletTypeFacts.Int));
+        module.NativeMethod(FletTypeFacts.PriorityQueue, "push", 2, 2, PriorityQueuePush, false, true,
+            Method(
+                "Adds item with a priority. The lowest priority pops first; equal priorities pop in the order " +
+                "they were pushed.",
+                FletTypeFacts.Void,
+                Parameter("item", FletTypeFacts.Any, "Item to add."),
+                Parameter("priority", FletTypeFacts.Number, "Ordering key; NaN is refused.")));
+        module.NativeMethod(FletTypeFacts.PriorityQueue, "pop", 0, 0, PriorityQueuePop, true, false,
+            Method("Removes and returns the item with the lowest priority. Fails on an empty PriorityQueue.",
+                FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.PriorityQueue, "peek", 0, 0, PriorityQueuePeek, true, false,
+            Method("Returns the item that pops next without removing it. Fails on an empty PriorityQueue.",
+                FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.PriorityQueue, "clear", 0, 0, PriorityQueueClear, false, false,
+            Method("Removes every item from this PriorityQueue.", FletTypeFacts.Void));
     }
 
     private static void RegisterErrorMembers(FletModuleBuilder module)
@@ -240,6 +309,166 @@ public sealed class StandardFletModule : IFletModule
         arguments[0].AsList().Clear();
         return FletCallResult.Success(FletValue.Null);
     }
+
+    private static FletCallResult ListPop(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletList list = arguments[0].AsList();
+        return list.Count == 0
+            ? Empty("pop() requires a non-empty List.")
+            : FletCallResult.Success(list.RemoveAt(list.Count - 1));
+    }
+
+    private static FletCallResult ListLast(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletList list = arguments[0].AsList();
+        return list.Count == 0
+            ? Empty("last requires a non-empty List.")
+            : FletCallResult.Success(list[list.Count - 1]);
+    }
+
+    private static FletCallResult SetLength(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsSet().Count));
+
+    private static FletCallResult SetAdd(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsSet().Add(arguments[1])));
+
+    private static FletCallResult SetRemove(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsSet().Remove(arguments[1])));
+
+    private static FletCallResult SetContains(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsSet().Contains(arguments[1])));
+
+    private static FletCallResult SetClear(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsSet().Clear();
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult DequeLength(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsDeque().Count));
+
+    private static FletCallResult DequeFront(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletDeque deque = arguments[0].AsDeque();
+        return deque.Count == 0 ? Empty("front requires a non-empty Deque.") : FletCallResult.Success(deque.Front);
+    }
+
+    private static FletCallResult DequeBack(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletDeque deque = arguments[0].AsDeque();
+        return deque.Count == 0 ? Empty("back requires a non-empty Deque.") : FletCallResult.Success(deque.Back);
+    }
+
+    private static FletCallResult DequePushFront(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsDeque().PushFront(arguments[1]);
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult DequePushBack(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsDeque().PushBack(arguments[1]);
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult DequePopFront(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletDeque deque = arguments[0].AsDeque();
+        return deque.Count == 0
+            ? Empty("popFront() requires a non-empty Deque.")
+            : FletCallResult.Success(deque.PopFront());
+    }
+
+    private static FletCallResult DequePopBack(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletDeque deque = arguments[0].AsDeque();
+        return deque.Count == 0
+            ? Empty("popBack() requires a non-empty Deque.")
+            : FletCallResult.Success(deque.PopBack());
+    }
+
+    private static FletCallResult DequeClear(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsDeque().Clear();
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult PriorityQueueLength(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsPriorityQueue().Count));
+
+    private static FletCallResult PriorityQueuePush(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletValue priority = arguments[2];
+        if (priority.Kind is not FletValueKind.Integer and not FletValueKind.Float || double.IsNaN(priority.AsFloat()))
+            return FletCallResult.Failure("FLET3002", "push priority must be an Int or a Float other than NaN.");
+        arguments[0].AsPriorityQueue().Push(arguments[1], priority.AsFloat());
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult PriorityQueuePop(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletPriorityQueue queue = arguments[0].AsPriorityQueue();
+        return queue.Count == 0
+            ? Empty("pop() requires a non-empty PriorityQueue.")
+            : FletCallResult.Success(queue.Pop());
+    }
+
+    private static FletCallResult PriorityQueuePeek(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletPriorityQueue queue = arguments[0].AsPriorityQueue();
+        return queue.Count == 0
+            ? Empty("peek() requires a non-empty PriorityQueue.")
+            : FletCallResult.Success(queue.Peek());
+    }
+
+    private static FletCallResult PriorityQueueClear(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsPriorityQueue().Clear();
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    /// <summary>FLET2507: reading or removing an end of an empty collection.</summary>
+    private static FletCallResult Empty(string message) => FletCallResult.Failure("FLET2507", message);
 
     private static FletCallResult MapLength(
         ref FletCallContext context,
