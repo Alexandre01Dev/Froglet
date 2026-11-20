@@ -503,6 +503,130 @@ public sealed class CBackendTests
             return values[0] + values.length;
         }
         """, 4)]
+    // A calm loop's element writes bump the version once, when it is left: by its condition, by a break, or
+    // by a return — and an iteration over the same list still sees the change at its next step (FLET2504).
+    // The module also runs kernel(1) when it initialises, so each case writes only for larger arguments.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            Int total = 0;
+            for (value in values) {
+                total += value;
+                Int i = 0;
+                while (i < iterations - 1) {
+                    values[0] = i;
+                    i += 1;
+                }
+            }
+            return total;
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [5, 6, 7];
+            Int total = 0;
+            for (value in values) {
+                total += value;
+                Int i = 0;
+                while (true) {
+                    if (iterations > 1) {
+                        values[1] = 9;
+                    }
+                    if (i >= iterations) {
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            return total;
+        }
+        """, 3)]
+    [InlineData("""
+        fun bump(values: List<Int>, count: Int): Int {
+            Int i = 0;
+            while (i < values.length) {
+                if (count > 1) {
+                    values[i] = values[i] + 1;
+                }
+                if (i == count) {
+                    return i;
+                }
+                i += 1;
+            }
+            return -1;
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3, 4];
+            Int total = 0;
+            for (value in values) { total += value + bump(values, iterations); }
+            return total;
+        }
+        """, 2)]
+    [InlineData("""
+        fun bump(values: List<Int>, count: Int): Int {
+            Int i = 0;
+            while (i < values.length) {
+                values[i] = values[i] + count;
+                i += 1;
+            }
+            return values[0];
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3, 4];
+            Int first = bump(values, iterations);
+            Int total = 0;
+            for (value in values) { total += value; }
+            return total * 100 + first;
+        }
+        """, 3)]
+    // Bounds checked against the count a calm loop holds in a register: negative indices still count from the
+    // end, and one past either end is still FLET2501, for reads and for writes.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            Int total = 0;
+            Int i = 0;
+            while (i < iterations) {
+                total += values[0 - i - 1];
+                i += 1;
+            }
+            return total;
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            Int total = 0;
+            Int i = 0;
+            while (i < iterations) {
+                total += values[0 - i - 1];
+                i += 1;
+            }
+            return total;
+        }
+        """, 4)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            Int i = 0;
+            while (i < iterations) {
+                values[i] = values[i] * 2;
+                i += 1;
+            }
+            return values[0] + values[1] + values[2];
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            Int i = 0;
+            while (i < iterations) {
+                values[i] = values[i] * 2;
+                i += 1;
+            }
+            return values[0] + values[1] + values[2];
+        }
+        """, 4)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)

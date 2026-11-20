@@ -871,6 +871,21 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
  * The element position an index names, or -1 with the given failure. A negative index counts from the end,
  * as it does on the virtual machine; the arithmetic cannot overflow because the count is non-negative.
  */
+/*
+ * The same check against a count the caller already holds — a loop whose list cannot change length keeps
+ * it in a register. The common case, a non-negative index in bounds, is one unsigned comparison; a
+ * negative index still counts from the end, as everywhere else.
+ */
+static inline int64_t froglet_list_slot_counted(
+        int64_t count, int64_t index, const char *code, const char *message, FrogletStatus *status) {
+    if ((uint64_t)index < (uint64_t)count)
+        return index;
+    if (index < 0 && index + count >= 0)
+        return index + count;
+    froglet_fail(status, code, message);
+    return -1;
+}
+
 static inline int64_t froglet_list_slot(
         const FrogletList *list, int64_t index, const char *code, const char *message, FrogletStatus *status) {
     if (index < 0)

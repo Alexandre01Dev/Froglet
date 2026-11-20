@@ -152,6 +152,14 @@ internal sealed class CFunctionEmitter(
     private readonly Dictionary<int, VirtualRecord> _virtualLocals = [];
     private readonly CLocalLiveness _liveness = CLocalLiveness.Compute(module, typed);
 
+    /// <summary>What each loop allows: see <see cref="CLoopFacts"/>.</summary>
+    private readonly CLoopFacts _loops = CLoopFacts.Compute(
+        module, typed, CLocalLiveness.Compute(module, typed),
+        local => CValueModel.TryGetListElement(module, typed.LocalTypes[local]?.DynamicTypeName) is not null);
+
+    /// <summary>The deferred version bumps declared so far, by flag, with the local whose list they bump.</summary>
+    private readonly Dictionary<string, int> _foldedTouches = new(StringComparer.Ordinal);
+
     /// <summary>Whether the instruction about to be emitted can be reached by falling through.</summary>
     private bool _reachable = true;
 
@@ -431,7 +439,10 @@ internal sealed class CFunctionEmitter(
             // A virtual record's field variables and a label's join variables can be written and never read:
             // a field nobody looks at after a join is exactly what taking records apart makes cheap. The
             // attribute keeps -Werror from treating that as a mistake.
-            bool fieldVariable = name.Length > 1 && name[0] is 'r' or 'j' or 'c' && char.IsAsciiDigit(name[1]);
+            // A hoisted count is read by the bounds checks of whichever element accesses still find its list
+            // lent from the steady local when they are emitted, which may turn out to be none of them.
+            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' && char.IsAsciiDigit(name[1])) ||
+                name.StartsWith("flet_count", StringComparison.Ordinal);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
                 .AppendLine(cType == "FrogletValue" ? " = froglet_null();" : IsStructType(cType) ? " = {0};" : " = 0;");
@@ -471,6 +482,14 @@ internal sealed class CFunctionEmitter(
         builder.Append(_body);
 
         builder.Append(EpilogueLabel).AppendLine(":;");
+        // A loop left through the epilogue — a failure or a return inside it — still owes its steady lists
+        // the version bump it deferred. The local still holds the list there: a steady list's local is never
+        // written or given away inside the loop.
+        foreach ((string flag, int local) in _foldedTouches.OrderBy(entry => entry.Key, StringComparer.Ordinal))
+        {
+            builder.Append("    if (").Append(flag).Append(") froglet_list_touch(froglet_as_list(")
+                .Append(CTypeNames.LocalName(local)).AppendLine("));");
+        }
         foreach (string slot in _ownedSlots.Order(StringComparer.Ordinal))
             builder.Append("    froglet_release(&").Append(slot).AppendLine(");");
         foreach (string parameter in dynamicParameters)
@@ -522,6 +541,7 @@ internal sealed class CFunctionEmitter(
                     if (!TryNormaliseAtBoundary(state, index, out reason))
                         return false;
                     _body.Append(EmitCarriedCopies(index));
+                    EmitHoistedLengths(index);
                 }
                 _body.Append('L').Append(index).AppendLine(":;");
                 for (int depth = 0; state is not null && depth < state.Stack.Count; depth++)
@@ -700,6 +720,7 @@ internal sealed class CFunctionEmitter(
                 if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason))
                     return false;
                 _body.Append(EmitCarriedCopies(instruction.Operand));
+                _body.Append(LoopExitCode(index, instruction.Operand, "    "));
                 _body.Append("    goto L").Append(instruction.Operand).AppendLine(";");
                 return true;
 
@@ -715,8 +736,9 @@ internal sealed class CFunctionEmitter(
                         Effective(state, depth - 1).DisplayName, "branch condition");
                     return false;
                 }
-                // The join variables of the target are written only on the path that goes there.
-                string copies = EmitCarriedCopies(instruction.Operand);
+                // The join variables of the target are written only on the path that goes there, and so is
+                // what a loop this jump leaves had deferred.
+                string copies = EmitCarriedCopies(instruction.Operand) + LoopExitCode(index, instruction.Operand, "        ");
                 if (copies.Length == 0)
                 {
                     _body.Append("    if (!").Append(condition).Append(") goto L")
@@ -1195,12 +1217,25 @@ internal sealed class CFunctionEmitter(
     }
 
     /// <summary>Checks an index against a list and leaves the element position in a variable.</summary>
-    private string EmitListSlot(int index, string list, string indexValue, string code, string message)
+    private string EmitListSlot(int index, string list, string indexValue, string code, string message,
+        int? loanRoot = null)
     {
         string slot = $"g{index}";
         Declare(slot, "int64_t", owned: false);
-        _body.Append("    ").Append(slot).Append(" = froglet_list_slot(").Append(ListOf(list)).Append(", ")
-            .Append(indexValue).Append(", ").Append(code).Append(", \"").Append(message).AppendLine("\", status);");
+        // A steady list in a calm loop has its count in a variable: the check compares against that register
+        // rather than reloading the header, which every element store may alias as far as C can tell. On the
+        // particles kernel, 0.19 ms -> 0.146 ms, against 0.127 ms for the hand-written struct array.
+        if (loanRoot is { } local && _loops.CountHolder(index, local) is { } loop)
+        {
+            _body.Append("    ").Append(slot).Append(" = froglet_list_slot_counted(").Append(HoistedCountName(loop, local))
+                .Append(", ").Append(indexValue).Append(", ").Append(code).Append(", \"").Append(message)
+                .AppendLine("\", status);");
+        }
+        else
+        {
+            _body.Append("    ").Append(slot).Append(" = froglet_list_slot(").Append(ListOf(list)).Append(", ")
+                .Append(indexValue).Append(", ").Append(code).Append(", \"").Append(message).AppendLine("\", status);");
+        }
         EmitStatusCheck();
         return slot;
     }
@@ -1304,8 +1339,10 @@ internal sealed class CFunctionEmitter(
         if (!TryPeek(state, depth - 2, out string? list, out reason) ||
             !TryPeek(state, depth - 1, out string? position, out reason))
             return false;
+        int? loanRoot = IsBorrowed(depth - 2) && _loanRoots.TryGetValue(depth - 2, out int root) ? root : null;
 
-        string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.");
+        string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
+            loanRoot);
         return TryPushElement(index, depth - 2, list!, slot, element!, out reason);
     }
 
@@ -1322,10 +1359,12 @@ internal sealed class CFunctionEmitter(
             !TryPeek(state, depth - 2, out string? position, out reason) ||
             !TryElementValue(state, depth - 1, element!, out string? value, out reason))
             return false;
+        int? loanRoot = IsBorrowed(depth - 3) && _loanRoots.TryGetValue(depth - 3, out int root) ? root : null;
 
-        string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.");
+        string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
+            loanRoot);
         _body.Append("    ").Append(Items(list!, element!)).Append('[').Append(slot).Append("] = ").Append(value).AppendLine(";");
-        _body.Append("    froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
+        EmitTouch(index, list!, loanRoot);
         // SetIndex leaves the assigned value on the stack.
         return TryPushElement(index, depth - 3, list!, slot, element!, out reason);
     }
@@ -1377,7 +1416,7 @@ internal sealed class CFunctionEmitter(
             return false;
         }
         string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
-            "List index must be an Int within bounds.");
+            "List index must be an Int within bounds.", reference.LoanRoot);
         _virtualReferences.Remove(depth - 1);
         return TryPushElement(index, depth - 1, reference.List, slot, reference.Element, out reason);
     }
@@ -1395,10 +1434,10 @@ internal sealed class CFunctionEmitter(
             return false;
 
         string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
-            "List index must be an Int within bounds.");
+            "List index must be an Int within bounds.", reference.LoanRoot);
         _body.Append("    ").Append(Items(reference.List, reference.Element)).Append('[').Append(slot).Append("] = ")
             .Append(value).AppendLine(";");
-        _body.Append("    froglet_list_touch(").Append(ListOf(reference.List)).AppendLine(");");
+        EmitTouch(index, reference.List, reference.LoanRoot);
         _virtualReferences.Remove(depth - 2);
         ForgetSlot(depth - 2);
 
@@ -1479,7 +1518,73 @@ internal sealed class CFunctionEmitter(
         if (!TryPeek(state, depth - 1, out string? list, out reason))
             return false;
         ForgetSlot(depth - 1);
-        return TryStore(index, depth - 1, $"{ListOf(list!)}->count", IntegerType, owned: false, out reason);
+        string count = _loops.LengthReadLocal(index) is { } local && _loops.CountHolder(index, local) is { } loop
+            ? HoistedCountName(loop, local)
+            : $"{ListOf(list!)}->count";
+        return TryStore(index, depth - 1, count, IntegerType, owned: false, out reason);
+    }
+
+    private static string HoistedCountName(CLoopFacts.Loop loop, int local) => $"flet_count{loop.Header}_{local}";
+
+    private static string TouchFlagName(CLoopFacts.Loop loop, int local) => $"flet_touched{loop.Header}_{local}";
+
+    /// <summary>
+    /// On the way into a calm loop, the length of each steady list it reads: nothing in the loop can change
+    /// it, and C cannot know that, because a store into the elements may alias the header. A local that is
+    /// not holding a list yet reads as zero rather than through null; the loop could not read it either.
+    /// </summary>
+    private void EmitHoistedLengths(int header)
+    {
+        foreach (CLoopFacts.Loop loop in _loops.Loops)
+        {
+            if (loop.Header != header)
+                continue;
+            foreach (int local in loop.HoistedCounts.Order())
+            {
+                string name = HoistedCountName(loop, local);
+                string value = CTypeNames.LocalName(local);
+                Declare(name, "int64_t", owned: false);
+                _body.Append("    ").Append(name).Append(" = froglet_is_reference(").Append(value)
+                    .Append(") ? froglet_as_list(").Append(value).AppendLine(")->count : 0;");
+            }
+        }
+    }
+
+    /// <summary>
+    /// Bumps a list's version after an element write — or, in a calm loop writing a steady list, records that
+    /// the bump is owed and pays it once, when the loop is left. Nothing in a calm loop reads a version, and
+    /// an iteration outside it compares versions only after the loop has been left, so one bump is
+    /// indistinguishable from one per element.
+    /// </summary>
+    private void EmitTouch(int index, string list, int? loanRoot)
+    {
+        if (loanRoot is { } local && _loops.InnermostCalm(index) is { } loop && loop.FoldedTouches.Contains(local))
+        {
+            string flag = TouchFlagName(loop, local);
+            Declare(flag, "bool", owned: false);
+            _foldedTouches[flag] = local;
+            _body.Append("    ").Append(flag).AppendLine(" = true;");
+            return;
+        }
+        _body.Append("    froglet_list_touch(").Append(ListOf(list)).AppendLine(");");
+    }
+
+    /// <summary>What a jump from <paramref name="index"/> to <paramref name="target"/> settles for the loops it leaves.</summary>
+    private string LoopExitCode(int index, int target, string indent)
+    {
+        StringBuilder code = new();
+        foreach (CLoopFacts.Loop loop in _loops.LeftBy(index, target))
+        {
+            foreach (int local in loop.FoldedTouches.Order())
+            {
+                string flag = TouchFlagName(loop, local);
+                Declare(flag, "bool", owned: false);
+                _foldedTouches[flag] = local;
+                code.Append(indent).Append("if (").Append(flag).Append(") { froglet_list_touch(froglet_as_list(")
+                    .Append(CTypeNames.LocalName(local)).Append(")); ").Append(flag).AppendLine(" = false; }");
+            }
+        }
+        return code.ToString();
     }
 
     /// <summary>
