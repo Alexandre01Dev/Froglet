@@ -1,0 +1,216 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+using System.Text;
+using Froglet.ProjectSystem;
+
+namespace Froglet.Packages;
+
+/// <summary>
+/// The package archive: a zip of the package folder with <c>froglet.fletproj</c> at its root.
+/// Packing is deterministic — entries sorted ordinally, fixed timestamps, no directory entries — so
+/// the same tree always yields the same bytes and therefore the same integrity hash. Extraction
+/// treats the archive as hostile: no absolute or escaping paths, no duplicates, bounded size.
+/// </summary>
+public static class FrogArchive
+{
+    public const long MaxArchiveBytes = 50L * 1024 * 1024;
+    public const long MaxExtractedBytes = 200L * 1024 * 1024;
+    public const int MaxEntries = 10_000;
+
+    private static readonly DateTimeOffset FixedTimestamp = new(2000, 1, 1, 0, 0, 0, TimeSpan.Zero);
+
+    /// <summary>Folders and files that never belong in a package.</summary>
+    private static readonly HashSet<string> ExcludedNames = new(StringComparer.Ordinal)
+    {
+        ".frog", ".git", ".hg", ".svn", ".idea", ".vs", ".vscode", "bin", "obj", "node_modules",
+        FletPackageLayout.LockFileName, ".DS_Store", "Thumbs.db"
+    };
+
+    /// <summary>The files <see cref="Pack"/> would include, as sorted '/'-separated relative paths.</summary>
+    public static IReadOnlyList<string> ListFiles(string packageDirectory)
+    {
+        string root = Path.GetFullPath(packageDirectory);
+        List<string> files = [];
+        Walk(root, "");
+        files.Sort(StringComparer.Ordinal);
+        return files;
+
+        void Walk(string directory, string prefix)
+        {
+            foreach (string entry in Directory.EnumerateFileSystemEntries(directory))
+            {
+                string name = Path.GetFileName(entry);
+                if (ExcludedNames.Contains(name) || (name.StartsWith('.') && name != ".frogignore"))
+                    continue;
+                FileAttributes attributes = File.GetAttributes(entry);
+                if ((attributes & FileAttributes.ReparsePoint) != 0)
+                    continue;
+                string relative = prefix.Length == 0 ? name : prefix + "/" + name;
+                if ((attributes & FileAttributes.Directory) != 0)
+                    Walk(entry, relative);
+                else if (!relative.EndsWith(".zip", StringComparison.OrdinalIgnoreCase))
+                    files.Add(relative);
+            }
+        }
+    }
+
+    /// <summary>Packs a package folder. The folder must contain <c>froglet.fletproj</c>.</summary>
+    public static byte[] Pack(string packageDirectory)
+    {
+        string root = Path.GetFullPath(packageDirectory);
+        if (!File.Exists(Path.Combine(root, FletProjectManifest.DefaultFileName)))
+            throw new FrogPackageException($"Aucun {FletProjectManifest.DefaultFileName} dans « {root} ».");
+
+        IReadOnlyList<string> files = ListFiles(root);
+        if (files.Count > MaxEntries)
+            throw new FrogPackageException($"Le paquet contient trop de fichiers ({files.Count}, maximum {MaxEntries}).");
+
+        using MemoryStream stream = new();
+        using (ZipArchive zip = new(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (string relative in files)
+            {
+                ZipArchiveEntry entry = zip.CreateEntry(relative, CompressionLevel.Optimal);
+                entry.LastWriteTime = FixedTimestamp;
+                using Stream output = entry.Open();
+                using FileStream input = File.OpenRead(Path.Combine(root, relative.Replace('/', Path.DirectorySeparatorChar)));
+                input.CopyTo(output);
+            }
+        }
+
+        if (stream.Length > MaxArchiveBytes)
+            throw new FrogPackageException(
+                $"L'archive fait {FrogFormat.Bytes(stream.Length)}, au-delà de la limite de {FrogFormat.Bytes(MaxArchiveBytes)}.");
+        return stream.ToArray();
+    }
+
+    /// <summary>The integrity string of archive bytes: <c>sha256:&lt;hex&gt;</c>.</summary>
+    public static string Integrity(ReadOnlySpan<byte> archive) =>
+        FletDependencyLock.FormatIntegrity(SHA256.HashData(archive));
+
+    /// <summary>Reads the root <c>froglet.fletproj</c> of an archive.</summary>
+    public static string ReadManifestText(byte[] archive)
+    {
+        using ZipArchive zip = Open(archive);
+        ZipArchiveEntry? entry = zip.GetEntry(FletProjectManifest.DefaultFileName) ??
+            throw new FrogPackageException($"L'archive ne contient pas de {FletProjectManifest.DefaultFileName} à sa racine.");
+        if (entry.Length > 1024 * 1024)
+            throw new FrogPackageException("Le manifeste de l'archive est anormalement gros.");
+        using StreamReader reader = new(entry.Open(), Encoding.UTF8);
+        return reader.ReadToEnd();
+    }
+
+    /// <summary>The entry names of an archive, validated.</summary>
+    public static IReadOnlyList<string> ListEntries(byte[] archive)
+    {
+        using ZipArchive zip = Open(archive);
+        return Validate(zip).Select(entry => entry.FullName).ToArray();
+    }
+
+    /// <summary>
+    /// Extracts an archive into <paramref name="targetDirectory"/>, which is replaced as a whole:
+    /// the content is written to a sibling temporary folder first and swapped in at the end.
+    /// </summary>
+    public static void ExtractTo(byte[] archive, string targetDirectory)
+    {
+        string target = Path.GetFullPath(targetDirectory);
+        string parent = Path.GetDirectoryName(target)!;
+        Directory.CreateDirectory(parent);
+        string staging = Path.Combine(parent, $".{Path.GetFileName(target)}.{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (ZipArchive zip = Open(archive))
+            {
+                foreach (ZipArchiveEntry entry in Validate(zip))
+                {
+                    string path = Path.GetFullPath(Path.Combine(staging, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
+                    Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+                    using Stream input = entry.Open();
+                    using FileStream output = File.Create(path);
+                    CopyBounded(input, output, entry.Length);
+                }
+            }
+
+            if (Directory.Exists(target))
+                Directory.Delete(target, recursive: true);
+            Directory.Move(staging, target);
+        }
+        finally
+        {
+            if (Directory.Exists(staging))
+                Directory.Delete(staging, recursive: true);
+        }
+    }
+
+    private static ZipArchive Open(byte[] archive)
+    {
+        if (archive.LongLength > MaxArchiveBytes)
+            throw new FrogPackageException($"L'archive dépasse {FrogFormat.Bytes(MaxArchiveBytes)}.");
+        try
+        {
+            return new ZipArchive(new MemoryStream(archive, writable: false), ZipArchiveMode.Read);
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new FrogPackageException("L'archive du paquet est corrompue.", exception);
+        }
+    }
+
+    private static List<ZipArchiveEntry> Validate(ZipArchive zip)
+    {
+        List<ZipArchiveEntry> files = [];
+        HashSet<string> seen = new(StringComparer.OrdinalIgnoreCase);
+        long total = 0;
+        foreach (ZipArchiveEntry entry in zip.Entries)
+        {
+            string name = entry.FullName;
+            if (name.EndsWith('/'))
+                continue;
+            if (name.Length == 0 || name.Contains('\\') || name.Contains(':') || name.StartsWith('/') ||
+                name.Split('/').Any(segment => segment is "" or "." or ".."))
+                throw new FrogPackageException($"Chemin dangereux dans l'archive : « {name} ».");
+            if (!seen.Add(name))
+                throw new FrogPackageException($"Fichier en double dans l'archive : « {name} ».");
+            total += entry.Length;
+            if (files.Count >= MaxEntries || total > MaxExtractedBytes)
+                throw new FrogPackageException("L'archive décompressée serait trop grosse.");
+            files.Add(entry);
+        }
+        return files;
+    }
+
+    private static void CopyBounded(Stream input, Stream output, long declared)
+    {
+        byte[] buffer = new byte[81920];
+        long written = 0;
+        int read;
+        while ((read = input.Read(buffer, 0, buffer.Length)) > 0)
+        {
+            written += read;
+            if (written > declared || written > MaxExtractedBytes)
+                throw new FrogPackageException("Une entrée de l'archive ment sur sa taille.");
+            output.Write(buffer, 0, read);
+        }
+    }
+}
+
+/// <summary>French-locale formatting shared by the library and the CLI.</summary>
+public static class FrogFormat
+{
+    // Culture-independent on purpose: the CLI may run with invariant globalization.
+    private static string Decimal(double value, string format) =>
+        value.ToString(format, System.Globalization.CultureInfo.InvariantCulture).Replace('.', ',');
+
+    public static string Bytes(long bytes) => bytes switch
+    {
+        < 1024 => $"{bytes} o",
+        < 1024 * 1024 => Decimal(bytes / 1024.0, "0.#") + " Kio",
+        _ => Decimal(bytes / (1024.0 * 1024.0), "0.#") + " Mio"
+    };
+
+    public static string Duration(TimeSpan duration) => duration.TotalSeconds < 1
+        ? $"{Math.Max(1, (int)duration.TotalMilliseconds)} ms"
+        : Decimal(duration.TotalSeconds, "0.0") + " s";
+
+    public static string Count(int count, string one, string many) => count <= 1 ? $"{count} {one}" : $"{count} {many}";
+}

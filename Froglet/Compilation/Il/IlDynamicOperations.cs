@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Froglet.Bytecode;
 using Froglet.Hosting;
@@ -20,9 +21,30 @@ public static class IlDynamicOperations
         return new IlContextLease(id);
     }
 
-    internal static void AttachMethods(int contextId, Type generatedType)
+    /// <summary>
+    /// Records the methods generated for a context, so calls the generated code makes back into the runtime —
+    /// a method on an object, a function value — can find their target.
+    /// </summary>
+    /// <remarks>
+    /// The table is owned by the lease, which the generated type holds in a static field: it lives exactly as
+    /// long as the collectible assembly, which lives as long as anything can still call into it — a delegate,
+    /// a compiled function, a frame on the stack. The context, which this class's static registry roots, holds
+    /// the table only weakly, so the registry never keeps a compiled module alive. Holding the methods weakly
+    /// with nothing holding them strongly was the earlier mistake: reflection objects are cached weakly by the
+    /// runtime, so a host keeping only a delegate lost every method at the next collection.
+    /// </remarks>
+    internal static void AttachMethods(IlContextLease lease, Type generatedType)
     {
-        Contexts[contextId].AttachMethods(generatedType);
+        Dictionary<int, MethodInfo> methods = [];
+        foreach (MethodInfo method in generatedType.GetMethods(BindingFlags.Public | BindingFlags.Static))
+        {
+            string[] parts = method.Name.Split('_', 3);
+            if (parts.Length >= 2 && parts[0] == "Froglet" && int.TryParse(parts[1], out int id))
+                methods[id] = method;
+        }
+
+        lease.Methods = methods;
+        Contexts[lease.ContextId].AttachMethods(methods);
     }
 
     public static FletValue BoxBoolean(bool value) => FletValue.FromBoolean(value);
@@ -310,6 +332,19 @@ public static class IlDynamicOperations
         string message = StripErrorCode(exception.Message, code);
         return FletValue.FromError(CreateRuntimeError(code, message));
     }
+
+    /// <summary>
+    /// The address of an extern, for the typed call generated code makes through it. Generated code caches
+    /// the answer in a static field, so this runs once per extern per module until it succeeds.
+    /// </summary>
+    public static nint ResolveExtern(int contextId, int externId) => Contexts[contextId].ResolveExtern(externId);
+
+    /// <summary>
+    /// Calls an extern through the marshalling the virtual machine uses, for the signatures generated code
+    /// does not call directly (a list parameter).
+    /// </summary>
+    public static FletValue CallExtern(int contextId, int externId, FletValue[] arguments) =>
+        Contexts[contextId].CallExtern(externId, arguments);
 
     public static FletValue CreateObject(int contextId, int classId) => Contexts[contextId].CreateObject(classId);
 
@@ -728,8 +763,31 @@ public static class IlDynamicOperations
 
     private sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
     {
-        private readonly Dictionary<int, WeakReference<MethodInfo>> _methods = [];
+        /// <summary>The lease's method table, held weakly: see <see cref="IlDynamicOperations.AttachMethods"/>.</summary>
+        private WeakReference<IReadOnlyDictionary<int, MethodInfo>>? _methods;
         private long _nextIdentity = 1;
+
+        public nint ResolveExtern(int externId)
+        {
+            FletExternFunction declaration = module.Externs[externId];
+            if (!FletExternCalls.TryResolve(host, module, declaration, out nint address,
+                    out string? code, out string? message))
+            {
+                throw new InvalidOperationException($"{code}: {message}");
+            }
+            return address;
+        }
+
+        public FletValue CallExtern(int externId, FletValue[] arguments)
+        {
+            FletExternFunction declaration = module.Externs[externId];
+            return FletExternCalls.Invoke(
+                FletExternCalls.GetStub(declaration),
+                ResolveExtern(externId),
+                declaration,
+                arguments,
+                module);
+        }
 
         /// <summary>The virtual machine's own assignability rule, applied to this module's definitions.</summary>
         public bool IsRuntimeValueAssignableTo(FletValue value, string expectedTypeName) =>
@@ -746,14 +804,15 @@ public static class IlDynamicOperations
             }
         }
 
-        public void AttachMethods(Type generatedType)
+        public void AttachMethods(IReadOnlyDictionary<int, MethodInfo> methods) =>
+            _methods = new WeakReference<IReadOnlyDictionary<int, MethodInfo>>(methods);
+
+        private bool TryGetMethod(int functionId, [NotNullWhen(true)] out MethodInfo? method)
         {
-            foreach (MethodInfo method in generatedType.GetMethods(BindingFlags.Public | BindingFlags.Static))
-            {
-                string[] parts = method.Name.Split('_', 3);
-                if (parts.Length >= 2 && parts[0] == "Froglet" && int.TryParse(parts[1], out int id))
-                    _methods[id] = new WeakReference<MethodInfo>(method);
-            }
+            method = null;
+            return _methods is not null &&
+                _methods.TryGetTarget(out IReadOnlyDictionary<int, MethodInfo>? methods) &&
+                methods.TryGetValue(functionId, out method);
         }
 
         /// <summary>
@@ -879,8 +938,7 @@ public static class IlDynamicOperations
                     $"but received {arguments.Length}.");
             }
 
-            if (!_methods.TryGetValue(closure.FunctionId, out WeakReference<MethodInfo>? weak) ||
-                !weak.TryGetTarget(out MethodInfo? method))
+            if (!TryGetMethod(closure.FunctionId, out MethodInfo? method))
             {
                 throw new InvalidOperationException(
                     "FLET2028: The called function value has no compiled method in this module.");
@@ -1158,8 +1216,7 @@ public static class IlDynamicOperations
 
         public FletValue InvokeMethod(FletObject receiver, FletMethod method, IReadOnlyList<FletValue> arguments)
         {
-            if (!_methods.TryGetValue(method.FunctionId, out WeakReference<MethodInfo>? targetReference) ||
-                !targetReference.TryGetTarget(out MethodInfo? target))
+            if (!TryGetMethod(method.FunctionId, out MethodInfo? target))
                 throw new InvalidOperationException($"FLET2404: Method '{method.Name}' was not generated.");
             object?[] values = new object?[arguments.Count + 1];
             values[0] = ConvertArgument(FletValue.FromObject(receiver), target.GetParameters()[0].ParameterType);
@@ -1232,6 +1289,12 @@ public static class IlDynamicOperations
         }
 
         internal int ContextId { get; }
+
+        /// <summary>
+        /// The methods generated for this context, held strongly. The generated type keeps the lease in a static
+        /// field, so this table lives exactly as long as the code that calls into it.
+        /// </summary>
+        internal IReadOnlyDictionary<int, MethodInfo>? Methods { get; set; }
 
         public void Dispose()
         {

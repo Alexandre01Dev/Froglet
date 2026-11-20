@@ -1,0 +1,27 @@
+// Units: Duration and Angle accumulators compared against 1s and 360deg; both are Floats at runtime.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Duration elapsed = 0ms;
+    Duration step = 16ms;
+    Angle heading = 0deg;
+    Int ticks = 0;
+    Int turns = 0;
+    Int index = 0;
+    while (index < iterations) {
+        elapsed = elapsed + step;
+        heading = heading + 3deg;
+        if (elapsed >= 1s) {
+            ticks += 1;
+            elapsed = elapsed - 1s;
+        }
+        if (heading >= 360deg) {
+            turns += 1;
+            heading = heading - 360deg;
+        }
+        index += 1;
+    }
+    return ticks * 1000 + turns;
+}
+
+Int checksum = kernel(iterationCount);

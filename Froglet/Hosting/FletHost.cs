@@ -57,6 +57,15 @@ public sealed class FletHost
     public IReadOnlyList<Froglet.ProjectSystem.IFletManifestDirectiveProvider> ManifestDirectiveProviders
     { get; internal set; } = Array.Empty<Froglet.ProjectSystem.IFletManifestDirectiveProvider>();
 
+    /// <summary>
+    /// The native libraries <c>extern</c> functions may load, or <see langword="null"/> when this host has not
+    /// opted in with <see cref="FletHostBuilder.AllowNativeLibraries"/>.
+    /// </summary>
+    public FletNativeLibraries? NativeLibraries { get; internal set; }
+
+    /// <summary>Whether Froglet code on this host may declare and call <c>extern</c> functions.</summary>
+    public bool AllowsNativeLibraries => NativeLibraries is not null;
+
     /// <summary>Host-registered analyzers, in deterministic registration order.</summary>
     public IReadOnlyList<IFletAnalyzer> Analyzers { get; internal set; } = Array.Empty<IFletAnalyzer>();
 

@@ -18,6 +18,9 @@ public enum DeclarationKind
     Event,
     Field,
     Import,
+    Record,
+    Enum,
+    EnumMember,
 }
 
 /// <summary>One named thing declared in a source file.</summary>
@@ -139,6 +142,22 @@ public static class DeclarationIndex
             variable.Type is null ? null : DescribeType(variable.Type),
             []),
 
+        RecordDeclarationSyntax record when record.Identifier.Text.Length > 0 => new Declaration(
+            record.Identifier.Text,
+            DeclarationKind.Record,
+            record.Identifier.Span,
+            record.Span,
+            $"({string.Join(", ", record.Fields.Select(field => $"{field.Identifier.Text}: {DescribeType(field.Type)}"))})",
+            [.. record.Fields.Select(DescribeRecordField)]),
+
+        EnumDeclarationSyntax @enum when @enum.Identifier.Text.Length > 0 => new Declaration(
+            @enum.Identifier.Text,
+            DeclarationKind.Enum,
+            @enum.Identifier.Span,
+            @enum.Span,
+            null,
+            [.. @enum.Variants.Where(variant => variant.Identifier.Text.Length > 0).Select(DescribeEnumVariant)]),
+
         EventDeclarationSyntax @event when @event.PathSegments.Count > 0 => new Declaration(
             string.Join(".", @event.PathSegments.Select(segment => segment.Text)),
             DeclarationKind.Event,
@@ -180,6 +199,22 @@ public static class DeclarationIndex
         parameter.Type is null ? null : DescribeType(parameter.Type),
         []);
 
+    private static Declaration DescribeRecordField(RecordFieldSyntax field) => new(
+        field.Identifier.Text,
+        DeclarationKind.Field,
+        field.Identifier.Span,
+        field.Span,
+        DescribeType(field.Type),
+        []);
+
+    private static Declaration DescribeEnumVariant(EnumVariantSyntax variant) => new(
+        variant.Identifier.Text,
+        DeclarationKind.EnumMember,
+        variant.Identifier.Span,
+        variant.Span,
+        variant.PayloadTypes.Count == 0 ? null : $"({string.Join(", ", variant.PayloadTypes.Select(DescribeType))})",
+        []);
+
     private static string FormatSignature(FunctionDeclarationSyntax function)
     {
         string parameters = string.Join(", ", function.Parameters.Select(parameter =>
@@ -191,6 +226,7 @@ public static class DeclarationIndex
         return $"({parameters}){returns}";
     }
 
+    // The written form, type arguments and nullable suffix included: `List<Int>?` says more than `List`.
     private static string DescribeType(TypeReferenceSyntax type) =>
-        type.NameToken.Text.Length > 0 ? type.NameToken.Text : "?";
+        type.NameToken.Text.Length > 0 ? type.Name : "?";
 }

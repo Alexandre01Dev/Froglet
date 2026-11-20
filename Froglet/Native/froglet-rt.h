@@ -31,6 +31,7 @@
 #define FROGLET_ALWAYS_INLINE
 #endif
 
+#include <float.h>
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -384,6 +385,45 @@ typedef struct FrogletList {
 
 #define FROGLET_OUT_OF_MEMORY "FLET9030"
 #define FROGLET_FIELD_CONTRACT "FLET2005"
+
+/*
+ * Checked narrowing between numeric widths. The virtual machine holds every integer as 64 bits and checks
+ * an exact-width contract — a parameter, a typed local, an extern's argument — against the value's range,
+ * failing with FLET2005; these do the same check where C would otherwise wrap silently. Widening never
+ * fails and is a plain cast, so it needs no helper.
+ */
+#define FROGLET_DEFINE_NARROW(SUFFIX, TYPE, MIN, MAX, NAME)                                        \
+    static inline TYPE froglet_narrow_##SUFFIX(int64_t value, FrogletStatus *status) {            \
+        if (value < (int64_t)(MIN) || value > (int64_t)(MAX)) {                                    \
+            froglet_fail(status, FROGLET_FIELD_CONTRACT, "Expected a value of type '" NAME "'."); \
+            return 0;                                                                               \
+        }                                                                                           \
+        return (TYPE)value;                                                                         \
+    }
+
+FROGLET_DEFINE_NARROW(i8, int8_t, INT8_MIN, INT8_MAX, "Int8")
+FROGLET_DEFINE_NARROW(i16, int16_t, INT16_MIN, INT16_MAX, "Int16")
+FROGLET_DEFINE_NARROW(i32, int32_t, INT32_MIN, INT32_MAX, "Int32")
+FROGLET_DEFINE_NARROW(u8, uint8_t, 0, UINT8_MAX, "UInt8")
+FROGLET_DEFINE_NARROW(u16, uint16_t, 0, UINT16_MAX, "UInt16")
+FROGLET_DEFINE_NARROW(u32, uint32_t, 0, UINT32_MAX, "UInt32")
+
+static inline uint64_t froglet_narrow_u64(int64_t value, FrogletStatus *status) {
+    if (value < 0) {
+        froglet_fail(status, FROGLET_FIELD_CONTRACT, "Expected a value of type 'UInt64'.");
+        return 0;
+    }
+    return (uint64_t)value;
+}
+
+/* A Float32 holds any value of float's range, and infinities and NaN, exactly as the VM's contract does. */
+static inline float froglet_narrow_f32(double value, FrogletStatus *status) {
+    if (isfinite(value) && (value > FLT_MAX || value < -FLT_MAX)) {
+        froglet_fail(status, FROGLET_FIELD_CONTRACT, "Expected a value of type 'Float32'.");
+        return 0.0f;
+    }
+    return (float)value;
+}
 
 /*
  * Allocation accounting, for measuring against the .NET floor. Off unless asked for, so a measurement run
@@ -839,7 +879,17 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not grow.");
         return false;
     }
-    void *items = malloc((size_t)grown * element);
+    /* The first growth leaves the inline storage, which belongs to the cell, so it copies. Every later one
+     * is a realloc: the allocator can often extend the block where it is, and when it cannot it moves it
+     * itself, which measured a few percent faster than malloc, memcpy and free on a 300 000-element list. */
+    void *items;
+    if (list->items == (void *)(list + 1)) {
+        items = malloc((size_t)grown * element);
+        if (items != NULL && list->count > 0)
+            memcpy(items, list->items, (size_t)list->count * element);
+    } else {
+        items = realloc(list->items, (size_t)grown * element);
+    }
     if (items == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not grow.");
         return false;
@@ -847,10 +897,6 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
     /* Counted like any cell: a growing list's array is memory taken from the system, and leaving it out
      * made a 300 000-element list report zero bytes. */
     FROGLET_ON_ALLOCATE((size_t)grown * element);
-    if (list->count > 0)
-        memcpy(items, list->items, (size_t)list->count * element);
-    if (list->items != (void *)(list + 1))
-        free(list->items);
     list->items = items;
     list->capacity = grown;
     return true;
@@ -865,6 +911,21 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
  * The element position an index names, or -1 with the given failure. A negative index counts from the end,
  * as it does on the virtual machine; the arithmetic cannot overflow because the count is non-negative.
  */
+/*
+ * The same check against a count the caller already holds — a loop whose list cannot change length keeps
+ * it in a register. The common case, a non-negative index in bounds, is one unsigned comparison; a
+ * negative index still counts from the end, as everywhere else.
+ */
+static inline int64_t froglet_list_slot_counted(
+        int64_t count, int64_t index, const char *code, const char *message, FrogletStatus *status) {
+    if ((uint64_t)index < (uint64_t)count)
+        return index;
+    if (index < 0 && index + count >= 0)
+        return index + count;
+    froglet_fail(status, code, message);
+    return -1;
+}
+
 static inline int64_t froglet_list_slot(
         const FrogletList *list, int64_t index, const char *code, const char *message, FrogletStatus *status) {
     if (index < 0)

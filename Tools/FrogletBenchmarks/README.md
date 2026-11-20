@@ -33,6 +33,68 @@ The C# side of the allocation kernel allocates on purpose — a record, its copy
 Writing it with structs and no allocation would measure a different program and flatter C# for a choice
 Froglet cannot make today.
 
+## The suite: the whole language, every tier
+
+```bash
+dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel all \
+  --report Tools/FrogletBenchmarks/Reports/suite-$(date +%F).md
+```
+
+`--kernel all` runs 31 kernels — the seven above and 24 more, one per part of the language — on C#, on the
+three Froglet tiers (the VM, the typed IL tier, the native C backend) and on every hand-written C counterpart,
+then writes one Markdown report: a summary of geometric means against C# and against C, a table of every
+kernel at a glance, the list of refusals, and one table per kernel. `--kernel calls,strings` runs a list, and
+any kernel that exists only in the suite (`--kernel sort`) goes through it too. The seven kernels above keep
+their own single-kernel table when named alone, so the commands and figures recorded below still mean what
+they meant. The latest committed report is [`Reports/suite-2026-11-20.md`](Reports/suite-2026-11-20.md).
+
+| Option | Default | Meaning |
+|---|---|---|
+| `--runs N` | 3 | How many times the whole comparison is repeated. The report gives the median of the run medians and their range. |
+| `--warmups N`, `--repeats N` | 3, 7 | Per run, per column. |
+| `--scale X` | 1 | Multiplies every kernel's own iteration count; `--scale 0.05` is a quick smoke run. |
+| `--iterations N` | the kernel's own | Overrides every selected kernel's count. |
+| `--report PATH` | `froglet-suite-<date>.md` | Where the report goes. |
+
+What it covers, by aspect: scalars and control flow (`integer`, `control`, `widths`, `float`, `units`),
+functions (`calls`, `closures`, `refs`), records (`record`, `state`, `step`, `nested`, `allocation`), collections
+(`list`, `particles`, `record-list`, `sort`, `slices`, `map-int`, `map-string`), classes, interfaces and structs
+(`methods`, `objects`, `dispatch`, `structs`), sum types and errors (`enums`, `optional`, `result`,
+`exceptions`), and strings (`strings`, `string-build`, `text`).
+
+The methodology is the one this README arrived at, applied to every kernel:
+
+- **Same program everywhere.** Every column must return C#'s checksum on every run, or its figure is withdrawn
+  and the disagreement printed in its place. A `Float` kernel returns its value and is compared by bit pattern,
+  so agreement means every operation rounded the same way; the hand-written C turns contraction off so that
+  no multiply-add is fused. The C# counterparts allocate where Froglet allocates — a record, a class instance,
+  an enum value, a string — and use a C# value type only where Froglet has one (a struct, `Int?`).
+- **Bytes as well as time.** Allocation is measured once per column, since it is exact; time on every run.
+  The emitted C is built twice, with and without the runtime's counters, and a native figure is refused if the
+  counted build ends with a live cell. Hand-written C allocates with `malloc`, so its allocation is
+  *unmeasured*, never a zero.
+- **Ranges, not one figure.** Each run measures every column once, in the same order, so a column's ratio to
+  C# is taken run by run against a baseline that saw the same machine.
+- **Hand-written C says how it was written**: *runtime-shaped* (the representation the Froglet program
+  implies: heap records, heap strings, heap environments), *idiomatic* (what a C programmer writes), or
+  *optimised* (the same program after a C programmer removed something it does not need). "vs C" is taken
+  against the optimised counterpart when there is one, else the idiomatic one. All of them use the runtime's
+  checked arithmetic, as the earlier counterparts do.
+- **A refusal is a result.** A tier that declines a kernel shows the column as absent with its code
+  (`FLETIL…`, `FLETC…`) and message; nothing is skipped silently and nothing crashes the run. A column that
+  compiled but threw, disagreed or leaked is *failed*, and the suite exits with code 4.
+- **Tiered compilation is let finish.** A C# pass is often under a millisecond, so a fixed handful of warm-ups
+  ends before .NET's tiering delay and measures tier-0 code — which once made C# look five times slower than
+  the IL tier on integer arithmetic. On its first run each in-process column warms up for at least 250 ms.
+
+The kernels live in [`Suite/Kernels`](Suite/Kernels) as real files — `name.flet` and one `name*.c` per
+hand-written variant — embedded into the tool; the C# counterparts are in
+[`Suite/CSharpCounterparts.cs`](Suite/CSharpCounterparts.cs) and the catalog that ties them together, with
+each kernel's iteration count, in [`Suite/KernelCatalog.cs`](Suite/KernelCatalog.cs). To add one: write the
+`.flet` (it reads `iterationCount`, defines `fun kernel(iterations: Int): Int` and stores `checksum`), its C#
+counterpart and at least one C file defining `hand_written_kernel`, then add a catalog entry. Its counts are
+chosen so the VM spends roughly 0.05–0.3 s a pass.
+
 ## Recorded measurements
 
 Kept here so a later change has something to be compared against, not as a claim about the engine. The kernel
@@ -270,6 +332,61 @@ helper on *every* operation, with an overflow test and a status check after it, 
 What this does **not** say: anything about allocation. This kernel allocates zero bytes on every runtime, and
 the native backend's scope today is scalars, so the measurement that actually decides the native port — a
 record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
+
+### Closing the list gap with hand-written C, 2026-11-20
+
+The three list kernels were behind the hand-written C on all three — `allocation` 4x, `list` 1.75x,
+`particles` 3.4x. Before changing the emitter, each candidate fix was applied by hand to the emitted C, one at
+a time, and timed in one harness against the hand-written kernel (best of 15, 300 000 iterations). What each
+was worth:
+
+| Fix, applied by hand to the emitted C | Kernel | Before | After |
+|---|---|---|---|
+| Lend the list to the index reference instead of retaining it per element | `particles` | 0.35 ms | 0.16 ms |
+| Skip the second bounds check, then the first | `particles` | 0.16 ms | 0.17 ms — nothing |
+| Read the length once, bump the version once on leaving the loop | `particles` | 0.16 ms | 0.10–0.12 ms |
+| The bounds checks again, once the version bumps are folded | `particles` | 0.19 ms | 0.13 ms |
+| `realloc` for every growth after the first | `list` | 1.03 ms | 0.99 ms |
+| Count and capacity in registers in the append loop | `list` | 1.01 ms | 0.49 ms |
+| The list of three on the stack instead of the pool | `allocation` | 1.50 ms | 0.86 ms |
+| The list of three as three scalars, like a virtual record | `allocation` | 1.50 ms | 0.36–0.40 ms |
+
+The bounds checks were worth nothing on their own and everything once the version bumps were gone: a
+dependency through memory hides whatever runs beside it. The real cost in all three kernels was memory, not
+checks. A store into the element array may alias the list's header as far as C knows — `count` is an
+`int64_t` like the elements — so every append, every length read and every version bump went through memory,
+from one iteration to the next.
+
+Implemented, after the measurements:
+
+- **Loans, and a use-after-free found on the way.** An index reference keeps a lent list lent. That is only
+  sound if a local's loans outlive what the local does next, and they did not: in
+  `pick(a, same(a.length, a = b))` the second read took the list, the call's result landed in the same owning
+  slot and freed it, and the pool handed its cell to the next list of that size while the first loan was still
+  waiting to be passed on. The address sanitizer cannot see a pooled cell; the live-cell count reaching -1
+  did. Loans now remember their local and get a count of their own just before it lets go.
+- **Calm loops** (`CLoopFacts`): no call, no iteration, no structural change to any list. There, a *steady*
+  list — read from a local the loop never writes or gives away — has its count read once, before the
+  outermost calm loop of a nest. That register answers its length reads and its bounds checks
+  (`froglet_list_slot_counted`). Its element writes set a flag, and the version is bumped once on every way
+  out: each jump leaving the loop, and the epilogue for a failure or a return inside it.
+- **Append loops**: a loop whose only use of any list is `add` on one steady local keeps that list's count,
+  capacity and element pointer in registers, writes the header only to grow, and writes it back on every way
+  out.
+
+Measured with this tool afterwards (`--iterations 300000 --repeats 9`), on a machine loaded by other
+sessions; the ratios against hand-written C come from the same run:
+
+| Kernel | Native C# | **Froglet native C** | C by hand | Native C against C by hand |
+|---|---|---|---|---|
+| `allocation` | 4.90 ms | **1.95 ms (0.40x)** | 0.48 ms | 4.06x — unchanged, next |
+| `list` | 1.98 ms | **0.68 ms (0.34x)** | 0.82 ms | **0.83x — faster than it** |
+| `particles` | 2.08 ms | **0.146 ms (0.07x)** | 0.129 ms | **1.13x** (was 3.4x) |
+
+`allocation` is what is left: its list of three never escapes and never changes length, so it can be three
+scalars, exactly as a record that never escapes is. Measured by hand, that is level with the hand-written C.
+It is the harder change — a list, unlike a record, is mutable and has an identity, so every local holding the
+same virtual list must see the same cell the moment one of them makes it real.
 
 ### Native lists, stored by element type, 2026-11-20
 
@@ -557,4 +674,65 @@ What this still does not measure: a list, a string or an enum natively, none of 
 
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
-floating-point kernels should be reported separately rather than merged into this baseline.
+floating-point kernels are reported separately, as the suite's `widths` and `float`, rather than merged into this
+baseline.
+
+### The whole language, every tier, 2026-11-20
+
+The first full run of the suite: 31 kernels, 3 runs × (3 warm-ups + 7 samples), commit `4cdf6d9d`, Apple M1
+Pro, macOS 27.0, .NET 10.0.3, Apple clang 21. The full report, with every table, is
+[`Reports/suite-2026-11-20.md`](Reports/suite-2026-11-20.md). Four other sessions were building on the machine
+during the run, which is visible as wide ranges on a few rows (`units`, `calls` on IL, `closures`); the medians
+across runs are what is quoted. Every column with a figure returned C#'s checksum on every run, the `Float`
+kernel's bit for bit on all five columns, and the emitted C never left a live cell.
+
+Geometric means against C#, each over the kernels that column ran:
+
+| Column | Kernels | vs C# | vs C (reference) |
+|---|---|---|---|
+| Froglet VM | 31 | 97.2x | 272x |
+| Froglet IL | 28 | 16.9x | 53.8x |
+| **Froglet native C** | **12** | **0.58x** | **1.69x** |
+| C by hand, reference | 31 | 0.36x | 1.00x |
+
+On the 12 kernels all three tiers ran, the VM is 101x C#, the IL tier 14.9x and native C 0.58x. Between the
+tiers: the VM takes 6.9x the IL tier's time (geometric mean over 28 kernels, from 1.4x on `slices` to 887x on
+`refs`), and the IL tier 25.5x native C's (over 12, from 0.89x on `calls` to 299x on `step`).
+
+What the suite shows that the seven tuned kernels could not:
+
+1. **Native C covers 12 of 31 kernels**, and where it runs it is level with hand-written C on scalars and on
+   flat records — `integer` 1.02x the C reference, `float` 1.01x, `units` 0.96x, `calls` 1.11x, `state` 0.90x,
+   `record` 0.77x, `step` 0.77x. The 19 refusals, by code: `FLETC1501` (no representation) on 12 — function
+   values, `ref`, class and struct types, enums, `Result`, `String`, and a `Null` stack slot, which is what
+   refuses `sort`, `slices` and `optional` (a `Void` call, an omitted slice step, `Int?`); `FLETC1502` on 3 —
+   `CheckRangeStep` (`for … step`) and `CreateMap`; `FLETC1508` on `widths`, the checked `Int64` to `Int32`
+   narrowing; and `FLETC1503` on the three string kernels, inherited from the lowering.
+2. **Records holding records are cells natively.** `nested` is the one kernel the native backend runs slower
+   than C#: 3.25x C# and 30.9x the hand-written C, with 200 997 pool cells per pass — two per iteration, the
+   inner `Vec`s. Flat records are virtual and land below C; a record with a record field is not.
+3. **The IL tier refuses every string kernel**, with `FLETIL1317`: a native property or method on a statically
+   typed `String` (`.length`, `.trim()`) wants a dynamic receiver. One gap, and it also blocks the native
+   backend, which lowers through the same path.
+4. **The IL tier allocates more than the interpreter on objects and closures**: `methods` 448 bytes an
+   iteration against the VM's 48, `dispatch` 200 against 48, `structs` 2 384 against 1 160, `closures` 1 496
+   against 552. On those kernels the VM takes only 1.7–4.3x the IL tier's time, against 42–887x on the other
+   scalar kernels — what the IL tier buys is almost all on code that does not allocate.
+5. **Units are not scalars on the IL tier.** `units` (`Duration`, `Angle`) is 19.8x C# on IL where plain
+   `Float` arithmetic (`float`) is 1.15x: the dimensional values travel as dynamic values. Native C erases them
+   and is level with C.
+6. **Froglet's exceptions are cheap next to .NET's.** On `exceptions`, which throws once in fifty calls, the
+   IL tier is 1.32x C# and the VM 4.85x — the smallest VM ratio in the suite — because a C# throw costs about
+   4 µs. `setjmp`/`longjmp` C costs about what the VM does; error codes are about 250x cheaper than either.
+7. **Idiomatic C is not always the floor.** C# beats `snprintf`-based C on `strings` (C 2.34x C#) and
+   `string-build` (2.62x), and the runtime-shaped C — heap strings, heap environments — sits at 2.06x C# overall:
+   the representation, not the language, is what costs.
+
+Two defects were found on the way. One was in the measurement: C# was measured on tier-0 code until the 250 ms
+first warm-up recorded in the methodology above. The other was in the IL tier, for any host: the context the
+generated code calls back into held its class methods and function values only weakly, so a host keeping just
+the delegate lost them at the next collection and failed with `FLET2404` or `FLET2028` — the suite's own
+collection between columns provoked it on every object and closure kernel. The run above was taken with the
+compiled function held alive as a workaround. The bug was fixed afterwards in `dea9ee5a`: the method table
+now belongs to the context lease, which the generated type holds, so it lives as long as the code can be
+called and no longer, and the suite now keeps only the delegate.

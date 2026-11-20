@@ -1,0 +1,9 @@
+# froglet.fletproj — a tiny text library, the leaf of the sample graph.
+name        texte
+version     0.1.0
+froglet     0.1
+description Petits outils de texte : encadrer, répéter
+license     MIT
+keywords    texte chaines
+
+include std

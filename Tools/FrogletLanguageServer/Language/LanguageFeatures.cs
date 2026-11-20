@@ -5,11 +5,15 @@ using Froglet.Text;
 namespace Froglet.LanguageServer.Language;
 
 /// <summary>One entry offered in a completion list, before it becomes protocol.</summary>
+/// <param name="SortText">
+/// The key an editor breaks ties on between equally good matches; <see langword="null"/> sorts by label.
+/// </param>
 public sealed record CompletionEntry(
     string Label,
     CompletionEntryKind Kind,
     string? Detail,
-    string? Documentation);
+    string? Documentation,
+    string? SortText = null);
 
 /// <summary>What a completion entry denotes.</summary>
 public enum CompletionEntryKind
@@ -26,6 +30,9 @@ public enum CompletionEntryKind
     Field,
     Event,
     Module,
+    Struct,
+    Enum,
+    EnumMember,
 }
 
 /// <summary>What hovering a name produces.</summary>
@@ -57,18 +64,26 @@ public sealed class LanguageFeatures
         // other's file would be worse than offering none.
         library ??= _library;
 
-        IReadOnlyList<SyntaxNode> path = SyntaxNavigator.PathTo(tree.Root, offset);
+        return CompletionContext.Classify(tree, offset) switch
+        {
+            CompletionPosition.Member => CompleteMembers(library),
+            CompletionPosition.Type => CompleteTypes(tree, library),
+            // `Float x = 1` begins with a type, so a statement's first word may be one.
+            CompletionPosition.StatementStart => CompleteNames(tree, offset, library, includeBuiltInTypes: true),
+            _ => CompleteNames(tree, offset, library, includeBuiltInTypes: false),
+        };
+    }
 
-        // After a dot, the only sensible answers are members. Offering keywords and locals
-        // there is what makes a completion list feel like it is guessing.
-        MemberAccessExpressionSyntax? access = SyntaxNavigator.NearestAncestor<MemberAccessExpressionSyntax>(path);
-        if (access is not null && offset >= access.DotToken.Span.End)
-            return CompleteMembers(library);
-
+    private static IReadOnlyList<CompletionEntry> CompleteNames(
+        SyntaxTree tree, int offset, StandardLibraryIndex library, bool includeBuiltInTypes)
+    {
         List<CompletionEntry> entries = [];
 
         foreach ((string word, string description) in FrogletKeywords.All)
             entries.Add(new CompletionEntry(word, CompletionEntryKind.Keyword, null, description));
+
+        if (includeBuiltInTypes)
+            entries.AddRange(FrogletBuiltInTypes.Entries);
 
         foreach (Declaration declaration in DeclarationIndex.InScopeAt(DeclarationIndex.Build(tree.Root), offset))
         {
@@ -81,6 +96,9 @@ public sealed class LanguageFeatures
 
         foreach (LibraryEntry entry in library.Globals)
         {
+            if (includeBuiltInTypes && entry.Kind == LibraryEntryKind.Type && FrogletBuiltInTypes.IsBuiltInName(entry.Name))
+                continue;
+
             entries.Add(new CompletionEntry(
                 entry.Name, ToCompletionKind(entry.Kind), entry.Signature, entry.Summary));
         }
@@ -90,6 +108,58 @@ public sealed class LanguageFeatures
 
         return Deduplicate(entries);
     }
+
+    /// <summary>
+    /// Only types: the built-ins, the file's own classes, records, enums and interfaces, and the host's native
+    /// types. Locals, functions and statements cannot be written where a type is expected.
+    /// </summary>
+    private static IReadOnlyList<CompletionEntry> CompleteTypes(SyntaxTree tree, StandardLibraryIndex library)
+    {
+        // Bare forms before nullable ones, and both before the `fun` of a function type: with `Fl` typed, `Float`
+        // is the likelier answer than `Float?`, and editors break ties between equal matches on this key.
+        List<CompletionEntry> entries = [];
+
+        foreach (CompletionEntry type in FrogletBuiltInTypes.Entries)
+            entries.Add(type with { SortText = $"0{type.Label}" });
+
+        foreach (Declaration declaration in DeclarationIndex.Flatten(DeclarationIndex.Build(tree.Root)))
+        {
+            if (declaration.Name.Length == 0 || !IsTypeDeclaration(declaration.Kind))
+                continue;
+
+            entries.Add(new CompletionEntry(
+                declaration.Name,
+                ToCompletionKind(declaration.Kind),
+                declaration.Detail is null
+                    ? DescribeKind(declaration.Kind)
+                    : $"{DescribeKind(declaration.Kind)} {declaration.Detail}",
+                null,
+                $"0{declaration.Name}"));
+        }
+
+        foreach (LibraryEntry entry in library.Globals)
+        {
+            if (entry.Kind != LibraryEntryKind.Type || FrogletBuiltInTypes.IsBuiltInName(entry.Name))
+                continue;
+
+            entries.Add(new CompletionEntry(
+                entry.Name, CompletionEntryKind.Class, $"module {entry.ModuleName}", entry.Summary, $"0{entry.Name}"));
+        }
+
+        // Keyed on the bare name so the nullable forms keep the bare order: `?` sorts after digits, and
+        // `Float?` would otherwise trail `Float32?` and `Float64?`.
+        foreach (CompletionEntry nullable in FrogletBuiltInTypes.NullableEntries)
+            entries.Add(nullable with { SortText = $"1{nullable.Label.TrimEnd('?')}" });
+
+        entries.Add(new CompletionEntry(
+            "fun", CompletionEntryKind.Keyword, "fun(T): R", "A function type, such as `fun(Int): Bool`.", "2fun"));
+
+        return Deduplicate(entries);
+    }
+
+    private static bool IsTypeDeclaration(DeclarationKind kind) =>
+        kind is DeclarationKind.Class or DeclarationKind.Struct or DeclarationKind.Interface or
+            DeclarationKind.Record or DeclarationKind.Enum;
 
     /// <summary>Hover information at an offset, or <see langword="null"/>.</summary>
     public HoverInfo? Hover(SyntaxTree tree, int offset, StandardLibraryIndex? library = null)
@@ -179,7 +249,10 @@ public sealed class LanguageFeatures
         DeclarationKind.Constant => CompletionEntryKind.Constant,
         DeclarationKind.Function => CompletionEntryKind.Function,
         DeclarationKind.Method or DeclarationKind.Constructor => CompletionEntryKind.Method,
-        DeclarationKind.Class or DeclarationKind.Struct => CompletionEntryKind.Class,
+        DeclarationKind.Class => CompletionEntryKind.Class,
+        DeclarationKind.Struct or DeclarationKind.Record => CompletionEntryKind.Struct,
+        DeclarationKind.Enum => CompletionEntryKind.Enum,
+        DeclarationKind.EnumMember => CompletionEntryKind.EnumMember,
         DeclarationKind.Interface => CompletionEntryKind.Interface,
         DeclarationKind.Parameter => CompletionEntryKind.Parameter,
         DeclarationKind.Field => CompletionEntryKind.Field,
@@ -205,8 +278,11 @@ public sealed class LanguageFeatures
         DeclarationKind.Class => "class",
         DeclarationKind.Struct => "struct",
         DeclarationKind.Interface => "interface",
-        DeclarationKind.Parameter => "paramètre",
-        DeclarationKind.Field => "champ",
+        DeclarationKind.Record => "record",
+        DeclarationKind.Enum => "enum",
+        DeclarationKind.EnumMember => "variant",
+        DeclarationKind.Parameter => "parameter",
+        DeclarationKind.Field => "field",
         DeclarationKind.Event => "on",
         _ => "var",
     };

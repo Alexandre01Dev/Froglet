@@ -233,6 +233,12 @@ Primary evidence: the feature-manifest types under `Froglet`, project loading, a
 - [x] Opt-in host-supplied `IFletPackageSource` candidates, safe local project source, deterministic backtracking
   selection, and stable `froglet.lock` serialization and verification (`FLET1719`–`FLET1720`); no network or
   executable package loading. Explicit host/CLI wiring is still required: the compiler does not enforce locks.
+- [x] Library packages and the `frog` package manager (`Tools/FrogCli`, `Froglet.Packages`, `Docs/PACKAGES.md`):
+  `name`/`version`/`froglet`/`dependency`/`native` manifest lines (`FLET1512`–`FLET1518`), npm-style version ranges,
+  a backtracking resolver with conflict explanations, a deterministic `frog.lock` with SHA-256 integrity, folder and
+  HTTP registries plus a self-hostable server, a content-addressed cache, and compiler resolution of `import` /
+  `include` through installed packages restricted to declared dependencies (`FLET1730`–`FLET1735`); commands
+  `init`, `add`, `remove`, `install`, `update`, `list`, `search`, `publish`, `run`, `registry serve`
 - [x] `use`-driven activation of package features through the existing authorization pipeline, scanned before
   parsing so activated keywords parse through controlled JSON-declared pattern shapes
 - [x] Pattern model: keyword, punctuation, identifier, qualifiedName, typeReference, parameterList, expression,
@@ -292,6 +298,29 @@ prompt are not Froglet diagnostic codes.
 
 Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/StandardLibrary`,
 `Core/Scripting/FrogletBindings`, and native binding tests under `Tests/Froglet.Tests` and `Tests/Core.Tests`.
+
+## Native Libraries Through the C ABI
+
+- [x] `extern "library" fun name(parameters): Result as "symbol"` declarations: contextual keyword, module scope,
+  compiled to an ordinary Froglet function whose body is one `CallExtern`, so named arguments, defaults, arity,
+  parameter contracts and function values all apply
+- [x] Scalars of every width (`Bool`, `Int8`…`Int64`, `UInt8`…`UInt64`, `Float32`, `Float64`, `Void` results) and
+  `List<Int>`/`List<Float>`/`List<Bool>` parameters as pointer + `size_t`, with native writes visible afterwards
+- [x] Records of `Int`/`Float`/`Bool` fields passed and returned by value as C structs (register aggregates and
+  hidden-pointer returns alike), never allocated by the C backend when taken apart
+- [x] Two-part opt-in: `FletHostBuilder.AllowNativeLibraries` (`FLET1850` without it, `FLET3101` at runtime) and a
+  `native <library>` line per library in `froglet.fletproj` (`FLET1851`)
+- [x] Logical library names resolved by host mapping, path, `c`/`m`, then platform conventions; lazy resolution with
+  `FLET3102` (library) and `FLET3103` (symbol) runtime errors instead of crashes
+- [x] VM calls through per-signature `calli unmanaged cdecl` stubs; typed IL calls scalars directly with the address
+  cached in the generated module; the C backend declares prototypes, calls directly and reports what to link
+- [x] C backend numeric width conversions: lossless widenings as casts, checked narrowings failing with the VM's
+  `FLET2005`; calls to `Void` functions
+- [x] Differential VM / IL / native C tests over libm and a C library compiled during the test, including stack-passed
+  arguments of mixed widths
+
+Primary evidence: `Froglet/Compilation/BytecodeCompiler.Externs.cs`, `Froglet/Runtime/FletExternCalls.cs`,
+`Froglet/Hosting/FletNativeLibraries.cs`, and `Tests/Froglet.Tests/ExternFunctionTests.cs`; specification §14.6.
 
 ## C# Source Generation
 

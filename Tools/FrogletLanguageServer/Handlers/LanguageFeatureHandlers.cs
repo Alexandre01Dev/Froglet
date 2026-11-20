@@ -112,6 +112,7 @@ public sealed class CompletionRequestHandler(
                 Label = entry.Label,
                 Kind = ToProtocolKind(entry.Kind),
                 Detail = entry.Detail,
+                SortText = entry.SortText,
                 Documentation = entry.Documentation is null
                     ? null
                     : new StringOrMarkupContent(new MarkupContent
@@ -138,6 +139,9 @@ public sealed class CompletionRequestHandler(
         CompletionEntryKind.Field => CompletionItemKind.Field,
         CompletionEntryKind.Event => CompletionItemKind.Event,
         CompletionEntryKind.Module => CompletionItemKind.Module,
+        CompletionEntryKind.Struct => CompletionItemKind.Struct,
+        CompletionEntryKind.Enum => CompletionItemKind.Enum,
+        CompletionEntryKind.EnumMember => CompletionItemKind.EnumMember,
         _ => CompletionItemKind.Text,
     };
 }
@@ -277,6 +281,9 @@ public sealed class DocumentSymbolRequestHandler(RequestContext context, Languag
         DeclarationKind.Field => SymbolKind.Field,
         DeclarationKind.Event => SymbolKind.Event,
         DeclarationKind.Import => SymbolKind.Module,
+        DeclarationKind.Record => SymbolKind.Struct,
+        DeclarationKind.Enum => SymbolKind.Enum,
+        DeclarationKind.EnumMember => SymbolKind.EnumMember,
         _ => SymbolKind.Variable,
     };
 }

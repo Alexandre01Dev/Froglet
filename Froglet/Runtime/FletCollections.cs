@@ -77,6 +77,17 @@ internal sealed class FletList : IReadOnlyList<FletValue>
         }
     }
 
+    /// <summary>
+    /// Stores what a native function wrote through the pointer it was given. Not a Froglet mutation: the
+    /// version is unchanged, exactly as natively, where the library writes the list's own storage.
+    /// </summary>
+    internal void SetFromNative(int index, FletValue value)
+    {
+        if ((uint)index >= (uint)_count)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        _items[index] = value;
+    }
+
     public IReadOnlyList<FletValue> Values => this;
 
     public void Add(FletValue value)

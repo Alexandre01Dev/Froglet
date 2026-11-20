@@ -1,0 +1,146 @@
+using System.Runtime.InteropServices;
+using Froglet.Extensions;
+
+namespace Froglet.ProjectSystem;
+
+/// <summary>
+/// The library-package part of a <c>froglet.fletproj</c> manifest. A project becomes a publishable
+/// library once it declares a <see cref="Name"/> and a <see cref="Version"/>; any project, library or
+/// application, may declare dependencies. Every value is validated by the manifest loader.
+/// </summary>
+public sealed class FletPackageMetadata
+{
+    public static FletPackageMetadata Empty { get; } = new(
+        null, null, null, null, null, [], null, [], [], [], null, []);
+
+    internal FletPackageMetadata(
+        string? name,
+        FletSemanticVersion? version,
+        Version? frogletVersion,
+        string? description,
+        string? license,
+        IReadOnlyList<string> authors,
+        string? repository,
+        IReadOnlyList<string> keywords,
+        IReadOnlyList<FletProjectDependency> dependencies,
+        IReadOnlyList<FletNativeLibrary> nativeLibraries,
+        string? registry,
+        IReadOnlyList<string> nativeLibraryNames)
+    {
+        NativeLibraryNames = nativeLibraryNames;
+        Name = name;
+        Version = version;
+        FrogletVersion = frogletVersion;
+        Description = description;
+        License = license;
+        Authors = authors;
+        Repository = repository;
+        Keywords = keywords;
+        Dependencies = dependencies;
+        NativeLibraries = nativeLibraries;
+        Registry = registry;
+    }
+
+    /// <summary>The package name (<c>name json</c>); also the root of every module path the package exposes.</summary>
+    public string? Name { get; }
+
+    /// <summary>The full SemVer version (<c>version 1.2.0</c>).</summary>
+    public FletSemanticVersion? Version { get; }
+
+    /// <summary>The minimum Froglet language version the package needs (<c>froglet 0.1</c>).</summary>
+    public Version? FrogletVersion { get; }
+
+    public string? Description { get; }
+
+    public string? License { get; }
+
+    public IReadOnlyList<string> Authors { get; }
+
+    public string? Repository { get; }
+
+    public IReadOnlyList<string> Keywords { get; }
+
+    public IReadOnlyList<FletProjectDependency> Dependencies { get; }
+
+    /// <summary>
+    /// Native libraries the package ships, one entry per (name, platform). Declared only: loading
+    /// belongs to the C FFI, which looks up <see cref="NativeLibrariesFor"/> the running platform.
+    /// </summary>
+    public IReadOnlyList<FletNativeLibrary> NativeLibraries { get; }
+
+    /// <summary>
+    /// Every library a <c>native</c> line names, in first-mention order: the libraries this project's
+    /// <c>extern</c> declarations may load (both the <c>native &lt;library&gt;</c> authorization form and the
+    /// per-platform form authorize).
+    /// </summary>
+    public IReadOnlyList<string> NativeLibraryNames { get; }
+
+    /// <summary>The registry the project installs from (<c>registry &lt;url-or-folder&gt;</c>), when pinned.</summary>
+    public string? Registry { get; }
+
+    /// <summary>Whether <paramref name="name"/> can name a package: a lowercase Froglet identifier, not a keyword.</summary>
+    public static bool IsValidName(string? name) => FletPackageMetadataBuilder.IsValidPackageName(name);
+
+    /// <summary>Parses a complete <c>major.minor.patch[-prerelease][+build]</c> package version.</summary>
+    public static bool TryParseVersion(string? text, out FletSemanticVersion version)
+    {
+        version = null!;
+        return text is not null && FletPackageMetadataBuilder.IsFullSemanticVersion(text, out version);
+    }
+
+    /// <summary>Parses a <c>froglet</c> line value (<c>major.minor</c>).</summary>
+    public static bool TryParseLanguageVersion(string? text, out Version version)
+    {
+        version = new Version(0, 0);
+        return text is not null && FletPackageMetadataBuilder.TryParseLanguageVersion(text, out version);
+    }
+
+    /// <summary>Whether this compiler implements at least the Froglet language version <paramref name="required"/>.</summary>
+    public static bool IsLanguageVersionSupported(Version required) => FletLanguageVersion.Supports(required);
+
+    /// <summary>Whether the manifest declares enough to be published.</summary>
+    public bool IsPublishable => Name is not null && Version is not null;
+
+    /// <summary>The native libraries declared for <paramref name="platform"/> (a .NET runtime identifier).</summary>
+    public IReadOnlyList<FletNativeLibrary> NativeLibrariesFor(string platform) =>
+        NativeLibraries.Where(library => string.Equals(library.Platform, platform, StringComparison.Ordinal)).ToArray();
+}
+
+/// <summary>One <c>dependency &lt;name&gt; &lt;range&gt;</c> line.</summary>
+public sealed record FletProjectDependency(string Name, FletVersionRange Range, int Line);
+
+/// <summary>
+/// One <c>native &lt;name&gt; &lt;platform&gt; &lt;path&gt;</c> line: the file a package ships for a native
+/// library on one platform. <see cref="Path"/> is relative to the package root, uses '/', and never
+/// leaves the package.
+/// </summary>
+public sealed record FletNativeLibrary(string Name, string Platform, string Path, int Line)
+{
+    /// <summary>The platforms the manifest recognises, as .NET runtime identifiers.</summary>
+    public static IReadOnlyList<string> KnownPlatforms { get; } =
+    [
+        "osx-arm64", "osx-x64", "linux-x64", "linux-arm64", "win-x64", "win-arm64", "browser-wasm"
+    ];
+
+    /// <summary>The runtime identifier of the running process, in the vocabulary of <see cref="KnownPlatforms"/>.</summary>
+    public static string CurrentPlatform
+    {
+        get
+        {
+            string os = OperatingSystem.IsMacOS() ? "osx" :
+                OperatingSystem.IsWindows() ? "win" :
+                OperatingSystem.IsBrowser() ? "browser" : "linux";
+            if (os == "browser")
+                return "browser-wasm";
+            string architecture = RuntimeInformation.ProcessArchitecture switch
+            {
+                Architecture.Arm64 => "arm64",
+                Architecture.X64 => "x64",
+                Architecture.X86 => "x86",
+                Architecture.Arm => "arm",
+                _ => RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant()
+            };
+            return $"{os}-{architecture}";
+        }
+    }
+}
