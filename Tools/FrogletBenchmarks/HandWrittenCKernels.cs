@@ -88,6 +88,31 @@ internal static class HandWrittenCKernels
         }
         """;
 
+    /// <summary>
+    /// The record kernel as a C programmer would write it after optimising it by hand: the two records are
+    /// gone, their fields kept in locals. This is the honest floor — a ratio against the version above says
+    /// Froglet beats C that keeps its records on the heap, and a ratio against this one says whether it has
+    /// caught up with C written by someone who noticed the records never escape.
+    /// </summary>
+    internal const string RecordOptimised = """
+        #include "froglet-rt.h"
+
+        int64_t hand_written_kernel(int64_t iterations, FrogletStatus *status) {
+            int64_t checksum = 0;
+            for (int64_t index = 0; index < iterations; index++) {
+                int64_t box_value = froglet_rem_i64(index, 97, status);
+                int64_t box_tag = froglet_rem_i64(index, 7, status);
+                int64_t moved_value = froglet_add_i64(box_value, 1, status);
+                int64_t moved_tag = box_tag;
+                checksum = froglet_add_i64(checksum, box_value, status);
+                checksum = froglet_add_i64(checksum, moved_value, status);
+                checksum = froglet_add_i64(checksum, moved_tag, status);
+                if (froglet_failed(status)) return 0;
+            }
+            return checksum;
+        }
+        """;
+
     /// <summary>The integer kernel: checked arithmetic in a loop, no record and nothing allocated.</summary>
     internal const string Integer = """
         #include "froglet-rt.h"
@@ -104,13 +129,13 @@ internal static class HandWrittenCKernels
         }
         """;
 
-    /// <summary>The source for a kernel, or null where no hand-written counterpart is written yet.</summary>
-    internal static string? TryGetSource(BenchmarkKernel kernel) => kernel switch
+    /// <summary>The hand-written counterparts of a kernel, each with the label it is reported under.</summary>
+    internal static IReadOnlyList<(string Label, string Source)> GetSources(BenchmarkKernel kernel) => kernel switch
     {
-        BenchmarkKernel.Record => Record,
-        BenchmarkKernel.Integer => Integer,
+        BenchmarkKernel.Record => [("C by hand, heap records", Record), ("C by hand, optimised", RecordOptimised)],
+        BenchmarkKernel.Integer => [("C by hand", Integer)],
         // The allocation kernel builds a list, which the native runtime has no representation for, so a
         // hand-written counterpart would have to invent one and would no longer be the same program.
-        _ => null
+        _ => []
     };
 }

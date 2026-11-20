@@ -34,7 +34,7 @@ void froglet_pool_drain(void) {
     for (int32_t class_index = 0; class_index < FROGLET_POOL_CLASSES; class_index++) {
         FrogletRecord *cell = froglet_pool[class_index];
         while (cell != NULL) {
-            FrogletRecord *next = cell->pool_next;
+            FrogletRecord *next = cell->header.pool_next;
             free(cell);
             cell = next;
         }

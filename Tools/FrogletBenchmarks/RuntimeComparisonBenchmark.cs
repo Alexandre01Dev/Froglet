@@ -120,7 +120,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         // The native backend runs whichever kernel it can emit, and says why when it cannot rather than
         // being silently absent from the table.
         BenchmarkResult? nativeC = RunNativeC(out string? nativeNote);
-        BenchmarkResult? handWritten = RunHandWrittenC();
+        IReadOnlyList<BenchmarkResult> handWritten = RunHandWrittenC();
         ValidateChecksums(native, frogletIl, froglet, python);
         if (nativeC is { } compiled && compiled.Checksum != native.Checksum)
         {
@@ -133,20 +133,27 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
     }
 
     /// <summary>
-    /// The same kernel written by hand in C, as a floor. It uses the native runtime's own reference count,
-    /// cell pool and checked arithmetic, so what separates it from the emitted column is the representation
-    /// of a field and nothing else — which is the number worth having.
+    /// The same kernel written by hand in C. For the record kernel there are two: one keeping its records on
+    /// the native runtime's heap, and one optimised by hand so the records are gone — the honest floor, and
+    /// the number to compare the emitted column with before claiming it matches C.
     /// </summary>
-    private BenchmarkResult? RunHandWrittenC()
+    private IReadOnlyList<BenchmarkResult> RunHandWrittenC()
     {
         if (NativeCRunner.FindCompiler(options.CCompiler) is not { } compiler)
-            return null;
+            return [];
 
-        NativeCRunner.Outcome? outcome = new NativeCRunner(options).TryRunHandWritten(compiler, out _);
-        return outcome is null
-            ? null
-            : new BenchmarkResult(
-                "C by hand", outcome.Checksum, outcome.Elapsed, AllocatedBytes: outcome.AllocatedBytes);
+        List<BenchmarkResult> results = [];
+        NativeCRunner runner = new(options);
+        foreach ((string label, string source) in HandWrittenCKernels.GetSources(options.Kernel))
+        {
+            if (runner.TryRunHandWritten(compiler, source, out _) is { } outcome)
+            {
+                results.Add(new BenchmarkResult(
+                    label, outcome.Checksum, outcome.Elapsed, AllocatedBytes: outcome.AllocatedBytes));
+            }
+        }
+
+        return results;
     }
 
     private BenchmarkResult? RunNativeC(out string? note)
@@ -447,7 +454,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         BenchmarkResult froglet,
         BenchmarkResult? python,
         BenchmarkResult? nativeC,
-        BenchmarkResult? handWritten,
+        IReadOnlyList<BenchmarkResult> handWritten,
         string? nativeNote)
     {
         Console.WriteLine(
@@ -455,7 +462,7 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         Console.WriteLine(new string('-', 92));
         foreach (BenchmarkResult result in new[] { native, frogletIl, froglet }
                      .Concat(nativeC is null ? [] : [nativeC])
-                     .Concat(handWritten is null ? [] : [handWritten])
+                     .Concat(handWritten)
                      .Concat(python is null ? [] : [python]))
         {
             double ratio = result.Median / native.Median;
@@ -468,11 +475,15 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
                 $"{allocated,16} {allocationRatio,10}");
         }
         Console.WriteLine();
-        if (nativeC is { } emitted && handWritten is { } hand)
+        if (nativeC is { } emitted)
         {
-            Console.WriteLine(
-                $"Emitted C against C by hand: {emitted.Median / hand.Median,0:F2}x. " +
-                "What separates them is the representation of a record's fields.");
+            foreach (BenchmarkResult hand in handWritten)
+            {
+                double ratio = emitted.Median / hand.Median;
+                Console.WriteLine(
+                    $"Froglet native C against {hand.Runtime}: {ratio,0:F2}x" +
+                    (ratio <= 1.05 ? " — level with or faster than it." : "."));
+            }
         }
         if (nativeNote is not null)
             Console.WriteLine(nativeNote);

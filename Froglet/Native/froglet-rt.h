@@ -18,6 +18,19 @@
 #ifndef FROGLET_RT_H
 #define FROGLET_RT_H
 
+/*
+ * For the static tables a generated unit declares. A record that never escapes is never materialised, so
+ * its definition can go unreferenced — which is the optimisation working, not a mistake, and the units are
+ * built with -Werror.
+ */
+#if defined(__GNUC__) || defined(__clang__)
+#define FROGLET_MAYBE_UNUSED __attribute__((unused))
+#define FROGLET_ALWAYS_INLINE __attribute__((always_inline))
+#else
+#define FROGLET_MAYBE_UNUSED
+#define FROGLET_ALWAYS_INLINE
+#endif
+
 #include <math.h>
 #include <stdbool.h>
 #include <stddef.h>
@@ -275,13 +288,35 @@ typedef struct FrogletFieldCheck {
  * That is what makes two records with identical fields different types natively as well as interpreted: the
  * virtual machine compares definitions by reference, and so does this.
  */
+/*
+ * Where one field lives in a typed cell, and what is stored there. A typed layout holds an Int as an
+ * int64_t rather than as a 16-byte uniform value, which halves a record's size and removes the box on every
+ * write and the unbox on every read.
+ */
+typedef struct FrogletFieldSlot {
+    uint16_t offset;
+    uint8_t kind;
+} FrogletFieldSlot;
+
 struct FrogletRecordDef {
     const char *name;
     int32_t field_count;
     const FrogletFieldCheck *field_checks;
+    /*
+     * Zero and NULL mean the uniform layout: fields are FrogletValue, in the flexible array. A typed layout
+     * gives the cell's total size and where each field sits. Only records whose every field is a
+     * non-nullable scalar get one today, which is what makes their release trivial — there is nothing in
+     * such a cell to release.
+     */
+    uint16_t cell_size;
+    const FrogletFieldSlot *slots;
 };
 
-typedef struct FrogletRecord {
+/*
+ * A record's header, named so that a generated cell with typed fields can declare it as its first member
+ * and share this layout by construction rather than by assuming two structs agree.
+ */
+typedef struct FrogletRecordHeader {
     int32_t references;
     int32_t field_count;
     union {
@@ -294,8 +329,26 @@ typedef struct FrogletRecord {
          */
         struct FrogletRecord *pool_next;
     };
+} FrogletRecordHeader;
+
+typedef struct FrogletRecord {
+    FrogletRecordHeader header;
+    /* Only where the definition has no typed layout. A typed cell puts its fields here instead, at the
+     * offsets the definition's slot table gives. */
     FrogletValue fields[];
 } FrogletRecord;
+
+/* The size of a cell. Declared here because the pool keys on it. */
+static inline size_t froglet_record_size(int32_t field_count) {
+    return sizeof(FrogletRecord) + (size_t)field_count * sizeof(FrogletValue);
+}
+
+/* A typed layout states its own size; the uniform one is computed from the field count. */
+static inline size_t froglet_cell_size(const FrogletRecordDef *definition) {
+    return definition->cell_size != 0
+        ? (size_t)definition->cell_size
+        : froglet_record_size(definition->field_count);
+}
 
 #define FROGLET_OUT_OF_MEMORY "FLET9030"
 #define FROGLET_FIELD_CONTRACT "FLET2005"
@@ -342,12 +395,22 @@ extern uint64_t froglet_reused_cells;
  * be a quiet change to what the runtime promises.
  * ------------------------------------------------------------------------------------------------------ */
 
-/* Field counts 0 through 8 are pooled, which covers every record anyone writes by hand. */
-#define FROGLET_POOL_CLASSES 9
+/*
+ * Cells are pooled by their size in eight-byte steps, not by field count: a typed two-field record is 32
+ * bytes where a uniform one is 48, so arity no longer tells you whether two cells are interchangeable.
+ * Sixteen classes reach 128 bytes, which covers a record of fourteen uniform fields.
+ */
+#define FROGLET_POOL_CLASSES 17
 #define FROGLET_POOL_CAPACITY 256
 
 extern FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
 extern int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
+
+/* The pool class for a size, or FROGLET_POOL_CLASSES when the cell is too large to pool. */
+static inline int32_t froglet_pool_class(size_t size) {
+    size_t steps = (size + 7u) / 8u;
+    return steps < FROGLET_POOL_CLASSES ? (int32_t)steps : FROGLET_POOL_CLASSES;
+}
 
 /* Defined in froglet-rt.c; identifies the runtime a generated unit was built against. */
 const char *froglet_runtime_version(void);
@@ -405,52 +468,79 @@ static inline FrogletRecord *froglet_as_record(FrogletValue value) {
 /* Retains a value that is about to be stored in a second place. A scalar has nothing to retain. */
 static inline FrogletValue froglet_retain(FrogletValue value) {
     if (froglet_is_reference(value))
-        froglet_as_record(value)->references++;
+        froglet_as_record(value)->header.references++;
     return value;
 }
+
+FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record);
 
 /*
  * Releases what a slot holds and empties it. Emptying matters: the generated C releases every slot it
  * declared at one epilogue, whatever path reached it, and that is only safe if a release is idempotent.
  *
- * Freeing walks a chain iteratively rather than recursing once per link. A deep enough structure would
- * otherwise overflow the stack while *freeing* it — a crash in the one place a program has already finished
- * with the data.
+ * Split into an inline fast path and an out-of-line slow path, and the split is measured rather than
+ * stylistic. The fast path — not a reference, or a count that does not reach zero — is a few instructions
+ * and must inline everywhere. When the whole release was one recursive function, clang would not inline
+ * it, the address of every released local escaped into a call, and a local that only ever held null could
+ * no longer be proven null: the record kernel carried four real calls an iteration for variables nothing
+ * ever wrote. Freeing a cell, which walks its fields, is the rare case and lives out of line.
  */
-static inline void froglet_release(FrogletValue *slot) {
+static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
     FrogletValue value = *slot;
     *slot = froglet_null();
-    while (froglet_is_reference(value)) {
-        FrogletRecord *record = froglet_as_record(value);
-        if (--record->references > 0)
-            return;
+    if (!froglet_is_reference(value))
+        return;
+    FrogletRecord *record = froglet_as_record(value);
+    if (--record->header.references > 0)
+        return;
+    froglet_release_cell(record);
+}
 
-        /* Take the last field as the next link and release the rest, so the loop walks a chain instead of
-         * nesting. Anything beyond one surviving child still needs its own pass, which is what the inner
-         * release does; a chain is the shape that would otherwise go deep. */
-        FrogletValue next = froglet_null();
-        int32_t field_count = record->field_count;
-        for (int32_t index = 0; index < field_count; index++) {
-            if (index + 1 == field_count) {
-                next = record->fields[index];
+/*
+ * Frees a cell whose count has reached zero, and whatever that frees in turn. A chain is walked
+ * iteratively through its last field, so freeing a long one does not recurse once per link and overflow
+ * the stack in the one place a program has already finished with the data.
+ */
+FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
+    while (record != NULL) {
+        FrogletRecord *next = NULL;
+        const FrogletRecordDef *definition = record->header.definition;
+        int32_t field_count = record->header.field_count;
+
+        /* A typed layout holds only non-nullable scalars, so there is nothing in it to release. The
+         * fields of a uniform one are decremented here rather than through froglet_release: calling the
+         * fast path from the slow one made the two mutually recursive, and clang will not inline a
+         * function caught in a cycle — so every release in every generated function was a real call. */
+        if (definition->slots == NULL) {
+            for (int32_t index = 0; index < field_count; index++) {
+                FrogletValue field = record->fields[index];
                 record->fields[index] = froglet_null();
-                break;
+                if (!froglet_is_reference(field))
+                    continue;
+                FrogletRecord *child = froglet_as_record(field);
+                if (--child->header.references != 0)
+                    continue;
+                /* The last field continues the loop instead of recursing, so a chain is walked flat. */
+                if (index + 1 == field_count)
+                    next = child;
+                else
+                    froglet_release_cell(child);
             }
-            froglet_release(&record->fields[index]);
         }
 
-        // The cell goes back on its free list rather than to the system, up to the cap. Past the cap it is
-        // freed, so a program that builds a burst of records does not hold the peak for ever.
+        /* The cell goes back on its free list rather than to the system, up to the cap. Past the cap it is
+         * freed, so a program that builds a burst of records does not hold the peak for ever. */
         FROGLET_ON_DEAD();
-        if ((uint32_t)field_count < FROGLET_POOL_CLASSES &&
-                froglet_pool_depth[field_count] < FROGLET_POOL_CAPACITY) {
-            record->pool_next = froglet_pool[field_count];
-            froglet_pool[field_count] = record;
-            froglet_pool_depth[field_count]++;
+        int32_t pool_class = froglet_pool_class(froglet_cell_size(definition));
+        if (pool_class < FROGLET_POOL_CLASSES &&
+                froglet_pool_depth[pool_class] < FROGLET_POOL_CAPACITY) {
+            record->header.pool_next = froglet_pool[pool_class];
+            froglet_pool[pool_class] = record;
+            froglet_pool_depth[pool_class]++;
         } else {
             free(record);
         }
-        value = next;
+        record = next;
     }
 }
 
@@ -486,7 +576,7 @@ static inline FrogletValue froglet_take(FrogletValue *slot) {
 
 /* The receiver check the virtual machine makes before every record operation: nominal, by definition. */
 static inline bool froglet_is_record_of(FrogletValue value, const FrogletRecordDef *definition) {
-    return value.kind == FROGLET_RECORD && froglet_as_record(value)->definition == definition;
+    return value.kind == FROGLET_RECORD && froglet_as_record(value)->header.definition == definition;
 }
 
 #define FROGLET_KIND_MISMATCH "FLET9031"
@@ -511,49 +601,115 @@ FROGLET_DEFINE_UNBOX(bool, bool, FROGLET_BOOL, froglet_as_bool)
 FROGLET_DEFINE_UNBOX(i64, int64_t, FROGLET_INTEGER, froglet_as_i64)
 FROGLET_DEFINE_UNBOX(f64, double, FROGLET_FLOAT, froglet_as_f64)
 
-static inline size_t froglet_record_size(int32_t field_count) {
-    return sizeof(FrogletRecord) + (size_t)field_count * sizeof(FrogletValue);
-}
-
 /*
  * Allocates a record with its fields null and a count of one. The caller owns that one and either stores it
  * with froglet_move or releases it.
  */
-static inline FrogletValue froglet_record_new(
+/*
+ * Allocates a cell without clearing its payload, for a caller that writes every field immediately after.
+ * That is every caller there is — a construction initialises all its fields, and a copy or an update fills
+ * all of them — and clearing first meant writing each field twice, once with zero and once with its value.
+ *
+ * The contract is the caller's to keep: leave a field unwritten and it holds whatever the previous record
+ * in that cell left there. Nothing reads a field the construction did not set, because the field count is
+ * checked against the definition before any of this.
+ */
+static inline FrogletValue froglet_record_new_bare(
         const FrogletRecordDef *definition, FrogletStatus *status) {
-    int32_t field_count = definition->field_count;
-    size_t size = froglet_record_size(field_count);
+    size_t size = froglet_cell_size(definition);
+    int32_t pool_class = froglet_pool_class(size);
     FrogletRecord *record;
 
-    if ((uint32_t)field_count < FROGLET_POOL_CLASSES && froglet_pool[field_count] != NULL) {
-        record = froglet_pool[field_count];
-        froglet_pool[field_count] = record->pool_next;
-        froglet_pool_depth[field_count]--;
-        /* A reused cell carries whatever the last record left in it, so the fields are cleared here where
-         * calloc would have done it. The header is overwritten below in either case. */
-        if (field_count > 0)
-            memset(record->fields, 0, (size_t)field_count * sizeof(FrogletValue));
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
+        record = froglet_pool[pool_class];
+        froglet_pool[pool_class] = record->header.pool_next;
+        froglet_pool_depth[pool_class]--;
         FROGLET_ON_REUSE();
     } else {
-        record = (FrogletRecord *)calloc(1, size);
+        record = (FrogletRecord *)malloc(size);
         if (record == NULL) {
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet record could not be allocated.");
             return froglet_null();
         }
         FROGLET_ON_ALLOCATE(size);
-        /* calloc already zeroed the fields, and a zeroed FrogletValue is null by construction — which is
-         * why FROGLET_NULL is kind 0 rather than a nicer-looking number. */
     }
 
     FROGLET_ON_LIVE();
-    record->references = 1;
-    record->field_count = field_count;
-    record->definition = definition;
+    record->header.references = 1;
+    record->header.field_count = definition->field_count;
+    record->header.definition = definition;
 
     FrogletValue value = froglet_null();
     value.payload.reference = record;
     value.kind = FROGLET_RECORD;
     return value;
+}
+
+/* Allocates a cell with every field null, for a caller that may not fill them all. */
+static inline FrogletValue froglet_record_new(
+        const FrogletRecordDef *definition, FrogletStatus *status) {
+    FrogletValue value = froglet_record_new_bare(definition, status);
+    if (froglet_failed(status))
+        return value;
+
+    size_t size = froglet_cell_size(definition);
+    if (size > sizeof(FrogletRecordHeader)) {
+        memset((char *)froglet_as_record(value) + sizeof(FrogletRecordHeader), 0,
+            size - sizeof(FrogletRecordHeader));
+    }
+    return value;
+}
+
+/*
+ * Reading and writing one field of a typed cell. memcpy rather than a cast through a typed pointer: the
+ * offsets are aligned, but punning a char* into an int64_t* is the kind of thing the optimiser is entitled
+ * to act on, and every compiler folds a fixed-size memcpy into the load or store it is.
+ */
+static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const FrogletFieldSlot *slot) {
+    const char *base = (const char *)record + slot->offset;
+    switch (slot->kind) {
+        case FROGLET_INTEGER: {
+            int64_t value;
+            memcpy(&value, base, sizeof value);
+            return froglet_from_i64(value);
+        }
+        case FROGLET_FLOAT: {
+            double value;
+            memcpy(&value, base, sizeof value);
+            return froglet_from_f64(value);
+        }
+        case FROGLET_BOOL: {
+            bool value;
+            memcpy(&value, base, sizeof value);
+            return froglet_from_bool(value);
+        }
+        default:
+            return froglet_null();
+    }
+}
+
+static inline void froglet_slot_write(
+        FrogletRecord *record, const FrogletFieldSlot *slot, FrogletValue value) {
+    char *base = (char *)record + slot->offset;
+    switch (slot->kind) {
+        case FROGLET_INTEGER: {
+            int64_t written = froglet_as_i64(value);
+            memcpy(base, &written, sizeof written);
+            break;
+        }
+        case FROGLET_FLOAT: {
+            double written = froglet_as_f64(value);
+            memcpy(base, &written, sizeof written);
+            break;
+        }
+        case FROGLET_BOOL: {
+            bool written = froglet_as_bool(value);
+            memcpy(base, &written, sizeof written);
+            break;
+        }
+        default:
+            break;
+    }
 }
 
 /* Answers a resolved field contract. The resolution itself was done by the compiler, once, per name. */
@@ -570,7 +726,7 @@ static inline bool froglet_check_accepts(const FrogletFieldCheck *check, Froglet
             return value.kind == FROGLET_INTEGER || value.kind == FROGLET_FLOAT;
         case FROGLET_CHECK_RECORD:
             return value.kind == FROGLET_RECORD &&
-                froglet_as_record(value)->definition == check->record;
+                froglet_as_record(value)->header.definition == check->record;
         default:
             return false;
     }
@@ -583,9 +739,15 @@ static inline bool froglet_check_accepts(const FrogletFieldCheck *check, Froglet
 static inline bool froglet_record_init_field(
         FrogletValue record, int32_t index, FrogletValue value, FrogletStatus *status) {
     FrogletRecord *cell = froglet_as_record(record);
-    if (!froglet_check_accepts(&cell->definition->field_checks[index], value)) {
+    const FrogletRecordDef *definition = cell->header.definition;
+    if (!froglet_check_accepts(&definition->field_checks[index], value)) {
         froglet_fail(status, FROGLET_FIELD_CONTRACT, "A Froglet record field rejected a value.");
         return false;
+    }
+
+    if (definition->slots != NULL) {
+        froglet_slot_write(cell, &definition->slots[index], value);
+        return true;
     }
 
     cell->fields[index] = froglet_retain(value);
@@ -594,7 +756,12 @@ static inline bool froglet_record_init_field(
 
 /* Reads a field. The result is retained, so it is owned by whoever asked for it like any other value. */
 static inline FrogletValue froglet_record_field(FrogletValue record, int32_t index) {
-    return froglet_retain(froglet_as_record(record)->fields[index]);
+    FrogletRecord *cell = froglet_as_record(record);
+    const FrogletRecordDef *definition = cell->header.definition;
+    /* A typed field is a scalar, so there is no count to take. */
+    return definition->slots != NULL
+        ? froglet_slot_read(cell, &definition->slots[index])
+        : froglet_retain(cell->fields[index]);
 }
 
 /*
@@ -606,18 +773,31 @@ static inline FrogletValue froglet_record_field(FrogletValue record, int32_t ind
  * outliving its owner is the mistake reference counting exists to prevent.
  */
 static inline FrogletValue froglet_record_field_borrowed(FrogletValue record, int32_t index) {
-    return froglet_as_record(record)->fields[index];
+    FrogletRecord *cell = froglet_as_record(record);
+    const FrogletRecordDef *definition = cell->header.definition;
+    return definition->slots != NULL
+        ? froglet_slot_read(cell, &definition->slots[index])
+        : cell->fields[index];
 }
 
 /* A second record over the same fields, which is what the virtual machine's record copy produces. */
 static inline FrogletValue froglet_record_copy(FrogletValue source, FrogletStatus *status) {
     FrogletRecord *from = froglet_as_record(source);
-    FrogletValue copy = froglet_record_new(from->definition, status);
+    FrogletValue copy = froglet_record_new_bare(from->header.definition, status);
     if (froglet_failed(status))
         return copy;
 
     FrogletRecord *to = froglet_as_record(copy);
-    for (int32_t index = 0; index < from->field_count; index++)
+    const FrogletRecordDef *definition = from->header.definition;
+    if (definition->slots != NULL) {
+        /* Nothing in a typed cell holds a count, so the payload copies wholesale. */
+        size_t payload = froglet_cell_size(definition) - sizeof(FrogletRecordHeader);
+        memcpy((char *)to + sizeof(FrogletRecordHeader), (const char *)from + sizeof(FrogletRecordHeader),
+            payload);
+        return copy;
+    }
+
+    for (int32_t index = 0; index < from->header.field_count; index++)
         to->fields[index] = froglet_retain(from->fields[index]);
     return copy;
 }
@@ -626,17 +806,26 @@ static inline FrogletValue froglet_record_copy(FrogletValue source, FrogletStatu
 static inline FrogletValue froglet_record_with(
         FrogletValue source, int32_t index, FrogletValue value, FrogletStatus *status) {
     FrogletRecord *from = froglet_as_record(source);
-    if (!froglet_check_accepts(&from->definition->field_checks[index], value)) {
+    if (!froglet_check_accepts(&from->header.definition->field_checks[index], value)) {
         froglet_fail(status, FROGLET_FIELD_CONTRACT, "A Froglet record field rejected a value.");
         return froglet_null();
     }
 
-    FrogletValue updated = froglet_record_new(from->definition, status);
+    FrogletValue updated = froglet_record_new_bare(from->header.definition, status);
     if (froglet_failed(status))
         return updated;
 
     FrogletRecord *to = froglet_as_record(updated);
-    for (int32_t field = 0; field < from->field_count; field++) {
+    const FrogletRecordDef *definition = from->header.definition;
+    if (definition->slots != NULL) {
+        size_t payload = froglet_cell_size(definition) - sizeof(FrogletRecordHeader);
+        memcpy((char *)to + sizeof(FrogletRecordHeader), (const char *)from + sizeof(FrogletRecordHeader),
+            payload);
+        froglet_slot_write(to, &definition->slots[index], value);
+        return updated;
+    }
+
+    for (int32_t field = 0; field < from->header.field_count; field++) {
         to->fields[field] = froglet_retain(field == index ? value : from->fields[field]);
     }
     return updated;
@@ -684,13 +873,27 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
         FrogletRecord *b = froglet_as_record(right);
         if (a == b)
             return true;
-        if (a->definition != b->definition)
+        const FrogletRecordDef *definition = a->header.definition;
+        if (definition != b->header.definition)
             return false;
-        for (int32_t index = 1; index < a->field_count; index++) {
+
+        /* A typed cell holds scalars, so there is no nesting to walk: compare each field through its slot,
+         * which keeps the Float rules — NaN equals NaN here, and the two zeroes are equal. */
+        if (definition->slots != NULL) {
+            for (int32_t index = 0; index < definition->field_count; index++) {
+                if (!froglet_equals(
+                        froglet_slot_read(a, &definition->slots[index]),
+                        froglet_slot_read(b, &definition->slots[index])))
+                    return false;
+            }
+            return true;
+        }
+
+        for (int32_t index = 1; index < a->header.field_count; index++) {
             if (!froglet_equals(a->fields[index], b->fields[index]))
                 return false;
         }
-        if (a->field_count == 0)
+        if (a->header.field_count == 0)
             return true;
         left = a->fields[0];
         right = b->fields[0];

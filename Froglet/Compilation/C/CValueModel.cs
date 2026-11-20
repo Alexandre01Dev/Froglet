@@ -177,6 +177,35 @@ internal static class CValueModel
     /// <summary>The C identifier of a record definition's static table.</summary>
     internal static string RecordDefinitionName(int recordId) => $"flet_record_{recordId}";
 
+    /// <summary>The C identifier of a typed cell's struct, where the record has one.</summary>
+    internal static string RecordCellName(int recordId) => $"flet_record_{recordId}_cell";
+
+    /// <summary>The member name of one field inside a typed cell.</summary>
+    internal static string RecordFieldName(int fieldIndex) => $"f{fieldIndex}";
+
+    /// <summary>
+    /// The C type of each field when the record has a typed layout, or null when it is uniform. The emitter
+    /// reads this to touch a field directly: going through the runtime's generic accessor costs a test of
+    /// the layout and a switch on the kind, which measured as much as the layout saved.
+    /// </summary>
+    internal static string[]? TryGetTypedFieldCTypes(BytecodeModule module, FletRecordDefinition definition)
+    {
+        if (definition.Fields.Count == 0)
+            return null;
+
+        string[] types = new string[definition.Fields.Count];
+        for (int index = 0; index < definition.Fields.Count; index++)
+        {
+            FletRecordFieldDefinition field = definition.Fields[index];
+            string contract = field.RuntimeTypeName ?? field.TypeName;
+            if (TryGetDynamicScalarType(module, contract) is not { } cType)
+                return null;
+            types[index] = cType;
+        }
+
+        return types;
+    }
+
     /// <summary>
     /// The static contract tables a unit needs for its runtime type checks, beyond the per-field ones. A
     /// <c>CheckType</c> against a written name is the same resolved contract as a field's, so it is rendered
@@ -197,7 +226,7 @@ internal static class CValueModel
 
             string name = $"flet_check_{_names.Count}";
             _names[typeName] = name;
-            _definitions.Add($"static const FrogletFieldCheck {name} = {rendered};");
+            _definitions.Add($"FROGLET_MAYBE_UNUSED static const FrogletFieldCheck {name} = {rendered};");
             return name;
         }
 
@@ -290,9 +319,61 @@ internal static class CValueModel
                 builder.AppendLine("    { FROGLET_CHECK_ANY, 0, true, NULL },");
             builder.AppendLine("};");
 
-            builder.Append("static const FrogletRecordDef ").Append(RecordDefinitionName(recordId))
+            // A typed layout, where every field is a scalar the cell can hold directly. It halves the
+            // cell — a two-field record is 32 bytes rather than 48 — and, because nothing in such a cell
+            // holds a reference, releasing one has nothing to walk.
+            string[]? slotKinds = TryGetScalarSlotKinds(module, definition);
+            if (slotKinds is not null)
+            {
+                builder.Append("static const FrogletFieldSlot ").Append(RecordDefinitionName(recordId))
+                    .AppendLine("_slots[] = {");
+                for (int field = 0; field < slotKinds.Length; field++)
+                {
+                    // The offsets are computed by C from the header's own size, so no layout is written
+                    // down here: if the header ever changes, the generated table follows it.
+                    builder.Append("    { (uint16_t)(sizeof(FrogletRecordHeader) + ")
+                        .Append(field * ScalarSlotSize).Append("), ").Append(slotKinds[field])
+                        .AppendLine(" },");
+                }
+                builder.AppendLine("};");
+
+                builder.Append("FROGLET_MAYBE_UNUSED static const FrogletRecordDef ").Append(RecordDefinitionName(recordId))
+                    .Append(" = { \"").Append(definition.Name).Append("\", ")
+                    .Append(definition.Fields.Count).Append(", ")
+                    .Append(RecordDefinitionName(recordId)).Append("_fields, ")
+                    .Append("(uint16_t)(sizeof(FrogletRecordHeader) + ")
+                    .Append(slotKinds.Length * ScalarSlotSize).Append("), ")
+                    .Append(RecordDefinitionName(recordId)).AppendLine("_slots };");
+
+                // The same layout as a struct, so the emitted code reaches a field by name rather than by
+                // an offset it computed. Each field is padded to eight bytes to match the slot table, and
+                // the header is the shared struct so the two cannot drift apart.
+                string[] fieldTypes = TryGetTypedFieldCTypes(module, definition)!;
+                builder.Append("typedef struct ").Append(RecordCellName(recordId)).AppendLine(" {");
+                builder.AppendLine("    FrogletRecordHeader header;");
+                for (int field = 0; field < fieldTypes.Length; field++)
+                {
+                    // A type that is already eight bytes needs no padding; a narrower one is widened
+                    // through a union so its offset still matches the slot table.
+                    if (fieldTypes[field] is "int64_t" or "double")
+                    {
+                        builder.Append("    ").Append(fieldTypes[field]).Append(' ')
+                            .Append(RecordFieldName(field)).AppendLine(";");
+                        continue;
+                    }
+
+                    builder.Append("    union { ").Append(fieldTypes[field]).Append(' ')
+                        .Append(RecordFieldName(field)).Append("; uint64_t padding")
+                        .Append(field).AppendLine("; };");
+                }
+                builder.Append("} ").Append(RecordCellName(recordId)).AppendLine(";");
+                builder.AppendLine();
+                continue;
+            }
+
+            builder.Append("FROGLET_MAYBE_UNUSED static const FrogletRecordDef ").Append(RecordDefinitionName(recordId))
                 .Append(" = { \"").Append(definition.Name).Append("\", ").Append(definition.Fields.Count)
-                .Append(", ").Append(RecordDefinitionName(recordId)).AppendLine("_fields };");
+                .Append(", ").Append(RecordDefinitionName(recordId)).AppendLine("_fields, 0, NULL };");
             builder.AppendLine();
         }
 
@@ -368,6 +449,48 @@ internal static class CValueModel
             default:
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Every scalar field occupies eight bytes, whatever its width.
+    /// </summary>
+    /// <remarks>
+    /// A <c>Bool</c> wastes seven of them, which is the price of every offset being naturally aligned
+    /// without the emitter reasoning about padding. A record of booleans is rare, and getting alignment
+    /// subtly wrong would be a misaligned load — undefined behaviour rather than a slow program.
+    /// </remarks>
+    private const int ScalarSlotSize = 8;
+
+    /// <summary>
+    /// The runtime kind of each field, when every one of them is a non-nullable scalar — the condition for
+    /// a typed layout. One nullable or reference-holding field and the whole record stays uniform, because
+    /// a half-typed cell would need the release path to walk a mixture.
+    /// </summary>
+    private static string[]? TryGetScalarSlotKinds(BytecodeModule module, FletRecordDefinition definition)
+    {
+        if (definition.Fields.Count == 0)
+            return null;
+
+        string[] kinds = new string[definition.Fields.Count];
+        for (int index = 0; index < definition.Fields.Count; index++)
+        {
+            FletRecordFieldDefinition field = definition.Fields[index];
+            string contract = field.RuntimeTypeName ?? field.TypeName;
+            if (TryGetDynamicScalarType(module, contract) is not { } cType)
+                return null;
+
+            kinds[index] = cType switch
+            {
+                "bool" => "FROGLET_BOOL",
+                "int64_t" => "FROGLET_INTEGER",
+                "double" => "FROGLET_FLOAT",
+                _ => string.Empty
+            };
+            if (kinds[index].Length == 0)
+                return null;
+        }
+
+        return kinds;
     }
 
     private static string? TryRenderKind(FletValueKind kind) => kind switch

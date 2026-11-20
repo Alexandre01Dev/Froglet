@@ -64,6 +64,74 @@ internal sealed class CFunctionEmitter(
     /// </summary>
     private readonly List<bool> _borrowed = [];
 
+    /// <summary>
+    /// For a slot the lowering calls dynamic but which is holding a plain scalar, the type of that scalar.
+    /// </summary>
+    /// <remarks>
+    /// Boxing is deferred rather than performed. The lowering types the result of <c>box.value + 1</c> as
+    /// <c>Any</c>, so the backend boxed an <c>int64_t</c> into a 16-byte value and the type check on the
+    /// next instruction immediately read it back out — three operations to move a number from one C variable
+    /// to another. Remembering what the slot really holds means the box happens only where something
+    /// genuinely needs a dynamic value, and the type check on a slot whose kind is known is not emitted at
+    /// all, because a value that cannot fail a check does not need one.
+    /// </remarks>
+    private readonly Dictionary<int, IlValueType> _scalarSlots = [];
+
+    /// <summary>
+    /// Instructions a previous one has already emitted, and which are therefore skipped.
+    /// </summary>
+    /// <remarks>
+    /// Used for a value that is produced and immediately stored in a local. The stack machine says "push,
+    /// then store", so the backend wrote the record into a stack slot and moved it into the local — two
+    /// stores of a 16-byte value, and two reference-count operations, where one of each does. Counted over
+    /// the record kernel that was about 150 bytes of stores an iteration against the 16 a hand-written C
+    /// loop does with pointers, which is most of what separated them.
+    /// </remarks>
+    private readonly HashSet<int> _fused = [];
+
+    /// <summary>
+    /// A record that has not been allocated: its fields live in C scalar variables, one per field.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// The largest single gain found for the native backend. A hand-written version of the record kernel in
+    /// which the two records were replaced by their fields measured 0.50 ms, against 4.81 ms with the cells
+    /// and 2.8 ms for C#. It is legal in Froglet without the conditions C# would need, because a Froglet
+    /// record is immutable and has no identity a program can observe: a copy and a shared reference are
+    /// indistinguishable, so a record can be taken apart into its fields and put back together whenever it
+    /// is convenient, as many times as needed, and nobody can tell.
+    /// </para>
+    /// <para>
+    /// "Whenever it is convenient" is where it escapes: passed to a call, returned, stored in another record,
+    /// compared, or still alive across a jump. Every generic consumer of a stack slot materialises a virtual
+    /// record on the way in, so an operation nobody thought to teach about virtual records still receives a
+    /// real cell — the failure mode of a missing case is an allocation, never a wrong value.
+    /// </para>
+    /// <para>
+    /// The field variables are named after the instruction that made them. A virtual still alive across a
+    /// back edge is materialised there, so the next execution of the same instruction cannot overwrite a
+    /// field some live virtual still refers to.
+    /// </para>
+    /// </remarks>
+    private sealed record VirtualRecord(int RecordId, string[] FieldVariables, IlValueType[] FieldTypes);
+
+    private readonly Dictionary<int, VirtualRecord> _virtualSlots = [];
+    private readonly Dictionary<int, VirtualRecord> _virtualLocals = [];
+    private readonly CLocalLiveness _liveness = CLocalLiveness.Compute(module, typed);
+
+    /// <summary>Whether the instruction about to be emitted can be reached by falling through.</summary>
+    private bool _reachable = true;
+
+    /// <summary>
+    /// The type a slot is really holding: the scalar it was given, where the lowering only says "dynamic".
+    /// Every consumer reads this rather than the lowering's stack directly, or it would convert from a type
+    /// the slot does not have.
+    /// </summary>
+    private IlValueType Effective(FlowState state, int depth) =>
+        depth >= 0 && depth < state.Stack.Count && _scalarSlots.TryGetValue(depth, out IlValueType scalar)
+            ? scalar
+            : state.Stack[depth];
+
     /// <summary>The emitted function's C name.</summary>
     internal string Name { get; } = CTypeNames.FunctionName(typed.Function.Name, functionId);
 
@@ -134,10 +202,15 @@ internal sealed class CFunctionEmitter(
         }
 
         builder.AppendLine();
+        // A parameter the body never reads is legitimate Froglet, and with records taken apart into their
+        // fields it is more common than it was. The cast keeps -Werror quiet without hiding anything.
+        for (int index = 0; index < typed.ParameterTypes.Length; index++)
+            builder.Append("    (void)").Append(CTypeNames.LocalName(index)).AppendLine(";");
         foreach (string parameter in dynamicParameters)
             builder.Append("    froglet_retain(").Append(parameter).AppendLine(");");
         if (dynamicParameters.Count > 0)
             builder.AppendLine();
+
 
         builder.Append(_body);
 
@@ -181,13 +254,22 @@ internal sealed class CFunctionEmitter(
             FlowState? state = typed.States[index - _function.EntryPoint];
             if (_labels.Contains(index))
             {
-                // The fall-through path's borrows are copied into the owning slots first, so that after the
-                // label every slot is owned whichever path arrived — the same thing each jump does.
-                if (state is not null)
-                    MaterialiseBorrowedSlots(state);
+                // The fall-through path is brought into the shape every jump to this label also produces:
+                // borrows copied into owning slots, deferred boxes paid, and virtual records that are still
+                // needed here materialised. After the label nothing is borrowed or virtual, whichever path
+                // arrived. Code that cannot fall through has nothing to normalise.
+                if (state is not null && _reachable)
+                {
+                    if (!TryNormaliseAtBoundary(state, index, out reason))
+                        return false;
+                }
                 _body.Append('L').Append(index).AppendLine(":;");
                 for (int depth = 0; state is not null && depth < state.Stack.Count; depth++)
                     SetBorrowed(depth, false);
+                _scalarSlots.Clear();
+                _virtualSlots.Clear();
+                _virtualLocals.Clear();
+                _reachable = true;
             }
 
             // No state means the lowering proved the instruction unreachable. Emitting it would need a type
@@ -195,8 +277,15 @@ internal sealed class CFunctionEmitter(
             if (state is null)
                 continue;
 
+            // A slot above the current stack top is dead; what it last held must not leak into a later push.
+            PruneAbove(state.Stack.Count);
+
+            if (_fused.Contains(index))
+                continue;
             if (!TryEmitInstruction(index, module.Instructions[index], state, out reason))
                 return false;
+            if (module.Instructions[index].OpCode is OpCode.Jump or OpCode.Return)
+                _reachable = false;
         }
 
         return true;
@@ -219,13 +308,52 @@ internal sealed class CFunctionEmitter(
                 IlValueType localType = typed.LocalTypes[instruction.Operand] ?? pushed;
                 if (!TryDeclareLocal(instruction.Operand, localType, out reason))
                     return false;
-                return TryBorrow(index, depth, CTypeNames.LocalName(instruction.Operand), localType,
-                    out reason);
+
+                // A virtual record in a local is pushed as the same virtual: no code at all.
+                if (_virtualLocals.TryGetValue(instruction.Operand, out VirtualRecord? virtualRecord))
+                {
+                    SetVirtualSlot(depth, virtualRecord);
+                    return true;
+                }
+
+                // The last read of a local that holds a reference takes its count rather than borrowing it:
+                // the local is dead afterwards, so lending would cost an increment now and a decrement when
+                // it is next overwritten, for a value nobody else will look at.
+                string localName = CTypeNames.LocalName(instruction.Operand);
+                if (!_liveness.IsLiveOut(index, instruction.Operand) &&
+                    IsDynamicValue(localType) && IsDynamicValue(pushed))
+                {
+                    return TryStore(index, depth, $"froglet_take(&{localName})", null, owned: true,
+                        out reason);
+                }
+
+                return TryBorrow(index, depth, localName, localType, out reason);
             }
 
             case OpCode.StoreLocal:
             {
-                IlValueType sourceType = state.Stack[depth - 1];
+                // Storing a virtual record keeps it virtual: the local now names the same field variables.
+                // Whatever the local held before is released, which for a local that has only ever held
+                // virtual records is a release of null — and clang deletes it, because nothing ever writes
+                // anything else into that variable.
+                if (_virtualSlots.TryGetValue(depth - 1, out VirtualRecord? storedVirtual))
+                {
+                    IlValueType virtualLocalType = typed.LocalTypes[instruction.Operand] ??
+                        IlValueType.FromDynamic(module.Records[storedVirtual.RecordId].Name);
+                    if (!TryDeclareLocal(instruction.Operand, virtualLocalType, out reason))
+                        return false;
+                    if (IsDynamicValue(virtualLocalType))
+                    {
+                        _body.Append("    froglet_release(&").Append(CTypeNames.LocalName(instruction.Operand))
+                            .AppendLine(");");
+                        _virtualLocals[instruction.Operand] = storedVirtual;
+                        _virtualSlots.Remove(depth - 1);
+                        return true;
+                    }
+                }
+
+                _virtualLocals.Remove(instruction.Operand);
+                IlValueType sourceType = Effective(state, depth - 1);
                 IlValueType localType = typed.LocalTypes[instruction.Operand] ?? sourceType;
                 if (!TryPeek(state, depth - 1, out string? source, out reason))
                     return false;
@@ -259,7 +387,13 @@ internal sealed class CFunctionEmitter(
 
             case OpCode.Duplicate:
             {
-                IlValueType sourceType = state.Stack[depth - 1];
+                if (_virtualSlots.TryGetValue(depth - 1, out VirtualRecord? duplicated))
+                {
+                    SetVirtualSlot(depth, duplicated);
+                    return true;
+                }
+
+                IlValueType sourceType = Effective(state, depth - 1);
                 if (!TryPeek(state, depth - 1, out string? source, out reason))
                     return false;
                 return TryBorrow(index, depth, source!, sourceType, out reason);
@@ -279,9 +413,9 @@ internal sealed class CFunctionEmitter(
             {
                 if (!TryPeek(state, depth - 1, out string? source, out reason))
                     return false;
-                if (!state.Stack[depth - 1].IsBoolean)
+                if (!Effective(state, depth - 1).IsBoolean)
                 {
-                    reason = FletCFallbackReason.UnsupportedType(state.Stack[depth - 1].DisplayName, "negation");
+                    reason = FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "negation");
                     return false;
                 }
                 return TryStore(index, depth - 1, $"!{source}", IlValueType.Boolean, owned: false, out reason);
@@ -292,19 +426,21 @@ internal sealed class CFunctionEmitter(
                 return TryEmitComparison(index, instruction, state, depth, out reason);
 
             case OpCode.Jump:
-                MaterialiseBorrowedSlots(state);
+                if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason))
+                    return false;
                 _body.Append("    goto L").Append(instruction.Operand).AppendLine(";");
                 return true;
 
             case OpCode.JumpIfFalse:
             {
-                MaterialiseBorrowedSlots(state);
+                if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason))
+                    return false;
                 if (!TryPeek(state, depth - 1, out string? condition, out reason))
                     return false;
-                if (!state.Stack[depth - 1].IsBoolean)
+                if (!Effective(state, depth - 1).IsBoolean)
                 {
                     reason = FletCFallbackReason.UnsupportedType(
-                        state.Stack[depth - 1].DisplayName, "branch condition");
+                        Effective(state, depth - 1).DisplayName, "branch condition");
                     return false;
                 }
                 _body.Append("    if (!").Append(condition).Append(") goto L")
@@ -336,7 +472,7 @@ internal sealed class CFunctionEmitter(
                 }
                 if (!TryPeek(state, depth - 1, out string? result, out reason))
                     return false;
-                if (!TryConvert(result!, state.Stack[depth - 1], typed.ReturnType,
+                if (!TryConvert(result!, Effective(state, depth - 1), typed.ReturnType,
                         out string? converted, out reason))
                     return false;
 
@@ -373,19 +509,59 @@ internal sealed class CFunctionEmitter(
             return false;
         }
 
+        int resultDepth = depth - fieldCount;
+
+        // A record whose fields are all scalars is built as a virtual: one assignment per field, no cell.
+        // It becomes a cell only if it escapes, and most records in a frame never do.
+        if (CValueModel.TryGetTypedFieldCTypes(module, definition) is { } virtualFieldTypes)
+        {
+            string[] variables = new string[fieldCount];
+            IlValueType[] declaredTypes = new IlValueType[fieldCount];
+            for (int field = 0; field < fieldCount; field++)
+            {
+                FletRecordFieldDefinition fieldDefinition = definition.Fields[field];
+                IlValueType declared = IlValueType.FromDynamic(
+                    fieldDefinition.RuntimeTypeName ?? fieldDefinition.TypeName);
+                string variable = $"r{index}_f{field}";
+                Declare(variable, virtualFieldTypes[field], owned: false);
+                if (!TryEmitTypedFieldWrite(instruction.Operand, field, variable, state, resultDepth + field,
+                        declared, out reason))
+                    return false;
+                variables[field] = variable;
+                declaredTypes[field] = declared;
+            }
+
+            SetVirtualSlot(resultDepth, new VirtualRecord(instruction.Operand, variables, declaredTypes));
+            return true;
+        }
+
         // The record is built in a scratch slot: its own result sits at the depth of the first field, so
         // writing it there before the fields are read would destroy field zero.
-        int resultDepth = depth - fieldCount;
         string scratch = Scratch(resultDepth);
-        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_new(&")
+        // Every field is written below, so the cell is taken uncleared: clearing first would write each
+        // field twice, once with zero and once with its value.
+        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_new_bare(&")
             .Append(CValueModel.RecordDefinitionName(instruction.Operand)).AppendLine(", status));");
         EmitStatusCheck();
 
         for (int field = 0; field < fieldCount; field++)
         {
-            IlValueType fieldType = state.Stack[resultDepth + field];
+            IlValueType fieldType = Effective(state, resultDepth + field);
             if (!TryPeek(state, resultDepth + field, out string? value, out reason))
                 return false;
+
+            // A typed field is written where it lives, with no box and no contract check: the value has
+            // already been converted to the field's own C type, which is the contract. The check the
+            // virtual machine makes is a kind test, and a value of that kind cannot fail it.
+            if (TryGetTypedFieldAccess(instruction.Operand, field, scratch, out IlValueType declared)
+                is { } access)
+            {
+                if (!TryEmitTypedFieldWrite(instruction.Operand, field, access, state, resultDepth + field,
+                        declared, out reason))
+                    return false;
+                continue;
+            }
+
             if (!TryConvert(value!, fieldType, IlValueType.FromDynamic(FletTypeFacts.Any),
                     out string? boxed, out reason))
                 return false;
@@ -413,11 +589,29 @@ internal sealed class CFunctionEmitter(
             return false;
         }
 
+        // A virtual of this record: the field is a variable, and the receiver check is decided now, since
+        // a virtual's record is known exactly. A virtual of another record falls to the real path below,
+        // which materialises it and lets the runtime refuse it with the interpreter's own code.
+        if (_virtualSlots.TryGetValue(depth - 1, out VirtualRecord? virtualReceiver) &&
+            virtualReceiver.RecordId == instruction.Operand2)
+        {
+            _virtualSlots.Remove(depth - 1);
+            return TryStore(index, depth - 1, virtualReceiver.FieldVariables[fieldIndex],
+                virtualReceiver.FieldTypes[fieldIndex], owned: false, out reason);
+        }
+
         if (!TryPeek(state, depth - 1, out string? receiver, out reason))
             return false;
-        EmitReceiverCheck(receiver!, instruction.Operand2, definition.Name);
+        EmitReceiverCheck(receiver!, instruction.Operand2, definition.Name, Effective(state, depth - 1));
         if (!TryGetPushedType(index, out IlValueType fieldType, out reason))
             return false;
+
+        // A typed cell's field is a plain load, which is the whole point of laying it out by type.
+        if (TryGetTypedFieldAccess(instruction.Operand2, fieldIndex, receiver!, out IlValueType declared)
+            is { } access)
+        {
+            return TryStore(index, depth - 1, access, declared, owned: false, out reason);
+        }
 
         // A field whose slot is a scalar holds no count, so it is read without taking one: no temporary, no
         // increment, no decrement. The borrow is valid because it is consumed in this same statement.
@@ -452,15 +646,53 @@ internal sealed class CFunctionEmitter(
             return false;
         }
 
+        // `with` on a virtual: every field but one is shared with the original — they are immutable, so
+        // sharing the variable is sharing the value — and the one that changes gets a variable of its own.
+        if (_virtualSlots.TryGetValue(depth - 2, out VirtualRecord? virtualSource) &&
+            virtualSource.RecordId == instruction.Operand2)
+        {
+            string[] variables = (string[])virtualSource.FieldVariables.Clone();
+            string variable = $"r{index}_f{fieldIndex}";
+            if (CValueModel.TryGetTypedFieldCTypes(module, definition) is not { } updatedTypes)
+            {
+                reason = FletCFallbackReason.UnexpectedStack($"'{definition.Name}' has no typed layout");
+                return false;
+            }
+            Declare(variable, updatedTypes[fieldIndex], owned: false);
+            if (!TryEmitTypedFieldWrite(instruction.Operand2, fieldIndex, variable, state, depth - 1,
+                    virtualSource.FieldTypes[fieldIndex], out reason))
+                return false;
+            variables[fieldIndex] = variable;
+
+            _virtualSlots.Remove(depth - 1);
+            SetVirtualSlot(depth - 2, virtualSource with { FieldVariables = variables });
+            return true;
+        }
+
         if (!TryPeek(state, depth - 2, out string? receiver, out reason) ||
             !TryPeek(state, depth - 1, out string? value, out reason))
             return false;
-        if (!TryConvert(value!, state.Stack[depth - 1], IlValueType.FromDynamic(FletTypeFacts.Any),
+        if (!TryConvert(value!, Effective(state, depth - 1), IlValueType.FromDynamic(FletTypeFacts.Any),
                 out string? boxed, out reason))
             return false;
 
-        EmitReceiverCheck(receiver!, instruction.Operand2, definition.Name);
+        EmitReceiverCheck(receiver!, instruction.Operand2, definition.Name, Effective(state, depth - 2));
         string scratch = Scratch(depth - 2);
+
+        // For a typed cell the copy is a memcpy of the payload and the update is one store, with no box and
+        // no contract check — the value is already of the field's own C type.
+        if (TryGetTypedFieldAccess(instruction.Operand2, fieldIndex, scratch, out IlValueType declared)
+            is { } access)
+        {
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_copy(")
+                .Append(receiver).AppendLine(", status));");
+            EmitStatusCheck();
+            if (!TryEmitTypedFieldWrite(instruction.Operand2, fieldIndex, access, state, depth - 1, declared,
+                    out reason))
+                return false;
+            return TryStoreOwnedFromScratch(index, depth - 2, scratch, out reason);
+        }
+
         _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_with(")
             .Append(receiver).Append(", ").Append(fieldIndex).Append(", ").Append(boxed)
             .AppendLine(", status));");
@@ -474,10 +706,18 @@ internal sealed class CFunctionEmitter(
         reason = null;
         if (!TryGetRecord(instruction.Operand, out FletRecordDefinition? definition, out reason))
             return false;
+
+        // Copying a virtual is having it twice, which for an immutable value is having it once.
+        if (_virtualSlots.TryGetValue(depth - 1, out VirtualRecord? copied) &&
+            copied.RecordId == instruction.Operand)
+        {
+            return true;
+        }
+
         if (!TryPeek(state, depth - 1, out string? receiver, out reason))
             return false;
 
-        EmitReceiverCheck(receiver!, instruction.Operand, definition!.Name);
+        EmitReceiverCheck(receiver!, instruction.Operand, definition!.Name, Effective(state, depth - 1));
         string scratch = Scratch(depth - 1);
         _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_copy(")
             .Append(receiver).AppendLine(", status));");
@@ -485,7 +725,47 @@ internal sealed class CFunctionEmitter(
         return TryStoreOwnedFromScratch(index, depth - 1, scratch, out reason);
     }
 
-    private void EmitReceiverCheck(string receiver, int recordId, string recordName)
+    /// <summary>
+    /// A direct reference to one field of a typed cell, or null where the record is uniform. Reaching a
+    /// field this way costs a load; the runtime's generic accessor costs a test of the layout, a switch on
+    /// the kind and a box, which measured as much as the typed layout saved.
+    /// </summary>
+    private string? TryGetTypedFieldAccess(int recordId, int fieldIndex, string receiver, out IlValueType type)
+    {
+        type = default;
+        if ((uint)recordId >= (uint)module.Records.Count)
+            return null;
+        if (CValueModel.TryGetTypedFieldCTypes(module, module.Records[recordId]) is not { } fieldTypes ||
+            (uint)fieldIndex >= (uint)fieldTypes.Length)
+            return null;
+
+        FletRecordFieldDefinition field = module.Records[recordId].Fields[fieldIndex];
+        type = IlValueType.FromDynamic(field.RuntimeTypeName ?? field.TypeName);
+        return $"(({CValueModel.RecordCellName(recordId)} *)froglet_as_record({receiver}))" +
+            $"->{CValueModel.RecordFieldName(fieldIndex)}";
+    }
+
+    /// <summary>
+    /// The nominal receiver check the virtual machine makes before every record operation.
+    /// </summary>
+    /// <remarks>
+    /// Emitted on every access, and the measurement is why. The typed lowering tracks a record's identity
+    /// in the slot's type, so inside a function the backend accepted these checks are provable and were
+    /// elided — with a record parameter checked once in the prologue to close the one hole, since a value
+    /// from the host is the only one the function cannot establish itself. That version measured
+    /// <em>slower</em>: 7.74 ms became 9.00 ms on the record kernel, with stable minima of 7.66 and 8.89.
+    /// Removing the check removes what clang learns from it — after it, the kind and the definition of the
+    /// cell are known — and the loads that follow are optimised on that knowledge. So the check pays for
+    /// itself, and the safe thing and the fast thing are the same thing here, which is worth knowing
+    /// because the opposite was the obvious guess.
+    /// </remarks>
+    private void EmitReceiverCheck(string receiver, int recordId, string recordName, IlValueType receiverType)
+    {
+        _ = receiverType;
+        EmitUncheckedReceiverCheck(receiver, recordId, recordName);
+    }
+
+    private void EmitUncheckedReceiverCheck(string receiver, int recordId, string recordName)
     {
         _body.Append("    if (!froglet_is_record_of(").Append(receiver).Append(", &")
             .Append(CValueModel.RecordDefinitionName(recordId))
@@ -530,6 +810,115 @@ internal sealed class CFunctionEmitter(
         return true;
     }
 
+
+    // ---------------------------------------------------------------------------------------------------
+    // Virtual records
+    // ---------------------------------------------------------------------------------------------------
+
+    private void SetVirtualSlot(int depth, VirtualRecord virtualRecord)
+    {
+        _virtualSlots[depth] = virtualRecord;
+        SetBorrowed(depth, false);
+        _scalarSlots.Remove(depth);
+    }
+
+    private void PruneAbove(int stackCount)
+    {
+        foreach (int depth in _virtualSlots.Keys.Where(depth => depth >= stackCount).ToList())
+            _virtualSlots.Remove(depth);
+        foreach (int depth in _scalarSlots.Keys.Where(depth => depth >= stackCount).ToList())
+            _scalarSlots.Remove(depth);
+    }
+
+    /// <summary>
+    /// Writes one field of a typed record — into a virtual's variable or a real cell's member — from the
+    /// value at <paramref name="valueDepth"/>.
+    /// </summary>
+    /// <remarks>
+    /// A value that is already the field's own scalar type cannot fail the field's contract, so it is simply
+    /// assigned. A dynamic value can, and the check is the virtual machine's, with its code: an earlier
+    /// version unboxed straight away and reported a wrong kind as FLET9031 where the interpreter says
+    /// FLET2005 — found while writing this, and pinned by a test since.
+    /// </remarks>
+    private bool TryEmitTypedFieldWrite(int recordId, int fieldIndex, string target, FlowState state,
+        int valueDepth, IlValueType declared, out FletCFallbackReason? reason)
+    {
+        IlValueType valueType = Effective(state, valueDepth);
+        if (!TryPeek(state, valueDepth, out string? value, out reason))
+            return false;
+
+        if (IsDynamicValue(valueType))
+        {
+            _body.Append("    if (!froglet_check_accepts(&").Append(CValueModel.RecordDefinitionName(recordId))
+                .Append("_fields[").Append(fieldIndex).Append("], ").Append(value).AppendLine(")) {");
+            _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"A record field rejected a value.\");");
+            _body.AppendLine();
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
+
+        if (!TryConvert(value!, valueType, declared, out string? converted, out reason))
+            return false;
+        _body.Append("    ").Append(target).Append(" = ").Append(converted).AppendLine(";");
+        return true;
+    }
+
+    /// <summary>Allocates a real cell for a virtual record and fills it, into <paramref name="target"/>.</summary>
+    private void EmitMaterialisation(string target, VirtualRecord virtualRecord)
+    {
+        _body.Append("    froglet_move(&").Append(target).Append(", froglet_record_new_bare(&")
+            .Append(CValueModel.RecordDefinitionName(virtualRecord.RecordId)).AppendLine(", status));");
+        EmitStatusCheck();
+        for (int field = 0; field < virtualRecord.FieldVariables.Length; field++)
+        {
+            _body.Append("    ((").Append(CValueModel.RecordCellName(virtualRecord.RecordId))
+                .Append(" *)froglet_as_record(").Append(target).Append("))->")
+                .Append(CValueModel.RecordFieldName(field)).Append(" = ")
+                .Append(virtualRecord.FieldVariables[field]).AppendLine(";");
+        }
+        _usedRecords.Add(virtualRecord.RecordId);
+    }
+
+    private void MaterialiseSlot(int depth)
+    {
+        if (!_virtualSlots.Remove(depth, out VirtualRecord? virtualRecord))
+            return;
+        string slot = CTypeNames.StackName(depth, "FrogletValue", owned: true);
+        Declare(slot, "FrogletValue", owned: true);
+        EmitMaterialisation(slot, virtualRecord);
+        SetBorrowed(depth, false);
+    }
+
+    private void MaterialiseLocal(int local)
+    {
+        if (!_virtualLocals.Remove(local, out VirtualRecord? virtualRecord))
+            return;
+        string name = CTypeNames.LocalName(local);
+        Declare(name, "FrogletValue", owned: !IsParameterSlot(name));
+        EmitMaterialisation(name, virtualRecord);
+    }
+
+    /// <summary>
+    /// Brings every slot into the shape all paths into <paramref name="target"/> agree on: nothing virtual
+    /// that the target still needs, nothing borrowed, no box deferred. A virtual local the target does not
+    /// read is left alone — materialising it would allocate for a value nobody will look at, and on a loop
+    /// back edge that is an allocation per iteration.
+    /// </summary>
+    private bool TryNormaliseAtBoundary(FlowState state, int target, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        foreach (int depth in _virtualSlots.Keys.Where(depth => depth < state.Stack.Count).Order().ToList())
+            MaterialiseSlot(depth);
+        foreach (int local in _virtualLocals.Keys.Order().ToList())
+        {
+            if (_liveness.IsLiveIn(target, local))
+                MaterialiseLocal(local);
+        }
+
+        MaterialiseBorrowedSlots(state);
+        return true;
+    }
+
     // ---------------------------------------------------------------------------------------------------
     // Scalars and arithmetic
     // ---------------------------------------------------------------------------------------------------
@@ -539,7 +928,7 @@ internal sealed class CFunctionEmitter(
     {
         reason = null;
         string expectedName = module.Constants[instruction.Operand].AsString();
-        IlValueType sourceType = state.Stack[depth - 1];
+        IlValueType sourceType = Effective(state, depth - 1);
 
         if (!TypedBytecodeLowerer.TryMapType(expectedName, out IlValueType expected) || expected.IsVoid)
         {
@@ -557,12 +946,19 @@ internal sealed class CFunctionEmitter(
             : CValueModel.TryResolveRecordByDisplayName(module, expectedName, out int named) ? named : -1;
         if (expectedRecord >= 0)
         {
+            // A virtual knows its record exactly, so checking it against that same record is a no-op.
+            if (_virtualSlots.TryGetValue(depth - 1, out VirtualRecord? subjectVirtual) &&
+                subjectVirtual.RecordId == expectedRecord)
+            {
+                return true;
+            }
+
             if (!TryPeek(state, depth - 1, out string? subject, out reason))
                 return false;
             if (!TryGetRecord(expectedRecord, out FletRecordDefinition? expectedDefinition, out reason))
                 return false;
 
-            EmitReceiverCheck(subject!, expectedRecord, expectedDefinition!.Name);
+            EmitUncheckedReceiverCheck(subject!, expectedRecord, expectedDefinition!.Name);
             return true;
         }
 
@@ -641,9 +1037,9 @@ internal sealed class CFunctionEmitter(
             // result boxed once, rather than boxing both to call a helper whose first act is to unbox them.
             // The rules are the same either way — the runtime's dynamic path on two Integers is the checked
             // integer path, and on two Floats the floating one.
-            string? operandCType = CValueModel.TryGetCType(module, state.Stack[depth - 2]);
+            string? operandCType = CValueModel.TryGetCType(module, Effective(state, depth - 2));
             if (operandCType is not null &&
-                operandCType == CValueModel.TryGetCType(module, state.Stack[depth - 1]) &&
+                operandCType == CValueModel.TryGetCType(module, Effective(state, depth - 1)) &&
                 CValueModel.TryGetHelperSuffix(operandCType) is { } typedSuffix)
             {
                 string typed = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
@@ -651,13 +1047,13 @@ internal sealed class CFunctionEmitter(
                     ? $"{dynamicLeft} {(instruction.OpCode == OpCode.Add ? "+" :
                         instruction.OpCode == OpCode.Subtract ? "-" : "*")} {dynamicRight}"
                     : $"froglet_{helper}_{typedSuffix}({dynamicLeft}, {dynamicRight}, status)";
-                if (!TryStore(index, depth - 2, typed, state.Stack[depth - 2], owned: false, out reason))
+                if (!TryStore(index, depth - 2, typed, Effective(state, depth - 2), owned: false, out reason))
                     return false;
                 EmitStatusCheck();
                 return true;
             }
-            if (!TryConvert(dynamicLeft!, state.Stack[depth - 2], dynamic, out string? boxedLeft, out reason) ||
-                !TryConvert(dynamicRight!, state.Stack[depth - 1], dynamic, out string? boxedRight, out reason))
+            if (!TryConvert(dynamicLeft!, Effective(state, depth - 2), dynamic, out string? boxedLeft, out reason) ||
+                !TryConvert(dynamicRight!, Effective(state, depth - 1), dynamic, out string? boxedRight, out reason))
                 return false;
 
             string scratch = Scratch(depth - 2);
@@ -676,8 +1072,8 @@ internal sealed class CFunctionEmitter(
         if (!TryPeek(state, depth - 2, out string? left, out reason) ||
             !TryPeek(state, depth - 1, out string? right, out reason))
             return false;
-        if (!TryConvert(left!, state.Stack[depth - 2], pushed, out string? leftValue, out reason) ||
-            !TryConvert(right!, state.Stack[depth - 1], pushed, out string? rightValue, out reason))
+        if (!TryConvert(left!, Effective(state, depth - 2), pushed, out string? leftValue, out reason) ||
+            !TryConvert(right!, Effective(state, depth - 1), pushed, out string? rightValue, out reason))
             return false;
 
         // Floating point addition, subtraction and multiplication cannot fail, so they are emitted as plain
@@ -713,7 +1109,7 @@ internal sealed class CFunctionEmitter(
         {
             if (!TryPeek(state, depth - 1, out string? dynamicSource, out reason))
                 return false;
-            if (!TryConvert(dynamicSource!, state.Stack[depth - 1],
+            if (!TryConvert(dynamicSource!, Effective(state, depth - 1),
                     IlValueType.FromDynamic(FletTypeFacts.Any), out string? boxed, out reason))
                 return false;
 
@@ -732,7 +1128,7 @@ internal sealed class CFunctionEmitter(
         }
         if (!TryPeek(state, depth - 1, out string? source, out reason))
             return false;
-        if (!TryConvert(source!, state.Stack[depth - 1], pushed, out string? value, out reason))
+        if (!TryConvert(source!, Effective(state, depth - 1), pushed, out string? value, out reason))
             return false;
 
         if (CValueModel.IsFloatingPoint(negateCType))
@@ -749,8 +1145,8 @@ internal sealed class CFunctionEmitter(
         out FletCFallbackReason? reason)
     {
         reason = null;
-        IlValueType leftType = state.Stack[depth - 2];
-        IlValueType rightType = state.Stack[depth - 1];
+        IlValueType leftType = Effective(state, depth - 2);
+        IlValueType rightType = Effective(state, depth - 1);
         if (!TryPeek(state, depth - 2, out string? left, out reason) ||
             !TryPeek(state, depth - 1, out string? right, out reason))
             return false;
@@ -845,7 +1241,7 @@ internal sealed class CFunctionEmitter(
             int slot = depth - argumentCount + argument;
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
-            if (!TryConvert(value!, state.Stack[slot], parameters[argument], out string? converted, out reason))
+            if (!TryConvert(value!, Effective(state, slot), parameters[argument], out string? converted, out reason))
                 return false;
             call.Append(converted).Append(", ");
         }
@@ -899,6 +1295,13 @@ internal sealed class CFunctionEmitter(
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
 
+        // A value produced and immediately stored in a local skips the stack slot entirely: the count moves
+        // from the scratch to the local in one step, where it used to pass through a slot on the way.
+        if (TryFuseIntoFollowingStoreLocal(index, depth, pushed, scratch, out reason))
+            return true;
+        if (reason is not null)
+            return false;
+
         // The runtime hands back a dynamic value. Where the slot is a scalar — a field typed `Int`, say —
         // it is read out and the scratch released, so nothing is boxed for the length of one statement.
         if (!IsDynamicValue(pushed))
@@ -914,10 +1317,6 @@ internal sealed class CFunctionEmitter(
     }
 
     /// <summary>
-    /// Stores an expression into the stack slot at <paramref name="depth"/>, whose type is whatever the
-    /// lowering says this instruction pushes.
-    /// </summary>
-    /// <summary>
     /// Pushes a value that something else already owns — a local, or another slot — as a plain copy into the
     /// borrowing variable for that depth. No retain, because the owner keeps its count for as long as this
     /// slot is read, and no release, because this slot never held one.
@@ -925,6 +1324,7 @@ internal sealed class CFunctionEmitter(
     private bool TryBorrow(int index, int depth, string expression, IlValueType expressionType,
         out FletCFallbackReason? reason)
     {
+        _virtualSlots.Remove(depth);
         reason = null;
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
@@ -941,20 +1341,75 @@ internal sealed class CFunctionEmitter(
         if (!string.Equals(name, converted, StringComparison.Ordinal))
             _body.Append("    ").Append(name).Append(" = ").Append(converted).AppendLine(";");
         SetBorrowed(depth, isCopy);
+        _scalarSlots.Remove(depth);
 
         if (ConversionCanFail(expressionType, pushed))
             EmitStatusCheck();
         return true;
     }
 
+    /// <summary>
+    /// Writes a produced value straight into the local the next instruction stores it in, and marks that
+    /// instruction emitted. Returns false with no reason when the shape does not apply.
+    /// </summary>
+    private bool TryFuseIntoFollowingStoreLocal(
+        int index, int depth, IlValueType pushed, string scratch, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (index + 1 >= module.Instructions.Count || index + 1 >= typed.EndPoint)
+            return false;
+
+        Instruction next = module.Instructions[index + 1];
+        if (next.OpCode != OpCode.StoreLocal || _labels.Contains(index + 1))
+            return false;
+        if (CValueModel.TryGetCType(module, pushed) != "FrogletValue")
+            return false;
+
+        // The store must be consuming exactly what was produced: the state after it has to be one shallower.
+        int after = index + 2 - _function.EntryPoint;
+        if (after >= typed.States.Length || typed.States[after] is not { } afterState ||
+            afterState.Stack.Count != depth)
+        {
+            return false;
+        }
+
+        IlValueType localType = typed.LocalTypes[next.Operand] ?? pushed;
+        if (CValueModel.TryGetCType(module, localType) != "FrogletValue")
+            return false;
+        if (!TryDeclareLocal(next.Operand, localType, out reason))
+            return false;
+
+        _virtualLocals.Remove(next.Operand);
+        _body.Append("    froglet_move(&").Append(CTypeNames.LocalName(next.Operand))
+            .Append(", froglet_take(&").Append(scratch).AppendLine("));");
+        _fused.Add(index + 1);
+        return true;
+    }
+
     private bool TryStore(int index, int depth, string expression, IlValueType? expressionType, bool owned,
         out FletCFallbackReason? reason)
     {
+        _virtualSlots.Remove(depth);
         reason = null;
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
         if (!TryGetCType(pushed, $"stack slot {depth}", out string? cType, out reason))
             return false;
+
+        // A scalar going into a slot the lowering calls dynamic is kept as that scalar: the box is deferred
+        // to whoever actually needs a dynamic value, and often nobody does.
+        if (cType == "FrogletValue" && !owned && expressionType is { } scalarSource &&
+            CValueModel.TryGetCType(module, scalarSource) is { } scalarCType &&
+            scalarCType != "FrogletValue")
+        {
+            string scalarName = CTypeNames.StackName(depth, scalarCType, owned: true);
+            Declare(scalarName, scalarCType, owned: false);
+            if (!string.Equals(scalarName, expression, StringComparison.Ordinal))
+                _body.Append("    ").Append(scalarName).Append(" = ").Append(expression).AppendLine(";");
+            _scalarSlots[depth] = scalarSource;
+            SetBorrowed(depth, false);
+            return true;
+        }
 
         string converted = expression;
         if (expressionType is { } source && !owned &&
@@ -965,6 +1420,7 @@ internal sealed class CFunctionEmitter(
         Declare(name, cType!, owned: cType == "FrogletValue");
         StoreInto(name, pushed, converted, owned, movedFrom: null);
         SetBorrowed(depth, false);
+        _scalarSlots.Remove(depth);
 
         // Reading a scalar out of a dynamic value is kind-checked, and a mismatch means the lowering and the
         // runtime disagree — a compiler bug rather than a program error, which is why the virtual machine
@@ -1107,13 +1563,18 @@ internal sealed class CFunctionEmitter(
     {
         name = null;
         reason = null;
+
+        // A consumer reading a virtual record generically gets a real cell. Only the operations that know
+        // what a virtual is avoid this, so a case nobody thought of costs an allocation, never correctness.
+        if (_virtualSlots.ContainsKey(depth))
+            MaterialiseSlot(depth);
         if (depth < 0 || depth >= state.Stack.Count)
         {
             reason = FletCFallbackReason.UnexpectedStack(
                 $"depth {depth} is outside a stack of {state.Stack.Count}");
             return false;
         }
-        if (!TryGetCType(state.Stack[depth], $"stack slot {depth}", out string? cType, out reason))
+        if (!TryGetCType(Effective(state, depth), $"stack slot {depth}", out string? cType, out reason))
             return false;
 
         bool owned = !IsBorrowed(depth);
@@ -1138,6 +1599,28 @@ internal sealed class CFunctionEmitter(
     /// </summary>
     private void MaterialiseBorrowedSlots(FlowState state)
     {
+        // A deferred box is paid here, where every path has to agree on the representation of each slot.
+        for (int depth = 0; depth < state.Stack.Count; depth++)
+        {
+            if (!_scalarSlots.TryGetValue(depth, out IlValueType scalar))
+                continue;
+            if (CValueModel.TryGetCType(module, state.Stack[depth]) is not { } slotCType ||
+                CValueModel.TryGetCType(module, scalar) is not { } scalarCType)
+                continue;
+
+            string scalarName = CTypeNames.StackName(depth, scalarCType, owned: true);
+            string slotName = CTypeNames.StackName(depth, slotCType, owned: true);
+            if (!TryConvert(scalarName, scalar, state.Stack[depth], out string? boxed, out _))
+                continue;
+            Declare(slotName, slotCType, owned: slotCType == "FrogletValue");
+            if (slotCType == "FrogletValue")
+                _body.Append("    froglet_move(&").Append(slotName).Append(", ").Append(boxed).AppendLine(");");
+            else
+                _body.Append("    ").Append(slotName).Append(" = ").Append(boxed).AppendLine(";");
+            _scalarSlots.Remove(depth);
+            SetBorrowed(depth, false);
+        }
+
         for (int depth = 0; depth < state.Stack.Count; depth++)
         {
             if (!IsBorrowed(depth))
