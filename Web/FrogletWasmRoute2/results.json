@@ -1,0 +1,175 @@
+{
+  "date": "2026-11-20T21:04:37.294Z",
+  "loadAverage": [
+    84.353515625,
+    81.70166015625,
+    84.427734375
+  ],
+  "results": [
+    {
+      "kernel": "calls",
+      "n": 40,
+      "cIterations": 40000,
+      "agree": true,
+      "checksum": "20460",
+      "route1VmMs": 1184.177,
+      "route1Instructions": 662283,
+      "route1ExitCode": 0,
+      "route2WasmO2Ms": 106.05025,
+      "route2WasmOzMs": 171.048417,
+      "nativeMs": 122.356,
+      "usPerIteration": {
+        "route1Vm": 29604.425,
+        "route2WasmO2": 2.65125625,
+        "route2WasmOz": 4.2762104249999995,
+        "native": 3.0589,
+        "browserWasmO2": 2.3675
+      },
+      "route2Wasm": {
+        "raw": 13246,
+        "br": 6249,
+        "gz": 6794
+      },
+      "route2Glue": {
+        "raw": 10651,
+        "br": 3455,
+        "gz": 3786
+      },
+      "route2WasmOz": {
+        "raw": 11708,
+        "br": 5787,
+        "gz": 6144
+      },
+      "route2GlueOz": {
+        "raw": 9698,
+        "br": 3177,
+        "gz": 3486
+      },
+      "nativeRunChecksum": "20460000",
+      "browserWasmO2Ms": 94.7,
+      "browserChecksum": "20460000",
+      "browserAgrees": true,
+      "browser": "Brave Browser"
+    },
+    {
+      "kernel": "nested",
+      "n": 3000,
+      "cIterations": 300000,
+      "agree": true,
+      "checksum": "1507720",
+      "route1VmMs": 126.142,
+      "route1Instructions": 228311,
+      "route1ExitCode": 0,
+      "route2WasmO2Ms": 69.759791,
+      "route2WasmOzMs": 100.967125,
+      "nativeMs": 18.123,
+      "usPerIteration": {
+        "route1Vm": 42.047333333333334,
+        "route2WasmO2": 0.2325326366666667,
+        "route2WasmOz": 0.33655708333333334,
+        "native": 0.06041
+      },
+      "route2Wasm": {
+        "raw": 33446,
+        "br": 11591,
+        "gz": 13633
+      },
+      "route2Glue": {
+        "raw": 11467,
+        "br": 3727,
+        "gz": 4071
+      },
+      "route2WasmOz": {
+        "raw": 28480,
+        "br": 10571,
+        "gz": 12321
+      },
+      "route2GlueOz": {
+        "raw": 10493,
+        "br": 3444,
+        "gz": 3767
+      },
+      "nativeRunChecksum": "151392326"
+    },
+    {
+      "kernel": "record-list",
+      "n": 2560,
+      "cIterations": 256000,
+      "agree": true,
+      "checksum": "257215",
+      "route1VmMs": 63.633,
+      "route1Instructions": 159380,
+      "route1ExitCode": 0,
+      "route2WasmO2Ms": 1.09475,
+      "route2WasmOzMs": 1.309417,
+      "nativeMs": 0.92,
+      "usPerIteration": {
+        "route1Vm": 24.856640625,
+        "route2WasmO2": 0.0042763671875,
+        "route2WasmOz": 0.00511491015625,
+        "native": 0.00359375
+      },
+      "route2Wasm": {
+        "raw": 23182,
+        "br": 9521,
+        "gz": 10913
+      },
+      "route2Glue": {
+        "raw": 11467,
+        "br": 3727,
+        "gz": 4071
+      },
+      "route2WasmOz": {
+        "raw": 21517,
+        "br": 9114,
+        "gz": 10330
+      },
+      "route2GlueOz": {
+        "raw": 10493,
+        "br": 3444,
+        "gz": 3767
+      },
+      "nativeRunChecksum": "25603830"
+    },
+    {
+      "kernel": "units",
+      "n": 20000,
+      "cIterations": 20000000,
+      "agree": true,
+      "checksum": "320166",
+      "route1VmMs": 522.854,
+      "route1Instructions": 503927,
+      "route1ExitCode": 0,
+      "route2WasmO2Ms": 24.195166,
+      "route2WasmOzMs": 24.836,
+      "nativeMs": 23.416,
+      "usPerIteration": {
+        "route1Vm": 26.1427,
+        "route2WasmO2": 0.0012097583000000001,
+        "route2WasmOz": 0.0012418,
+        "native": 0.0011708
+      },
+      "route2Wasm": {
+        "raw": 13428,
+        "br": 6366,
+        "gz": 6922
+      },
+      "route2Glue": {
+        "raw": 10651,
+        "br": 3455,
+        "gz": 3786
+      },
+      "route2WasmOz": {
+        "raw": 11891,
+        "br": 5898,
+        "gz": 6264
+      },
+      "route2GlueOz": {
+        "raw": 9698,
+        "br": 3177,
+        "gz": 3486
+      },
+      "nativeRunChecksum": "320166666"
+    }
+  ]
+}

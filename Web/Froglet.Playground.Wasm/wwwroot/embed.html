@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="en">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Froglet — embedding example</title>
+    <style>
+        :root { color-scheme: light dark; --border: #8884; --muted: #888; --ok: #2e9e5b; --ko: #d14b48; }
+        body { margin: 0 auto; max-width: 760px; padding: 24px 16px 48px; font: 15px/1.5 system-ui, sans-serif; }
+        h1 { font-size: 20px; margin: 0 0 4px; }
+        p.lead { margin: 0 0 18px; color: var(--muted); }
+        .exercise { border: 1px solid var(--border); border-radius: 10px; padding: 16px; }
+        .exercise h2 { margin: 0 0 6px; font-size: 16px; }
+        textarea { display: block; width: 100%; height: 190px; margin: 12px 0; padding: 10px 12px; box-sizing: border-box;
+                   font: 13.5px/1.5 ui-monospace, Menlo, Consolas, monospace; border: 1px solid var(--border); border-radius: 8px;
+                   background: transparent; color: inherit; tab-size: 4; resize: vertical; }
+        .actions { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+        button { font: inherit; font-weight: 600; padding: 7px 14px; border-radius: 7px; border: 1px solid var(--border);
+                 background: transparent; color: inherit; cursor: pointer; }
+        button.primary { background: #2e9e5b; border-color: #2e9e5b; color: #fff; }
+        button:disabled { opacity: .5; cursor: default; }
+        #status { color: var(--muted); font-size: 13px; }
+        h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 18px 0 6px; }
+        pre { margin: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; min-height: 20px;
+              font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; }
+        ul.checks { list-style: none; margin: 0; padding: 0; }
+        ul.checks li { padding: 4px 0; }
+        ul.checks li::before { content: "•"; display: inline-block; width: 18px; color: var(--muted); }
+        ul.checks li.ok::before { content: "✓"; color: var(--ok); }
+        ul.checks li.ko::before { content: "✗"; color: var(--ko); }
+        .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+        #diagnostics li { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; }
+    </style>
+</head>
+<body>
+    <h1>Froglet exercise</h1>
+    <p class="lead">A minimal embedding: a text area, the Froglet WebAssembly module, and a check of the output, as a course app would do it.</p>
+
+    <section class="exercise" aria-labelledby="title">
+        <h2 id="title">Double every element of a list</h2>
+        <p>Write the function <code>doubleAll(list: List): List</code> that returns a new list in which every element is twice the original one.</p>
+
+        <label for="code" class="visually-hidden">Your code</label>
+        <textarea id="code" spellcheck="false">fun doubleAll(list: List): List {
+    List result = [];
+    for (x in list) {
+        result.add(x * 2);
+    }
+    return result;
+}
+</textarea>
+
+        <div class="actions">
+            <button id="run" type="button" disabled>Run</button>
+            <button id="check" class="primary" type="button" disabled>Check</button>
+            <span id="status" role="status" aria-live="polite">Loading Froglet…</span>
+        </div>
+
+        <h3>Output</h3>
+        <pre id="stdout"></pre>
+        <h3>Checks</h3>
+        <ul id="checks" class="checks"><li>Not checked yet.</li></ul>
+        <h3>Diagnostics</h3>
+        <ul id="diagnostics" class="checks"><li>None.</li></ul>
+    </section>
+
+    <script type="module">
+        import { loadFroglet } from "./froglet-playground.js";
+
+        // What an exercise declares: hidden test code appended to the learner's code, and
+        // checks on the result (InTrain's "stdout", "exit-code"... checks map one to one).
+        const exercise = {
+            harness: `
+print(doubleAll([1, 2, 3]));
+print(doubleAll([]));
+print(doubleAll([-4, 10]));
+`,
+            checks: [
+                { label: "The program compiles", test: r => r.exitCode !== 1 },
+                { label: "The program ends without an error", test: r => r.exitCode === 0 },
+                { label: "doubleAll([1, 2, 3]) is [2, 4, 6]", test: r => r.stdout.split("\n")[0] === "[2, 4, 6]" },
+                { label: "doubleAll([]) is []", test: r => r.stdout.split("\n")[1] === "[]" },
+                { label: "doubleAll([-4, 10]) is [-8, 20]", test: r => r.stdout.split("\n")[2] === "[-8, 20]" },
+            ],
+        };
+
+        const $ = id => document.getElementById(id);
+        const froglet = await loadFroglet();
+        $("status").textContent = "Ready.";
+        $("run").disabled = $("check").disabled = false;
+
+        function show(result, withChecks) {
+            $("stdout").textContent = result.stdout || "(no output)";
+            const diagnostics = result.diagnostics.map(d => {
+                const li = document.createElement("li");
+                li.className = d.severity === "error" ? "ko" : "";
+                li.textContent = `line ${d.line}, column ${d.column} — ${d.code}: ${d.message}`;
+                return li;
+            });
+            $("diagnostics").replaceChildren(...(diagnostics.length ? diagnostics : [Object.assign(document.createElement("li"), { textContent: "None." })]));
+            if (!withChecks) return;
+            let passed = 0;
+            $("checks").replaceChildren(...exercise.checks.map(check => {
+                const ok = check.test(result);
+                passed += ok;
+                return Object.assign(document.createElement("li"), { className: ok ? "ok" : "ko", textContent: check.label });
+            }));
+            $("status").textContent = passed === exercise.checks.length
+                ? "Well done, every check passes!"
+                : `${passed} of ${exercise.checks.length} checks pass.`;
+            globalThis.embedLastCheck = { passed, total: exercise.checks.length, result };
+        }
+
+        $("run").addEventListener("click", async () => {
+            $("status").textContent = "Running…";
+            const result = await froglet.run($("code").value, { timeoutMs: 3000 });
+            $("status").textContent = `Finished (exit code ${result.exitCode}).`;
+            show(result, false);
+        });
+        $("check").addEventListener("click", async () => {
+            $("status").textContent = "Checking…";
+            show(await froglet.run($("code").value + "\n" + exercise.harness, { timeoutMs: 3000 }), true);
+        });
+        globalThis.embedReady = true;
+    </script>
+</body>
+</html>
