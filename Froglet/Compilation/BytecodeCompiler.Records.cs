@@ -17,8 +17,7 @@ internal sealed partial class BytecodeCompiler
                 declaration.Identifier.Span);
             return;
         }
-        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name) ||
-            _currentModule.Records.ContainsKey(name))
+        if (IsDeclaredUserTypeName(_currentModule, name))
         {
             Report("FLET1270", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;

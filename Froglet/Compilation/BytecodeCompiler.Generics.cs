@@ -181,13 +181,13 @@ internal sealed partial class BytecodeCompiler
         if (shape is null || !MentionsErasedType(shape))
             return;
         Report("FLET1279",
-            $"A runtime type test cannot check '{type.Name}': generic type arguments and type parameters are " +
-            "erased at runtime.",
+            $"A runtime type test cannot check '{type.Name}': generic type arguments, type parameters and " +
+            "newtypes are erased at runtime.",
             type.Span);
     }
 
     private bool MentionsErasedType(TypeShape shape) =>
-        shape.IsSimpleName && IsTypeParameterInScope(shape.Name) ||
+        shape.IsSimpleName && (IsTypeParameterInScope(shape.Name) || _currentModule.Newtypes.ContainsKey(shape.Name)) ||
         !shape.IsFunction && shape.Arguments.Count > 0 && IsUserGenericTypeName(_currentModule, shape.Name) ||
         shape.Arguments.Any(MentionsErasedType) ||
         shape.FunctionReturn is not null && MentionsErasedType(shape.FunctionReturn);
@@ -210,7 +210,7 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     private string EraseGenericTypeName(ModuleState module, string typeName, IReadOnlyCollection<string> parameters)
     {
-        if (parameters.Count == 0 && typeName.IndexOf('<') < 0)
+        if (parameters.Count == 0 && typeName.IndexOf('<') < 0 && module.Newtypes.Count == 0)
             return typeName;
         TypeShape? shape = GenericTypeNames.TryParse(typeName);
         return shape is null ? typeName : Erase(module, shape, parameters).ToString();
@@ -231,7 +231,11 @@ internal sealed partial class BytecodeCompiler
             };
         }
         if (shape.IsSimpleName)
-            return parameters.Contains(shape.Name) ? new TypeShape(FletTypeFacts.Any, [], true) : shape;
+        {
+            if (parameters.Contains(shape.Name))
+                return new TypeShape(FletTypeFacts.Any, [], true);
+            return module.Newtypes.ContainsKey(shape.Name) ? EraseNewtype(module, shape) : shape;
+        }
         if (IsUserGenericTypeName(module, shape.Name))
             return new TypeShape(shape.Name, [], shape.IsNullable);
         if (GenericTypeNames.Mentions(shape, parameters))

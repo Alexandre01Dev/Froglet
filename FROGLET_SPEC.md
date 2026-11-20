@@ -510,13 +510,15 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
 | `Result<T, E>` | built-in success/error sum value, statically parameterized and runtime-erased to `Result` | `Ok(value)` |
+| user newtype | nominal type distinct from its underlying type, erased to it at runtime (§16.5) | `UserId(42)` |
 | `Error` | structured error data | `FileError("missing")` |
 
 User-defined plain and positional-payload enums, enum matching, and contextual enum members are implemented in §9.
 The built-in `Result<T, E>` is also implemented; its type arguments flow through static inference and source-module
 signatures, while its immutable runtime payload uses the data-enum representation. `Result` is reserved and cannot be
 redeclared. Immutable user records and copy-with updates are implemented as described in §16.2. Functions, records and
-enums can be generic (§16.4): type parameters are checked statically and erased at runtime. Newtypes, `ReadList<T>` /
+enums can be generic (§16.4): type parameters are checked statically and erased at runtime. Newtypes such as
+`type UserId = Int` are distinct nominal types erased to their underlying type (§16.5). `ReadList<T>` /
 `ReadMap<K, V>`, and match-based type narrowing remain planned, not implemented.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
@@ -1700,14 +1702,14 @@ FLET4013 per-invocation budget does not match the generated IL module budget
 ```ebnf
 program         = separators, { declaration, separators } ;
 declaration     = importDecl | includeDecl | excludeDecl | exportDecl | classDecl | structDecl | recordDecl |
-                  enumDecl | variableDecl | functionDecl | statement ;
+                  enumDecl | newtypeDecl | variableDecl | functionDecl | statement ;
 
 importDecl      = "import", modulePath, ".", importSelection ;
 includeDecl     = "include", modulePath, ["as", IDENTIFIER] ;
 excludeDecl     = "exclude", modulePath ;
 modulePath      = IDENTIFIER, {".", IDENTIFIER} ;
 importSelection = IDENTIFIER | "*" | "{", IDENTIFIER, {",", IDENTIFIER}, "}" ;
-exportDecl      = "export", (functionDecl | classDecl | structDecl | recordDecl | variableDecl) ;
+exportDecl      = "export", (functionDecl | classDecl | structDecl | recordDecl | newtypeDecl | variableDecl) ;
 classDecl       = ["abstract"], "class", IDENTIFIER,
                   ["extends", typeRef], [":", typeRef, {",", typeRef}], "{", separators,
                   {classMember, separators}, "}" ;
@@ -1720,6 +1722,7 @@ enumDecl        = "enum", IDENTIFIER, [typeParameters], "{", separators,
                   [enumVariant, {("," | NEWLINE | ";"), separators, enumVariant}], [separators], "}" ;
 enumVariant     = IDENTIFIER, ["(", [typeRef, {",", typeRef}], ")"] ;
 typeParameters  = "<", IDENTIFIER, {",", IDENTIFIER}, ">" ;
+newtypeDecl     = "type", IDENTIFIER, "=", typeRef ;
 classMember     = {"private" | "readonly" | "static"}, variableDecl |
                   constructorDecl | {"abstract" | "override" | "static"}, functionDecl ;
 constructorDecl = "init", "(", [parameters], ")", block ;
@@ -1847,7 +1850,10 @@ followed by `=>`; this keeps existing `match(...) { children }` calls intact. At
 blocks; in a value context they contain expressions only. Enum and `Ok`/`Err` patterns, including payload binding, and
 postfix `?` are implemented. Record values can be carried as enum or Result payloads; records do not yet have a
 field-pattern syntax. `record` is contextual: it starts a declaration only when followed by a type name and `{`.
-`with` is contextual as a postfix copy-update before `{`, so both words remain usable as identifiers elsewhere.
+`with` is contextual as a postfix copy-update before `{`, so both words remain usable as identifiers elsewhere. `type` is
+contextual too: it starts a newtype declaration only at statement start when followed by a name and `=`, so
+`var type = 1`, `type = 2` and a parameter named `type` keep their meaning; as a consequence a type literally named
+`type` can no longer start a type-first variable declaration.
 
 At statement start, a brace after the `if` header gives `ifStatement` priority over an expression statement.
 Within an `ifExpression` clause, a line break after a unary, binary, or assignment operator continues that clause.
@@ -1987,6 +1993,36 @@ exist at runtime, a runtime type test cannot name a generic instance or a type p
 non-generic function. Generic functions, records and enums travel through `export`, `import` and `include` like their
 non-generic forms. Typed IL lowers generic functions with their erased signatures; the native C backend refuses them
 with a `FLETC15xx` reason, since a type parameter is a dynamic value it does not represent.
+
+### 16.5 Newtypes
+
+`type UserId = Int` declares a nominal type distinct from its underlying type. A value is built with `UserId(x)`, which
+checks `x` against the underlying type (one positional argument), and read with `.value`, its only member:
+
+```flet
+type UserId = Int
+type OrderId = Int
+
+fun next(id: UserId): UserId { return UserId(id.value + 1); }
+UserId first = UserId(41);
+Int raw = first.value;
+```
+
+`UserId` is assignable only to `UserId`, `UserId?` and `Any`; nothing but a `UserId` (or `Never`, or a dynamic `Any`) is
+assignable to it, so `UserId id = 5`, `Int raw = id`, passing a `UserId` where an `OrderId` or an `Int` is expected, and
+`UserId(1) + UserId(2)` are all compile errors (`FLET1215`, `FLET1216`, `FLET1224`). The underlying type may be any
+non-nullable type, including another newtype, a collection or a record; write `UserId?` where absence is allowed. A
+newtype takes no type arguments (`FLET1225`). It is declared at module scope, can be exported and imported like a
+record, and is immutable: `id.value = 2` is refused. `FLET1288` reports a nullable, `Null`, `Void` or `Never`
+underlying type, a newtype defined in terms of itself, a built-in or already declared name, a declaration inside a
+function, a construction with other than one argument, and a member other than `value`.
+
+The representation is erased, as `Duration`'s is: at runtime a `UserId` is its `Int`, so building and reading one emit
+no instruction of their own, every runtime contract naming `UserId` checks `Int`, and `str`, display, equality, hashing
+and `typeOf` see the underlying value — a dynamic `Any` reaching a `UserId` parameter is checked exactly as it would be
+against an `Int` one. Because nothing distinguishes a newtype at runtime, `is UserId` cannot be written (`FLET1279`).
+Both backends execute the same erased bytecode; a native C kernel over a newtype of a scalar is the kernel over that
+scalar.
 
 ## 17. Out of Scope for Froglet 0.1
 

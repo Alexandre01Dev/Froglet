@@ -107,6 +107,9 @@ internal sealed partial class Parser
         if (IsRecordDeclarationStart())
             return ParseRecordDeclaration();
 
+        if (IsNewtypeDeclarationStart())
+            return ParseNewtypeDeclaration();
+
         if (Current.Kind == SyntaxKind.InitKeyword)
         {
             return ParseConstructorDeclaration();

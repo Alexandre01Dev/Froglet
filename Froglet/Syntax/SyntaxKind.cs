@@ -166,5 +166,7 @@ public enum SyntaxKind
     MatchWildcardPattern,
     MatchLiteralPattern,
     ResultPropagationExpression,
-    TypeParameterList
+    TypeParameterList,
+    TypeKeyword,
+    NewtypeDeclaration
 }
