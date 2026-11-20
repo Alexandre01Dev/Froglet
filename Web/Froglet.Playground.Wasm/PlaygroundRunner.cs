@@ -1,0 +1,309 @@
+using System.Buffers;
+using System.Diagnostics;
+using System.Text;
+using System.Text.Json;
+using Froglet.Compilation;
+using Froglet.Diagnostics;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Froglet.Text;
+
+namespace Froglet.Playground.Wasm;
+
+/// <summary>
+/// Compiles and runs one Froglet source, exactly as <c>FrogletCli</c> does, and answers in JSON.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The answer is a JSON string rather than a JS object because the JS interop marshals strings
+/// and numbers, not object graphs, and one string crossing the boundary costs less than a
+/// dozen calls.
+/// </para>
+/// <para>
+/// Exit codes are FrogletCli's: 0 success, 1 compile error, 2 runtime error (the instruction
+/// budget included: it is FLET5001), and 70 when the playground itself failed. The JS side adds
+/// 124 when it had to stop a run on the clock. <c>stderr</c> is what FrogletCli would print.
+/// </para>
+/// </remarks>
+internal static class PlaygroundRunner
+{
+    /// <summary>File name diagnostics report: what a learner would call the file they edit.</summary>
+    public const string EntryFileName = "main.flet";
+
+    public const int CompilationErrorExitCode = 1;
+    public const int RuntimeErrorExitCode = 2;
+    public const int InternalErrorExitCode = 70;
+
+    /// <summary>
+    /// Default instruction budget of a run. The VM runs 1.5 to 3 million instructions a second
+    /// on interpreted wasm (measured, see README.md), so this stops a runaway loop after about
+    /// 3 to 6 seconds, with an error that points at the loop — before the page's wall-clock
+    /// limit has to kill the worker, which says nothing about where the program was.
+    /// </summary>
+    public const long DefaultInstructionBudget = 10_000_000;
+
+    /// <summary>Default output cap, in UTF-16 code units (1 MiB of ASCII).</summary>
+    public const int DefaultOutputLimit = 1 << 20;
+
+    private static readonly CapturedOutput Output = new();
+    private static readonly StandardInputModule Input = new();
+    private static FletHost? _host;
+
+    /// <summary>
+    /// The host every compile and run shares: the standard library (printing into
+    /// <see cref="Output"/>) and <c>readLine()</c>, both global.
+    /// </summary>
+    internal static FletHost Host => _host ??= ConfigureHost(new FletHostBuilder()
+            .AddStandardLoweringHandlers()
+            .AddModule(new StandardFletModule(Output), exposeGlobally: true))
+        .Build();
+
+    /// <summary>
+    /// Adds what the playground offers beyond the standard library. The language server's host
+    /// goes through here too, so the editor never flags a function the runner accepts.
+    /// </summary>
+    internal static FletHostBuilder ConfigureHost(FletHostBuilder builder) =>
+        builder.AddModule(Input, exposeGlobally: true);
+
+    /// <summary>Compiles without running; the answer carries the diagnostics.</summary>
+    public static string Compile(string source)
+    {
+        long start = Stopwatch.GetTimestamp();
+        try
+        {
+            FletCompilationResult compilation = FletCompilation.Create(source, EntryFileName).Compile(Host);
+            double compileMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            return Write(writer =>
+            {
+                writer.WriteBoolean("ok", compilation.IsSuccess);
+                writer.WriteNumber("exitCode", compilation.IsSuccess ? 0 : CompilationErrorExitCode);
+                WriteDiagnostics(writer, source, compilation.Diagnostics, runtimeError: null, extra: null);
+                writer.WriteStartObject("timings");
+                writer.WriteNumber("compileMs", Math.Round(compileMs, 3));
+                writer.WriteEndObject();
+            });
+        }
+        catch (Exception exception)
+        {
+            return InternalError(source, exception);
+        }
+    }
+
+    /// <summary>Compiles then runs, under an instruction budget and an output cap.</summary>
+    public static string Run(string source, string? stdin, long instructionBudget, int outputLimit)
+    {
+        if (instructionBudget <= 0)
+            instructionBudget = DefaultInstructionBudget;
+        if (outputLimit <= 0)
+            outputLimit = DefaultOutputLimit;
+
+        Output.Reset(outputLimit);
+        Input.Reset(stdin);
+        long start = Stopwatch.GetTimestamp();
+        try
+        {
+            FletCompilationResult compilation = FletCompilation.Create(source, EntryFileName).Compile(Host);
+            double compileMs = Stopwatch.GetElapsedTime(start).TotalMilliseconds;
+            if (!compilation.IsSuccess)
+            {
+                return Write(writer =>
+                {
+                    writer.WriteBoolean("ok", false);
+                    writer.WriteNumber("exitCode", CompilationErrorExitCode);
+                    writer.WriteString("stdout", string.Empty);
+                    writer.WriteString("stderr", StandardError(compilation.Diagnostics));
+                    writer.WriteBoolean("stdoutTruncated", false);
+                    writer.WriteNumber("instructions", 0);
+                    WriteDiagnostics(writer, source, compilation.Diagnostics, runtimeError: null, extra: null);
+                    WriteTimings(writer, compileMs, 0);
+                });
+            }
+
+            long runStart = Stopwatch.GetTimestamp();
+            using FletVirtualMachine machine = new(compilation.Module!, Host);
+            FletExecutionResult execution = machine.Execute(new FletExecutionOptions
+            {
+                InstructionBudget = instructionBudget,
+            });
+            double runMs = Stopwatch.GetElapsedTime(runStart).TotalMilliseconds;
+
+            string stdout = Output.Text;
+            bool truncated = Output.Truncated;
+            Diagnostic? truncation = truncated
+                ? new Diagnostic(
+                    "FLETPG04",
+                    $"Output was truncated after {outputLimit} characters.",
+                    EntryFileName,
+                    new TextSpan(0, 0),
+                    new TextPosition(1, 1)) { Severity = FletDiagnosticSeverity.Warning }
+                : null;
+
+            return Write(writer =>
+            {
+                writer.WriteBoolean("ok", execution.IsSuccess);
+                writer.WriteNumber("exitCode", execution.IsSuccess ? 0 : RuntimeErrorExitCode);
+                writer.WriteString("stdout", stdout);
+                writer.WriteString("stderr", execution.Error is null ? string.Empty : execution.Error + "\n");
+                writer.WriteBoolean("stdoutTruncated", truncated);
+                writer.WriteNumber("instructions", execution.ExecutedInstructionCount);
+                WriteDiagnostics(writer, source, compilation.Diagnostics, execution.Error, truncation);
+                WriteTimings(writer, compileMs, runMs);
+            });
+        }
+        catch (Exception exception)
+        {
+            return InternalError(source, exception, Output.Text);
+        }
+        finally
+        {
+            // A long output must not stay alive between runs.
+            Output.Reset(0);
+            Input.Reset(null);
+        }
+    }
+
+    /// <summary>
+    /// What FrogletCli writes to stderr for a failed compilation: one diagnostic per line. Pages
+    /// that check "stderr contains" get the same text the command line would give.
+    /// </summary>
+    private static string StandardError(IReadOnlyList<Diagnostic> diagnostics)
+    {
+        StringBuilder builder = new();
+        foreach (Diagnostic diagnostic in diagnostics)
+            builder.Append(diagnostic).Append('\n');
+        return builder.ToString();
+    }
+
+    private static void WriteTimings(Utf8JsonWriter writer, double compileMs, double runMs)
+    {
+        writer.WriteStartObject("timings");
+        writer.WriteNumber("compileMs", Math.Round(compileMs, 3));
+        writer.WriteNumber("runMs", Math.Round(runMs, 3));
+        writer.WriteEndObject();
+    }
+
+    private static string InternalError(string source, Exception exception, string stdout = "")
+    {
+        Console.Error.WriteLine($"[froglet-playground] internal error: {exception}");
+        Diagnostic diagnostic = new(
+            "FLETPG02",
+            $"The playground failed: {exception.GetType().Name}: {exception.Message}",
+            EntryFileName,
+            new TextSpan(0, 0),
+            new TextPosition(1, 1));
+        return Write(writer =>
+        {
+            writer.WriteBoolean("ok", false);
+            writer.WriteNumber("exitCode", InternalErrorExitCode);
+            writer.WriteString("stdout", stdout);
+            writer.WriteString("stderr", diagnostic + "\n");
+            writer.WriteBoolean("stdoutTruncated", false);
+            writer.WriteNumber("instructions", 0);
+            WriteDiagnostics(writer, source, [diagnostic], runtimeError: null, extra: null, phase: "host");
+        });
+    }
+
+    private static void WriteDiagnostics(
+        Utf8JsonWriter writer,
+        string source,
+        IReadOnlyList<Diagnostic> diagnostics,
+        FletRuntimeError? runtimeError,
+        Diagnostic? extra,
+        string phase = "compile")
+    {
+        SourceText text = SourceText.From(source, EntryFileName);
+        writer.WriteStartArray("diagnostics");
+        foreach (Diagnostic diagnostic in diagnostics)
+        {
+            WriteDiagnostic(writer, text, diagnostic.Code, diagnostic.Message, Severity(diagnostic.Severity),
+                phase, diagnostic.FilePath, diagnostic.Span, diagnostic.Position, diagnostic.Help, diagnostic.Notes);
+        }
+
+        if (runtimeError is not null)
+        {
+            WriteDiagnostic(writer, text, runtimeError.Code, runtimeError.Message, "error", "runtime",
+                runtimeError.FilePath, runtimeError.Span, runtimeError.Position, help: null, notes: []);
+        }
+
+        if (extra is not null)
+        {
+            WriteDiagnostic(writer, text, extra.Code, extra.Message, Severity(extra.Severity), "host",
+                extra.FilePath, extra.Span, extra.Position, extra.Help, extra.Notes);
+        }
+
+        writer.WriteEndArray();
+    }
+
+    private static void WriteDiagnostic(
+        Utf8JsonWriter writer,
+        SourceText text,
+        string code,
+        string message,
+        string severity,
+        string phase,
+        string filePath,
+        TextSpan span,
+        TextPosition position,
+        string? help,
+        IReadOnlyList<string> notes)
+    {
+        writer.WriteStartObject();
+        writer.WriteString("code", code);
+        writer.WriteString("message", message);
+        writer.WriteString("severity", severity);
+        writer.WriteString("phase", phase);
+        writer.WriteString("file", filePath);
+        writer.WriteNumber("line", position.Line);
+        writer.WriteNumber("column", position.Column);
+
+        // The end is only meaningful in the entry file, whose text is at hand; a diagnostic
+        // that names another file keeps its start and gets an empty range.
+        bool inEntry = string.Equals(filePath, EntryFileName, StringComparison.Ordinal) &&
+                       span.Start >= 0 && span.End <= text.Length;
+        TextPosition end = inEntry ? text.GetPosition(span.End) : position;
+        writer.WriteNumber("endLine", end.Line);
+        writer.WriteNumber("endColumn", end.Column);
+        writer.WriteNumber("start", inEntry ? span.Start : 0);
+        writer.WriteNumber("length", inEntry ? span.Length : 0);
+        if (!string.IsNullOrWhiteSpace(help))
+            writer.WriteString("help", help);
+        if (notes.Count > 0)
+        {
+            writer.WriteStartArray("notes");
+            foreach (string note in notes)
+                writer.WriteStringValue(note);
+            writer.WriteEndArray();
+        }
+
+        writer.WriteEndObject();
+    }
+
+    private static string Severity(FletDiagnosticSeverity severity) => severity switch
+    {
+        FletDiagnosticSeverity.Warning => "warning",
+        FletDiagnosticSeverity.Information => "information",
+        FletDiagnosticSeverity.Hint => "hint",
+        _ => "error",
+    };
+
+    /// <summary>Writes one JSON object through <paramref name="body"/> and returns it as text.</summary>
+    internal static string Write(Action<Utf8JsonWriter> body)
+    {
+        ArrayBufferWriter<byte> buffer = new(1024);
+        using (Utf8JsonWriter writer = new(buffer, new JsonWriterOptions
+               {
+                   // The page puts these strings in the DOM with textContent, never as HTML, so
+                   // the default HTML-safe escaping would only make program output harder to read
+                   // in the raw answer.
+                   Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+               }))
+        {
+            writer.WriteStartObject();
+            body(writer);
+            writer.WriteEndObject();
+        }
+
+        return Encoding.UTF8.GetString(buffer.WrittenSpan);
+    }
+}

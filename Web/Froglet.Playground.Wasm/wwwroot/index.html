@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="fr">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Froglet Playground</title>
+    <meta name="description" content="Écrire et exécuter du Froglet dans le navigateur : compilateur, machine virtuelle et serveur de langage en WebAssembly.">
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%233fa96a'/%3E%3Ccircle cx='11' cy='12' r='4' fill='%23fff'/%3E%3Ccircle cx='21' cy='12' r='4' fill='%23fff'/%3E%3Ccircle cx='11' cy='12' r='1.8' fill='%23123'/%3E%3Ccircle cx='21' cy='12' r='1.8' fill='%23123'/%3E%3Cpath d='M9 21q7 5 14 0' stroke='%23fff' stroke-width='2.2' fill='none' stroke-linecap='round'/%3E%3C/svg%3E">
+    <link rel="stylesheet" href="site.css">
+</head>
+<body>
+    <header class="topbar">
+        <a class="brand" href="./" aria-label="Froglet Playground">
+            <svg class="brand-mark" viewBox="0 0 32 32" aria-hidden="true">
+                <rect width="32" height="32" rx="8" fill="currentColor"/>
+                <circle cx="11" cy="12" r="4" fill="#fff"/><circle cx="21" cy="12" r="4" fill="#fff"/>
+                <circle cx="11" cy="12" r="1.8" fill="#123"/><circle cx="21" cy="12" r="1.8" fill="#123"/>
+                <path d="M9 21q7 5 14 0" stroke="#fff" stroke-width="2.2" fill="none" stroke-linecap="round"/>
+            </svg>
+            <span class="brand-name">Froglet</span>
+            <span class="brand-tag">Playground</span>
+        </a>
+
+        <label class="field">
+            <span class="visually-hidden">Exemple</span>
+            <select id="example" aria-label="Charger un exemple">
+                <option value="" disabled selected>Exemples…</option>
+            </select>
+        </label>
+
+        <div class="spacer"></div>
+
+        <span id="engine-status" class="status" data-state="booting" role="status" aria-live="polite">
+            <span class="dot" aria-hidden="true"></span><span class="label">Démarrage du moteur…</span>
+        </span>
+
+        <button id="share" class="button ghost" type="button" title="Copier un lien vers ce programme">Partager</button>
+        <button id="stop" class="button danger" type="button" hidden>Arrêter</button>
+        <button id="run" class="button primary" type="button" disabled>
+            <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M4 2.5v11l9-5.5z" fill="currentColor"/></svg>
+            <span>Exécuter</span>
+            <kbd id="run-shortcut">Ctrl ↵</kbd>
+        </button>
+    </header>
+
+    <main class="workspace">
+        <section class="pane editor-pane" aria-label="Éditeur">
+            <div class="pane-head">
+                <span class="file-tab">main.flet</span>
+                <span id="lsp-status" class="pane-hint">Serveur de langage : démarrage…</span>
+            </div>
+            <div id="editor" class="editor"></div>
+        </section>
+
+        <div class="side">
+            <section class="pane output-pane" aria-labelledby="output-title">
+                <div class="pane-head">
+                    <h2 id="output-title">Sortie</h2>
+                    <span id="run-summary" class="pane-hint"></span>
+                    <div class="spacer"></div>
+                    <label class="field compact" title="Limite de temps d'une exécution">
+                        <span>Limite</span>
+                        <select id="timeout">
+                            <option value="2000">2 s</option>
+                            <option value="5000" selected>5 s</option>
+                            <option value="10000">10 s</option>
+                            <option value="30000">30 s</option>
+                        </select>
+                    </label>
+                    <button id="clear" class="button ghost compact" type="button">Effacer</button>
+                </div>
+                <pre id="output" class="output" tabindex="0" aria-live="polite"><span class="placeholder">La sortie du programme s'affichera ici.</span></pre>
+            </section>
+
+            <section class="pane problems-pane" aria-labelledby="problems-title">
+                <div class="pane-head">
+                    <h2 id="problems-title">Problèmes</h2>
+                    <span id="problem-count" class="badge" hidden>0</span>
+                </div>
+                <ul id="problems" class="problems">
+                    <li class="empty">Aucun problème.</li>
+                </ul>
+            </section>
+
+            <details id="stdin-pane" class="pane stdin-pane">
+                <summary class="pane-head"><h2>Entrée standard</h2><span class="pane-hint">lue par <code>readLine()</code></span></summary>
+                <textarea id="stdin" spellcheck="false" placeholder="Une valeur par ligne…" aria-label="Entrée standard"></textarea>
+            </details>
+        </div>
+    </main>
+
+    <footer class="statusbar">
+        <span id="cursor">Ln 1, Col 1</span>
+        <span id="versions"></span>
+        <a href="embed.html">Exemple d'intégration</a>
+    </footer>
+
+    <script type="module" src="site.js"></script>
+</body>
+</html>

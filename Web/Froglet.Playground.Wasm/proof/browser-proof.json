@@ -1,0 +1,241 @@
+{
+  "steps": [
+    {
+      "name": "cold load",
+      "ok": true,
+      "detail": "runtime ready 719 ms, editor+LSP 1380 ms, 33 requests (1536 KiB transferred, 4853 KiB uncompressed, both runtimes; Monaco from the CDN not counted)"
+    },
+    {
+      "name": "« Arrêter » hidden while idle",
+      "ok": true
+    },
+    {
+      "name": "run prints the program's output",
+      "ok": true,
+      "detail": "\"1! = 1  fib = 1\\n2! = 2  fib = 1\\n3! = 6  fib = 2\\n4! = 24  fib = 3\\n5! = 120  fib =\""
+    },
+    {
+      "name": "compile errors shown by the language server",
+      "ok": true,
+      "detail": "Argument for parameter 'n' expects 'Int', but received 'String'.FLET1216 5:23 | Cannot assign a value of type 'String' to variable 'total' of type 'Int'.FLET1215 8:13"
+    },
+    {
+      "name": "running it reports exit code 1 and the errors",
+      "ok": true,
+      "detail": "\"main.flet:5:23 FLET1216: Argument for parameter 'n' expects 'Int', but received 'String'.\\nmain.flet:8:13 FLET1215: Cannot assign a value of type 'String' to variable 'total' of type 'Int'.\\nLe programme ne compile pas · code 1\""
+    },
+    {
+      "name": "runtime error located in the editor",
+      "ok": true,
+      "detail": "exit 2, marker on line(s) 3"
+    },
+    {
+      "name": "completion from the language server",
+      "ok": true,
+      "detail": "print, private, privatefield"
+    },
+    {
+      "name": "infinite loop stopped, page responsive",
+      "ok": true,
+      "detail": "exit 124 after 2003 ms; main-thread probes 15/5/13/2/15 ms during the loop"
+    },
+    {
+      "name": "next run after a stop works",
+      "ok": true,
+      "detail": "wall 117 ms (includes the fresh runtime's boot)"
+    },
+    {
+      "name": "phone width: no horizontal scroll",
+      "ok": true,
+      "detail": "overflow 0px"
+    },
+    {
+      "name": "embed.html checks an exercise",
+      "ok": true,
+      "detail": "5/5"
+    }
+  ],
+  "coldLoad": {
+    "engineReadyMs": 719,
+    "editorReadyMs": 1380,
+    "editorKind": "monaco",
+    "requests": 33,
+    "transferredBytes": 1573252,
+    "uncompressedBytes": 4969449,
+    "files": [
+      {
+        "path": "/index.html",
+        "bytes": 5199,
+        "raw": 5199
+      },
+      {
+        "path": "/site.js",
+        "bytes": 19937,
+        "raw": 19937
+      },
+      {
+        "path": "/site.css",
+        "bytes": 9807,
+        "raw": 9807
+      },
+      {
+        "path": "/froglet-monaco.js",
+        "bytes": 14125,
+        "raw": 14125
+      },
+      {
+        "path": "/examples.js",
+        "bytes": 3272,
+        "raw": 3272
+      },
+      {
+        "path": "/froglet-playground.js",
+        "bytes": 11655,
+        "raw": 11655
+      },
+      {
+        "path": "/froglet-worker.js",
+        "bytes": 1330,
+        "raw": 1330
+      },
+      {
+        "path": "/froglet-worker.js",
+        "bytes": 1330,
+        "raw": 1330
+      },
+      {
+        "path": "/froglet-language.json",
+        "bytes": 9645,
+        "raw": 63158
+      },
+      {
+        "path": "/froglet-runtime.js",
+        "bytes": 1779,
+        "raw": 1779
+      },
+      {
+        "path": "/froglet-runtime.js",
+        "bytes": 1779,
+        "raw": 1779
+      },
+      {
+        "path": "/_framework/dotnet.js",
+        "bytes": 12155,
+        "raw": 44214
+      },
+      {
+        "path": "/_framework/dotnet.js",
+        "bytes": 12155,
+        "raw": 44214
+      },
+      {
+        "path": "/_framework/dotnet.native.67ccq9o0y3.js",
+        "bytes": 42712,
+        "raw": 215815
+      },
+      {
+        "path": "/_framework/dotnet.runtime.web2r9gqbh.js",
+        "bytes": 47864,
+        "raw": 198480
+      },
+      {
+        "path": "/_framework/Froglet.Playground.Wasm.0i43hpysoa.wasm",
+        "bytes": 38680,
+        "raw": 100117
+      },
+      {
+        "path": "/_framework/System.Runtime.InteropServices.JavaScript.m05650v1ad.wasm",
+        "bytes": 15725,
+        "raw": 40213
+      },
+      {
+        "path": "/_framework/dotnet.native.0bftoui4tn.wasm",
+        "bytes": 406308,
+        "raw": 1224857
+      },
+      {
+        "path": "/_framework/System.Private.CoreLib.7jn73rbwt8.wasm",
+        "bytes": 388128,
+        "raw": 1258773
+      },
+      {
+        "path": "/_framework/System.Collections.Concurrent.4iwgo7xxeh.wasm",
+        "bytes": 7419,
+        "raw": 17173
+      },
+      {
+        "path": "/_framework/Froglet.ze38hk2sja.wasm",
+        "bytes": 213263,
+        "raw": 703765
+      },
+      {
+        "path": "/_framework/System.Console.ww279gqcmm.wasm",
+        "bytes": 6200,
+        "raw": 14613
+      },
+      {
+        "path": "/_framework/System.IO.Pipelines.9846faqurl.wasm",
+        "bytes": 3098,
+        "raw": 8469
+      },
+      {
+        "path": "/_framework/System.Collections.y7a3eaps4r.wasm",
+        "bytes": 8976,
+        "raw": 22293
+      },
+      {
+        "path": "/_framework/System.Linq.bb5sd913vr.wasm",
+        "bytes": 24391,
+        "raw": 65813
+      },
+      {
+        "path": "/_framework/System.Memory.5np5l3vixb.wasm",
+        "bytes": 6504,
+        "raw": 15125
+      },
+      {
+        "path": "/_framework/System.Private.Uri.k15k06yl7e.wasm",
+        "bytes": 25287,
+        "raw": 62741
+      },
+      {
+        "path": "/_framework/System.Security.Cryptography.2zkzja4hey.wasm",
+        "bytes": 8162,
+        "raw": 20757
+      },
+      {
+        "path": "/_framework/System.Text.Encodings.Web.nfp6721ho9.wasm",
+        "bytes": 9524,
+        "raw": 29461
+      },
+      {
+        "path": "/_framework/dotnet.native.67ccq9o0y3.js",
+        "bytes": 42712,
+        "raw": 215815
+      },
+      {
+        "path": "/_framework/System.Text.RegularExpressions.klfbo1jc30.wasm",
+        "bytes": 95235,
+        "raw": 242453
+      },
+      {
+        "path": "/_framework/System.Text.Json.1sy4j2cgs1.wasm",
+        "bytes": 31032,
+        "raw": 92437
+      },
+      {
+        "path": "/_framework/dotnet.runtime.web2r9gqbh.js",
+        "bytes": 47864,
+        "raw": 198480
+      }
+    ]
+  },
+  "warmRunMs": {
+    "best": 0.7999999970197678,
+    "median": 1.3999999910593033
+  },
+  "embedReload": {
+    "requests": 7,
+    "transferredBytes": 124326
+  }
+}
