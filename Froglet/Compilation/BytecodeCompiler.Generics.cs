@@ -238,6 +238,10 @@ internal sealed partial class BytecodeCompiler
         }
         if (IsUserGenericTypeName(module, shape.Name))
             return new TypeShape(shape.Name, [], shape.IsNullable);
+        if (shape.Name == FletTypeFacts.ReadList)
+            return new TypeShape(FletTypeFacts.List, [], shape.IsNullable);
+        if (shape.Name == FletTypeFacts.ReadMap)
+            return new TypeShape(FletTypeFacts.Map, [], shape.IsNullable);
         if (GenericTypeNames.Mentions(shape, parameters))
         {
             if (shape.Name == FletTypeFacts.Optional)

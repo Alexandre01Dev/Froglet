@@ -89,8 +89,11 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   `UserId(x)` and read with `.value`, exported and imported like records; erased to the underlying type at runtime, so
   both backends run the same bytecode and a C kernel over a newtype of a scalar compiles as the scalar one
   (`FLET1288`; runtime type tests refused with `FLET1279`)
-- [ ] Match-based type narrowing, enum imports, record field patterns, `ReadList<T>` / `ReadMap<K, V>`, and read-only
-  views remain open A7 work
+- [x] `ReadList<T>` / `ReadMap<K, V>` read-only views: `List<T>` and `Map<K, V>` assign to them, reading members,
+  indexing, slicing (into a fresh `List<T>`) and iteration work unchanged, mutation through the view is refused
+  statically (`FLET1289`), covariant in the element and the map value (keys invariant), never assignable back to the
+  mutable collection; erased to the raw collection at runtime, with VM/IL differential tests
+- [ ] Match-based type narrowing, enum imports and record field patterns remain open A7 work
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns

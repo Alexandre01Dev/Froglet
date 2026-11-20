@@ -506,6 +506,7 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | user `record` | immutable, structurally comparable record value, optionally generic | `Person(name: "Ada", age: 37)` |
 | `List` | mutable ordered list | `[1, 2, 3]` |
 | `Map` | mutable ordered map | `{name: "Kat"}` |
+| `ReadList<T>`, `ReadMap<K, V>` | read-only views of a List or Map, erased to it at runtime (§8) | `ReadList<Int> view = items` |
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
@@ -518,8 +519,9 @@ The built-in `Result<T, E>` is also implemented; its type arguments flow through
 signatures, while its immutable runtime payload uses the data-enum representation. `Result` is reserved and cannot be
 redeclared. Immutable user records and copy-with updates are implemented as described in §16.2. Functions, records and
 enums can be generic (§16.4): type parameters are checked statically and erased at runtime. Newtypes such as
-`type UserId = Int` are distinct nominal types erased to their underlying type (§16.5). `ReadList<T>` /
-`ReadMap<K, V>`, and match-based type narrowing remain planned, not implemented.
+`type UserId = Int` are distinct nominal types erased to their underlying type (§16.5). `ReadList<T>` and
+`ReadMap<K, V>` are read-only views of the mutable collections (§8). Match-based type narrowing remains planned, not
+implemented.
 
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
 uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
@@ -709,6 +711,20 @@ propagate `K` into key iteration, and return `V?` from `get`. Mutable generic co
 `containsKey`, `get`, `set`, `remove`, and `clear`. Direct access to a missing key produces `FLET2502`;
 `map.get(key, fallback)` returns the fallback or `null`. Froglet objects and mutable collections use identity hashing,
 so content mutation never invalidates a map key.
+
+`ReadList<T>` and `ReadMap<K, V>` are read-only views. A `List<T>` is assignable to `ReadList<T>` and a `Map<K, V>` to
+`ReadMap<K, V>`; a view offers the reading members (`length`, `contains`, `indexOf`, `containsKey`, `get`), indexed
+reads, slicing and iteration exactly as the collection does, and the checker refuses `add`, `removeAt`, `clear`, `set`,
+`remove`, indexed and compound index assignment, and `ref` to an element (`FLET1289`). Because nothing is written
+through a view, `ReadList` is covariant in its element and `ReadMap` in its value (`List<Int>` is assignable to
+`ReadList<Number>`, `ReadMap<String, Int>` to `ReadMap<String, Number?>`); the key stays invariant, since `get` and
+`containsKey` take one as input. A view is never assignable back to `List`, `Map` or their typed forms, and its type
+arguments are required (`FLET1225`). Slicing a view returns a fresh `List<T>` its caller owns, so `view[:]` is the way to
+get a mutable copy. A view is the collection itself, not a copy or a wrapper: whoever holds the mutable reference still
+changes it, and every view sees those changes. It promises what this reference does, not that the collection is
+immutable; a view handed to `Any` and tested with `is List` is the List again. At runtime a view's contract is the raw
+`List` or `Map` — the element types are not kept, since a covariant view must not let a backend assume the storage of
+the collection it was taken from — so typed IL handles views as dynamic collections.
 
 Collection literals allocate and are forbidden in real-time callbacks. List indexed replacement is allocation-free;
 Map insertion and growing operations remain forbidden there. The reference implementation supports allocation-free

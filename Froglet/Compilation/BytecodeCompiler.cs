@@ -879,6 +879,7 @@ internal sealed partial class BytecodeCompiler
 
         if (target is IndexExpressionSyntax index)
         {
+            ValidateReadOnlyIndexWrite(index.Receiver, index.Span);
             ValidateIndexType(index.Receiver, index.Index);
             CompileExpression(index.Receiver);
             CompileExpression(index.Index);
@@ -3136,6 +3137,7 @@ internal sealed partial class BytecodeCompiler
         IndexAssignmentExpressionSyntax assignment,
         bool valueRequired = true)
     {
+        ValidateReadOnlyIndexWrite(assignment.Target.Receiver, assignment.Target.Span);
         if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
         {
             ValidateListElementAssignment(assignment.Target.Receiver, assignment.Expression);
@@ -3948,6 +3950,7 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileMemberMethodCall(CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess)
     {
+        ValidateReadOnlyMethodCall(memberAccess);
         if (memberAccess.IsSafe)
         {
             CompileSafeMemberMethodCall(call, memberAccess);
@@ -4702,10 +4705,17 @@ internal sealed partial class BytecodeCompiler
 
         bool hasValidGenericArity = type.BaseName switch
         {
-            FletTypeFacts.List or FletTypeFacts.Optional => type.TypeArguments.Count == 1,
-            FletTypeFacts.Map or FletTypeFacts.Result => type.TypeArguments.Count == 2,
+            FletTypeFacts.List or FletTypeFacts.Optional or FletTypeFacts.ReadList => type.TypeArguments.Count == 1,
+            FletTypeFacts.Map or FletTypeFacts.Result or FletTypeFacts.ReadMap => type.TypeArguments.Count == 2,
             _ => false
         };
+        if (type.LessToken is null && type.BaseName is FletTypeFacts.ReadList or FletTypeFacts.ReadMap)
+        {
+            Report("FLET1225",
+                $"The read-only view '{type.BaseName}' needs its type arguments: " +
+                (type.BaseName == FletTypeFacts.ReadList ? "ReadList<T>." : "ReadMap<K, V>."),
+                type.Span);
+        }
         if (type.BaseName == FletTypeFacts.Result &&
             (type.LessToken is null || !hasValidGenericArity))
         {
@@ -4741,6 +4751,8 @@ internal sealed partial class BytecodeCompiler
             return genericAssignable;
         if (TryGetNewtypeAssignability(sourceTypeName, targetTypeName, out bool newtypeAssignable))
             return newtypeAssignable;
+        if (TryGetReadOnlyViewAssignability(sourceTypeName, targetTypeName, out bool viewAssignable))
+            return viewAssignable;
         bool isSourceRecord = _currentModule.Records.TryGetValue(
             FletTypeFacts.GetNonNullableTypeName(sourceTypeName), out RecordBuilder? sourceRecord);
         bool isTargetRecord = _currentModule.Records.TryGetValue(
@@ -5569,7 +5581,7 @@ internal sealed partial class BytecodeCompiler
     private string InferSliceExpressionType(SliceExpressionSyntax slice)
     {
         string receiverType = InferExpressionType(slice.Receiver);
-        return FletTypeFacts.IsListType(receiverType) ? receiverType : FletTypeFacts.Any;
+        return FletTypeFacts.IsListType(receiverType) ? GetSliceResultType(receiverType) : FletTypeFacts.Any;
     }
 
     private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index)
