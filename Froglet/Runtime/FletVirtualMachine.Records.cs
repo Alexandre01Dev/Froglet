@@ -10,6 +10,13 @@ public sealed partial class FletVirtualMachine
     internal static bool IsRuntimeValueAssignableTo(
         BytecodeModule module, FletValue value, string expectedTypeName)
     {
+        // Contracts whose answer reduces to a kind test are resolved once per name and answered here. The
+        // rest fall through to the full check below, unchanged, so this can only make an existing answer
+        // cheaper and never a new one.
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(expectedTypeName);
+        if (resolved.Shape != FletRuntimeTypeCheck.Kind.Unresolved)
+            return resolved.Accepts(value);
+
         while (true)
         {
             if (FletTypeFacts.IsNullableType(expectedTypeName))

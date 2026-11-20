@@ -136,10 +136,39 @@ Three things follow, none of which was visible from the kernel table alone.
    1 004 ns, so roughly 600 ns is paid per construction whatever it holds, and roughly 200 ns per field whose
    type is actually checked.
 
-What the 600 ns fixed cost is remains **not established**. One candidate was ruled out cheaply: the context
-lookup the generated IL performs is a `ConcurrentDictionary` read, tens of nanoseconds rather than hundreds.
-Attributing the rest needs a profiler; reading the code has now produced two wrong guesses in a row, and the
-numbers above are the useful part of that.
+That "600 ns fixed cost" was wrong too, and bisecting by field count said so.
+
+### What the construction cost actually is, 2026-11-20
+
+| Operation | ns above baseline | bytes |
+|---|---|---|
+| list literal of 3 | 153 | 265 |
+| record, 0 fields | **130** | 57 |
+| record, 1 `Any` field | 589 | 161 |
+| record, 1 `Int` field | 622 | 161 |
+| record, 2 `Int` fields | 1 114 | 241 |
+| record, 4 `Int` fields | 2 031 | 401 |
+
+There is no fixed cost to speak of: a record with no fields costs about what a list literal costs, and the
+rest is **linear in the field count, roughly 470 ns a field**. A field typed `Any` cost the same as one typed
+`Int`, so the price was paid per field whatever its declared type — which is what identified it as the
+per-field runtime contract check rather than anything about allocation or the helper-call path.
+
+Resolving that contract once per type name instead of re-reading its name on every check gives:
+
+| Runtime | before | after | allocation |
+|---|---|---|---|
+| Froglet IL | 143.6 ms | **114.7 ms** | unchanged, 6.43x C# |
+| Froglet VM | 351.0 ms | **295.2 ms** | unchanged, 6.14x C# |
+| ns per bytecode instruction | 20.53 | **17.26** | |
+
+Allocation is unchanged on purpose: that change removes work, not objects. Taken with the prefix fix earlier
+the same day, the IL tier went from 180.8 ms to 114.7 ms on this kernel and the VM from 401.8 ms to 295.2 ms,
+while what the IL tier allocates fell from 12.14x the native column to 6.43x.
+
+Method note, since it cost three wrong diagnoses to learn: the arena was the assumed target and was not the
+right one, the cost was assumed to be either shared or in the IL tier and was both, and the fixed cost
+assumed from one table did not exist. Each was corrected by a measurement rather than by more reading.
 
 The typed IL backend also supports exact-width signed and unsigned integers plus `Float32`/`Float64`, but this first
 kernel intentionally keeps the original `Int` workload for stable historical comparisons. Numeric-width and
