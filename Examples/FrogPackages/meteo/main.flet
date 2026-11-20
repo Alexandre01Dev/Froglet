@@ -1,0 +1,6 @@
+// Run with: frog run
+import json.{champ, champDecore};
+import json.format.{objet};
+
+var bulletin = objet(champ("ville", "Lyon"), champDecore("ciel", "ensoleillé"));
+print(bulletin);

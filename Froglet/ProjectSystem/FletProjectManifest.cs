@@ -16,7 +16,7 @@ public sealed class FletProjectManifest
         IReadOnlyList<string>? packageReferences = null,
         FletEdition edition = FletEdition.Gradual,
         IReadOnlyDictionary<string, object?>? directives = null,
-        IReadOnlyList<string>? nativeLibraries = null)
+        FletPackageMetadata? package = null)
     {
         FilePath = filePath;
         AutoIncludes = autoIncludes.Select(include => include.ModuleName).ToArray();
@@ -26,14 +26,21 @@ public sealed class FletProjectManifest
         PackageReferences = packageReferences ?? Array.Empty<string>();
         Edition = edition;
         Directives = directives ?? new Dictionary<string, object?>(StringComparer.Ordinal);
-        NativeLibraries = nativeLibraries ?? Array.Empty<string>();
+        Package = package ?? FletPackageMetadata.Empty;
     }
 
+    /// <summary>The library-package lines of the manifest: identity, metadata, dependencies and native libraries.</summary>
+    public FletPackageMetadata Package { get; }
+
     /// <summary>
-    /// The native libraries this project's <c>extern</c> declarations may load, one <c>native &lt;library&gt;</c>
-    /// line each. A library not listed here is a compile error (FLET1851) in a project-governed compilation.
+    /// The native libraries this project's <c>extern</c> declarations may load: every library a
+    /// <c>native</c> line names, whether <c>native &lt;library&gt;</c> or the per-platform
+    /// <c>native &lt;library&gt; &lt;platform&gt; &lt;path&gt;</c> form.
     /// </summary>
-    public IReadOnlyList<string> NativeLibraries { get; }
+    public IReadOnlyList<string> NativeLibraries => Package.NativeLibraryNames;
+
+    /// <summary>The library dependencies declared with <c>dependency &lt;name&gt; &lt;range&gt;</c>, in manifest order.</summary>
+    public IReadOnlyList<FletProjectDependency> Dependencies => Package.Dependencies;
 
     /// <summary>The project edition from <c>edition gradual|strict</c>; <see cref="FletEdition.Gradual"/> by default.</summary>
     /// <remarks>Stored only: the strict edition has no semantics yet.</remarks>
@@ -84,6 +91,17 @@ public sealed class FletProjectManifest
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(sourceFilePath);
         return FletProjectManifestLoader.Discover(sourceFilePath, directiveProviders);
+    }
+
+    /// <summary>
+    /// Parses the manifest of a library package as a consumer sees it: lines a host directive
+    /// provider would claim in the package's own project are skipped rather than reported.
+    /// </summary>
+    public static FletProjectManifestResult ParsePackageManifest(string text, string filePath = DefaultFileName)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        return FletProjectManifestLoader.ParseDependencyManifest(text, filePath);
     }
 
     public static FletProjectManifestResult Parse(string text, string filePath = DefaultFileName)

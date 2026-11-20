@@ -879,7 +879,17 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not grow.");
         return false;
     }
-    void *items = malloc((size_t)grown * element);
+    /* The first growth leaves the inline storage, which belongs to the cell, so it copies. Every later one
+     * is a realloc: the allocator can often extend the block where it is, and when it cannot it moves it
+     * itself, which measured a few percent faster than malloc, memcpy and free on a 300 000-element list. */
+    void *items;
+    if (list->items == (void *)(list + 1)) {
+        items = malloc((size_t)grown * element);
+        if (items != NULL && list->count > 0)
+            memcpy(items, list->items, (size_t)list->count * element);
+    } else {
+        items = realloc(list->items, (size_t)grown * element);
+    }
     if (items == NULL) {
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet list could not grow.");
         return false;
@@ -887,10 +897,6 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
     /* Counted like any cell: a growing list's array is memory taken from the system, and leaving it out
      * made a 300 000-element list report zero bytes. */
     FROGLET_ON_ALLOCATE((size_t)grown * element);
-    if (list->count > 0)
-        memcpy(items, list->items, (size_t)list->count * element);
-    if (list->items != (void *)(list + 1))
-        free(list->items);
     list->items = items;
     list->capacity = grown;
     return true;
@@ -905,6 +911,21 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
  * The element position an index names, or -1 with the given failure. A negative index counts from the end,
  * as it does on the virtual machine; the arithmetic cannot overflow because the count is non-negative.
  */
+/*
+ * The same check against a count the caller already holds — a loop whose list cannot change length keeps
+ * it in a register. The common case, a non-negative index in bounds, is one unsigned comparison; a
+ * negative index still counts from the end, as everywhere else.
+ */
+static inline int64_t froglet_list_slot_counted(
+        int64_t count, int64_t index, const char *code, const char *message, FrogletStatus *status) {
+    if ((uint64_t)index < (uint64_t)count)
+        return index;
+    if (index < 0 && index + count >= 0)
+        return index + count;
+    froglet_fail(status, code, message);
+    return -1;
+}
+
 static inline int64_t froglet_list_slot(
         const FrogletList *list, int64_t index, const char *code, const char *message, FrogletStatus *status) {
     if (index < 0)

@@ -424,6 +424,255 @@ public sealed class CBackendTests
             return checksum;
         }
         """, 20)]
+    // A local lent to the stack and then overwritten before the loan is read: the old list must outlive the
+    // assignment that drops it, exactly as it does in the virtual machine.
+    [InlineData("""
+        fun pick(first: List<Int>, second: List<Int>): Int { return first[0] * 100 + second[0]; }
+        fun kernel(iterations: Int): Int {
+            List<Int> a = [iterations, 2];
+            List<Int> b = [7];
+            return pick(a, a = b);
+        }
+        """, 4)]
+    // The same with an index reference: the list the reference captured is dropped by its own right-hand side.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            List<Int> kept = values;
+            List<Int> other = [40, 50];
+            values[0] = (values = other).length + iterations;
+            return kept[0] * 100 + values[0];
+        }
+        """, 5)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            List<Int> other = [40, 50];
+            values[0] = (values = other).length + iterations;
+            return values[0];
+        }
+        """, 5)]
+    // A loan read twice, then overwritten: the second read takes the list, a later push at the same depth
+    // drops it, and a new list of the same size could reuse the cell while the first loan is still unread.
+    [InlineData("""
+        fun pick(first: List<Int>, second: Int): Int { return first[0] * 100 + second; }
+        fun kernel(iterations: Int): Int {
+            List<Int> a = [iterations, 2];
+            List<Int> b = [7];
+            return pick(a, a.length + (a = b).length + [9, 9].length + [8, 8][0]);
+        }
+        """, 4)]
+    [InlineData("""
+        fun pick(first: List<Int>, second: Int, third: Int): Int { return first[0] * 10000 + second * 100 + third; }
+        fun kernel(iterations: Int): Int {
+            List<Int> a = [iterations, 2];
+            List<Int> b = [7];
+            return pick(a, a.length, (a = b).length + [9, 9].length + [8, 8][0]);
+        }
+        """, 4)]
+    // The loan's owner taken by a second read, then dropped when a call result lands in the same owning slot,
+    // and its cell reused by the next list of the same size before the loan is read.
+    [InlineData("""
+        fun same(count: Int, values: List<Int>): List<Int> { return values; }
+        fun pick(first: List<Int>, second: List<Int>): Int {
+            List<Int> fresh = [5, 5];
+            return first[0] * 10000 + second[0] * 100 + fresh[0];
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> a = [iterations, 2];
+            List<Int> b = [7];
+            return pick(a, same(a.length, a = b));
+        }
+        """, 4)]
+    // A lent list held by an index reference whose right-hand side makes the lending local let go of it:
+    // first by a read that takes it, then by an assignment. The write still lands in the old list.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            List<Int> kept = values;
+            List<Int> other = [40, 50];
+            values[0] = values.length + (values = other).length + iterations;
+            return kept[0] * 100 + values[0] + values.length;
+        }
+        """, 4)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            List<Int> other = [40, 50];
+            values[0] = values.length + (values = other).length + [9, 9, 9].length + iterations;
+            return values[0] + values.length;
+        }
+        """, 4)]
+    // A calm loop's element writes bump the version once, when it is left: by its condition, by a break, or
+    // by a return — and an iteration over the same list still sees the change at its next step (FLET2504).
+    // The module also runs kernel(1) when it initialises, so each case writes only for larger arguments.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3];
+            Int total = 0;
+            for (value in values) {
+                total += value;
+                Int i = 0;
+                while (i < iterations - 1) {
+                    values[0] = i;
+                    i += 1;
+                }
+            }
+            return total;
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [5, 6, 7];
+            Int total = 0;
+            for (value in values) {
+                total += value;
+                Int i = 0;
+                while (true) {
+                    if (iterations > 1) {
+                        values[1] = 9;
+                    }
+                    if (i >= iterations) {
+                        break;
+                    }
+                    i += 1;
+                }
+            }
+            return total;
+        }
+        """, 3)]
+    [InlineData("""
+        fun bump(values: List<Int>, count: Int): Int {
+            Int i = 0;
+            while (i < values.length) {
+                if (count > 1) {
+                    values[i] = values[i] + 1;
+                }
+                if (i == count) {
+                    return i;
+                }
+                i += 1;
+            }
+            return -1;
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3, 4];
+            Int total = 0;
+            for (value in values) { total += value + bump(values, iterations); }
+            return total;
+        }
+        """, 2)]
+    [InlineData("""
+        fun bump(values: List<Int>, count: Int): Int {
+            Int i = 0;
+            while (i < values.length) {
+                values[i] = values[i] + count;
+                i += 1;
+            }
+            return values[0];
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3, 4];
+            Int first = bump(values, iterations);
+            Int total = 0;
+            for (value in values) { total += value; }
+            return total * 100 + first;
+        }
+        """, 3)]
+    // Bounds checked against the count a calm loop holds in a register: negative indices still count from the
+    // end, and one past either end is still FLET2501, for reads and for writes.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            Int total = 0;
+            Int i = 0;
+            while (i < iterations) {
+                total += values[0 - i - 1];
+                i += 1;
+            }
+            return total;
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            Int total = 0;
+            Int i = 0;
+            while (i < iterations) {
+                total += values[0 - i - 1];
+                i += 1;
+            }
+            return total;
+        }
+        """, 4)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            Int i = 0;
+            while (i < iterations) {
+                values[i] = values[i] * 2;
+                i += 1;
+            }
+            return values[0] + values[1] + values[2];
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 20, 30];
+            Int i = 0;
+            while (i < iterations) {
+                values[i] = values[i] * 2;
+                i += 1;
+            }
+            return values[0] + values[1] + values[2];
+        }
+        """, 4)]
+    // An append loop keeps its list's header in registers: the count and version are written back when it
+    // is left normally, by a return inside it, and by a failure inside it (an overflow after some appends).
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            Int index = 0;
+            while (index < iterations) {
+                values.add(index * 3);
+                index += 1;
+            }
+            Int total = 0;
+            for (value in values) { total += value; }
+            return total * 1000 + values.length;
+        }
+        """, 300)]
+    [InlineData("""
+        fun fill(values: List<Int>, count: Int): Int {
+            Int index = 0;
+            while (true) {
+                values.add(index);
+                if (index == count) {
+                    return index;
+                }
+                index += 1;
+            }
+            return -1;
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [7];
+            Int last = fill(values, iterations);
+            return values.length * 1000 + values[values.length - 1] * 10 + last;
+        }
+        """, 37)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            Int index = 0;
+            Int big = 9223372036854775800;
+            while (index < 20) {
+                values.add(index);
+                big = big + (iterations - 1);
+                index += 1;
+            }
+            return values.length;
+        }
+        """, 3)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)

@@ -1,0 +1,193 @@
+using System.Text;
+using Froglet.Diagnostics;
+using Froglet.Text;
+
+namespace Froglet.ProjectSystem;
+
+/// <summary>
+/// One library package installed in <c>.frog/packages/&lt;name&gt;/</c>. Its folder is a source root
+/// that owns the <see cref="Name"/> namespace: <c>import json.{parse}</c> reads <c>json.flet</c> and
+/// <c>import json.lexer.{scan}</c> reads <c>json/lexer.flet</c>.
+/// </summary>
+public sealed class FletInstalledPackage
+{
+    internal FletInstalledPackage(
+        string name,
+        string version,
+        string rootDirectory,
+        IReadOnlyList<string> dependencies,
+        FletProjectManifest manifest)
+    {
+        Name = name;
+        Version = version;
+        RootDirectory = rootDirectory;
+        Dependencies = dependencies;
+        Manifest = manifest;
+    }
+
+    public string Name { get; }
+
+    public string Version { get; }
+
+    /// <summary>The absolute package folder; its modules resolve relative to it.</summary>
+    public string RootDirectory { get; }
+
+    /// <summary>The packages this one may import: exactly the ones its manifest declares.</summary>
+    public IReadOnlyList<string> Dependencies { get; }
+
+    /// <summary>The package's own manifest; its <c>include</c> lines are the auto-includes of its modules.</summary>
+    public FletProjectManifest Manifest { get; }
+
+    /// <summary>The package's native library declarations, with paths made absolute.</summary>
+    public IReadOnlyList<FletNativeLibrary> NativeLibraries =>
+        Manifest.Package.NativeLibraries
+            .Select(library => library with { Path = Path.GetFullPath(Path.Combine(RootDirectory, library.Path)) })
+            .ToArray();
+}
+
+/// <summary>
+/// The library packages one project compiles against, read from <c>frog.lock</c> and checked against
+/// what is actually unpacked in <c>.frog/packages</c>. Nothing here downloads or writes: an absent,
+/// stale or incomplete install is a diagnostic telling the user to run <c>frog install</c>.
+/// Diagnostics: FLET1730 missing lock, FLET1731 unreadable lock, FLET1732 lock out of date with the
+/// manifest, FLET1733 package missing or different from the lock.
+/// </summary>
+public sealed class FletInstalledPackageSet
+{
+    private readonly Dictionary<string, FletInstalledPackage> _byName;
+
+    private FletInstalledPackageSet(
+        IReadOnlyList<FletInstalledPackage> packages,
+        IReadOnlyList<string> directDependencies)
+    {
+        Packages = packages;
+        DirectDependencies = directDependencies;
+        _byName = packages.ToDictionary(package => package.Name, StringComparer.Ordinal);
+    }
+
+    public static FletInstalledPackageSet Empty { get; } = new([], []);
+
+    /// <summary>Every installed package of the graph, ordered by name.</summary>
+    public IReadOnlyList<FletInstalledPackage> Packages { get; }
+
+    /// <summary>The packages the project itself may import: its manifest's dependencies.</summary>
+    public IReadOnlyList<string> DirectDependencies { get; }
+
+    public bool TryGet(string name, out FletInstalledPackage? package) => _byName.TryGetValue(name, out package);
+
+    /// <summary>
+    /// Loads the installed packages of the project whose manifest is <paramref name="manifest"/>.
+    /// Returns <see cref="Empty"/> when the project neither declares dependencies nor has a lock.
+    /// </summary>
+    public static FletInstalledPackageSet? Load(FletProjectManifest manifest, DiagnosticBag diagnostics)
+    {
+        ArgumentNullException.ThrowIfNull(manifest);
+        ArgumentNullException.ThrowIfNull(diagnostics);
+        string projectDirectory = Path.GetDirectoryName(Path.GetFullPath(manifest.FilePath))!;
+        string lockPath = FletPackageLayout.LockPath(projectDirectory);
+        SourceText manifestSource = SourceText.From(SafeRead(manifest.FilePath), manifest.FilePath);
+        TextSpan anchor = new(0, 0);
+        IReadOnlyList<FletProjectDependency> declared = manifest.Dependencies;
+
+        if (!File.Exists(lockPath))
+        {
+            if (declared.Count == 0)
+                return Empty;
+            diagnostics.Report("FLET1730",
+                $"The project declares {Plural(declared.Count, "dependency", "dependencies")} but has no " +
+                $"{FletPackageLayout.LockFileName}; run 'frog install'.",
+                manifestSource, SpanOfLine(manifestSource, declared[0].Line));
+            return null;
+        }
+
+        SourceText lockSource = SourceText.From(SafeRead(lockPath), lockPath);
+        FletDependencyLock? packageLock;
+        try
+        {
+            packageLock = FletDependencyLock.Read(File.ReadAllBytes(lockPath), out string? error);
+            if (packageLock is null)
+            {
+                diagnostics.Report("FLET1731", $"{FletPackageLayout.LockFileName} is invalid: {error}.", lockSource, anchor);
+                return null;
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            diagnostics.Report("FLET1731", $"Unable to read {FletPackageLayout.LockFileName}: {exception.Message}",
+                lockSource, anchor);
+            return null;
+        }
+
+        if (!packageLock.MatchesManifest(declared))
+        {
+            diagnostics.Report("FLET1732",
+                $"{FletPackageLayout.LockFileName} does not match the dependencies of froglet.fletproj; run 'frog install'.",
+                manifestSource, declared.Count > 0 ? SpanOfLine(manifestSource, declared[0].Line) : anchor);
+            return null;
+        }
+
+        int errors = diagnostics.Count;
+        List<FletInstalledPackage> packages = [];
+        foreach (FletLockedLibrary locked in packageLock.Packages)
+        {
+            string root = FletPackageLayout.PackageDirectory(projectDirectory, locked.Name);
+            string packageManifestPath = Path.Combine(root, FletProjectManifest.DefaultFileName);
+            if (!File.Exists(packageManifestPath))
+            {
+                diagnostics.Report("FLET1733",
+                    $"Package '{locked.Name}' {locked.Version} is not installed; run 'frog install'.", lockSource, anchor);
+                continue;
+            }
+
+            FletProjectManifestResult result = FletProjectManifestLoader.ParseDependencyManifest(
+                SafeRead(packageManifestPath), packageManifestPath);
+            if (!result.IsSuccess)
+            {
+                diagnostics.AddRange(result.Diagnostics);
+                continue;
+            }
+
+            FletPackageMetadata metadata = result.Manifest!.Package;
+            if (!string.Equals(metadata.Name, locked.Name, StringComparison.Ordinal) ||
+                metadata.Version?.ToString() != locked.Version)
+            {
+                diagnostics.Report("FLET1733",
+                    $"The installed '{locked.Name}' is {metadata.Name ?? "?"} {metadata.Version?.ToString() ?? "?"}, " +
+                    $"but {FletPackageLayout.LockFileName} pins {locked.Version}; run 'frog install'.", lockSource, anchor);
+                continue;
+            }
+
+            packages.Add(new FletInstalledPackage(
+                locked.Name,
+                locked.Version,
+                Path.GetFullPath(root),
+                metadata.Dependencies.Select(dependency => dependency.Name).ToArray(),
+                result.Manifest));
+        }
+
+        if (diagnostics.Count != errors)
+            return null;
+        return new FletInstalledPackageSet(packages, declared.Select(dependency => dependency.Name).ToArray());
+    }
+
+    private static string Plural(int count, string one, string many) => count == 1 ? $"1 {one}" : $"{count} {many}";
+
+    private static string SafeRead(string path)
+    {
+        try
+        {
+            return File.ReadAllText(path, Encoding.UTF8);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            return string.Empty;
+        }
+    }
+
+    private static TextSpan SpanOfLine(SourceText source, int line)
+    {
+        if (line < 1 || line > source.LineCount)
+            return new TextSpan(0, 0);
+        return TextSpan.FromBounds(source.GetLineStart(line - 1), source.GetLineEnd(line - 1));
+    }
+}
