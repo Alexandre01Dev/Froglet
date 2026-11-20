@@ -1,0 +1,85 @@
+using System.Text;
+using Froglet.Compilation.Il;
+using Froglet.Runtime;
+
+namespace Froglet.Compilation.C;
+
+/// <summary>
+/// How a typed Froglet value becomes a C type, and the identifiers the emitted C uses.
+/// </summary>
+/// <remarks>
+/// The mapping goes through <see cref="FletNumericType"/>'s own description of a number — its bit width,
+/// whether it is an integer, whether it is signed — and never through <c>IlValueType.ClrType</c>. That
+/// distinction is the point of this file. The typed IR was built for the IL tier and names its types with
+/// <see cref="Type"/>, which is a .NET concept; the numeric facts beside it are backend-neutral, so the C
+/// backend reads those and treats the CLR type as nothing more than a discriminator it never emits.
+/// </remarks>
+internal static class CTypeNames
+{
+    /// <summary>The C type for a typed value, or <see langword="null"/> when there is no scalar for it.</summary>
+    internal static string? TryGetScalarType(IlValueType type)
+    {
+        if (type.IsReference || type.IsDynamic || type.IsString || type.IsNull)
+            return null;
+        if (type.IsBoolean)
+            return "bool";
+        if (type.IsVoid)
+            return "void";
+        if (type.NumericType is not { } numeric)
+            return null;
+
+        return numeric switch
+        {
+            { IsInteger: true, IsSigned: true } => $"int{numeric.BitWidth}_t",
+            { IsInteger: true } => $"uint{numeric.BitWidth}_t",
+            { BitWidth: 32 } => "float",
+            { BitWidth: 64 } => "double",
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// The suffix the runtime helpers are named with, so <c>froglet_add_i64</c> is reached from a type rather
+    /// than from a table that could fall out of step with the header.
+    /// </summary>
+    internal static string? TryGetHelperSuffix(IlValueType type)
+    {
+        if (type.NumericType is not { } numeric)
+            return null;
+
+        return numeric switch
+        {
+            { IsInteger: true, IsSigned: true } => $"i{numeric.BitWidth}",
+            { IsInteger: true } => $"u{numeric.BitWidth}",
+            { BitWidth: 32 } => "f32",
+            { BitWidth: 64 } => "f64",
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// A C identifier for a Froglet function. The function id is part of the name because Froglet permits
+    /// names a C identifier cannot carry, and because two functions may sanitise to the same text.
+    /// </summary>
+    internal static string FunctionName(string frogletName, int functionId)
+    {
+        StringBuilder builder = new("flet_", frogletName.Length + 12);
+        foreach (char character in frogletName)
+        {
+            builder.Append(char.IsAsciiLetterOrDigit(character) ? character : '_');
+        }
+
+        return builder.Append('_').Append(functionId).ToString();
+    }
+
+    /// <summary>The C local holding a local slot.</summary>
+    internal static string LocalName(int slot) => $"v{slot}";
+
+    /// <summary>
+    /// The C local holding one operand-stack slot. A stack slot is named by its depth *and* its type, because
+    /// the same depth carries different types on different paths through a function and a union would make
+    /// the emitted C unreadable for no gain — the compiler coalesces the unused ones.
+    /// </summary>
+    internal static string StackName(int depth, string cType) =>
+        $"s{depth}_{cType.Replace("_t", string.Empty, StringComparison.Ordinal)}";
+}
