@@ -4663,7 +4663,7 @@ internal sealed partial class BytecodeCompiler
         foreach (TypeReferenceSyntax argument in type.TypeArguments)
             ValidateTypeReference(argument);
 
-        if (type.IsNullable && type.BaseName is FletTypeFacts.Null or FletTypeFacts.Void or FletTypeFacts.Optional)
+        if (type.IsNullable && !FletTypeFacts.AcceptsNullableSuffix(type.BaseName))
         {
             Report(
                 "FLET1235",
@@ -4671,12 +4671,8 @@ internal sealed partial class BytecodeCompiler
                 type.Span);
         }
 
-        bool hasValidGenericArity = type.BaseName switch
-        {
-            FletTypeFacts.List or FletTypeFacts.Optional => type.TypeArguments.Count == 1,
-            FletTypeFacts.Map or FletTypeFacts.Result => type.TypeArguments.Count == 2,
-            _ => false
-        };
+        int expectedTypeArguments = FletTypeFacts.GetTypeArgumentCount(type.BaseName);
+        bool hasValidGenericArity = expectedTypeArguments > 0 && type.TypeArguments.Count == expectedTypeArguments;
         if (type.BaseName == FletTypeFacts.Result &&
             (type.LessToken is null || !hasValidGenericArity))
         {

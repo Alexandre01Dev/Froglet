@@ -80,6 +80,41 @@ public static partial class FletTypeFacts
         [Int8Type, Int16Type, Int32Type, Int64Type, UInt8Type, UInt16Type, UInt32Type, UInt64Type,
             Float32Type, Float64Type];
 
+    // The non-numeric names IsBuiltIn accepts written bare. Kept as one array, read both by IsBuiltIn and by
+    // BuiltInTypeNames, so the checker and anything that lists types to a user (the language server's completion)
+    // cannot disagree about which names exist. IsBuiltIn scans it linearly: fifteen ordinal comparisons, most
+    // rejected on length, cost less than building any set.
+    private static readonly string[] NamedBuiltInTypes =
+        [Any, Null, Bool, Number, String, List, Map, Optional, Void, Error, Disposable, Duration, Angle, Length, LengthUnit];
+
+    /// <summary>
+    /// Gets every built-in type name a source file can write in a type position without declaring it.
+    /// </summary>
+    /// <remarks>
+    /// The named built-ins, every name and alias of the numeric table (<c>Int</c>, <c>Byte</c> and <c>Float</c>
+    /// included), and <see cref="Result"/>, which the compiler resolves through its prelude enum rather than through
+    /// <see cref="IsBuiltIn"/> but which a user writes exactly like any other built-in. <c>Future</c> and
+    /// <c>Never</c> are absent on purpose: the checker produces them, a source file cannot name them.
+    /// </remarks>
+    public static IReadOnlyList<string> BuiltInTypeNames { get; } =
+        [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result];
+
+    /// <summary>
+    /// Gets how many type arguments a built-in generic takes when written with them, or zero for a type that
+    /// takes none.
+    /// </summary>
+    public static int GetTypeArgumentCount(string baseTypeName) => baseTypeName switch
+    {
+        List or Optional => 1,
+        Map or Result => 2,
+        _ => 0
+    };
+
+    /// <summary>Returns whether a built-in type name accepts the <c>?</c> nullable suffix.</summary>
+    /// <remarks><c>Null?</c>, <c>Void?</c> and <c>Optional&lt;T&gt;?</c> are invalid or redundant (FLET1235).</remarks>
+    public static bool AcceptsNullableSuffix(string baseTypeName) =>
+        baseTypeName is not (Null or Void or Optional);
+
     /// <summary>Returns whether a name identifies a built-in Froglet type.</summary>
     public static bool IsBuiltIn(string typeName)
     {
@@ -87,9 +122,7 @@ public static partial class FletTypeFacts
             return true;
 
         string nonNullableTypeName = GetNonNullableTypeName(typeName);
-        return nonNullableTypeName is
-            Any or Null or Bool or Number or String or List or Map or Optional or Void or Error or
-            Disposable or Duration or Angle or Length or LengthUnit ||
+        return Array.IndexOf(NamedBuiltInTypes, nonNullableTypeName) >= 0 ||
             TryGetNumericType(nonNullableTypeName, out _) ||
             TryGetListElementType(nonNullableTypeName, out _) ||
             TryGetMapTypes(nonNullableTypeName, out _, out _) ||
