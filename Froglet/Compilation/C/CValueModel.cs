@@ -141,6 +141,11 @@ internal static class CValueModel
         if (TryResolveRecordByDisplayName(module, typeName, out _))
             return true;
 
+        // A list is representable inside the unit. At the entry point it is not: a host could hand over a
+        // list whose elements are not the type the signature names, and nothing native could tell.
+        if (TryGetListElement(module, typeName) is not null)
+            return !atBoundary;
+
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(typeName);
         return resolved.Shape switch
         {
@@ -199,6 +204,53 @@ internal static class CValueModel
             TryGetTypedFieldCTypes(module, module.Records[recordId]) is not null
                 ? recordId
                 : -1;
+    }
+
+    /// <summary>
+    /// How a list's elements are laid out natively: their C type, the record they are when they are records,
+    /// the static definition table naming the list's element type, and the element's own Froglet type.
+    /// </summary>
+    internal sealed record ListElement(string CType, int RecordId, string DefinitionName, IlValueType ElementType)
+    {
+        internal bool IsRecord => RecordId >= 0;
+    }
+
+    /// <summary>
+    /// The element layout of a list type, or null when the native runtime has none: the list or its elements
+    /// nullable, or an element that is not a scalar or a scalar record. Those elements hold no references,
+    /// which is what keeps a list's count exact — a list of them cannot reach itself.
+    /// </summary>
+    internal static ListElement? TryGetListElement(BytecodeModule module, string? typeName)
+    {
+        if (string.IsNullOrEmpty(typeName) || typeName.EndsWith('?') ||
+            !FletTypeFacts.TryGetListElementType(typeName, out string element) || element.EndsWith('?'))
+        {
+            return null;
+        }
+
+        IlValueType elementType = IlValueType.FromDynamic(element);
+        if (TryGetDynamicScalarType(module, element) is { } scalar)
+            return new ListElement(scalar, -1, $"flet_list_{scalar.Replace("_t", string.Empty, StringComparison.Ordinal)}", elementType);
+
+        int recordId = TryGetByValueRecord(module, elementType);
+        return recordId >= 0
+            ? new ListElement(RecordValueName(recordId), recordId, $"flet_list_record_{recordId}", elementType)
+            : null;
+    }
+
+    /// <summary>The static definition of a list element type, as C.</summary>
+    internal static string RenderListDefinition(BytecodeModule module, ListElement element)
+    {
+        string kind = element.IsRecord ? "FROGLET_RECORD" : element.CType switch
+        {
+            "int64_t" => "FROGLET_INTEGER",
+            "double" => "FROGLET_FLOAT",
+            _ => "FROGLET_BOOL"
+        };
+        string name = element.IsRecord ? $"List<{module.Records[element.RecordId].Name}>" : $"List<{element.CType}>";
+        string record = element.IsRecord ? $"&{RecordDefinitionName(element.RecordId)}" : "NULL";
+        return $"FROGLET_MAYBE_UNUSED static const FrogletListDef {element.DefinitionName} = " +
+            $"{{ \"{name}\", {kind}, (uint16_t)sizeof({element.CType}), {record} }};";
     }
 
     /// <summary>The member name of one field inside a typed cell.</summary>

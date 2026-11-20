@@ -271,6 +271,48 @@ What this does **not** say: anything about allocation. This kernel allocates zer
 the native backend's scope today is scalars, so the measurement that actually decides the native port — a
 record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
 
+### Native lists, stored by element type, 2026-11-20
+
+Lists of `Int`, `Float`, `Bool` and of scalar records, with their elements laid out by type in one
+contiguous array — `int64_t[]` for a `List<Int>`, an array of the record's value struct for a `List<Particle>`.
+No element is boxed and none holds a reference, so a list cannot reach itself and its count stays exact.
+Literal, index read and write, `length`, `add`, `removeAt`, `clear`, `contains`/`indexOf` on scalars, and
+`for … in` with the interpreter's modification check.
+
+| Kernel | Native C# | **Froglet native C** | C by hand | Froglet IL | Froglet VM |
+|---|---|---|---|---|---|
+| `allocation` — record, `with`, list of 3 | 3.62 ms | **1.61 ms (0.44x)** | 0.40 ms | 70.9 ms | 212.9 ms |
+| `list` — 300 000 `add`, rewrite by index, iterate | 1.60 ms | **1.20 ms (0.75x)** | 0.68 ms | 56.1 ms | 157.1 ms |
+| `particles` — 1 000 records updated in place 300 times | 1.54 ms | **0.36 ms (0.24x)** | 0.10 ms | 66.0 ms | 110.9 ms |
+
+Bytes taken from the system: `allocation` 0 natively against 33.6 MB for C#; `list` 8.39 MB natively and
+8.39 MB for C# — both grow an array of `long` by doubling, so they agree to within a few hundred bytes;
+`particles` 33 KB natively against 9.6 MB for C#, whose records are classes and allocate on every update.
+The hand-written C rows do not go through the runtime's counters, so their allocation is reported as
+unmeasured rather than as a zero.
+
+`allocation` is the kernel this whole investigation started from, and the first time the native backend could
+run it at all. Faster than C# on all three; behind hand-written C on all three, and the gaps are understood:
+
+- **`allocation`, 4x.** Each iteration's list of three comes from the pool and goes back to it. The C version
+  keeps its three integers in an array on the stack. A list that never escapes and never grows does not
+  need the heap — the next lever for lists.
+- **`particles`, 3.7x.** Every `particles[i] = …` goes through an index reference that retains the list and
+  releases it, and checks the index a second time after the read did. Borrowing the list when nothing can
+  replace it between the reference and the store, and checking the index once, are both measurable next.
+- **`list`, 1.75x.** Bounds checks on every access in a loop already bounded by `length`.
+
+Every rule the interpreter applies to a list is reproduced and pinned by a test compiled by a real C compiler
+under ASan and UBSan with the live-cell check: a negative index counts from the end, one past either end is
+FLET2501, a list changed while it is iterated is FLET2504 — including through `values[i] = …`, which moves the
+version too — `removeAt` out of bounds is FLET3002, and `clear` moves the version only when there was
+something to clear. A list element whose kind is known only at runtime is refused rather than stored: the
+interpreter keeps whatever it is given, and a typed array that failed where it succeeds would be a
+divergence.
+
+One accounting error was caught before it was published: a growing list's array was allocated without being
+counted, and a 300 000-element list reported zero bytes. It is counted now.
+
 ### Records through loops and calls: the game-loop shape, 2026-11-20
 
 Two kernels added to isolate the cases the virtual records did not yet reach, each with a C# counterpart and

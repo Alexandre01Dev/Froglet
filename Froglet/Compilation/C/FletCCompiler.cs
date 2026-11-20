@@ -116,6 +116,7 @@ public sealed class FletCCompiler
         List<string> signatures = [];
         List<string> definitions = [];
         HashSet<int> usedRecords = [];
+        Dictionary<string, CValueModel.ListElement> usedLists = new(StringComparer.Ordinal);
         CValueModel.CheckRegistry checks = new(_module, recordId => usedRecords.Add(recordId));
         foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
         {
@@ -152,6 +153,8 @@ public sealed class FletCCompiler
             signatures.Add(signature!);
             definitions.Add(definition!);
             usedRecords.UnionWith(emitter.UsedRecords);
+            foreach ((string name, CValueModel.ListElement element) in emitter.UsedLists)
+                usedLists[name] = element;
         }
 
         // Every function has emitted by now, so the set of records the unit mentions is complete — but a
@@ -168,6 +171,13 @@ public sealed class FletCCompiler
         if (tables!.Length > 0)
             source.Append(tables);
         source.Append(checks.Render());
+
+        // List element definitions come after the record tables: a list of records names its record's
+        // definition and sizes its elements by the record's value struct.
+        foreach (CValueModel.ListElement element in usedLists.Values.OrderBy(element => element.DefinitionName, StringComparer.Ordinal))
+            source.AppendLine(CValueModel.RenderListDefinition(_module, element));
+        if (usedLists.Count > 0)
+            source.AppendLine();
         foreach (string signature in signatures)
             source.Append(signature).AppendLine(";");
         source.AppendLine();
