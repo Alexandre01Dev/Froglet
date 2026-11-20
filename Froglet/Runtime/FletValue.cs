@@ -141,6 +141,20 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal static FletValue FromRecord(FletRecordDefinition definition, IReadOnlyList<FletValue> fields) =>
         new(FletValueKind.Record, reference: new FletRecordValue(definition, fields));
 
+    /// <summary>
+    /// Wraps a record value that already exists. Free, where <see cref="FromRecord(FletRecordDefinition,
+    /// IReadOnlyList{FletValue})"/> would build a second one over a copy of the same fields.
+    /// </summary>
+    internal static FletValue FromRecordValue(FletRecordValue value) =>
+        new(FletValueKind.Record, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    /// <summary>
+    /// Builds a record over an array the caller gives up, saving the defensive copy. The array must be
+    /// freshly allocated and unreachable from anywhere else.
+    /// </summary>
+    internal static FletValue FromRecordOwning(FletRecordDefinition definition, FletValue[] ownedFields) =>
+        new(FletValueKind.Record, reference: FletRecordValue.Adopt(definition, ownedFields));
+
     internal FletRecordValue AsRecord() => Kind == FletValueKind.Record
         ? (FletRecordValue)_reference!
         : throw new InvalidOperationException($"Expected Record, found {Kind}.");

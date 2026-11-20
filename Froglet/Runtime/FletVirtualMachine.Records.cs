@@ -90,7 +90,9 @@ public sealed partial class FletVirtualMachine
         }
         Array.Clear(_stack, start, count);
         _stackPointer = start;
-        Push(FletValue.FromRecord(definition, fields));
+        // `fields` was copied off the stack a moment ago and is reachable from nowhere else, so the record
+        // takes it rather than copying it a second time.
+        Push(FletValue.FromRecordOwning(definition, fields));
         return null;
     }
 
@@ -103,7 +105,7 @@ public sealed partial class FletVirtualMachine
         if (receiver.Kind != FletValueKind.Record ||
             !ReferenceEquals(receiver.AsRecord().Definition, definition))
             return Error("FLET2005", $"Expected record '{definition.Name}'.", instruction.Span);
-        Push(FletValue.FromRecord(definition, receiver.AsRecord().Fields));
+        Push(FletValue.FromRecordValue(receiver.AsRecord().Duplicate()));
         return null;
     }
 
@@ -134,8 +136,8 @@ public sealed partial class FletVirtualMachine
             return Error("FLET2005", $"Record field '{definition.Name}.{field.Name}' expects '{field.TypeName}', " +
                 $"found '{FletTypeFacts.GetTypeName(value)}'.", instruction.Span);
         }
-        FletRecordValue updated = receiver.AsRecord().WithField(fieldIndex, value);
-        Push(FletValue.FromRecord(definition, updated.Fields));
+        // WithField already cloned the fields; rebuilding from them would have made a third copy.
+        Push(FletValue.FromRecordValue(receiver.AsRecord().WithField(fieldIndex, value)));
         return null;
     }
 
