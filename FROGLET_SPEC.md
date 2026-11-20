@@ -478,8 +478,10 @@ priority, as do extensions owning `_` when the first arm is a wildcard. See §9 
 
 Comments use `//` for one line. Multi-line comments use the conventional slash-star delimiters and are not nested.
 
-A semicolon is optional when a complete statement ends at a newline, before `}`, or at end of file. Expressions may
-continue across lines inside `()`, `[]`, or after an operator.
+A semicolon is optional when a complete statement ends at a newline, before `}`, or at end of file. An expression
+continues across lines after a binary operator, after the `(` of a call or `emit`, around the `,` between its
+arguments and before its `)`, and inside `[]` and `{}` literals. A line break anywhere else ends the statement, so a
+line that starts with an operator is a statement of its own.
 
 ## 5. Values and Types
 
@@ -2080,14 +2082,14 @@ postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | re
 recordWith      = "with", "{", separators,
                   [recordUpdate, {matchSeparator, recordUpdate}, [matchSeparator]], "}" ;
 recordUpdate    = IDENTIFIER, ":", expression ;
-call            = "(", [arguments], ")", [childBlock] ;
+call            = "(", lineBreaks, [arguments, lineBreaks], ")", [childBlock] ;
 childBlock      = "{", separators, {childItem, separators}, "}" ;
 childItem       = expression | initializedLocal | childIf | childFor ;
 initializedLocal = ("var" | "const"), IDENTIFIER, [":", typeRef], "=", expression ;
 childIf         = "if", "(", expression, ")", childBlock,
                   ["else", (childIf | childBlock)] ;
 childFor        = "for", "(", IDENTIFIER, "in", forValue, ")", childBlock ;
-arguments       = argument, {",", argument} ;
+arguments       = argument, {lineBreaks, ",", lineBreaks, argument} ;
 argument        = [IDENTIFIER, ":"], ["ref"], expression ;
 memberAccess    = ".", IDENTIFIER ;
 indexAccess     = "[", expression, "]" ;
@@ -2132,7 +2134,8 @@ field-pattern syntax. `record` is contextual: it starts a declaration only when 
 `with` is contextual as a postfix copy-update before `{`, so both words remain usable as identifiers elsewhere.
 
 At statement start, a brace after the `if` header gives `ifStatement` priority over an expression statement.
-Within an `ifExpression` clause, a line break after a unary, binary, or assignment operator continues that clause.
+Line breaks may follow the operator of every binary rule above. Within an `ifExpression` clause, a line break after a
+unary or assignment operator also continues that clause.
 
 `UNIT_NUMBER` is a single lexer token. A leading `-` remains a unary operator, so `-3s` parses as negation of the
 unit literal `3s`. The `%` suffix uses the lookahead rule in §4; when it does not qualify as a suffix, `%` is the

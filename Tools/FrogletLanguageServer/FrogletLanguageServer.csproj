@@ -24,6 +24,8 @@
   <ItemGroup>
     <Content Include="../../Froglet/Interfaces/std.fleti" Link="interfaces/std.fleti"
              CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="../../Froglet/Interfaces/http.fleti" Link="interfaces/http.fleti"
+             CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Core/Scripting/FrogletBindings/Interfaces/core.fleti" Link="interfaces/core.fleti"
              CopyToOutputDirectory="PreserveNewest" />
     <Content Include="../../Studio/FrogStudio.Kernel/Scripting/Interfaces/studio.fleti" Link="interfaces/studio.fleti"

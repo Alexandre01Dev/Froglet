@@ -30,8 +30,8 @@ public sealed class HttpFletModule : IFletModule, IDisposable
 
     private const string HandlerType = "fun(HttpRequest, HttpResponse): Void";
     private const string InvalidArgument = "FLET3002";
-    private const string ListenFailed = "FLET3101";
-    private const string ExchangeFinished = "FLET3102";
+    private const string ListenFailed = "FLET3201";
+    private const string ExchangeFinished = "FLET3202";
 
     private static readonly string[] FramingHeaders =
         ["content-length", "transfer-encoding", "connection", "keep-alive", "upgrade", "te", "trailer"];

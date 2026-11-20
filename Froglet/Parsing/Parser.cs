@@ -970,15 +970,7 @@ internal sealed partial class Parser
         }
 
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ExpressionSyntax> arguments = [];
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            arguments.Add(ParseCallArgument());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
-
+        List<ExpressionSyntax> arguments = ParseCallArgumentList();
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
         return new EmitStatementSyntax(
             emitKeyword,
@@ -1318,7 +1310,7 @@ internal sealed partial class Parser
                 break;
 
             SyntaxToken operatorToken = NextToken();
-            SkipIfExpressionContinuation();
+            SkipLineBreaksAfterBinaryOperator();
             ExpressionSyntax right = ParseBinaryExpression(precedence);
             left = new BinaryExpressionSyntax(left, operatorToken, right);
         }
@@ -1424,16 +1416,7 @@ internal sealed partial class Parser
             }
 
             SyntaxToken openParenthesis = NextToken();
-            List<ExpressionSyntax> arguments = [];
-
-            while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-            {
-                arguments.Add(ParseCallArgument());
-                if (Current.Kind != SyntaxKind.CommaToken)
-                    break;
-                NextToken();
-            }
-
+            List<ExpressionSyntax> arguments = ParseCallArgumentList();
             SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
             expression = ParseTrailingChildBlock(
                 new CallExpressionSyntax(expression, openParenthesis, arguments, closeParenthesis));

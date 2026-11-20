@@ -1,0 +1,140 @@
+module http;
+
+/// Library version: 0.1.0
+/// Froglet API: V1
+
+/// Escapes &, <, >, " and ' so text can be placed inside HTML without changing its meaning.
+/// @param text Text to escape, typically something a visitor sent.
+/// Real-time: unsafe. Allocation: possible.
+native fun escapeHtml(text: String): String;
+
+/// A request being answered; valid only inside its handler.
+native type HttpRequest {
+
+    /// The request body decoded as UTF-8.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property body: String;
+
+    /// Fields of an application/x-www-form-urlencoded body by name; empty for any other body.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property form: Map;
+
+    /// Returns the value of a header, matched without regard to case, or null.
+    /// @param name Header name such as Content-Type.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun header(name: String): String?;
+
+    /// Header values by lowercased name; repeated fields are joined by ', '.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property headers: Map;
+
+    /// The request method, such as GET or POST.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property method: String;
+
+    /// Path parameters captured by the route, such as name for /frogs/{name}.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property params: Map;
+
+    /// The percent-decoded path, without the query string.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property path: String;
+
+    /// Decoded query parameters by name; the first value wins.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property query: Map;
+}
+
+/// The response to a request; valid only inside its handler.
+native type HttpResponse {
+
+    /// Sets a response header and returns this response. Framing headers belong to the server.
+    /// @param name Header name such as Cache-Control.
+    /// @param value Header value; visible ASCII only.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun header(name: String, value: String): HttpResponse;
+
+    /// Sends body as text/html in UTF-8. Escape visitor text with escapeHtml first.
+    /// @param body HTML document or fragment.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun html(body: String): Void;
+
+    /// Sends value encoded as JSON: a Map becomes an object, a List an array, a record an object.
+    /// @param value Map, List, record, String, number, Bool or null.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun json(value: Any): Void;
+
+    /// Sets the status code (200 to 599) and returns this response.
+    /// @param code Status code such as 201 or 404.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun status(code: Int): HttpResponse;
+
+    /// Sends body as text/plain in UTF-8.
+    /// @param body Response text.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun text(body: String): Void;
+}
+
+/// An HTTP/1.1 server whose routes are Froglet functions.
+native type HttpServer {
+
+    /// Creates a server with no routes; call listen to start it.
+    /// Real-time: unsafe. Allocation: possible.
+    native init();
+
+    /// Answers GET (and HEAD) requests whose path matches with handler.
+    /// @param path Route path such as /frogs/{name}.
+    /// @param handler Function called with the request and its response.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun get(path: String, handler: fun(HttpRequest, HttpResponse): Void): Void;
+
+    /// Starts accepting connections; requests are answered while the host drains its scheduler.
+    /// @param port TCP port, or 0 for any free port.
+    /// @param address Address to bind: 127.0.0.1 by default; 0.0.0.0 exposes the server to the network.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun listen(port: Int, address?: String): Void;
+
+    /// Whether the server is accepting connections.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property listening: Bool;
+
+    /// Answers requests no route matches; the response starts with status 404.
+    /// @param handler Function called with the request and its response.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun notFound(handler: fun(HttpRequest, HttpResponse): Void): Void;
+
+    /// The bound TCP port, or 0 when not listening.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property port: Int;
+
+    /// Answers POST requests whose path matches with handler.
+    /// @param path Route path such as /echo.
+    /// @param handler Function called with the request and its response.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun post(path: String, handler: fun(HttpRequest, HttpResponse): Void): Void;
+
+    /// Answers requests with any method whose path matches with handler.
+    /// @param method HTTP method such as PUT or DELETE; case-insensitive.
+    /// @param path Route path such as /frogs/{name}.
+    /// @param handler Function called with the request and its response.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun route(method: String, path: String, handler: fun(HttpRequest, HttpResponse): Void): Void;
+
+    /// Stops accepting connections. A response being written still goes out.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun stop(): Void;
+
+    /// The base URL, such as http://127.0.0.1:8080, or an empty String.
+    /// Real-time: unsafe. Allocation: possible.
+    /// Writable: no.
+    native property url: String;
+}
