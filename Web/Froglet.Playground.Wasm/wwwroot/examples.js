@@ -1,26 +1,26 @@
-// The playground's example programs. Titles are UI strings (French); every program is checked
-// by test/smoke.mjs, which runs them all and compares the exit code announced here.
+// The playground's example programs. Every one is checked by test/smoke.mjs, which runs them all and
+// compares the exit code announced here (124: stopped by the time limit in the page).
 
 export const examples = [
     {
-        id: "bonjour",
-        title: "Bonjour",
+        id: "hello",
+        title: "Hello",
         exitCode: 0,
-        source: `var nom = "Froglet";
+        source: `var name = "Froglet";
 var version = 1;
-print("Bonjour depuis \${nom} \${version} !");
+print("Hello from \${name} \${version}!");
 print("2 + 3 =", 2 + 3);
 `,
     },
     {
-        id: "fonctions",
-        title: "Fonctions et récursion",
+        id: "functions",
+        title: "Functions and recursion",
         exitCode: 0,
-        source: `fun factorielle(n: Int): Int {
+        source: `fun factorial(n: Int): Int {
     if (n <= 1) {
         return 1;
     }
-    return n * factorielle(n - 1);
+    return n * factorial(n - 1);
 }
 
 fun fibonacci(n: Int): Int {
@@ -31,28 +31,28 @@ fun fibonacci(n: Int): Int {
 }
 
 for (n in 1..8) {
-    print("\${n}! =", factorielle(n), " fib =", fibonacci(n));
+    print("\${n}! =", factorial(n), " fib =", fibonacci(n));
 }
 `,
     },
     {
         id: "collections",
-        title: "Listes et dictionnaires",
+        title: "Lists and maps",
         exitCode: 0,
-        source: `List<String> courses = ["pain", "lait"];
-courses.add("œufs");
-print("courses :", courses.length, "articles");
+        source: `List<String> groceries = ["bread", "milk"];
+groceries.add("eggs");
+print("groceries:", groceries.length, "items");
 
-for (article in courses) {
-    print("-", article);
+for (item in groceries) {
+    print("-", item);
 }
 
-List nombres = [5, 3, 8, 1, 9, 2];
-print("dernier :", nombres[-1]);
-print("trois premiers :", nombres[:3]);
-print("à l'envers :", nombres[::-1]);
+List numbers = [5, 3, 8, 1, 9, 2];
+print("last:", numbers[-1]);
+print("first three:", numbers[:3]);
+print("reversed:", numbers[::-1]);
 
-Map stock = { pommes: 4, poires: 2 };
+Map stock = { apples: 4, pears: 2 };
 stock["kiwis"] = 7;
 for (fruit in stock) {
     print(fruit, "→", stock[fruit]);
@@ -60,87 +60,87 @@ for (fruit in stock) {
 `,
     },
     {
-        id: "pile",
-        title: "Une pile (structure de données)",
+        id: "stack",
+        title: "A stack (data structure)",
         exitCode: 0,
-        source: `class Pile {
-    var elements: List = [];
+        source: `class Stack {
+    var items: List = [];
 
-    fun empiler(valeur: Int): Void {
-        this.elements.add(valeur);
+    fun push(value: Int): Void {
+        this.items.add(value);
     }
 
-    fun depiler(): Int {
-        var sommet = this.elements[-1];
-        this.elements.removeAt(this.elements.length - 1);
-        return sommet;
+    fun pop(): Int {
+        var top = this.items[-1];
+        this.items.removeAt(this.items.length - 1);
+        return top;
     }
 
-    fun estVide(): Bool {
-        return this.elements.length == 0;
+    fun isEmpty(): Bool {
+        return this.items.length == 0;
     }
 }
 
-Pile pile = Pile();
+Stack stack = Stack();
 for (i in 1..5) {
-    pile.empiler(i * 10);
+    stack.push(i * 10);
 }
 
-while (!pile.estVide()) {
-    print("dépile", pile.depiler());
+while (!stack.isEmpty()) {
+    print("pop", stack.pop());
 }
 `,
     },
     {
-        id: "entree",
-        title: "Lire l'entrée standard",
+        id: "stdin",
+        title: "Reading standard input",
         exitCode: 0,
         stdin: "3\n12\n7\n30\n",
-        source: `// readLine() lit une ligne de l'entrée standard (null à la fin).
+        source: `// readLine() reads one line of standard input (null at the end).
 var total = 0;
-var compte = 0;
-var ligne = readLine();
-while (ligne != null) {
-    total = total + ligne.length;
-    compte = compte + 1;
-    print("ligne", compte, ":", ligne);
-    ligne = readLine();
+var count = 0;
+var line = readLine();
+while (line != null) {
+    total = total + line.length;
+    count = count + 1;
+    print("line", count, ":", line);
+    line = readLine();
 }
-print(compte, "lignes lues,", total, "caractères");
+print(count, "lines read,", total, "characters");
 `,
     },
     {
-        id: "erreur-compilation",
-        title: "Erreur de compilation",
+        id: "compile-error",
+        title: "Compile error",
         exitCode: 1,
         source: `fun double(n: Int): Int {
     return n * 2;
 }
 
-var resultat = double("deux");
-print(resultat);
+var result = double("two");
+print(result);
 
-Int total = "dix";
+Int total = "ten";
 `,
     },
     {
-        id: "erreur-execution",
-        title: "Erreur à l'exécution",
+        id: "runtime-error",
+        title: "Runtime error",
         exitCode: 2,
-        source: `List notes = [12, 15, 9];
-print("première note :", notes[0]);
-print("quatrième note :", notes[3]);
+        source: `List grades = [12, 15, 9];
+print("first grade:", grades[0]);
+print("fourth grade:", grades[3]);
 `,
     },
     {
-        id: "boucle-infinie",
-        title: "Boucle infinie",
+        id: "infinite-loop",
+        title: "Infinite loop",
         exitCode: 124,
-        source: `// Cette boucle ne s'arrête jamais : le playground l'interrompt
-// (limite de temps, ou budget d'instructions de la VM).
-var tours = 0;
+        source: `// This loop never ends: the playground stops it
+// (time limit, or the VM's instruction budget).
+var laps = 0;
 while (true) {
-    tours = tours + 1;
+    laps = laps + 1;
 }
 `,
     },

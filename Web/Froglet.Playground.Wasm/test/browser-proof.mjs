@@ -3,7 +3,7 @@
 // no npm dependency) loads the published site from a static server that serves Brotli like a
 // production host, then:
 //
-//   1. runs an example with a real click on « Exécuter » and reads the output panel;
+//   1. runs an example with a real click on "Run" and reads the output panel;
 //   2. loads a program that does not compile and waits for the language server's squiggles;
 //   3. asks for completions (Ctrl+Space) inside the editor;
 //   4. runs an infinite loop under a 2 s limit and checks the page stayed responsive;
@@ -176,13 +176,13 @@ try {
     step("cold load", editorKind === "monaco", `runtime ready ${Math.round(engineReadyMs)} ms, editor+LSP ${Math.round(editorReadyMs)} ms, ` +
         `${served.length} requests (${(coldBytes / 1024).toFixed(0)} KiB transferred, ${(coldRaw / 1024).toFixed(0)} KiB uncompressed, both runtimes; Monaco from the CDN not counted)`);
 
-    step("« Arrêter » hidden while idle", await evaluate(`getComputedStyle(document.getElementById("stop")).display === "none"`));
+    step('"Stop" hidden while idle', await evaluate(`getComputedStyle(document.getElementById("stop")).display === "none"`));
 
     // ── 1. Run an example with a real click ───────────────────────────────
-    await chooseExample("fonctions");
+    await chooseExample("functions");
     await new Promise(r => setTimeout(r, 300));
     const output1 = (await runAndWait("the first run")).text;
-    step("run prints the program's output", output1.includes("5! = 120") && output1.includes("Terminé"), JSON.stringify(output1.slice(0, 80)));
+    step("run prints the program's output", output1.includes("5! = 120") && output1.includes("Finished"), JSON.stringify(output1.slice(0, 80)));
     await shot("playground_run.png");
 
     // Warm runs through the page's own runner.
@@ -194,25 +194,25 @@ try {
     if (warm) report.warmRunMs = { best: warm[0], median: warm[4] };
 
     // ── 2. Compile error: the language server underlines it ───────────────
-    await chooseExample("erreur-compilation");
+    await chooseExample("compile-error");
     await waitFor(`document.querySelectorAll("#problems .problem").length >= 1`, 10_000, "the language server's diagnostics");
     await new Promise(r => setTimeout(r, 400));
     const problems = await evaluate(`[...document.querySelectorAll("#problems .problem")].map(p => p.innerText.replace(/\\s+/g, " "))`);
     const markers = await evaluate(`frogletPlaygroundPage.editor.monaco.editor.getModelMarkers({ owner: "froglet-lsp" }).length`);
     step("compile errors shown by the language server", problems.length >= 2 && markers >= 2, problems.join(" | "));
     const output2 = (await runAndWait("the compile-error run")).text;
-    step("running it reports exit code 1 and the errors", output2.includes("ne compile pas") && output2.includes("code 1") && output2.includes("FLET1216"), JSON.stringify(output2));
+    step("running it reports exit code 1 and the errors", output2.includes("does not compile") && output2.includes("exit code 1") && output2.includes("FLET1216"), JSON.stringify(output2));
     await shot("playground_compile_error.png");
 
     // ── 2b. Runtime error: located in the editor ──────────────────────────
-    await chooseExample("erreur-execution");
+    await chooseExample("runtime-error");
     const runtime = await runAndWait("the runtime-error run");
     const runMarkers = await evaluate(`frogletPlaygroundPage.editor.monaco.editor.getModelMarkers({ owner: "froglet-run" }).map(m => m.startLineNumber)`);
     step("runtime error located in the editor", runtime.exitCode === 2 && runMarkers.includes(3), `exit ${runtime.exitCode}, marker on line(s) ${runMarkers.join(",")}`);
     await shot("playground_runtime_error.png");
 
     // ── 3. Completion from the wasm language server ───────────────────────
-    await chooseExample("bonjour");
+    await chooseExample("hello");
     await evaluate(`(() => { const e = frogletPlaygroundPage.editor.editor; const m = e.getModel();
         e.setPosition({ lineNumber: m.getLineCount(), column: 1 }); e.focus(); })()`);
     for (const ch of "pri") await key(ch, `Key${ch.toUpperCase()}`, 0, ch);
@@ -225,7 +225,7 @@ try {
     await key("Escape", "Escape");
 
     // ── 4. Infinite loop under a 2 s limit, page responsive meanwhile ─────
-    await chooseExample("boucle-infinie");
+    await chooseExample("infinite-loop");
     await evaluate(`(() => { const s = document.getElementById("timeout"); s.value = "2000"; s.dispatchEvent(new Event("change")); })()`);
     const loopBefore = await evaluate(`frogletPlaygroundPage.runs ?? 0`);
     await click("#run");
@@ -245,7 +245,7 @@ try {
         `exit ${loop.exitCode} after ${Math.round(loop.wallMs)} ms; main-thread probes ${probes.map(p => p.toFixed(0)).join("/")} ms during the loop`);
     await shot("playground_infinite_loop.png");
     // The runner restarts right away: the next run works.
-    await chooseExample("bonjour");
+    await chooseExample("hello");
     const after = await runAndWait("a run after the restart");
     step("next run after a stop works", after.exitCode === 0, `wall ${Math.round(after.wallMs)} ms (includes the fresh runtime's boot)`);
 

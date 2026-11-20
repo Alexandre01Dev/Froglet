@@ -3,10 +3,10 @@
     {
       "name": "cold load",
       "ok": true,
-      "detail": "runtime ready 384 ms, editor+LSP 966 ms, 33 requests (1538 KiB transferred, 4992 KiB uncompressed, both runtimes; Monaco from the CDN not counted)"
+      "detail": "runtime ready 407 ms, editor+LSP 1183 ms, 33 requests (1573 KiB transferred, 4992 KiB uncompressed, both runtimes; Monaco from the CDN not counted)"
     },
     {
-      "name": "« Arrêter » hidden while idle",
+      "name": "\"Stop\" hidden while idle",
       "ok": true
     },
     {
@@ -17,12 +17,12 @@
     {
       "name": "compile errors shown by the language server",
       "ok": true,
-      "detail": "Argument for parameter 'n' expects 'Int', but received 'String'.FLET1216 5:23 | Cannot assign a value of type 'String' to variable 'total' of type 'Int'.FLET1215 8:13"
+      "detail": "Argument for parameter 'n' expects 'Int', but received 'String'.FLET1216 5:21 | Cannot assign a value of type 'String' to variable 'total' of type 'Int'.FLET1215 8:13"
     },
     {
       "name": "running it reports exit code 1 and the errors",
       "ok": true,
-      "detail": "\"main.flet:5:23 FLET1216: Argument for parameter 'n' expects 'Int', but received 'String'.\\nmain.flet:8:13 FLET1215: Cannot assign a value of type 'String' to variable 'total' of type 'Int'.\\nLe programme ne compile pas · code 1\""
+      "detail": "\"main.flet:5:21 FLET1216: Argument for parameter 'n' expects 'Int', but received 'String'.\\nmain.flet:8:13 FLET1215: Cannot assign a value of type 'String' to variable 'total' of type 'Int'.\\nThe program does not compile · exit code 1\""
     },
     {
       "name": "runtime error located in the editor",
@@ -37,12 +37,12 @@
     {
       "name": "infinite loop stopped, page responsive",
       "ok": true,
-      "detail": "exit 124 after 2002 ms; main-thread probes 17/1/1/1/1 ms during the loop"
+      "detail": "exit 124 after 2002 ms; main-thread probes 31/2/7/1/1 ms during the loop"
     },
     {
       "name": "next run after a stop works",
       "ok": true,
-      "detail": "wall 69 ms (includes the fresh runtime's boot)"
+      "detail": "wall 72 ms (includes the fresh runtime's boot)"
     },
     {
       "name": "phone width: no horizontal scroll",
@@ -56,46 +56,51 @@
     }
   ],
   "coldLoad": {
-    "engineReadyMs": 384,
-    "editorReadyMs": 966,
+    "engineReadyMs": 407,
+    "editorReadyMs": 1183,
     "editorKind": "monaco",
     "requests": 33,
-    "transferredBytes": 1575079,
-    "uncompressedBytes": 5112240,
+    "transferredBytes": 1611133,
+    "uncompressedBytes": 5111842,
     "files": [
       {
         "path": "/index.html",
-        "bytes": 1403,
-        "raw": 5199
-      },
-      {
-        "path": "/site.js",
-        "bytes": 19951,
-        "raw": 19951
+        "bytes": 5113,
+        "raw": 5113
       },
       {
         "path": "/site.css",
-        "bytes": 2294,
+        "bytes": 9807,
         "raw": 9807
       },
       {
-        "path": "/froglet-monaco.js",
-        "bytes": 3565,
-        "raw": 14125
-      },
-      {
-        "path": "/froglet-playground.js",
-        "bytes": 3090,
-        "raw": 11655
+        "path": "/site.js",
+        "bytes": 19790,
+        "raw": 19790
       },
       {
         "path": "/examples.js",
-        "bytes": 1170,
-        "raw": 3272
+        "bytes": 3121,
+        "raw": 3121
+      },
+      {
+        "path": "/froglet-playground.js",
+        "bytes": 11655,
+        "raw": 11655
+      },
+      {
+        "path": "/froglet-monaco.js",
+        "bytes": 14125,
+        "raw": 14125
       },
       {
         "path": "/froglet-worker.js",
-        "bytes": 518,
+        "bytes": 1330,
+        "raw": 1330
+      },
+      {
+        "path": "/froglet-worker.js",
+        "bytes": 1330,
         "raw": 1330
       },
       {
@@ -104,18 +109,13 @@
         "raw": 69807
       },
       {
-        "path": "/froglet-worker.js",
-        "bytes": 518,
-        "raw": 1330
-      },
-      {
         "path": "/froglet-runtime.js",
-        "bytes": 633,
+        "bytes": 1779,
         "raw": 1779
       },
       {
         "path": "/froglet-runtime.js",
-        "bytes": 633,
+        "bytes": 1779,
         "raw": 1779
       },
       {
@@ -129,11 +129,6 @@
         "raw": 44214
       },
       {
-        "path": "/_framework/dotnet.runtime.web2r9gqbh.js",
-        "bytes": 47864,
-        "raw": 198480
-      },
-      {
         "path": "/_framework/dotnet.native.67ccq9o0y3.js",
         "bytes": 42712,
         "raw": 215815
@@ -142,16 +137,26 @@
         "path": "/_framework/dotnet.runtime.web2r9gqbh.js",
         "bytes": 47864,
         "raw": 198480
-      },
-      {
-        "path": "/_framework/dotnet.native.67ccq9o0y3.js",
-        "bytes": 42712,
-        "raw": 215815
       },
       {
         "path": "/_framework/dotnet.native.qrb8vb3ib7.wasm",
         "bytes": 406334,
         "raw": 1225817
+      },
+      {
+        "path": "/_framework/dotnet.native.67ccq9o0y3.js",
+        "bytes": 42712,
+        "raw": 215815
+      },
+      {
+        "path": "/_framework/dotnet.runtime.web2r9gqbh.js",
+        "bytes": 47864,
+        "raw": 198480
+      },
+      {
+        "path": "/_framework/System.Private.CoreLib.yjaueepgiy.wasm",
+        "bytes": 392768,
+        "raw": 1270037
       },
       {
         "path": "/_framework/System.Runtime.InteropServices.JavaScript.m05650v1ad.wasm",
@@ -174,9 +179,9 @@
         "raw": 17173
       },
       {
-        "path": "/_framework/System.Private.CoreLib.yjaueepgiy.wasm",
-        "bytes": 392768,
-        "raw": 1270037
+        "path": "/_framework/System.Collections.l550eub67j.wasm",
+        "bytes": 9798,
+        "raw": 24341
       },
       {
         "path": "/_framework/System.Console.ww279gqcmm.wasm",
@@ -184,19 +189,14 @@
         "raw": 14613
       },
       {
-        "path": "/_framework/System.Collections.l550eub67j.wasm",
-        "bytes": 9798,
-        "raw": 24341
+        "path": "/_framework/System.Linq.ngdzthelji.wasm",
+        "bytes": 24453,
+        "raw": 66325
       },
       {
         "path": "/_framework/System.IO.Pipelines.9846faqurl.wasm",
         "bytes": 3098,
         "raw": 8469
-      },
-      {
-        "path": "/_framework/System.Linq.ngdzthelji.wasm",
-        "bytes": 24453,
-        "raw": 66325
       },
       {
         "path": "/_framework/System.Memory.5np5l3vixb.wasm",
@@ -214,14 +214,14 @@
         "raw": 20757
       },
       {
-        "path": "/_framework/System.Text.Json.7bfq7032fh.wasm",
-        "bytes": 31099,
-        "raw": 92437
-      },
-      {
         "path": "/_framework/System.Text.Encodings.Web.nfp6721ho9.wasm",
         "bytes": 9524,
         "raw": 29461
+      },
+      {
+        "path": "/_framework/System.Text.Json.7bfq7032fh.wasm",
+        "bytes": 31099,
+        "raw": 92437
       },
       {
         "path": "/_framework/System.Text.RegularExpressions.klfbo1jc30.wasm",
@@ -231,11 +231,11 @@
     ]
   },
   "warmRunMs": {
-    "best": 0.6000000000931323,
-    "median": 1
+    "best": 0.6999999999534339,
+    "median": 0.8999999999068677
   },
   "embedReload": {
     "requests": 7,
-    "transferredBytes": 109094
+    "transferredBytes": 124195
   }
 }

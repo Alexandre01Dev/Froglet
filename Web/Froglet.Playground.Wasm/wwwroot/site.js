@@ -71,13 +71,13 @@ function setEngine(stateName, label) {
 
 runner.ready.then(
     ({ info, bootMs }) => {
-        setEngine("ready", "Prêt");
+        setEngine("ready", "Ready");
         ui.run.disabled = false;
         state.runtimeLabel = `${info.runtime} · WebAssembly`;
         renderVersions();
         state.bootMs = bootMs;
     },
-    error => setEngine("error", `Moteur indisponible : ${error.message}`));
+    error => setEngine("error", `Engine unavailable: ${error.message}`));
 
 function renderVersions() {
     ui.versions.textContent = [state.languageVersion && `Froglet ${state.languageVersion}`, state.runtimeLabel]
@@ -86,8 +86,8 @@ function renderVersions() {
 
 // ── Problems panel ──────────────────────────────────────────────────────────
 
-const severityLabel = { error: "Erreur", warning: "Avertissement", information: "Information", hint: "Suggestion" };
-const phaseLabel = { compile: "compilation", runtime: "exécution", host: "playground" };
+const severityLabel = { error: "Error", warning: "Warning", information: "Information", hint: "Hint" };
+const phaseLabel = { compile: "compilation", runtime: "runtime", host: "playground" };
 
 function lspToProblem(d) {
     const severity = { 1: "error", 2: "warning", 3: "information", 4: "hint" }[d.severity] ?? "error";
@@ -100,7 +100,7 @@ function lspToProblem(d) {
 function renderProblems() {
     // Live analysis covers compile errors; a run adds what only running can find.
     const compileFromRun = state.lspReady ? [] : state.runDiagnostics.filter(d => d.phase === "compile");
-    // A stop (time limit, « Arrêter ») is told by the output panel, not listed as a problem.
+    // A stop (time limit, the Stop button) is told by the output panel, not listed as a problem.
     const problems = [
         ...state.lspDiagnostics.map(lspToProblem),
         ...compileFromRun,
@@ -111,7 +111,7 @@ function renderProblems() {
     if (problems.length === 0) {
         const empty = document.createElement("li");
         empty.className = "empty";
-        empty.textContent = "Aucun problème.";
+        empty.textContent = "No problems.";
         ui.problems.append(empty);
     }
     for (const problem of problems) {
@@ -121,8 +121,8 @@ function renderProblems() {
         button.className = "problem";
         button.dataset.severity = problem.severity;
         button.setAttribute("aria-label", problem.phase === "host"
-            ? `${severityLabel[problem.severity] ?? "Erreur"} : ${problem.message}`
-            : `${severityLabel[problem.severity] ?? "Erreur"} ligne ${problem.line}, colonne ${problem.column} : ${problem.message}`);
+            ? `${severityLabel[problem.severity] ?? "Error"}: ${problem.message}`
+            : `${severityLabel[problem.severity] ?? "Error"} at line ${problem.line}, column ${problem.column}: ${problem.message}`);
         const icon = document.createElement("span");
         icon.className = "icon";
         const message = document.createElement("span");
@@ -158,11 +158,11 @@ function renderProblems() {
 
 // ── Output panel ────────────────────────────────────────────────────────────
 
-const number = new Intl.NumberFormat("fr-FR");
+const number = new Intl.NumberFormat("en-US");
 
 function formatMs(ms) {
     if (ms == null) return "";
-    return ms < 10 ? `${ms.toFixed(1).replace(".", ",")} ms` : `${number.format(Math.round(ms))} ms`;
+    return ms < 10 ? `${ms.toFixed(1)} ms` : `${number.format(Math.round(ms))} ms`;
 }
 
 function renderOutput(result) {
@@ -179,34 +179,34 @@ function renderOutput(result) {
     meta.className = "meta";
     const parts = [];
     if (result.exitCode === 0) {
-        parts.push("Terminé");
+        parts.push("Finished");
     } else if (result.timedOut) {
         meta.classList.add("stopped");
-        parts.push(`Arrêté : limite de temps atteinte (${Number(ui.timeout.value) / 1000} s)`);
+        parts.push(`Stopped: time limit reached (${Number(ui.timeout.value) / 1000} s)`);
     } else if (result.stopped) {
         meta.classList.add("stopped");
-        parts.push("Arrêté à votre demande");
+        parts.push("Stopped on request");
     } else if (result.diagnostics.some(d => d.code === "FLET5001")) {
         meta.classList.add("stopped");
-        parts.push("Arrêté : budget d'instructions épuisé");
+        parts.push("Stopped: instruction budget exhausted");
     } else if (result.exitCode === 1) {
         meta.classList.add("failed");
-        parts.push("Le programme ne compile pas");
+        parts.push("The program does not compile");
     } else {
         meta.classList.add("failed");
-        parts.push("Erreur à l'exécution");
+        parts.push("Runtime error");
     }
-    parts.push(`code ${result.exitCode}`);
-    if (result.stdoutTruncated) parts.push("sortie tronquée");
+    parts.push(`exit code ${result.exitCode}`);
+    if (result.stdoutTruncated) parts.push("output truncated");
     meta.textContent = parts.join(" · ");
     if (!result.stdout && result.exitCode === 0) {
-        ui.output.append(Object.assign(document.createElement("span"), { className: "stdout placeholder", textContent: "(aucune sortie)" }));
+        ui.output.append(Object.assign(document.createElement("span"), { className: "stdout placeholder", textContent: "(no output)" }));
     }
     ui.output.append(meta);
 
     const timing = [];
     if (result.timings?.compileMs != null) timing.push(`compilation ${formatMs(result.timings.compileMs)}`);
-    if (result.timings?.runMs) timing.push(`exécution ${formatMs(result.timings.runMs)}`);
+    if (result.timings?.runMs) timing.push(`run ${formatMs(result.timings.runMs)}`);
     if (result.instructions) timing.push(`${number.format(result.instructions)} instructions`);
     ui.summary.textContent = timing.join(" · ");
 }
@@ -218,9 +218,9 @@ async function run() {
     state.running = true;
     ui.run.disabled = true;
     ui.stop.hidden = false;
-    setEngine("running", "Exécution…");
+    setEngine("running", "Running…");
     ui.summary.textContent = "";
-    ui.output.replaceChildren(Object.assign(document.createElement("span"), { className: "placeholder", textContent: "Exécution…" }));
+    ui.output.replaceChildren(Object.assign(document.createElement("span"), { className: "placeholder", textContent: "Running…" }));
 
     const source = state.editor.getValue();
     const stdin = ui.stdin.value;
@@ -234,14 +234,14 @@ async function run() {
     state.running = false;
     ui.stop.hidden = true;
     ui.run.disabled = false;
-    setEngine("ready", "Prêt");
+    setEngine("ready", "Ready");
     state.runs = (state.runs ?? 0) + 1;
 }
 
 ui.run.addEventListener("click", run);
 ui.stop.addEventListener("click", () => runner.stop());
 function clearOutput() {
-    ui.output.replaceChildren(Object.assign(document.createElement("span"), { className: "placeholder", textContent: "La sortie du programme s'affichera ici." }));
+    ui.output.replaceChildren(Object.assign(document.createElement("span"), { className: "placeholder", textContent: "The program's output will appear here." }));
     ui.summary.textContent = "";
     state.runDiagnostics = [];
     state.editor.setRunMarkers([]);
@@ -280,9 +280,9 @@ ui.share.addEventListener("click", async () => {
     history.replaceState(null, "", url);
     try {
         await navigator.clipboard.writeText(url);
-        toast("Lien copié dans le presse-papiers.");
+        toast("Link copied to the clipboard.");
     } catch {
-        toast("Lien prêt dans la barre d'adresse.");
+        toast("Link ready in the address bar.");
     }
 });
 
@@ -290,17 +290,17 @@ ui.share.addEventListener("click", async () => {
 
 function loadMonaco() {
     return new Promise((resolve, reject) => {
-        const timer = setTimeout(() => reject(new Error("Monaco n'a pas répondu")), 15_000);
+        const timer = setTimeout(() => reject(new Error("Monaco did not answer")), 15_000);
         const script = document.createElement("script");
         script.src = `${MONACO}/vs/loader.js`;
-        script.onerror = () => { clearTimeout(timer); reject(new Error("Monaco introuvable")); };
+        script.onerror = () => { clearTimeout(timer); reject(new Error("Monaco could not be loaded")); };
         script.onload = () => {
             // Monaco's own workers come from the CDN too: a data: URL bootstraps them.
             globalThis.MonacoEnvironment = {
                 getWorkerUrl: () => `data:text/javascript;charset=utf-8,${encodeURIComponent(
                     `self.MonacoEnvironment={baseUrl:'${MONACO}/'};importScripts('${MONACO}/vs/base/worker/workerMain.js');`)}`,
             };
-            globalThis.require.config({ paths: { vs: `${MONACO}/vs` }, "vs/nls": { availableLanguages: { "*": "fr" } } });
+            globalThis.require.config({ paths: { vs: `${MONACO}/vs` } });
             globalThis.require(["vs/editor/editor.main"], () => { clearTimeout(timer); resolve(globalThis.monaco); },
                 error => { clearTimeout(timer); reject(error); });
         };
@@ -328,7 +328,7 @@ function monacoEditor(monaco, meta, source) {
         fixedOverflowWidgets: true,
         "semanticHighlighting.enabled": true,
         quickSuggestionsDelay: 80,
-        ariaLabel: "Éditeur de code Froglet",
+        ariaLabel: "Froglet code editor",
     });
     dark.addEventListener("change", () => monaco.editor.setTheme(theme()));
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, run);
@@ -361,7 +361,7 @@ function monacoEditor(monaco, meta, source) {
         setRunMarkers(diagnostics) {
             monaco.editor.setModelMarkers(model, "froglet-run", diagnostics.map(d => ({
                 severity: monaco.MarkerSeverity.Error,
-                message: d.message, code: d.code, source: "exécution",
+                message: d.message, code: d.code, source: "runtime",
                 startLineNumber: d.line, startColumn: d.column,
                 endLineNumber: d.endLine, endColumn: Math.max(d.endColumn, d.column + 1),
             })));
@@ -375,7 +375,7 @@ function textareaEditor(source) {
     area.className = "fallback";
     area.spellcheck = false;
     area.value = source;
-    area.setAttribute("aria-label", "Éditeur de code Froglet");
+    area.setAttribute("aria-label", "Froglet code editor");
     ui.editor.replaceChildren(area);
     let timer;
     const analyse = async () => {
@@ -429,8 +429,8 @@ async function start() {
             onDiagnostics: diagnostics => { state.lspDiagnostics = diagnostics; renderProblems(); },
             onStatus: (status, info) => {
                 ui.lsp.textContent = status === "ready"
-                    ? `Serveur de langage ${info?.name ?? ""} ${info?.version ?? ""} · WebAssembly`
-                    : "Serveur de langage : démarrage…";
+                    ? `Language server ${info?.name ?? ""} ${info?.version ?? ""} · WebAssembly`
+                    : "Language server: starting…";
             },
         });
         state.client = client;
@@ -439,7 +439,7 @@ async function start() {
     } catch (error) {
         console.warn("[playground] Monaco unavailable, falling back to a textarea:", error);
         state.editor = textareaEditor(source);
-        ui.lsp.textContent = "Éditeur simple (Monaco indisponible) · analyse en WebAssembly";
+        ui.lsp.textContent = "Plain editor (Monaco unavailable) · analysis in WebAssembly";
     }
     state.editor.focus();
     renderProblems();

@@ -62,7 +62,8 @@ folder and its runner calls `run()`; a course declares a language with that runt
   error located, completion, infinite loop stopped at 2 s with the page responsive (main-thread probes ≤ 23 ms),
   restart, light theme, 390 px width without horizontal scroll, `embed.html` 5/5. Screenshots in
   `Web/Froglet.Playground.Wasm/proof/`.
-- The 52 Froglet programs of the InTrain course *Structures de données et complexité* give, through the wasm
+- The 52 Froglet programs of the InTrain course *Structures de données et complexité* (data structures and
+  complexity) give, through the wasm
   module, exactly the standard output the desktop CLI recorded.
 
 ## Measurements (2026-11-20, after merging lillyframe/main b60e454c)
@@ -91,12 +92,12 @@ runs it in Node (V8) and once in headless Brave, and runs the same program throu
 
 | Kernel | Route 1: VM in mono-wasm, µs/iteration | Route 2: C → wasm `-O2`, µs/iteration | Native C | Route 2 wasm + glue (Brotli) |
 |---|---|---|---|---|
-| `calls` (recursive fib) | 29 600 – 41 200 | 2.65 – 3.04 (browser 2.37) | 3.06 – 5.09 | 6.1 + 3.4 KiB |
+| `calls` (recursive fib) | 29,600 – 41,200 | 2.65 – 3.04 (browser 2.37) | 3.06 – 5.09 | 6.1 + 3.4 KiB |
 | `nested` | 30 – 42 | 0.20 – 0.23 | 0.06 | 11.3 + 3.6 KiB |
 | `record-list` | 25 – 79 | 0.0043 | 0.0036 | 9.3 + 3.6 KiB |
 | `units` | 7 – 26 | 0.0012 – 0.0048 | 0.0011 | 6.2 + 3.4 KiB |
 
-Route 2 runs 150× to 20 000× faster and weighs about 10–15 KiB per program instead of 1.4 MiB (the C
+Route 2 runs 150× to 20,000× faster and weighs about 10–15 KiB per program instead of 1.4 MiB (the C
 optimizer folds much of `record-list` and `units`, so those two ratios measure clang as much as Froglet). `-Oz`
 saves about 10 % of size for up to 2.7× the time.
 

@@ -1,9 +1,9 @@
 <!doctype html>
-<html lang="fr">
+<html lang="en">
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Froglet — exemple d'intégration</title>
+    <title>Froglet — embedding example</title>
     <style>
         :root { color-scheme: light dark; --border: #8884; --muted: #888; --ok: #2e9e5b; --ko: #d14b48; }
         body { margin: 0 auto; max-width: 760px; padding: 24px 16px 48px; font: 15px/1.5 system-ui, sans-serif; }
@@ -33,35 +33,35 @@
     </style>
 </head>
 <body>
-    <h1>Exercice Froglet</h1>
-    <p class="lead">Exemple minimal d'intégration : une zone de texte, le module Froglet en WebAssembly, et une vérification de la sortie, comme le ferait une application de cours.</p>
+    <h1>Froglet exercise</h1>
+    <p class="lead">A minimal embedding: a text area, the Froglet WebAssembly module, and a check of the output, as a course app would do it.</p>
 
-    <section class="exercise" aria-labelledby="titre">
-        <h2 id="titre">Doubler les éléments d'une liste</h2>
-        <p>Écrivez la fonction <code>doubler(liste: List): List</code> qui renvoie une nouvelle liste dont chaque élément vaut le double de l'original.</p>
+    <section class="exercise" aria-labelledby="title">
+        <h2 id="title">Double every element of a list</h2>
+        <p>Write the function <code>doubleAll(list: List): List</code> that returns a new list in which every element is twice the original one.</p>
 
-        <label for="code" class="visually-hidden">Votre code</label>
-        <textarea id="code" spellcheck="false">fun doubler(liste: List): List {
-    List resultat = [];
-    for (x in liste) {
-        resultat.add(x * 2);
+        <label for="code" class="visually-hidden">Your code</label>
+        <textarea id="code" spellcheck="false">fun doubleAll(list: List): List {
+    List result = [];
+    for (x in list) {
+        result.add(x * 2);
     }
-    return resultat;
+    return result;
 }
 </textarea>
 
         <div class="actions">
-            <button id="run" type="button" disabled>Exécuter</button>
-            <button id="check" class="primary" type="button" disabled>Vérifier</button>
-            <span id="status" role="status" aria-live="polite">Chargement de Froglet…</span>
+            <button id="run" type="button" disabled>Run</button>
+            <button id="check" class="primary" type="button" disabled>Check</button>
+            <span id="status" role="status" aria-live="polite">Loading Froglet…</span>
         </div>
 
-        <h3>Sortie</h3>
+        <h3>Output</h3>
         <pre id="stdout"></pre>
-        <h3>Vérifications</h3>
-        <ul id="checks" class="checks"><li>Pas encore vérifié.</li></ul>
+        <h3>Checks</h3>
+        <ul id="checks" class="checks"><li>Not checked yet.</li></ul>
         <h3>Diagnostics</h3>
-        <ul id="diagnostics" class="checks"><li>Aucun.</li></ul>
+        <ul id="diagnostics" class="checks"><li>None.</li></ul>
     </section>
 
     <script type="module">
@@ -71,33 +71,33 @@
         // checks on the result (InTrain's "stdout", "exit-code"... checks map one to one).
         const exercise = {
             harness: `
-print(doubler([1, 2, 3]));
-print(doubler([]));
-print(doubler([-4, 10]));
+print(doubleAll([1, 2, 3]));
+print(doubleAll([]));
+print(doubleAll([-4, 10]));
 `,
             checks: [
-                { label: "Le programme compile", test: r => r.exitCode !== 1 },
-                { label: "Le programme se termine sans erreur", test: r => r.exitCode === 0 },
-                { label: "doubler([1, 2, 3]) vaut [2, 4, 6]", test: r => r.stdout.split("\n")[0] === "[2, 4, 6]" },
-                { label: "doubler([]) vaut []", test: r => r.stdout.split("\n")[1] === "[]" },
-                { label: "doubler([-4, 10]) vaut [-8, 20]", test: r => r.stdout.split("\n")[2] === "[-8, 20]" },
+                { label: "The program compiles", test: r => r.exitCode !== 1 },
+                { label: "The program ends without an error", test: r => r.exitCode === 0 },
+                { label: "doubleAll([1, 2, 3]) is [2, 4, 6]", test: r => r.stdout.split("\n")[0] === "[2, 4, 6]" },
+                { label: "doubleAll([]) is []", test: r => r.stdout.split("\n")[1] === "[]" },
+                { label: "doubleAll([-4, 10]) is [-8, 20]", test: r => r.stdout.split("\n")[2] === "[-8, 20]" },
             ],
         };
 
         const $ = id => document.getElementById(id);
         const froglet = await loadFroglet();
-        $("status").textContent = "Prêt.";
+        $("status").textContent = "Ready.";
         $("run").disabled = $("check").disabled = false;
 
         function show(result, withChecks) {
-            $("stdout").textContent = result.stdout || "(aucune sortie)";
+            $("stdout").textContent = result.stdout || "(no output)";
             const diagnostics = result.diagnostics.map(d => {
                 const li = document.createElement("li");
                 li.className = d.severity === "error" ? "ko" : "";
-                li.textContent = `ligne ${d.line}, colonne ${d.column} — ${d.code} : ${d.message}`;
+                li.textContent = `line ${d.line}, column ${d.column} — ${d.code}: ${d.message}`;
                 return li;
             });
-            $("diagnostics").replaceChildren(...(diagnostics.length ? diagnostics : [Object.assign(document.createElement("li"), { textContent: "Aucun." })]));
+            $("diagnostics").replaceChildren(...(diagnostics.length ? diagnostics : [Object.assign(document.createElement("li"), { textContent: "None." })]));
             if (!withChecks) return;
             let passed = 0;
             $("checks").replaceChildren(...exercise.checks.map(check => {
@@ -106,19 +106,19 @@ print(doubler([-4, 10]));
                 return Object.assign(document.createElement("li"), { className: ok ? "ok" : "ko", textContent: check.label });
             }));
             $("status").textContent = passed === exercise.checks.length
-                ? "Bravo, toutes les vérifications passent !"
-                : `${passed} vérification(s) sur ${exercise.checks.length}.`;
+                ? "Well done, every check passes!"
+                : `${passed} of ${exercise.checks.length} checks pass.`;
             globalThis.embedLastCheck = { passed, total: exercise.checks.length, result };
         }
 
         $("run").addEventListener("click", async () => {
-            $("status").textContent = "Exécution…";
+            $("status").textContent = "Running…";
             const result = await froglet.run($("code").value, { timeoutMs: 3000 });
-            $("status").textContent = `Terminé (code ${result.exitCode}).`;
+            $("status").textContent = `Finished (exit code ${result.exitCode}).`;
             show(result, false);
         });
         $("check").addEventListener("click", async () => {
-            $("status").textContent = "Vérification…";
+            $("status").textContent = "Checking…";
             show(await froglet.run($("code").value + "\n" + exercise.harness, { timeoutMs: 3000 }), true);
         });
         globalThis.embedReady = true;

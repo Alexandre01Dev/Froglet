@@ -30,10 +30,10 @@ function check(name, condition, detail) {
 }
 
 const hello = `fun square(n: Int): Int { return n * n; }
-print("bonjour", square(7));`;
+print("hello", square(7));`;
 
 let r = runtime.handle("run", { source: hello });
-check("run prints", r.exitCode === 0 && r.stdout === "bonjour 49\n", JSON.stringify(r));
+check("run prints", r.exitCode === 0 && r.stdout === "hello 49\n", JSON.stringify(r));
 
 r = runtime.handle("compile", { source: "var x = ;" });
 check("compile error is reported", r.exitCode === 1 && r.diagnostics.length > 0 && r.diagnostics[0].line === 1,
@@ -86,16 +86,16 @@ for (const example of examples) {
 
 // The integration page's exercise: learner code + hidden harness, checked on stdout.
 r = runtime.handle("run", {
-    source: `fun doubler(liste: List): List {
-    List resultat = [];
-    for (x in liste) {
-        resultat.add(x * 2);
+    source: `fun doubleAll(list: List): List {
+    List result = [];
+    for (x in list) {
+        result.add(x * 2);
     }
-    return resultat;
+    return result;
 }
-print(doubler([1, 2, 3]));
-print(doubler([]));
-print(doubler([-4, 10]));
+print(doubleAll([1, 2, 3]));
+print(doubleAll([]));
+print(doubleAll([-4, 10]));
 `,
 });
 check("exercise harness output", r.stdout === "[2, 4, 6]\n[]\n[-8, 20]\n", JSON.stringify(r.stdout) + " " + JSON.stringify(r.diagnostics));
