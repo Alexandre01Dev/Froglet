@@ -43,7 +43,10 @@ internal sealed class CFunctionEmitter(
     int functionId,
     Func<int, string?> calleeName,
     Func<int, IlValueType[]?> calleeParameters,
-    Func<string, string?> checkTable)
+    Func<string, string?> checkTable,
+    IReadOnlySet<(int Label, int Local)>? carried = null,
+    Func<int, IlValueType?>? calleeReturn = null,
+    int entryFunctionId = -1)
 {
     private const string EpilogueLabel = "flet_done";
     private const string ResultName = "flet_result";
@@ -123,6 +126,184 @@ internal sealed class CFunctionEmitter(
     private bool _reachable = true;
 
     /// <summary>
+    /// The (label, local) pairs whose record crosses the label as join variables rather than as a cell.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A virtual record alive across a jump used to be materialised there, and in a loop that is every
+    /// iteration — the state kernel built two cells a turn, one at the back edge and one at each join after
+    /// an <c>if</c>. Where every path into a label arrives with the same local as a virtual of the same
+    /// record, the label can instead receive its fields in variables of its own, one per field: a φ, written
+    /// by each incoming edge and read after the label. No cell, and the loop's state stays in registers.
+    /// </para>
+    /// <para>
+    /// Which pairs qualify is decided optimistically. The compiler starts by assuming every candidate does,
+    /// emits, and collects the pairs some incoming path contradicted — a path where the local was a real cell,
+    /// or a different record. Those are removed and the function emitted again, until nothing is
+    /// contradicted. Starting pessimistic would never find the loop case: the back edge delivers a virtual
+    /// only if the loop head already produced one.
+    /// </para>
+    /// </remarks>
+    private readonly IReadOnlySet<(int Label, int Local)> _carried =
+        carried ?? new HashSet<(int Label, int Local)>();
+
+    /// <summary>Pairs some incoming path could not deliver as a virtual, found during this emission.</summary>
+    internal HashSet<(int Label, int Local)> CarriedFailures { get; } = [];
+
+    /// <summary>
+    /// Every (label, local) pair that could cross as join variables: a local alive at a label whose declared
+    /// type is a non-nullable record with a typed layout. The optimistic starting point.
+    /// </summary>
+    internal static HashSet<(int Label, int Local)> CarriedCandidates(BytecodeModule module, TypedFunction typed)
+    {
+        HashSet<(int Label, int Local)> candidates = [];
+        CLocalLiveness liveness = CLocalLiveness.Compute(module, typed);
+        FletFunction function = typed.Function;
+        for (int index = function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode is not (OpCode.Jump or OpCode.JumpIfFalse))
+                continue;
+            int label = instruction.Operand;
+            int offset = label - function.EntryPoint;
+            if (offset < 0 || offset >= typed.States.Length || typed.States[offset] is null)
+                continue;
+            for (int local = 0; local < function.LocalCount; local++)
+            {
+                if (liveness.IsLiveIn(label, local) && TryGetCarriedRecord(module, typed, local) >= 0)
+                    candidates.Add((label, local));
+            }
+        }
+
+        return candidates;
+    }
+
+    /// <summary>The record a local can carry as join variables, or -1.</summary>
+    private static int TryGetCarriedRecord(BytecodeModule module, TypedFunction typed, int local) =>
+        (uint)local < (uint)typed.LocalTypes.Length && typed.LocalTypes[local] is { } type
+            ? CValueModel.TryGetByValueRecord(module, type)
+            : -1;
+
+    /// <summary>
+    /// Whether this function is the unit's entry point. Its signature is the host's ABI and does not change;
+    /// every other function is called only from emitted code, so its records can cross by value.
+    /// </summary>
+    private bool IsEntryPoint => functionId == entryFunctionId || entryFunctionId < 0;
+
+    /// <summary>The record a parameter of this function passes by value, or -1.</summary>
+    private int ByValueParameter(int index) =>
+        IsEntryPoint ? -1 : CValueModel.TryGetByValueRecord(module, typed.ParameterTypes[index]);
+
+    /// <summary>The record this function returns by value, or -1.</summary>
+    private int ByValueReturn => IsEntryPoint ? -1 : CValueModel.TryGetByValueRecord(module, typed.ReturnType);
+
+    /// <summary>A by-value parameter's C name; the local of the same slot is an ordinary local beside it.</summary>
+    private static string ByValueParameterName(int index) => $"p{index}";
+
+    private string[] ByValueFields(int recordId, string valueExpression) =>
+        Enumerable.Range(0, module.Records[recordId].Fields.Count)
+            .Select(field => $"{valueExpression}.{CValueModel.RecordFieldName(field)}")
+            .ToArray();
+
+    private IlValueType[] DeclaredFieldTypes(int recordId) =>
+        module.Records[recordId].Fields
+            .Select(field => IlValueType.FromDynamic(field.RuntimeTypeName ?? field.TypeName))
+            .ToArray();
+
+    /// <summary>
+    /// The value-struct form of the slot at <paramref name="depth"/>: a compound literal of a virtual's
+    /// variables, or of a real cell's fields after the receiver check the interpreter would make.
+    /// </summary>
+    private bool TryEmitByValue(FlowState state, int depth, int recordId, out string? value,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        value = null;
+        string[] fields;
+        if (_virtualSlots.TryGetValue(depth, out VirtualRecord? virtualRecord) && virtualRecord.RecordId == recordId)
+        {
+            fields = virtualRecord.FieldVariables;
+        }
+        else
+        {
+            if (!TryPeek(state, depth, out string? real, out reason))
+                return false;
+            EmitUncheckedReceiverCheck(real!, recordId, module.Records[recordId].Name);
+            fields = Enumerable.Range(0, module.Records[recordId].Fields.Count)
+                .Select(field => $"(({CValueModel.RecordCellName(recordId)} *)froglet_as_record({real}))" +
+                    $"->{CValueModel.RecordFieldName(field)}")
+                .ToArray();
+        }
+
+        _usedRecords.Add(recordId);
+        value = $"({CValueModel.RecordValueName(recordId)}){{ {string.Join(", ", fields)} }}";
+        return true;
+    }
+
+    private static string CarriedVariable(int label, int local, int field) => $"j{label}_{local}_f{field}";
+
+    /// <summary>
+    /// The writes an edge into <paramref name="label"/> makes to that label's join variables, as one block.
+    /// Every source is read into a temporary before any destination is written: two locals carried at the
+    /// same label may share field variables, and copying one first would hand the other a value that had
+    /// already been overwritten.
+    /// </summary>
+    private string EmitCarriedCopies(int label)
+    {
+        StringBuilder reads = new();
+        StringBuilder writes = new();
+        int temporary = 0;
+        foreach ((int carriedLabel, int local) in _carried.OrderBy(pair => pair.Local))
+        {
+            if (carriedLabel != label || !_virtualLocals.TryGetValue(local, out VirtualRecord? source))
+                continue;
+            string[] types = CValueModel.TryGetTypedFieldCTypes(module, module.Records[source.RecordId])!;
+            for (int field = 0; field < source.FieldVariables.Length; field++)
+            {
+                string destination = CarriedVariable(label, local, field);
+                Declare(destination, types[field], owned: false);
+                if (string.Equals(destination, source.FieldVariables[field], StringComparison.Ordinal))
+                    continue;
+                string name = $"flet_pc{temporary++}";
+                reads.Append("        ").Append(types[field]).Append(' ').Append(name).Append(" = ")
+                    .Append(source.FieldVariables[field]).AppendLine(";");
+                writes.Append("        ").Append(destination).Append(" = ").Append(name).AppendLine(";");
+            }
+        }
+
+        if (temporary == 0)
+            return string.Empty;
+        return "    {\n" + reads + writes + "    }\n";
+    }
+
+    /// <summary>After a carried label, its locals are virtuals over the label's own join variables.</summary>
+    private void EnterCarriedLabel(int label)
+    {
+        foreach ((int carriedLabel, int local) in _carried)
+        {
+            if (carriedLabel != label)
+                continue;
+            int recordId = TryGetCarriedRecord(module, typed, local);
+            FletRecordDefinition definition = module.Records[recordId];
+            string[] types = CValueModel.TryGetTypedFieldCTypes(module, definition)!;
+            string[] variables = new string[types.Length];
+            IlValueType[] fieldTypes = new IlValueType[types.Length];
+            for (int field = 0; field < types.Length; field++)
+            {
+                variables[field] = CarriedVariable(label, local, field);
+                Declare(variables[field], types[field], owned: false);
+                FletRecordFieldDefinition fieldDefinition = definition.Fields[field];
+                fieldTypes[field] = IlValueType.FromDynamic(fieldDefinition.RuntimeTypeName ?? fieldDefinition.TypeName);
+            }
+
+            if (!TryDeclareLocal(local, typed.LocalTypes[local]!.Value, out _))
+                continue;
+            _virtualLocals[local] = new VirtualRecord(recordId, variables, fieldTypes);
+            _usedRecords.Add(recordId);
+        }
+    }
+
+    /// <summary>
     /// The type a slot is really holding: the scalar it was given, where the lowering only says "dynamic".
     /// Every consumer reads this rather than the lowering's stack directly, or it would convert from a type
     /// the slot does not have.
@@ -148,9 +329,22 @@ internal sealed class CFunctionEmitter(
             return false;
 
         StringBuilder builder = new();
+        // Every function but the entry point is called only from this unit, so it is static: clang inlines
+        // a static function with one call site as a matter of course, which is what lets a record passed by
+        // value stay in registers across the call.
+        if (!IsEntryPoint)
+            builder.Append("FROGLET_MAYBE_UNUSED static ");
+        if (ByValueReturn >= 0)
+            returnType = CValueModel.RecordValueName(ByValueReturn);
         builder.Append(returnType).Append(' ').Append(Name).Append('(');
         for (int index = 0; index < typed.ParameterTypes.Length; index++)
         {
+            if (ByValueParameter(index) is var byValue && byValue >= 0)
+            {
+                builder.Append(CValueModel.RecordValueName(byValue)).Append(' ')
+                    .Append(ByValueParameterName(index)).Append(", ");
+                continue;
+            }
             if (!TryGetCType(typed.ParameterTypes[index], $"parameter {index}", out string? parameter,
                     out reason, atBoundary: true))
                 return false;
@@ -169,6 +363,20 @@ internal sealed class CFunctionEmitter(
             return false;
 
         CollectLabels();
+
+        // A record that arrived by value is a virtual from the first instruction: its fields are the
+        // struct's members, which nothing reassigns, so they are field variables like any other.
+        for (int index = 0; index < typed.ParameterTypes.Length; index++)
+        {
+            if (ByValueParameter(index) is not (var recordId and >= 0))
+                continue;
+            if (!TryDeclareLocal(index, typed.ParameterTypes[index], out reason))
+                return false;
+            _virtualLocals[index] = new VirtualRecord(
+                recordId, ByValueFields(recordId, ByValueParameterName(index)), DeclaredFieldTypes(recordId));
+            _usedRecords.Add(recordId);
+        }
+
         if (!TryEmitBody(out reason))
             return false;
 
@@ -181,7 +389,8 @@ internal sealed class CFunctionEmitter(
         List<string> dynamicParameters = [];
         for (int index = 0; index < typed.ParameterTypes.Length; index++)
         {
-            if (CValueModel.TryGetCType(module, typed.ParameterTypes[index]) == "FrogletValue")
+            if (ByValueParameter(index) < 0 &&
+                CValueModel.TryGetCType(module, typed.ParameterTypes[index]) == "FrogletValue")
                 dynamicParameters.Add(CTypeNames.LocalName(index));
         }
 
@@ -189,11 +398,21 @@ internal sealed class CFunctionEmitter(
         {
             if (IsParameterSlot(name))
                 continue;
-            builder.Append("    ").Append(cType).Append(' ').Append(name)
-                .AppendLine(cType == "FrogletValue" ? " = froglet_null();" : " = 0;");
+            // A virtual record's field variables and a label's join variables can be written and never read:
+            // a field nobody looks at after a join is exactly what taking records apart makes cheap. The
+            // attribute keeps -Werror from treating that as a mistake.
+            bool fieldVariable = name.Length > 1 && name[0] is 'r' or 'j' or 'c' && char.IsAsciiDigit(name[1]);
+            builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
+                .Append(cType).Append(' ').Append(name)
+                .AppendLine(cType == "FrogletValue" ? " = froglet_null();" : IsStructType(cType) ? " = {0};" : " = 0;");
         }
 
-        if (!typed.ReturnType.IsVoid)
+        if (ByValueReturn >= 0)
+        {
+            builder.Append("    ").Append(CValueModel.RecordValueName(ByValueReturn)).Append(' ')
+                .Append(ResultName).AppendLine(" = {0};");
+        }
+        else if (!typed.ReturnType.IsVoid)
         {
             if (!TryGetCType(typed.ReturnType, "return type", out string? returnType, out reason))
                 return false;
@@ -205,7 +424,11 @@ internal sealed class CFunctionEmitter(
         // A parameter the body never reads is legitimate Froglet, and with records taken apart into their
         // fields it is more common than it was. The cast keeps -Werror quiet without hiding anything.
         for (int index = 0; index < typed.ParameterTypes.Length; index++)
-            builder.Append("    (void)").Append(CTypeNames.LocalName(index)).AppendLine(";");
+        {
+            builder.Append("    (void)")
+                .Append(ByValueParameter(index) >= 0 ? ByValueParameterName(index) : CTypeNames.LocalName(index))
+                .AppendLine(";");
+        }
         foreach (string parameter in dynamicParameters)
             builder.Append("    froglet_retain(").Append(parameter).AppendLine(");");
         if (dynamicParameters.Count > 0)
@@ -229,6 +452,9 @@ internal sealed class CFunctionEmitter(
     {
         for (int index = 0; index < typed.ParameterTypes.Length; index++)
         {
+            // A by-value parameter arrives under another name, so its local is an ordinary one.
+            if (ByValueParameter(index) >= 0)
+                continue;
             if (string.Equals(name, CTypeNames.LocalName(index), StringComparison.Ordinal))
                 return true;
         }
@@ -262,6 +488,7 @@ internal sealed class CFunctionEmitter(
                 {
                     if (!TryNormaliseAtBoundary(state, index, out reason))
                         return false;
+                    _body.Append(EmitCarriedCopies(index));
                 }
                 _body.Append('L').Append(index).AppendLine(":;");
                 for (int depth = 0; state is not null && depth < state.Stack.Count; depth++)
@@ -269,6 +496,7 @@ internal sealed class CFunctionEmitter(
                 _scalarSlots.Clear();
                 _virtualSlots.Clear();
                 _virtualLocals.Clear();
+                EnterCarriedLabel(index);
                 _reachable = true;
             }
 
@@ -428,6 +656,7 @@ internal sealed class CFunctionEmitter(
             case OpCode.Jump:
                 if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason))
                     return false;
+                _body.Append(EmitCarriedCopies(instruction.Operand));
                 _body.Append("    goto L").Append(instruction.Operand).AppendLine(";");
                 return true;
 
@@ -443,8 +672,19 @@ internal sealed class CFunctionEmitter(
                         Effective(state, depth - 1).DisplayName, "branch condition");
                     return false;
                 }
-                _body.Append("    if (!").Append(condition).Append(") goto L")
-                    .Append(instruction.Operand).AppendLine(";");
+                // The join variables of the target are written only on the path that goes there.
+                string copies = EmitCarriedCopies(instruction.Operand);
+                if (copies.Length == 0)
+                {
+                    _body.Append("    if (!").Append(condition).Append(") goto L")
+                        .Append(instruction.Operand).AppendLine(";");
+                    return true;
+                }
+
+                _body.Append("    if (!").Append(condition).AppendLine(") {");
+                _body.Append(copies);
+                _body.Append("        goto L").Append(instruction.Operand).AppendLine(";");
+                _body.AppendLine("    }");
                 return true;
             }
 
@@ -470,6 +710,17 @@ internal sealed class CFunctionEmitter(
                     _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
                     return true;
                 }
+                // A record returned by value: built straight from its fields in the result, so a record
+                // made for the caller is never a cell at all.
+                if (ByValueReturn >= 0)
+                {
+                    if (!TryEmitByValue(state, depth - 1, ByValueReturn, out string? byValue, out reason))
+                        return false;
+                    _body.Append("    ").Append(ResultName).Append(" = ").Append(byValue).AppendLine(";");
+                    _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
+                    return true;
+                }
+
                 if (!TryPeek(state, depth - 1, out string? result, out reason))
                     return false;
                 if (!TryConvert(result!, Effective(state, depth - 1), typed.ReturnType,
@@ -909,9 +1160,24 @@ internal sealed class CFunctionEmitter(
         reason = null;
         foreach (int depth in _virtualSlots.Keys.Where(depth => depth < state.Stack.Count).Order().ToList())
             MaterialiseSlot(depth);
-        foreach (int local in _virtualLocals.Keys.Order().ToList())
+        for (int local = 0; local < _function.LocalCount; local++)
         {
-            if (_liveness.IsLiveIn(target, local))
+            if (!_liveness.IsLiveIn(target, local))
+                continue;
+
+            if (_carried.Contains((target, local)))
+            {
+                // Carried into the target as join variables, so it must arrive as a virtual of its record.
+                // If it does not, the assumption was wrong for this pair: it is recorded, the function is
+                // emitted again without it, and this emission is discarded — the materialisation below only
+                // keeps the code it produces well-formed until then.
+                int expected = TryGetCarriedRecord(module, typed, local);
+                if (_virtualLocals.TryGetValue(local, out VirtualRecord? arriving) && arriving.RecordId == expected)
+                    continue;
+                CarriedFailures.Add((target, local));
+            }
+
+            if (_virtualLocals.ContainsKey(local))
                 MaterialiseLocal(local);
         }
 
@@ -1234,11 +1500,21 @@ internal sealed class CFunctionEmitter(
         }
 
         int argumentCount = parameters.Length;
+        bool calleeByValue = instruction.Operand != entryFunctionId;
         StringBuilder call = new(callee);
         call.Append('(');
         for (int argument = 0; argument < argumentCount; argument++)
         {
             int slot = depth - argumentCount + argument;
+            int byValueRecord = calleeByValue ? CValueModel.TryGetByValueRecord(module, parameters[argument]) : -1;
+            if (byValueRecord >= 0)
+            {
+                // A record argument crosses by value: a virtual is never allocated to make the call.
+                if (!TryEmitByValue(state, slot, byValueRecord, out string? byValue, out reason))
+                    return false;
+                call.Append(byValue).Append(", ");
+                continue;
+            }
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
             if (!TryConvert(value!, Effective(state, slot), parameters[argument], out string? converted, out reason))
@@ -1246,6 +1522,24 @@ internal sealed class CFunctionEmitter(
             call.Append(converted).Append(", ");
         }
         call.Append("status)");
+
+        // A record returned by value arrives as a struct and becomes a virtual over its members. The struct
+        // is named after this call site, which is reassigned only by the next execution of this same call —
+        // after a back edge, where any virtual still alive has been carried or materialised.
+        int returnRecord = calleeByValue && calleeReturn?.Invoke(instruction.Operand) is { } returned
+            ? CValueModel.TryGetByValueRecord(module, returned)
+            : -1;
+        if (returnRecord >= 0)
+        {
+            string received = $"c{index}";
+            Declare(received, CValueModel.RecordValueName(returnRecord), owned: false);
+            _body.Append("    ").Append(received).Append(" = ").Append(call).AppendLine(";");
+            EmitStatusCheck();
+            SetVirtualSlot(depth - argumentCount, new VirtualRecord(
+                returnRecord, ByValueFields(returnRecord, received), DeclaredFieldTypes(returnRecord)));
+            _usedRecords.Add(returnRecord);
+            return true;
+        }
 
         int resultDepth = depth - argumentCount;
         bool returnsValue = typed.States[index + 1 - _function.EntryPoint] is { } next &&
@@ -1546,6 +1840,9 @@ internal sealed class CFunctionEmitter(
     /// Whether a conversion reads a scalar out of a dynamic value, which is the only one that can fail.
     /// Read where a store is emitted, so the kind check the runtime makes is actually honoured.
     /// </summary>
+    private static bool IsStructType(string cType) =>
+        cType.EndsWith("_value", StringComparison.Ordinal);
+
     private bool IsDynamicValue(IlValueType type) =>
         CValueModel.TryGetCType(module, type) == "FrogletValue";
 

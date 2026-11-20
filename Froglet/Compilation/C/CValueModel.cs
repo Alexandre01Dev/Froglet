@@ -180,6 +180,27 @@ internal static class CValueModel
     /// <summary>The C identifier of a typed cell's struct, where the record has one.</summary>
     internal static string RecordCellName(int recordId) => $"flet_record_{recordId}_cell";
 
+    /// <summary>
+    /// The C identifier of a typed record's value struct: its fields and nothing else, no header. This is
+    /// how such a record crosses a call between two emitted functions — by value, in registers once the
+    /// callee is inlined, exactly as a C programmer would pass it.
+    /// </summary>
+    internal static string RecordValueName(int recordId) => $"flet_record_{recordId}_value";
+
+    /// <summary>
+    /// The record a type passes as a value struct, or -1: a non-nullable record whose fields all have a
+    /// typed layout. Nullable is excluded because a value struct has no way to say null.
+    /// </summary>
+    internal static int TryGetByValueRecord(BytecodeModule module, IlValueType type)
+    {
+        if (!type.IsDynamic || type.DynamicTypeName is not { } name || name.EndsWith('?'))
+            return -1;
+        return TryResolveRecordId(module, name, out int recordId) &&
+            TryGetTypedFieldCTypes(module, module.Records[recordId]) is not null
+                ? recordId
+                : -1;
+    }
+
     /// <summary>The member name of one field inside a typed cell.</summary>
     internal static string RecordFieldName(int fieldIndex) => $"f{fieldIndex}";
 
@@ -367,6 +388,15 @@ internal static class CValueModel
                         .Append(field).AppendLine("; };");
                 }
                 builder.Append("} ").Append(RecordCellName(recordId)).AppendLine(";");
+
+                // The same fields without the header: the record as it crosses a call by value.
+                builder.Append("typedef struct ").Append(RecordValueName(recordId)).AppendLine(" {");
+                for (int field = 0; field < fieldTypes.Length; field++)
+                {
+                    builder.Append("    ").Append(fieldTypes[field]).Append(' ')
+                        .Append(RecordFieldName(field)).AppendLine(";");
+                }
+                builder.Append("} ").Append(RecordValueName(recordId)).AppendLine(";");
                 builder.AppendLine();
                 continue;
             }

@@ -119,17 +119,35 @@ public sealed class FletCCompiler
         CValueModel.CheckRegistry checks = new(_module, recordId => usedRecords.Add(recordId));
         foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
         {
-            CFunctionEmitter emitter = new(
-                _module, typed, functionId,
-                callee => names.TryGetValue(callee, out string? name) ? name : null,
-                callee => typedFunctions.TryGetValue(callee, out TypedFunction? target)
-                    ? target.ParameterTypes
-                    : null,
-                checks.TryRegister);
+            // Records carried across labels as join variables are found optimistically: assume every
+            // candidate qualifies, emit, drop the pairs some path contradicted, and emit again until none
+            // is. Each round only removes pairs, so it ends, and a function rarely needs more than two.
+            HashSet<(int Label, int Local)> carried = CFunctionEmitter.CarriedCandidates(_module, typed);
+            CFunctionEmitter emitter;
+            string? definition;
+            while (true)
+            {
+                emitter = new CFunctionEmitter(
+                    _module, typed, functionId,
+                    callee => names.TryGetValue(callee, out string? name) ? name : null,
+                    callee => typedFunctions.TryGetValue(callee, out TypedFunction? target)
+                        ? target.ParameterTypes
+                        : null,
+                    checks.TryRegister,
+                    carried,
+                    callee => typedFunctions.TryGetValue(callee, out TypedFunction? target)
+                        ? target.ReturnType
+                        : null,
+                    rootFunctionId);
+                if (!emitter.TryEmit(out definition, out FletCFallbackReason? bodyReason))
+                    return FletCCompilationResult.Unsupported(bodyReason!);
+                if (emitter.CarriedFailures.Count == 0)
+                    break;
+                carried.ExceptWith(emitter.CarriedFailures);
+            }
+
             if (!emitter.TryEmitSignature(out string? signature, out FletCFallbackReason? signatureReason))
                 return FletCCompilationResult.Unsupported(signatureReason!);
-            if (!emitter.TryEmit(out string? definition, out FletCFallbackReason? bodyReason))
-                return FletCCompilationResult.Unsupported(bodyReason!);
 
             signatures.Add(signature!);
             definitions.Add(definition!);

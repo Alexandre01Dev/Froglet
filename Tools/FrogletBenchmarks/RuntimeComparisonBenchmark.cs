@@ -71,6 +71,52 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         Int checksum = kernel(iterationCount);
         """;
 
+    /// <summary>
+    /// State updated with `with` around a loop, bouncing between two bounds. Nothing escapes the function,
+    /// but the record is alive across the loop's back edge on every iteration.
+    /// </summary>
+    private const string StateFrogletSource = """
+        record State { position: Int, velocity: Int, steps: Int }
+
+        fun kernel(iterations: Int): Int {
+            var state = State(position: 0, velocity: 1, steps: 0);
+            Int index = 0;
+            while (index < iterations) {
+                state = state with { position: state.position + state.velocity, steps: state.steps + 1 };
+                if (state.position > 1000) { state = state with { velocity: -1 }; }
+                if (state.position < 0) { state = state with { velocity: 1 }; }
+                index += 1;
+            }
+            return state.position * 1000000 + state.steps;
+        }
+
+        Int checksum = kernel(iterationCount);
+        """;
+
+    /// <summary>The same state, advanced by a function: a record into a call and a record out of it.</summary>
+    private const string StepFrogletSource = """
+        record State { position: Int, velocity: Int, steps: Int }
+
+        fun step(state: State): State {
+            var next = state with { position: state.position + state.velocity, steps: state.steps + 1 };
+            if (next.position > 1000) { return next with { velocity: -1 }; }
+            if (next.position < 0) { return next with { velocity: 1 }; }
+            return next;
+        }
+
+        fun kernel(iterations: Int): Int {
+            var state = State(position: 0, velocity: 1, steps: 0);
+            Int index = 0;
+            while (index < iterations) {
+                state = step(state);
+                index += 1;
+            }
+            return state.position * 1000000 + state.steps;
+        }
+
+        Int checksum = kernel(iterationCount);
+        """;
+
     private const string PythonSource = """
         import sys
         import time
@@ -245,6 +291,8 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
                 {
                     BenchmarkKernel.Allocation => 256L,
                     BenchmarkKernel.Record => 192L,
+                    BenchmarkKernel.State => 192L,
+                    BenchmarkKernel.Step => 256L,
                     _ => 32L
                 } + 10_000L)
         };
@@ -276,6 +324,8 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         {
             BenchmarkKernel.Allocation => AllocationFrogletSource,
             BenchmarkKernel.Record => RecordFrogletSource,
+            BenchmarkKernel.State => StateFrogletSource,
+            BenchmarkKernel.Step => StepFrogletSource,
             _ => FrogletSource
         };
         string source = $"Int iterationCount = {options.Iterations};{Environment.NewLine}{kernelSource}";
@@ -405,10 +455,49 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         return checksum;
     }
 
+    private sealed record State(long Position, long Velocity, long Steps);
+
+    /// <summary>The C# counterpart of the state kernel, with the same `with` updates.</summary>
+    private static long StateNativeKernel(int iterations)
+    {
+        State state = new(0, 1, 0);
+        for (long index = 0; index < iterations; index++)
+        {
+            state = state with { Position = state.Position + state.Velocity, Steps = state.Steps + 1 };
+            if (state.Position > 1000)
+                state = state with { Velocity = -1 };
+            if (state.Position < 0)
+                state = state with { Velocity = 1 };
+        }
+
+        return state.Position * 1_000_000 + state.Steps;
+    }
+
+    private static State Step(State state)
+    {
+        State next = state with { Position = state.Position + state.Velocity, Steps = state.Steps + 1 };
+        if (next.Position > 1000)
+            return next with { Velocity = -1 };
+        if (next.Position < 0)
+            return next with { Velocity = 1 };
+        return next;
+    }
+
+    /// <summary>The C# counterpart of the step kernel: the state advanced by a function.</summary>
+    private static long StepNativeKernel(int iterations)
+    {
+        State state = new(0, 1, 0);
+        for (long index = 0; index < iterations; index++)
+            state = Step(state);
+        return state.Position * 1_000_000 + state.Steps;
+    }
+
     private long RunSelectedNativeKernel(int iterations) => options.Kernel switch
     {
         BenchmarkKernel.Allocation => AllocationNativeKernel(iterations),
         BenchmarkKernel.Record => RecordNativeKernel(iterations),
+        BenchmarkKernel.State => StateNativeKernel(iterations),
+        BenchmarkKernel.Step => StepNativeKernel(iterations),
         _ => NativeKernel(iterations)
     };
 
