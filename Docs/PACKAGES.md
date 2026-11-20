@@ -17,6 +17,24 @@ command is quick to type and reads naturally (`frog add json`, `frog publish`). 
 named after the ecosystem rather than after one task, which leaves room for more toolchain verbs — it already
 has `frog run`. Nothing else in the repository or on a usual `PATH` is called `frog`.
 
+## Installing `frog` (no .NET needed)
+
+`frog` ships as one self-contained executable per platform: the .NET runtime travels inside the file, so the
+people who use it — `frog run` included — install nothing else.
+
+```bash
+Tools/FrogCli/publish.sh                       # this machine's platform → artifacts/frog/<rid>/frog
+Tools/FrogCli/publish.sh osx-arm64 linux-x64 win-x64   # or: all
+installer/frog/install.sh                      # copies it to ~/.frog/bin and prints the PATH line
+```
+
+Building needs the .NET SDK; running does not. Each build is one file (about 35 MB, 30 MB as the
+`frog-<rid>.tar.gz` / `.zip` archive also produced), runs with invariant globalization, so it needs no ICU on
+minimal Linux systems either, and carries the JIT, so the VM and the IL tier both work. `osx-arm64`, `osx-x64`,
+`linux-x64`, `linux-arm64`, `win-x64` and `win-arm64` are supported targets; `install.sh` also accepts a
+downloaded archive and clears the macOS quarantine flag. During development, `dotnet run --project
+Tools/FrogCli -- <commande>` still works.
+
 ## Quick start
 
 ```bash
@@ -341,6 +359,6 @@ prefixed with `erreur :` on standard error.
 | Manifest lines, ranges, lockfile, installed-package view | `Froglet/ProjectSystem/` (`FletPackageMetadata*`, `FletVersionRange`, `FletDependencyLock`, `FletInstalledPackages`) |
 | Import resolution through packages | `Froglet/Compilation/SourceModuleGraph.cs` (`TryLocateModule`) |
 | Resolver, registries, server, archive, installer, publisher | `Froglet.Packages/` |
-| The CLI | `Tools/FrogCli/` (assembly `frog`) |
+| The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` |
 | Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs` |
 | Sample | `Examples/FrogPackages/` |

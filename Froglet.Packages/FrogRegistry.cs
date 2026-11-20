@@ -40,7 +40,7 @@ public static class FrogRegistries
             ? new Uri(location).LocalPath
             : location;
         if (path.StartsWith('~'))
-            path = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), path.TrimStart('~', '/', '\\'));
+            path = Path.Combine(FrogPaths.UserHome, path.TrimStart('~', '/', '\\'));
         return new FrogFolderRegistry(Path.GetFullPath(path, baseDirectory ?? Environment.CurrentDirectory));
     }
 }
@@ -154,18 +154,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     }
 
     /// <summary>Case- and accent-insensitive folding, so « meteo » finds « Météo ».</summary>
-    internal static string Fold(string text)
-    {
-        string decomposed = text.ToLowerInvariant().Normalize(System.Text.NormalizationForm.FormD);
-        System.Text.StringBuilder builder = new(decomposed.Length);
-        foreach (char character in decomposed)
-        {
-            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) !=
-                System.Globalization.UnicodeCategory.NonSpacingMark)
-                builder.Append(character);
-        }
-        return builder.ToString();
-    }
+    internal static string Fold(string text) => FrogText.Fold(text);
 
     public async Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default)
     {

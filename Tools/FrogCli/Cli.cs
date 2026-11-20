@@ -150,12 +150,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private string? Token() => _args.Value("token") ?? Environment.GetEnvironmentVariable("FROG_TOKEN");
 
-    private string DisplayRegistry(IFrogRegistry registry)
-    {
-        string location = registry.Location;
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return location.StartsWith(home, StringComparison.Ordinal) ? "~" + location[home.Length..] : location;
-    }
+    private static string DisplayRegistry(IFrogRegistry registry) => FrogPaths.Display(registry.Location);
 
     // ───────────────────────────── install / add / remove / update ─────────────────────────────
 

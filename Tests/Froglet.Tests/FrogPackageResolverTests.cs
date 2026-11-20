@@ -417,6 +417,13 @@ public sealed class FrogPackageResolverTests
             FrogManifestEditor.SetDependency("include std\n# Dépendances :\n\n", "json", "^1"));
     }
 
+    [Theory]
+    [InlineData("Météo", "meteo")]
+    [InlineData("ÇA ÉCLAIRE À L'ŒIL", "ca eclaire a l'oeil")]
+    [InlineData("bibliothèque", "bibliotheque")]
+    public void SearchFoldingIgnoresCaseAndAccentsWithoutIcu(string text, string folded) =>
+        Assert.Equal(folded, FrogText.Fold(text));
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private static FletSemanticVersion Semantic(string text)

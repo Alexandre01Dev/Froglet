@@ -110,8 +110,33 @@ public static class FrogPaths
             string? configured = Environment.GetEnvironmentVariable("FROG_HOME");
             return !string.IsNullOrWhiteSpace(configured)
                 ? Path.GetFullPath(configured)
-                : Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".frog");
+                : Path.Combine(UserHome, ".frog");
         }
+    }
+
+    /// <summary>
+    /// The user's home folder, even when it does not exist yet (a fresh account, a container): never
+    /// empty, so <c>~/.frog</c> can never silently turn into a path relative to the current folder.
+    /// </summary>
+    public static string UserHome
+    {
+        get
+        {
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile,
+                Environment.SpecialFolderOption.DoNotVerify);
+            if (string.IsNullOrWhiteSpace(home))
+                home = Environment.GetEnvironmentVariable("HOME") ?? Environment.GetEnvironmentVariable("USERPROFILE") ?? "";
+            return string.IsNullOrWhiteSpace(home) ? Path.GetTempPath() : Path.GetFullPath(home);
+        }
+    }
+
+    /// <summary>Shortens a path under the home folder to <c>~/…</c> for display.</summary>
+    public static string Display(string path)
+    {
+        string home = UserHome.TrimEnd(Path.DirectorySeparatorChar);
+        return home.Length > 1 && (path == home || path.StartsWith(home + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+            ? "~" + path[home.Length..]
+            : path;
     }
 
     /// <summary>The content-addressed archive cache shared by every project of the user.</summary>

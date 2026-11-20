@@ -78,11 +78,7 @@ internal sealed partial class Cli
         }
     }
 
-    private static string DisplayPath(string path)
-    {
-        string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
-        return path.StartsWith(home, StringComparison.Ordinal) ? "~" + path[home.Length..] : path;
-    }
+    private static string DisplayPath(string path) => FrogPaths.Display(path);
 
     private static readonly Dictionary<string, (string Usage, string[] Text)> CommandHelp = new(StringComparer.Ordinal)
     {
@@ -222,7 +218,7 @@ internal sealed partial class Cli
     internal static string PackageNameFrom(string folder)
     {
         StringBuilder builder = new();
-        foreach (char character in FrogFolderRegistryFold(folder))
+        foreach (char character in FrogText.Fold(folder))
             builder.Append(char.IsAsciiLetterOrDigit(character) ? char.ToLowerInvariant(character) : '_');
         string name = builder.ToString().Trim('_');
         while (name.Contains("__", StringComparison.Ordinal))
@@ -235,19 +231,6 @@ internal sealed partial class Cli
     }
 
     private const int FletPackageMetadataMaxName = 64;
-
-    private static string FrogFolderRegistryFold(string text)
-    {
-        string decomposed = text.Normalize(NormalizationForm.FormD);
-        StringBuilder builder = new(decomposed.Length);
-        foreach (char character in decomposed)
-        {
-            if (System.Globalization.CharUnicodeInfo.GetUnicodeCategory(character) !=
-                System.Globalization.UnicodeCategory.NonSpacingMark)
-                builder.Append(character);
-        }
-        return builder.ToString();
-    }
 
     private static string ManifestTemplate(string name, bool library) =>
         $"""
