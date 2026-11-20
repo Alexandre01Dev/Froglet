@@ -53,21 +53,71 @@ folder and its runner calls `run()`; a course declares a language with that runt
 - Same origin is simplest. Cross-origin works (blob worker shim) if `_framework/` sends CORS headers.
 - The playground page loads Monaco from jsDelivr; without it, it falls back to a textarea.
 
-## Measurements (2026-11-20, machine heavily loaded: load average 35–130 on 8 cores)
+## Verification
 
-| | value |
+- `test/smoke.mjs` (Node, 19 checks): compile, run, stdin, runtime error, budget, LSP (initialize, diagnostics,
+  completion, hover, semantic tokens), every example of the site, the exercise of `embed.html`.
+- `test/browser-proof.mjs` (headless Chromium: Brave 1.99 / Chromium 157 on this machine, Chrome is used when
+  installed; real clicks over CDP, 12 checks): run, compile errors underlined by the language server, runtime
+  error located, completion, infinite loop stopped at 2 s with the page responsive (main-thread probes ≤ 23 ms),
+  restart, light theme, 390 px width without horizontal scroll, `embed.html` 5/5. Screenshots in
+  `Web/Froglet.Playground.Wasm/proof/`.
+- The 52 Froglet programs of the InTrain course *Structures de données et complexité* give, through the wasm
+  module, exactly the standard output the desktop CLI recorded.
+
+## Measurements (2026-11-20, after merging lillyframe/main b60e454c)
+
+The machine was heavily loaded by parallel sessions (load average 50–130 on 8 cores): absolute times are
+inflated and noisy, ratios between routes measured back to back are more reliable.
+
+| Route 1 (.NET browser-wasm) | value |
 |---|---|
-| One runtime, Brotli (what a page downloads) | ≈ 1.5 MiB transferred for the full site with both runtimes sharing the cache; `dotnet.native.wasm` 406 KB br, CoreLib 388 KB br, Froglet 213 KB br, Regex 95 KB br |
-| Uncompressed | ≈ 4.8 MiB |
-| Cold start (Chrome, runtime ready) | 0.42–0.72 s; editor + language server ready 1.0–1.4 s |
-| Cold start (Node) | ≈ 0.53 s |
-| Warm run of a small program | ≈ 1 ms (Node), compile 2–20 ms |
-| VM throughput, interpreted wasm | 1.5–3 M instructions/s (fib(25): 1.7 s) |
-| .NET AOT variant | dotnet.native.wasm 11 MB (2.4 MB br) and *slower* (fib(25): 3.3 s): not used |
-| `-O2` instead of `-Oz` link | +20 KB, no speed gain: `-Oz` kept |
+| One runtime (framework + API), Brotli | **1 399 KiB** (4 422 KiB uncompressed, 1 698 KiB gzip) |
+| Largest parts, Brotli | `dotnet.native.wasm` 397 KiB · CoreLib 384 KiB · Froglet 235 KiB · Regex 93 KiB · `dotnet.runtime.js` 47 KiB · playground + LSP core 42 KiB |
+| Site pages, Monaco adapter, grammar | 26 KiB Brotli (Monaco itself from jsDelivr, not counted) |
+| Cold load of the site (both runtimes) | 33 requests, 1.5 MiB transferred; runtime ready 0.38–0.72 s, editor + language server 0.97–1.4 s |
+| Cold start in Node | 0.17–0.54 s |
+| Warm run of a small program | 0.6–1.3 ms (compile 1–20 ms) |
+| VM throughput | 1.5–3 M bytecode instructions/s; `fib(25)` 1.7 s |
+| .NET AOT instead | `dotnet.native.wasm` 11 MB (2.4 MB Brotli) and *slower* (`fib(25)` 3.3 s): rejected |
+| Link `-O2` instead of `-Oz` | +20 KB, no speed gain: `-Oz` kept |
+
+## Route 2: the native C backend compiled to wasm32 (measured only)
+
+`Web/FrogletWasmRoute2/compare.mjs` emits a benchmark-suite kernel through `FletCCompiler` (tool
+`EmitC/`), compiles that C with `froglet-rt.c`/`froglet-rt.h` **unchanged** to wasm32 with Emscripten 6.0.4,
+runs it in Node (V8) and once in headless Brave, and runs the same program through route 1. Results in
+`results.json`; every route agrees on every checksum.
+
+| Kernel | Route 1: VM in mono-wasm, µs/iteration | Route 2: C → wasm `-O2`, µs/iteration | Native C | Route 2 wasm + glue (Brotli) |
+|---|---|---|---|---|
+| `calls` (recursive fib) | 29 600 – 41 200 | 2.65 – 3.04 (browser 2.37) | 3.06 – 5.09 | 6.1 + 3.4 KiB |
+| `nested` | 30 – 42 | 0.20 – 0.23 | 0.06 | 11.3 + 3.6 KiB |
+| `record-list` | 25 – 79 | 0.0043 | 0.0036 | 9.3 + 3.6 KiB |
+| `units` | 7 – 26 | 0.0012 – 0.0048 | 0.0011 | 6.2 + 3.4 KiB |
+
+Route 2 runs 150× to 20 000× faster and weighs about 10–15 KiB per program instead of 1.4 MiB (the C
+optimizer folds much of `record-list` and `units`, so those two ratios measure clang as much as Froglet). `-Oz`
+saves about 10 % of size for up to 2.7× the time.
+
+What route 2 would need before it could replace route 1 for exercises:
+
+1. **Coverage.** The C backend emits 5 of the suite's 24 kernels; the other 19 are refused, as the suite report
+   lists: no representation for strings, classes, structs, enums, closures, `Null`/optionals, `Result`, refs
+   (FLETC1501), no `for … step` or `Map` (FLETC1502), the string kernels refused by the typed lowering
+   (FLETC1503), checked narrowing (FLETC1508). The course's programs use classes, strings and maps throughout.
+2. **Whole programs.** `CompileFunction` emits one function that returns a value; an exercise needs the module
+   initializer, `print` to stdout and runtime errors with source positions.
+3. **A compiler where the learner is.** The C has to be compiled after every edit: either on a server, or a
+   clang built for wasm in the page (tens of MB). Route 1 compiles in the browser in milliseconds.
+4. Nothing in `froglet-rt.c`/`froglet-rt.h` had to change; only the timing harness needed
+   `_POSIX_C_SOURCE` for `clock_gettime` under strict C11.
+
+Conclusion: route 1 for exercises today (complete language, compile errors and LSP in the page); route 2 is
+the fast path for later, once the C backend covers the language, as an ahead-of-time target.
 
 ## Not done
 
-- Route 2 (native C backend + `froglet-rt.c` to wasm32) was not measured.
 - Froglet's IL backend refuses to run here (`RuntimeFeature.IsDynamicCodeCompiled` is false under mono's
-  interpreter); trying dynamic IL interpreted by mono is the most promising speed-up.
+  interpreter); trying dynamic IL interpreted by mono is the most promising speed-up for route 1.
+- `readLine()` exists only in this host; moving it to `std` would let the CLI run the same exercises.
