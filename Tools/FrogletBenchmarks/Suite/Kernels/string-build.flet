@@ -1,0 +1,19 @@
+// String building: a line grown one character at a time by concatenation, then searched and reset.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    String line = "";
+    Int index = 0;
+    while (index < iterations) {
+        line = line + str(index % 10);
+        if (line.length >= 64) {
+            checksum += line.indexOf("9") + line.length;
+            line = "";
+        }
+        index += 1;
+    }
+    return checksum + line.length;
+}
+
+Int checksum = kernel(iterationCount);

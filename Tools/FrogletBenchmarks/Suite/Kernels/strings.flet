@@ -1,0 +1,19 @@
+// Strings: concatenation, `str`, an interpolation, `length` and `contains`.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        String name = "frog" + str(index % 1000);
+        String label = "${name}:${index % 7}";
+        checksum += label.length;
+        if (label.contains("7")) {
+            checksum += 1;
+        }
+        index += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

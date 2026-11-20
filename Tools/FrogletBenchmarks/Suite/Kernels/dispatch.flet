@@ -1,0 +1,57 @@
+// Interface dispatch: 64 objects of two classes called through the interface they implement.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+interface Shape {
+    fun area(): Int
+}
+
+class Square : Shape {
+    var side: Int = 0;
+
+    init(side: Int) {
+        this.side = side;
+    }
+
+    fun area(): Int {
+        return this.side * this.side;
+    }
+}
+
+class Rect : Shape {
+    var width: Int = 0;
+    var height: Int = 0;
+
+    init(width: Int, height: Int) {
+        this.width = width;
+        this.height = height;
+    }
+
+    fun area(): Int {
+        return this.width * this.height;
+    }
+}
+
+fun kernel(iterations: Int): Int {
+    List<Shape> shapes = [];
+    Int index = 0;
+    while (index < 64) {
+        if (index % 2 == 0) {
+            shapes.add(Square(index % 13));
+        } else {
+            shapes.add(Rect(index % 7, index % 11));
+        }
+        index += 1;
+    }
+    Int checksum = 0;
+    Int pass = 0;
+    Int passes = iterations / 64;
+    while (pass < passes) {
+        for (shape in shapes) {
+            checksum += shape.area();
+        }
+        pass += 1;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

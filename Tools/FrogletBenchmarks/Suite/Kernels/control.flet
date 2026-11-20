@@ -1,0 +1,23 @@
+// Control flow: a range `for` with `continue`, a stepped inner `for` with `break`, a literal `match` and an `if`
+// expression.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Int checksum = 0;
+    for (i in 0..iterations) {
+        if (i % 11 == 0) {
+            continue;
+        }
+        Int bucket = match (i % 4) { 0 => 3, 1 => 5, 2 => 7, _ => 11 };
+        checksum += if (i % 2 == 0) bucket else 0 - bucket;
+        for (j in 0..10 step 3) {
+            if (j > 6) {
+                break;
+            }
+            checksum += j;
+        }
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);
