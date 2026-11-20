@@ -271,6 +271,65 @@ What this does **not** say: anything about allocation. This kernel allocates zer
 the native backend's scope today is scalars, so the measurement that actually decides the native port — a
 record at 24 bytes with a reference count against the 104-byte floor on .NET — cannot be taken yet.
 
+### The cell pool, and how far 1.1x C# actually is, 2026-11-20
+
+The record kernel is now a kernel of its own — `--kernel record`, the allocation kernel without the list,
+because the native backend has no list yet and comparing different programs compares nothing. One command
+runs all four runtimes on it:
+
+```
+dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel record --iterations 300000 --repeats 7
+```
+
+| Runtime | Median | vs C# | Taken from the system |
+|---|---|---|---|
+| Native C# | 2.806 ms | 1.00 | 19 200 000 B |
+| Froglet IL (.NET) | 85.089 ms | 30.33 | 62 400 000 B |
+| Froglet VM | 230.908 ms | 82.29 | 62 400 000 B |
+| **Froglet native C** | **27.139 ms** | **9.67** | **0 B** |
+
+Zero bytes, with 600 000 cells reused: records now come off a free list per field count rather than from
+`malloc`, which took the kernel from 39.5 ms to 27.1 ms. That is within 0.3 ms of what a bump pointer with no
+reclamation measured earlier (26.91 ms), so the pool recovers essentially all of the allocator cost while
+still giving memory back — and it is capped per class, because a pool that never returns anything is a leak
+with a nicer name.
+
+#### What it takes to reach 1.1x, measured rather than projected
+
+Four hand-written C versions of the same kernel, in the shape four emitter designs would produce, with the
+allocator in its own translation unit so the optimiser cannot elide it — the first attempt at this measured
+LLVM removing a `calloc`/`free` pair, not the designs:
+
+| Design | Best of 9 | vs C# |
+|---|---|---|
+| typed fields, `calloc`/`free` | 16.69 ms | 5.8 |
+| typed fields, pooled cells | **1.02 ms** | **0.35** |
+| typed fields, on the C stack | **0.55 ms** | **0.19** |
+| checked arithmetic alone (the floor) | 0.55 ms | 0.19 |
+
+So 1.1x is not a ceiling to reach but a line to cross, and it takes **both** remaining levers, neither of
+which suffices alone:
+
+1. **Typed field layout** — a `Box { value: Int, tag: Int }` becomes `struct { int64_t value; int64_t tag; }`
+   rather than two 16-byte uniform values. It removes the boxing, the per-field contract check and the
+   receiver check, because the static type already proves them. Worth about 26 of the 27 ms that remain.
+2. **The allocator** — done, above. It is the one that crosses the line: typed fields with `calloc`/`free`
+   still measure 5.8x C#.
+
+On memory, the same two levers answer "how much RAM" directly. A two-field record is **48 bytes** today
+against .NET's 104 and C#'s 32. With typed fields it is **32 bytes**, level with C#, and **24** where the
+record provably never needs a dynamic view, since the definition pointer is only there for nominal identity
+at runtime. On the C stack, for a record that does not escape, it is **nothing**.
+
+#### On variance, which is a separate argument
+
+The C# kernel was run 40 times to test the claim that its 64 bytes an iteration cost it in pauses. It does
+collect — **3 gen0 collections per run**, 0 gen1, 0 gen2 — but the spread is **1.15x** between fastest and
+slowest run (2.62 to 3.02 ms). So the collections are real and nearly free here, because everything dies in
+gen0. The variance argument is sound but modest on this workload; it would matter far more with objects that
+survive into gen1 or gen2, which this kernel never produces. Worth stating plainly rather than amplifying:
+reference counting's advantage here is predictability, not a large time saving.
+
 ### Records natively: the reference-counted partition, 2026-11-20
 
 A record built and updated per iteration, with no list, so the same kernel runs on all three runtimes — the

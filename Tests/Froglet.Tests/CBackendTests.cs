@@ -242,6 +242,103 @@ public sealed class CBackendTests
     }
 
     [Fact]
+    public void TheCellPoolReusesCellsKeepsThemClearAndItsCapIsABound()
+    {
+        // The pool is what takes the record kernel from 39.5 ms to 27.1 ms, and it is also the part most
+        // able to fail quietly: a cell handed back with a stale field would keep a reference alive, and a
+        // pool without a cap would hold a program's peak for ever. Tested at the C level, because none of
+        // this is visible from a Froglet program — only from the counters and the addresses.
+        if (FindCCompiler() is not { } compiler)
+            return;
+
+        string work = Directory.CreateTempSubdirectory("froglet-c-pool").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+            File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+            File.WriteAllText(Path.Combine(work, "pool.c"), """
+                #include "froglet-rt.h"
+                #include <stdio.h>
+
+                static const FrogletFieldCheck two_fields[] = {
+                    { FROGLET_CHECK_ANY, 0, true, NULL },
+                    { FROGLET_CHECK_ANY, 0, true, NULL },
+                };
+                static const FrogletRecordDef two = { "Two", 2, two_fields };
+                static const FrogletFieldCheck no_fields[] = { { FROGLET_CHECK_ANY, 0, true, NULL } };
+                static const FrogletRecordDef none = { "None", 0, no_fields };
+
+                int main(void) {
+                    FrogletStatus status = FROGLET_OK;
+
+                    FrogletValue first = froglet_record_new(&two, &status);
+                    void *address = first.payload.reference;
+                    froglet_release(&first);
+                    FrogletValue second = froglet_record_new(&two, &status);
+                    printf("reused=%d ", second.payload.reference == address);
+                    printf("bytes=%llu ", (unsigned long long)froglet_allocated_bytes);
+
+                    FrogletRecord *cell = froglet_as_record(second);
+                    printf("clear=%d ", cell->fields[0].kind == FROGLET_NULL &&
+                        cell->fields[1].kind == FROGLET_NULL);
+                    froglet_release(&second);
+
+                    /* A zero-field record pools as well, which is why the free link lives in the
+                       definition slot: there is no field zero to hide it in. */
+                    FrogletValue empty = froglet_record_new(&none, &status);
+                    void *empty_address = empty.payload.reference;
+                    froglet_release(&empty);
+                    FrogletValue again = froglet_record_new(&none, &status);
+                    printf("empty_pools=%d ", again.payload.reference == empty_address);
+                    froglet_release(&again);
+
+                    enum { BURST = FROGLET_POOL_CAPACITY + 64 };
+                    FrogletValue burst[BURST];
+                    for (int i = 0; i < BURST; i++) burst[i] = froglet_record_new(&two, &status);
+                    for (int i = 0; i < BURST; i++) froglet_release(&burst[i]);
+                    printf("capped=%d ", froglet_pool_depth[2] == FROGLET_POOL_CAPACITY);
+                    printf("live=%llu ", (unsigned long long)froglet_live_cells);
+
+                    froglet_pool_drain();
+                    printf("drained=%d ", froglet_pool_depth[2] == 0);
+                    printf("failed=%d", froglet_failed(&status));
+                    return 0;
+                }
+                """);
+
+            string binary = Path.Combine(work, "pool");
+            (int exitCode, string output, string error) build = Execute(
+                compiler,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
+                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    Path.Combine(work, "pool.c"), Path.Combine(work, "froglet-rt.c"),
+                    "-o", binary, "-lm"],
+                work);
+            Assert.True(build.exitCode == 0, $"The pool test did not compile:{Environment.NewLine}{build.error}");
+
+            (int exitCode, string output, string error) run = Execute(binary, [], work);
+            Assert.True(run.exitCode == 0, $"The pool test failed:{Environment.NewLine}{run.error}");
+
+            // One cell asked of the system, reused, handed back clear; a zero-field record pools too; the
+            // cap holds; nothing stays live; and draining gives it all back.
+            Assert.Equal(
+                "reused=1 bytes=48 clear=1 empty_pools=1 capped=1 live=0 drained=1 failed=0",
+                run.output.Trim());
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A leftover temporary directory is not a test failure.
+            }
+        }
+    }
+
+    [Fact]
     public void AFunctionTheBackendCannotEmitIsRefusedWithACodeRatherThanEmittedWrong()
     {
         // The backend's subset is scalars. A refusal has to name what it could not do, because the next
@@ -326,6 +423,10 @@ public sealed class CBackendTests
                         printf("leaked %llu", (unsigned long long)froglet_live_cells);
                         return 0;
                     }
+                    /* The pool holds cells that are free but still allocated, so it is drained before
+                       exit: anything left after that is a genuine leak rather than a cell waiting to be
+                       reused, which is the distinction a platform leak checker could not make for us. */
+                    froglet_pool_drain();
                     if (status.code != NULL) {
                         printf("error %s", status.code);
                         return 0;
