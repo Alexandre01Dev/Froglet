@@ -284,7 +284,16 @@ struct FrogletRecordDef {
 typedef struct FrogletRecord {
     int32_t references;
     int32_t field_count;
-    const FrogletRecordDef *definition;
+    union {
+        const FrogletRecordDef *definition;
+        /*
+         * While a cell sits on a free list it is not a record, so its definition slot carries the link to
+         * the next free cell instead. A union rather than a cast: it says what is happening, and it costs
+         * nothing — a separate `next` pointer would add eight bytes to every live record, which is the one
+         * thing this file is trying not to do.
+         */
+        struct FrogletRecord *pool_next;
+    };
     FrogletValue fields[];
 } FrogletRecord;
 
@@ -299,17 +308,52 @@ typedef struct FrogletRecord {
 #ifdef FROGLET_TRACK_ALLOCATIONS
 extern uint64_t froglet_allocated_bytes;
 extern uint64_t froglet_live_cells;
-#define FROGLET_ON_ALLOCATE(SIZE) \
-    do { froglet_allocated_bytes += (uint64_t)(SIZE); froglet_live_cells++; } while (0)
-#define FROGLET_ON_FREE() \
-    do { froglet_live_cells--; } while (0)
+extern uint64_t froglet_reused_cells;
+/* Bytes taken from the system, which a reused cell does not add to: the two counters answer different
+ * questions, one about the allocator's traffic and one about a record's footprint. */
+#define FROGLET_ON_ALLOCATE(SIZE) do { froglet_allocated_bytes += (uint64_t)(SIZE); } while (0)
+#define FROGLET_ON_REUSE() do { froglet_reused_cells++; } while (0)
+#define FROGLET_ON_LIVE() do { froglet_live_cells++; } while (0)
+#define FROGLET_ON_DEAD() do { froglet_live_cells--; } while (0)
 #else
 #define FROGLET_ON_ALLOCATE(SIZE) ((void)0)
-#define FROGLET_ON_FREE() ((void)0)
+#define FROGLET_ON_REUSE() ((void)0)
+#define FROGLET_ON_LIVE() ((void)0)
+#define FROGLET_ON_DEAD() ((void)0)
 #endif
+
+/* ------------------------------------------------------------------------------------------------------
+ * The cell pool.
+ *
+ * A record's cost is not its size alone but what it takes to get one. With the fields laid out by their
+ * declared types, a hand-written version of the benchmark kernel measured 16.69 ms through calloc/free and
+ * 1.02 ms over a free list — so the allocator, not the representation, is what stands between this runtime
+ * and being faster than hand-written C#. (With the uniform 16-byte value still in place it is a third of
+ * the cost rather than nearly all of it; both have to go.)
+ *
+ * A free list per field count, because that is what makes two cells interchangeable: same arity, same size.
+ * Cells are handed back rather than freed, up to a cap per class, after which they go back to the system —
+ * a pool that never gives anything back is a memory leak with a nicer name, and the cap is what makes the
+ * high-water mark a bound instead of a hope.
+ *
+ * One thread. Froglet already states that a runtime belongs to the thread that drains its scheduler, so the
+ * lists need no locking; that is a constraint this file now relies on rather than one it introduces, and it
+ * is worth knowing it is relied upon. Replacing malloc with a list that is not thread-safe would otherwise
+ * be a quiet change to what the runtime promises.
+ * ------------------------------------------------------------------------------------------------------ */
+
+/* Field counts 0 through 8 are pooled, which covers every record anyone writes by hand. */
+#define FROGLET_POOL_CLASSES 9
+#define FROGLET_POOL_CAPACITY 256
+
+extern FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
+extern int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
 
 /* Defined in froglet-rt.c; identifies the runtime a generated unit was built against. */
 const char *froglet_runtime_version(void);
+
+/* Hands every pooled cell back to the system. For a host shutting a runtime down, or measuring. */
+void froglet_pool_drain(void);
 
 static inline FrogletValue froglet_null(void) {
     FrogletValue value;
@@ -385,8 +429,9 @@ static inline void froglet_release(FrogletValue *slot) {
          * nesting. Anything beyond one surviving child still needs its own pass, which is what the inner
          * release does; a chain is the shape that would otherwise go deep. */
         FrogletValue next = froglet_null();
-        for (int32_t index = 0; index < record->field_count; index++) {
-            if (index + 1 == record->field_count) {
+        int32_t field_count = record->field_count;
+        for (int32_t index = 0; index < field_count; index++) {
+            if (index + 1 == field_count) {
                 next = record->fields[index];
                 record->fields[index] = froglet_null();
                 break;
@@ -394,8 +439,17 @@ static inline void froglet_release(FrogletValue *slot) {
             froglet_release(&record->fields[index]);
         }
 
-        FROGLET_ON_FREE();
-        free(record);
+        // The cell goes back on its free list rather than to the system, up to the cap. Past the cap it is
+        // freed, so a program that builds a burst of records does not hold the peak for ever.
+        FROGLET_ON_DEAD();
+        if ((uint32_t)field_count < FROGLET_POOL_CLASSES &&
+                froglet_pool_depth[field_count] < FROGLET_POOL_CAPACITY) {
+            record->pool_next = froglet_pool[field_count];
+            froglet_pool[field_count] = record;
+            froglet_pool_depth[field_count]++;
+        } else {
+            free(record);
+        }
         value = next;
     }
 }
@@ -467,19 +521,34 @@ static inline size_t froglet_record_size(int32_t field_count) {
  */
 static inline FrogletValue froglet_record_new(
         const FrogletRecordDef *definition, FrogletStatus *status) {
-    size_t size = froglet_record_size(definition->field_count);
-    FrogletRecord *record = (FrogletRecord *)calloc(1, size);
-    if (record == NULL) {
-        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet record could not be allocated.");
-        return froglet_null();
+    int32_t field_count = definition->field_count;
+    size_t size = froglet_record_size(field_count);
+    FrogletRecord *record;
+
+    if ((uint32_t)field_count < FROGLET_POOL_CLASSES && froglet_pool[field_count] != NULL) {
+        record = froglet_pool[field_count];
+        froglet_pool[field_count] = record->pool_next;
+        froglet_pool_depth[field_count]--;
+        /* A reused cell carries whatever the last record left in it, so the fields are cleared here where
+         * calloc would have done it. The header is overwritten below in either case. */
+        if (field_count > 0)
+            memset(record->fields, 0, (size_t)field_count * sizeof(FrogletValue));
+        FROGLET_ON_REUSE();
+    } else {
+        record = (FrogletRecord *)calloc(1, size);
+        if (record == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet record could not be allocated.");
+            return froglet_null();
+        }
+        FROGLET_ON_ALLOCATE(size);
+        /* calloc already zeroed the fields, and a zeroed FrogletValue is null by construction — which is
+         * why FROGLET_NULL is kind 0 rather than a nicer-looking number. */
     }
 
-    FROGLET_ON_ALLOCATE(size);
+    FROGLET_ON_LIVE();
     record->references = 1;
-    record->field_count = definition->field_count;
+    record->field_count = field_count;
     record->definition = definition;
-    /* calloc already zeroed the fields, and a zeroed FrogletValue is null by construction — which is why
-     * FROGLET_NULL is kind 0 rather than a nicer-looking number. */
 
     FrogletValue value = froglet_null();
     value.payload.reference = record;

@@ -48,6 +48,29 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         Int checksum = kernel(iterationCount);
         """;
 
+    /// <summary>
+    /// The record kernel: a record and a copy-with update per iteration, and no list. It is the only kernel
+    /// all four runtimes can run, which is what makes it the one that compares them rather than their
+    /// nearest available approximations.
+    /// </summary>
+    private const string RecordFrogletSource = """
+        record Box { value: Int, tag: Int }
+
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                var box = Box(value: index % 97, tag: index % 7);
+                var moved = box with { value: box.value + 1 };
+                checksum += box.value + moved.value + moved.tag;
+                index += 1;
+            }
+            return checksum;
+        }
+
+        Int checksum = kernel(iterationCount);
+        """;
+
     private const string PythonSource = """
         import sys
         import time
@@ -94,9 +117,49 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         BenchmarkResult? python = options.Kernel == BenchmarkKernel.Integer
             ? await RunPythonAsync()
             : null;
+        // The native backend runs whichever kernel it can emit, and says why when it cannot rather than
+        // being silently absent from the table.
+        BenchmarkResult? nativeC = RunNativeC(out string? nativeNote);
         ValidateChecksums(native, frogletIl, froglet, python);
-        PrintResults(native, frogletIl, froglet, python);
+        if (nativeC is { } compiled && compiled.Checksum != native.Checksum)
+        {
+            throw new InvalidOperationException(
+                $"The native C kernel returned {compiled.Checksum} where C# returned {native.Checksum}; " +
+                "a benchmark whose runtimes disagree is measuring two different programs.");
+        }
+        PrintResults(native, frogletIl, froglet, python, nativeC, nativeNote);
         return options.Kernel == BenchmarkKernel.Integer && python is null ? 3 : 0;
+    }
+
+    private BenchmarkResult? RunNativeC(out string? note)
+    {
+        note = null;
+        if (NativeCRunner.FindCompiler(options.CCompiler) is not { } compiler)
+        {
+            note = "No C compiler was found, so the native column is absent. Use --cc PATH or FROGLET_CC.";
+            return null;
+        }
+
+        NativeCRunner.Outcome? outcome = new NativeCRunner(options)
+            .TryRun(CompileFrogletModule(), compiler, out string? failure);
+        if (outcome is null)
+        {
+            note = $"The native column is absent: {failure}";
+            return null;
+        }
+
+        if (outcome.LiveCells != 0)
+        {
+            throw new InvalidOperationException(
+                $"The native kernel left {outcome.LiveCells} record cells alive. A benchmark that leaks is " +
+                "measuring a bug, so the figure is refused rather than reported.");
+        }
+
+        note = $"Native C: {outcome.AllocatedBytes:N0} B taken from the system for " +
+            $"{options.Iterations:N0} iterations, {outcome.ReusedCells:N0} cells reused from the pool.";
+        return new BenchmarkResult(
+            "Froglet native C", outcome.Checksum, outcome.Elapsed,
+            AllocatedBytes: outcome.AllocatedBytes);
     }
 
     private BenchmarkResult RunNative()
@@ -153,7 +216,12 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
             // constant that happens to fit the first workload written.
             InstructionBudget = Math.Max(
                 1_000_000L,
-                options.Iterations * (options.Kernel == BenchmarkKernel.Allocation ? 256L : 32L) + 10_000L)
+                options.Iterations * options.Kernel switch
+                {
+                    BenchmarkKernel.Allocation => 256L,
+                    BenchmarkKernel.Record => 192L,
+                    _ => 32L
+                } + 10_000L)
         };
         for (int index = 0; index < options.WarmupCount; index++)
             EnsureSuccess(vm.Execute(executionOptions));
@@ -179,9 +247,12 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
 
     private BytecodeModule CompileFrogletModule(FletHost? host = null)
     {
-        string kernelSource = options.Kernel == BenchmarkKernel.Allocation
-            ? AllocationFrogletSource
-            : FrogletSource;
+        string kernelSource = options.Kernel switch
+        {
+            BenchmarkKernel.Allocation => AllocationFrogletSource,
+            BenchmarkKernel.Record => RecordFrogletSource,
+            _ => FrogletSource
+        };
         string source = $"Int iterationCount = {options.Iterations};{Environment.NewLine}{kernelSource}";
         FletHost compilationHost = host ?? new FletHostBuilder().Build();
         FletCompilationResult compilation = FletCompilation
@@ -295,9 +366,26 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         return checksum;
     }
 
-    private long RunSelectedNativeKernel(int iterations) => options.Kernel == BenchmarkKernel.Allocation
-        ? AllocationNativeKernel(iterations)
-        : NativeKernel(iterations);
+    /// <summary>The C# counterpart of the record kernel: the same two allocations, without the array.</summary>
+    private static long RecordNativeKernel(int iterations)
+    {
+        long checksum = 0;
+        for (long index = 0; index < iterations; index++)
+        {
+            Box box = new(index % 97, index % 7);
+            Box moved = box with { Value = box.Value + 1 };
+            checksum += box.Value + moved.Value + moved.Tag;
+        }
+
+        return checksum;
+    }
+
+    private long RunSelectedNativeKernel(int iterations) => options.Kernel switch
+    {
+        BenchmarkKernel.Allocation => AllocationNativeKernel(iterations),
+        BenchmarkKernel.Record => RecordNativeKernel(iterations),
+        _ => NativeKernel(iterations)
+    };
 
     /// <summary>
     /// Bytes the managed heap received during one pass of a kernel, on this thread. It separates two costs a
@@ -339,12 +427,15 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
         BenchmarkResult native,
         BenchmarkResult frogletIl,
         BenchmarkResult froglet,
-        BenchmarkResult? python)
+        BenchmarkResult? python,
+        BenchmarkResult? nativeC,
+        string? nativeNote)
     {
         Console.WriteLine(
             $"{"Runtime",-24} {"Median",12} {"Minimum",12} {"vs C#",10} {"Allocated",16} {"vs C#",10}");
         Console.WriteLine(new string('-', 92));
         foreach (BenchmarkResult result in new[] { native, frogletIl, froglet }
+                     .Concat(nativeC is null ? [] : [nativeC])
                      .Concat(python is null ? [] : [python]))
         {
             double ratio = result.Median / native.Median;
@@ -357,6 +448,8 @@ public sealed class RuntimeComparisonBenchmark(BenchmarkOptions options)
                 $"{allocated,16} {allocationRatio,10}");
         }
         Console.WriteLine();
+        if (nativeNote is not null)
+            Console.WriteLine(nativeNote);
         Console.WriteLine($"Checksum: {native.Checksum}");
         if (froglet.ExecutedInstructions is long instructions)
         {

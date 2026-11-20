@@ -9,7 +9,13 @@ public enum BenchmarkKernel
     Integer,
 
     /// <summary>Records, copy-with updates and a list per iteration: the shape of a frame that allocates.</summary>
-    Allocation
+    Allocation,
+
+    /// <summary>
+    /// Records and copy-with updates, with no list. The only kernel the native C backend can also run, so
+    /// it is the one that compares all four runtimes on the same program rather than on similar ones.
+    /// </summary>
+    Record
 }
 
 public sealed record BenchmarkOptions(
@@ -17,11 +23,13 @@ public sealed record BenchmarkOptions(
     int WarmupCount,
     int RepeatCount,
     string? PythonExecutable,
-    BenchmarkKernel Kernel = BenchmarkKernel.Integer)
+    BenchmarkKernel Kernel = BenchmarkKernel.Integer,
+    string? CCompiler = null)
 {
     public const string Usage =
         "Usage: dotnet run -c Release --project Tools/FrogletBenchmarks -- " +
-        "[--iterations N] [--warmups N] [--repeats N] [--python PATH] [--kernel integer|allocation]";
+        "[--iterations N] [--warmups N] [--repeats N] [--python PATH] " +
+        "[--kernel integer|allocation|record] [--cc PATH]";
 
     public static BenchmarkOptions Parse(string[] args)
     {
@@ -30,6 +38,7 @@ public sealed record BenchmarkOptions(
         int repeats = 7;
         string? python = Environment.GetEnvironmentVariable("FROGLET_PYTHON");
         BenchmarkKernel kernel = BenchmarkKernel.Integer;
+        string? compiler = Environment.GetEnvironmentVariable("FROGLET_CC");
 
         for (int index = 0; index < args.Length; index++)
         {
@@ -54,13 +63,17 @@ public sealed record BenchmarkOptions(
                 case "--python":
                     python = value;
                     break;
+                case "--cc":
+                    compiler = value;
+                    break;
                 case "--kernel":
                     kernel = value switch
                     {
                         "integer" => BenchmarkKernel.Integer,
                         "allocation" => BenchmarkKernel.Allocation,
+                        "record" => BenchmarkKernel.Record,
                         _ => throw new ArgumentException(
-                            $"'--kernel' expects 'integer' or 'allocation', found '{value}'.")
+                            $"'--kernel' expects 'integer', 'allocation' or 'record', found '{value}'.")
                     };
                     break;
                 default:
@@ -68,7 +81,7 @@ public sealed record BenchmarkOptions(
             }
         }
 
-        return new BenchmarkOptions(iterations, warmups, repeats, python, kernel);
+        return new BenchmarkOptions(iterations, warmups, repeats, python, kernel, compiler);
     }
 
     private static int ParsePositive(string value, string option)
