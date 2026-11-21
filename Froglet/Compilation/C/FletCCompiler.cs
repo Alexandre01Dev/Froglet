@@ -113,6 +113,22 @@ public sealed class FletCCompiler
                 "FLETC1507", $"Froglet function '{functionName}' was not found."));
         }
 
+        return CompileFunction(rootFunctionId);
+    }
+
+    /// <summary>
+    /// Emits a translation unit for the function with this id and everything it calls. Names are not unique:
+    /// every handler of one event is called <c>&lt;event name&gt;</c>, so a host emitting one handler — the
+    /// module's <see cref="BytecodeModule.EventHandlers"/> give each one's function id — names it by id.
+    /// </summary>
+    public FletCCompilationResult CompileFunction(int rootFunctionId)
+    {
+        if ((uint)rootFunctionId >= (uint)_module.Functions.Count)
+        {
+            return FletCCompilationResult.Unsupported(new FletCFallbackReason(
+                "FLETC1507", $"Froglet function id {rootFunctionId} is outside the module."));
+        }
+
         HashSet<int> reachable = _loweredModule.CollectReachableFunctionIds(rootFunctionId);
         // Typed map reads: the C backend holds a map's values by type, so `m[k]` is the value type.
         TypedBytecodeLowerer lowerer = new(_loweredModule, _host, typedMaps: true);
@@ -226,16 +242,36 @@ public sealed class FletCCompiler
             entry => entry.Key,
             entry => CTypeNames.FunctionName(entry.Value.Function.Name, entry.Key));
 
-        List<string> signatures = [];
-        List<string> definitions = [];
-        HashSet<int> usedRecords = [];
-        SortedSet<int> usedExterns = [];
-        Dictionary<string, CValueModel.ListElement> usedLists = new(StringComparer.Ordinal);
+        // native-objects: classes, structs and closures are module-wide facts the functions share. A captured
+        // variable's cell is guessed to hold one scalar type; a store of another proves the guess wrong, and
+        // the whole unit is emitted again with that cell holding any value. Each round only drops guesses.
+        CObjectModel objects = new(_module, _loweredModule, typedFunctions);
+        List<string> signatures;
+        List<string> definitions;
+        HashSet<int> usedRecords;
+        SortedSet<int> usedExterns;
+        Dictionary<string, CValueModel.ListElement> usedLists;
+        HashSet<string> usedSums;
         // String literals, map definitions and case tables: one definition per name for the whole unit.
-        SortedDictionary<string, string> unitDefinitions = new(StringComparer.Ordinal);
-        HashSet<string> usedSums = new(StringComparer.Ordinal);
-        CValueModel.CheckRegistry checks = new(_module, recordId => usedRecords.Add(recordId));
-        foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
+        SortedDictionary<string, string> unitDefinitions;
+        CValueModel.CheckRegistry checks;
+        while (true)
+        {
+        signatures = [];
+        definitions = [];
+        usedRecords = [];
+        usedExterns = [];
+        usedLists = new(StringComparer.Ordinal);
+        HashSet<int> recordsOfThisRound = usedRecords;
+        checks = new(_module, recordId => recordsOfThisRound.Add(recordId)) { Objects = objects };
+        HashSet<(int Function, int Slot)> cellFailures = [];
+        usedSums = new(StringComparer.Ordinal);
+        unitDefinitions = new(StringComparer.Ordinal);
+        // native-objects: one function, or a copy of it specialised on closures its caller knows; a copy's own
+        // calls can ask for more copies, so they are emitted from a queue until none is new.
+        HashSet<string> specialised = new(StringComparer.Ordinal);
+        Queue<(int Callee, SortedDictionary<int, int> Known, string Name)> specialisations = new();
+        FletCFallbackReason? EmitOne(int functionId, TypedFunction typed, IReadOnlyDictionary<int, int>? known, string? name)
         {
             // Records carried across labels as join variables are found optimistically: assume every
             // candidate qualifies, emit, drop the pairs some path contradicted, and emit again until none
@@ -247,7 +283,7 @@ public sealed class FletCCompiler
             {
                 emitter = new CFunctionEmitter(
                     _module, typed, functionId,
-                    callee => names.TryGetValue(callee, out string? name) ? name : null,
+                    callee => names.TryGetValue(callee, out string? calleeName) ? calleeName : null,
                     callee => typedFunctions.TryGetValue(callee, out TypedFunction? target)
                         ? target.ParameterTypes
                         : null,
@@ -258,34 +294,67 @@ public sealed class FletCCompiler
                         : null,
                     rootFunctionId,
                     program,
-                    NativeFunctionName);
+                    NativeFunctionName,
+                    objects)
+                {
+                    KnownParameterClosures = known,
+                    Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId)
+                };
                 if (!emitter.TryEmit(out definition, out FletCFallbackReason? bodyReason))
-                    return FletCCompilationResult.Unsupported(bodyReason!);
+                    return bodyReason!;
                 if (emitter.CarriedFailures.Count == 0)
                     break;
                 carried.ExceptWith(emitter.CarriedFailures);
             }
 
             if (!emitter.TryEmitSignature(out string? signature, out FletCFallbackReason? signatureReason))
-                return FletCCompilationResult.Unsupported(signatureReason!);
+                return signatureReason!;
 
             signatures.Add(signature!);
             definitions.Add(definition!);
             usedRecords.UnionWith(emitter.UsedRecords);
             usedExterns.UnionWith(emitter.UsedExterns);
             usedSums.UnionWith(emitter.UsedSumTypes);
-            foreach ((string name, CValueModel.ListElement element) in emitter.UsedLists)
-                usedLists[name] = element;
-            foreach ((string name, string text) in emitter.UnitDefinitions)
-                unitDefinitions[name] = text;
+            foreach ((string listName, CValueModel.ListElement element) in emitter.UsedLists)
+                usedLists[listName] = element;
+            foreach ((string definitionName, string text) in emitter.UnitDefinitions)
+                unitDefinitions[definitionName] = text;
+            cellFailures.UnionWith(emitter.CellFailures);
+            foreach ((int Callee, SortedDictionary<int, int> Known, string Name) request in emitter.RequestedSpecialisations)
+            {
+                if (specialised.Add(request.Name))
+                    specialisations.Enqueue(request);
+            }
+            return null;
+        }
+
+        foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
+        {
+            if (EmitOne(functionId, typed, null, null) is { } failure)
+                return FletCCompilationResult.Unsupported(failure);
+        }
+        while (specialisations.Count > 0)
+        {
+            (int callee, SortedDictionary<int, int> known, string specialisedName) = specialisations.Dequeue();
+            if (EmitOne(callee, typedFunctions[callee], known, specialisedName) is { } failure)
+                return FletCCompilationResult.Unsupported(failure);
+        }
+        if (cellFailures.Count == 0 || !objects.DropCellTypes(cellFailures))
+            break;
         }
 
         // Every function has emitted by now, so the set of records the unit mentions is complete — but a
         // record typed by another one brings that one in, so the closure is taken before anything renders.
         CValueModel.ExpandRecordClosure(_module, usedRecords);
         if (!CValueModel.TryEmitRecordTables(_module, usedRecords, out string? tables,
-                out FletCFallbackReason? tableReason))
+                out FletCFallbackReason? tableReason, objects))
             return FletCCompilationResult.Unsupported(tableReason!);
+        // native-objects: method tables, class definitions and function values' entries name emitted
+        // functions, so they render once every body has; their declarations go first in the unit.
+        if (!objects.TryRenderTables(callee => names.TryGetValue(callee, out string? name) ? name : null, checks,
+                out string? objectTables, out FletCFallbackReason? objectReason))
+            return FletCCompilationResult.Unsupported(objectReason!);
+        string objectDeclarations = objects.RenderDeclarations();
 
         if (!TryRenderExternPrototypes(usedExterns, names.Values, out string? prototypes,
                 out FletExternFunction[]? externs, out FletCFallbackReason? externReason))
@@ -295,6 +364,7 @@ public sealed class FletCCompiler
         source.AppendLine("/* Generated by the Froglet C backend. Do not edit. */")
             .AppendLine("#include \"froglet-rt.h\"")
             .AppendLine();
+        source.Append(objectDeclarations);
         if (tables!.Length > 0)
             source.Append(tables);
         source.Append(checks.Render());
@@ -304,7 +374,10 @@ public sealed class FletCCompiler
         // List element definitions come after the record tables: a list of records names its record's
         // definition and sizes its elements by the record's value struct.
         foreach (CValueModel.ListElement element in usedLists.Values.OrderBy(element => element.DefinitionName, StringComparer.Ordinal))
-            source.AppendLine(CValueModel.RenderListDefinition(_module, element));
+            source.AppendLine(CValueModel.RenderListDefinition(_module, element with
+            {
+                Cyclic = element.HoldsReferences && objects.IsCyclicType($"List<{element.ElementType.DisplayName}>")
+            }));
         if (usedLists.Count > 0)
             source.AppendLine();
         foreach (string definition in unitDefinitions.Values)
@@ -318,6 +391,7 @@ public sealed class FletCCompiler
         foreach (string signature in signatures)
             source.Append(signature).AppendLine(";");
         source.AppendLine();
+        source.Append(objectTables);
         foreach (string definition in definitions)
             source.AppendLine(definition);
         if (program)

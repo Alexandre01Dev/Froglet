@@ -97,6 +97,10 @@ internal sealed partial class CFunctionEmitter
     /// </summary>
     private bool CanReachMap(IlValueType type, int depth = 0)
     {
+        // native-objects: with the object model, a map that can be on a cycle is marked and traced by the cycle
+        // collector, which frees one that reaches itself; display shows it as the virtual machine does.
+        if (objects is not null)
+            return false;
         if (depth > 8)
             return true;
         if (type.IsString || type.IsBoolean || type.IsNumeric || type.IsNull)
@@ -362,6 +366,9 @@ internal sealed partial class CFunctionEmitter
         _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_map_new(&").Append(layout.DefinitionName)
             .AppendLine(", status));");
         EmitStatusCheck();
+        // native-objects: a map that can be on a reference cycle carries the mark the collector looks for.
+        if (objects?.IsCyclicType(fusesCheck ? MemberName(module.Instructions[index + 1]) : pushed.DynamicTypeName) == true)
+            _body.Append("    ").Append(scratch).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
         for (int entry = 0; entry < entries; entry++)
         {
             string slot = EmitStoreSlot($"g{index}_{entry}", scratch, layout, keys[entry]);

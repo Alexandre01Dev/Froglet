@@ -34,12 +34,15 @@ internal static partial class CValueModel
     internal static string? TryGetCType(BytecodeModule module, IlValueType type, bool atBoundary = false)
     {
         if (type.IsReference)
-            return null;
+            return TryGetReferenceCType(module, type, atBoundary);
         // A String, and null itself, are dynamic values natively: CValueModel.Strings.cs.
         if (TryGetTextCType(type, atBoundary) is { } text)
             return text.Length == 0 ? null : text;
         if (!type.IsDynamic)
             return CTypeNames.TryGetScalarType(type);
+        // native-objects: a class, a function value or a struct, each never at the entry point's boundary.
+        if (TryGetObjectCType(module, type.DynamicTypeName, atBoundary) is { } objectType)
+            return objectType;
         if (TryGetSumCType(module, type, atBoundary) is { } sum)
             return sum;
         if (!IsRepresentableDynamic(module, type.DynamicTypeName, atBoundary))
@@ -288,6 +291,12 @@ internal static partial class CValueModel
     internal sealed record ListElement(string CType, int RecordId, string DefinitionName, IlValueType ElementType)
     {
         internal bool IsRecord => RecordId >= 0;
+
+        /// <summary>Elements are counted references — objects, functions — rather than values (native-objects).</summary>
+        internal bool HoldsReferences => CType == "FrogletValue";
+
+        /// <summary>Whether the element type can reach back to the list, which makes the list a cycle candidate.</summary>
+        internal bool Cyclic { get; init; }
     }
 
     /// <summary>
@@ -298,10 +307,13 @@ internal static partial class CValueModel
     internal static ListElement? TryGetListElement(BytecodeModule module, string? typeName)
     {
         if (string.IsNullOrEmpty(typeName) || typeName.EndsWith('?') ||
-            !FletTypeFacts.TryGetListElementType(typeName, out string element) || element.EndsWith('?'))
+            !FletTypeFacts.TryGetListElementType(typeName, out string element))
         {
             return null;
         }
+        // native-objects: elements that are counted references — objects, functions, nested lists, Any.
+        if (element.EndsWith('?'))
+            return TryGetReferenceListElement(module, element);
 
         IlValueType elementType = IlValueType.FromDynamic(element);
         if (TryGetDynamicScalarType(module, element) is { } scalar)
@@ -310,17 +322,20 @@ internal static partial class CValueModel
         int recordId = TryGetByValueRecord(module, elementType);
         return recordId >= 0
             ? new ListElement(RecordValueName(recordId), recordId, $"flet_list_record_{recordId}", elementType)
-            : null;
+            : TryGetReferenceListElement(module, element);
     }
 
     /// <summary>The static definition of a list element type, as C.</summary>
     internal static string RenderListDefinition(BytecodeModule module, ListElement element)
     {
-        string kind = element.IsRecord ? "FROGLET_RECORD" : SlotKind(element.CType)!;
-        string name = element.IsRecord ? $"List<{module.Records[element.RecordId].Name}>" : $"List<{element.CType}>";
+        string kind = element.IsRecord ? "FROGLET_RECORD" : element.HoldsReferences ? "FROGLET_NULL" : SlotKind(element.CType)!;
+        string name = element.IsRecord ? $"List<{module.Records[element.RecordId].Name}>"
+            : element.HoldsReferences ? $"List<{element.ElementType.DisplayName.Replace("\"", "\\\"", StringComparison.Ordinal)}>"
+            : $"List<{element.CType}>";
         string record = element.IsRecord ? $"&{RecordDefinitionName(element.RecordId)}" : "NULL";
         return $"FROGLET_MAYBE_UNUSED static const FrogletListDef {element.DefinitionName} = " +
-            $"{{ \"{name}\", {kind}, (uint16_t)sizeof({element.CType}), {record} }};";
+            $"{{ \"{name}\", {kind}, (uint16_t)sizeof({element.CType}), {record}, " +
+            $"{(element.HoldsReferences ? "true" : "false")}, {(element.Cyclic ? "true" : "false")} }};";
     }
 
     /// <summary>The member name of one field inside a typed cell.</summary>
@@ -399,6 +414,9 @@ internal static partial class CValueModel
     internal sealed class CheckRegistry(BytecodeModule module, Action<int> useRecord)
     {
         private readonly Dictionary<string, string> _names = new(StringComparer.Ordinal);
+
+        /// <summary>native-objects: the unit's object model, for class and function contracts.</summary>
+        internal CObjectModel? Objects { get; set; }
         private readonly List<string> _definitions = [];
 
         /// <summary>Registers a type name and returns its table's C identifier, or null if unrenderable.</summary>
@@ -406,7 +424,7 @@ internal static partial class CValueModel
         {
             if (_names.TryGetValue(typeName, out string? existing))
                 return existing;
-            if (!TryRenderCheck(module, typeName, useRecord, out string? rendered))
+            if (!TryRenderCheck(module, typeName, useRecord, out string? rendered, Objects))
                 return null;
 
             string name = $"flet_check_{_names.Count}";
@@ -462,7 +480,8 @@ internal static partial class CValueModel
     }
 
     internal static bool TryEmitRecordTables(
-        BytecodeModule module, IReadOnlySet<int> recordIds, out string? tables, out FletCFallbackReason? reason)
+        BytecodeModule module, IReadOnlySet<int> recordIds, out string? tables, out FletCFallbackReason? reason,
+        CObjectModel? objects = null)
     {
         tables = null;
         reason = null;
@@ -487,7 +506,7 @@ internal static partial class CValueModel
             foreach (FletRecordFieldDefinition field in definition.Fields)
             {
                 string contract = field.RuntimeTypeName ?? field.TypeName;
-                if (!TryRenderCheck(module, contract, _ => { }, out string? rendered))
+                if (!TryRenderCheck(module, contract, _ => { }, out string? rendered, objects))
                 {
                     reason = new FletCFallbackReason(
                         "FLETC1509",
@@ -561,7 +580,8 @@ internal static partial class CValueModel
     /// would eventually accept a value the first one refuses, and natively that is a type hole.
     /// </summary>
     private static bool TryRenderCheck(
-        BytecodeModule module, string contract, Action<int> useRecord, out string? rendered)
+        BytecodeModule module, string contract, Action<int> useRecord, out string? rendered,
+        CObjectModel? objects = null)
     {
         rendered = null;
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
@@ -625,8 +645,9 @@ internal static partial class CValueModel
                 return true;
             }
 
+            // native-objects: a class, an interface or a function type.
             default:
-                return false;
+                return TryRenderObjectCheck(objects, contract, out rendered);
         }
     }
 

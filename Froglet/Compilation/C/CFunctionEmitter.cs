@@ -48,7 +48,8 @@ internal sealed partial class CFunctionEmitter(
     Func<int, IlValueType?>? calleeReturn = null,
     int entryFunctionId = -1,
     bool programGlobals = false,
-    Func<int, string?>? nativeFunctionName = null)
+    Func<int, string?>? nativeFunctionName = null,
+    CObjectModel? objects = null)
 {
     private const string EpilogueLabel = "flet_done";
     private const string ResultName = "flet_result";
@@ -362,7 +363,7 @@ internal sealed partial class CFunctionEmitter(
             : state.Stack[depth];
 
     /// <summary>The emitted function's C name.</summary>
-    internal string Name { get; } = CTypeNames.FunctionName(typed.Function.Name, functionId);
+    internal string Name { get; init; } = CTypeNames.FunctionName(typed.Function.Name, functionId);
 
     /// <summary>Record definitions this function needs a static table for.</summary>
     internal IReadOnlySet<int> UsedRecords => _usedRecords;
@@ -385,8 +386,16 @@ internal sealed partial class CFunctionEmitter(
         if (ByValueReturn >= 0)
             returnType = CValueModel.RecordValueName(ByValueReturn);
         builder.Append(returnType).Append(' ').Append(Name).Append('(');
+        // native-objects: a function value's body takes its cells first, and a struct method its `this` by
+        // pointer, which is what lets a method mutate the struct it was called on.
+        builder.Append(CaptureParameters());
         for (int index = 0; index < typed.ParameterTypes.Length; index++)
         {
+            if (index == 0 && StructReceiver >= 0)
+            {
+                builder.Append(CObjectModel.StructValueName(StructReceiver)).Append(" *v0, ");
+                continue;
+            }
             if (ByValueParameter(index) is var byValue && byValue >= 0)
             {
                 builder.Append(CValueModel.RecordValueName(byValue)).Append(' ')
@@ -437,7 +446,7 @@ internal sealed partial class CFunctionEmitter(
         List<string> dynamicParameters = [];
         for (int index = 0; index < typed.ParameterTypes.Length; index++)
         {
-            if (ByValueParameter(index) < 0 &&
+            if (ByValueParameter(index) < 0 && !IsLentParameter(index) &&
                 CValueModel.TryGetCType(module, typed.ParameterTypes[index]) == "FrogletValue")
                 dynamicParameters.Add(CTypeNames.LocalName(index));
         }
@@ -494,6 +503,7 @@ internal sealed partial class CFunctionEmitter(
             builder.Append("    froglet_retain(").Append(parameter).AppendLine(");");
         if (dynamicParameters.Count > 0)
             builder.AppendLine();
+        builder.Append(EmitCellPrologue()); // native-objects
 
 
         builder.Append(_body);
@@ -513,6 +523,7 @@ internal sealed partial class CFunctionEmitter(
             builder.Append("    froglet_release(&").Append(slot).AppendLine(");");
         foreach (string parameter in dynamicParameters)
             builder.Append("    froglet_release(&").Append(parameter).AppendLine(");");
+        builder.Append(EmitObjectEpilogue()); // native-objects
         builder.AppendLine(typed.ReturnType.IsVoid ? "    return;" : $"    return {ResultName};");
 
         definition = builder.AppendLine("}").ToString();
@@ -574,6 +585,7 @@ internal sealed partial class CFunctionEmitter(
                 _virtualReferences.Clear();
                 _virtualListLocals.Clear();
                 _virtualListSlots.Clear();
+                ClearObjectSlots(); // native-objects
                 EnterCarriedLabel(index);
                 _reachable = true;
             }
@@ -602,6 +614,9 @@ internal sealed partial class CFunctionEmitter(
     {
         reason = null;
         int depth = state.Stack.Count;
+        // native-objects: classes, structs, closures and refs, emitted before the shared cases.
+        if (TryEmitNativeObjects(index, instruction, state, out reason) is { } objectsEmitted)
+            return objectsEmitted;
         // Strings, maps and slices: CFunctionEmitter.Strings.cs, .Maps.cs and .Slices.cs.
         if (TryEmitTextOrMapInstruction(index, instruction, state, depth, out reason) is { } textOrMap)
             return textOrMap;
@@ -631,7 +646,7 @@ internal sealed partial class CFunctionEmitter(
                 // the local is dead afterwards, so lending would cost an increment now and a decrement when
                 // it is next overwritten, for a value nobody else will look at.
                 string localName = CTypeNames.LocalName(instruction.Operand);
-                if (!_liveness.IsLiveOut(index, instruction.Operand) &&
+                if (!_liveness.IsLiveOut(index, instruction.Operand) && !IsUncountedLocal(instruction.Operand) &&
                     IsDynamicValue(localType) && IsDynamicValue(pushed))
                 {
                     OwnLoansOf(instruction.Operand, state);
@@ -936,6 +951,9 @@ internal sealed partial class CFunctionEmitter(
         _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_record_new_bare(&")
             .Append(CValueModel.RecordDefinitionName(instruction.Operand)).AppendLine(", status));");
         EmitStatusCheck();
+        // native-objects: a record that can be on a reference cycle carries the mark its values pass on.
+        if (objects?.IsCyclicRecord(instruction.Operand) == true)
+            _body.Append("    ").Append(scratch).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
 
         for (int field = 0; field < fieldCount; field++)
         {
@@ -1404,6 +1422,9 @@ internal sealed partial class CFunctionEmitter(
         if (!element.IsRecord)
         {
             ForgetSlot(depth);
+            // native-objects: an item a loop variable holds uncounted is lent by the list.
+            if (element.HoldsReferences && _borrowItemAt == index)
+                return TryBorrow(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, out reason);
             return TryStore(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, owned: false,
                 out reason);
         }
@@ -1469,7 +1490,7 @@ internal sealed partial class CFunctionEmitter(
         for (int item = 0; item < count; item++)
         {
             _body.Append("    ").Append(Items(scratch, element)).Append('[').Append(item).Append("] = ")
-                .Append(values[item]).AppendLine(";");
+                .Append(ElementWrite(element, values[item])).AppendLine(";");
         }
         _body.Append("    ").Append(ListOf(scratch)).Append("->count = ").Append(count).AppendLine(";");
 
@@ -1519,7 +1540,7 @@ internal sealed partial class CFunctionEmitter(
 
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
             loanRoot);
-        _body.Append("    ").Append(Items(list!, element!)).Append('[').Append(slot).Append("] = ").Append(value).AppendLine(";");
+        _body.Append(ElementStore(Items(list!, element!), list!, slot, element!, value!));
         EmitTouch(index, list!, loanRoot);
         // SetIndex leaves the assigned value on the stack.
         return TryPushElement(index, depth - 3, list!, slot, element!, out reason);
@@ -1591,8 +1612,7 @@ internal sealed partial class CFunctionEmitter(
 
         string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
             "List index must be an Int within bounds.", reference.LoanRoot);
-        _body.Append("    ").Append(Items(reference.List, reference.Element)).Append('[').Append(slot).Append("] = ")
-            .Append(value).AppendLine(";");
+        _body.Append(ElementStore(Items(reference.List, reference.Element), reference.List, slot, reference.Element, value!));
         EmitTouch(index, reference.List, reference.LoanRoot);
         _virtualReferences.Remove(depth - 2);
         ForgetSlot(depth - 2);
@@ -1637,10 +1657,14 @@ internal sealed partial class CFunctionEmitter(
             reason ??= UnsupportedList("an iteration version that is not an Int");
             return false;
         }
-        _body.Append("    if ((int64_t)").Append(ListOf(list!)).Append("->version != ").Append(version).AppendLine(") {");
-        _body.AppendLine("        froglet_fail(status, FROGLET_LIST_MODIFIED, \"A collection cannot be modified while it is being iterated.\");");
-        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
-        _body.AppendLine("    }");
+        // native-objects: in a loop nothing in which can change a list, the version cannot have moved.
+        if (!IsQuietIteration(index, instruction))
+        {
+            _body.Append("    if ((int64_t)").Append(ListOf(list!)).Append("->version != ").Append(version).AppendLine(") {");
+            _body.AppendLine("        froglet_fail(status, FROGLET_LIST_MODIFIED, \"A collection cannot be modified while it is being iterated.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
 
         if (instruction.OpCode == OpCode.GetIterationCount)
         {
@@ -1666,18 +1690,48 @@ internal sealed partial class CFunctionEmitter(
         string name = module.Constants[instruction.Operand].Kind == FletValueKind.String
             ? module.Constants[instruction.Operand].AsString()
             : string.Empty;
-        if (name != "length" || !TryGetListAt(state, depth - 1, out _))
+        if (name is not ("length" or "last") || !TryGetListAt(state, depth - 1, out CValueModel.ListElement? element))
         {
             reason = UnsupportedList($"the property '{name}' on '{Effective(state, depth - 1).DisplayName}'");
             return false;
         }
         if (!TryPeek(state, depth - 1, out string? list, out reason))
             return false;
+        if (name == "last")
+        {
+            // FletList's last: FLET2507 on an empty list, else the element at count - 1.
+            _body.Append("    if (").Append(ListOf(list!)).AppendLine("->count == 0) {");
+            _body.AppendLine("        froglet_fail(status, FROGLET_LIST_EMPTY, \"last requires a non-empty List.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+            string slot = $"g{index}";
+            Declare(slot, "int64_t", owned: false);
+            _body.Append("    ").Append(slot).Append(" = ").Append(ListOf(list!)).AppendLine("->count - 1;");
+            return TryPushElement(index, depth - 1, list!, slot, element!, out reason);
+        }
         ForgetSlot(depth - 1);
         string count = _loops.LengthReadLocal(index) is { } local && _loops.CountHolder(index, local) is { } loop
             ? HoistedCountName(loop, local)
             : $"{ListOf(list!)}->count";
         return TryStore(index, depth - 1, count, IntegerType, owned: false, out reason);
+    }
+
+    /// <summary>
+    /// Pushes the element at a checked position, then closes the gap over it. The element is read out first;
+    /// the list is pinned before that, since for a list of references the element and the list are both
+    /// dynamic values and the pushed element may take the slot the list's own expression names.
+    /// </summary>
+    private bool TryEmitListRemoval(int index, int receiverDepth, string list, string slot,
+        CValueModel.ListElement element, out FletCFallbackReason? reason)
+    {
+        string pinned = $"x{index}_list";
+        Declare(pinned, "FrogletList *", owned: false);
+        _body.Append("    ").Append(pinned).Append(" = ").Append(ListOf(list)).AppendLine(";");
+        if (!TryPushElement(index, receiverDepth, list, slot, element, out reason))
+            return false;
+        _body.Append(element.HoldsReferences ? "    froglet_list_remove_reference(" : "    froglet_list_remove_slot(")
+            .Append(pinned).Append(", ").Append(slot).AppendLine(");");
+        return true;
     }
 
     private static string HoistedCountName(CLoopFacts.Loop loop, int local) => $"flet_count{loop.Header}_{local}";
@@ -1821,7 +1875,7 @@ internal sealed partial class CFunctionEmitter(
                     _body.Append("        ").Append(target).Append("_items = ").Append(target).AppendLine("->items;");
                     _body.AppendLine("    }");
                     _body.Append("    ((").Append(element!.CType).Append(" *)").Append(target).Append("_items)[")
-                        .Append(target).Append("_n++] = ").Append(value).AppendLine(";");
+                        .Append(target).Append("_n++] = ").Append(ElementWrite(element, value!)).AppendLine(";");
                     _body.Append("    ").Append(target).AppendLine("_added = true;");
                     ForgetSlot(receiverDepth);
                     return true;
@@ -1829,14 +1883,15 @@ internal sealed partial class CFunctionEmitter(
                 _body.Append("    if (!froglet_list_reserve_one(").Append(ListOf(list!)).Append(", status)) goto ")
                     .Append(EpilogueLabel).AppendLine(";");
                 _body.Append("    ").Append(Items(list!, element!)).Append('[').Append(ListOf(list!)).Append("->count++] = ")
-                    .Append(value).AppendLine(";");
+                    .Append(ElementWrite(element!, value!)).AppendLine(";");
                 _body.Append("    froglet_list_touch(").Append(ListOf(list!)).AppendLine(");");
                 ForgetSlot(receiverDepth);
                 return true;
             }
 
             case ("clear", 0):
-                _body.Append("    froglet_list_clear(").Append(ListOf(list!)).AppendLine(");");
+                _body.Append(element!.HoldsReferences ? "    froglet_list_clear_references(" : "    froglet_list_clear(")
+                    .Append(ListOf(list!)).AppendLine(");");
                 ForgetSlot(receiverDepth);
                 return true;
 
@@ -1850,23 +1905,37 @@ internal sealed partial class CFunctionEmitter(
                 }
                 string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_REMOVE_INDEX",
                     "removeAt index must be within the List bounds.");
-                // The element is read out before the gap is closed over it.
-                if (!TryPushElement(index, receiverDepth, list!, slot, element!, out reason))
-                    return false;
-                _body.Append("    froglet_list_remove_slot(").Append(ListOf(list!)).Append(", ").Append(slot).AppendLine(");");
-                return true;
+                return TryEmitListRemoval(index, receiverDepth, list!, slot, element!, out reason);
+            }
+
+            case ("pop", 0):
+            {
+                // FletList's pop: FLET2507 on an empty list, else removeAt(count - 1).
+                _body.Append("    if (").Append(ListOf(list!)).AppendLine("->count == 0) {");
+                _body.AppendLine("        froglet_fail(status, FROGLET_LIST_EMPTY, \"pop() requires a non-empty List.\");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                string slot = $"g{index}";
+                Declare(slot, "int64_t", owned: false);
+                _body.Append("    ").Append(slot).Append(" = ").Append(ListOf(list!)).AppendLine("->count - 1;");
+                return TryEmitListRemoval(index, receiverDepth, list!, slot, element!, out reason);
             }
 
             case ("contains" or "indexOf", 1) when !element!.IsRecord:
             {
                 if (!TryElementValue(state, depth - 1, element, out string? value, out reason, consumer: index))
                     return false;
-                string suffix = CValueModel.ScalarSuffix(element.CType)!;
-                string search = $"froglet_list_index_of_{suffix}({ListOf(list!)}, {value})";
+                string? search = element.HoldsReferences
+                    ? $"froglet_list_index_of_value({ListOf(list!)}, {value})"
+                    : $"froglet_list_index_of_{CValueModel.ScalarSuffix(element.CType)!}({ListOf(list!)}, {value})";
+                // native-objects: an `equals` hook in the unit is run by the search, as FletList's Equals runs it.
+                if (element.HoldsReferences && HasEqualityHooks &&
+                    !TryEmitHookedIndexOf(index, ListOf(list!), value!, out search, out reason))
+                    return false;
                 ForgetSlot(receiverDepth);
                 return name == "contains"
                     ? TryStore(index, receiverDepth, $"({search} >= 0)", IlValueType.Boolean, owned: false, out reason)
-                    : TryStore(index, receiverDepth, search, IntegerType, owned: false, out reason);
+                    : TryStore(index, receiverDepth, search!, IntegerType, owned: false, out reason);
             }
 
             default:
@@ -1894,6 +1963,7 @@ internal sealed partial class CFunctionEmitter(
             _scalarSlots.Remove(depth);
         foreach (int depth in _virtualReferences.Keys.Where(depth => depth >= stackCount).ToList())
             _virtualReferences.Remove(depth);
+        ForgetObjectSlotsFrom(stackCount); // native-objects
     }
 
     /// <summary>
@@ -1980,6 +2050,8 @@ internal sealed partial class CFunctionEmitter(
         // condition, and boxing that boolean on its way out — as the first version did — left the jump with
         // a dynamic value to test instead of the bool it had a moment before.
         int surviving = survivingDepth ?? state.Stack.Count;
+        if (!TryNormaliseObjectSlots(state, surviving, out reason)) // native-objects
+            return false;
         if (_virtualReferences.Keys.Any(depth => depth < surviving))
         {
             reason = UnsupportedList("an index reference held across a jump");
@@ -2203,6 +2275,9 @@ internal sealed partial class CFunctionEmitter(
                 owned: false, out reason);
         }
 
+        // native-objects: a loop counter's `i += 1` under its own `i < bound` test cannot overflow.
+        if (instruction.OpCode == OpCode.Add && suffix == "i64" && IsSafeIncrement(index))
+            return TryStore(index, depth - 2, $"({leftValue} + {rightValue})", pushed, owned: false, out reason);
         if (!TryStore(index, depth - 2, $"froglet_{helper}_{suffix}({leftValue}, {rightValue}, status)",
                 pushed, owned: false, out reason))
             return false;
@@ -2623,6 +2698,7 @@ internal sealed partial class CFunctionEmitter(
         out FletCFallbackReason? reason, int? loanRoot = null)
     {
         _virtualSlots.Remove(depth);
+        ForgetObjectSlot(depth); // native-objects
         reason = null;
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
@@ -2633,7 +2709,10 @@ internal sealed partial class CFunctionEmitter(
 
         // A conversion makes a new value rather than aliasing the old one, so the result is not a borrow of
         // anything and belongs in the owning slot — where a boxed scalar costs nothing to release anyway.
-        bool isCopy = string.Equals(converted, expression, StringComparison.Ordinal);
+        // native-objects: except between two dynamic values, where it only checks the kind (a String
+        // unboxed from a list's element) and hands back the same reference, uncounted.
+        bool isCopy = string.Equals(converted, expression, StringComparison.Ordinal) ||
+            (cType == "FrogletValue" && CValueModel.TryGetCType(module, expressionType) == "FrogletValue");
         string name = CTypeNames.StackName(depth, cType!, owned: !isCopy);
         Declare(name, cType!, owned: !isCopy && cType == "FrogletValue");
         if (!string.Equals(name, converted, StringComparison.Ordinal))
@@ -2661,6 +2740,10 @@ internal sealed partial class CFunctionEmitter(
 
         Instruction next = module.Instructions[index + 1];
         if (next.OpCode != OpCode.StoreLocal || _labels.Contains(index + 1))
+            return false;
+        // native-objects: a captured local is its cell, which the store writes; the variable is not it. A
+        // local holding only frame cells is stored by a plain assignment, which the store emits itself.
+        if (IsCapturedSlot(next.Operand) || objects?.IsFrameLocal(functionId, next.Operand) == true)
             return false;
         if (CValueModel.TryGetCType(module, pushed) != "FrogletValue")
             return false;
@@ -2690,6 +2773,7 @@ internal sealed partial class CFunctionEmitter(
         out FletCFallbackReason? reason)
     {
         _virtualSlots.Remove(depth);
+        ForgetObjectSlot(depth); // native-objects
         reason = null;
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
@@ -2777,7 +2861,8 @@ internal sealed partial class CFunctionEmitter(
     {
         if (!TryGetCType(type, $"local {slot}", out string? cType, out reason))
             return false;
-        Declare(CTypeNames.LocalName(slot), cType!, owned: cType == "FrogletValue");
+        // native-objects: a local whose value is never counted is never released either.
+        Declare(CTypeNames.LocalName(slot), cType!, owned: cType == "FrogletValue" && !IsUncountedLocal(slot));
         return true;
     }
 
@@ -2996,6 +3081,8 @@ internal sealed partial class CFunctionEmitter(
         // what a virtual is avoid this, so a case nobody thought of costs an allocation, never correctness.
         if (_virtualSlots.ContainsKey(depth))
             MaterialiseSlot(depth);
+        if (!TryMaterialiseObjectSlot(state, depth, out reason)) // native-objects
+            return false;
         if (depth < 0 || depth >= state.Stack.Count)
         {
             reason = FletCFallbackReason.UnexpectedStack(
@@ -3053,6 +3140,7 @@ internal sealed partial class CFunctionEmitter(
             _body.Append("    froglet_assign(&").Append(keeper).Append(", ").Append(reference.List).AppendLine(");");
             _virtualReferences[depth] = reference with { LoanRoot = null };
         }
+        OwnObjectLoansOf(local, state); // native-objects
     }
 
     /// <summary>

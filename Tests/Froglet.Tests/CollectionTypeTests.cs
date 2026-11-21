@@ -536,9 +536,9 @@ public sealed partial class CollectionTypeTests
         [
             "fun kernel(n: Int): Int { Set<Int> s = Set<Int>(); s.add(n); return s.length; }",
             "fun kernel(n: Int): Int { Deque<Int> d = Deque<Int>(); d.pushBack(n); return d.popFront(); }",
-            "fun kernel(n: Int): Int { PriorityQueue<Int> q = PriorityQueue<Int>(); q.push(n, n); return q.pop(); }",
-            "fun kernel(n: Int): Int { List<Int> l = [n]; return l.pop(); }",
-            "fun kernel(n: Int): Int { List<Int> l = [n]; return l.last; }"
+            "fun kernel(n: Int): Int { PriorityQueue<Int> q = PriorityQueue<Int>(); q.push(n, n); return q.pop(); }"
+            // List.pop() and List.last are native now: CBackendObjectTests compares them with the virtual
+            // machine, FLET2507 on an empty list included.
         ];
         foreach (string kernel in kernels)
         {

@@ -938,6 +938,9 @@ internal sealed partial class CFunctionEmitter
             .Append(CValueModel.VariantTableName(instruction.Operand)).Append('[').Append(instruction.Operand2)
             .AppendLine("], status));");
         EmitStatusCheck();
+        // native-objects: a boxed enum that can be on a reference cycle carries the mark the collector follows.
+        if (objects?.IsCyclicEnum(instruction.Operand) == true)
+            _body.Append("    ").Append(scratch).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
         for (int payload = 0; payload < count; payload++)
         {
             _body.Append("    if (!froglet_record_init_field(").Append(scratch).Append(", ").Append(payload)

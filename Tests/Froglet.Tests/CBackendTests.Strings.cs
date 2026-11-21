@@ -929,15 +929,6 @@ public sealed partial class CBackendTests
             return m.length;
         }
         """, "kernel", "FLETC1501")]
-    // A map stored in a map of dynamic values: the one way a map could reach itself, which counts cannot free.
-    [InlineData("""
-        fun kernel(iterations: Int): Int {
-            Map m = { a: 1 };
-            Map inner = { b: 2 };
-            m["inner"] = inner;
-            return m.length + iterations;
-        }
-        """, "kernel", "FLETC1512")]
     // A String crossing the entry point: the host passes and receives C scalars there.
     [InlineData("""
         fun measure(text: String): Int { return text.length; }
