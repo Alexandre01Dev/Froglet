@@ -175,18 +175,80 @@ public sealed partial class FletVirtualMachine
     /// <see cref="IsRuntimeValueAssignableTo(FletValue, string)"/> would answer.
     /// </summary>
     /// <remarks>
+    /// <para>
     /// A contract that reduces to a kind test is answered by the same <see cref="FletRuntimeTypeCheck"/> the
-    /// module caches. Any other is answered by the full check, with one memo: for an object, the answer depends
-    /// only on its class (an immutable definition) and the name, so the last class seen and its answer are
-    /// kept. Nothing else is cached, so no second rule of assignability exists here.
+    /// module caches. Any other is answered by the full check
+    /// (<see cref="IsUnresolvedRuntimeValueAssignableTo"/>), memoised only where its answer provably depends on
+    /// less than the whole value. No second rule of assignability exists here: every memo stores an answer
+    /// the full check gave.
+    /// </para>
+    /// <para>
+    /// What the full check reads, by value kind, for a fixed name:
+    /// </para>
+    /// <list type="bullet">
+    /// <item>Null, Bool, Length, LengthUnit, String, List, Map, Error, Ref, Future, Set, Deque, PriorityQueue:
+    /// only the kind. Every branch tests the kind, and <see cref="FletTypeFacts.GetTypeName"/> is a constant for
+    /// each of them. Memoised per kind.</item>
+    /// <item>An object: only its class, an immutable definition. Memoised for the last class seen.</item>
+    /// <item>An enum: only its enum name, unless the name or one of its nullable forms is a <c>Result</c> or a
+    /// function type, whose checks read the payload or the closure. Memoised for the last enum name seen when
+    /// the name allows it.</item>
+    /// <item>A <c>Result&lt;S, E&gt;</c> name: the full check's loop parses it, then starts over on the payload
+    /// with S or E — exactly a fresh check of the payload. The name is parsed once here and the payload goes to
+    /// the check of S or E.</item>
+    /// <item>Int and Float (a range), records, functions and native objects: the value itself. Not memoised.</item>
+    /// </list>
     /// </remarks>
-    private sealed class FastTypeCheck(BytecodeModule module, string name)
+    private sealed class FastTypeCheck
     {
-        private readonly FletRuntimeTypeCheck _resolved = module.GetRuntimeTypeCheck(name);
+        private readonly BytecodeModule _module;
+        private readonly string _name;
+        private readonly FletRuntimeTypeCheck _resolved;
+        private readonly sbyte[] _kindAnswers = new sbyte[32];
+        private readonly bool _enumNameDecides;
+        private readonly FastTypeCheck? _okCheck;
+        private readonly FastTypeCheck? _errorCheck;
         private FletClass? _lastClass;
         private bool _lastClassAccepted;
+        private string? _lastEnumName;
+        private bool _lastEnumAccepted;
 
-        public bool IsResolved => _resolved.Shape != FletRuntimeTypeCheck.Kind.Unresolved;
+        /// <param name="module">The module whose records and contracts the name is read against.</param>
+        /// <param name="name">The written type name.</param>
+        /// <param name="unresolvedOnly">
+        /// True for the payload check of a <c>Result</c>: the full check's loop answers the payload without the
+        /// resolved shortcut, so this check must too.
+        /// </param>
+        public FastTypeCheck(BytecodeModule module, string name, bool unresolvedOnly = false)
+        {
+            _module = module;
+            _name = name;
+            _resolved = unresolvedOnly ? FletRuntimeTypeCheck.Unresolved : module.GetRuntimeTypeCheck(name);
+
+            if (!FletTypeFacts.IsNullableType(name) &&
+                FletTypeFacts.TryGetResultTypes(name, out string successType, out string errorType))
+            {
+                _okCheck = new FastTypeCheck(module, successType, unresolvedOnly: true);
+                _errorCheck = new FastTypeCheck(module, errorType, unresolvedOnly: true);
+            }
+
+            _enumNameDecides = true;
+            string current = name;
+            while (true)
+            {
+                if (FletTypeFacts.IsFunctionType(current) || FletTypeFacts.TryGetResultTypes(current, out _, out _))
+                {
+                    _enumNameDecides = false;
+                    break;
+                }
+                if (!FletTypeFacts.IsNullableType(current))
+                    break;
+                string inner = FletTypeFacts.GetNonNullableTypeName(current);
+                if (inner == current)
+                    break;
+                current = inner;
+            }
+        }
 
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         public bool Accepts(in FletValue value) =>
@@ -195,16 +257,69 @@ public sealed partial class FletVirtualMachine
         [MethodImpl(MethodImplOptions.NoInlining)]
         private bool AcceptsUnresolved(FletValue value)
         {
-            if (value.Kind != FletValueKind.Object)
-                return IsUnresolvedRuntimeValueAssignableTo(module, value, name);
+            switch (value.Kind)
+            {
+                case FletValueKind.Null:
+                case FletValueKind.Bool:
+                case FletValueKind.Length:
+                case FletValueKind.LengthUnit:
+                case FletValueKind.String:
+                case FletValueKind.List:
+                case FletValueKind.Map:
+                case FletValueKind.Error:
+                case FletValueKind.Reference:
+                case FletValueKind.Future:
+                case FletValueKind.Set:
+                case FletValueKind.Deque:
+                case FletValueKind.PriorityQueue:
+                {
+                    ref sbyte answer = ref _kindAnswers[(int)value.Kind];
+                    if (answer == 0)
+                        answer = IsUnresolvedRuntimeValueAssignableTo(_module, value, _name) ? (sbyte)1 : (sbyte)-1;
+                    return answer > 0;
+                }
 
-            FletClass definition = ((FletObject)value.RawReference!).ClassDefinition;
-            if (ReferenceEquals(definition, _lastClass))
-                return _lastClassAccepted;
-            bool accepted = IsUnresolvedRuntimeValueAssignableTo(module, value, name);
-            _lastClass = definition;
-            _lastClassAccepted = accepted;
-            return accepted;
+                case FletValueKind.Object:
+                {
+                    FletClass definition = ((FletObject)value.RawReference!).ClassDefinition;
+                    if (ReferenceEquals(definition, _lastClass))
+                        return _lastClassAccepted;
+                    bool accepted = IsUnresolvedRuntimeValueAssignableTo(_module, value, _name);
+                    _lastClass = definition;
+                    _lastClassAccepted = accepted;
+                    return accepted;
+                }
+
+                case FletValueKind.Enum when _okCheck is not null:
+                {
+                    // The full check's loop, once round: the payload is then checked from the top against S or E.
+                    FletEnumValue result = (FletEnumValue)value.RawReference!;
+                    if (result.EnumName != FletTypeFacts.Result || result.Payload.Count != 1)
+                        return false;
+                    return result.VariantName switch
+                    {
+                        "Ok" => _okCheck.Accepts(result.Payload[0]),
+                        "Err" => _errorCheck!.Accepts(result.Payload[0]),
+                        _ => false
+                    };
+                }
+
+                case FletValueKind.Enum when _enumNameDecides:
+                {
+                    string enumName = ((FletEnumValue)value.RawReference!).EnumName;
+                    if (_lastEnumName is not null && string.Equals(enumName, _lastEnumName, StringComparison.Ordinal))
+                        return _lastEnumAccepted;
+                    bool accepted = IsUnresolvedRuntimeValueAssignableTo(_module, value, _name);
+                    _lastEnumName = enumName;
+                    _lastEnumAccepted = accepted;
+                    return accepted;
+                }
+
+                default:
+                    // A Result name checked against a non-enum: the full check's loop answers false without
+                    // reading anything else, and so does the full check called here.
+                    return IsUnresolvedRuntimeValueAssignableTo(_module, value, _name);
+            }
         }
     }
 
