@@ -75,7 +75,7 @@
       "documentation": "singleton class <Name> { members } adds a lazily created Instance() accessor.",
       "syntaxes": [
         {
-          "id": "singletonClass",
+          "id": "singleton-class",
           "category": "typeDeclaration",
           "contexts": ["topLevel"],
           "documentation": "Declares a singleton class with a generated static Instance() accessor.",

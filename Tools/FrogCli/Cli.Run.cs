@@ -409,11 +409,11 @@ internal sealed partial class Cli
             returnType = declaredReturn;
         }
 
-        string? compiler = FrogNativeTools.FindCCompiler(_args.Value("cc"))?.Path;
+        string? compiler = FindCCompiler(_args.Value("cc"));
         if (compiler is null)
         {
             return RefusedTier(run, "No C compiler found",
-                "The native backend builds the program with clang, gcc or cc (or the CC variable).\n" +
+                "The native backend builds the program with clang, gcc or cc (--cc, FROGLET_CC or CC choose one).\n" +
                 (OperatingSystem.IsMacOS()
                     ? "On macOS: xcode-select --install"
                     : OperatingSystem.IsWindows() ? "On Windows: install LLVM (clang)." : "On Linux: install gcc or clang."));
@@ -638,6 +638,16 @@ internal sealed partial class Cli
             Console.Error.Write(error);
         return process.ExitCode;
     }
+
+    /// <summary>
+    /// The C compiler, found as every frog command finds it (<see cref="FrogNativeTools.FindCCompiler"/>): <c>--cc</c>,
+    /// else <c>FROGLET_CC</c>, else <c>CC</c>, else the first of clang, gcc and cc on the PATH — the order the
+    /// benchmarks use too. A compiler named by <c>--cc</c> or <c>FROGLET_CC</c> that does not exist is an error naming
+    /// it, the same for <c>frog run --native</c>, <c>frog build</c> and native libraries built from sources.
+    /// </summary>
+    private static string? FindCCompiler(string? requested = null) => FrogNativeTools.FindCCompiler(requested)?.Path;
+
+    private static string? ResolveExecutable(string name) => FrogNativeTools.ResolveExecutable(name);
 
     // ───────────────────────────── refused tier ─────────────────────────────
 

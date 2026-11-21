@@ -148,7 +148,9 @@ Prereleases are never picked by accident: `1.3.0-beta` only satisfies a range th
 
 > The JSON *language-extension* packages (`package <path>` lines, `froglet-package.json`, `froglet.lock`)
 > keep their own, narrower constraint grammar (`FletVersionConstraint`). They are a different mechanism —
-> declarative syntax extensions — and are unaffected by library packages.
+> declarative syntax extensions — and are unaffected by library packages. They are bounded data: 256 KB at most,
+> strict names, no core keyword, and an expansion budget for lowering (`FLET1740`–`FLET1746`, see
+> [`Docs/froglet/security.md`](froglet/security.md)).
 
 ### Native libraries
 

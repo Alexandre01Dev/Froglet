@@ -1,0 +1,51 @@
+/// Scoring for a frog-jumping contest: a small Froglet library that C, Python and Rust call
+/// through the C ABI that frog build --lib makes (Docs/froglet/c-abi.md).
+
+/// One jump: how far and how high it went, in centimetres, and whether the landing was clean.
+record Jump { distance: Int, height: Int, clean: Bool }
+
+/// The medal a score earns.
+enum Medal { Gold, Silver, Bronze, None }
+
+/// The points of one jump: one a centimetre of distance, two a centimetre of height, doubled for
+/// a clean landing. A negative distance is a foul and fails with JUMP_FOUL.
+export fun score(jump: Jump): Int {
+    if (jump.distance < 0) {
+        throw Error("JUMP_FOUL", "A jump cannot go backwards.");
+    }
+    Int points = jump.distance + jump.height * 2;
+    if (jump.clean) {
+        return points * 2;
+    }
+    return points;
+}
+
+/// The medal for a total of points.
+export fun medal(points: Int): Medal {
+    if (points >= 300) { return Medal.Gold; }
+    if (points >= 200) { return Medal.Silver; }
+    if (points >= 100) { return Medal.Bronze; }
+    return Medal.None;
+}
+
+/// The longer of two jumps; on a tie, the higher one.
+export fun best(first: Jump, second: Jump): Jump {
+    if (second.distance > first.distance) { return second; }
+    if (second.distance == first.distance && second.height > first.height) { return second; }
+    return first;
+}
+
+/// The scoreboard line of a player: the name trimmed and in capitals, then the points.
+export fun banner(name: String, points: Int): String {
+    return name.trim().toUpper() + ": " + str(points) + " points";
+}
+
+/// A frog's speed in metres a second.
+export fun speed(metres: Float, seconds: Float): Float {
+    return metres / seconds;
+}
+
+/// The average of a total over a number of jumps; no jumps is FLET2002, a division by zero.
+export fun average(total: Int, jumps: Int): Int {
+    return total / jumps;
+}

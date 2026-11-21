@@ -300,7 +300,7 @@ public sealed class PackageResolutionTests
             version,
             froglet = new { minimumVersion = minimumFroglet },
             dependencies = (dependencies ?? []).Select(d => new { id = d.Id, version = d.Constraint }),
-            features = new[] { new { name = feature ?? id + "Feature" } }
+            features = new[] { new { name = feature ?? id + "_feature" } }
         });
         return new FletPackageCandidate(id + "-" + version, Encoding.UTF8.GetBytes(json));
     }

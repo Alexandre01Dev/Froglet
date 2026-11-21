@@ -118,6 +118,14 @@ produce `FLET5001` when exceeded, reset for every root invocation, and leave the
 unchanged. All 51 Froglet bytecode opcodes are IL-capable; remaining gaps are hot reload, source-mapped IL errors,
 persistent caching, AOT emission, and stricter mixed VM/IL fallback policy.
 
+## Projects you did not write
+
+Opening a project never runs a program it chose ([`Docs/froglet/security.md`](../../Docs/froglet/security.md)). The
+plugin starts the language server you installed — the `froglet.lsp.path` property, `FROGLET_LSP`, or `froglet-lsp` on
+the PATH (absolute entries only) — with your home folder as its working directory, never the project. A server built
+inside the project (`Tools/FrogletLanguageServer/bin/…` beside a `FrogEngine.sln`) is started only when you add
+`-Dfroglet.lsp.allowRepositoryBuild=true` to the IDE's VM options; otherwise the IDE log says it was skipped.
+
 ## Debug a Froglet file
 
 The plugin ships no debug run configuration. Froglet's debugger is a Debug Adapter Protocol server

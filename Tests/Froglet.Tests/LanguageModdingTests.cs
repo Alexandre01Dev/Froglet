@@ -88,7 +88,7 @@ public sealed class LanguageModdingTests
               "permissions": ["declarative", "compiler"],
               "syntaxes": [
                 {
-                  "id": "singletonClass",
+                  "id": "singleton-class",
                   "category": "typeDeclaration",
                   "pattern": [
                     { "kind": "keyword", "text": "singleton" },
@@ -324,7 +324,7 @@ public sealed class LanguageModdingTests
             {
               "schemaVersion": 1, "id": "cycle.a", "version": "1.0.0",
               "dependencies": [ { "id": "cycle.b", "minimumVersion": "1.0" } ],
-              "features": [ { "name": "cycle.featureA" } ]
+              "features": [ { "name": "cycle.feature_a" } ]
             }
             """,
             "a.json").Package!;
@@ -333,7 +333,7 @@ public sealed class LanguageModdingTests
             {
               "schemaVersion": 1, "id": "cycle.b", "version": "1.0.0",
               "dependencies": [ { "id": "cycle.a", "minimumVersion": "1.0" } ],
-              "features": [ { "name": "cycle.featureB" } ]
+              "features": [ { "name": "cycle.feature_b" } ]
             }
             """,
             "b.json").Package!;
@@ -563,7 +563,7 @@ public sealed class LanguageModdingTests
     }
 
     [Fact]
-    public void Compile_ConflictingKeywordFromTwoManifests_NamesBothFeatures()
+    public void Compile_KeywordClaimedByTwoPackages_NamesBothPackagesAndFeatures()
     {
         const string conflicting = """
             {
@@ -601,14 +601,19 @@ public sealed class LanguageModdingTests
             """,
             extraPackageJson: conflicting);
 
+        // Two packages claiming one keyword is an error as soon as both are installed, whether or not a module
+        // activates both: which syntax a line means must never depend on the 'use' lines around it.
         Assert.False(result.IsSuccess);
-        Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1707");
+        Diagnostic diagnostic = Assert.Single(result.Diagnostics, d => d.Code == "FLET1745");
+        Assert.Contains("example.shortcuts", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("conflict.pkg", diagnostic.Message, StringComparison.Ordinal);
         Assert.Contains("example.components", diagnostic.Message, StringComparison.Ordinal);
         Assert.Contains("conflict.components", diagnostic.Message, StringComparison.Ordinal);
+        Assert.Contains("'component'", diagnostic.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Compile_ReservedKeywordExtension_ReportsFLET1708()
+    public void Compile_ReservedKeywordExtension_ReportsFLET1744()
     {
         const string reserved = """
             {
@@ -636,12 +641,29 @@ public sealed class LanguageModdingTests
             }
             """;
 
-        FletCompilationResult result = Compile(
-            "use reserved.feature;\nprint(1);",
-            [reserved]);
+        // The reader refuses the document…
+        FletPackageReadResult read = FletPackageJsonReader.Read(reserved, "reserved.json");
+        Assert.False(read.IsSuccess);
+        Assert.Contains(read.Issues, issue => issue.Code == "FLET1744" && issue.Message.Contains("'class'", StringComparison.Ordinal));
+
+        // …and activation refuses a package a host built in C#, which never went through the reader.
+        FletPackage hostBuilt = new(
+            "reserved.pkg", new Version(1, 0, 0), new Version(0, 1), [],
+            [new FletPackageFeature("reserved.feature", FletFeaturePermission.Declarative, [], [],
+                [new FletSyntaxExtension("clash", FletSyntaxCategory.Statement, FletSyntaxContexts.Block | FletSyntaxContexts.TopLevel,
+                    [new FletPatternElement(FletPatternElementKind.Keyword, "class")],
+                    new FletLoweringTemplate([new FletDeclarationTemplate("expressionStatement",
+                        Expression: new FletExpressionTemplate("intLiteral", IntegerValue: 1))]))],
+                [])],
+            "reserved.json", "hash");
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(new StringWriter()), exposeGlobally: true)
+            .AddPackage(hostBuilt)
+            .Build();
+        FletCompilationResult result = FletCompilation.Create("use reserved.feature;\nprint(1);", "modding-test.flet").Compile(host);
 
         Assert.False(result.IsSuccess);
-        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1708");
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1744");
     }
 
     [Fact]

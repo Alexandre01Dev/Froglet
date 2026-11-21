@@ -2103,8 +2103,18 @@ the backends would disagree on the program and the C one could not compile it.
 
 #### 14.6.7 The other direction: calling Froglet from C, Rust, Go, Zig or C++
 
-A Froglet function compiled by the native C backend is a plain C function, so any language with a C FFI calls it
-directly. `FletCCompiler.CompileFunction("kernel")` emits a translation unit whose entry point is named by
+**`frog build --lib` is the supported way** (Docs/froglet/c-abi.md). It compiles a module's `export fun`s, with the
+native runtime inside, into a static library, a shared library and a public header: every function takes the
+library's runtime first and returns a status (`<LIB>_OK`, `<LIB>_ERR` for `Result.Err`, `<LIB>_FAILED` for a throw or
+a runtime error, `<LIB>_MISUSE` for a broken contract), with the result through its last pointer. `Int` is `int64_t`,
+`Float` `double`, `Bool` `bool`, exact widths their `<stdint.h>` types, a `String` `(const char *utf8, size_t length)`
+in and a library-owned `<lib>_string` out, a record of scalars a C struct by value, an enum without payloads an
+`int32_t`, anything else an opaque handle with `_retain`/`_release`. Only those symbols are visible; a signature that
+cannot cross is `FLETC1515` at build time, a module with no export or colliding names `FLETC1516`, a misuse at run
+time `FLETC1517`.
+
+Below that, a function compiled by the native C backend is a plain C function, which a host embedding the backend
+can call directly. `FletCCompiler.CompileFunction("kernel")` emits a translation unit whose entry point is named by
 `FletCCompilationResult.EntryPointName` (`flet_<name>_<function id>`), with the Froglet parameters as C scalars of
 their exact type (`Int` is `int64_t`, `Float32` is `float`, ...) followed by a `FrogletStatus *`:
 
@@ -2127,7 +2137,7 @@ The status carries the same error codes the VM reports; when `code` is non-null 
 record or list at the entry point is a `FrogletValue` built with the runtime header's API (`froglet_record_new`,
 ...); between functions inside one unit, records cross as C structs by value. Compile the unit with a C11 compiler
 together with `froglet-rt.c`, as a static or shared library, and export the entry point the usual way for the
-platform. A stable, id-free export name is planned.
+platform. Those names carry function ids and change when the module does; `frog build --lib` gives the stable ones.
 
 #### 14.6.8 Not yet
 
@@ -2253,8 +2263,28 @@ outdated dependencies (`FLET1703`), dependency cycles (`FLET1704`), and unsafe o
 (`FLET1706`, `FLET1701`) are stable diagnostics. `use vendor.feature` activates an installed, authorized feature;
 before parsing, the compiler scans the module's `use` directives so activated keywords parse through controlled
 pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the exact `use`
-line to add. Keyword conflicts between two active manifests name both features (`FLET1707`) and reserved Froglet
-words are rejected as extension keywords (`FLET1708`).
+line to add. Keyword conflicts between two active features of one package name both features (`FLET1707`).
+
+A package is untrusted data and is bounded (`FletPackageLimits`; the audit is `Docs/froglet/security.md`). A document
+is at most 256 KB, refused before parsing and never read past the limit (`FLET1740`). JSON nests at most 32 levels,
+`optional`/`repeat`/`choice` pattern elements at most 4 and expression templates at most 8 (`FLET1741`). A package
+has at most 32 features, 128 syntaxes and 128 annotations, a syntax at most 64 pattern elements (nested ones
+included) and 16 lowered declarations, a `repeat` at most 256 iterations, a declaration at most 64 fields and 8
+handlers, an annotation at most 32 parameters, a `call` at most 32 arguments, a metadata object at most 32 entries;
+ids and names are at most 128 characters, identifiers 64, templates 256, free text 8 192 (`FLET1742`). Package,
+dependency and syntax ids use `[a-z0-9._-]` (starting and ending with a letter or digit, no `..`); feature names and
+`incompatibleFeatures` are dotted lower-case identifiers (`vendor.feature`), `requiredModules` lower-case module
+names; keywords, captures, annotations, parameters, `call` names and `interfaces` are ASCII identifiers; handler ids
+are ASCII letters, digits, `.`, `_` and `-`; punctuation is one to three ASCII symbols (`FLET1743`). A syntax may not
+start with a core Froglet keyword (every lexer keyword and the contextual words `async await extern match record step
+strict type with native module package feature new let yield case default switch do`), and an annotation may not be
+named like one or like `@allow` (`FLET1744`); the reader refuses such a package and activation refuses one a host
+built in C#. Two installed packages claiming the same leading keyword or annotation name is `FLET1745`, naming both
+packages and features, whether or not both are activated. Lowering a module spends at most 100 000 units plus 16 per
+source character (a node visited inside an expansion, a declaration produced, 64 characters of generated text); a
+generated name or type over 1 024 characters or string over 64 KB, or an exhausted budget, is `FLET1746`. A `repeat`
+iteration that consumes no token ends the repeat, and extension constructs nest at most 16 deep in the source and in
+lowering (`FLET1711`).
 
 **A20 source resolution and locks (opt-in host API).** `IFletPackageSource.GetCandidates(id)` returns raw UTF-8
 JSON bytes and stable source locators. The host supplies the complete source list; Froglet has no registry, HTTP,
@@ -2565,11 +2595,11 @@ FLET1703 package dependency missing or does not satisfy its version constraint
 FLET1704 package dependency cycle
 FLET1705 duplicate package id or duplicate feature across packages
 FLET1706 invalid, unsafe, duplicate, or unreadable package path
-FLET1707 syntax or annotation conflict between two active manifests
-FLET1708 invalid pattern or reserved word used as an extension keyword
+FLET1707 syntax or annotation conflict between two active features of one package
+FLET1708 invalid lowering template for an extension syntax
 FLET1709 installed extension syntax used without its `use` activation
 FLET1710 extension syntax used in an invalid context
-FLET1711 extension lowering exceeded the maximum expansion depth
+FLET1711 extension constructs nested deeper than 16, in the source or in lowering
 FLET1712 annotation is not declared by any active manifest
 FLET1713 annotation target is missing or invalid
 FLET1714 invalid annotation arguments or non-repeatable duplication
@@ -2585,6 +2615,13 @@ FLET1732 frog.lock does not match the manifest dependencies
 FLET1733 locked library package missing from .frog/packages or different from the lock
 FLET1734 import of a library package the importer does not declare as a dependency
 FLET1735 library package auto-includes a native module the host does not register
+FLET1740 language-extension package larger than 256 KB
+FLET1741 package nesting too deep (JSON, pattern elements or expression templates)
+FLET1742 package has too many of something, or something too long
+FLET1743 package id, name or identifier outside its strict alphabet
+FLET1744 package redefines or shadows a core keyword or the built-in @allow
+FLET1745 two packages claim the same syntax keyword or annotation name
+FLET1746 extension lowering exceeded its expansion budget, or generated text too long
 FLET1602 feature is not authorized by froglet.fletproj
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module

@@ -40,12 +40,17 @@ internal sealed partial class FrogletToolset
         "top-level function named test, testSomething or test_something without parameters is a test, run on a " +
         "fresh VM after the file's top-level code. A test fails when it raises an error (throw). A test file " +
         "that declares no test function is one test: its top-level code. Returns each test with its output and " +
-        "error, and the diagnostics of files that do not compile.",
+        "error, and the diagnostics of files that do not compile. Each test has an instruction budget; " +
+        (allowNativeLibraries
+            ? "native (extern) libraries are allowed, as the server was started with --allow-native."
+            : "native (extern) libraries are refused (a test that declares one does not compile: FLET1850) unless " +
+              "the server is started with --allow-native."),
         McpSchema.Object(new JsonObject
         {
             ["path"] = McpSchema.String("A project folder or one test file. Default: the server's folder."),
             ["filter"] = McpSchema.String("Only run tests whose name contains this text (case-insensitive)."),
-            ["maxInstructions"] = McpSchema.Integer("Instruction budget of each test (default 1000000000).", 1, 1_000_000_000_000),
+            ["maxInstructions"] = McpSchema.Integer(
+                "Instruction budget of each test (default 1000000000, at most 10000000000).", 1, ProjectTests.MaxInstructionBudget),
         }),
         McpSchema.Result(new JsonObject
         {
@@ -75,7 +80,9 @@ internal sealed partial class FrogletToolset
                 ["reason"] = McpSchema.Typed("string"),
             }, "file", "name", "reason")),
         }, "ok", "summary", "passed", "failed", "files", "tests", "compileErrors", "skipped"),
-        new McpToolAnnotations(ReadOnly: true, Idempotent: true),
+        // On the VM with the standard library alone, a test can compute and print, nothing else: read-only. Native
+        // libraries can do anything, so with them the tool says so.
+        new McpToolAnnotations(ReadOnly: !allowNativeLibraries, Idempotent: !allowNativeLibraries, OpenWorld: allowNativeLibraries),
         Test);
 
     private async Task<JsonObject> Test(McpToolCall call)
@@ -105,7 +112,8 @@ internal sealed partial class FrogletToolset
             string file = files[index];
             await call.ReportProgressAsync(index, files.Count, Path.GetFileName(file));
             TestFileOutcome outcome = await Task.Run(
-                () => ProjectTests.RunFile(file, filter, budget, TestOutputLimit, call.CancellationToken), call.CancellationToken);
+                () => ProjectTests.RunFile(file, filter, budget, TestOutputLimit, allowNativeLibraries, call.CancellationToken),
+                call.CancellationToken);
 
             if (!outcome.Compiled)
             {

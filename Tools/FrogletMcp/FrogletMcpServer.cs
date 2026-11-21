@@ -23,6 +23,14 @@ public sealed class FrogletMcpOptions
 
     /// <summary>Where frog_explain reads explanations; derived from the compiler unless a catalogue is given.</summary>
     public IFrogletExplanationSource Explanations { get; init; } = CompilerExplanationSource.Instance;
+
+    /// <summary>
+    /// Lets frog_test run tests whose code calls native (<c>extern</c>) libraries, mapping those the installed packages
+    /// ship. Off by default: an agent asked to test a cloned repository would otherwise load whatever library the
+    /// repository names, which is running its native code. Only the person who starts the server turns it on
+    /// (<c>frog mcp --allow-native</c>); nothing in the project can. frog_verify_snippet never allows native code.
+    /// </summary>
+    public bool AllowNativeLibraries { get; init; }
 }
 
 /// <summary>The Froglet MCP server: the tools, over the language server's engine.</summary>
@@ -42,7 +50,10 @@ public static class FrogletMcpServer
 
     /// <summary>The tool definitions, for a host that wants to inspect or test them.</summary>
     public static IReadOnlyList<McpToolDefinition> CreateTools(FrogletMcpOptions options) =>
-        new FrogletToolset(new FrogletWorkspace(options.WorkingDirectory, options.ConfigureAnalysisHost), options.Explanations)
+        new FrogletToolset(
+                new FrogletWorkspace(options.WorkingDirectory, options.ConfigureAnalysisHost),
+                options.Explanations,
+                options.AllowNativeLibraries)
             .All();
 
     public static McpServer Create(FrogletMcpOptions options) =>
