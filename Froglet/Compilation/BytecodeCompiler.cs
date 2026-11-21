@@ -3570,6 +3570,8 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileCallExpression(CallExpressionSyntax call, string? expectedType = null)
     {
+        if (TryCompileInferredCollectionConstruction(call))
+            return;
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
             if (CompileEnumConstructor(call, memberAccess, expectedType))
@@ -4516,6 +4518,16 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateRealTimeCall(CallExpressionSyntax call, HashSet<int> visitedFunctions)
     {
+        if (call.Target is NameExpressionSyntax collectionName && TryGetInferredCollectionConstruction(call, out _))
+        {
+            foreach (ExpressionSyntax argument in call.Arguments)
+                ValidateRealTimeExpression(argument, visitedFunctions);
+            Report(
+                "FLET5004",
+                $"{collectionName.IdentifierToken.Text} construction allocates and is not allowed in a real-time callback.",
+                call.Span);
+            return;
+        }
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
             if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName))
@@ -5312,6 +5324,8 @@ internal sealed partial class BytecodeCompiler
             when TryGetQualifiedModuleMemberName(newtypeMember, out string? qualifiedNewtypeName) &&
                  TryResolveNewtype(qualifiedNewtypeName, out NewtypeBuilder? qualifiedNewtype) &&
                  qualifiedNewtype is not null => GetVisibleNewtypeName(qualifiedNewtype),
+        CallExpressionSyntax call when TryGetInferredCollectionConstruction(call, out string inferredCollection) =>
+            inferredCollection,
         CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: NameExpressionSyntax name } call

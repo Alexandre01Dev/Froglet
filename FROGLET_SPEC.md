@@ -799,6 +799,13 @@ They are not the planned `ReadList<T>` / `ReadMap<K, V>`: those are read-only *v
 the owner can still change underneath, and which compare by identity. A persistent collection is a value that
 nobody can change.
 
+Every collection in this section can be constructed without writing its type arguments, the way §16.4 instantiates
+generics: `Set()`, `SortedMap()`, `PersistentList(scores)`. The arguments come from the source when there is one
+(`PersistentList([1, 2])` is a `PersistentList<Int>`), else from the type the context expects
+(`Set<Int> seen = Set()`), else the construction is the bare gradual form, as an empty List literal is `List<Any>`.
+Generic functions take and return them like any other type (`fun drain<T>(queue: Deque<T>): List<T>`), and their
+runtime contracts keep only the collection's kind.
+
 `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, and `last` produce `FLET2507` on an empty collection. Element
 arguments are checked against `T` with `FLET1226`, and every member that returns an element returns `T`. The native C
 backend does not emit these collections yet and refuses a function that uses one with a `FLETC15xx` reason.
@@ -2382,8 +2389,10 @@ Generic enums take their arguments from the payload or the context only.
 
 **Variance.** Records and enums are immutable, so every generic record or enum is covariant in each argument:
 `Tree<Int>` is assignable to `Tree<Number>` and `Pair<Int, String>` to `Pair<Number, String?>`, never the reverse.
-`List<T>` and `Map<K, V>` stay invariant. `if` and `match` arms of two instances of one generic record or enum join
-argument by argument.
+`List<T>` and `Map<K, V>` stay invariant, as do the other mutable collections (`Set`, `Deque`, `PriorityQueue`,
+`SortedSet`, `SortedMap`); `PersistentList<T>` and `PersistentMap<K, V>` are covariant in their elements and values
+(§8). `if` and `match` arms of two instances of one generic record or enum, or of one persistent collection, join
+argument by argument; two different instantiations of a mutable collection do not join.
 
 **Erasure.** Generics exist only in the checker. In every runtime contract — a parameter or return check, a record field,
 an enum payload, a local's declared type — a type parameter becomes `Any?`, a generic record or enum keeps only its

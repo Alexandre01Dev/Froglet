@@ -143,6 +143,9 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `SortedSet<T>` and `SortedMap<K, V>` on an in-memory B+tree (64 keys per node, linked leaves, subtree counts):
   ordered iteration, `first`/`last`, `floor`/`ceiling` and `range(from, to)`; number or String keys, compared exactly;
   FLET1249 for a key type that cannot be ordered and FLET2508 for such a key at run time
+- [x] The collections under A7 generics: construction with inferred type arguments (`Set()`, `PersistentList(xs)`),
+  generic functions over them on VM and IL, contracts erased to the collection's kind, and if/match joins that keep
+  the mutable collections invariant
 - [x] Deterministic value hashing (`FletHashing`): a value hashes the same in every process, so a hash-ordered
   PersistentMap iterates identically on every run
 - [x] Allocation-free `Optional<T>` view over nullable values

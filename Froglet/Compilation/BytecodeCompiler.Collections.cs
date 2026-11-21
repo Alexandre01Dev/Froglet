@@ -37,35 +37,127 @@ internal sealed partial class BytecodeCompiler
                 construction.Type.Span);
         }
 
-        int maximum = FletCollectionFactory.AcceptsSource(kind) ? 1 : 0;
-        if (construction.Arguments.Count > maximum)
+        CompileCollectionConstruction(construction.Type.BaseName, construction.Type.Name, kind,
+            construction.Arguments, construction.Span);
+        return true;
+    }
+
+    /// <summary>
+    /// The A7 way of naming no type arguments: <c>Set()</c>, <c>SortedMap()</c>, <c>PersistentList(scores)</c>. A
+    /// construction without them takes them from its source when it has one, else from the type its context
+    /// expects (<c>Set&lt;Int&gt; seen = Set()</c>), else is the bare gradual form, as an empty List literal is
+    /// <c>List&lt;Any&gt;</c>. A function, record, class or newtype of the same name, if a module declares one, wins.
+    /// </summary>
+    private bool TryGetInferredCollectionConstruction(CallExpressionSyntax call, out string inferredType)
+    {
+        inferredType = FletTypeFacts.Any;
+        if (call.Target is not NameExpressionSyntax name ||
+            !TryGetCollectionKind(name.IdentifierToken.Text, out FletValueKind kind))
         {
-            Report(
-                "FLET1205",
-                $"{construction.Type.BaseName} expects at most {maximum} argument(s), but received " +
-                $"{construction.Arguments.Count}.",
-                construction.Span);
+            return false;
+        }
+        string collectionName = name.IdentifierToken.Text;
+        if (TryResolveFunction(collectionName, out _) || TryResolveRecord(collectionName, out _) ||
+            TryResolveClass(collectionName, out _) || TryResolveNewtype(collectionName, out _))
+        {
+            return false;
         }
 
-        if (maximum == 1 && construction.Arguments.Count == 1)
+        if (FletCollectionFactory.AcceptsSource(kind) && call.Arguments.Count == 1 &&
+            TryInferTypeFromSource(collectionName, InferExpressionType(call.Arguments[0]), out string fromSource))
         {
-            ExpressionSyntax source = construction.Arguments[0];
-            CompileValueArgument(source);
-            ValidateCollectionSource(construction.Type.Name, source);
-            _instructions.Add(new Instruction(
-                OpCode.CreateCollection, (int)kind, 1, construction.Span, _currentModule.Source.SourceIndex));
+            inferredType = fromSource;
+            return true;
+        }
+        string? expected = GetExpectedTypeHint(call) is { } hint ? FletTypeFacts.GetNonNullableTypeName(hint) : null;
+        inferredType = expected is not null && TryGetCollectionName(expected, out string expectedName) &&
+                       expectedName == collectionName
+            ? expected
+            : collectionName;
+        return true;
+    }
+
+    private bool TryCompileInferredCollectionConstruction(CallExpressionSyntax call)
+    {
+        if (!TryGetInferredCollectionConstruction(call, out string inferredType))
+            return false;
+        string collectionName = ((NameExpressionSyntax)call.Target).IdentifierToken.Text;
+        TryGetCollectionKind(collectionName, out FletValueKind kind);
+        CompileCollectionConstruction(collectionName, inferredType, kind, call.Arguments, call.Span);
+        return true;
+    }
+
+    private static bool TryInferTypeFromSource(string collectionName, string sourceType, out string inferred)
+    {
+        inferred = collectionName;
+        if (collectionName == FletTypeFacts.PersistentList)
+        {
+            string? element = FletTypeFacts.TryGetListElementType(sourceType, out string listed)
+                ? listed
+                : FletTypeFacts.TryGetElementCollectionType(sourceType, out string held, out string heldElement) &&
+                  held is FletTypeFacts.Set or FletTypeFacts.Deque or FletTypeFacts.PersistentList or
+                      FletTypeFacts.SortedSet && heldElement != FletTypeFacts.Any
+                    ? heldElement
+                    : null;
+            if (element is null)
+                return false;
+            inferred = FletTypeFacts.MakeElementCollectionType(FletTypeFacts.PersistentList, element);
             return true;
         }
 
-        foreach (ExpressionSyntax argument in construction.Arguments)
+        if (FletTypeFacts.TryGetMapTypes(sourceType, out string key, out string value) ||
+            FletTypeFacts.TryGetKeyedCollectionType(sourceType, out _, out key, out value) &&
+            key != FletTypeFacts.Any)
+        {
+            inferred = FletTypeFacts.MakeKeyedCollectionType(FletTypeFacts.PersistentMap, key, value);
+            return true;
+        }
+        return false;
+    }
+
+    /// <summary>The one compilation of a collection construction, written with type arguments or inferred.</summary>
+    private void CompileCollectionConstruction(
+        string collectionName,
+        string typeName,
+        FletValueKind kind,
+        IReadOnlyList<ExpressionSyntax> arguments,
+        TextSpan span)
+    {
+        int maximum = FletCollectionFactory.AcceptsSource(kind) ? 1 : 0;
+        if (arguments.Count > maximum)
+        {
+            Report(
+                "FLET1205",
+                $"{collectionName} expects at most {maximum} argument(s), but received {arguments.Count}.",
+                span);
+        }
+
+        if (maximum == 1 && arguments.Count == 1)
+        {
+            ExpressionSyntax source = arguments[0];
+            CompileValueArgument(source);
+            ValidateCollectionSource(typeName, source);
+            _instructions.Add(new Instruction(
+                OpCode.CreateCollection, (int)kind, 1, span, _currentModule.Source.SourceIndex));
+            return;
+        }
+
+        foreach (ExpressionSyntax argument in arguments)
         {
             CompileValueArgument(argument);
             Emit(OpCode.Pop, argument.Span);
         }
 
-        Emit(OpCode.CreateCollection, (int)kind, construction.Span);
-        return true;
+        Emit(OpCode.CreateCollection, (int)kind, span);
     }
+
+    /// <summary>
+    /// Whether an <c>if</c> or <c>match</c> may join two instances of this collection argument by argument. A
+    /// mutable collection is invariant, so two different instantiations do not join; a persistent one is covariant.
+    /// </summary>
+    private static bool IsInvariantCollectionName(string name) =>
+        TryGetCollectionName(name, out string collectionName) && collectionName == name &&
+        !FletTypeFacts.IsPersistentCollectionName(collectionName);
 
     /// <summary>The default value of a declaration typed with one of these collections: an empty one.</summary>
     private bool TryEmitEmptyElementCollection(string baseTypeName, TextSpan span)
