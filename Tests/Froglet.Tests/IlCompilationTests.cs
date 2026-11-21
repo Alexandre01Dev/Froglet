@@ -320,7 +320,10 @@ public sealed class IlCompilationTests
         Func<byte, byte> increment = function.CreateDelegate<Func<byte, byte>>();
 
         Assert.Equal(255, increment(254));
-        Assert.Throws<OverflowException>(() => increment(255));
+        // `value + 1` is computed wider than UInt8, so 256 is a value; it is the return contract that fails,
+        // with the virtual machine's FLET2006 rather than an overflow.
+        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() => increment(255));
+        Assert.StartsWith("FLET2006:", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -377,7 +380,10 @@ public sealed class IlCompilationTests
         Func<double, float> narrow = function.CreateDelegate<Func<double, float>>();
 
         Assert.Equal(2.5f, narrow(2.5));
-        Assert.Throws<OverflowException>(() => narrow(double.MaxValue));
+        Assert.Equal(float.PositiveInfinity, narrow(double.PositiveInfinity));
+        // Out of Float32's range is the return contract, FLET2006, as on the virtual machine.
+        InvalidOperationException failure = Assert.Throws<InvalidOperationException>(() => narrow(double.MaxValue));
+        Assert.StartsWith("FLET2006:", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

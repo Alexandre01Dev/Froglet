@@ -70,15 +70,83 @@ internal static class CValueModel
                 FletValueKind.Float => "double",
                 _ => null
             },
-            FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric switch
-            {
-                { BitWidth: 64, IsInteger: true, IsSigned: true } => "int64_t",
-                { BitWidth: 64, IsInteger: false } => "double",
-                _ => null
-            },
+            // An exact-width contract is held at its own width — the width a C struct or array declares —
+            // so a record or a list of them crosses the C ABI as it is stored. Every operation that is not
+            // a store widens it first to the Integer or Float the virtual machine holds it as.
+            FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric is { } numeric ? ExactCType(numeric) : null,
             _ => null
         };
     }
+
+    /// <summary>The C type of a numeric contract at its exact width.</summary>
+    internal static string? ExactCType(FletNumericType numeric) => numeric switch
+    {
+        { IsInteger: true, IsSigned: true, BitWidth: 8 or 16 or 32 or 64 } => $"int{numeric.BitWidth}_t",
+        { IsInteger: true, IsSigned: false, BitWidth: 8 or 16 or 32 or 64 } => $"uint{numeric.BitWidth}_t",
+        { IsInteger: false, BitWidth: 32 } => "float",
+        { IsInteger: false, BitWidth: 64 } => "double",
+        _ => null
+    };
+
+    /// <summary>
+    /// Whether a C type is an exact-width scalar narrower than, or other than, the runtime's own
+    /// <c>int64_t</c>, <c>double</c> and <c>bool</c>: a value the virtual machine would hold widened.
+    /// </summary>
+    internal static bool IsExactWidth(string? cType) => cType is
+        "int8_t" or "int16_t" or "int32_t" or "uint8_t" or "uint16_t" or "uint32_t" or "uint64_t" or "float";
+
+    /// <summary>
+    /// The runtime representation an exact-width value is widened to before it is computed with, compared
+    /// or boxed: <c>int64_t</c> for an integer, <c>double</c> for a <c>float</c>.
+    /// </summary>
+    /// <remarks>
+    /// A <c>uint64_t</c> is left alone: one above <c>INT64_MAX</c> has no runtime representation, so it is only
+    /// stored and passed on, and converting it is refused as before.
+    /// </remarks>
+    internal static string? WidenedCType(string? cType) => cType switch
+    {
+        "float" => "double",
+        "uint64_t" => null,
+        _ when IsExactWidth(cType) => "int64_t",
+        _ => null
+    };
+
+    /// <summary>
+    /// The runtime's name for what a typed slot or a list element of this C type stores: a
+    /// <c>FrogletSlotKind</c>, so the runtime reads and writes it at its own width.
+    /// </summary>
+    internal static string? SlotKind(string? cType) => cType switch
+    {
+        "bool" => "FROGLET_BOOL",
+        "int64_t" => "FROGLET_INTEGER",
+        "double" => "FROGLET_FLOAT",
+        "int8_t" => "FROGLET_SLOT_INT8",
+        "int16_t" => "FROGLET_SLOT_INT16",
+        "int32_t" => "FROGLET_SLOT_INT32",
+        "uint8_t" => "FROGLET_SLOT_UINT8",
+        "uint16_t" => "FROGLET_SLOT_UINT16",
+        "uint32_t" => "FROGLET_SLOT_UINT32",
+        "uint64_t" => "FROGLET_SLOT_UINT64",
+        "float" => "FROGLET_SLOT_FLOAT32",
+        _ => null
+    };
+
+    /// <summary>The suffix the runtime's per-type helpers — <c>froglet_list_index_of_*</c> — use.</summary>
+    internal static string? ScalarSuffix(string? cType) => cType switch
+    {
+        "bool" => "bool",
+        "double" => "f64",
+        "float" => "f32",
+        "int8_t" => "i8",
+        "int16_t" => "i16",
+        "int32_t" => "i32",
+        "int64_t" => "i64",
+        "uint8_t" => "u8",
+        "uint16_t" => "u16",
+        "uint32_t" => "u32",
+        "uint64_t" => "u64",
+        _ => null
+    };
 
     /// <summary>
     /// A record named the way the typed lowering names a stack slot: by its display name, as
@@ -155,9 +223,8 @@ internal static class CValueModel
             FletRuntimeTypeCheck.Kind.Number => true,
             FletRuntimeTypeCheck.Kind.ExactKind => resolved.ValueKind is
                 FletValueKind.Bool or FletValueKind.Integer or FletValueKind.Float,
-            // A numeric type with a range is held, but only at the widths the runtime has.
-            FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric is
-                { BitWidth: 64, IsInteger: true, IsSigned: true } or { BitWidth: 64, IsInteger: false },
+            // A numeric type with a range is held at its own width, or boxed when it is nullable.
+            FletRuntimeTypeCheck.Kind.Numeric => resolved.Numeric is { } numeric && ExactCType(numeric) is not null,
             FletRuntimeTypeCheck.Kind.Any => !atBoundary,
             _ => false
         };
@@ -247,12 +314,7 @@ internal static class CValueModel
     /// <summary>The static definition of a list element type, as C.</summary>
     internal static string RenderListDefinition(BytecodeModule module, ListElement element)
     {
-        string kind = element.IsRecord ? "FROGLET_RECORD" : element.CType switch
-        {
-            "int64_t" => "FROGLET_INTEGER",
-            "double" => "FROGLET_FLOAT",
-            _ => "FROGLET_BOOL"
-        };
+        string kind = element.IsRecord ? "FROGLET_RECORD" : SlotKind(element.CType)!;
         string name = element.IsRecord ? $"List<{module.Records[element.RecordId].Name}>" : $"List<{element.CType}>";
         string record = element.IsRecord ? $"&{RecordDefinitionName(element.RecordId)}" : "NULL";
         return $"FROGLET_MAYBE_UNUSED static const FrogletListDef {element.DefinitionName} = " +
@@ -516,12 +578,17 @@ internal static class CValueModel
 
             case FletRuntimeTypeCheck.Kind.Numeric:
             {
-                // The runtime's integers are 64-bit, so a narrower contract would need a range test it does
-                // not have. Refused rather than widened.
-                if (resolved.Numeric is not { BitWidth: 64 } numeric)
+                if (resolved.Numeric is not { } numeric || ExactCType(numeric) is not { } exact)
                     return false;
-                string kind = numeric.IsInteger ? "FROGLET_INTEGER" : "FROGLET_FLOAT";
-                rendered = $"{{ FROGLET_CHECK_EXACT_KIND, {kind}, {nullable}, NULL }}";
+                // A 64-bit contract is a kind test. A narrower one is the range the virtual machine tests,
+                // named by the width's slot kind, so the runtime checks exactly FletNumericType.Contains.
+                if (numeric.BitWidth == 64 && exact != "uint64_t")
+                {
+                    string kind = numeric.IsInteger ? "FROGLET_INTEGER" : "FROGLET_FLOAT";
+                    rendered = $"{{ FROGLET_CHECK_EXACT_KIND, {kind}, {nullable}, NULL }}";
+                    return true;
+                }
+                rendered = $"{{ FROGLET_CHECK_WIDTH, {SlotKind(exact)}, {nullable}, NULL }}";
                 return true;
             }
 
@@ -568,15 +635,9 @@ internal static class CValueModel
             if (TryGetDynamicScalarType(module, contract) is not { } cType)
                 return null;
 
-            kinds[index] = cType switch
-            {
-                "bool" => "FROGLET_BOOL",
-                "int64_t" => "FROGLET_INTEGER",
-                "double" => "FROGLET_FLOAT",
-                _ => string.Empty
-            };
-            if (kinds[index].Length == 0)
+            if (SlotKind(cType) is not { } kind)
                 return null;
+            kinds[index] = kind;
         }
 
         return kinds;
