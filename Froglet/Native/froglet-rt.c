@@ -137,6 +137,8 @@ static uint8_t *froglet_state_of(void *cell, uint8_t type) {
             return &((FrogletObject *)cell)->collector;
         case FROGLET_FUNCTION:
             return &((FrogletClosure *)cell)->collector;
+        case FROGLET_MAP:
+            return &((FrogletMap *)cell)->collector;
         default:
             return &((FrogletCell *)cell)->collector;
     }
@@ -202,6 +204,24 @@ static void froglet_visit_children(
             }
             return;
         }
+        case FROGLET_MAP: {
+            /* A live entry's key and value, when the layout counts them: Strings and values of any kind. */
+            FrogletMap *map = (FrogletMap *)cell;
+            const FrogletMapDef *definition = map->definition;
+            bool keys = froglet_map_counted(definition->key_kind);
+            bool values = froglet_map_counted(definition->value_kind);
+            if (!keys && !values)
+                return;
+            for (int64_t slot = 0; slot < map->used; slot++) {
+                if (froglet_map_entry_hash(map, slot) == 0)
+                    continue;
+                if (keys)
+                    froglet_visit_value(*froglet_map_key_value(map, slot), cyclic_only, visit, context);
+                if (values)
+                    froglet_visit_value(*froglet_map_value_value(map, slot), cyclic_only, visit, context);
+            }
+            return;
+        }
         default: {
             FrogletCell *capture = (FrogletCell *)cell;
             if (capture->dynamic)
@@ -231,6 +251,11 @@ static void froglet_free_cell(void *cell, uint8_t type) {
         case FROGLET_FUNCTION:
             froglet_cell_give_back(cell,
                 froglet_closure_size(((FrogletClosure *)cell)->definition->capture_count));
+            return;
+        case FROGLET_MAP:
+            /* NULL already when the map's count reached zero while it was listed; froglet_release_map. */
+            free(((FrogletMap *)cell)->entries);
+            froglet_cell_give_back(cell, sizeof(FrogletMap));
             return;
         default:
             froglet_cell_give_back(cell, sizeof(FrogletCell));
@@ -314,6 +339,10 @@ void froglet_release_dead(FrogletValue value) {
         case FROGLET_RECORD:
         case FROGLET_ENUM:
             froglet_release_cell(froglet_as_record(value));
+            return;
+        case FROGLET_STRING:
+        case FROGLET_MAP:
+            froglet_release_text_or_map(value);
             return;
         default:
             return;

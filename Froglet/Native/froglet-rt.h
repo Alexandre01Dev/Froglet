@@ -252,6 +252,9 @@ typedef enum FrogletKind {
     FROGLET_FLOAT,
     FROGLET_RECORD,
     FROGLET_LIST,
+    /* Strings and maps: froglet-rt-text.h. */
+    FROGLET_STRING,
+    FROGLET_MAP,
     /* A boxed enum: a record cell whose definition is its variant's (see the sum types section). */
     FROGLET_ENUM,
     /* native-objects: a class instance and a function value, both reference counted cells. */
@@ -738,7 +741,8 @@ static inline double froglet_as_f64(FrogletValue value) {
 
 static inline bool froglet_is_reference(FrogletValue value) {
     return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST || value.kind == FROGLET_ENUM ||
-        value.kind == FROGLET_OBJECT || value.kind == FROGLET_FUNCTION;
+        value.kind == FROGLET_STRING || value.kind == FROGLET_MAP || value.kind == FROGLET_OBJECT ||
+        value.kind == FROGLET_FUNCTION;
 }
 
 static inline FrogletList *froglet_as_list(FrogletValue value) { return (FrogletList *)value.payload.reference; }
@@ -760,6 +764,10 @@ static inline FrogletValue froglet_retain(FrogletValue value) {
 
 FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record);
 FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list);
+/* Frees a string or a map whose count reached zero; froglet-rt-text.h. */
+FROGLET_MAYBE_UNUSED static void froglet_release_text_or_map(FrogletValue value);
+/* Ordinal string equality, for froglet_equals; froglet-rt-text.h. */
+static inline bool froglet_text_equal(FrogletValue left, FrogletValue right);
 
 /*
  * Releases what a slot holds and empties it. Emptying matters: the generated C releases every slot it
@@ -788,6 +796,8 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
         froglet_release_list(froglet_as_list(value));
     else if (value.kind == FROGLET_RECORD || value.kind == FROGLET_ENUM)
         froglet_release_cell(froglet_as_record(value));
+    else if (value.kind == FROGLET_STRING || value.kind == FROGLET_MAP)
+        froglet_release_text_or_map(value);
     else
         froglet_release_dead(value);
 }
@@ -808,6 +818,8 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
         froglet_release_list(froglet_as_list(child));
     else if (child.kind == FROGLET_RECORD || child.kind == FROGLET_ENUM)
         froglet_release_cell(froglet_as_record(child));
+    else if (child.kind == FROGLET_STRING || child.kind == FROGLET_MAP)
+        froglet_release_text_or_map(child);
     else
         froglet_release_dead(child);
 }
@@ -1461,15 +1473,18 @@ static inline double froglet_to_f64(FrogletValue value) {
 
 /*
  * The interpreter's truthiness (FletValue.IsTruthy), for `if`, `while`, `!`, `&&` and `||`: null is false, a
- * Bool is itself, an Integer is true unless zero, a Float unless its bits are zero — so -0.0 and NaN are true —
- * and a list unless empty. Every other kind the native runtime holds is true. A kind added to the runtime that
- * the interpreter treats otherwise (a String, a Map) must be added here with it.
+ * Bool is itself, an Integer is true unless zero, a Float unless it compares equal to zero — so -0.0 is false and
+ * NaN true — and a list, a string or a map unless empty. Every other kind the native runtime holds is true. A
+ * kind added to the runtime that the interpreter treats otherwise must be added here with it.
  */
 static inline bool froglet_f64_truthy(double value) {
-    uint64_t bits;
-    memcpy(&bits, &value, sizeof bits);
-    return bits != 0;
+    /* FletValue.IsTruthy tests `FloatBits != 0`, and FloatBits is the double: -0.0 compares equal to zero and
+     * is false there, NaN compares unequal and is true. A bit test made -0.0 true natively. */
+    return value != 0;
 }
+
+/* A string's code units or a map's entries; froglet-rt-text.h. */
+static inline int64_t froglet_text_or_map_count(FrogletValue value);
 
 static inline bool froglet_truthy(FrogletValue value) {
     switch (value.kind) {
@@ -1483,6 +1498,9 @@ static inline bool froglet_truthy(FrogletValue value) {
             return froglet_f64_truthy(froglet_as_f64(value));
         case FROGLET_LIST:
             return froglet_as_list(value)->count != 0;
+        case FROGLET_STRING:
+        case FROGLET_MAP:
+            return froglet_text_or_map_count(value) != 0;
         default:
             return true;
     }
@@ -1538,12 +1556,15 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
             case FROGLET_ENUM:
                 break;
             case FROGLET_LIST:
+            case FROGLET_MAP:
             /* native-objects: a function value has an identity too; a class instance without an `equals`
              * hook is compared by identity, and a unit with a hook compares through froglet_equals_hooked. */
             case FROGLET_FUNCTION:
             case FROGLET_OBJECT:
-                /* A list is mutable and has an identity; FletValue.Equals compares two by reference. */
+                /* A list or a map is mutable and has an identity; FletValue.Equals compares two by reference. */
                 return left.payload.reference == right.payload.reference;
+            case FROGLET_STRING:
+                return froglet_text_equal(left, right);
             default:
                 return false;
         }
@@ -2183,20 +2204,8 @@ static inline bool froglet_catchable(const FrogletStatus *status) {
  * truthy when it is not empty; neither is emitted yet, and this must learn their counts when they are.
  */
 static inline bool froglet_is_truthy(FrogletValue value) {
-    switch (value.kind) {
-        case FROGLET_NULL:
-            return false;
-        case FROGLET_BOOL:
-            return froglet_as_bool(value);
-        case FROGLET_INTEGER:
-            return froglet_as_i64(value) != 0;
-        case FROGLET_FLOAT:
-            return froglet_as_f64(value) != 0;
-        case FROGLET_LIST:
-            return froglet_as_list(value)->count != 0;
-        default:
-            return true;
-    }
+    /* Merge of the strings branch: the shared rule, which knows strings and maps (an empty one is false). */
+    return froglet_truthy(value);
 }
 
 /*
@@ -2302,5 +2311,9 @@ static inline void froglet_rethrow(FrogletStatus *status) {
 /* ====================================================================================================== *
  * END sum types and errors.
  * ====================================================================================================== */
+
+/* Strings, maps and list slices. FletCCompiler splices this file in place of the line when it embeds the
+ * header, so a generated unit still needs only froglet-rt.h beside it. */
+#include "froglet-rt-text.h"
 
 #endif /* FROGLET_RT_H */

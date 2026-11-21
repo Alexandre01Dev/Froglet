@@ -29,5 +29,7 @@
   <ItemGroup>
     <ProjectReference Include="../../Froglet/Froglet.csproj" />
     <ProjectReference Include="../../Froglet.Packages/Froglet.Packages.csproj" />
+    <!-- frog mcp / frog ai skills (Cli.Ai.cs): the MCP server on the language server's engine. -->
+    <ProjectReference Include="../FrogletMcp/FrogletMcp.csproj" />
   </ItemGroup>
 </Project>

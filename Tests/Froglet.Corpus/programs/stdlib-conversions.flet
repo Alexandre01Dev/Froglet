@@ -1,0 +1,25 @@
+// Standard-library conversions (§13.1): Int truncates toward zero and refuses what has no Int value,
+// Float turns any number into a Float, String is the display conversion.
+fun averageScore(scores: List<Int>): Float {
+    Int total = 0
+    for (score in scores) { total += score }
+    return Float(total) / Float(len(scores))
+}
+
+var mean = averageScore([7, 8, 10])
+print("mean", mean, "as Int", Int(mean), typeOf(Int(mean)))
+print(Int(2.99), Int(-2.99), Int(-0.0), Int(-0.5))
+
+var health: Number = 75
+Float ratio = Float(health) / 100.0
+print("ratio", ratio, typeOf(ratio))
+
+String label = "HP " + String(Int(ratio * 100.0)) + "%"
+print(label, String(-0.0), String([1, 2.5]))
+
+var big = 1000000000000000000000000000000.0
+var overflow = big * big * big * big * big * big * big * big * big * big * big
+for (value in [overflow, -overflow, overflow - overflow, 9223372036854775807.0]) {
+    try { print(Int(value)) } catch (error) { print(error.code, error.message) }
+}
+print(Int(9223372036854774784.0), Float(9007199254740993))

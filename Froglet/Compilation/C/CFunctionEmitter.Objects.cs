@@ -73,15 +73,6 @@ internal sealed partial class CFunctionEmitter
 
         switch (instruction.OpCode)
         {
-            // The null a Void function returns, and a Void call leaves: nothing reads it as a value — a Void
-            // return does not look at the stack, and a Pop needs no code — so it needs no variable. Anything
-            // that does read it still finds no C type for Null and is refused there.
-            case OpCode.LoadConstant when module.Constants[instruction.Operand].Kind == FletValueKind.Null &&
-                                          TryGetPushedType(index, out IlValueType pushedNull, out _) && pushedNull.IsNull:
-                ForgetSlot(depth);
-                ForgetObjectSlot(depth);
-                return true;
-
             case OpCode.LoadLocal when IsCapturedSlot(instruction.Operand):
                 return TryEmitLoadCell(index, depth, CTypeNames.LocalName(instruction.Operand),
                     CellExpression(instruction.Operand), objects.CellType(functionId, instruction.Operand), out reason);
@@ -222,9 +213,47 @@ internal sealed partial class CFunctionEmitter
                                                     HasEqualityHooks:
                 return TryEmitHookedEquality(index, instruction, state, depth, out reason);
 
+            case OpCode.CallNative when nativeFunctionName?.Invoke(instruction.Operand) is "std.str" or "std.print" &&
+                                        DisplaysAnObject(state, depth, instruction.Operand2):
+                // The virtual machine displays a class instance as its name and identity number, or through its
+                // `toString` hook: the number counts every list and map the program made, which C does not keep.
+                reason = ObjectsUnsupported("the display of a value that can be a class instance");
+                return false;
+
+            case OpCode.CreateMap when HasObjectHooks && CreatesMapWithDynamicKeys(index, state):
+                // The runtime hashes and compares a key of any kind by identity; an `equals` or a `hashCode`
+                // hook would have the virtual machine call it.
+                reason = ObjectsUnsupported("a map with keys of any kind in a unit with an `equals` or `hashCode` hook");
+                return false;
+
             default:
                 return null;
         }
+    }
+
+    private bool DisplaysAnObject(FlowState state, int depth, int arguments)
+    {
+        for (int argument = depth - arguments; argument < depth; argument++)
+        {
+            if (objects!.CanHoldObject(Effective(state, argument).DynamicTypeName))
+                return true;
+        }
+        return false;
+    }
+
+    private bool HasObjectHooks => module.Classes.Any(definition =>
+        definition.FindMethod("equals") is not null || definition.FindMethod("hashCode") is not null);
+
+    /// <summary>Whether the map a CreateMap builds is typed, by itself or by the check after it, with keys of any kind.</summary>
+    private bool CreatesMapWithDynamicKeys(int index, FlowState state)
+    {
+        _ = state;
+        string? typeName = TryGetPushedType(index, out IlValueType pushed, out _) ? pushed.DynamicTypeName : null;
+        if (index + 1 < typed.EndPoint && module.Instructions[index + 1] is { OpCode: OpCode.CheckType } check &&
+            module.Constants[check.Operand].Kind == FletValueKind.String &&
+            CValueModel.TryGetMapLayout(module, module.Constants[check.Operand].AsString()) is not null)
+            typeName = module.Constants[check.Operand].AsString();
+        return CValueModel.TryGetMapLayout(module, typeName) is { AnyKeys: true };
     }
 
     /// <summary>

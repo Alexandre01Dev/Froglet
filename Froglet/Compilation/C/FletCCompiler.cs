@@ -76,7 +76,12 @@ public sealed class FletCCompiler
     /// The native runtime header, read from the assembly so the emitted C and the shipped
     /// <c>froglet-rt.h</c> cannot drift apart.
     /// </summary>
-    public static string RuntimeHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.h");
+    /// <remarks>
+    /// Strings, maps and slices live in their own file, <c>froglet-rt-text.h</c>, which <c>froglet-rt.h</c>
+    /// includes; it is spliced in here, so every consumer still writes one header beside the unit.
+    /// </remarks>
+    public static string RuntimeHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.h").Replace(
+        "#include \"froglet-rt-text.h\"", ReadEmbedded("Froglet.Native.froglet-rt-text.h"), StringComparison.Ordinal);
 
     /// <summary>
     /// The native runtime's translation unit. Nearly all of the runtime is <c>static inline</c> in the
@@ -125,7 +130,8 @@ public sealed class FletCCompiler
         }
 
         HashSet<int> reachable = _loweredModule.CollectReachableFunctionIds(rootFunctionId);
-        TypedBytecodeLowerer lowerer = new(_loweredModule, _host);
+        // Typed map reads: the C backend holds a map's values by type, so `m[k]` is the value type.
+        TypedBytecodeLowerer lowerer = new(_loweredModule, _host, typedMaps: true);
         Dictionary<int, TypedFunction> typedFunctions = [];
         foreach (int functionId in reachable)
         {
@@ -166,7 +172,7 @@ public sealed class FletCCompiler
     public FletCCompilationResult CompileProgram()
     {
         FletFunction initializer = new("$module", 0, Array.Empty<FletParameterInfo>(), 0, Froglet.Runtime.FletTypeFacts.Void);
-        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host);
+        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, typedMaps: true);
         if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer,
                 out FletIlFallbackReason? initializerFailure))
         {
@@ -177,7 +183,7 @@ public sealed class FletCCompiler
         int initializerId = _module.Functions.Count;
         Dictionary<int, TypedFunction> typedFunctions = new() { [initializerId] = typedInitializer! };
         TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host,
-            GlobalTypesForFunctions(typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)));
+            GlobalTypesForFunctions(typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)), typedMaps: true);
         foreach (int functionId in _loweredModule.CollectReachableFunctionIds(initializer))
         {
             if (!functionLowerer.TryLower(_module.Functions[functionId], out TypedFunction? typed,
@@ -246,6 +252,8 @@ public sealed class FletCCompiler
         SortedSet<int> usedExterns;
         Dictionary<string, CValueModel.ListElement> usedLists;
         HashSet<string> usedSums;
+        // String literals, map definitions and case tables: one definition per name for the whole unit.
+        SortedDictionary<string, string> unitDefinitions;
         CValueModel.CheckRegistry checks;
         while (true)
         {
@@ -258,6 +266,7 @@ public sealed class FletCCompiler
         checks = new(_module, recordId => recordsOfThisRound.Add(recordId)) { Objects = objects };
         HashSet<(int Function, int Slot)> cellFailures = [];
         usedSums = new(StringComparer.Ordinal);
+        unitDefinitions = new(StringComparer.Ordinal);
         // native-objects: one function, or a copy of it specialised on closures its caller knows; a copy's own
         // calls can ask for more copies, so they are emitted from a queue until none is new.
         HashSet<string> specialised = new(StringComparer.Ordinal);
@@ -285,6 +294,7 @@ public sealed class FletCCompiler
                         : null,
                     rootFunctionId,
                     program,
+                    NativeFunctionName,
                     objects)
                 {
                     KnownParameterClosures = known,
@@ -307,6 +317,8 @@ public sealed class FletCCompiler
             usedSums.UnionWith(emitter.UsedSumTypes);
             foreach ((string listName, CValueModel.ListElement element) in emitter.UsedLists)
                 usedLists[listName] = element;
+            foreach ((string definitionName, string text) in emitter.UnitDefinitions)
+                unitDefinitions[definitionName] = text;
             cellFailures.UnionWith(emitter.CellFailures);
             foreach ((int Callee, SortedDictionary<int, int> Known, string Name) request in emitter.RequestedSpecialisations)
             {
@@ -367,6 +379,10 @@ public sealed class FletCCompiler
                 Cyclic = element.HoldsReferences && objects.IsCyclicType($"List<{element.ElementType.DisplayName}>")
             }));
         if (usedLists.Count > 0)
+            source.AppendLine();
+        foreach (string definition in unitDefinitions.Values)
+            source.AppendLine(definition);
+        if (unitDefinitions.Count > 0)
             source.AppendLine();
         // After the record tables, since a record crossing by value is declared with its value struct.
         source.Append(prototypes);
@@ -477,6 +493,25 @@ public sealed class FletCCompiler
             ? "void"
             : string.Join(", ", declaration.Parameters.Select(Render));
         return $"{Render(declaration.ReturnType)} {declaration.Symbol}({parameters})";
+    }
+
+    /// <summary>
+    /// A native function's name as "module.name", for the emitter to recognise the standard library's own —
+    /// <c>str</c> and <c>print</c> — rather than whatever a host registered under the same short name.
+    /// </summary>
+    private string? NativeFunctionName(int id)
+    {
+        if (_host is null)
+            return null;
+        try
+        {
+            NativeFunctionDescriptor descriptor = _host.GetFunction(id);
+            return $"{descriptor.ModuleName}.{descriptor.Name}";
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 
     private static string ReadEmbedded(string resourceName)

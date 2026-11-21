@@ -690,6 +690,40 @@
       "expected": "expected/collections-slot-map.out",
       "source": "lf/collections: SlotMap handles, stale detection, dense iteration",
       "il": "match"
+    },
+    {
+      "id": "stdlib-conversions",
+      "path": "programs/stdlib-conversions.flet",
+      "entry": "script",
+      "expected": "expected/stdlib-conversions.out",
+      "source": "FROGLET_SPEC.md section 13, standard-library globals",
+      "il": "match"
+    },
+    {
+      "id": "stdlib-collections",
+      "path": "programs/stdlib-collections.flet",
+      "entry": "script",
+      "expected": "expected/stdlib-collections.out",
+      "source": "FROGLET_SPEC.md section 13, standard-library globals",
+      "il": "match"
+    },
+    {
+      "id": "stdlib-assert-panic",
+      "path": "programs/stdlib-assert-panic.flet",
+      "entry": "script",
+      "expected": "expected/stdlib-assert-panic.out",
+      "source": "FROGLET_SPEC.md section 13, standard-library globals",
+      "expectedErrorCode": "FLET2010",
+      "il": "match"
+    },
+    {
+      "id": "stdlib-int-nan",
+      "path": "programs/stdlib-int-nan.flet",
+      "entry": "script",
+      "expected": "expected/stdlib-int-nan.out",
+      "source": "FROGLET_SPEC.md section 13, standard-library globals",
+      "expectedErrorCode": "FLET2009",
+      "il": "match"
     }
   ]
 }

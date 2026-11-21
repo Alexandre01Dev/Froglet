@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.Text;
+using System.Runtime.InteropServices;
 
 namespace Froglet.Compilation.Il;
 
@@ -46,6 +47,118 @@ public static class IlNativeCallOperations
                 result.Error.Message);
         }
         return ToClrValue(result.Value, returnTypeName);
+    }
+
+    // Direct calls of a native function with one to three arguments and no ref parameter: the arguments sit in
+    // a buffer on the stack, handed over as the span the native takes, so nothing is allocated for them; the
+    // result stays a Froglet value, which generated code converts the way ToClrValue would. The failure messages
+    // are Invoke's own.
+
+    public static FletValue Invoke1(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        FletValue first)
+    {
+        NativeArguments buffer = default;
+        buffer[0] = first;
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 1));
+    }
+
+    public static FletValue Invoke2(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        FletValue first, FletValue second)
+    {
+        NativeArguments buffer = default;
+        buffer[0] = first;
+        buffer[1] = second;
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 2));
+    }
+
+    public static FletValue Invoke3(FletHost host, int functionId, string filePath, int spanStart, int spanLength,
+        FletValue first, FletValue second, FletValue third)
+    {
+        NativeArguments buffer = default;
+        buffer[0] = first;
+        buffer[1] = second;
+        buffer[2] = third;
+        return InvokeDirect(host, functionId, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 3));
+    }
+
+    private static FletValue InvokeDirect(
+        FletHost host, int functionId, string filePath, int spanStart, int spanLength, ReadOnlySpan<FletValue> values)
+    {
+        NativeFunctionDescriptor descriptor = host.GetFunction(functionId);
+        FletCallContext context = new(host, filePath, new TextSpan(spanStart, spanLength));
+        FletCallResult result;
+        try
+        {
+            result = descriptor.Implementation(ref context, values);
+        }
+        catch (Exception exception)
+        {
+            throw new InvalidOperationException(
+                $"Native function '{descriptor.QualifiedName}' failed: {exception.Message}",
+                exception);
+        }
+        if (!result.IsSuccess)
+        {
+            throw new InvalidOperationException(
+                $"{result.Error!.Code}: Native function '{descriptor.QualifiedName}' failed: " +
+                result.Error.Message);
+        }
+        return result.Value;
+    }
+
+    // A native member of a String receiver, resolved at compile time — a String value always resolves the
+    // members of String — and called through the same buffer. The messages are the execution context's own.
+
+    public static FletValue InvokeMember0(NativeMemberDescriptor member, FletHost host, string filePath,
+        int spanStart, int spanLength, FletValue receiver)
+    {
+        NativeArguments buffer = default;
+        buffer[0] = receiver;
+        return InvokeMemberDirect(member, host, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 1));
+    }
+
+    public static FletValue InvokeMember1(NativeMemberDescriptor member, FletHost host, string filePath,
+        int spanStart, int spanLength, FletValue receiver, FletValue first)
+    {
+        NativeArguments buffer = default;
+        buffer[0] = receiver;
+        buffer[1] = first;
+        return InvokeMemberDirect(member, host, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 2));
+    }
+
+    public static FletValue InvokeMember2(NativeMemberDescriptor member, FletHost host, string filePath,
+        int spanStart, int spanLength, FletValue receiver, FletValue first, FletValue second)
+    {
+        NativeArguments buffer = default;
+        buffer[0] = receiver;
+        buffer[1] = first;
+        buffer[2] = second;
+        return InvokeMemberDirect(member, host, filePath, spanStart, spanLength, MemoryMarshal.CreateSpan(ref buffer[0], 3));
+    }
+
+    private static FletValue InvokeMemberDirect(NativeMemberDescriptor member, FletHost host, string filePath,
+        int spanStart, int spanLength, ReadOnlySpan<FletValue> values)
+    {
+        FletCallContext context = new(host, filePath, new TextSpan(spanStart, spanLength));
+        FletCallResult result;
+        try
+        {
+            result = member.Implementation(ref context, values);
+        }
+        catch (Exception exception)
+        {
+            throw new InvalidOperationException(
+                $"FLET3001: Native member '{member.QualifiedName}' failed: {exception.Message}", exception);
+        }
+        if (!result.IsSuccess)
+            throw new InvalidOperationException($"{result.Error!.Code}: {result.Error.Message}");
+        return result.Value;
+    }
+
+    [InlineArray(3)]
+    private struct NativeArguments
+    {
+        private FletValue _first;
     }
 
     public static FletValue ToFletValue(object? value) => value switch

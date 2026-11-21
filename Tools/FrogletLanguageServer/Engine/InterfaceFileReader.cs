@@ -87,8 +87,9 @@ public static class InterfaceParameters
 public static class InterfaceFileReader
 {
     // native fun createSprite(x: Number, y: Number, texture?: Any, layer?: Int): Sprite;
+    // The return type may be generic: native fun range(start: Int, end: Int, step?: Int): List<Int>;
     private static readonly Regex FunctionPattern = new(
-        @"^\s*native\s+fun\s+(?<name>[\w.]+)\s*\((?<parameters>[^)]*)\)\s*(:\s*(?<returns>[\w?\[\]]+))?\s*;",
+        @"^\s*native\s+fun\s+(?<name>[\w.]+)\s*\((?<parameters>[^)]*)\)\s*(:\s*(?<returns>[\w?\[\]<>, ]+?))?\s*;",
         RegexOptions.Compiled);
 
     // native event game.update(dt: Float);
@@ -103,7 +104,7 @@ public static class InterfaceFileReader
 
     // Inside a type block: native fun move(...): Void;  /  native var x: Float;
     private static readonly Regex MemberFunctionPattern = new(
-        @"^\s*native\s+(fun\s+)?(?<name>\w+)\s*\((?<parameters>[^)]*)\)\s*(:\s*(?<returns>[\w?\[\]]+))?\s*;",
+        @"^\s*native\s+(fun\s+)?(?<name>\w+)\s*\((?<parameters>[^)]*)\)\s*(:\s*(?<returns>[\w?\[\]<>, ]+?))?\s*;",
         RegexOptions.Compiled);
 
     private static readonly Regex MemberPropertyPattern = new(

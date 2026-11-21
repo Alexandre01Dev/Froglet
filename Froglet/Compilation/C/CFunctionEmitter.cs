@@ -48,6 +48,7 @@ internal sealed partial class CFunctionEmitter(
     Func<int, IlValueType?>? calleeReturn = null,
     int entryFunctionId = -1,
     bool programGlobals = false,
+    Func<int, string?>? nativeFunctionName = null,
     CObjectModel? objects = null)
 {
     private const string EpilogueLabel = "flet_done";
@@ -140,7 +141,7 @@ internal sealed partial class CFunctionEmitter(
     /// and the index it captured. The virtual machine builds a reference value; here it is two variables,
     /// because the store that consumes it is always a few instructions later in the same block.
     /// </summary>
-    private sealed record IndexReference(string List, string Index, CValueModel.ListElement Element, int? LoanRoot);
+    private record IndexReference(string List, string Index, CValueModel.ListElement Element, int? LoanRoot);
 
     private readonly Dictionary<int, IndexReference> _virtualReferences = [];
     private readonly Dictionary<string, CValueModel.ListElement> _usedLists = new(StringComparer.Ordinal);
@@ -616,6 +617,9 @@ internal sealed partial class CFunctionEmitter(
         // native-objects: classes, structs, closures and refs, emitted before the shared cases.
         if (TryEmitNativeObjects(index, instruction, state, out reason) is { } objectsEmitted)
             return objectsEmitted;
+        // Strings, maps and slices: CFunctionEmitter.Strings.cs, .Maps.cs and .Slices.cs.
+        if (TryEmitTextOrMapInstruction(index, instruction, state, depth, out reason) is { } textOrMap)
+            return textOrMap;
         switch (instruction.OpCode)
         {
             case OpCode.LoadConstant:
@@ -2837,6 +2841,8 @@ internal sealed partial class CFunctionEmitter(
         reason = null;
         if (source == target)
             return true;
+        if (TryConvertTextOrMap(expression, source, target, out converted, out reason) is { } textOrMap)
+            return textOrMap;
         if (!TryGetCType(source, "conversion source", out string? from, out reason))
         {
             // A Null-typed value has no representation of its own, but it is a value every dynamic slot can
@@ -3003,9 +3009,10 @@ internal sealed partial class CFunctionEmitter(
         CValueModel.TryGetCType(module, type) == "FrogletValue";
 
     private bool ConversionCanFail(IlValueType source, IlValueType target) =>
-        CValueModel.TryGetCType(module, source) == "FrogletValue" &&
+        (CValueModel.TryGetCType(module, source) == "FrogletValue" &&
         !target.IsVoid &&
-        CValueModel.TryGetCType(module, target) is { } to && to != "FrogletValue";
+        CValueModel.TryGetCType(module, target) is { } to && to != "FrogletValue") ||
+        IsCheckedTextConversion(source, target);
 
     // A failure is returned, not thrown, so every call that can fail jumps to the one epilogue — which
     // releases what the function holds before returning, on the failing path as on every other.

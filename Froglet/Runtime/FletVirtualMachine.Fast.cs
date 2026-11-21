@@ -2269,16 +2269,10 @@ public sealed partial class FletVirtualMachine
                 return ExecuteAppendChildren(instruction);
             case OpCode.CreateMap:
                 return ExecuteCreateMap(instruction);
+            // The reference implementation, so the two loops cannot disagree: a copy of the empty-only
+            // version ignored the source argument a PersistentList or PersistentMap construction now takes.
             case OpCode.CreateCollection:
-                if (!TryCreateEmptyCollection((FletValueKind)instruction.Operand, out FletValue createdCollection))
-                {
-                    return Error(
-                        "FLET9032",
-                        "Collection bytecode names a kind that is not a Set, Deque or PriorityQueue.",
-                        instruction.Span);
-                }
-                Push(createdCollection);
-                return null;
+                return ExecuteCreateCollection(instruction);
             case OpCode.GetIndex:
                 return ExecuteGetIndex(instruction);
             case OpCode.SetIndex:

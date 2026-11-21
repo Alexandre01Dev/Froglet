@@ -479,8 +479,86 @@ internal sealed partial class CObjectModel
     private const string FunctionNode = "fun";
 
     /// <summary>Whether a cell of this written type can be on a reference cycle.</summary>
-    internal bool IsCyclicType(string? typeName) =>
-        typeName is not null && TypeNode(typeName) is { } node && _cyclicTypes.Contains(node);
+    internal bool IsCyclicType(string? typeName)
+    {
+        if (typeName is null || TypeNode(typeName) is not { } node)
+            return false;
+        if (_typeEdges.ContainsKey(node))
+            return _cyclicTypes.Contains(node);
+        // A list or a map no field, element or payload names is not in the graph. Only Any can lead back to
+        // it, so it is on a cycle exactly when what it holds can reach Any: the edge out of it is mutable.
+        return ContainedTypes(node).Any(ReachesAny);
+    }
+
+    /// <summary>
+    /// Whether a value of this written type can be, or lead through fields, elements and captures to, an
+    /// instance of a class — Any can, once the module declares one.
+    /// </summary>
+    internal bool CanHoldObject(string? typeName)
+    {
+        if (typeName is null || !_module.Classes.Any(definition => !definition.IsStruct && !definition.IsInterface))
+            return false;
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<string> pending = new(Targets(typeName));
+        while (pending.Count > 0)
+        {
+            string node = pending.Pop();
+            if (node == AnyNode || node.StartsWith("class:", StringComparison.Ordinal))
+                return true;
+            if (!seen.Add(node))
+                continue;
+            IEnumerable<string> next = _typeEdges.TryGetValue(node, out List<(string Target, bool Mutable)>? edges)
+                ? edges.Select(edge => edge.Target)
+                : ContainedTypes(node).SelectMany(Targets);
+            foreach (string target in next)
+                pending.Push(target);
+        }
+        return false;
+    }
+
+    /// <summary>The element type a list node holds, or the key and value types a map node holds.</summary>
+    private static IEnumerable<string> ContainedTypes(string node)
+    {
+        if (node.StartsWith("list:", StringComparison.Ordinal))
+        {
+            yield return node["list:".Length..];
+            yield break;
+        }
+        if (!node.StartsWith("map:", StringComparison.Ordinal))
+            yield break;
+        string name = node["map:".Length..];
+        if (FletTypeFacts.TryGetMapTypes(name, out string key, out string value))
+        {
+            yield return key;
+            yield return value;
+        }
+        else
+        {
+            // The gradual Map: keys and values of any kind.
+            yield return FletTypeFacts.Any;
+        }
+    }
+
+    /// <summary>Whether a value of this written type can lead, through fields, elements and captures, to Any.</summary>
+    private bool ReachesAny(string typeName)
+    {
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<string> pending = new(Targets(typeName));
+        while (pending.Count > 0)
+        {
+            string node = pending.Pop();
+            if (node == AnyNode)
+                return true;
+            if (!seen.Add(node))
+                continue;
+            IEnumerable<string> next = _typeEdges.TryGetValue(node, out List<(string Target, bool Mutable)>? edges)
+                ? edges.Select(edge => edge.Target)
+                : ContainedTypes(node).SelectMany(Targets);
+            foreach (string target in next)
+                pending.Push(target);
+        }
+        return false;
+    }
 
     internal bool IsCyclicClass(int classId) => _cyclicTypes.Contains(ClassNode(classId));
 
@@ -523,11 +601,12 @@ internal sealed partial class CObjectModel
                 continue;
             if (node == AnyNode || node.StartsWith("list:", StringComparison.Ordinal))
                 return true;
-            if (_typeEdges.TryGetValue(node, out List<(string Target, bool Mutable)>? edges))
-            {
-                foreach ((string target, _) in edges)
-                    pending.Push(target);
-            }
+            // A map nothing else names is not in the graph: what it holds is.
+            IEnumerable<string> next = _typeEdges.TryGetValue(node, out List<(string Target, bool Mutable)>? edges)
+                ? edges.Select(edge => edge.Target)
+                : ContainedTypes(node).SelectMany(Targets);
+            foreach (string target in next)
+                pending.Push(target);
         }
         return false;
     }
@@ -558,8 +637,12 @@ internal sealed partial class CObjectModel
         }
         if (FletTypeFacts.TryGetListElementType(name, out string element))
             return ListNode(element);
+        if (name == FletTypeFacts.Map || FletTypeFacts.TryGetMapTypes(name, out _, out _))
+            return MapNode(name);
         return null;
     }
+
+    private static string MapNode(string typeName) => $"map:{typeName}";
 
     private void ComputeCyclicTypes()
     {
@@ -618,10 +701,13 @@ internal sealed partial class CObjectModel
             (string from, string typeName, bool mutable) = pending[index];
             foreach (string target in Targets(typeName))
             {
-                if (target.StartsWith("list:", StringComparison.Ordinal) && !nodes.Contains(target))
+                if ((target.StartsWith("list:", StringComparison.Ordinal) ||
+                     target.StartsWith("map:", StringComparison.Ordinal)) && !nodes.Contains(target))
                 {
                     AddNode(target);
-                    pending.Add((target, target["list:".Length..], true));
+                    // An element, a key and a value can all be replaced after the container is made.
+                    foreach (string contained in ContainedTypes(target))
+                        pending.Add((target, contained, true));
                 }
                 edges[from].Add((target, mutable));
             }

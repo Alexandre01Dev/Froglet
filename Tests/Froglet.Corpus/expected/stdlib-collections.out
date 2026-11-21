@@ -1,0 +1,14 @@
+[0, 1, 2, 3, 4] [10, 7, 4, 1] 5 4 1
+[] [0, 2, 4] List
+min 4 max 30 spread 26
+0.75 2.5 1 Float -0 0
+0 55 100 1
+FLET2507 max() requires a non-empty collection.
+FLET3002 clamp requires minimum <= maximum, neither of them NaN, but received 10 and 0.
+Int
+Float
+String
+Bool
+Null
+List
+Set

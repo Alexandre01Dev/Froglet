@@ -1,0 +1,43 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Froglet MCP server (Model Context Protocol over stdio), as a library: `frog mcp` hosts it.
+       It answers with the language server's own analysis engine, compiled from the server's sources
+       exactly as the WASM playground does, so an agent, an editor and the compiler never disagree.
+       Only the folders that do not touch OmniSharp are linked; WorkspaceIndex's one protocol call is
+       compiled out by FROGLET_LSP_PROTOCOL_FREE. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AssemblyName>Froglet.LanguageServer.Mcp</AssemblyName>
+    <RootNamespace>Froglet.LanguageServer.Mcp</RootNamespace>
+    <DefineConstants>$(DefineConstants);FROGLET_LSP_PROTOCOL_FREE</DefineConstants>
+    <!-- Reading the compiler's own metadata for its diagnostic codes (CompilerCodeIndex). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../Froglet/Froglet.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Froglet.Mcp.Tests" />
+  </ItemGroup>
+
+  <PropertyGroup>
+    <FrogletLspDir>$(MSBuildThisFileDirectory)../FrogletLanguageServer/</FrogletLspDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="$(FrogletLspDir)Language/**/*.cs" Link="LanguageServer/Language/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(FrogletLspDir)Documents/**/*.cs" Link="LanguageServer/Documents/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(FrogletLspDir)Engine/**/*.cs" Link="LanguageServer/Engine/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="$(FrogletLspDir)Analysis/FrogletAnalyzer.cs" Link="LanguageServer/Analysis/FrogletAnalyzer.cs" />
+    <Compile Include="$(FrogletLspDir)Workspace/WorkspaceIndex.cs" Link="LanguageServer/Workspace/WorkspaceIndex.cs" />
+    <Compile Include="$(FrogletLspDir)ServerLog.cs" Link="LanguageServer/ServerLog.cs" />
+    <Compile Include="$(FrogletLspDir)FrogletServerInfo.cs" Link="LanguageServer/FrogletServerInfo.cs" />
+  </ItemGroup>
+
+  <!-- frog_explain quotes the specification's paragraphs that cite a code. -->
+  <ItemGroup>
+    <EmbeddedResource Include="../../FROGLET_SPEC.md" LogicalName="Froglet.LanguageServer.Mcp.FROGLET_SPEC.md" />
+  </ItemGroup>
+</Project>

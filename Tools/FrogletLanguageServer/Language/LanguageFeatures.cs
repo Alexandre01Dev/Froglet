@@ -96,7 +96,9 @@ public sealed class LanguageFeatures
 
         foreach (LibraryEntry entry in library.Globals)
         {
-            if (includeBuiltInTypes && entry.Kind == LibraryEntryKind.Type && FrogletBuiltInTypes.IsBuiltInName(entry.Name))
+            // At a statement start the built-in types are already offered, and a library global named like one —
+            // a native type, or a conversion such as `Int`, `Float` or `String` — would only repeat the same word.
+            if (includeBuiltInTypes && FrogletBuiltInTypes.IsBuiltInName(entry.Name))
                 continue;
 
             entries.Add(new CompletionEntry(

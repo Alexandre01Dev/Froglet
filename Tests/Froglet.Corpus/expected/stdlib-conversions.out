@@ -1,0 +1,9 @@
+mean 8.333333333333334 as Int 8 Int
+2 -2 0 0
+ratio 0.75 Float
+HP 75% -0 [1, 2.5]
+FLET2009 Cannot convert Infinity to Int.
+FLET2009 Cannot convert -Infinity to Int.
+FLET2009 Cannot convert NaN to Int.
+FLET2009 Cannot convert 9.223372036854776E+18 to Int: it is outside the Int range -9223372036854775808..9223372036854775807.
+9223372036854774784 9007199254740992
