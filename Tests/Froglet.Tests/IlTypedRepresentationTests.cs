@@ -654,6 +654,98 @@ public sealed class IlTypedRepresentationTests
         AssertSameAsVm(source);
     }
 
+    /// <summary>
+    /// Enums as generated variant classes and Result through its inline contract: construction, matching,
+    /// payloads, equality, map keys, display, and the contracts' errors.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        enum Shape { Circle(Int), Rect(Int, Int), Label(String), Empty }
+        enum Direction { North, East, South, West }
+        fun area(shape: Shape): Int {
+            return match (shape) {
+                Shape.Circle(radius) => 3 * radius * radius,
+                Shape.Rect(width, height) => width * height,
+                Shape.Label(text) => text.length,
+                Shape.Empty => 0
+            };
+        }
+        fun turn(direction: Direction): Direction {
+            return match (direction) {
+                Direction.North => Direction.East,
+                Direction.East => Direction.South,
+                Direction.South => Direction.West,
+                Direction.West => Direction.North
+            };
+        }
+        List<Shape> shapes = [Shape.Circle(2), Shape.Rect(3, 4), Shape.Label("frog"), Shape.Empty];
+        Int total = 0;
+        for (s in shapes) { total += area(s); }
+        print(str(total));
+        print(str(shapes));
+        print(str(Shape.Circle(2) == Shape.Circle(2)) + " " + str(Shape.Circle(2) == Shape.Rect(2, 2)) + " " + str(Shape.Empty == Shape.Empty));
+        Direction d = Direction.North;
+        Int i = 0;
+        while (i < 6) {
+            d = turn(d);
+            i += 1;
+        }
+        print(str(d));
+        Map<Direction, Int> seen = Map<Direction, Int>();
+        seen[Direction.East] = 1;
+        seen[turn(Direction.North)] = seen[Direction.East] + 1;
+        print(str(seen));
+        """)]
+    public void Enums_AgreeWithTheVm(string source) => AssertSameAsVm(source);
+
+    [Theory]
+    [InlineData("""
+        fun parse(value: Int): Result<Int, String> {
+            if (value % 10 == 0) {
+                return Err("multiple of ten");
+            }
+            return Ok(value * 2);
+        }
+        fun combine(a: Int, b: Int): Result<Int, String> {
+            var left = parse(a)?;
+            var right = parse(b)?;
+            return Ok(left + right);
+        }
+        Int checksum = 0;
+        Int index = 0;
+        while (index < 30) {
+            match (combine(index % 7, index % 13)) {
+                Ok(value) => { checksum += value; },
+                Err(message) => { checksum += message.length; }
+            }
+            index += 1;
+        }
+        print(str(checksum));
+        print(str(combine(1, 2)) + " " + str(combine(10, 2)));
+        fun bad(flag: Bool): Result<Int, String> {
+            Any v = "not an int";
+            if (flag) { return Ok(v); }
+            return Ok(1);
+        }
+        print(str(bad(false)));
+        print(str(bad(true)));
+        """, "FLET2005")]
+    [InlineData("""
+        enum Box { Full(Int), Empty }
+        fun pick(flag: Bool): Any {
+            if (flag) { return 3; }
+            return "x";
+        }
+        print(str(Box.Full(pick(true))));
+        print(str(Box.Full(pick(false))));
+        """, "FLET2005")]
+    public void SumTypeContracts_FailLikeTheVm(string source, string code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
     /// <summary>A long-lived object whose methods read and write its fields allocates nothing per call.</summary>
     [Fact]
     public void MethodCalls_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""

@@ -28,6 +28,9 @@ internal sealed partial class DynamicMethodEmitter(
     /// <summary>The generated module's execution context, held for the code that draws object identities.</summary>
     private FieldBuilder? _contextObjectField;
 
+    /// <summary>The module type being built, for static fields an emission adds as it needs them.</summary>
+    private TypeBuilder? _moduleTypeBuilder;
+
     public FletIlCompiledFunction Emit(
         IReadOnlyDictionary<int, TypedFunction> functions,
         int rootFunctionId)
@@ -67,7 +70,7 @@ internal sealed partial class DynamicMethodEmitter(
                 AssemblyBuilderAccess.RunAndCollect);
             dynamicModule = assembly.DefineDynamicModule(assemblyName.Name!);
         }
-        TypeBuilder typeBuilder = dynamicModule.DefineType(
+        TypeBuilder typeBuilder = _moduleTypeBuilder = dynamicModule.DefineType(
             $"FrogletGeneratedModule_{assemblyId}",
             TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Sealed);
         FieldBuilder? hostField = host is null
@@ -173,6 +176,11 @@ internal sealed partial class DynamicMethodEmitter(
         generatedType.GetField("ContextObject", BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, IlDynamicOperations.GetContext(contextId));
         types?.AttachContext(IlDynamicOperations.GetContext(contextId));
+        foreach ((IlEnumLayout enumLayout, FieldBuilder definitionField) in _enumDefinitionFields)
+        {
+            generatedType.GetField(definitionField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, enumLayout.Definition);
+        }
         generatedType.GetField("ContextLease", BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, contextLease);
         foreach (FieldBuilder? globalField in globalFields)
@@ -731,7 +739,12 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObject)));
                 break;
             case FletOpCode.MakeEnum:
+                if (TryEmitTypedMakeEnum(il, instruction, state, contextField))
+                    break;
                 EmitMakeEnum(il, instruction, state, contextField, module);
+                break;
+            case FletOpCode.GetEnumPayload when TryEmitTypedEnumPayload(il, instruction):
+                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.GetEnumPayload:
                 // The subject is already on the stack, so the index goes on top of it and the argument
@@ -739,6 +752,8 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetEnumPayload)));
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                break;
+            case FletOpCode.IsEnumVariant when TryEmitTypedEnumTest(il, instruction, contextField):
                 break;
             case FletOpCode.IsEnumVariant:
                 il.Emit(OpCodes.Ldsfld, contextField);
@@ -1889,6 +1904,8 @@ internal sealed partial class DynamicMethodEmitter(
     /// </summary>
     private bool TryEmitInlineContract(ILGenerator il, string typeName)
     {
+        if (TryEmitInlineResultContract(il, typeName) || TryEmitInlineEnumContract(il, typeName))
+            return true;
         FletRuntimeTypeCheck contract = module.GetRuntimeTypeCheck(typeName);
         int nullable = contract.Nullable ? 1 : 0;
         switch (contract.Shape)

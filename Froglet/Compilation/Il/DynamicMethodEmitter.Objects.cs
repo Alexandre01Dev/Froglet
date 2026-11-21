@@ -646,4 +646,272 @@ internal sealed partial class DynamicMethodEmitter
     private static bool IsCollectionType(string? typeName, string collection) =>
         typeName is not null &&
         (typeName == collection || typeName.StartsWith(collection + "<", StringComparison.Ordinal));
+
+    /// <summary>
+    /// Builds an enum value as its variant's generated class — the one shared instance for a variant without a
+    /// payload. Each payload meets its contract in order, checked only when its IL type does not prove it.
+    /// </summary>
+    private bool TryEmitTypedMakeEnum(ILGenerator il, Instruction instruction, FlowState state, FieldBuilder contextField)
+    {
+        if (types?.GetEnum(instruction.Operand) is not { } layout ||
+            (uint)instruction.Operand2 >= (uint)layout.Variants.Length)
+        {
+            return false;
+        }
+        IlEnumVariantLayout variant = layout.Variants[instruction.Operand2];
+        if (variant.SingletonField is not null)
+        {
+            il.Emit(OpCodes.Ldsfld, variant.SingletonField);
+            il.Emit(OpCodes.Call, FromEnumValueMethod);
+            return true;
+        }
+
+        int count = variant.PayloadFields.Length;
+        int start = state.Stack.Count - count;
+        LocalBuilder[] parked = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            parked[index] = il.DeclareLocal(ToSystemType(state.Stack[start + index]));
+            il.Emit(OpCodes.Stloc, parked[index]);
+        }
+        for (int index = 0; index < count; index++)
+        {
+            IlValueType source = state.Stack[start + index];
+            IlValueType target = variant.PayloadTypes[index];
+            il.Emit(OpCodes.Ldloc, parked[index]);
+            string contract = variant.Definition.RuntimePayloadTypes?[index] ?? variant.Definition.PayloadTypes[index];
+            bool proven = (source == target && !source.IsString && !source.IsDynamic) ||
+                module.GetRuntimeTypeCheck(contract) is { Shape: FletRuntimeTypeCheck.Kind.Any, Nullable: true };
+            if (!proven)
+            {
+                EmitConversion(il, source, source.Widen());
+                EmitConversion(il, source.Widen(), IlValueType.Dynamic);
+                Label accepted = il.DefineLabel();
+                if (TryEmitInlineContract(il, contract))
+                    il.Emit(OpCodes.Brtrue, accepted);
+                il.Emit(OpCodes.Ldsfld, EnumDefinitionField(layout));
+                il.Emit(OpCodes.Ldc_I4, variant.Index);
+                il.Emit(OpCodes.Ldc_I4, index);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.CheckEnumPayload)));
+                il.MarkLabel(accepted);
+                source = IlValueType.Dynamic;
+            }
+            EmitConversion(il, source, target);
+        }
+        il.Emit(OpCodes.Newobj, variant.Constructor);
+        il.Emit(OpCodes.Call, FromEnumValueMethod);
+        return true;
+    }
+
+    private static readonly System.Reflection.MethodInfo FromEnumValueMethod =
+        typeof(FletValue).GetMethod(nameof(FletValue.FromEnumValue),
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+
+    private readonly Dictionary<IlEnumLayout, FieldBuilder> _enumDefinitionFields = [];
+
+    /// <summary>A static field of the module holding an enum's definition, for the payload contract's message.</summary>
+    private FieldBuilder EnumDefinitionField(IlEnumLayout layout)
+    {
+        if (!_enumDefinitionFields.TryGetValue(layout, out FieldBuilder? field))
+        {
+            field = _moduleTypeBuilder!.DefineField(
+                $"EnumDefinition_{layout.Definition.Id}",
+                typeof(FletEnumDefinition),
+                System.Reflection.FieldAttributes.Private | System.Reflection.FieldAttributes.Static);
+            _enumDefinitionFields.Add(layout, field);
+        }
+        return field;
+    }
+
+    /// <summary>
+    /// <c>IsEnumVariant</c> as type tests: a value of the variant's class is the variant, a value of another
+    /// variant of the same enum is not, and anything else asks the general helper, which compares names.
+    /// </summary>
+    private bool TryEmitTypedEnumTest(ILGenerator il, Instruction instruction, FieldBuilder contextField)
+    {
+        if (types?.GetEnum(instruction.Operand) is not { } layout ||
+            (uint)instruction.Operand2 >= (uint)layout.Variants.Length)
+        {
+            return false;
+        }
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder reference = il.DeclareLocal(typeof(object));
+        Label yes = il.DefineLabel();
+        Label no = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Ldloca, value);
+        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        il.Emit(OpCodes.Stloc, reference);
+        il.Emit(OpCodes.Ldloc, reference);
+        il.Emit(OpCodes.Isinst, layout.Variants[instruction.Operand2].Type);
+        il.Emit(OpCodes.Brtrue, yes);
+        il.Emit(OpCodes.Ldloc, reference);
+        il.Emit(OpCodes.Isinst, layout.BaseType);
+        il.Emit(OpCodes.Brtrue, no);
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Ldsfld, contextField);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsEnumVariant)));
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(yes);
+        il.Emit(OpCodes.Ldc_I4_1);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(no);
+        il.Emit(OpCodes.Ldc_I4_0);
+        il.MarkLabel(done);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>GetEnumPayload</c> read from the variant classes that have that payload, the dynamic value on top of
+    /// the stack replaced by the payload, boxed; any other value takes the general helper and its error.
+    /// </summary>
+    private bool TryEmitTypedEnumPayload(ILGenerator il, Instruction instruction)
+    {
+        if (types is null)
+            return false;
+        int payload = instruction.Operand;
+        List<IlEnumVariantLayout> candidates = [];
+        for (int enumId = 0; enumId < module.Enums.Count; enumId++)
+        {
+            if (types.GetEnum(enumId) is not { } layout)
+                continue;
+            candidates.AddRange(layout.Variants.Where(variant => variant.PayloadFields.Length > payload));
+        }
+        if (candidates.Count == 0 || candidates.Count > MaximumDispatchTargets)
+            return false;
+
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder reference = il.DeclareLocal(typeof(object));
+        LocalBuilder outcome = il.DeclareLocal(typeof(FletValue));
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Ldloca, value);
+        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        il.Emit(OpCodes.Stloc, reference);
+        foreach (IlEnumVariantLayout variant in candidates)
+        {
+            Label next = il.DefineLabel();
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, variant.Type);
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Brfalse, next);
+            il.Emit(OpCodes.Ldfld, variant.PayloadFields[payload]);
+            EmitConversion(il, variant.PayloadTypes[payload], IlValueType.Dynamic);
+            il.Emit(OpCodes.Stloc, outcome);
+            il.Emit(OpCodes.Br, done);
+            il.MarkLabel(next);
+            il.Emit(OpCodes.Pop);
+        }
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Ldc_I4, payload);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetEnumPayload)));
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>Result&lt;A, B&gt;</c> with kind-test contracts for A and B, answered inline on the generated Ok and
+    /// Err classes; pushes the answer above the value, as <see cref="TryEmitInlineContract"/> does.
+    /// </summary>
+    private bool TryEmitInlineResultContract(ILGenerator il, string typeName)
+    {
+        if (types is null || typeName.EndsWith('?') ||
+            !FletTypeFacts.TryGetResultTypes(typeName, out string successType, out string errorType) ||
+            !IlTypedOperations.TryGetContractCode(module.GetRuntimeTypeCheck(successType), out int okCode) ||
+            !IlTypedOperations.TryGetContractCode(module.GetRuntimeTypeCheck(errorType), out int errCode))
+        {
+            return false;
+        }
+        int resultId = -1;
+        for (int index = 0; index < module.Enums.Count; index++)
+        {
+            if (module.Enums[index].Name == FletTypeFacts.Result)
+                resultId = index;
+        }
+        if (types.GetEnum(resultId) is not { } layout ||
+            layout.Variants.FirstOrDefault(variant => variant.Definition.Name == "Ok") is not { PayloadFields.Length: 1 } ok ||
+            layout.Variants.FirstOrDefault(variant => variant.Definition.Name == "Err") is not { PayloadFields.Length: 1 } err)
+        {
+            return false;
+        }
+        bool okNullable = module.GetRuntimeTypeCheck(successType).Nullable;
+        bool errNullable = module.GetRuntimeTypeCheck(errorType).Nullable;
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder reference = il.DeclareLocal(typeof(object));
+        Label tryError = il.DefineLabel();
+        Label refuse = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Ldloca, value);
+        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        il.Emit(OpCodes.Stloc, reference);
+        il.Emit(OpCodes.Ldloc, reference);
+        il.Emit(OpCodes.Isinst, ok.Type);
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Brfalse, tryError);
+        il.Emit(OpCodes.Ldfld, ok.PayloadFields[0]);
+        EmitConversion(il, ok.PayloadTypes[0], IlValueType.Dynamic);
+        il.Emit(OpCodes.Ldc_I4, okCode);
+        il.Emit(okNullable ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+        il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsCoded)));
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(tryError);
+        il.Emit(OpCodes.Pop);
+        il.Emit(OpCodes.Ldloc, reference);
+        il.Emit(OpCodes.Isinst, err.Type);
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Brfalse, refuse);
+        il.Emit(OpCodes.Ldfld, err.PayloadFields[0]);
+        EmitConversion(il, err.PayloadTypes[0], IlValueType.Dynamic);
+        il.Emit(OpCodes.Ldc_I4, errCode);
+        il.Emit(errNullable ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+        il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsCoded)));
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(refuse);
+        il.Emit(OpCodes.Pop);
+        il.Emit(OpCodes.Ldc_I4_0);
+        il.MarkLabel(done);
+        return true;
+    }
+
+    /// <summary>
+    /// An enum's own name as a contract: a value of one of the enum's generated classes meets it, and anything
+    /// else is left to the general check — a value built elsewhere, null, another type.
+    /// </summary>
+    private bool TryEmitInlineEnumContract(ILGenerator il, string typeName)
+    {
+        if (types is null)
+            return false;
+        int enumId = -1;
+        for (int index = 0; index < module.Enums.Count; index++)
+        {
+            if (module.Enums[index].Name != typeName)
+                continue;
+            if (enumId >= 0)
+                return false;
+            enumId = index;
+        }
+        if (enumId < 0 || module.Records.Any(record => record.Name == typeName) ||
+            module.Classes.Any(candidate => candidate.Name == typeName) ||
+            types.GetEnum(enumId) is not { } layout)
+        {
+            return false;
+        }
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Ldloca, value);
+        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        il.Emit(OpCodes.Isinst, layout.BaseType);
+        il.Emit(OpCodes.Ldnull);
+        il.Emit(OpCodes.Cgt_Un);
+        return true;
+    }
 }

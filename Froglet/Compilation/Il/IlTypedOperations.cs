@@ -160,4 +160,58 @@ internal static class IlTypedOperations
         OpCode.Subtract => checked(left - right),
         _ => checked(left * right)
     };
+
+    /// <summary>
+    /// Checks an enum payload against its variant's contract, as the virtual machine checks it when it builds
+    /// the value, and hands it back.
+    /// </summary>
+    internal static FletValue CheckEnumPayload(
+        FletValue value, FletEnumDefinition definition, int variantIndex, int payloadIndex, int contextId)
+    {
+        FletEnumVariantDefinition variant = definition.Variants[variantIndex];
+        string expected = variant.RuntimePayloadTypes?[payloadIndex] ?? variant.PayloadTypes[payloadIndex];
+        if (IlDynamicOperations.IsAssignable(contextId, value, expected))
+            return value;
+        throw new InvalidOperationException(
+            $"FLET2005: Enum variant '{definition.Name}.{variant.Name}' expects " +
+            $"'{variant.PayloadTypes[payloadIndex]}', found '{FletTypeFacts.GetTypeName(value)}'.");
+    }
+
+    /// <summary>
+    /// A contract that reduces to a kind test, coded as an int for generated code: a value kind, or one of the
+    /// three shapes below. <see cref="AcceptsCoded"/> answers it.
+    /// </summary>
+    internal const int Int64Code = -1;
+    internal const int NumberCode = -2;
+    internal const int AnyCode = -3;
+
+    internal static bool TryGetContractCode(FletRuntimeTypeCheck contract, out int code)
+    {
+        code = contract.Shape switch
+        {
+            FletRuntimeTypeCheck.Kind.ExactKind => (int)contract.ValueKind,
+            FletRuntimeTypeCheck.Kind.Numeric when contract.Numeric is { IsInteger: true, BitWidth: 64, IsSigned: true }
+                => Int64Code,
+            FletRuntimeTypeCheck.Kind.Numeric when contract.Numeric is { IsFloatingPoint: true, BitWidth: 64 }
+                => NumberCode,
+            FletRuntimeTypeCheck.Kind.Number => NumberCode,
+            FletRuntimeTypeCheck.Kind.Any => AnyCode,
+            _ => int.MinValue
+        };
+        return code != int.MinValue;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AcceptsCoded(FletValue value, int code, bool nullable)
+    {
+        if (value.Kind == FletValueKind.Null)
+            return nullable;
+        return code switch
+        {
+            Int64Code => value.Kind == FletValueKind.Integer,
+            NumberCode => value.Kind is FletValueKind.Integer or FletValueKind.Float,
+            AnyCode => true,
+            _ => value.Kind == (FletValueKind)code
+        };
+    }
 }

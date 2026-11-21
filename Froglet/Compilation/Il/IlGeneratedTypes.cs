@@ -55,6 +55,136 @@ internal sealed class IlGeneratedTypes
     private readonly IlClassLayout?[] _classes;
     private readonly bool[] _classResolved;
     private readonly Dictionary<int, IlStructLayout> _structs = [];
+    private readonly Dictionary<int, IlEnumLayout> _enums = [];
+
+    /// <summary>The generated types of an enum: an abstract base and one sealed class per variant.</summary>
+    public IlEnumLayout? GetEnum(int enumId)
+    {
+        if ((uint)enumId >= (uint)_module.Enums.Count)
+            return null;
+        if (_enums.TryGetValue(enumId, out IlEnumLayout? existing))
+            return existing;
+        if (_created)
+            return null;
+        IlEnumLayout layout = DefineEnum(_module.Enums[enumId]);
+        _enums.Add(enumId, layout);
+        return layout;
+    }
+
+    private IlEnumLayout DefineEnum(FletEnumDefinition definition)
+    {
+        string suffix = $"{definition.Id}_{DynamicMethodEmitter.SanitizeName(definition.Name)}";
+        TypeBuilder baseType = Module.DefineType(
+            $"FrogletEnum_{suffix}",
+            TypeAttributes.Public | TypeAttributes.Abstract | TypeAttributes.Class | TypeAttributes.BeforeFieldInit,
+            typeof(FletEnumValue));
+        FieldBuilder enumName = baseType.DefineField(
+            "EnumNameValue", typeof(string), FieldAttributes.Public | FieldAttributes.Static);
+        ConstructorBuilder baseConstructor = baseType.DefineConstructor(
+            MethodAttributes.Family | MethodAttributes.HideBySig | MethodAttributes.SpecialName |
+            MethodAttributes.RTSpecialName,
+            CallingConventions.Standard,
+            Type.EmptyTypes);
+        ILGenerator il = baseConstructor.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Call, typeof(FletEnumValue).GetConstructor(
+            BindingFlags.NonPublic | BindingFlags.Instance, Type.EmptyTypes)!);
+        il.Emit(OpCodes.Ret);
+        OverrideOpen(baseType, typeof(FletEnumValue).GetProperty(nameof(FletEnumValue.EnumName))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldsfld, enumName);
+            body.Emit(OpCodes.Ret);
+        });
+
+        IlEnumLayout layout = new(definition, baseType, enumName);
+        layout.Variants = definition.Variants
+            .Select((variant, index) => DefineVariant(layout, baseConstructor, variant, index))
+            .ToArray();
+        return layout;
+    }
+
+    private IlEnumVariantLayout DefineVariant(
+        IlEnumLayout layout,
+        ConstructorBuilder baseConstructor,
+        FletEnumVariantDefinition variant,
+        int index)
+    {
+        TypeBuilder type = Module.DefineType(
+            $"FrogletEnum_{layout.Definition.Id}_{DynamicMethodEmitter.SanitizeName(layout.Definition.Name)}_" +
+            $"{index}_{DynamicMethodEmitter.SanitizeName(variant.Name)}",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class | TypeAttributes.BeforeFieldInit,
+            layout.BaseType);
+        IlValueType[] payloadTypes = variant.PayloadTypes
+            .Select((declared, payload) => MapPayloadType(variant.RuntimePayloadTypes?[payload] ?? declared))
+            .ToArray();
+        FieldBuilder[] fields = payloadTypes
+            .Select((payloadType, payload) => type.DefineField($"P{payload}", payloadType.ClrType, FieldAttributes.Public))
+            .ToArray();
+        FieldBuilder variantName = type.DefineField(
+            "VariantNameValue", typeof(string), FieldAttributes.Public | FieldAttributes.Static);
+        FieldBuilder? singleton = fields.Length == 0
+            ? type.DefineField("Instance", type, FieldAttributes.Public | FieldAttributes.Static)
+            : null;
+
+        ConstructorBuilder constructor = type.DefineConstructor(
+            MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName |
+            MethodAttributes.RTSpecialName,
+            CallingConventions.Standard,
+            payloadTypes.Select(payloadType => payloadType.ClrType).ToArray());
+        ILGenerator il = constructor.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Call, baseConstructor);
+        for (int payload = 0; payload < fields.Length; payload++)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldarg, payload + 1);
+            il.Emit(OpCodes.Stfld, fields[payload]);
+        }
+        il.Emit(OpCodes.Ret);
+
+        Override(type, typeof(FletEnumValue).GetProperty(nameof(FletEnumValue.VariantName))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldsfld, variantName);
+            body.Emit(OpCodes.Ret);
+        });
+        Override(type, typeof(FletEnumValue).GetProperty(nameof(FletEnumValue.Payload))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldc_I4, fields.Length);
+            body.Emit(OpCodes.Newarr, typeof(FletValue));
+            for (int payload = 0; payload < fields.Length; payload++)
+            {
+                body.Emit(OpCodes.Dup);
+                body.Emit(OpCodes.Ldc_I4, payload);
+                body.Emit(OpCodes.Ldarg_0);
+                body.Emit(OpCodes.Ldfld, fields[payload]);
+                DynamicMethodEmitter.EmitConversion(body, payloadTypes[payload], IlValueType.Dynamic);
+                body.Emit(OpCodes.Stelem, typeof(FletValue));
+            }
+            body.Emit(OpCodes.Ret);
+        });
+
+        return new IlEnumVariantLayout(variant, index, type, fields, payloadTypes, constructor, variantName, singleton);
+    }
+
+    /// <summary>A payload is typed by its contract when that is a scalar, which the construction checks.</summary>
+    private static IlValueType MapPayloadType(string typeName) =>
+        TypedBytecodeLowerer.TryMapType(typeName, out IlValueType scalar) &&
+        (scalar.IsNumeric || scalar.IsBoolean || scalar.IsString)
+            ? scalar
+            : IlValueType.Dynamic;
+
+    /// <summary>An override a generated subclass may override again.</summary>
+    private static void OverrideOpen(TypeBuilder type, MethodInfo baseMethod, Action<ILGenerator> body)
+    {
+        MethodAttributes visibility = baseMethod.IsPublic ? MethodAttributes.Public : MethodAttributes.Assembly;
+        MethodBuilder method = type.DefineMethod(
+            baseMethod.Name,
+            visibility | MethodAttributes.Virtual | MethodAttributes.HideBySig,
+            baseMethod.ReturnType,
+            baseMethod.GetParameters().Select(parameter => parameter.ParameterType).ToArray());
+        body(method.GetILGenerator());
+        type.DefineMethodOverride(method, baseMethod);
+    }
     private readonly HashSet<int> _valueStructIds = [];
 
     /// <summary>
@@ -211,6 +341,24 @@ internal sealed class IlGeneratedTypes
         {
             if (layout is not null)
                 CreateClassType(layout);
+        }
+
+        foreach (IlEnumLayout layout in _enums.Values)
+        {
+            Type createdBase = layout.BaseType.CreateType()!;
+            createdBase.GetField("EnumNameValue", BindingFlags.Public | BindingFlags.Static)!
+                .SetValue(null, layout.Definition.Name);
+            foreach (IlEnumVariantLayout variant in layout.Variants)
+            {
+                Type created = variant.Type.CreateType()!;
+                created.GetField("VariantNameValue", BindingFlags.Public | BindingFlags.Static)!
+                    .SetValue(null, variant.Definition.Name);
+                if (variant.SingletonField is not null)
+                {
+                    created.GetField("Instance", BindingFlags.Public | BindingFlags.Static)!
+                        .SetValue(null, Activator.CreateInstance(created));
+                }
+            }
         }
 
         foreach (IlStructLayout layout in _structs.Values)
@@ -1126,3 +1274,27 @@ internal sealed class IlStructLayout(FletClass definition, TypeBuilder valueType
 
     public Type? CreatedBoxType { get; set; }
 }
+
+/// <summary>How the generated module holds an enum's values.</summary>
+internal sealed class IlEnumLayout(FletEnumDefinition definition, TypeBuilder baseType, FieldBuilder enumNameField)
+{
+    public FletEnumDefinition Definition { get; } = definition;
+
+    /// <summary>The abstract <see cref="FletEnumValue"/> subclass every variant of this enum derives from.</summary>
+    public TypeBuilder BaseType { get; } = baseType;
+
+    public FieldBuilder EnumNameField { get; } = enumNameField;
+
+    public IlEnumVariantLayout[] Variants { get; set; } = [];
+}
+
+/// <summary>One variant: a sealed class with a typed field per payload, or one shared instance when it has none.</summary>
+internal sealed record IlEnumVariantLayout(
+    FletEnumVariantDefinition Definition,
+    int Index,
+    TypeBuilder Type,
+    FieldBuilder[] PayloadFields,
+    IlValueType[] PayloadTypes,
+    ConstructorBuilder Constructor,
+    FieldBuilder VariantNameField,
+    FieldBuilder? SingletonField);
