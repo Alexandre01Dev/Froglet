@@ -82,6 +82,9 @@ internal sealed partial class CFunctionEmitter
         out FletCFallbackReason? reason)
     {
         reason = null;
+        // Set, Deque, PriorityQueue and the others: CFunctionEmitter.Collections.cs.
+        if (TryEmitCollectionInstruction(index, instruction, state, depth, out reason) is { } collection)
+            return collection;
         if (TryEmitSliceViewInstruction(index, instruction, state, depth, out reason) is { } view)
             return view;
         switch (instruction.OpCode)
@@ -621,7 +624,8 @@ internal sealed partial class CFunctionEmitter
          CValueModel.TryGetCType(module, source) == "FrogletValue") ||
         (CValueModel.TryGetMapLayout(module, target.DynamicTypeName) is not null &&
          CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is null && !source.IsNull &&
-         CValueModel.TryGetCType(module, source) == "FrogletValue");
+         CValueModel.TryGetCType(module, source) == "FrogletValue") ||
+        IsCheckedCollectionConversion(source, target);
 
     /// <summary>
     /// A conversion into a String or a map, or null when neither is involved. Both are dynamic values
@@ -669,6 +673,6 @@ internal sealed partial class CFunctionEmitter
             return false;
         }
 
-        return null;
+        return TryConvertCollection(expression, source, target, out converted, out reason);
     }
 }

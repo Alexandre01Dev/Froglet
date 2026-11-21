@@ -1560,8 +1560,9 @@ static inline FrogletValue *froglet_map_value_value(const FrogletMap *map, int64
 /* Whether a key or value kind is held as a counted FrogletValue. */
 static inline bool froglet_map_counted(uint8_t kind) { return kind == FROGLET_STRING || kind == FROGLET_MAP_ANY; }
 
-/* Drops what an entry holds and makes it a tombstone. */
-static inline void froglet_map_clear_entry(FrogletMap *map, int64_t slot) {
+/* Drops what an entry holds and makes it a tombstone. Always inlined: for a map of scalars the releases fold
+ * away and what is left is a store, which as a call took a twelfth off removal-heavy sets. */
+static inline FROGLET_ALWAYS_INLINE void froglet_map_clear_entry(FrogletMap *map, int64_t slot) {
     if (froglet_map_counted(map->definition->key_kind))
         froglet_release(froglet_map_key_value(map, slot));
     if (froglet_map_counted(map->definition->value_kind))
@@ -1746,8 +1747,14 @@ FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_members(const FrogletRecordDef
     return hash;
 }
 
+/* A persistent collection's structural hash: froglet-rt-collections.h. */
+FROGLET_MAYBE_UNUSED static uint64_t froglet_persistent_hash(FrogletValue value);
+
 FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
     switch (value.kind) {
+        case FROGLET_PERSISTENT_LIST:
+        case FROGLET_PERSISTENT_MAP:
+            return froglet_persistent_hash(value);
         case FROGLET_NULL:
             return 0x51ed270b2a1d4c3bull;
         case FROGLET_BOOL:
@@ -1814,27 +1821,41 @@ static inline int64_t froglet_map_store_slot(FrogletMap *map, const FrogletMapDe
         int64_t integer_key, FrogletValue text_key, FrogletStatus *status) {
     bool text = definition->key_kind == FROGLET_STRING;
     bool any = definition->key_kind == FROGLET_MAP_ANY;
+    /* A new key's index slot is the first marker or empty slot on its probe sequence: the probe that looks for
+     * the key passes it, and remembers it, so an insertion that needs no room made probes once. */
+    size_t free_position = SIZE_MAX;
     if (map->count > 0) {
         size_t mask = (size_t)map->index_mask;
         for (size_t position = hash & mask;; position = (position + 1) & mask) {
             int32_t slot = map->index[position];
-            if (slot == FROGLET_MAP_EMPTY)
+            if (slot == FROGLET_MAP_EMPTY) {
+                if (free_position == SIZE_MAX)
+                    free_position = position;
                 break;
-            if (slot >= 0 && (any
+            }
+            if (slot < 0) {
+                if (free_position == SIZE_MAX)
+                    free_position = position;
+                continue;
+            }
+            if (any
                     ? froglet_map_any_key_matches(map, definition, slot, hash, text_key)
                     : text
                     ? froglet_map_text_key_matches(map, definition, slot, hash, froglet_as_text(text_key))
-                    : froglet_map_key_matches(map, definition, slot, integer_key)))
+                    : froglet_map_key_matches(map, definition, slot, integer_key))
                 return slot;
         }
     }
-    if (!froglet_map_reserve_one(map, status))
-        return -1;
-
-    /* A new key. Its index slot is the first marker or empty slot on its probe sequence. */
-    size_t position = hash & (size_t)map->index_mask;
-    while (map->index[position] >= 0)
-        position = (position + 1) & (size_t)map->index_mask;
+    /* Room already there leaves the index as the probe saw it; making room rebuilds it, and the probe is redone. */
+    bool roomy = map->used < map->capacity && (map->index_filled + 1) * 4 < (map->index_mask + 1) * 3;
+    if (!roomy || free_position == SIZE_MAX) {
+        if (!froglet_map_reserve_one(map, status))
+            return -1;
+        free_position = hash & (size_t)map->index_mask;
+        while (map->index[free_position] >= 0)
+            free_position = (free_position + 1) & (size_t)map->index_mask;
+    }
+    size_t position = free_position;
     if (map->index[position] == FROGLET_MAP_EMPTY)
         map->index_filled++;
     int64_t slot = map->used++;
@@ -1867,13 +1888,35 @@ static inline int64_t froglet_map_store_slot_any(FrogletMap *map, const FrogletM
     return froglet_map_store_slot(map, definition, froglet_hash_value(key), 0, key, status);
 }
 
-/* Removes the entry at a slot `find` returned: a tombstone, a marker in the index, and the version moved. */
+/*
+ * Takes a removed entry's slot out of the index. A marker keeps the probe sequences that pass through the slot
+ * going; but no probe goes past an empty slot, so when the next one is empty this one can be empty too, and so can
+ * the markers just before it. Without that, a map that keeps removing and adding fills its index with markers, and
+ * every probe walks them: linear probing at three quarters full, with a quarter of the entries live.
+ */
+static inline void froglet_map_unindex(FrogletMap *map, size_t position) {
+    size_t mask = (size_t)map->index_mask;
+    if (map->index[(position + 1) & mask] != FROGLET_MAP_EMPTY) {
+        map->index[position] = FROGLET_MAP_DELETED;
+        return;
+    }
+    map->index[position] = FROGLET_MAP_EMPTY;
+    map->index_filled--;
+    /* The index is never full, so walking back over markers always reaches a slot that is not one. */
+    for (size_t before = (position - 1) & mask; map->index[before] == FROGLET_MAP_DELETED;
+            before = (before - 1) & mask) {
+        map->index[before] = FROGLET_MAP_EMPTY;
+        map->index_filled--;
+    }
+}
+
+/* Removes the entry at a slot `find` returned: a tombstone, its index slot let go, and the version moved. */
 static inline void froglet_map_remove_slot(FrogletMap *map, int64_t slot) {
     uint32_t hash = froglet_map_entry_hash(map, slot);
     size_t position = hash & (size_t)map->index_mask;
     while (map->index[position] != (int32_t)slot)
         position = (position + 1) & (size_t)map->index_mask;
-    map->index[position] = FROGLET_MAP_DELETED;
+    froglet_map_unindex(map, position);
     froglet_map_clear_entry(map, slot);
     map->count--;
     while (map->used > 0 && froglet_map_entry_hash(map, map->used - 1) == 0)
@@ -1881,6 +1924,30 @@ static inline void froglet_map_remove_slot(FrogletMap *map, int64_t slot) {
     if ((map->used - map->count) * 2 > map->used)
         froglet_map_compact(map);
     froglet_map_touch(map);
+}
+
+/*
+ * `remove(key)` of an Int key in one probe: the probe that finds the key's entry is the one that finds its index
+ * slot, which froglet_map_remove_slot would otherwise look for again. Whether the key was there.
+ */
+static inline bool froglet_map_remove_i64(FrogletMap *map, const FrogletMapDef *definition, int64_t key) {
+    size_t mask = (size_t)map->index_mask;
+    for (size_t position = froglet_map_position_i64(key) & mask;; position = (position + 1) & mask) {
+        int32_t slot = map->index[position];
+        if (slot == FROGLET_MAP_EMPTY)
+            return false;
+        if (slot < 0 || !froglet_map_key_matches(map, definition, slot, key))
+            continue;
+        froglet_map_unindex(map, position);
+        froglet_map_clear_entry(map, slot);
+        map->count--;
+        while (map->used > 0 && froglet_map_entry_hash(map, map->used - 1) == 0)
+            map->used--;
+        if ((map->used - map->count) * 2 > map->used)
+            froglet_map_compact(map);
+        froglet_map_touch(map);
+        return true;
+    }
 }
 
 /* `remove(key)` given the slot `find` returned: whether the key was there, removed if it was. */
@@ -1960,6 +2027,8 @@ static inline int64_t froglet_dyn_length(FrogletValue value, FrogletStatus *stat
         case FROGLET_MAP:
             return froglet_as_map(value)->count;
         default:
+            if (FROGLET_IS_COLLECTION_KIND(value.kind))
+                return froglet_collection_count(value);
             froglet_fail(status, FROGLET_NO_MEMBER, "This value has no property 'length'.");
             return 0;
     }
@@ -2152,6 +2221,8 @@ static inline void froglet_display_bool(FrogletDisplay *display, bool value) {
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, FrogletValue value, int depth);
+/* The collections of froglet-rt-collections.h, displayed there. */
+FROGLET_MAYBE_UNUSED static void froglet_display_collection(FrogletDisplay *display, FrogletValue value, int depth);
 FROGLET_MAYBE_UNUSED static void froglet_display_members(FrogletDisplay *display, const FrogletRecordDef *definition,
     const char *members, int depth);
 
@@ -2370,6 +2441,10 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             froglet_display_append(display, "<function>", 10);
             return;
         default:
+            if (FROGLET_IS_COLLECTION_KIND(value.kind)) {
+                froglet_display_collection(display, value, depth);
+                return;
+            }
             /* A kind this file does not know how the virtual machine displays: never silently wrong. A class
              * instance shows its identity number, which the native runtime does not keep; the C backend
              * refuses to display a value that can be one. */
@@ -2532,5 +2607,8 @@ static inline FrogletValue froglet_list_slice(const FrogletList *source, bool ha
     list->count = elements;
     return result;
 }
+
+/* The collections beside List and Map. FletCCompiler splices this file in place of the line, as it does this one. */
+#include "froglet-rt-collections.h"
 
 #endif /* FROGLET_RT_TEXT_H */

@@ -876,7 +876,11 @@ runtime contracts keep only the collection's kind.
 
 `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, and `last` produce `FLET2507` on an empty collection. Element
 arguments are checked against `T` with `FLET1226`, and every member that returns an element returns `T`. The native C
-backend does not emit these collections yet and refuses a function that uses one with a `FLETC15xx` reason.
+backend emits every one of them with the virtual machine's observable behaviour — iteration and display order, the
+version rules behind `FLET2504`, the handles a `SlotMap` issues, the order ties pop from a `PriorityQueue` — and holds
+their elements by type, as it holds a List's. It refuses, with `FLETC1513`, the bare gradual forms and an element it has
+no layout for; sorted and persistent keys other than `Int` or `String`; and a persistent collection whose type can lead
+back to itself, because its nodes are shared between versions and the cycle collector could not count those edges.
 
 Linked lists are deliberately absent. A contiguous array beats a linked list for iteration and for almost every
 update on current hardware, and under the reference-counted native memory model a doubly linked list forms cycles

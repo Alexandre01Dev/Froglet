@@ -1449,10 +1449,11 @@ public sealed partial class CBackendTests
     public void ACallerWhoseCalleeCannotBeEmittedIsRefusedToo()
     {
         // Not an arbitrary restriction: a function split between native code and the interpreter would need
-        // both to agree on the representation of every live value at the boundary. The callee returns a Set,
-        // which the native runtime has no representation for (it used to be a String, until strings arrived).
+        // both to agree on the representation of every live value at the boundary. The callee returns a bare
+        // Set, the gradual form, which the native runtime holds no layout for: its collections store elements by
+        // their declared type (it used to be a String, until strings arrived, then a Set<Int>, until collections).
         BytecodeModule module = Compile("""
-            fun label(): Set<Int> { return Set<Int>(); }
+            fun label(): Set { return Set(); }
             fun kernel(iterations: Int): Int {
                 var values = label();
                 return iterations;

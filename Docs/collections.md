@@ -45,8 +45,12 @@ time.
 - **Real time.** Literals, constructions and declarations that build an empty mutable collection allocate, and so do
   growing operations (`add`, `push…`, `insert`, `set` on a map): all are `FLET5004` in a real-time callback. Reading,
   popping and iterating are allowed.
-- **Backends.** Every collection runs identically on the virtual machine and on the typed IL tier. The native C backend
-  supports lists of scalars and records today and refuses every other collection with a `FLETC15xx` reason.
+- **Backends.** Every collection runs identically on the virtual machine, on the typed IL tier and natively. The native C
+  backend stores elements by type — an `Int` as an `int64_t`, a record of scalars as its value struct, a `String` or an
+  object as a counted value — with the same data structures as the virtual machine, so iteration order, display, the
+  `FLET2504` version rules and `SlotMap` handles are the same. It refuses, with `FLETC1513`, a bare gradual collection,
+  an element type it has no layout for, sorted and persistent keys other than `Int` or `String`, and a persistent
+  collection whose type can lead back to itself (its shared nodes are invisible to the cycle collector).
 
 ## Why there is no linked list
 

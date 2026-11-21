@@ -20,6 +20,7 @@
     <!-- std.sync is Froglet source, served to every host that has std (StandardLibrary/Sync). -->
     <EmbeddedResource Include="StandardLibrary/Sync/sync.flet" LogicalName="Froglet.StandardLibrary.Sync.sync.flet" />
     <EmbeddedResource Include="Native/froglet-rt-text.h" LogicalName="Froglet.Native.froglet-rt-text.h" />
+    <EmbeddedResource Include="Native/froglet-rt-collections.h" LogicalName="Froglet.Native.froglet-rt-collections.h" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Interfaces/*.fleti">

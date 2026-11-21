@@ -224,6 +224,9 @@ internal static partial class CValueModel
         // Strings and maps: CValueModel.Strings.cs.
         if (IsRepresentableTextOrMap(module, typeName, atBoundary) is { } textOrMap)
             return textOrMap;
+        // The other collections, like a list: CValueModel.Collections.cs.
+        if (TryGetCollectionLayout(module, typeName) is not null)
+            return !atBoundary;
 
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(typeName);
         return resolved.Shape switch
@@ -586,6 +589,16 @@ internal static partial class CValueModel
         rendered = null;
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
         string nullable = resolved.Nullable ? "true" : "false";
+
+        // A collection instance: its kind and its layout, which the virtual machine's erased check does not
+        // look at but a native cell's elements depend on.
+        if (objects is not null &&
+            TryGetCollectionLayout(module, contract.EndsWith('?') ? contract[..^1] : contract) is { } collection)
+        {
+            objects.UseCollection(collection);
+            rendered = RenderCollectionCheck(collection, contract.EndsWith('?'));
+            return true;
+        }
 
         // A field declared with a record's source-visible name, where the compiler did not also record a
         // runtime contract for it. The resolver keys on the runtime name, so the display name reaches here

@@ -354,21 +354,27 @@ public sealed class PersistentCollectionTests
     }
 
     [Fact]
-    public void NativeCBackend_RefusesThePersistentCollections()
+    public void NativeCBackend_EmitsThePersistentCollectionsAndRefusesOtherKeys()
     {
-        foreach (string kernel in new[]
-                 {
-                     "fun kernel(n: Int): Int { var list = PersistentList<Int>().add(n); return list.length; }",
-                     "fun kernel(n: Int): Int { var map = PersistentMap<Int, Int>().set(n, n); return map.length; }"
-                 })
+        // Native since the C backend's trie and CHAMP: a PersistentMap's iteration order is its hash order, which the
+        // native runtime reproduces for Int and String keys only, so any other key is refused.
+        // CBackendTests.Collections compares the native answers, and refuses a persistent type that can be cyclic.
+        (string Kernel, bool Native)[] kernels =
+        [
+            ("fun kernel(n: Int): Int { var list = PersistentList<Int>().add(n); return list.length; }", true),
+            ("fun kernel(n: Int): Int { var map = PersistentMap<Int, Int>().set(n, n); return map.length; }", true),
+            ("fun kernel(n: Int): Int { var map = PersistentMap<Float, Int>().set(1.5, n); return map.length; }", false)
+        ];
+        foreach ((string kernel, bool native) in kernels)
         {
             FletCompilationResult compilation = FletCompilation
                 .Create($"{kernel}\nvar unused = kernel(1);", "backend.flet")
                 .Compile(CreateHost(TextWriter.Null));
             Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
             FletCCompilationResult emitted = new FletCCompiler(compilation.Module!).CompileFunction("kernel");
-            Assert.False(emitted.IsSuccess);
-            Assert.StartsWith("FLETC15", emitted.FailureReason!.Code);
+            Assert.True(emitted.IsSuccess == native, $"{kernel}: {emitted.FailureReason}");
+            if (!native)
+                Assert.StartsWith("FLETC15", emitted.FailureReason!.Code);
         }
     }
 }
