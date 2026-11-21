@@ -381,7 +381,8 @@ internal sealed partial class CFunctionEmitter(
         // Every function but the entry point is called only from this unit, so it is static: clang inlines
         // a static function with one call site as a matter of course, which is what lets a record passed by
         // value stay in registers across the call.
-        if (!IsEntryPoint)
+        // frog build --lib: a library's entry point (its top-level code) is static too, called by its wrappers.
+        if (!IsEntryPoint || PrivateLinkage)
             builder.Append("FROGLET_MAYBE_UNUSED static ");
         if (ByValueReturn >= 0)
             returnType = CValueModel.RecordValueName(ByValueReturn);

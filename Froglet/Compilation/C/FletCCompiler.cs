@@ -101,6 +101,12 @@ public sealed class FletCCompiler
     /// </summary>
     public static string RuntimeSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.c");
 
+    /// <summary>
+    /// The boundary of a library built by <c>frog build --lib</c>: its runtime handle, errors, opaque handles and
+    /// UTF-8 strings (<see cref="FletCLibrary"/>). A library's one translation unit includes it.
+    /// </summary>
+    public static string RuntimeLibrarySource { get; } = ReadEmbedded("Froglet.Native.froglet-rt-lib.h");
+
     /// <summary>Emits a translation unit for one function and everything it calls.</summary>
     public FletCCompilationResult CompileFunction(string functionName)
     {
@@ -209,6 +215,24 @@ public sealed class FletCCompiler
             }
         }
 
+        FletCCompilationResult result = CompileWhole(entryFunctionId >= 0 ? [entryFunctionId] : [], library: null);
+        return result.IsSuccess && entryFunctionId >= 0
+            ? result with { EntryFunctionName = CTypeNames.FunctionName(_module.Functions[entryFunctionId].Name, entryFunctionId) }
+            : result;
+    }
+
+    /// <summary>
+    /// frog build --lib: the module as a library unit — its top-level code, which the library runs once when its
+    /// runtime is created, every exported function and all they reach — with private linkage throughout, and how
+    /// each exported function is called (<see cref="CLibraryUnit.Signatures"/>). The public ABI around it is
+    /// <see cref="FletCLibrary"/>'s.
+    /// </summary>
+    internal FletCCompilationResult CompileLibrary(CLibraryUnit library) =>
+        CompileWhole(library.Exported.Order(), library);
+
+    /// <summary>The top-level code, the runtime.error handlers, <paramref name="roots"/>, and all they reach.</summary>
+    private FletCCompilationResult CompileWhole(IEnumerable<int> roots, CLibraryUnit? library)
+    {
         FletFunction initializer = new("$module", 0, Array.Empty<FletParameterInfo>(), 0, Froglet.Runtime.FletTypeFacts.Void);
         TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, typedMaps: true);
         if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer,
@@ -230,9 +254,10 @@ public sealed class FletCCompiler
             if (handler.EventName == RuntimeErrorEvent && handler.ParameterCount == 1)
                 programFunctions.UnionWith(_loweredModule.CollectReachableFunctionIds(handler.FunctionId));
         }
-        // frog run --native: the function the command line names is compiled with what it calls.
-        if (entryFunctionId >= 0)
-            programFunctions.UnionWith(_loweredModule.CollectReachableFunctionIds(entryFunctionId));
+        // frog run --native: the function the command line names is compiled with what it calls; frog build --lib:
+        // every exported function.
+        foreach (int root in roots)
+            programFunctions.UnionWith(_loweredModule.CollectReachableFunctionIds(root));
         foreach (int functionId in programFunctions)
         {
             if (!functionLowerer.TryLower(_module.Functions[functionId], out TypedFunction? typed,
@@ -244,10 +269,7 @@ public sealed class FletCCompiler
             typedFunctions.Add(functionId, typed!);
         }
 
-        FletCCompilationResult result = EmitUnit(typedFunctions, initializerId, program: true);
-        return result.IsSuccess && entryFunctionId >= 0
-            ? result with { EntryFunctionName = CTypeNames.FunctionName(_module.Functions[entryFunctionId].Name, entryFunctionId) }
-            : result;
+        return EmitUnit(typedFunctions, initializerId, program: true, library);
     }
 
     /// <summary>
@@ -286,7 +308,8 @@ public sealed class FletCCompiler
         return types;
     }
 
-    private FletCCompilationResult EmitUnit(Dictionary<int, TypedFunction> typedFunctions, int rootFunctionId, bool program)
+    private FletCCompilationResult EmitUnit(Dictionary<int, TypedFunction> typedFunctions, int rootFunctionId, bool program,
+        CLibraryUnit? library = null)
     {
         // Names are resolved before any body is emitted, so a call can be written without knowing yet
         // whether the callee's body will emit; if one fails, the whole unit is refused anyway.
@@ -318,6 +341,8 @@ public sealed class FletCCompiler
         checks = new(_module, recordId => recordsOfThisRound.Add(recordId)) { Objects = objects };
         HashSet<(int Function, int Slot)> cellFailures = [];
         usedSums = new(StringComparer.Ordinal);
+        if (library is not null)
+            usedSums.UnionWith(library.SumUses);
         unitDefinitions = new(StringComparer.Ordinal);
         // native-objects: one function, or a copy of it specialised on closures its caller knows; a copy's own
         // calls can ask for more copies, so they are emitted from a queue until none is new.
@@ -350,7 +375,8 @@ public sealed class FletCCompiler
                     objects)
                 {
                     KnownParameterClosures = known,
-                    Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId)
+                    Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId),
+                    PrivateLinkage = library is not null
                 };
                 if (!emitter.TryEmit(out definition, out FletCFallbackReason? bodyReason))
                     return bodyReason!;
@@ -361,6 +387,16 @@ public sealed class FletCCompiler
 
             if (!emitter.TryEmitSignature(out string? signature, out FletCFallbackReason? signatureReason))
                 return signatureReason!;
+            // frog build --lib: how each exported function is called, for the wrapper the library exports.
+            if (library is not null && known is null && library.Exported.Contains(functionId))
+            {
+                if (emitter.DescribeSignature() is not { } described)
+                {
+                    return new FletCFallbackReason("FLETC1515",
+                        $"The exported function '{typed.Function.Name}' has no C signature a library can wrap.");
+                }
+                library.Signatures[functionId] = described;
+            }
 
             signatures.Add(signature!);
             definitions.Add(definition!);
@@ -471,7 +507,7 @@ public sealed class FletCCompiler
         foreach (string definition in definitions)
             source.AppendLine(definition);
         if (program)
-            source.Append(RenderGlobalAccess());
+            source.Append(RenderGlobalAccess(library is not null));
 
         return FletCCompilationResult.Success(source.ToString(), names[rootFunctionId], externs!);
     }
@@ -491,11 +527,13 @@ public sealed class FletCCompiler
         return builder.ToString();
     }
 
-    private string RenderGlobalAccess()
+    private string RenderGlobalAccess(bool privateLinkage = false)
     {
+        // frog build --lib: a library exports its wrappers only, so these two are static there.
+        string linkage = privateLinkage ? "FROGLET_MAYBE_UNUSED static " : "";
         StringBuilder builder = new();
         builder.AppendLine("/* A global's value once the program has run, by index; borrowed, so not to be released. */");
-        builder.AppendLine("FrogletValue flet_program_global(int32_t index) {");
+        builder.Append(linkage).AppendLine("FrogletValue flet_program_global(int32_t index) {");
         builder.AppendLine("    switch (index) {");
         for (int index = 0; index < _module.GlobalNames.Count; index++)
             builder.Append("        case ").Append(index).Append(": return ").Append(CTypeNames.GlobalName(index)).AppendLine(";");
@@ -504,7 +542,7 @@ public sealed class FletCCompiler
         builder.AppendLine("}");
         builder.AppendLine();
         builder.AppendLine("/* Drops what the globals hold, so that no cell outlives the program. */");
-        builder.AppendLine("void flet_program_release(void) {");
+        builder.Append(linkage).AppendLine("void flet_program_release(void) {");
         for (int index = 0; index < _module.GlobalNames.Count; index++)
             builder.Append("    froglet_release(&").Append(CTypeNames.GlobalName(index)).AppendLine(");");
         // native-strings-maps: a cell that can be on a cycle and whose count fell without reaching zero waits in

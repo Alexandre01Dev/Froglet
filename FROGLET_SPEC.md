@@ -2097,8 +2097,18 @@ the backends would disagree on the program and the C one could not compile it.
 
 #### 14.6.7 The other direction: calling Froglet from C, Rust, Go, Zig or C++
 
-A Froglet function compiled by the native C backend is a plain C function, so any language with a C FFI calls it
-directly. `FletCCompiler.CompileFunction("kernel")` emits a translation unit whose entry point is named by
+**`frog build --lib` is the supported way** (Docs/froglet/c-abi.md). It compiles a module's `export fun`s, with the
+native runtime inside, into a static library, a shared library and a public header: every function takes the
+library's runtime first and returns a status (`<LIB>_OK`, `<LIB>_ERR` for `Result.Err`, `<LIB>_FAILED` for a throw or
+a runtime error, `<LIB>_MISUSE` for a broken contract), with the result through its last pointer. `Int` is `int64_t`,
+`Float` `double`, `Bool` `bool`, exact widths their `<stdint.h>` types, a `String` `(const char *utf8, size_t length)`
+in and a library-owned `<lib>_string` out, a record of scalars a C struct by value, an enum without payloads an
+`int32_t`, anything else an opaque handle with `_retain`/`_release`. Only those symbols are visible; a signature that
+cannot cross is `FLETC1515` at build time, a module with no export or colliding names `FLETC1516`, a misuse at run
+time `FLETC1517`.
+
+Below that, a function compiled by the native C backend is a plain C function, which a host embedding the backend
+can call directly. `FletCCompiler.CompileFunction("kernel")` emits a translation unit whose entry point is named by
 `FletCCompilationResult.EntryPointName` (`flet_<name>_<function id>`), with the Froglet parameters as C scalars of
 their exact type (`Int` is `int64_t`, `Float32` is `float`, ...) followed by a `FrogletStatus *`:
 
@@ -2121,7 +2131,7 @@ The status carries the same error codes the VM reports; when `code` is non-null 
 record or list at the entry point is a `FrogletValue` built with the runtime header's API (`froglet_record_new`,
 ...); between functions inside one unit, records cross as C structs by value. Compile the unit with a C11 compiler
 together with `froglet-rt.c`, as a static or shared library, and export the entry point the usual way for the
-platform. A stable, id-free export name is planned.
+platform. Those names carry function ids and change when the module does; `frog build --lib` gives the stable ones.
 
 #### 14.6.8 Not yet
 
