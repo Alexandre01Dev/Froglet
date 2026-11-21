@@ -367,5 +367,116 @@ public static class FrogDiagnosticCatalog
             "Make the loop end, or raise the budget.",
             "while (true) {\n}\n",
             "var i = 0;\nwhile (i < 10) {\n    i += 1;\n}\nprint(i);\n");
+        foreach (FrogDiagnosticExplanation entry in PackageEntries())
+            yield return entry;
     }
+
+    /// <summary>An entry without examples, for a code no short program can show (a 256 KB file, for one).</summary>
+    private static FrogDiagnosticExplanation Described(string code, string family, string reason, string help) =>
+        new(code, reason, help, null, null) { Family = family };
+
+    /// <summary>The rules every language-extension package (froglet-package.json) obeys: FLET1740–FLET1746.</summary>
+    private static IEnumerable<FrogDiagnosticExplanation> PackageEntries()
+    {
+        const string limits = "Docs/froglet/security.md lists every limit.";
+        yield return Described("FLET1740", Families.Packages,
+            "A language-extension package (froglet-package.json) is larger than 256 KB. Packages are data written by " +
+            "someone else, so Froglet refuses to read one that large rather than spend the time and memory.",
+            "Split the package into smaller packages, or remove what it does not need (long documentation, unused " +
+            "syntaxes). " + limits);
+        yield return Compile("FLET1741", Families.Packages,
+            "A package nests too deeply: JSON objects and arrays deeper than 32 levels, optional/repeat/choice pattern " +
+            "elements deeper than 4, or expression templates deeper than 8.",
+            "Flatten the pattern or the template. " + limits,
+            TwiceExample(pattern: Nested("optional", 5) + ", " + ValueCapture),
+            TwiceExample());
+        yield return Compile("FLET1742", Families.Packages,
+            "A package has too many of something, or something too long: more than 32 features, 128 syntaxes or 128 " +
+            "annotations, 64 pattern elements in one syntax, 16 declarations in one lowering, a repeat of more than " +
+            "256, or a string over its length.",
+            "Stay within the limit the message names. " + limits,
+            TwiceExample(pattern: ValueCapture + ", " + Repeat(1000)),
+            TwiceExample(pattern: ValueCapture + ", " + Repeat(3)));
+        yield return Compile("FLET1743", Families.Packages,
+            "An id or a name in a package uses characters outside its strict alphabet. Package, dependency and syntax " +
+            "ids use [a-z0-9._-]; feature names are dotted lower-case names (vendor.feature); keywords, captures, " +
+            "annotations and parameters are ASCII identifiers. ASCII only, so no two names can look alike.",
+            "Rename it in the package and in the 'feature' line of froglet.fletproj.",
+            TwiceExample(feature: "Acme.Twice"),
+            TwiceExample());
+        yield return Compile("FLET1744", Families.Packages,
+            "A package starts a syntax with a core Froglet keyword (if, else, for, while, return, fun, class, record, " +
+            "enum, import, include, using, var, on, …) or declares an annotation named like one or like @allow. A " +
+            "package may add words to the language, never redefine or shadow its own.",
+            "Pick another keyword for the syntax.",
+            TwiceExample(keyword: "while", use: "print(while 21);\n"),
+            TwiceExample());
+        yield return Compile("FLET1745", Families.Packages,
+            "Two installed packages claim the same syntax keyword or the same annotation name. Which one a line means " +
+            "would depend on the 'use' lines around it, so installing both is an error; the message names both.",
+            "Install only one of the two packages, or ask one author to rename the keyword.",
+            Files(
+                ("first-package.json", TwicePackage("acme.twice", "acme.twice", "twice", ValueCapture, TimesTwo)),
+                ("second-package.json", TwicePackage("other.twice", "other.twice", "twice", ValueCapture, TimesTwo)),
+                ("froglet.fletproj",
+                    "include std\npackage first-package.json\npackage second-package.json\nfeature acme.twice\nfeature other.twice\n"),
+                ("main.flet", "use acme.twice;\nprint(twice 21);\n")),
+            TwiceExample());
+        yield return Compile("FLET1746", Families.Packages,
+            "Lowering the extensions of a module spent its expansion budget, or generated a name or a string that is " +
+            "too long. Each nested use of a syntax that copies what it captures several times multiplies the work; " +
+            "the budget stops it long before the compiler, the editor or the playground freezes.",
+            "Make the lowering use each capture once, or nest the construct less.",
+            TwiceExample(keyword: "four", expression: FourCopies,
+                use: "print(four four four four four four four four four 1);\n"),
+            TwiceExample(keyword: "four", expression: FourCopies, use: "print(four 1);\n"));
+    }
+
+    private const string ValueCapture = """{ "kind": "expression", "capture": "value" }""";
+
+    private const string TimesTwo =
+        """{ "kind": "binary", "operator": "*", "left": { "kind": "capture", "capture": "value" }, "right": { "kind": "intLiteral", "value": 2 } }""";
+
+    private const string Pair =
+        """{ "kind": "binary", "operator": "+", "left": { "kind": "capture", "capture": "value" }, "right": { "kind": "capture", "capture": "value" } }""";
+
+    private const string FourCopies = $$"""{ "kind": "binary", "operator": "+", "left": {{Pair}}, "right": {{Pair}} }""";
+
+    private static string Repeat(int maxCount) =>
+        $$"""{ "kind": "repeat", "maxCount": {{maxCount}}, "elements": [ { "kind": "punctuation", "text": "!" } ] }""";
+
+    /// <summary><paramref name="levels"/> <paramref name="kind"/> pattern elements, each inside the previous one.</summary>
+    private static string Nested(string kind, int levels) => levels == 0
+        ? """{ "kind": "punctuation", "text": "!" }"""
+        : $$"""{ "kind": "{{kind}}", "elements": [ {{Nested(kind, levels - 1)}} ] }""";
+
+    /// <summary>A project with one package whose syntax lowers <c>twice x</c> (or another keyword) to an expression.</summary>
+    private static string TwiceExample(
+        string feature = "acme.twice",
+        string keyword = "twice",
+        string pattern = ValueCapture,
+        string expression = TimesTwo,
+        string? use = null) => Files(
+            ("froglet-package.json", TwicePackage("acme.twice", feature, keyword, pattern, expression)),
+            ("froglet.fletproj", $"include std\npackage froglet-package.json\nfeature {feature}\n"),
+            ("main.flet", $"use {feature};\n" + (use ?? $"print({keyword} 21);\n")));
+
+    private static string TwicePackage(string id, string feature, string keyword, string pattern, string expression) =>
+        $$"""
+        {
+          "schemaVersion": 1, "id": "{{id}}", "version": "1.0.0",
+          "features": [ {
+            "name": "{{feature}}",
+            "syntaxes": [ {
+              "id": "{{keyword}}", "category": "expressionHead",
+              "pattern": [ { "kind": "keyword", "text": "{{keyword}}" }, {{pattern}} ],
+              "lowering": { "declarations": [ { "kind": "expressionStatement", "expression": {{expression}} } ] }
+            } ]
+          } ]
+        }
+
+        """;
+
+    private static string Files(params (string Name, string Text)[] files) =>
+        string.Concat(files.Select(file => FileMarker + file.Name + "\n" + file.Text));
 }

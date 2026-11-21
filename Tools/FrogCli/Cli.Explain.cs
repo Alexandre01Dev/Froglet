@@ -111,7 +111,7 @@ internal sealed partial class Cli
     private int ExplainList()
     {
         _out.Line();
-        _out.Line(_out.Bold("Codes explained with an example") + _out.Dim(" · frog explain <code> for one of them"));
+        _out.Line(_out.Bold("Codes explained by hand") + _out.Dim(" · frog explain <code> for one of them"));
         foreach (IGrouping<string, FrogDiagnosticExplanation> family in FrogDiagnosticCatalog.Documented.GroupBy(entry => entry.Family))
         {
             _out.Line();
@@ -123,8 +123,9 @@ internal sealed partial class Cli
             }
         }
         _out.Line();
-        _out.Line(_out.Dim($"  {FrogDiagnosticCatalog.Documented.Count} codes with examples; every one of the " +
-            $"{FrogDiagnosticCatalog.KnownCodes.Count} codes Froglet emits has an explanation."));
+        int withExamples = FrogDiagnosticCatalog.Documented.Count(entry => entry.HasExamples);
+        _out.Line(_out.Dim($"  {FrogDiagnosticCatalog.Documented.Count} codes explained by hand, {withExamples} with examples; " +
+            $"every one of the {FrogDiagnosticCatalog.KnownCodes.Count} codes Froglet emits has an explanation."));
         _out.Line();
         return 0;
     }

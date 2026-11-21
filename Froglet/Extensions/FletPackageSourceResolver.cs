@@ -25,6 +25,11 @@ public static class FletPackageSourceResolver
         try
         {
             byte[] bytes = candidate.Content;
+            if (bytes.Length > FletPackageLimits.MaxFileBytes)
+            {
+                return FletPackageReadResult.Failure(FletPackageCodes.FileTooLarge,
+                    $"the package document is larger than {FletPackageLimits.MaxFileBytes / 1024} KB");
+            }
             int start = bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0;
             string json = new UTF8Encoding(false, true).GetString(bytes, start, bytes.Length - start);
             FletPackageReadResult result = FletPackageJsonReader.Read(json, candidate.Locator);
@@ -35,7 +40,7 @@ public static class FletPackageSourceResolver
         }
         catch (DecoderFallbackException exception)
         {
-            return new FletPackageReadResult(null, [$"invalid UTF-8: {exception.Message}"]);
+            return FletPackageReadResult.Failure("FLET1701", $"invalid UTF-8: {exception.Message}");
         }
     }
 
@@ -176,7 +181,8 @@ public static class FletPackageSourceResolver
             FletPackageReadResult result = ReadCandidate(candidate);
             if (!result.IsSuccess || result.Package!.Id != id)
             {
-                diagnostics.Report("FLET1701", $"Invalid candidate '{candidate.Locator}' for '{id}': " +
+                string code = !result.IsSuccess && result.Issues.Count > 0 ? result.Issues[0].Code : "FLET1701";
+                diagnostics.Report(code, $"Invalid candidate '{candidate.Locator}' for '{id}': " +
                     (result.IsSuccess ? $"declares '{result.Package!.Id}'" : string.Join("; ", result.Errors)), source, span);
                 continue;
             }

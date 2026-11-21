@@ -20,12 +20,15 @@ public sealed record FletExtensionMetadataRecord(
 /// normalized metadata, or diagnostics; none survives past this boundary. Lowering is
 /// deterministic for the same source, manifests, and handlers, preserves the origin spans of
 /// every fabricated node, and enforces expansion depth, context, and generated-name collision
-/// rules. The lowered tree flows through the ordinary semantic pipeline: a manifest cannot
+/// rules. Its work is bounded: every node visited inside an expansion, every declaration produced
+/// and every generated text spends the module's expansion budget
+/// (<see cref="FletPackageLimits.ExpansionBudgetFor"/>), so a package whose lowering copies its
+/// captures several times per level stops with FLET1746 instead of growing exponentially. The lowered tree flows through the ordinary semantic pipeline: a manifest cannot
 /// produce an invalid program without receiving standard diagnostics.
 /// </summary>
 public sealed class FletExtensionLowerer
 {
-    private const int MaxExpansionDepth = 16;
+    private const int MaxExpansionDepth = FletPackageLimits.MaxExpansionDepth;
 
     private readonly SourceText _source;
     private readonly FletActiveSyntaxSet _activeSet;
@@ -35,6 +38,9 @@ public sealed class FletExtensionLowerer
     private readonly List<FletExtensionMetadataRecord> _metadata = [];
     private readonly HashSet<string> _declaredNames = new(StringComparer.Ordinal);
     private bool _depthReported;
+    private readonly long _budget;
+    private long _spent;
+    private bool _budgetReported;
 
     private FletExtensionLowerer(
         SourceText source,
@@ -48,6 +54,43 @@ public sealed class FletExtensionLowerer
         _grantedPermissions = grantedPermissions;
         _handlers = handlers;
         _diagnostics = diagnostics;
+        _budget = FletPackageLimits.ExpansionBudgetFor(source.Length);
+    }
+
+    /// <summary>True once the expansion budget is spent; lowering then produces nothing more.</summary>
+    private bool BudgetExhausted => _spent > _budget;
+
+    /// <summary>
+    /// Spends <paramref name="units"/> of the expansion budget. Returns false, after reporting FLET1746 once, when the
+    /// budget is gone.
+    /// </summary>
+    private bool Spend(long units, TextSpan span)
+    {
+        _spent += units;
+        if (_spent <= _budget)
+            return true;
+        if (!_budgetReported)
+        {
+            _budgetReported = true;
+            _diagnostics.Report(
+                FletPackageCodes.ExpansionBudget,
+                $"Extension lowering exceeded its expansion budget of {_budget} units for this module: an extension " +
+                "copies what it captures too many times.",
+                _source,
+                span);
+        }
+        return false;
+    }
+
+    /// <summary>Reports FLET1746 for a generated name or string over its length limit.</summary>
+    private void ReportGeneratedTooLong(ExtensionDeclarationSyntax node, string what, int limit)
+    {
+        _diagnostics.Report(
+            FletPackageCodes.ExpansionBudget,
+            $"The lowering of syntax '{node.Definition.Id}' from feature '{node.FeatureName}' generates {what} longer " +
+            $"than {limit} characters.",
+            _source,
+            node.KeywordToken.Span);
     }
 
     public static SyntaxTree Lower(
@@ -147,6 +190,9 @@ public sealed class FletExtensionLowerer
             return [];
         }
 
+        if (depth > 0 && !Spend(1, statement.Span))
+            return [];
+
         return statement switch
         {
             ExtensionDeclarationSyntax extension => ExpandExtension(extension, context, depth),
@@ -186,6 +232,8 @@ public sealed class FletExtensionLowerer
         List<StatementSyntax> produced = [];
         foreach (FletDeclarationTemplate template in node.Definition.Lowering.Declarations)
         {
+            if (!Spend(1, node.KeywordToken.Span))
+                break;
             StatementSyntax? declaration = ExpandDeclarationTemplate(template, node, depth);
             if (declaration is not null)
                 produced.Add(declaration);
@@ -647,7 +695,8 @@ public sealed class FletExtensionLowerer
             annotationArguments,
             new FletSyntaxFactory(originSpan.Start),
             (code, message) => _diagnostics.Report(code, message, _source, originSpan));
-        return handler.GenerateMembers(context);
+        IReadOnlyList<StatementSyntax> members = handler.GenerateMembers(context);
+        return Spend(members.Count, originSpan) ? members : [];
     }
 
     private SyntaxToken? ResolveNameToken(
@@ -659,7 +708,12 @@ public sealed class FletExtensionLowerer
             return node.FindCapture(capture)?.Value as SyntaxToken;
         if (value?.Template is { } template)
         {
-            string resolved = InterpolateTemplate(template, node);
+            string? resolved = InterpolateTemplate(template, node);
+            if (resolved is null || resolved.Length > FletPackageLimits.MaxGeneratedNameLength)
+            {
+                ReportGeneratedTooLong(node, "a name", FletPackageLimits.MaxGeneratedNameLength);
+                return null;
+            }
             if (!_declaredNames.Add(resolved))
             {
                 _diagnostics.Report(
@@ -683,7 +737,12 @@ public sealed class FletExtensionLowerer
             return node.FindCapture(capture)?.Value as TypeReferenceSyntax;
         if (value?.Template is { } template)
         {
-            string resolved = InterpolateTemplate(template, node);
+            string? resolved = InterpolateTemplate(template, node);
+            if (resolved is null || resolved.Length > FletPackageLimits.MaxGeneratedNameLength)
+            {
+                ReportGeneratedTooLong(node, "a type", FletPackageLimits.MaxGeneratedNameLength);
+                return null;
+            }
             bool nullable = resolved.EndsWith('?');
             return factory.Type(nullable ? resolved[..^1] : resolved, nullable);
         }
@@ -702,7 +761,13 @@ public sealed class FletExtensionLowerer
                 _ => null
             };
         }
-        return value?.Template is { } template ? InterpolateTemplate(template, node) : null;
+        if (value?.Template is not { } template)
+            return null;
+        string? generated = InterpolateTemplate(template, node);
+        if (generated is not null && generated.Length <= FletPackageLimits.MaxGeneratedNameLength)
+            return generated;
+        ReportGeneratedTooLong(node, "a type", FletPackageLimits.MaxGeneratedNameLength);
+        return null;
     }
 
     private ExpressionSyntax? ResolveOptionalExpression(
@@ -717,13 +782,21 @@ public sealed class FletExtensionLowerer
         return null;
     }
 
-    private string InterpolateTemplate(string template, ExtensionDeclarationSyntax node)
+    /// <summary>
+    /// Substitutes <c>{feature}</c>, <c>{syntax}</c> and each <c>{capture}</c> in <paramref name="template"/>. The result
+    /// is null when it would be longer than <see cref="FletPackageLimits.MaxGeneratedStringLength"/>: a template of
+    /// many placeholders over a long capture is never built, and the caller reports it (FLET1746).
+    /// </summary>
+    private string? InterpolateTemplate(string template, ExtensionDeclarationSyntax node)
     {
         string result = template
             .Replace("{feature}", node.FeatureName.Replace('.', '_'), StringComparison.Ordinal)
             .Replace("{syntax}", node.Definition.Id, StringComparison.Ordinal);
         foreach (FletSyntaxCapture capture in node.Captures)
         {
+            string placeholder = "{" + capture.Name + "}";
+            if (!result.Contains(placeholder, StringComparison.Ordinal))
+                continue;
             string text = capture.Value switch
             {
                 SyntaxToken token => token.Text,
@@ -731,8 +804,14 @@ public sealed class FletExtensionLowerer
                 string value => value,
                 _ => string.Empty
             };
-            result = result.Replace("{" + capture.Name + "}", text, StringComparison.Ordinal);
+            int occurrences = (result.Length - result.Replace(placeholder, string.Empty, StringComparison.Ordinal).Length) /
+                placeholder.Length;
+            long grown = result.Length + (long)occurrences * (text.Length - placeholder.Length);
+            if (grown > FletPackageLimits.MaxGeneratedStringLength)
+                return null;
+            result = result.Replace(placeholder, text, StringComparison.Ordinal);
         }
+        Spend(1 + result.Length / 64, node.KeywordToken.Span);
         return result;
     }
 
@@ -742,6 +821,8 @@ public sealed class FletExtensionLowerer
         FletSyntaxFactory factory,
         int depth)
     {
+        if (!Spend(1, node.KeywordToken.Span))
+            return null;
         switch (template.Kind)
         {
             case "capture":
@@ -752,7 +833,15 @@ public sealed class FletExtensionLowerer
             case "intLiteral":
                 return factory.IntLiteral(template.IntegerValue);
             case "stringTemplate":
-                return factory.StringLiteral(InterpolateTemplate(template.StringTemplate!, node));
+            {
+                string? text = InterpolateTemplate(template.StringTemplate!, node);
+                if (text is null)
+                {
+                    ReportGeneratedTooLong(node, "a string", FletPackageLimits.MaxGeneratedStringLength);
+                    return null;
+                }
+                return factory.StringLiteral(text);
+            }
             case "call":
             {
                 List<ExpressionSyntax> arguments = [];
@@ -1050,6 +1139,21 @@ public sealed class FletExtensionLowerer
 
     private ExpressionSyntax RewriteExpression(ExpressionSyntax expression, int depth)
     {
+        if (depth > 0)
+        {
+            // Inside an expansion: each visit is paid for, and expression extensions nest no deeper than statements.
+            if (depth > MaxExpansionDepth && !_depthReported)
+            {
+                _depthReported = true;
+                _diagnostics.Report(
+                    "FLET1711",
+                    $"Extension lowering exceeded the maximum expansion depth of {MaxExpansionDepth}.",
+                    _source,
+                    expression.Span);
+            }
+            if (depth > MaxExpansionDepth || !Spend(1, expression.Span))
+                return new LiteralExpressionSyntax(new SyntaxToken(SyntaxKind.NullKeyword, expression.Span.Start, "null"));
+        }
         switch (expression)
         {
             case AnonymousFunctionExpressionSyntax anonymous:
