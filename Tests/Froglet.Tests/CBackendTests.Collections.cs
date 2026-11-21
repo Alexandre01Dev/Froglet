@@ -217,6 +217,20 @@ public sealed partial class CBackendTests
         a.log.add(1);
         print(a.pending, b.pending, a.tags, b.tags.length, a.urgent, b.urgent.length, a.log, b.log);
         """)]
+    // Collections of Any hold dynamic values, as the gradual List does, and can hold themselves.
+    [InlineData("""
+        var d = Deque<Any>();
+        d.pushBack(1);
+        d.pushBack("x");
+        d.pushFront(d);
+        print(d.length, d.popBack(), d.back);
+        var q = PriorityQueue<Any>();
+        q.push(q, 1);
+        q.push("y", 0);
+        print(q.pop(), q.length);
+        List<Any> keep = [d, q];
+        print(keep.length);
+        """)]
     public void CollectionsOfObjectsAreReclaimedNatively(string source) => AssertProgramMatches(source);
 
     [Theory]
