@@ -221,7 +221,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.deepEqual(typeNames,
     [
       "Any", "Null", "Bool", "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16",
-      "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Disposable", "List", "Map",
+      "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Future", "Disposable", "List",
+      "Map",
       "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap",
       "Optional", "Void",
       "Sprite"
@@ -241,6 +242,7 @@ test("generated completion metadata contains exact types, members, globals, and 
     .filter((member) => member.type === typeName)
     .map((member) => member.name);
   assert.deepEqual(membersOf("Set"), ["length", "add", "remove", "contains", "clear"]);
+  assert.deepEqual(membersOf("Future"), ["detach", "then"]);
   assert.deepEqual(membersOf("Deque"),
     ["length", "front", "back", "pushFront", "pushBack", "popFront", "popBack", "clear"]);
   assert.deepEqual(membersOf("PriorityQueue"), ["length", "push", "pop", "peek", "clear"]);
