@@ -18,7 +18,7 @@ namespace Froglet.Compilation.Il;
 /// <para>
 /// Most opcodes know nothing of nominal values. Rather than teach each one, the lowerer widens any nominal
 /// operand of such an opcode to the dynamic value it boxes to, and the emitter boxes it in place before
-/// emitting the opcode as it always has. Only the opcodes listed in <see cref="IsNominalAware"/> see a nominal
+/// emitting the opcode as it always has. Only the opcodes listed in <c>IsNominalAware</c> see a nominal
 /// value as it is.
 /// </para>
 /// </remarks>

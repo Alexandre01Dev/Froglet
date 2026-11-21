@@ -16,8 +16,8 @@ RID="$os-$arch"
 
 SOURCE="${1:-$REPO/artifacts/frog/$RID/frog}"
 if [ ! -f "$SOURCE" ]; then
-    echo "frog introuvable : $SOURCE" >&2
-    echo "Construisez-le d'abord : Tools/FrogCli/publish.sh" >&2
+    echo "frog not found: $SOURCE" >&2
+    echo "Build it first: Tools/FrogCli/publish.sh" >&2
     exit 1
 fi
 
@@ -32,14 +32,14 @@ if [ "$os" = osx ] && command -v xattr >/dev/null 2>&1; then
     xattr -d com.apple.quarantine "$TARGET/frog" 2>/dev/null || true
 fi
 
-echo "frog installé dans $TARGET/frog"
+echo "frog installed in $TARGET/frog"
 "$TARGET/frog" --version
 
 case ":$PATH:" in
     *":$TARGET:"*) ;;
     *)
         echo
-        echo "Ajoutez-le à votre PATH, par exemple dans ~/.zshrc ou ~/.bashrc :"
+        echo "Add it to your PATH, for example in ~/.zshrc or ~/.bashrc:"
         echo "  export PATH=\"$TARGET:\$PATH\""
         ;;
 esac

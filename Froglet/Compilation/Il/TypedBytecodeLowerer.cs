@@ -6,12 +6,12 @@ using Froglet.Text;
 
 namespace Froglet.Compilation.Il;
 
-/// <param name="types">
-/// The IL tier's generated types, which switches on <em>refined</em> lowering: user-defined types become nominal
-/// IL types carried in generated .NET types, and values read out of them are typed by their contracts. The C
-/// backend passes nothing and gets exactly the lowering it always had; every refinement below is guarded by
-/// this parameter.
-/// </param>
+/// <remarks>
+/// Passing the IL tier's generated types (<c>types</c>) switches on <em>refined</em> lowering: user-defined
+/// types become nominal IL types carried in generated .NET types, and values read out of them are typed by
+/// their contracts. The C backend passes nothing and gets exactly the lowering it always had; every
+/// refinement is guarded by that parameter.
+/// </remarks>
 internal sealed partial class TypedBytecodeLowerer(
     FletLoweredModule loweredModule,
     FletHost? host = null,
@@ -998,7 +998,7 @@ internal sealed partial class TypedBytecodeLowerer(
                 }
                 break;
             case OpCode.GetNativeProperty:
-                if (!TryPopDynamic(function, instruction, state, out IlValueType propertyReceiver, out failureReason))
+                if (!TryPopNativeReceiver(function, instruction, state, out IlValueType propertyReceiver, out failureReason))
                     return false;
                 state.Stack.Add(GetNativeMemberType(instruction, propertyReceiver, NativeMemberKind.Property));
                 break;
@@ -1013,7 +1013,7 @@ internal sealed partial class TypedBytecodeLowerer(
                     return false;
                 }
                 state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
-                if (!TryPopDynamic(function, instruction, state, out IlValueType methodReceiver, out failureReason))
+                if (!TryPopNativeReceiver(function, instruction, state, out IlValueType methodReceiver, out failureReason))
                     return false;
                 state.Stack.Add(GetNativeMemberType(instruction, methodReceiver, NativeMemberKind.Method));
                 break;
@@ -1884,6 +1884,46 @@ internal sealed partial class TypedBytecodeLowerer(
         return false;
     }
 
+    /// <summary>
+    /// Pops the receiver of a native property or method. A native member takes a Froglet value, so a typed String,
+    /// Bool or number is accepted too: the emitter boxes it on the way in, and it is reported here as a dynamic value
+    /// of its own runtime type, which is what selects the member — <c>text.length</c> on a <c>String</c> parameter
+    /// resolves to String.length, not to every member called <c>length</c>.
+    /// </summary>
+    private bool TryPopNativeReceiver(
+        FletFunction function,
+        Instruction instruction,
+        FlowState state,
+        out IlValueType type,
+        out FletIlFallbackReason? failureReason)
+    {
+        if (!TryPop(function, instruction, state, out type, out failureReason))
+            return false;
+        if (type.IsDynamic)
+            return true;
+
+        string? runtimeTypeName = type switch
+        {
+            { IsString: true } => FletTypeFacts.String,
+            { IsBoolean: true } => FletTypeFacts.Bool,
+            { IsNumeric: true } => type.NumericType!.CanonicalName,
+            _ => null
+        };
+        if (runtimeTypeName is not null)
+        {
+            type = IlValueType.FromDynamic(runtimeTypeName);
+            return true;
+        }
+
+        failureReason = Fallback(
+            FletIlFallbackCode.DynamicReceiverExpected,
+            $"Opcode '{instruction.OpCode}' requires a dynamic Froglet value, found '{type.DisplayName}' " +
+            $"inside function '{function.Name}'.",
+            function,
+            instruction);
+        return false;
+    }
+
     private IlValueType GetObjectFieldType(Instruction instruction, IlValueType receiverType)
     {
         if ((uint)instruction.Operand2 >= (uint)_module.Classes.Count)
@@ -2101,11 +2141,12 @@ internal sealed partial class TypedBytecodeLowerer(
         return false;
     }
 
-    /// <param name="isChecked">
-    /// Whether the virtual machine checks the value's contract at this point — a parameter, a return, a type
-    /// check — so that a dynamic value may enter a nominal slot through a conversion that repeats that check.
-    /// Anywhere else a nominal slot accepts only a value already proven to be of its type.
-    /// </param>
+    /// <remarks>
+    /// <c>isChecked</c> says whether the virtual machine checks the value's contract at this point — a
+    /// parameter, a return, a type check — so that a dynamic value may enter a nominal slot through a
+    /// conversion that repeats that check. Anywhere else a nominal slot accepts only a value already proven to
+    /// be of its type.
+    /// </remarks>
     private static bool CanConvert(IlValueType source, IlValueType target, bool isChecked = false)
     {
         if (source == target)

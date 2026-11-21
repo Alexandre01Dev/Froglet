@@ -368,7 +368,7 @@ internal sealed partial class DynamicMethodEmitter
                 generator => EmitReturnContractCall(generator, function, contextField));
             return;
         }
-        EmitConversion(il, source, function.ReturnType);
+        EmitConversion(il, source, function.ReturnType, ReturnNarrowing(function));
     }
 
     /// <summary>

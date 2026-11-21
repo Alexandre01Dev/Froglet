@@ -20,7 +20,7 @@ internal sealed partial class Cli
             _out.Line(_out.Bold("frog " + entry.Usage));
             _out.Line();
             foreach (string line in entry.Text)
-                _out.Line("  " + line);
+                _out.Line(line.Length == 0 ? "" : "  " + line);
             _out.Line();
             return 0;
         }
@@ -28,44 +28,44 @@ internal sealed partial class Cli
         if (_out.Interactive)
         {
             _out.Line();
-            foreach (string line in Frogs.Banner(_out, "le gestionnaire de paquets de Froglet",
-                         "bibliothèques, versions, registre"))
+            foreach (string line in Frogs.Banner(_out, "the Froglet package manager",
+                         "libraries, versions, registries"))
                 _out.Line(line);
             _out.Line();
         }
         else
         {
-            _out.Line($"frog {FrogVersion.Text} — le gestionnaire de paquets de Froglet");
+            _out.Line($"frog {FrogVersion.Text} — the Froglet package manager");
             _out.Line();
         }
 
-        _out.Line(_out.Bold("Utilisation") + " : frog <commande> [options]");
-        Section("Projet",
+        _out.Line(_out.Bold("Usage") + ": frog <command> [options]");
+        Section("Project",
         [
-            ("init [nom] [--lib]", "crée un projet (une bibliothèque avec --lib)"),
-            ("add <paquet>[@version]", "ajoute une dépendance et l'installe"),
-            ("remove <paquet>", "retire une dépendance"),
-            ("install [--frozen]", "installe ce que fixe frog.lock, ou le crée"),
-            ("update [paquet…]", "passe aux versions permises les plus récentes"),
-            ("list", "montre l'arbre des dépendances"),
-            ("run [fichier.flet]", "compile et exécute le projet"),
+            ("init [name] [--lib]", "create a project (a library with --lib)"),
+            ("add <package>[@range]", "add a dependency and install it"),
+            ("remove <package>", "remove a dependency"),
+            ("install [--frozen]", "install what frog.lock pins, or create it"),
+            ("update [package…]", "move to the newest allowed versions"),
+            ("list", "show the dependency tree"),
+            ("run [file.flet]", "run a file or the project (--vm, --il, --native)"),
         ]);
-        Section("Registre",
+        Section("Registry",
         [
-            ("search <texte>", "cherche un paquet"),
-            ("publish [--dry-run]", "publie ce projet comme bibliothèque"),
-            ("registry serve", "héberge un registre HTTP sur cette machine"),
+            ("search <text>", "search for a package"),
+            ("publish [--dry-run]", "publish this project as a library"),
+            ("registry serve", "host an HTTP registry on this machine"),
         ]);
         Section("Options",
         [
-            ("--registry <url|dossier>", "registre à utiliser"),
-            ("--token <jeton>", "jeton de publication (ou FROG_TOKEN)"),
-            ("--plain, --no-color", "sortie texte simple, sans animation"),
-            ("-h, --help", "aide détaillée : frog help <commande>"),
+            ("--registry <url|folder>", "the registry to use"),
+            ("--token <token>", "publish token (or FROG_TOKEN)"),
+            ("--plain, --no-color", "plain text output, no animation"),
+            ("-h, --help", "detailed help: frog help <command>"),
         ]);
         _out.Line();
-        _out.Line(_out.Dim("  Registre par défaut : FROG_REGISTRY, sinon la ligne « registry » du manifeste,"));
-        _out.Line(_out.Dim($"  sinon le dossier local {DisplayPath(FrogPaths.DefaultRegistry)} (hors ligne)."));
+        _out.Line(_out.Dim("  Default registry: FROG_REGISTRY, else the manifest's 'registry' line,"));
+        _out.Line(_out.Dim($"  else the local folder {DisplayPath(FrogPaths.DefaultRegistry)} (works offline)."));
         _out.Line();
         return 0;
 
@@ -82,48 +82,60 @@ internal sealed partial class Cli
 
     private static readonly Dictionary<string, (string Usage, string[] Text)> CommandHelp = new(StringComparer.Ordinal)
     {
-        ["init"] = ("init [nom] [--lib]",
+        ["init"] = ("init [name] [--lib]",
         [
-            "Crée froglet.fletproj, un point d'entrée et un .gitignore.",
-            "Sans nom, dans le dossier courant ; avec un nom, dans un nouveau dossier.",
-            "--lib prépare une bibliothèque : <nom>.flet expose ses fonctions avec « export ».",
+            "Creates froglet.fletproj, an entry point and a .gitignore.",
+            "Without a name, in the current folder; with a name, in a new folder.",
+            "--lib sets up a library: <name>.flet exposes its functions with 'export'.",
         ]),
-        ["add"] = ("add <paquet>[@version]…",
+        ["add"] = ("add <package>[@range]…",
         [
-            "Ajoute une ligne « dependency » au manifeste puis installe.",
-            "Sans version, prend la dernière publiée avec un « ^ » : json → json ^1.4.0.",
-            "Exemples : frog add json   frog add json@~1.2   frog add texte@\">=0.3 <0.5\"",
+            "Adds a 'dependency' line to the manifest, then installs.",
+            "Without a range, takes the latest published version with a '^': json → json ^1.4.0.",
+            "Examples: frog add json   frog add json@~1.2   frog add text@\">=0.3 <0.5\"",
         ]),
-        ["remove"] = ("remove <paquet>…", ["Retire la dépendance du manifeste et désinstalle ce qui n'est plus utile."]),
+        ["remove"] = ("remove <package>…", ["Removes the dependency from the manifest and uninstalls what is no longer needed."]),
         ["install"] = ("install [--frozen]",
         [
-            "Installe exactement les versions de frog.lock ; crée ou complète le verrou si le",
-            "manifeste a changé, en gardant les versions déjà fixées quand elles conviennent.",
-            "--frozen (pour la CI) échoue au lieu de modifier frog.lock.",
+            "Installs exactly the versions in frog.lock; creates or completes the lock when the",
+            "manifest changed, keeping the versions already pinned while they still fit.",
+            "--frozen (for CI) fails instead of changing frog.lock.",
         ]),
-        ["update"] = ("update [paquet…]",
+        ["update"] = ("update [package…]",
         [
-            "Recalcule les versions : toutes, ou seulement celles des paquets nommés,",
-            "vers les plus récentes que permettent les contraintes du manifeste.",
+            "Re-resolves the versions — all of them, or only those of the named packages —",
+            "to the newest the manifest's ranges allow.",
         ]),
-        ["list"] = ("list", ["Affiche l'arbre des dépendances fixées par frog.lock."]),
-        ["search"] = ("search <texte>", ["Cherche dans les noms, mots-clés et descriptions du registre."]),
-        ["publish"] = ("publish [--dry-run] [--token <jeton>]",
+        ["list"] = ("list", ["Shows the dependency tree pinned by frog.lock."]),
+        ["search"] = ("search <text>", ["Searches the registry's package names, keywords and descriptions."]),
+        ["publish"] = ("publish [--dry-run] [--token <token>]",
         [
-            "Vérifie que <nom>.flet compile, empaquette le projet et l'envoie au registre.",
-            "Une version publiée ne change plus : augmentez « version » pour republier.",
-            "--dry-run montre l'archive sans rien envoyer.",
+            "Checks that <name>.flet compiles, packs the project and sends it to the registry.",
+            "A published version never changes: raise 'version' to publish again.",
+            "--dry-run shows the archive without sending anything.",
         ]),
-        ["run"] = ("run [fichier.flet] [-- arguments]",
+        ["run"] = ("run [file.flet] [--vm | --il | --native] [--entry <function>] [--max-instructions <n>]",
         [
-            "Installe les dépendances si besoin, compile puis exécute sur la VM Froglet.",
-            "Sans fichier : la ligne « startup » du manifeste, sinon main.flet.",
+            "Compiles and runs a Froglet file, inside a project or not.",
+            "Without a file: the manifest's 'startup' line, else the project's main.flet.",
+            "In a project, dependencies are installed first when needed.",
+            "",
+            "--vm       the virtual machine (default): runs every Froglet program.",
+            "--il       the IL tier: compiled to IL, then optimized by the .NET JIT.",
+            "--native   the C backend: built with clang, gcc or cc (or $CC), then cached.",
+            "           It starts from a function without parameters, main by default, and",
+            "           prints its result; it does not handle strings yet.",
+            "When a tier refuses a program, frog explains why and offers the VM.",
+            "",
+            "--entry <function>        calls this function after initialization and prints",
+            "                          its result (like 'startup … function').",
+            "--max-instructions <n>    caps the VM at n instructions; no cap by default.",
         ]),
-        ["registry"] = ("registry serve [--root <dossier>] [--port 4873] [--host localhost] [--token <jeton>]",
+        ["registry"] = ("registry serve [--root <folder>] [--port 4873] [--host localhost] [--token <token>]",
         [
-            "Héberge un registre HTTP. Les paquets sont stockés dans --root",
-            $"(par défaut {DisplayPath(FrogPaths.DefaultRegistry)}), au même format qu'un registre dossier.",
-            "Avec --token (ou FROG_REGISTRY_TOKEN), la publication exige ce jeton.",
+            "Hosts an HTTP registry. Packages are stored in --root",
+            $"(default {DisplayPath(FrogPaths.DefaultRegistry)}), in the same layout as a folder registry.",
+            "With --token (or FROG_REGISTRY_TOKEN), publishing requires that token.",
         ]),
     };
 
@@ -141,46 +153,46 @@ internal sealed partial class Cli
         string manifestPath = Path.Combine(directory, FletProjectManifest.DefaultFileName);
         if (File.Exists(manifestPath))
         {
-            throw new FrogPackageException($"Il y a déjà un projet Froglet dans « {DisplayPath(directory)} ».",
-                "Ajoutez-y des dépendances avec frog add <paquet>.");
+            throw new FrogPackageException($"There is already a Froglet project in '{DisplayPath(directory)}'.",
+                "Add dependencies to it with frog add <package>.");
         }
 
         Directory.CreateDirectory(directory);
         List<string> created = [];
-        WriteNew(FletProjectManifest.DefaultFileName, ManifestTemplate(name, library), "le manifeste : nom, version, dépendances");
+        WriteNew(FletProjectManifest.DefaultFileName, ManifestTemplate(name, library), "the manifest: name, version, dependencies");
         if (library)
         {
-            WriteNew(name + ".flet", LibraryTemplate(name), $"le module public : import {name}.{{saluer}}");
-            WriteNew("main.flet", LibraryDemoTemplate(name), "un essai local de la bibliothèque");
+            WriteNew(name + ".flet", LibraryTemplate(name), $"the public module: import {name}.{{greet}}");
+            WriteNew("main.flet", LibraryDemoTemplate(name), "a local try-out of the library");
         }
         else
         {
-            WriteNew("main.flet", ApplicationTemplate(name), "le point d'entrée");
+            WriteNew("main.flet", ApplicationTemplate(name), "the entry point");
         }
         EnsureGitIgnore(directory, created);
 
         if (_out.Interactive)
         {
             _out.Line();
-            foreach (string line in Frogs.Banner(_out, library ? $"Bibliothèque « {name} » créée" : $"Projet « {name} » créé",
+            foreach (string line in Frogs.Banner(_out, library ? $"Library '{name}' created" : $"Project '{name}' created",
                          DisplayPath(directory)))
                 _out.Line(line);
             _out.Line();
         }
         else
         {
-            _out.Line(library ? $"Bibliothèque « {name} » créée dans {directory}" : $"Projet « {name} » créé dans {directory}");
+            _out.Line(library ? $"Library '{name}' created in {directory}" : $"Project '{name}' created in {directory}");
         }
         foreach (string line in created)
             _out.Line("  " + line);
         _out.Line();
-        _out.Line(_out.Bold("Ensuite"));
+        _out.Line(_out.Bold("Next"));
         if (requested is not null)
-            _out.Line("  " + Terminal.PadVisible(Code("cd " + requested), 22) + "  entrer dans le projet");
-        _out.Line("  " + Terminal.PadVisible(Code("frog run"), 22) + "  lancer " + (library ? "l'essai" : "le projet"));
-        _out.Line("  " + Terminal.PadVisible(Code("frog add <paquet>"), 22) + "  ajouter une dépendance");
+            _out.Line("  " + Terminal.PadVisible(Code("cd " + requested), 22) + "  enter the project");
+        _out.Line("  " + Terminal.PadVisible(Code("frog run"), 22) + "  run " + (library ? "the try-out" : "the project"));
+        _out.Line("  " + Terminal.PadVisible(Code("frog add <package>"), 22) + "  add a dependency");
         if (library)
-            _out.Line("  " + Terminal.PadVisible(Code("frog publish"), 22) + "  publier la bibliothèque");
+            _out.Line("  " + Terminal.PadVisible(Code("frog publish"), 22) + "  publish the library");
         _out.Line();
         return 0;
 
@@ -189,7 +201,7 @@ internal sealed partial class Cli
             string path = Path.Combine(directory, file);
             if (File.Exists(path))
             {
-                created.Add(Terminal.PadVisible(_out.Dim(file), 18) + "  " + _out.Dim("déjà présent, conservé"));
+                created.Add(Terminal.PadVisible(_out.Dim(file), 18) + "  " + _out.Dim("already there, kept"));
                 return;
             }
             File.WriteAllText(path, content, new UTF8Encoding(false));
@@ -204,17 +216,17 @@ internal sealed partial class Cli
         {
             File.WriteAllText(path, "# Installed packages: frog install recreates them from frog.lock.\n.frog/\n",
                 new UTF8Encoding(false));
-            created.Add(Terminal.PadVisible(_out.Green(".gitignore"), 18) + "  ignore .frog/ (paquets installés)");
+            created.Add(Terminal.PadVisible(_out.Green(".gitignore"), 18) + "  ignores .frog/ (installed packages)");
             return;
         }
         string text = File.ReadAllText(path);
         if (text.Split('\n').Any(line => line.Trim() is ".frog" or ".frog/" or "/.frog/"))
             return;
         File.AppendAllText(path, (text.EndsWith('\n') || text.Length == 0 ? "" : "\n") + ".frog/\n");
-        created.Add(Terminal.PadVisible(_out.Green(".gitignore"), 18) + "  complété avec .frog/");
+        created.Add(Terminal.PadVisible(_out.Green(".gitignore"), 18) + "  now ignores .frog/");
     }
 
-    /// <summary>A folder name turned into a valid package name: « Mon Jeu-2 » → mon_jeu_2.</summary>
+    /// <summary>A folder name turned into a valid package name: "My Game-2" → my_game_2.</summary>
     internal static string PackageNameFrom(string folder)
     {
         StringBuilder builder = new();
@@ -224,138 +236,57 @@ internal sealed partial class Cli
         while (name.Contains("__", StringComparison.Ordinal))
             name = name.Replace("__", "_", StringComparison.Ordinal);
         if (name.Length == 0 || !char.IsAsciiLetter(name[0]))
-            name = "projet_" + name;
+            name = "project_" + name;
         if (name.Length > FletPackageMetadataMaxName)
             name = name[..FletPackageMetadataMaxName].TrimEnd('_');
-        return FletPackageMetadata.IsValidName(name) ? name : name + "_projet";
+        return FletPackageMetadata.IsValidName(name) ? name : name + "_project";
     }
 
     private const int FletPackageMetadataMaxName = 64;
 
     private static string ManifestTemplate(string name, bool library) =>
         $"""
-        # froglet.fletproj — le manifeste de « {name} ».
+        # froglet.fletproj — the manifest of '{name}'.
         name        {name}
         version     0.1.0
         froglet     {FletLanguageVersion.Current.ToString(2)}
-        description {(library ? "Une bibliothèque Froglet" : "Un projet Froglet")}
+        description {(library ? "A Froglet library" : "A Froglet project")}
         license     MIT
 
-        # Les modules natifs disponibles dans chaque fichier.
+        # Native modules available in every file.
         include std
         {(library ? "" : "startup main.flet root\n")}
-        # Les dépendances, ajoutées par « frog add <paquet> » :
+        # Dependencies, added by 'frog add <package>':
 
         """;
 
     private static string ApplicationTemplate(string name) =>
         $$"""
-        // Le point d'entrée de {{name}}. Lancez-le avec : frog run
-        print("Bonjour depuis {{name}} !");
+        // The entry point of {{name}}. Run it with: frog run
+        print("Hello from {{name}}!");
 
         """;
 
     private static string LibraryTemplate(string name) =>
         $$"""
-        // Le module public de {{name}} : ce qui est « export » est utilisable par
-        //   import {{name}}.{saluer};
-        // Les sous-modules vont dans le dossier {{name}}/ : {{name}}/outils.flet → import {{name}}.outils.{…}
+        // The public module of {{name}}: whatever is exported can be used with
+        //   import {{name}}.{greet};
+        // Sub-modules go in the {{name}}/ folder: {{name}}/tools.flet → import {{name}}.tools.{…}
 
-        export fun saluer(nom: String): String {
-            return "Bonjour, " + nom + " !";
+        export fun greet(name: String): String {
+            return "Hello, " + name + "!";
         }
 
         """;
 
     private static string LibraryDemoTemplate(string name) =>
         $$"""
-        // Un essai local de la bibliothèque (frog run).
-        import {{name}}.{saluer};
+        // A local try-out of the library (frog run).
+        import {{name}}.{greet};
 
-        print(saluer("grenouille"));
+        print(greet("frog"));
 
         """;
-
-    // ───────────────────────────── run ─────────────────────────────
-
-    private async Task<int> RunProject()
-    {
-        FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
-        string? file = _args.Positionals.FirstOrDefault();
-        string entry = file is not null
-            ? Path.GetFullPath(file)
-            : project.Manifest.Startup is { } startup
-                ? Path.Combine(project.Directory, startup.FilePath)
-                : Path.Combine(project.Directory, "main.flet");
-        if (!File.Exists(entry))
-        {
-            throw new FrogPackageException($"Rien à exécuter : « {DisplayPath(entry)} » n'existe pas.",
-                "Indiquez un fichier (frog run jeu.flet) ou une ligne « startup » dans froglet.fletproj.");
-        }
-
-        if (NeedsInstall(project))
-        {
-            using RegistryScope scope = new(OpenRegistry(project));
-            FrogInstallReport report;
-            using (RiverLoader loader = new(_out, "Résolution des dépendances"))
-            {
-                report = await FrogInstaller.InstallAsync(new FrogInstallRequest
-                {
-                    Project = project,
-                    Registry = scope.Registry,
-                    Cache = new FrogCache(FrogPaths.Cache),
-                    Progress = new InstallProgress(loader)
-                });
-                loader.Complete(success: true);
-            }
-            _out.Error(_out.Dim($"  {FrogFormat.Count(report.Lock.Packages.Count, "dépendance installée", "dépendances installées")}" +
-                $" en {FrogFormat.Duration(report.Elapsed)}"));
-        }
-
-        long budget = FletExecutionOptions.DefaultInstructionBudget;
-        if (_args.Value("max-instructions") is { } text && (!long.TryParse(text, out budget) || budget <= 0))
-            throw new CliUsageException("--max-instructions attend un entier positif.");
-
-        FletHost host = CreateHost(Console.Out);
-        FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
-        if (!compilation.IsSuccess)
-        {
-            Fail("La compilation a échoué",
-                string.Join("\n", compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())), null);
-            return FailureExitCode;
-        }
-
-        using FletVirtualMachine machine = new(compilation.Module!, host);
-        FletExecutionOptions options = new() { InstructionBudget = budget };
-        FletExecutionResult result = machine.Execute(options);
-        if (result.IsSuccess && project.Manifest.Startup is { } start && file is null)
-        {
-            result = start.Kind switch
-            {
-                FletProjectStartupKind.Function => machine.InvokeFunction(start.Target!, ReadOnlySpan<FletValue>.Empty, options),
-                FletProjectStartupKind.Event => machine.InvokeEvent(start.Target!, ReadOnlySpan<FletValue>.Empty, options),
-                _ => result
-            };
-        }
-        Console.Out.Flush();
-        if (!result.IsSuccess)
-        {
-            Fail("Erreur à l'exécution", result.Error?.ToString(), null);
-            return 2;
-        }
-        return 0;
-    }
-
-    private static bool NeedsInstall(FrogProject project)
-    {
-        if (project.Manifest.Dependencies.Count == 0 && !File.Exists(project.LockPath))
-            return false;
-        FletDependencyLock? packageLock = project.ReadLock();
-        if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Dependencies))
-            return true;
-        return packageLock.Packages.Any(package => !File.Exists(Path.Combine(
-            FletPackageLayout.PackageDirectory(project.Directory, package.Name), FletProjectManifest.DefaultFileName)));
-    }
 
     // ───────────────────────────── registry serve ─────────────────────────────
 
@@ -363,13 +294,13 @@ internal sealed partial class Cli
     {
         string? sub = _args.Positionals.FirstOrDefault();
         if (sub is not "serve")
-            throw new CliUsageException("seule « frog registry serve » existe pour l'instant.");
+            throw new CliUsageException("only 'frog registry serve' exists for now.");
 
         string root = Path.GetFullPath(_args.Value("root") ?? FrogPaths.DefaultRegistry);
         string host = _args.Value("host") ?? "localhost";
         int port = 4873;
         if (_args.Value("port") is { } portText && (!int.TryParse(portText, out port) || port is < 0 or > 65535))
-            throw new CliUsageException("--port attend un numéro entre 0 et 65535.");
+            throw new CliUsageException("--port needs a number between 0 and 65535.");
         string? token = _args.Value("token") ?? Environment.GetEnvironmentVariable("FROG_REGISTRY_TOKEN");
 
         Directory.CreateDirectory(root);
@@ -387,26 +318,26 @@ internal sealed partial class Cli
         }
         catch (System.Net.HttpListenerException exception)
         {
-            throw new FrogPackageException($"Impossible d'écouter sur {host}:{port} : {exception.Message}",
-                "Le port est peut-être pris : essayez --port 4874.");
+            throw new FrogPackageException($"Cannot listen on {host}:{port}: {exception.Message}",
+                "The port may be taken: try --port 4874.");
         }
 
         IReadOnlyList<FrogSearchHit> packages = await storage.SearchAsync("");
         if (_out.Interactive)
         {
             _out.Line();
-            foreach (string line in Frogs.Banner(_out, "Registre Froglet en service", server.Address!.AbsoluteUri))
+            foreach (string line in Frogs.Banner(_out, "Froglet registry running", server.Address!.AbsoluteUri))
                 _out.Line(line);
             _out.Line();
         }
         else
         {
-            _out.Line($"Registre Froglet en service sur {server.Address!.AbsoluteUri}");
+            _out.Line($"Froglet registry running on {server.Address!.AbsoluteUri}");
         }
-        _out.Line($"  {_out.Bold("Stockage")}      {DisplayPath(root)} · {FrogFormat.Count(packages.Count, "paquet", "paquets")}");
-        _out.Line($"  {_out.Bold("Publication")}   {(token is null ? _out.Yellow("ouverte à tous (pas de --token)") : "protégée par jeton")}");
-        _out.Line($"  {_out.Bold("Pour l'utiliser")} {Code($"frog add <paquet> --registry {server.Address.AbsoluteUri.TrimEnd('/')}")}");
-        _out.Line(_out.Dim("  Ctrl+C pour arrêter."));
+        _out.Line($"  {_out.Bold("Storage")}     {DisplayPath(root)} · {FrogFormat.Count(packages.Count, "package", "packages")}");
+        _out.Line($"  {_out.Bold("Publishing")}  {(token is null ? _out.Yellow("open to anyone (no --token)") : "token required")}");
+        _out.Line($"  {_out.Bold("To use it")}   {Code($"frog add <package> --registry {server.Address.AbsoluteUri.TrimEnd('/')}")}");
+        _out.Line(_out.Dim("  Ctrl+C to stop."));
         _out.Line();
 
         TaskCompletionSource stopped = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -417,7 +348,7 @@ internal sealed partial class Cli
         };
         await stopped.Task;
         _out.Line();
-        _out.Line(_out.Dim("  Registre arrêté."));
+        _out.Line(_out.Dim("  Registry stopped."));
         return 0;
     }
 
@@ -429,12 +360,12 @@ internal sealed partial class Cli
     /// </summary>
     private int Showcase()
     {
-        foreach (string line in Frogs.Banner(_out, "le gestionnaire de paquets de Froglet", "bibliothèques, versions, registre"))
+        foreach (string line in Frogs.Banner(_out, "the Froglet package manager", "libraries, versions, registries"))
             _out.Line(line);
         _out.Line();
-        Succeed("Installé", [_out.Green("+ ") + "json " + _out.Dim("1.2.0"), _out.Green("+ ") + "texte " + _out.Dim("0.3.1"),
-            _out.Dim("2 paquets en 0,4 s")]);
-        foreach (string line in Frogs.Beside(Frogs.Sad(_out), ["", _out.Bold(_out.Red("Impossible de résoudre les dépendances"))]))
+        Succeed("Installed", [_out.Green("+ ") + "json " + _out.Dim("1.2.0"), _out.Green("+ ") + "text " + _out.Dim("0.3.1"),
+            _out.Dim("2 packages in 0.4 s")]);
+        foreach (string line in Frogs.Beside(Frogs.Sad(_out), ["", _out.Bold(_out.Red("Cannot resolve the dependencies"))]))
             _out.Line(line);
         _out.Line();
 
@@ -447,24 +378,24 @@ internal sealed partial class Cli
             {
                 bool hopping = frame == 2;
                 foreach (string line in scene.Render(frame * 7, stops[frame], hopping ? 2 : -1, 2, 6, frame == 3 ? 2 : 0,
-                             stops[frame] / (double)last, frame < 3 ? "Résolution des dépendances" : "Téléchargement",
-                             frame < 3 ? "json" : "texte 0.3.1"))
+                             stops[frame] / (double)last, frame < 3 ? "Resolving dependencies" : "Downloading",
+                             frame < 3 ? "json" : "text 0.3.1"))
                     _out.Line(line);
                 _out.Line();
             }
             return 0;
         }
 
-        using RiverLoader loader = new(_out, "Résolution des dépendances");
-        string[] labels = ["Résolution des dépendances", "Téléchargement", "Installation"];
+        using RiverLoader loader = new(_out, "Resolving dependencies");
+        string[] labels = ["Resolving dependencies", "Downloading", "Installing"];
         for (int step = 0; step <= 60; step++)
         {
             double progress = step / 60.0;
-            loader.Report(progress, labels[Math.Min(2, (int)(progress * 3))], $"paquet_{step / 8}");
+            loader.Report(progress, labels[Math.Min(2, (int)(progress * 3))], $"package_{step / 8}");
             Thread.Sleep(70);
         }
         loader.Complete(success: true);
-        Succeed("Terminé", ["la grenouille a traversé"]);
+        Succeed("Done", ["the frog made it across"]);
         return 0;
     }
 }

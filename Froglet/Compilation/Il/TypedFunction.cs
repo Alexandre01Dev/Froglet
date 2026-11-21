@@ -3,11 +3,11 @@ using Froglet.Runtime;
 
 namespace Froglet.Compilation.Il;
 
-/// <param name="Nominal">
-/// Set only by the IL tier's refined lowering: the value is a user-defined type the generated module carries in
-/// a .NET type of its own (<see cref="ClrType"/>) rather than as a <see cref="FletValue"/>. The C backend never
-/// sees one, since it lowers without refinement.
-/// </param>
+/// <remarks>
+/// <c>Nominal</c> is set only by the IL tier's refined lowering: the value is a user-defined type the generated
+/// module carries in a .NET type of its own (<c>ClrType</c>) rather than as a <see cref="FletValue"/>. The C
+/// backend never sees one, since it lowers without refinement.
+/// </remarks>
 internal readonly record struct IlValueType(
     Type ClrType,
     FletNumericType? NumericType,

@@ -138,6 +138,10 @@ internal sealed partial class BytecodeCompiler
                 ? FletTypeFacts.MakeResultType(successType, errorType)
                 : null;
         }
+        if (TryJoinCovariantInstances(left, right, out string? joinedInstance))
+        {
+            return joinedInstance;
+        }
         if (left == FletTypeFacts.Any || right == FletTypeFacts.Any)
         {
             return FletTypeFacts.Any;
