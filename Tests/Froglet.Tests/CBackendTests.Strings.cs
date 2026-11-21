@@ -256,6 +256,21 @@ public sealed partial class CBackendTests
             return checksum + last.length + seen.length * 1000 + kept.length * 100000;
         }
         """, 40)]
+    // str, interpolation and print cut a string longer than one rendering may be (16 384 characters with the
+    // marker), one unit sooner when the cut would split a surrogate pair.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            String plain = "a";
+            while (plain.length < 20000) { plain = plain + plain; }
+            String astral = "a";
+            while (astral.length < 20000) { astral = astral + "😀"; }
+            Int checksum = str(plain).length * 10 + str(astral).length;
+            checksum = checksum * 100 + "${plain}".length % 97;
+            if (str(plain).endsWith("<output-limit>")) { checksum += 1; }
+            if (str("short") == "short") { checksum += 2; }
+            return checksum + iterations;
+        }
+        """, 1)]
     public void StringsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 
@@ -525,6 +540,9 @@ public sealed partial class CBackendTests
             fun kernel(iterations: Int): Int {
                 if (iterations > 1) {
                     print("héllo", iterations, true, "😀" + str(-iterations));
+                    String long = "ab";
+                    while (long.length < 17000) { long = long + long; }
+                    print(long.substring(0, 5), long);
                     print();
                     print("a" + "b");
                 }

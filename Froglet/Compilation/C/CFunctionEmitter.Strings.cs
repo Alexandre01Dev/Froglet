@@ -246,13 +246,14 @@ internal sealed partial class CFunctionEmitter
         int argument = depth - 1;
         IlValueType type = Effective(state, argument);
 
-        // A string is its own display string, and the slot already holds it, lent or owned.
-        if (type.IsString)
-            return true;
-
         string? cType = CValueModel.TryGetCType(module, type);
         if (!TryPeek(state, argument, out string? value, out reason))
             return false;
+
+        // A string is its own display string — unless it is longer than one rendering may be, when the
+        // virtual machine cuts it: froglet_text_display.
+        if (type.IsString)
+            return TryStoreOwnedCall(index, argument, $"froglet_text_display({value}, status)", out reason);
 
         if (cType == "bool")
             return TryStoreOwnedCall(index, argument, $"froglet_text_from_bool({value})", out reason);

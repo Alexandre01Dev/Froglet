@@ -350,6 +350,44 @@ static inline FrogletValue froglet_text_from_bool(bool value) {
     return froglet_from_text(text);
 }
 
+/*
+ * The display string of a String, which is `str` of it and what `print` writes: the string itself, unless it
+ * is longer than FletValueDisplayContext lets one rendering be — 16 384 characters with the 14 of the
+ * `<output-limit>` marker — when it is cut there, one unit sooner if the cut would split a surrogate pair,
+ * and the marker appended. The virtual machine's interpolation goes through the same rendering, so a long
+ * string interpolated is cut the same way.
+ */
+#define FROGLET_DISPLAY_LIMIT ((int64_t)(16384 - 14))
+
+static inline int64_t froglet_text_display_prefix(const FrogletString *text) {
+    int64_t prefix = FROGLET_DISPLAY_LIMIT;
+    uint16_t last = froglet_text_unit(text, prefix - 1);
+    if (last >= 0xD800u && last <= 0xDBFFu)
+        prefix--;
+    return prefix;
+}
+
+static inline FrogletValue froglet_text_display(FrogletValue value, FrogletStatus *status) {
+    FrogletString *text = froglet_as_text(value);
+    if (text->length <= FROGLET_DISPLAY_LIMIT)
+        return froglet_retain(value);
+    static const char marker[] = "<output-limit>";
+    int64_t prefix = froglet_text_display_prefix(text);
+    FrogletString *cut = froglet_text_allocate(prefix + 14, text->wide, status);
+    if (cut == NULL)
+        return froglet_null();
+    froglet_text_copy(cut, 0, text, 0, prefix);
+    for (int64_t index = 0; index < 14; index++) {
+        if (cut->wide)
+            froglet_text_wide_units(cut)[prefix + index] = (uint8_t)marker[index];
+        else
+            froglet_text_bytes(cut)[prefix + index] = (uint8_t)marker[index];
+    }
+    cut->length = prefix + 14;
+    froglet_text_canonicalise(cut);
+    return froglet_from_text(cut);
+}
+
 /* `left + right` for two strings it borrows: a new string, or one of them when the other is empty. */
 static inline FrogletValue froglet_text_concat(FrogletValue left, FrogletValue right, FrogletTextBuffer *into,
         FrogletStatus *status) {
@@ -805,9 +843,11 @@ static inline void froglet_print_i64(int64_t value) {
  */
 static inline void froglet_print_text(FrogletValue value) {
     const FrogletString *text = froglet_as_text(value);
-    for (int64_t index = 0; index < text->length; index++) {
+    /* Cut as its display string is: see froglet_text_display. */
+    int64_t length = text->length <= FROGLET_DISPLAY_LIMIT ? text->length : froglet_text_display_prefix(text);
+    for (int64_t index = 0; index < length; index++) {
         uint32_t point = froglet_text_unit(text, index);
-        if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < text->length) {
+        if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < length) {
             uint32_t low = froglet_text_unit(text, index + 1);
             if (low >= 0xDC00u && low <= 0xDFFFu) {
                 point = 0x10000u + ((point - 0xD800u) << 10) + (low - 0xDC00u);
@@ -832,6 +872,8 @@ static inline void froglet_print_text(FrogletValue value) {
             fputc((int)(0x80u | (point & 0x3Fu)), stdout);
         }
     }
+    if (length < text->length)
+        fputs("<output-limit>", stdout);
 }
 
 /* ------------------------------------------------------------------------------------------------------
