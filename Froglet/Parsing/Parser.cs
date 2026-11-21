@@ -788,9 +788,13 @@ internal sealed partial class Parser
         SyntaxToken? overrideKeyword = null;
         SyntaxToken? abstractKeyword = null;
         SyntaxToken? staticKeyword = null;
-        while (Current.Kind is SyntaxKind.OverrideKeyword or SyntaxKind.AbstractKeyword or SyntaxKind.StaticKeyword)
+        SyntaxToken? asyncKeyword = null;
+        while (Current.Kind is SyntaxKind.OverrideKeyword or SyntaxKind.AbstractKeyword or SyntaxKind.StaticKeyword ||
+               IsAsyncModifier(0))
         {
-            if (Current.Kind == SyntaxKind.OverrideKeyword)
+            if (IsAsyncModifier(0))
+                asyncKeyword = NextToken();
+            else if (Current.Kind == SyntaxKind.OverrideKeyword)
                 overrideKeyword = NextToken();
             else if (Current.Kind == SyntaxKind.AbstractKeyword)
                 abstractKeyword = NextToken();
@@ -855,7 +859,8 @@ internal sealed partial class Parser
             returnTypeColon,
             returnType,
             body,
-            typeParameters: typeParameters);
+            typeParameters: typeParameters,
+            asyncKeyword: asyncKeyword);
     }
 
     /// <summary>
@@ -927,7 +932,8 @@ internal sealed partial class Parser
     private bool IsFunctionDeclarationStart() =>
         Current.Kind == SyntaxKind.FunKeyword && Peek(1).Kind == SyntaxKind.IdentifierToken ||
         Current.Kind is SyntaxKind.OverrideKeyword or SyntaxKind.AbstractKeyword or SyntaxKind.StaticKeyword &&
-        Enumerable.Range(1, 3).Any(offset => Peek(offset).Kind == SyntaxKind.FunKeyword);
+        Enumerable.Range(1, 3).Any(offset => Peek(offset).Kind == SyntaxKind.FunKeyword) ||
+        IsAsyncFunctionDeclarationStart();
 
     private ConstructorDeclarationSyntax ParseConstructorDeclaration()
     {
@@ -988,9 +994,10 @@ internal sealed partial class Parser
         }
 
         MatchToken(SyntaxKind.CloseParenthesisToken);
+        SyntaxToken? asyncKeyword = IsAsyncModifier(0) ? NextToken() : null;
         SkipSeparators();
         BlockStatementSyntax body = ParseRequiredBlock("event declaration");
-        return new EventDeclarationSyntax(onKeyword, pathSegments, parameters, body);
+        return new EventDeclarationSyntax(onKeyword, pathSegments, parameters, body, asyncKeyword);
     }
 
     private EventContractDeclarationSyntax ParseEventContractDeclaration()
@@ -1160,7 +1167,7 @@ internal sealed partial class Parser
 
     private bool IsTypeFirstVariableDeclarationStart()
     {
-        if (Current.Kind is not SyntaxKind.IdentifierToken and not SyntaxKind.FunKeyword)
+        if (Current.Kind is not SyntaxKind.IdentifierToken and not SyntaxKind.FunKeyword || IsAwaitExpressionStart())
             return false;
 
         int offset = GetTypeReferenceTokenLength(0);
@@ -1329,6 +1336,10 @@ internal sealed partial class Parser
             SyntaxToken refKeyword = NextToken();
             left = new ReferenceExpressionSyntax(refKeyword, ParseBinaryExpression(7));
         }
+        else if (IsAwaitExpressionStart())
+        {
+            left = ParsePostfixOperators(ParseAwaitExpression(), stopBeforePropagation: false);
+        }
         else if (unaryPrecedence != 0 && unaryPrecedence >= parentPrecedence)
         {
             SyntaxToken operatorToken = NextToken();
@@ -1380,12 +1391,16 @@ internal sealed partial class Parser
         Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "with" &&
         Peek(1).Kind == SyntaxKind.OpenBraceToken;
 
-    private ExpressionSyntax ParsePostfixExpression()
-    {
-        ExpressionSyntax expression = ParsePrimaryExpression();
+    private ExpressionSyntax ParsePostfixExpression(bool stopBeforePropagation = false) =>
+        ParsePostfixOperators(ParsePrimaryExpression(), stopBeforePropagation);
 
-        while (Current.Kind is SyntaxKind.DotToken or SyntaxKind.QuestionDotToken or SyntaxKind.QuestionToken or
-               SyntaxKind.OpenParenthesisToken or SyntaxKind.OpenBracketToken || IsRecordWithStart())
+    // stopBeforePropagation leaves a trailing `?` to the caller: an await operand stops there, so that
+    // `await load()?` propagates the awaited Result rather than trying to propagate the Future.
+    private ExpressionSyntax ParsePostfixOperators(ExpressionSyntax expression, bool stopBeforePropagation)
+    {
+        while (Current.Kind is SyntaxKind.DotToken or SyntaxKind.QuestionDotToken or SyntaxKind.OpenParenthesisToken or
+               SyntaxKind.OpenBracketToken || Current.Kind == SyntaxKind.QuestionToken && !stopBeforePropagation ||
+               IsRecordWithStart())
         {
             if (IsRecordWithStart())
             {
@@ -1481,6 +1496,9 @@ internal sealed partial class Parser
 
         if (Current.Kind == SyntaxKind.FunKeyword)
             return ParseAnonymousFunction();
+
+        if (IsAsyncLambdaStart())
+            return ParseAnonymousFunction(NextToken());
 
         if (Current.Kind == SyntaxKind.IfKeyword)
         {

@@ -19,7 +19,7 @@ internal sealed partial class BytecodeCompiler
     {
         BlockStatementSyntax body = syntax.Body ?? MakeExpressionBody(syntax.ExpressionBody!);
         FunctionBuilder builder = CreateClosureBuilder($"$lambda:{_functionBuilders.Count}", syntax.Parameters,
-            syntax.ReturnType, body, parameterTypeNames);
+            syntax.ReturnType, body, parameterTypeNames, syntax.IsAsync);
         Emit(OpCode.MakeClosure, builder.Id, syntax.Span);
     }
 
@@ -48,7 +48,7 @@ internal sealed partial class BytecodeCompiler
         VariableSymbol binding = AllocateTemporary("local-function", null) with { IsReadOnly = true };
         _scopes[^1].Add(name, binding);
         FunctionBuilder builder = CreateClosureBuilder($"$local:{_functionBuilders.Count}:{name}", syntax.Parameters,
-            syntax.ReturnType, syntax.Body!);
+            syntax.ReturnType, syntax.Body!, declaredAsync: syntax.IsAsync);
         ReserveFreshLoopCell(binding, syntax.Span, includeGlobal: _loopContexts.Count > 0);
         Emit(OpCode.MakeClosure, builder.Id, syntax.Span);
         EmitStore(binding, syntax.Span);
@@ -56,11 +56,14 @@ internal sealed partial class BytecodeCompiler
 
     private FunctionBuilder CreateClosureBuilder(string name, IReadOnlyList<ParameterSyntax> parameters,
         TypeReferenceSyntax? returnType, BlockStatementSyntax body,
-        IReadOnlyList<string?>? parameterTypeNames = null)
+        IReadOnlyList<string?>? parameterTypeNames = null, bool declaredAsync = false)
     {
         ValidateParameters(parameters);
         ValidateParameterDefaults(parameters, allowDefaults: false);
         ValidateTypeReference(returnType);
+        (returnType, BlockStatementSyntax? asyncBody) =
+            PrepareFunctionSignature(declaredAsync, returnType, body, name, body.Span);
+        body = asyncBody!;
         FunctionBuilder builder = new(_functionBuilders.Count, name, parameters, body, _currentModule, returnType,
             parameterTypeNames: parameterTypeNames is null
                 ? null

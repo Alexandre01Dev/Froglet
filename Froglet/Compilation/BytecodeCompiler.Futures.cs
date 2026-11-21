@@ -335,16 +335,4 @@ internal sealed partial class BytecodeCompiler
         lambda.Parameters.Count == 1 && !lambda.Parameters[0].IsReference &&
         (lambda.Parameters[0].Type is not { } annotation ||
          IsTypeAssignableTo(argumentType, ResolveVisibleTypeName(_currentModule, annotation.Name)));
-
-    private bool TryCompileLoweredAsyncStatement(StatementSyntax statement)
-    {
-        if (statement is not FutureCompletionStatementSyntax completion)
-            return false;
-        if (!TryLookupVariable(completion.Future.Text, out VariableSymbol? future) || future is null)
-            throw new InvalidOperationException($"The completed future '{completion.Future.Text}' is unbound.");
-        EmitLoad(future, completion.Span);
-        CompileExpression(completion.Result);
-        Emit(OpCode.CompleteFuture, completion.Span);
-        return true;
-    }
 }
