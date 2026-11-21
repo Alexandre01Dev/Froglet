@@ -736,3 +736,65 @@ collection between columns provoked it on every object and closure kernel. The r
 compiled function held alive as a workaround. The bug was fixed afterwards in `dea9ee5a`: the method table
 now belongs to the context lease, which the generated type holds, so it lives as long as the code can be
 called and no longer, and the suite now keeps only the delegate.
+
+### Sum types and errors natively, 2026-11-21
+
+```
+dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel enums,optional,result,exceptions,sort
+```
+
+All five kernels were refused natively before this work: `FLETC1501` on `Shape`, on `Null` (twice), on
+`Result<Int, String>` and on a `String` constant. Medians over three runs, in ms:
+
+| Kernel | C# | Native C | C by hand | vs hand C | vs C# |
+|---|---|---|---|---|---|
+| `enums` | 0.894 | **0.125** | 0.159 | **0.79** | 0.14 |
+| `optional` | 0.420 | **0.466** | 0.399 | **1.17** | 1.11 |
+| `exceptions` | 26.83 | **0.622** | 0.501 (error codes) | **1.24** | 0.023 |
+| `sort` | 1.11–1.62 | **1.37–1.65** | 0.913 | 1.50 | ≈1.2 |
+| `result` | 0.989 | refused (`String`) | 0.131 | — | — |
+
+Zero bytes allocated per iteration on the first three; C# allocates 2.1 MB on `enums` and 1.6 MB on
+`exceptions`. The `setjmp`/`longjmp` version of the exceptions kernel, by hand, is 126 ms: 200 times the
+native figure.
+
+How, each step written by hand in C first and timed against the hand-written kernel:
+
+1. **An enum is a value struct.** One whose payloads are all scalars is `flet_enum_N_value`, a tag and the
+   payload fields laid out by payload index, passed and returned by value. clang takes it apart into registers
+   the way it does a hand-written tagged union, which is why it comes out *ahead* of the hand C: by hand, 0.12 ms
+   with the payload arithmetic still dynamic against 0.15 ms. A `Result` built from a scalar is a precise
+   struct — `Ok(Int)` is a `Result<Int, Never>` — converted field by field into the declared instantiation.
+   Everything else (a nullable enum, one in an `Any`, a payload holding a record, a `Result` at a join) is a
+   boxed cell under its variant's static definition, which shares the record cell's release and equality.
+2. **`Int?` is the 16-byte dynamic value it already was.** By hand it was level with the hand-written
+   `{bool, int64_t}` struct (0.40 against 0.39 ms), so it got no struct of its own. What the first emission
+   lost was in the null test: `x == null` went through `froglet_equals`; it is now a kind test. A check of a
+   call's result against the callee's own return type is no longer repeated, now that the callee enforces
+   its return contract between two dynamic values (FLET2006), which it did not before.
+3. **Exceptions travel in the status.** A failure inside a `try` body jumps to a landing pad of its own
+   instead of the epilogue: an uncatchable failure (out of memory, a kind mismatch) still goes to the
+   epilogue, the loops being left settle what they deferred, and records the handler reads that are still
+   taken apart into C variables are put back into cells. Every frame's epilogue still releases what it holds,
+   which `longjmp` skips. The interpreter's caught-error stack is reproduced exactly, and kept only when a
+   bare rethrow that can run exists in the module: keeping it was a third of the distance to the hand C.
+
+`sort` is over 1.3x for a reason outside sum types: it was refused only for its `Void` call, and the
+remaining gap is the four list bounds checks per inner iteration of `partition`, which the hand C does not
+make. Without them the same emitted C measures 1.07 ms, 1.17x. They are not provably redundant —
+`partition` reads `values[high]` but never `values[low]`, so a negative `low` must fail inside the loop as it
+does in the interpreter — and removing them is loop versioning in `CLoopFacts`, not a change of representation.
+
+`result` waits for the native `String` (the strings session's branch): its payload is a string and its
+match reads `message.length`. Its Result shape itself — `?` propagation, Ok and Err matched — is covered
+by the differential tests with `Result<Int, Int>`.
+
+Found along the way, and fixed with a test each: a `Jump` into a label whose top slot the lowering widened
+to `Any` did not box the value it carried (a `match` with an `Int` arm and an `Any` arm read the wrong
+slot); a nullable record contract (`Vec?`) refused null; return and parameter contracts between two dynamic
+values were not checked; a jump the lowering proved unreachable still produced a label. Three findings about
+the other tiers, not changed here: a `break` out of a `try` body leaves the interpreter's handler installed
+until the function returns (the IL tier leaves the region, so the two disagree; native refuses it,
+`FLETC1511`); the interpreter does not pop its caught-error stack on a `return` from a catch, so a later bare
+`throw` can rethrow a stale error (native reproduces it); and the IL tier rethrows `throw "text"` as the
+string itself, where the interpreter makes an Error with FLET4000, so the IL's `catch (Error)` misses it.

@@ -1185,9 +1185,10 @@ internal sealed partial class CFunctionEmitter
     }
 
     /// <summary>
-    /// Starts a handler: every landing pad of its body, then the handler itself, which takes the failure out
-    /// of the status into the error slot and onto the caught-error stack. A handler no failure can reach has
-    /// no label at all — C would reject one nothing jumps to — and its code is left unreachable.
+    /// Starts a handler: every landing pad of its body — each has taken the failure out of the status into the
+    /// error slot — then the handler itself, which pushes it onto the caught-error stack where that stack is
+    /// kept. A handler no failure can reach has no label at all — C would reject one nothing jumps to — and its
+    /// code is left unreachable.
     /// </summary>
     private bool TryEnterHandler(int index, FlowState state, out FletCFallbackReason? reason)
     {
@@ -1227,8 +1228,9 @@ internal sealed partial class CFunctionEmitter
 
     /// <summary>
     /// Points the failure exits an instruction just emitted at a landing pad for its handler, and writes the
-    /// pad: a failure no handler may catch goes on to the epilogue; otherwise the loops being left settle what
-    /// they deferred and the records the handler will read are put into cells, as they would be at a label.
+    /// pad: a failure no handler may catch goes on to the epilogue; otherwise it leaves the status for the error
+    /// slot, the loops being left settle what they deferred, and the records the handler will read are put into
+    /// cells, as they would be at a label.
     /// </summary>
     private void RouteFailuresToHandler(int index, int start, int handler,
         Dictionary<int, VirtualRecord> virtualLocals)
