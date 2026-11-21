@@ -27,6 +27,13 @@ public sealed record FletCCompilationResult(string? Source, string? EntryPointNa
     public IReadOnlyList<string> NativeLibraries =>
         Externs.Select(declaration => declaration.Library).Distinct(StringComparer.Ordinal).ToArray();
 
+    /// <summary>
+    /// For a program compiled with an entry function: that function's C name. It is static, like every
+    /// function but the entry point, so the code that calls it after the top-level code belongs in the same
+    /// translation unit.
+    /// </summary>
+    public string? EntryFunctionName { get; init; }
+
     internal static FletCCompilationResult Success(
         string source, string entryPointName, IReadOnlyList<FletExternFunction> externs) =>
         new(source, entryPointName, null) { Externs = externs };
@@ -127,7 +134,9 @@ public sealed class FletCCompiler
 
     /// <summary>
     /// Emits a whole program: its top-level code as one function the host calls once, every function that
-    /// code reaches, and its globals as C variables.
+    /// code reaches, and its globals as C variables. With <paramref name="entryFunction"/>, that function and
+    /// everything it reaches are emitted too, for a host that calls it once the top-level code has run (as
+    /// <c>frog run --native</c> calls <c>main</c>); its C name is <see cref="FletCCompilationResult.EntryFunctionName"/>.
     /// </summary>
     /// <remarks>
     /// <para>
@@ -147,8 +156,29 @@ public sealed class FletCCompiler
     /// cell outlives the program.
     /// </para>
     /// </remarks>
-    public FletCCompilationResult CompileProgram()
+    public FletCCompilationResult CompileProgram(string? entryFunction = null)
     {
+        int entryFunctionId = -1;
+        if (entryFunction is not null)
+        {
+            for (int index = 0; index < _module.Functions.Count; index++)
+            {
+                if (!string.Equals(_module.Functions[index].Name, entryFunction, StringComparison.Ordinal))
+                    continue;
+                if (entryFunctionId >= 0)
+                {
+                    return FletCCompilationResult.Unsupported(new FletCFallbackReason(
+                        "FLETC1506", $"Froglet function name '{entryFunction}' is ambiguous."));
+                }
+                entryFunctionId = index;
+            }
+            if (entryFunctionId < 0)
+            {
+                return FletCCompilationResult.Unsupported(new FletCFallbackReason(
+                    "FLETC1507", $"Froglet function '{entryFunction}' was not found."));
+            }
+        }
+
         FletFunction initializer = new("$module", 0, Array.Empty<FletParameterInfo>(), 0, Froglet.Runtime.FletTypeFacts.Void);
         TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host);
         if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer,
@@ -162,7 +192,10 @@ public sealed class FletCCompiler
         Dictionary<int, TypedFunction> typedFunctions = new() { [initializerId] = typedInitializer! };
         TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host,
             GlobalTypesForFunctions(typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)));
-        foreach (int functionId in _loweredModule.CollectReachableFunctionIds(initializer))
+        HashSet<int> reachable = _loweredModule.CollectReachableFunctionIds(initializer);
+        if (entryFunctionId >= 0)
+            reachable.UnionWith(_loweredModule.CollectReachableFunctionIds(entryFunctionId));
+        foreach (int functionId in reachable)
         {
             if (!functionLowerer.TryLower(_module.Functions[functionId], out TypedFunction? typed,
                     out FletIlFallbackReason? reason))
@@ -173,7 +206,10 @@ public sealed class FletCCompiler
             typedFunctions.Add(functionId, typed!);
         }
 
-        return EmitUnit(typedFunctions, initializerId, program: true);
+        FletCCompilationResult result = EmitUnit(typedFunctions, initializerId, program: true);
+        return result.IsSuccess && entryFunctionId >= 0
+            ? result with { EntryFunctionName = CTypeNames.FunctionName(_module.Functions[entryFunctionId].Name, entryFunctionId) }
+            : result;
     }
 
     /// <summary>
