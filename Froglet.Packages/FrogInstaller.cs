@@ -68,6 +68,9 @@ public sealed class FrogInstallRequest
 
     /// <summary>How native libraries are downloaded and built (<see cref="FrogNativeInstaller"/>).</summary>
     public FrogNativeOptions Native { get; init; } = new();
+
+    /// <summary>Checks Git sources out (<c>dependency x git+…@v1.2.0</c>); null refuses them (<see cref="FrogGitSources"/>).</summary>
+    public IFrogGitFetcher? Git { get; init; }
 }
 
 /// <summary>A package whose installed version changed: <see cref="From"/> is null when added, <see cref="To"/> when removed.</summary>
@@ -170,6 +173,9 @@ public static class FrogInstaller
         IReadOnlyList<FletProjectDependency> roots = project.Manifest.Dependencies;
         FletDependencyLock? current = project.ReadLock();
         List<string> warnings = [];
+        // Git-first packages are served next to the registry's, from their repositories.
+        IFrogRegistry registry = FrogGitSources.Wrap(request.Registry, request.Git, request.Cache, roots, current);
+        FrogGitSources? git = registry as FrogGitSources;
 
         bool mustResolve = current is null || !current.MatchesManifest(roots) || request.Update is not null ||
                            request.Exact is { Count: > 0 };
@@ -188,7 +194,9 @@ public static class FrogInstaller
             }
 
             request.Progress?.Report(FrogPhase.Resolve, 0, "reading the registry");
-            resolution = await FrogResolver.ResolveAsync(roots, request.Registry, new FrogResolveOptions
+            IReadOnlyList<FletProjectDependency> resolverRoots =
+                git is null ? roots : await git.PrepareAsync(roots, cancellationToken).ConfigureAwait(false);
+            resolution = await FrogResolver.ResolveAsync(resolverRoots, registry, new FrogResolveOptions
             {
                 Preferred = preferred,
                 Locked = current?.Packages.ToDictionary(package => package.Name, package => package.Version, StringComparer.Ordinal) ??
@@ -199,7 +207,7 @@ public static class FrogInstaller
                 IndexRead = (read, known, name) =>
                     request.Progress?.Report(FrogPhase.Resolve, Math.Min(0.95, read / (double)Math.Max(known + 1, 2)), name)
             }, cancellationToken).ConfigureAwait(false);
-            resolved = resolution.ToLock();
+            resolved = git is null ? resolution.ToLock() : git.Annotate(resolution.ToLock());
             request.Progress?.Report(FrogPhase.Resolve, 1, FrogFormat.Count(resolved.Packages.Count, "package", "packages"));
         }
         else
@@ -235,7 +243,7 @@ public static class FrogInstaller
             request.Progress?.Report(FrogPhase.Download, index / (double)toInstall.Count, $"{package.Name} {package.Version}");
             if (!request.Cache.TryRead(package.Integrity, out byte[] archive))
             {
-                archive = await request.Registry.DownloadAsync(package.Name, package.Version, cancellationToken).ConfigureAwait(false);
+                archive = await registry.DownloadAsync(package.Name, package.Version, cancellationToken).ConfigureAwait(false);
                 string actual = FrogArchive.Integrity(archive);
                 if (actual != package.Integrity)
                 {

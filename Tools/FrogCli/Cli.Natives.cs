@@ -11,6 +11,41 @@ namespace Froglet.Cli;
 /// </summary>
 internal sealed partial class Cli
 {
+    private FrogGitFetcher? _gitFetcher;
+
+    /// <summary>The Git fetcher of the running command, shared so a source <c>frog add</c> read is not fetched twice.</summary>
+    private FrogGitFetcher GitFetcher => _gitFetcher ??= new FrogGitFetcher();
+
+    /// <summary>Disposes the command's Git checkouts when the outermost command using them ends.</summary>
+    private readonly struct GitScope : IDisposable
+    {
+        private readonly Cli? _owner;
+
+        public GitScope(Cli cli) => _owner = cli._gitFetcher is null ? cli : null;
+
+        public void Dispose()
+        {
+            if (_owner is null)
+                return;
+            _owner._gitFetcher?.Dispose();
+            _owner._gitFetcher = null;
+        }
+    }
+
+    /// <summary>The name a Git source's package gives itself, read from its manifest at the tag (or commit) asked for.</summary>
+    private async Task<string> GitPackageName(string spec)
+    {
+        if (!FletGitSource.TryParse(spec, out FletGitSource? source, out string? error))
+            throw new CliUsageException(error!);
+        FrogGitCheckout checkout = await GitFetcher.CheckoutAsync(source!, null, CancellationToken.None);
+        string manifest = Path.Combine(checkout.Directory, FletProjectManifest.DefaultFileName);
+        if (!File.Exists(manifest))
+            throw new FrogPackageException($"{source!.Spec} is not a Froglet package: it has no {FletProjectManifest.DefaultFileName}.");
+        FletPackageMetadata? metadata = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifest), manifest).Manifest?.Package;
+        return metadata?.Name ?? throw new FrogPackageException(
+            $"{source!.Spec} declares no 'name' in its {FletProjectManifest.DefaultFileName}, so it cannot be a dependency.");
+    }
+
     /// <summary>The install's native options from the command line; frog is the host that builds.</summary>
     private FrogNativeOptions NativeOptions(RiverLoader? loader)
     {

@@ -236,7 +236,7 @@ public static class FrogResolver
         {
             if (requirements.ContainsKey(root.Name))
                 throw new FrogResolutionException($"Dependency '{root.Name}' is declared twice.", null);
-            requirements[root.Name] = [(root.Range, new FrogRequirement(root.Range.Text, options.RootLabel))];
+            requirements[root.Name] = [(root.Range, new FrogRequirement(root.Requirement, options.RootLabel))];
         }
 
         // A root range written as an exact version names that version on purpose: the cooldown does not apply to it.
@@ -281,7 +281,7 @@ public static class FrogResolver
             packages.Add(new FrogResolvedPackage(name, version, dependencies));
         }
         return new FrogResolution(packages,
-            roots.ToDictionary(root => root.Name, root => root.Range.Text, StringComparer.Ordinal),
+            roots.ToDictionary(root => root.Name, root => root.Requirement, StringComparer.Ordinal),
             HeldBack(chosen), indexes);
 
         // Young versions newer than the chosen one that every final requirement on the package would accept.

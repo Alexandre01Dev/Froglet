@@ -51,6 +51,14 @@ public static class FrogPublishRules
         }
 
         ValidateNatives(package, files, name);
+
+        if (package.Dependencies.FirstOrDefault(dependency => dependency.Git is not null) is { } git)
+        {
+            throw new FrogPackageException(
+                $"'{name}' depends on '{git.Name}' from a Git repository ({git.Git!.Spec}); a registry package depends only " +
+                "on registry packages, so everything it needs comes from the registry and is checked by it.",
+                $"Publish '{git.Name}' to the registry and depend on a version range, or let users take '{name}' from Git too.");
+        }
     }
 
     /// <summary>

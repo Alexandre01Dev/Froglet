@@ -54,6 +54,12 @@ public sealed record FletLockedLibrary(
     /// brought in by another.
     /// </summary>
     public bool CargoAllowed { get; init; }
+
+    /// <summary>The Git source the package was taken from (<c>git+…@v1.2.0</c>), or null for a registry package.</summary>
+    public string? Source { get; init; }
+
+    /// <summary>The full commit hash <see cref="Source"/> resolved to; installs check that commit out.</summary>
+    public string? Commit { get; init; }
 }
 
 /// <summary>One downloaded native file recorded in <c>frog.lock</c>.</summary>
@@ -100,7 +106,7 @@ public sealed class FletDependencyLock
     public bool MatchesManifest(IReadOnlyList<FletProjectDependency> dependencies) =>
         dependencies.Count == Requires.Count &&
         dependencies.All(dependency => Requires.TryGetValue(dependency.Name, out string? range) &&
-                                       string.Equals(range, dependency.Range.Text, StringComparison.Ordinal));
+                                       string.Equals(range, dependency.Requirement, StringComparison.Ordinal));
 
     public byte[] ToBytes()
     {
@@ -156,6 +162,11 @@ public sealed class FletDependencyLock
                 }
                 if (package.CargoAllowed)
                     writer.WriteBoolean("cargoAllowed", true);
+                if (package.Source is not null)
+                {
+                    writer.WriteString("source", package.Source);
+                    writer.WriteString("commit", package.Commit);
+                }
                 writer.WriteEndObject();
             }
             writer.WriteEndObject();
@@ -187,7 +198,8 @@ public sealed class FletDependencyLock
                 {
                     Expect(FletPackageMetadataBuilder.IsValidPackageName(property.Name), $"invalid package name '{property.Name}'");
                     string range = property.Value.GetString() ?? "";
-                    Expect(FletVersionRange.TryParse(range, out _), $"invalid range '{range}' for '{property.Name}'");
+                    Expect(FletGitSource.LooksLikeGit(range) ? FletGitSource.TryParse(range, out _, out _) : FletVersionRange.TryParse(range, out _),
+                        $"invalid range '{range}' for '{property.Name}'");
                     Expect(requires.TryAdd(property.Name, range), $"'{property.Name}' is required twice");
                 }
             }
@@ -238,7 +250,9 @@ public sealed class FletDependencyLock
                     capabilities.Count == 0 ? null : FletCapabilities.Normalize(capabilities))
                 {
                     NativeFiles = ReadNativeFiles(entry, name),
-                    CargoAllowed = ReadCargoAllowed(entry, name)
+                    CargoAllowed = ReadCargoAllowed(entry, name),
+                    Source = ReadGitSource(entry, name, out string? commit),
+                    Commit = commit
                 });
             }
 
@@ -260,6 +274,19 @@ public sealed class FletDependencyLock
             error = exception.Message;
             return null;
         }
+    }
+
+    private static string? ReadGitSource(JsonElement entry, string name, out string? commit)
+    {
+        commit = null;
+        if (!entry.TryGetProperty("source", out JsonElement source))
+            return null;
+        string spec = source.ValueKind == JsonValueKind.String ? source.GetString()! : "";
+        Expect(FletGitSource.TryParse(spec, out FletGitSource? git, out _) && git!.Spec == spec, $"invalid Git source for '{name}'");
+        commit = RequiredString(entry, "commit", name);
+        Expect(commit.Length == 40 && commit.All(character => character is >= '0' and <= '9' or >= 'a' and <= 'f'),
+            $"invalid commit for '{name}'");
+        return spec;
     }
 
     private static bool ReadCargoAllowed(JsonElement entry, string name)

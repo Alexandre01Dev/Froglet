@@ -274,6 +274,16 @@ internal sealed partial class FletPackageMetadataBuilder
             return;
         }
         string rangeText = string.Join(' ', parts.Skip(2));
+        if (FletGitSource.LooksLikeGit(rangeText))
+        {
+            if (!FletGitSource.TryParse(rangeText, out FletGitSource? git, out string? gitError))
+            {
+                diagnostics.Report("FLET1516", $"Invalid Git source for '{name}': {gitError}", source, span);
+                return;
+            }
+            _dependencies.Add(new FletProjectDependency(name, FletVersionRange.Parse("*"), line) { Git = git });
+            return;
+        }
         if (!FletVersionRange.TryParse(rangeText, out FletVersionRange? range, out string? error))
         {
             diagnostics.Report("FLET1516", $"Invalid version range for '{name}': {error}", source, span);

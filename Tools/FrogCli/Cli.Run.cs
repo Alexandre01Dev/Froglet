@@ -218,6 +218,7 @@ internal sealed partial class Cli
     private async Task InstallBeforeRun(FrogProject project)
     {
         using RegistryScope scope = new(OpenRegistry(project));
+        using GitScope git = new(this);
         FrogInstallReport report;
         using (RiverLoader loader = new(_out, "Resolving dependencies"))
         {
@@ -231,6 +232,7 @@ internal sealed partial class Cli
                 Cooldown = _args.Flag("allow-new") ? TimeSpan.Zero : FrogCooldown.For(scope.Registry),
                 AllowedCapabilities = AllowedCapabilities(),
                 Native = NativeOptions(loader),
+                Git = GitFetcher,
                 ConfirmCapabilities = CanAsk
                     ? requests =>
                     {
