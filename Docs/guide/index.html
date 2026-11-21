@@ -30,9 +30,10 @@
   <div class="page-layout">
     <aside class="sidebar" aria-label="Navigation du guide">
       <details class="contents" open>
-        <summary>Dans ce guide <span class="chapter-count">15 chapitres</span></summary>
+        <summary>Dans ce guide <span class="chapter-count">16 chapitres</span></summary>
         <nav aria-label="Sommaire">
           <ol>
+            <li lang="en"><a href="#demarrer">Getting started</a></li>
             <li><a href="#depart">Langage</a></li>
             <li><a href="#pipeline">Pipeline</a></li>
             <li><a href="#premier-programme">Syntaxe</a></li>
@@ -63,10 +64,36 @@
           <span>Français · hors ligne</span>
         </div>
         <div class="quick-links">
-          <a class="quick-link primary" href="#premier-programme">Commencer par le code <span aria-hidden="true">↓</span></a>
+          <a class="quick-link primary" href="#demarrer" lang="en">Install frog and run a project <span aria-hidden="true">↓</span></a>
+          <a class="quick-link" href="#premier-programme">Commencer par le code <span aria-hidden="true">↓</span></a>
           <a class="quick-link" href="../index.html">Ouvrir la référence des symboles <span aria-hidden="true">↗</span></a>
         </div>
       </header>
+
+      <section class="chapter" id="demarrer" data-chapter lang="en">
+        <p class="chapter-index">00 / Getting started</p>
+        <h2>Install, create, run</h2>
+        <p><code>frog</code> is Froglet’s one command-line tool: it creates projects, runs, checks and tests them, explains diagnostics and manages packages. It is a single file that carries the .NET runtime, so nothing else needs installing.</p>
+        <pre><code class="language-text"># macOS and Linux
+curl -fsSL &lt;release address&gt;/install.sh | sh
+
+# Windows PowerShell
+irm &lt;release address&gt;/install.ps1 | iex</code></pre>
+        <p>The script installs <code>frog</code> into <code>~/.frog/bin</code> and asks before adding it to <code>PATH</code>. Then:</p>
+        <pre><code class="language-text">frog new hello
+cd hello
+frog run      # Hello, world!
+frog test     # 1 test passed</code></pre>
+        <p><code>frog new</code> writes a manifest, <code>main.flet</code>, a module with its test, a README and a <code>.gitignore</code>; <code style="white-space: nowrap">--template lib</code>, <code>game</code> or <code>web</code> starts a library to publish, a game loop, or a site served by the <code>http</code> module.</p>
+        <ul>
+          <li><code>frog run [file.flet]</code> runs the project, or any file on its own; <code style="white-space: nowrap">--il</code> and <code style="white-space: nowrap">--native</code> choose another tier.</li>
+          <li><code>frog check</code> compiles without running and shows every problem with the line it points at.</li>
+          <li><code>frog test</code> runs the <code>*_test.flet</code> files: each function named <code>test…</code> is a test, and fails by throwing.</li>
+          <li><code>frog explain FLET1202</code> says what a diagnostic means, with a failing program and its fix.</li>
+          <li><code>frog add json</code> adds a package; <code>frog help</code> lists everything.</li>
+        </ul>
+        <p class="note"><code>frog fmt</code> is not available yet: Froglet has no formatter, and frog will reuse the language server’s once it exists.</p>
+      </section>
 
       <section class="chapter" id="depart" data-chapter>
         <p class="chapter-index">01 / Le langage</p>

@@ -1,7 +1,8 @@
 # Froglet packages and the `frog` tool
 
-Froglet libraries are published, versioned and installed with **`frog`**, the package manager of the
-language. A project declares its dependencies with SemVer ranges in its existing `froglet.fletproj`; `frog`
+Froglet libraries are published, versioned and installed with **`frog`**, the one command-line tool of the
+language: it also creates projects (`frog new`), runs, checks and tests them (`frog run`, `frog check`,
+`frog test`) and explains diagnostics (`frog explain`); see [Running Froglet with `frog`](../Froglet/README.md#running-froglet-with-frog). A project declares its dependencies with SemVer ranges in its existing `froglet.fletproj`; `frog`
 resolves them against a registry, pins the result in a deterministic `frog.lock` with integrity hashes,
 unpacks the packages into `.frog/packages/`, and the compiler resolves `import` / `include` through them.
 
@@ -14,40 +15,59 @@ froglet.fletproj   ──frog install──▶   frog.lock          (committed: 
 
 **Why `frog`.** The mascot, the engine (FrogEngine) and the language (Froglet) are frogs; a four-letter
 command is quick to type and reads naturally (`frog add json`, `frog publish`). Like `cargo` or `go`, it is
-named after the ecosystem rather than after one task, which leaves room for more toolchain verbs — it already
-has `frog run`. Nothing else in the repository or on a usual `PATH` is called `frog`.
+named after the ecosystem rather than after one task, which is what let it become the whole toolchain. Nothing else
+in the repository or on a usual `PATH` is called `frog`; `Tools/FrogletCli` is only a deprecated alias of `frog run`.
 
 ## Installing `frog` (no .NET needed)
 
 `frog` ships as one self-contained executable per platform: the .NET runtime travels inside the file, so the
 people who use it — `frog run` included — install nothing else.
 
+For people who use it, one line:
+
+```bash
+curl -fsSL <release address>/install.sh | sh        # macOS, Linux
+irm <release address>/install.ps1 | iex             # Windows PowerShell
+```
+
+The script downloads `frog-<platform>.tar.gz` (`.zip` on Windows) from `FROG_DOWNLOAD_BASE`, by default the latest
+release of the repository on its GitLab, checks it against the `.sha256` published beside it, runs the binary
+once before installing it into `~/.frog/bin` (`$FROG_HOME/bin`), then asks on the terminal before adding that folder
+to `PATH` in the shell's startup file (`~/.zshrc`, `~/.bash_profile` on macOS or `~/.bashrc` on Linux, fish's
+`conf.d`, else `~/.profile`; the user PATH on Windows). `sh -s -- --yes` adds it without asking,
+`--no-modify-path` never writes, and without a terminal nothing is written: the line to add is printed instead.
+`--from <archive|binary|url>` installs a file already at hand, and Apple Silicon gets the arm64 build even from
+a Rosetta shell. Running it again replaces frog and never writes the PATH line twice.
+
+For people who build it:
+
 ```bash
 Tools/FrogCli/publish.sh                       # this machine's platform → artifacts/frog/<rid>/frog
 Tools/FrogCli/publish.sh osx-arm64 linux-x64 win-x64   # or: all
-installer/frog/install.sh                      # copies it to ~/.frog/bin and prints the PATH line
+installer/frog/install.sh                      # from a checkout: installs that build into ~/.frog/bin
 ```
 
-Building needs the .NET SDK; running does not. Each build is one file (about 35 MB, 30 MB as the
-`frog-<rid>.tar.gz` / `.zip` archive also produced), runs with invariant globalization, so it needs no ICU on
-minimal Linux systems either, and carries the JIT, so the VM and the IL tier both work. `osx-arm64`, `osx-x64`,
-`linux-x64`, `linux-arm64`, `win-x64` and `win-arm64` are supported targets; `install.sh` also accepts a
-downloaded archive and clears the macOS quarantine flag. During development, `dotnet run --project
-Tools/FrogCli -- <command>` still works.
+`publish.sh` leaves in `artifacts/frog/` exactly what a release offers: each archive, its `.sha256`, `install.sh`
+and `install.ps1`; publishing a release with those files is what makes the one-line install work. Building needs
+the .NET SDK; running does not. Each build is one file (about 35 MB, 30 MB as an archive), runs with invariant
+globalization, so it needs no ICU on minimal Linux systems either, and carries the JIT, so the VM and the IL tier
+both work. `osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64` and `win-arm64` are supported targets
+(musl Linux is not yet). During development, `dotnet run --project Tools/FrogCli -- <command>` still works.
 
 ## Quick start
 
 ```bash
-frog init weather          # a new project in ./weather (or `frog init` in the current folder)
+frog new weather           # a new project in ./weather (or `frog init` in an existing folder)
 cd weather
 frog add json              # adds `dependency json ^<latest>` and installs it
 frog run                   # installs if needed, compiles, runs on the VM
+frog test                  # runs the *_test.flet files
 ```
 
 Publishing a library:
 
 ```bash
-frog init text --lib       # text.flet holds the exported API
+frog new text --template lib   # text.flet holds the exported API, text_test.flet tests it
 frog publish --dry-run     # shows the archive without sending it
 frog publish               # to the configured registry (default: ~/.frog/registry)
 ```
@@ -197,7 +217,7 @@ registry serving the same bytes satisfies it (as with Go's `go.sum`).
 my-project/
   froglet.fletproj
   frog.lock
-  .frog/                 ← add to .gitignore (frog init does)
+  .frog/                 ← add to .gitignore (frog new and frog init do)
     state.json           what is unpacked, by integrity
     packages/
       json/              the json archive, unpacked
@@ -242,7 +262,12 @@ lock compile exactly as before.
 
 | Command | What it does |
 |---------|--------------|
-| `frog init [name] [--lib]` | Creates `froglet.fletproj`, `main.flet` (or `<name>.flet` + an example with `--lib`) and a `.gitignore` with `.frog/`. Without a name, in the current folder; with one, in a new folder. |
+| `frog new <name> [--template app\|lib\|game\|web]` | Creates a project in a new folder from a template: the manifest, `main.flet`, a module with its `*_test.flet`, a README and a `.gitignore` with `.frog/`. It runs and passes its tests as created. `--lib` is `--template lib`. |
+| `frog init [folder] [--template …]` | Makes a project of the current (or named) folder: one that already holds `.flet` files only gains a manifest and a `.gitignore`; an empty one gets the whole template. |
+| `frog check [file.flet…]` | Compiles without running: the project's entry points (the file `frog run` starts, `<name>.flet`, every test file) and all they import, or the files given. Prints each diagnostic with its source line. |
+| `frog test [file\|folder…] [--max-instructions N]` | Runs the `*_test.flet` files. Each top-level function named `test…` without parameters is a test, run on a fresh VM after the file's top-level code; it fails by throwing (the standard library has no `assert` yet). What a test prints is shown when it fails. |
+| `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
+| `frog fmt` | Not available yet: Froglet has no formatter, and frog will reuse the language server's. |
 | `frog add <package>[@range]…` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>`. The manifest edit is rolled back if the install fails. |
 | `frog remove <package>…` | Removes the lines, then installs (which prunes what is no longer needed). |
 | `frog install [--frozen]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). |
@@ -250,12 +275,13 @@ lock compile exactly as before.
 | `frog list` | The dependency tree from the lock, flagging packages that are not unpacked. |
 | `frog search <text>` | Searches names, keywords and descriptions (case- and accent-insensitive). |
 | `frog publish [--dry-run] [--token <token>]` | Checks that `<name>.flet` compiles, packs the project, publishes. Warns about a missing `froglet`, `description`, `license` or declared native file. |
-| `frog run [file.flet] [--vm\|--il\|--native] [--entry F] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
+| `frog run [file.flet] [--vm\|--il\|--native] [--entry F] [--port N] [--invoke E [--arg V]…] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
 | `frog help [command]`, `frog --version` | Help. |
 
 Global options: `--registry <url|folder>`, `--token <token>` (or `FROG_TOKEN`), `--plain` / `--no-color`.
-Exit codes: `0` success, `1` failure, `2` runtime error in `frog run`, `64` wrong usage.
+Exit codes: `0` success, `1` failure (a compile error, a failing test, an unknown code), `2` runtime error in
+`frog run`, `64` wrong usage.
 
 ### Running programs
 
@@ -272,7 +298,9 @@ and gets its dependencies installed first. `--help` only shows help when it is p
 When a tier refuses a program, frog says why (with the backend's reason code as a detail) and, on a
 terminal, offers to run it on the VM instead (`[Y/n]`); elsewhere it prints the `--vm` command and exits 1.
 An entry function's result (`--entry`, `startup … function`) is printed on every tier, so the tiers can be
-compared directly. A command-line run has no instruction budget unless `--max-instructions` sets one; the
+compared directly. A program that starts an `http` server keeps serving until Ctrl+C or SIGTERM, `--port` imposes
+the port of every server it starts (`0` picks a free one), and `--invoke e --arg v` dispatches events after
+initialization on the VM and the IL tier. A command-line run has no instruction budget unless `--max-instructions` sets one; the
 host's native-library opt-in is on, so `extern` works for libraries a project lists with `native`, and the
 files installed packages ship for the current platform are mapped to their logical names.
 
@@ -378,6 +406,7 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | Manifest lines, ranges, lockfile, installed-package view | `Froglet/ProjectSystem/` (`FletPackageMetadata*`, `FletVersionRange`, `FletDependencyLock`, `FletInstalledPackages`) |
 | Import resolution through packages | `Froglet/Compilation/SourceModuleGraph.cs` (`TryLocateModule`) |
 | Resolver, registries, server, archive, installer, publisher | `Froglet.Packages/` |
-| The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` |
-| Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs` |
+| Templates, test runner, diagnostic explanations | `Froglet.Packages/FrogTemplates.cs`, `FrogTestRunner.cs`, `FrogDiagnosticCatalog.cs` |
+| The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` and `install.ps1`; `Tools/FrogletCli` forwards to it |
+| Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs`, `FrogTemplateTests.cs`, `FrogTestRunnerTests.cs`, `FrogDiagnosticCatalogTests.cs` |
 | Sample | `Examples/FrogPackages/` |

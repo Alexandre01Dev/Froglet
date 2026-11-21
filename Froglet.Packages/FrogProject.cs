@@ -220,7 +220,8 @@ public static class FrogManifestEditor
         else
         {
             // The first dependency goes at the end, right under a closing comment such as the
-            // « # Dépendances » header frog init writes, otherwise after one blank line.
+            // "# Dependencies, added by 'frog add <package>':" header frog new and frog init write,
+            // otherwise after one blank line.
             while (lines.Count > 0 && lines[^1].Trim().Length == 0)
                 lines.RemoveAt(lines.Count - 1);
             if (lines.Count > 0 && !lines[^1].TrimStart().StartsWith('#'))
