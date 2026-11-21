@@ -208,6 +208,30 @@ public sealed partial class CBackendTests
             return loud.length * 10 + loud.indexOf("!");
         }
         """, 4)]
+    // Strings that stay in the frame are built on the stack. Here one is read across a branch, read again at the
+    // top of the next pass before it is rebuilt, and read after the loop; another escapes into a map key and a
+    // third into another local, and both of those must stay on the heap.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            String last = "x";
+            Map<String, Int> seen = Map<String, Int>();
+            String kept = "";
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                checksum += last.length * 3;
+                last = ("  ab" + str(index % 13) + "  ").trim();
+                if (index % 2 == 0) { checksum += last.indexOf("b"); }
+                String key = ("k" + str(index % 5)).toUpper();
+                seen[key] = index;
+                String copy = last.substring(1);
+                if (index % 3 == 0) { kept = copy; }
+                checksum += copy.length;
+                index += 1;
+            }
+            return checksum + last.length + seen.length * 1000 + kept.length * 100000;
+        }
+        """, 40)]
     public void StringsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 

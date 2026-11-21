@@ -114,7 +114,8 @@ public sealed class FletCCompiler
         }
 
         HashSet<int> reachable = _loweredModule.CollectReachableFunctionIds(rootFunctionId);
-        TypedBytecodeLowerer lowerer = new(_loweredModule, _host);
+        // Typed map reads: the C backend holds a map's values by type, so `m[k]` is the value type.
+        TypedBytecodeLowerer lowerer = new(_loweredModule, _host, typedMaps: true);
         Dictionary<int, TypedFunction> typedFunctions = [];
         foreach (int functionId in reachable)
         {

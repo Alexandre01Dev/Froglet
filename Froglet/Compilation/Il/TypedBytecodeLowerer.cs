@@ -9,7 +9,8 @@ namespace Froglet.Compilation.Il;
 internal sealed class TypedBytecodeLowerer(
     FletLoweredModule loweredModule,
     FletHost? host = null,
-    IlValueType?[]? knownGlobalTypes = null)
+    IlValueType?[]? knownGlobalTypes = null,
+    bool typedMaps = false)
 {
     private readonly BytecodeModule _module = loweredModule.Module;
 
@@ -1909,11 +1910,13 @@ internal sealed class TypedBytecodeLowerer(
     }
 
     /// <summary>
-    /// What indexing a receiver gives: a typed list's element, a typed map's value, or a dynamic value. The
-    /// map's value is as safe to trust as the list's element: both are the declared type of a collection only
-    /// typed code writes, and the VM's own indexing hands back exactly what was stored.
+    /// What indexing a receiver gives: a typed list's element, or a dynamic value. With <c>typedMaps</c> — the
+    /// C backend asks for it — a typed map's value too, which is as safe to trust as the list's element: both
+    /// are the declared type of a collection only typed code writes, and the VM's own indexing hands back
+    /// exactly what was stored. The IL tier does not ask: it stores into a map through a dynamic reference,
+    /// so a typed read there is one more conversion and measured slower (map-int 28x to 48x C#).
     /// </summary>
-    private static IlValueType GetIndexedType(IlValueType receiverType)
+    private IlValueType GetIndexedType(IlValueType receiverType)
     {
         if (receiverType.DynamicTypeName is not null &&
             FletTypeFacts.TryGetListElementType(receiverType.DynamicTypeName, out string elementTypeName) &&
@@ -1921,7 +1924,7 @@ internal sealed class TypedBytecodeLowerer(
         {
             return elementType;
         }
-        if (receiverType.DynamicTypeName is not null &&
+        if (typedMaps && receiverType.DynamicTypeName is not null &&
             FletTypeFacts.TryGetMapTypes(receiverType.DynamicTypeName, out _, out string valueTypeName) &&
             TryMapType(valueTypeName, out IlValueType valueType))
         {
@@ -1930,10 +1933,10 @@ internal sealed class TypedBytecodeLowerer(
         return IlValueType.Dynamic;
     }
 
-    /// <summary>What a `for` over a receiver binds: a list's element, a map's key.</summary>
-    private static IlValueType GetIteratedType(IlValueType receiverType)
+    /// <summary>What a `for` over a receiver binds: a list's element, and with <c>typedMaps</c> a map's key.</summary>
+    private IlValueType GetIteratedType(IlValueType receiverType)
     {
-        if (receiverType.DynamicTypeName is not null &&
+        if (typedMaps && receiverType.DynamicTypeName is not null &&
             FletTypeFacts.TryGetMapTypes(receiverType.DynamicTypeName, out string keyTypeName, out _) &&
             TryMapType(keyTypeName, out IlValueType keyType))
         {

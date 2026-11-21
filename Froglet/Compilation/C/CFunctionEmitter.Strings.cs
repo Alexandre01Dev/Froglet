@@ -193,9 +193,10 @@ internal sealed partial class CFunctionEmitter
         if (!TryPeek(state, depth - 2, out string? left, out reason) ||
             !TryPeek(state, depth - 1, out string? right, out reason))
             return false;
+        string target = TextTarget(index, depth - 2);
         string call = TakeIfOwned(depth - 2, left!) is { } taken
-            ? $"froglet_text_append({taken}, {right}, status)"
-            : $"froglet_text_concat({left}, {right}, status)";
+            ? $"froglet_text_append({taken}, {right}, {target}, status)"
+            : $"froglet_text_concat({left}, {right}, {target}, status)";
         return TryStoreOwnedCall(index, depth - 2, call, out reason);
     }
 
@@ -268,13 +269,15 @@ internal sealed partial class CFunctionEmitter
             {
                 if (!TryPeek(state, argument - 1, out string? left, out reason))
                     return false;
+                string target = TextTarget(index + 1, argument - 1);
                 string call = TakeIfOwned(argument - 1, left!) is { } taken
-                    ? $"froglet_text_append_i64({taken}, {number}, status)"
-                    : $"froglet_text_concat_i64({left}, {number}, status)";
+                    ? $"froglet_text_append_i64({taken}, {number}, {target}, status)"
+                    : $"froglet_text_concat_i64({left}, {number}, {target}, status)";
                 _fused.Add(index + 1);
                 return TryStoreOwnedCall(index + 1, argument - 1, call, out reason);
             }
-            return TryStoreOwnedCall(index, argument, $"froglet_text_from_i64({number}, status)", out reason);
+            return TryStoreOwnedCall(index, argument,
+                $"froglet_text_from_i64({number}, {TextTarget(index, argument)}, status)", out reason);
         }
 
         reason = UnsupportedText($"str of a '{type.DisplayName}' natively");
@@ -436,8 +439,8 @@ internal sealed partial class CFunctionEmitter
                     length = count;
                 }
                 return TryStoreOwnedCall(index, receiver,
-                    $"froglet_text_substring({text}, {start}, {(arguments == 2 ? "true" : "false")}, {length}, status)",
-                    out reason);
+                    $"froglet_text_substring({text}, {start}, {(arguments == 2 ? "true" : "false")}, {length}, " +
+                    $"{TextTarget(index, receiver)}, status)", out reason);
             }
 
             case ("replace", 2):
@@ -447,11 +450,13 @@ internal sealed partial class CFunctionEmitter
                     TryTextArgument(state, receiver + 2, message, out reason) is not { } replacement)
                     return false;
                 return TryStoreOwnedCall(index, receiver,
-                    $"froglet_text_replace({text}, {search}, {replacement}, status)", out reason);
+                    $"froglet_text_replace({text}, {search}, {replacement}, {TextTarget(index, receiver)}, status)",
+                    out reason);
             }
 
             case ("trim", 0):
-                return TryStoreOwnedCall(index, receiver, $"froglet_text_trim({text}, status)", out reason);
+                return TryStoreOwnedCall(index, receiver,
+                    $"froglet_text_trim({text}, {TextTarget(index, receiver)}, status)", out reason);
 
             case ("toUpper" or "toLower", 0):
             {
@@ -463,9 +468,10 @@ internal sealed partial class CFunctionEmitter
                 }
                 _unitDefinitions.TryAdd(CTextCasing.MapName(upper), table);
                 string map = CTextCasing.MapName(upper);
+                string target = TextTarget(index, receiver);
                 string call = TakeIfOwned(receiver, text!) is { } taken
-                    ? $"froglet_text_change_case({taken}, true, &{map}, status)"
-                    : $"froglet_text_change_case({text}, false, &{map}, status)";
+                    ? $"froglet_text_change_case({taken}, true, &{map}, {target}, status)"
+                    : $"froglet_text_change_case({text}, false, &{map}, {target}, status)";
                 return TryStoreOwnedCall(index, receiver, call, out reason);
             }
 

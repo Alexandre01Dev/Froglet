@@ -62,7 +62,8 @@ typedef struct FrogletString {
     int32_t capacity;
     /* 1 when the units are uint16_t because one of them is above 0xFF; 0 when every unit is one byte. */
     uint8_t wide;
-    uint8_t spare;
+    /* 1 for a string built in a FrogletTextBuffer on the C stack: see froglet_text_allocate_in. */
+    uint8_t on_stack;
     uint16_t spare2;
 } FrogletString;
 
@@ -148,9 +149,43 @@ static inline FrogletString *froglet_text_allocate(int64_t capacity, int wide, F
     text->length = 0;
     text->capacity = (int32_t)((size - sizeof(FrogletString)) >> wide);
     text->wide = (uint8_t)wide;
-    text->spare = 0;
+    text->on_stack = 0;
     text->spare2 = 0;
     return text;
+}
+
+/*
+ * Room for a string in the frame of the function that builds it. The compiler gives one to an operation whose
+ * result it has proven does not escape — read by String members, comparisons, concatenation or map lookups,
+ * and dead before the operation runs again — so that string never touches the heap. A string that does not
+ * fit goes to the heap as usual; both are released the same way, and releasing one here does nothing, since
+ * its count starts at FROGLET_TEXT_IMMORTAL like a literal's.
+ */
+#define FROGLET_TEXT_BUFFER_BYTES 72
+
+typedef struct FrogletTextBuffer {
+    FrogletString header;
+    uint8_t units[FROGLET_TEXT_BUFFER_BYTES];
+} FrogletTextBuffer;
+
+/* The same type under the name the compiler declares buffers with, which it zero-initialises as a struct. */
+typedef FrogletTextBuffer froglet_text_buffer_value;
+
+/* A new string with room for `capacity` units: in the buffer when there is one and the string fits. */
+static inline FrogletString *froglet_text_allocate_in(int64_t capacity, int wide, FrogletTextBuffer *into,
+        FrogletStatus *status) {
+    if (into != NULL && capacity >= 0 && ((size_t)capacity << wide) <= FROGLET_TEXT_BUFFER_BYTES) {
+        FrogletString *text = &into->header;
+        text->references = FROGLET_TEXT_IMMORTAL;
+        text->hash = 0;
+        text->length = 0;
+        text->capacity = FROGLET_TEXT_BUFFER_BYTES >> wide;
+        text->wide = (uint8_t)wide;
+        text->on_stack = 1;
+        text->spare2 = 0;
+        return text;
+    }
+    return froglet_text_allocate(capacity, wide, status);
 }
 
 /* Hands a string's block back: to its pool class, or to the system past the cap. */
@@ -231,16 +266,29 @@ static inline void froglet_text_copy(FrogletString *target, int64_t at, const Fr
 
 /* A new string holding `count` units of `source` from `from`, in canonical form. */
 static inline FrogletValue froglet_text_range(const FrogletString *source, int64_t from, int64_t count,
-        FrogletStatus *status) {
+        FrogletTextBuffer *into, FrogletStatus *status) {
     if (count == 0)
         return froglet_text_empty();
-    FrogletString *text = froglet_text_allocate(count, source->wide, status);
+    FrogletString *text = froglet_text_allocate_in(count, source->wide, into, status);
     if (text == NULL)
         return froglet_null();
     froglet_text_copy(text, 0, source, from, count);
     text->length = count;
     froglet_text_canonicalise(text);
     return froglet_from_text(text);
+}
+
+/*
+ * A string an operation hands back unchanged — .NET returns `this` from Substring of the whole string, Trim
+ * with nothing to trim, Replace with nothing to replace. A string has no identity, so sharing the cell is the
+ * same answer, except for one built on the stack: it lives only as long as the frame proved it needed to, and
+ * the result may outlive that, so it is copied.
+ */
+static inline FrogletValue froglet_text_share(FrogletValue value, FrogletTextBuffer *into, FrogletStatus *status) {
+    FrogletString *text = froglet_as_text(value);
+    if (!text->on_stack)
+        return froglet_retain(value);
+    return froglet_text_range(text, 0, text->length, into, status);
 }
 
 /* ------------------------------------------------------------------------------------------------------
@@ -277,12 +325,12 @@ static inline int froglet_format_i64(int64_t value, char buffer[24]) {
 }
 
 /* `str` of an Int: a new string. */
-static inline FrogletValue froglet_text_from_i64(int64_t value, FrogletStatus *status) {
+static inline FrogletValue froglet_text_from_i64(int64_t value, FrogletTextBuffer *into, FrogletStatus *status) {
     char buffer[24];
     int start = froglet_format_i64(value, buffer);
     int64_t length = 24 - start;
     /* Room for a few more units, since a string made from a number is usually appended to next. */
-    FrogletString *text = froglet_text_allocate(length + 8, 0, status);
+    FrogletString *text = froglet_text_allocate_in(length + 8, 0, into, status);
     if (text == NULL)
         return froglet_null();
     memcpy(froglet_text_bytes(text), buffer + start, (size_t)length);
@@ -303,18 +351,19 @@ static inline FrogletValue froglet_text_from_bool(bool value) {
 }
 
 /* `left + right` for two strings it borrows: a new string, or one of them when the other is empty. */
-static inline FrogletValue froglet_text_concat(FrogletValue left, FrogletValue right, FrogletStatus *status) {
+static inline FrogletValue froglet_text_concat(FrogletValue left, FrogletValue right, FrogletTextBuffer *into,
+        FrogletStatus *status) {
     FrogletString *a = froglet_as_text(left);
     FrogletString *b = froglet_as_text(right);
     /* An empty side returns the other one: a string has no identity, so sharing it is indistinguishable
      * from copying it, which is what .NET's string.Concat does too. */
     if (b->length == 0)
-        return froglet_retain(left);
+        return froglet_text_share(left, into, status);
     if (a->length == 0)
-        return froglet_retain(right);
+        return froglet_text_share(right, into, status);
     int64_t length = a->length + b->length;
     int wide = a->wide | b->wide;
-    FrogletString *text = froglet_text_allocate(length, wide, status);
+    FrogletString *text = froglet_text_allocate_in(length, wide, into, status);
     if (text == NULL)
         return froglet_null();
     froglet_text_copy(text, 0, a, 0, a->length);
@@ -352,10 +401,11 @@ static inline FrogletString *froglet_text_grow(FrogletString *text, int64_t need
  * else holds the string, so nothing else can see it change. Otherwise it is a concatenation, and `left` is
  * released.
  */
-static inline FrogletValue froglet_text_append(FrogletValue left, FrogletValue right, FrogletStatus *status) {
+static inline FrogletValue froglet_text_append(FrogletValue left, FrogletValue right, FrogletTextBuffer *into,
+        FrogletStatus *status) {
     FrogletString *a = froglet_as_text(left);
     FrogletString *b = froglet_as_text(right);
-    if (b->length == 0)
+    if (b->length == 0 && !a->on_stack)
         return left;
     /* The same cell on both sides is a loan of the one count `left` holds: it must be read whole before
      * anything is written, which the copying path does. */
@@ -375,13 +425,14 @@ static inline FrogletValue froglet_text_append(FrogletValue left, FrogletValue r
         a->hash = 0;
         return froglet_from_text(a);
     }
-    FrogletValue result = froglet_text_concat(left, right, status);
+    FrogletValue result = froglet_text_concat(left, right, into, status);
     froglet_release(&left);
     return result;
 }
 
 /* `left + str(value)` borrowing `left`: the digits go straight into the result, with no string between. */
-static inline FrogletValue froglet_text_concat_i64(FrogletValue left, int64_t value, FrogletStatus *status) {
+static inline FrogletValue froglet_text_concat_i64(FrogletValue left, int64_t value, FrogletTextBuffer *into,
+        FrogletStatus *status) {
     char buffer[24];
     int start = froglet_format_i64(value, buffer);
     int64_t digits = 24 - start;
@@ -392,7 +443,7 @@ static inline FrogletValue froglet_text_concat_i64(FrogletValue left, int64_t va
         return froglet_null();
     }
     /* Room for a few more units: a string built from a number is usually appended to next. */
-    FrogletString *text = froglet_text_allocate(length + 8, a->wide, status);
+    FrogletString *text = froglet_text_allocate_in(length + 8, a->wide, into, status);
     if (text == NULL)
         return froglet_null();
     froglet_text_copy(text, 0, a, 0, a->length);
@@ -408,10 +459,11 @@ static inline FrogletValue froglet_text_concat_i64(FrogletValue left, int64_t va
 }
 
 /* `left + str(value)` taking the caller's count of `left`, appending in place when it is the only one. */
-static inline FrogletValue froglet_text_append_i64(FrogletValue left, int64_t value, FrogletStatus *status) {
+static inline FrogletValue froglet_text_append_i64(FrogletValue left, int64_t value, FrogletTextBuffer *into,
+        FrogletStatus *status) {
     FrogletString *a = froglet_as_text(left);
     if (a->references != 1) {
-        FrogletValue result = froglet_text_concat_i64(left, value, status);
+        FrogletValue result = froglet_text_concat_i64(left, value, into, status);
         froglet_release(&left);
         return result;
     }
@@ -590,6 +642,62 @@ static inline int64_t froglet_text_find(const FrogletString *haystack, const Fro
     if (needle->wide && !haystack->wide)
         return -1;
     int64_t last = haystack->length - needle->length;
+#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
+    /*
+     * The common case — a short needle in a one-byte string — eight bytes at a time: every position holding
+     * the needle's first unit is flagged with the zero-byte test, and each is checked with one masked 8-byte
+     * compare while the haystack has eight bytes left there. The test can flag a byte that does not match
+     * just above one that does, but every flag is checked, so a false one only costs a compare. On the text
+     * kernel this halved what a search cost.
+     */
+    if (!haystack->wide && !needle->wide && needle->length <= 8) {
+        const uint8_t *bytes = froglet_text_bytes(haystack);
+        const uint8_t *search = froglet_text_bytes(needle);
+        int64_t count = needle->length;
+        int64_t length = haystack->length;
+        uint64_t wanted = 0;
+        for (int64_t index = 0; index < count; index++)
+            wanted |= (uint64_t)search[index] << (index * 8);
+        uint64_t mask = count == 8 ? ~(uint64_t)0 : (((uint64_t)1 << (count * 8)) - 1);
+        const uint64_t ones = 0x0101010101010101ull;
+        const uint64_t pattern = ones * search[0];
+        int64_t position = from;
+        for (; position + 8 <= length; position += 8) {
+            uint64_t word;
+            memcpy(&word, bytes + position, sizeof word);
+            uint64_t different = word ^ pattern;
+            uint64_t flags = (different - ones) & ~different & (ones << 7);
+            while (flags != 0) {
+                int64_t candidate = position + (__builtin_ctzll(flags) >> 3);
+                flags &= flags - 1;
+                if (candidate > last)
+                    return -1;
+                if (candidate + 8 <= length) {
+                    uint64_t there;
+                    memcpy(&there, bytes + candidate, sizeof there);
+                    if ((there & mask) == wanted)
+                        return candidate;
+                } else {
+                    int64_t matched = 0;
+                    while (matched < count && bytes[candidate + matched] == search[matched])
+                        matched++;
+                    if (matched == count)
+                        return candidate;
+                }
+            }
+        }
+        for (; position <= last; position++) {
+            if (bytes[position] != search[0])
+                continue;
+            int64_t matched = 1;
+            while (matched < count && bytes[position + matched] == search[matched])
+                matched++;
+            if (matched == count)
+                return position;
+        }
+        return -1;
+    }
+#endif
     if (!haystack->wide) {
         const uint8_t *bytes = froglet_text_bytes(haystack);
         const uint8_t *search = froglet_text_bytes(needle);
@@ -667,7 +775,7 @@ static inline bool froglet_text_require(FrogletValue value, const char *message,
  */
 static inline FrogletValue froglet_dyn_add_text(FrogletValue left, FrogletValue right, FrogletStatus *status) {
     if (left.kind == FROGLET_STRING && right.kind == FROGLET_STRING)
-        return froglet_text_concat(left, right, status);
+        return froglet_text_concat(left, right, NULL, status);
     return froglet_dyn_add(left, right, status);
 }
 
@@ -734,7 +842,7 @@ static inline void froglet_print_text(FrogletValue value) {
  * the string itself, as .NET's Substring returns `this`.
  */
 static inline FrogletValue froglet_text_substring(FrogletValue value, int64_t start, bool has_length, int64_t length,
-        FrogletStatus *status) {
+        FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = froglet_as_text(value);
     if (start < 0 || start > INT32_MAX || start > text->length) {
         froglet_fail(status, FROGLET_NATIVE_ARGUMENT, "substring start must be within the String bounds.");
@@ -747,8 +855,8 @@ static inline FrogletValue froglet_text_substring(FrogletValue value, int64_t st
         return froglet_null();
     }
     if (start == 0 && length == text->length)
-        return froglet_retain(value);
-    return froglet_text_range(text, start, length, status);
+        return froglet_text_share(value, into, status);
+    return froglet_text_range(text, start, length, into, status);
 }
 
 /*
@@ -763,7 +871,7 @@ static inline bool froglet_is_white_space(uint16_t unit) {
 }
 
 /* string.Trim(): the string itself when there is nothing to trim. */
-static inline FrogletValue froglet_text_trim(FrogletValue value, FrogletStatus *status) {
+static inline FrogletValue froglet_text_trim(FrogletValue value, FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = froglet_as_text(value);
     int64_t start = 0;
     int64_t end = text->length;
@@ -772,8 +880,8 @@ static inline FrogletValue froglet_text_trim(FrogletValue value, FrogletStatus *
     while (end > start && froglet_is_white_space(froglet_text_unit(text, end - 1)))
         end--;
     if (start == 0 && end == text->length)
-        return froglet_retain(value);
-    return froglet_text_range(text, start, end - start, status);
+        return froglet_text_share(value, into, status);
+    return froglet_text_range(text, start, end - start, into, status);
 }
 
 /*
@@ -782,7 +890,7 @@ static inline FrogletValue froglet_text_trim(FrogletValue value, FrogletStatus *
  * there is nothing to replace.
  */
 static inline FrogletValue froglet_text_replace(FrogletValue value, FrogletValue search, FrogletValue replacement,
-        FrogletStatus *status) {
+        FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = froglet_as_text(value);
     FrogletString *old_text = froglet_as_text(search);
     FrogletString *new_text = froglet_as_text(replacement);
@@ -803,7 +911,7 @@ static inline FrogletValue froglet_text_replace(FrogletValue value, FrogletValue
         matches++;
     }
     if (matches == 0)
-        return froglet_retain(value);
+        return froglet_text_share(value, into, status);
 
     int64_t length = text->length + matches * (new_text->length - old_text->length);
     if (length > FROGLET_TEXT_MAX_LENGTH) {
@@ -812,7 +920,7 @@ static inline FrogletValue froglet_text_replace(FrogletValue value, FrogletValue
     }
     if (length == 0)
         return froglet_text_empty();
-    FrogletString *result = froglet_text_allocate(length, text->wide | new_text->wide, status);
+    FrogletString *result = froglet_text_allocate_in(length, text->wide | new_text->wide, into, status);
     if (result == NULL)
         return froglet_null();
     int64_t read = 0;
@@ -879,7 +987,7 @@ static inline uint32_t froglet_case_map_point(const FrogletCaseMap *map, uint32_
  * keeps, is rewritten where it is.
  */
 static inline FrogletValue froglet_text_change_case(FrogletValue value, bool owned, const FrogletCaseMap *map,
-        FrogletStatus *status) {
+        FrogletTextBuffer *into, FrogletStatus *status) {
     FrogletString *text = froglet_as_text(value);
     int64_t length = text->length;
     if (!text->wide) {
@@ -895,12 +1003,16 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
                     widens = true;
             }
         }
-        if (first_change < 0)
-            return owned ? value : froglet_retain(value);
+        if (first_change < 0) {
+            FrogletValue same = froglet_text_share(value, into, status);
+            if (owned)
+                froglet_release(&value);
+            return same;
+        }
         if (!widens) {
             FrogletString *target = text;
             if (!(owned && text->references == 1)) {
-                target = froglet_text_allocate(length, 0, status);
+                target = froglet_text_allocate_in(length, 0, into, status);
                 if (target == NULL)
                     return owned ? value : froglet_null();
                 memcpy(froglet_text_bytes(target), bytes, (size_t)first_change);
@@ -914,7 +1026,7 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
                 froglet_release(&value);
             return froglet_from_text(target);
         }
-        FrogletString *target = froglet_text_allocate(length, 1, status);
+        FrogletString *target = froglet_text_allocate_in(length, 1, into, status);
         if (target == NULL)
             return owned ? value : froglet_null();
         uint16_t *units = froglet_text_wide_units(target);
@@ -927,7 +1039,7 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
     }
 
     const uint16_t *units = froglet_text_wide_units(text);
-    FrogletString *target = froglet_text_allocate(length, 1, status);
+    FrogletString *target = froglet_text_allocate_in(length, 1, into, status);
     if (target == NULL)
         return owned ? value : froglet_null();
     uint16_t *out = froglet_text_wide_units(target);
@@ -954,8 +1066,12 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
     }
     target->length = length;
     if (!changed) {
-        froglet_release_text(target);
-        return owned ? value : froglet_retain(value);
+        if (!target->on_stack)
+            froglet_release_text(target);
+        FrogletValue same = froglet_text_share(value, NULL, status);
+        if (owned)
+            froglet_release(&value);
+        return same;
     }
     froglet_text_canonicalise(target);
     if (owned)
