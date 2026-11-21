@@ -1,0 +1,27 @@
+// A `PersistentMap<Int, Int>` of up to 2 048 keys: each step binds a key with `set`, reads one back from the newest
+// version and one from a version saved earlier, every fourth step removes a key, and every 64 steps saves the
+// newest. Every version shares all but one path of nodes with the one it was made from.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    PersistentMap<Int, Int> current = PersistentMap<Int, Int>();
+    PersistentMap<Int, Int> saved = current;
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        Int key = (index * 7919) % 2048;
+        current = current.set(key, index);
+        checksum += current.get((index * 31) % 2048) ?? 0;
+        checksum += saved.get(key) ?? 0;
+        if (index % 4 == 0) {
+            current = current.remove((index * 13) % 2048);
+        }
+        if (index % 64 == 0) {
+            saved = current;
+        }
+        index += 1;
+    }
+    return checksum + current.length;
+}
+
+Int checksum = kernel(iterationCount);
