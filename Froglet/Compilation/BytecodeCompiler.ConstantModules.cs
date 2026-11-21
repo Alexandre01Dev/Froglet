@@ -6,7 +6,7 @@ using Froglet.Text;
 
 namespace Froglet.Compilation;
 
-// Constant modules included with `include "file.ext" as alias` (LillyFrame A10). Member access on the alias
+// Constant modules included with `include "file.ext" as alias` (LilyFrame A10). Member access on the alias
 // resolves statically; each use materialises the value with ordinary constant, list, and map instructions.
 internal sealed partial class BytecodeCompiler
 {

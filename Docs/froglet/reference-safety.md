@@ -1,6 +1,6 @@
 # Reference safety without lifetimes
 
-Part F1 of `LILLYFRAME_PLAN.md` (architecture review of 2026-11-21) keeps `ref` non-storable and refuses aliasing
+Part F1 of `LILYFRAME_PLAN.md` (architecture review of 2026-11-21) keeps `ref` non-storable and refuses aliasing
 references at call sites, which gives most of Rust's safety for references without lifetime annotations. This page
 records what the checker does, what it found before, and every decision taken on the way. The language rules
 themselves are in `FROGLET_SPEC.md`, §6.1 "Reference safety without lifetimes".
@@ -11,7 +11,7 @@ in `BytecodeCompiler.cs` and `BytecodeCompiler.Closures.cs`. The VM, the IL tier
 
 ## Audit: where a `ref` could end up before this branch
 
-Measured on `lillyframe/main` at `4abfb94d`, VM behaviour (the IL tier runs the same bytecode; native C did not
+Measured on `lilyframe/main` at `4abfb94d`, VM behaviour (the IL tier runs the same bytecode; native C did not
 accept real `ref` arguments or aliases yet, only the virtual index references of compound assignment).
 
 | # | Case | Before | Now |
@@ -85,12 +85,12 @@ unexpected modifier), `FLET1287` (closure capture), `FLET1289` (`ref` into a rea
    flag `m["b"] = 1` (an element write by its syntax) while an alias to `m["a"]` lives.
 9. **Shadowing**: the alias pass resolves names lexically (blocks, `for` variables, `catch` parameters, `using`, match
    bindings). An `is` binding that reuses the alias's own name is not seen as shadowing it.
-10. **Nothing existing was rejected.** All 2150 Froglet tests of `lillyframe/main` at `4abfb94d`, the examples
+10. **Nothing existing was rejected.** All 2150 Froglet tests of `lilyframe/main` at `4abfb94d`, the examples
     (`ExampleFileTests`) and the guide snippets compile unchanged; no case-by-case exception was needed.
 11. **Guide.** The guide is otherwise French; the new paragraph and its executable snippet (`ref-safety`) are in
     English, per the project's English-only rule. Translating the rest of the guide is separate work.
 12. **A17 catalogue.** The generated diagnostic catalogue lives on `lf/A17-ai-diagnostics`, not merged into
-    `lillyframe/main`, so no catalogue entry was written. The four codes are in `Editors/Language/froglet-language.json`,
+    `lilyframe/main`, so no catalogue entry was written. The four codes are in `Editors/Language/froglet-language.json`,
     which generates the reference site (`Docs/index.html`) and the editor metadata; A17 needs one entry per code when it
     merges.
 
@@ -110,8 +110,8 @@ it, through a closure, or through a second variable holding the same object. Eve
 
 `Tests/Froglet.Tests/ReferenceSafetyTests.cs`: 48 tests, a rejecting and an accepting case for every rule and code,
 the mechanical `FLET1211` fixes applied and re-run, and the accepted programs executed on the VM. With
-`-p:SkipNativeEngineBuild=true`, on this branch merged with `lillyframe/main` at `8bbdd6a3`: the Froglet project builds
+`-p:SkipNativeEngineBuild=true`, on this branch merged with `lilyframe/main` at `8bbdd6a3`: the Froglet project builds
 with no warning, all 2319 Froglet tests pass, the VS Code editor tests (149) and the `Editors/Language` metadata checks
 pass, and 172 of the 173 language-server tests pass. The one that does not,
 `The_very_first_analysis_of_a_session_is_already_under_budget`, measures 95–104 ms against its 50 ms budget on a clean
-copy of `lillyframe/main` too, without this branch, on a loaded machine.
+copy of `lilyframe/main` too, without this branch, on a loaded machine.

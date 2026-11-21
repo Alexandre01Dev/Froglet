@@ -1,7 +1,7 @@
 # Froglet → JavaScript spike (not full A18)
 
 This is an opt-in, experimental emitter for small **gradual, single-buffer scripts**. It is not a Froglet
-backend for LillyFrame, a complete A18 implementation, a replacement for the VM, or a sandbox.
+backend for LilyFrame, a complete A18 implementation, a replacement for the VM, or a sandbox.
 
 ## API
 

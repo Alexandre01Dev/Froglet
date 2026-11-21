@@ -22,7 +22,7 @@ describes both mechanisms. The installed Rider 2025.3 CSS plugin declares a `CSS
 and enabled plugins. No new CSS plugin dependency is bundled here. Interactive override and highlighting have **not**
 yet been verified in an IDE; the MOSS lexer and descriptor have unit tests only.
 
-Changing file type changes editor services, not LillyFrame's build/host choice of historical typed MOSS versus standard
+Changing file type changes editor services, not LilyFrame's build/host choice of historical typed MOSS versus standard
 CSS web pass-through. CSS inspections belong to the IDE, not a MOSS validator. There is no MOSS semantic LSP, editor
 formatter, or `.moss`-to-Froglet module provider; no Froglet lexer or providers run for `.moss`.
 

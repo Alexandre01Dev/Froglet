@@ -5,7 +5,7 @@ using Froglet.Packages;
 namespace Froglet.Cli;
 
 /// <summary>
-/// <c>frog mcp</c> and <c>frog ai skills</c>: the tools for AI agents (LILLYFRAME_PLAN.md, Part F4). Kept in a file of
+/// <c>frog mcp</c> and <c>frog ai skills</c>: the tools for AI agents (LILYFRAME_PLAN.md, Part F4). Kept in a file of
 /// their own while the one-CLI work reorganises the other commands; only their names are registered in Cli.cs.
 /// </summary>
 internal sealed partial class Cli

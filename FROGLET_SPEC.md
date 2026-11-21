@@ -1597,7 +1597,7 @@ codes are:
 | `FLET2722` | An allow directive does not directly precede a supported declaration. |
 
 `FLET27xx` is reserved for the analyzer and suppression infrastructure; these are Froglet diagnostic codes (not the
-`LF` ranges used by LillyFrame).
+`LF` ranges used by LilyFrame).
 
 ## 13. Minimal Standard Library
 
@@ -2291,7 +2291,7 @@ errors still apply. The hash detects changes relative to a trusted lock; it is n
 No API writes a lock implicitly. A host should read and validate an existing lock on normal builds, and resolve,
 create, and atomically save a new lock only on explicit update. The current Froglet standalone CLI, project compiler
 and language server do **not** automatically read, enforce, create or update `froglet.lock`, nor register sources;
-LillyFrame must wire this host API and its update command before claiming locked builds. JSON language-extension
+LilyFrame must wire this host API and its update command before claiming locked builds. JSON language-extension
 packages are still installed by package paths only; versioned *library* dependencies are a separate mechanism
 (§15.1.2) with its own lockfile, `frog.lock`.
 

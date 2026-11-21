@@ -35,5 +35,5 @@ frog run --native Examples/Froglet/data_structures/01_list_undo_redo.flet # nati
 
 Every example gives the same output on the VM and on the typed IL tier; that is checked on every test run, since each
 example is also a program of the differential corpus (`Tests/Froglet.Corpus`, ids `example-ds-*`). The native C
-backend runs `01_list_undo_redo.flet` today; the other collections are being added to it (`LILLYFRAME_STATUS.md`),
+backend runs `01_list_undo_redo.flet` today; the other collections are being added to it (`LILYFRAME_STATUS.md`),
 and until then `frog run --native` says which construct it does not compile yet.

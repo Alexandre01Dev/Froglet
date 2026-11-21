@@ -23,7 +23,7 @@ MOSS grammar or Froglet providers. To default every `.moss` file in a workspace 
 
 Remove that association, set it to `"moss"`, or choose `MOSS` for an individual file to return to typed highlighting.
 CSS language services and diagnostics belong to VS Code, not a MOSS validator; they may not understand future CSS.
-LillyFrame's typed and CSS web modes are selected explicitly by the build/host, independently of this editor setting.
+LilyFrame's typed and CSS web modes are selected explicitly by the build/host, independently of this editor setting.
 Neither highlighting nor the extension parses or validates MOSS: there is no MOSS semantic LSP, completion, editor
 formatter, or `.moss`-to-Froglet module provider.
 

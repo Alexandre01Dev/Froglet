@@ -1,7 +1,7 @@
 # Froglet MCP server (`frog mcp`) and `frog ai skills`
 
 The tools that let an AI agent write Froglet with the same feedback an editor gets
-(LILLYFRAME_PLAN.md, Part F4).
+(LILYFRAME_PLAN.md, Part F4).
 
 - **`frog mcp`** serves the [Model Context Protocol](https://modelcontextprotocol.io) on standard input and
   output. An MCP client (Claude Code, for one) starts it; nobody runs it by hand.
@@ -66,7 +66,7 @@ frog writes is kept unless `--force`.
 ## Decisions
 
 - **Explanations.** The A17 catalogue (lf/A17-ai-diagnostics) and the one-CLI catalogue (lf/frog-one-cli) were not
-  on lillyframe/main. `frog_explain` therefore reads an `IFrogletExplanationSource`; the built-in one is derived
+  on lilyframe/main. `frog_explain` therefore reads an `IFrogletExplanationSource`; the built-in one is derived
   from the compiler: every code it can report is read from the compiler's own metadata (the string literals of
   `Froglet.dll`, so the list cannot fall behind), the cause comes from the specification's paragraphs that cite
   the code, and 14 common codes have a failing and a fixed program the tests prove. Once either catalogue is

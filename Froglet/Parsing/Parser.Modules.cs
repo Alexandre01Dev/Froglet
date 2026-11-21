@@ -2,7 +2,7 @@ using Froglet.Syntax;
 
 namespace Froglet.Parsing;
 
-// Module-level forms added for host module providers and editions (LillyFrame A10).
+// Module-level forms added for host module providers and editions (LilyFrame A10).
 internal sealed partial class Parser
 {
     /// <summary>

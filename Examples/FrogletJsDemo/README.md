@@ -1,7 +1,7 @@
 # Froglet.Js browser-visible demo
 
 This opt-in console example demonstrates the experimental, constrained Froglet-to-JavaScript emitter described in
-[`Froglet.Js`](../../Froglet.Js/README.md). It is only a small example: it is not a LillyFrame web app compiler,
+[`Froglet.Js`](../../Froglet.Js/README.md). It is only a small example: it is not a LilyFrame web app compiler,
 a Froglet-to-DOM runtime, React support, or a new general-purpose CLI product.
 
 ## Requirements and generation

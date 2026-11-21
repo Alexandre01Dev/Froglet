@@ -1,6 +1,6 @@
 # core.ecs — an entity-component-system in pure Froglet
 
-`core.ecs` is FrogEngine's ECS written in Froglet itself (LILLYFRAME_PLAN.md, Part G), so game code built on it
+`core.ecs` is FrogEngine's ECS written in Froglet itself (LILYFRAME_PLAN.md, Part G), so game code built on it
 runs wherever Froglet runs: the VM, typed IL, the native C backend, and later WASM. The C# `Core/ECS` was the model;
 nothing here calls it.
 

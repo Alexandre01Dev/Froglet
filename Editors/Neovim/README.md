@@ -39,7 +39,7 @@ La coloration typée est approximative : la déclaration et son `{` doivent êtr
 comme `style card { color:red }`, `tokens {}` et `breakpoints {}` peuvent être pris pour des déclarations. Elle peut
 également traiter `//` dans une valeur ou URL CSS comme un commentaire ; utilisez le type `css` pur pour du CSS.
 Les commentaires `//` typés sont reconnus en début de ligne ou après un espace ; les commentaires `/* ... */` et la
-coloration CSS dépendent du runtime Vim. Le choix de l'éditeur ne sélectionne pas le mode sémantique : LillyFrame choisit
+coloration CSS dépendent du runtime Vim. Le choix de l'éditeur ne sélectionne pas le mode sémantique : LilyFrame choisit
 explicitement MOSS typé ou CSS web standard dans l'hôte/build. Aucun serveur sémantique MOSS, formateur d'éditeur,
 diagnostic ou fournisseur de module `.moss` vers Froglet n'est fourni.
 

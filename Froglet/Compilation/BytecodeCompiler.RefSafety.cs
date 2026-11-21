@@ -7,7 +7,7 @@ using Froglet.Text;
 namespace Froglet.Compilation;
 
 /// <summary>
-/// Reference safety without lifetimes (LILLYFRAME_PLAN.md, Part F1): a <c>ref</c> never outlives the call or the
+/// Reference safety without lifetimes (LILYFRAME_PLAN.md, Part F1): a <c>ref</c> never outlives the call or the
 /// function that lent it, and no call receives two references that may alias.
 /// </summary>
 /// <remarks>

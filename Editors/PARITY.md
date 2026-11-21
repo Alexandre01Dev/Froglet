@@ -164,7 +164,7 @@ Preuve : `./gradlew test` → **86 tests, 0 échec** ; `./gradlew buildPlugin` p
 
 Ctrl/Cmd-click on a native — `print`, `List.add`, `HttpServer`, a host's `createSprite`, an event in `on
 game.update` — opens its declaration in the `.fleti` contract that declares it, as C# opens metadata and Python opens
-stubs (LILLYFRAME_PLAN.md Part G). Everything is in the server, so the three editors get it from the same requests.
+stubs (LILYFRAME_PLAN.md Part G). Everything is in the server, so the three editors get it from the same requests.
 
 | Request | What it answers on a native |
 |---|---|

@@ -1,7 +1,7 @@
 # Froglet program corpus
 
 Self-contained Froglet programs used for differential testing: VM vs typed IL today, VM vs JS (Node) in
-phase A18 of LILLYFRAME_PROMPT.md. Every program needs only the standard module (`std`, exposed globally),
+phase A18 of LILYFRAME_PROMPT.md. Every program needs only the standard module (`std`, exposed globally),
 prints its results with `print`, and needs no engine host, native module or `froglet.fletproj`.
 
 ## Layout
@@ -59,7 +59,7 @@ diff of `expected/` and `corpus.json` before committing. Never re-record to make
 The first 71 programs were extracted at phase A0, so they use nothing added since: no unit literals, no
 function values, no enums, no `Result`, no records. Ten programs were added to close that gap, one per
 delivered phase, because this corpus is also the acceptance suite for the native backend planned in
-`LILLYFRAME_PROMPT.md` — a construct no program here exercises is a construct no backend is held to.
+`LILYFRAME_PROMPT.md` — a construct no program here exercises is a construct no backend is held to.
 
 | Program | Feature | Recorded IL status |
 |---|---|---|

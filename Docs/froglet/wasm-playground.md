@@ -66,7 +66,7 @@ folder and its runner calls `run()`; a course declares a language with that runt
   complexity) give, through the wasm
   module, exactly the standard output the desktop CLI recorded.
 
-## Measurements (2026-11-20, after merging lillyframe/main b60e454c)
+## Measurements (2026-11-20, after merging lilyframe/main b60e454c)
 
 The machine was heavily loaded by parallel sessions (load average 50–130 on 8 cores): absolute times are
 inflated and noisy, ratios between routes measured back to back are more reliable.

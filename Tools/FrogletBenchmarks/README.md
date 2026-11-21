@@ -746,7 +746,7 @@ dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel enums,option
 
 All five kernels were refused natively before this work: `FLETC1501` on `Shape`, on `Null` (twice), on
 `Result<Int, String>` and on a `String` constant. Medians over three runs, in ms, after the native strings
-landed (lillyframe/main 164e3739):
+landed (lilyframe/main 164e3739):
 
 | Kernel | C# | Native C | C by hand | vs hand C | vs C# |
 |---|---|---|---|---|---|
@@ -806,7 +806,7 @@ The native timings of `result` are bimodal across processes on this machine (0.1
 0.475 ms for a whole run, while the hand-written C stays at 0.127 ms); the figure is the steady one, which
 every run of the suite above reproduced.
 
-**Later the same day, on lillyframe/main after the strings, VM-speed and Error work** (medians over three
+**Later the same day, on lilyframe/main after the strings, VM-speed and Error work** (medians over three
 runs, the machine in a slower state than above, so read the ratios):
 
 | Kernel | C# | Native C | C by hand | vs hand C |

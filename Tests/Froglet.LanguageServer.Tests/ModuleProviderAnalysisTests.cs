@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Froglet.LanguageServer.Tests;
 
-/// <summary>Host providers registered on the analyzer reach every analysis (LillyFrame A10).</summary>
+/// <summary>Host providers registered on the analyzer reach every analysis (LilyFrame A10).</summary>
 public sealed class ModuleProviderAnalysisTests : IDisposable
 {
     private readonly string _workspace = Directory.CreateTempSubdirectory("froglet-lsp-providers-").FullName;

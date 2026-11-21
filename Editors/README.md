@@ -2,7 +2,7 @@
 
 ## MOSS and future languages
 
-`.moss` is separate from `.flet`. LillyFrame defines two **explicit host-selected modes**: historical typed MOSS
+`.moss` is separate from `.flet`. LilyFrame defines two **explicit host-selected modes**: historical typed MOSS
 (`tokens`, `style name extends`, nested states/breakpoints) and standard CSS web pass-through. Neither editors nor file
 extensions choose the compiler mode. The same text can be valid in either mode: `style card { color:red }`, `tokens {}`
 and `breakpoints {}` are also valid CSS selectors. Choose the **editor** language explicitly rather than infer the build

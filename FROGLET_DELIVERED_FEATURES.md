@@ -364,7 +364,7 @@ Primary evidence: `Froglet/Extensions`, `Froglet/Parsing/Parser.Extensions.cs`,
 
 Primary evidence: `Froglet/Hosting/IFletAnalyzer.cs`, `Froglet/Compilation/FletAnalyzerRunner.cs`,
 `Froglet/Compilation/FletAllowAnnotationProcessor.cs`, and `Tests/Froglet.Tests/FletAnalyzerTests.cs`.
-The reserved `FLET27xx` range belongs to analyzer/suppression infrastructure; the `LF` ranges in the LillyFrame
+The reserved `FLET27xx` range belongs to analyzer/suppression infrastructure; the `LF` ranges in the LilyFrame
 prompt are not Froglet diagnostic codes.
 
 ## Native Hosting and Interface Contracts

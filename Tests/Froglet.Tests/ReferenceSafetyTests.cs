@@ -8,7 +8,7 @@ using Xunit;
 namespace Froglet.Tests;
 
 /// <summary>
-/// Reference safety without lifetimes (LILLYFRAME_PLAN.md, Part F1): FLET1211 (a ref stored or returned),
+/// Reference safety without lifetimes (LILYFRAME_PLAN.md, Part F1): FLET1211 (a ref stored or returned),
 /// FLET1232 (two references that may alias), FLET1239 (a reference into a container passed with the container)
 /// and FLET1241 (a ref alias used after its container was resized or replaced).
 /// </summary>

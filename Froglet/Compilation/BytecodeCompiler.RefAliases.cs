@@ -5,7 +5,7 @@ namespace Froglet.Compilation;
 
 /// <summary>
 /// <c>FLET1241</c>: a <c>ref var</c> alias into a container must not be used after the container is resized or
-/// replaced (LILLYFRAME_PLAN.md, Part F1).
+/// replaced (LILYFRAME_PLAN.md, Part F1).
 /// </summary>
 /// <remarks>
 /// <para>
