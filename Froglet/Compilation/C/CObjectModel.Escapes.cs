@@ -1,0 +1,518 @@
+using Froglet.Bytecode;
+using Froglet.Compilation.Il;
+using Froglet.Compilation.Lowering;
+using Froglet.Runtime;
+
+namespace Froglet.Compilation.C;
+
+/// <summary>
+/// native-objects: which objects, closures and capture cells never outlive the frame that makes them, and so
+/// can live in that frame's C locals instead of the cell pool.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The hand-written C for the object and closure kernels keeps every object and environment on the stack,
+/// because none escapes; clang then holds their fields in registers. The same is legal here exactly when the
+/// value cannot be reached after its frame returns: it is never returned, stored in a field, a list, a record or
+/// a cell, captured by a closure that escapes, or passed where any of that happens. That last part is
+/// interprocedural, so each function gets a summary — which of its parameters can escape, and which it can
+/// return — computed to a fixed point over the unit, starting from "nothing escapes" and only ever growing.
+/// </para>
+/// <para>
+/// A frame-local cell is declared in the frame and given a count that cannot reach zero, so the ordinary
+/// retain and release code is correct on it unchanged and clang folds it away. One instance per allocation site
+/// is live at a time — the site is refused otherwise — which is what lets a loop reuse the same storage: by the
+/// time the site runs again, nothing still reads the previous instance.
+/// </para>
+/// </remarks>
+internal sealed partial class CObjectModel
+{
+    private readonly Dictionary<int, bool[]> _parameterEscapes = [];
+    private readonly Dictionary<int, HashSet<int>> _resultParameters = [];
+    private readonly Dictionary<int, HashSet<int>> _frameSites = [];
+    private readonly Dictionary<int, HashSet<int>> _frameCells = [];
+    private FletLoweredModule? _lowered;
+
+    /// <summary>Whether the object or closure a site in a function makes lives in the frame.</summary>
+    internal bool IsFrameSite(int functionId, int instruction) =>
+        _frameSites.TryGetValue(functionId, out HashSet<int>? sites) && sites.Contains(instruction);
+
+    /// <summary>Whether a captured variable's cell lives in the frame.</summary>
+    internal bool IsFrameCell(int functionId, int slot) =>
+        _frameCells.TryGetValue(functionId, out HashSet<int>? cells) && cells.Contains(slot);
+
+    private void ComputeEscapes(FletLoweredModule lowered)
+    {
+        _lowered = lowered;
+        foreach ((int functionId, TypedFunction typed) in _functions)
+        {
+            _parameterEscapes[functionId] = new bool[typed.ParameterTypes.Length];
+            _resultParameters[functionId] = [];
+        }
+
+        // Summaries to a fixed point: each round can only add escapes and results.
+        Dictionary<int, FunctionFlow> flows = [];
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach ((int functionId, TypedFunction typed) in _functions.OrderBy(entry => entry.Key))
+            {
+                FunctionFlow flow = Analyse(functionId, typed);
+                flows[functionId] = flow;
+                bool[] escapes = _parameterEscapes[functionId];
+                for (int parameter = 0; parameter < escapes.Length; parameter++)
+                {
+                    if (!escapes[parameter] && flow.Escaped.Contains(ParameterSite(parameter)))
+                    {
+                        escapes[parameter] = true;
+                        changed = true;
+                    }
+                }
+                foreach (int site in flow.Returned)
+                {
+                    if (site < 0 && _resultParameters[functionId].Add(-site - 1))
+                        changed = true;
+                }
+            }
+        }
+
+        foreach ((int functionId, FunctionFlow flow) in flows)
+            DecideFrameStorage(functionId, _functions[functionId], flow);
+    }
+
+    private static int ParameterSite(int parameter) => -parameter - 1;
+
+    /// <summary>What the abstract run of one function found.</summary>
+    private sealed class FunctionFlow
+    {
+        internal HashSet<int> Escaped { get; } = [];
+        internal HashSet<int> Returned { get; } = [];
+        /// <summary>The allocation sites each local may hold, before each instruction.</summary>
+        internal Dictionary<int, HashSet<int>[]> LocalsBefore { get; } = [];
+        internal Dictionary<int, List<HashSet<int>>> StackBefore { get; } = [];
+    }
+
+    private FunctionFlow Analyse(int functionId, TypedFunction typed)
+    {
+        FletFunction function = typed.Function;
+        FunctionFlow flow = new();
+        int locals = function.LocalCount;
+        HashSet<int>[] entryLocals = new HashSet<int>[locals];
+        for (int local = 0; local < locals; local++)
+            entryLocals[local] = local < function.ParameterCount && !function.CapturedLocals.Contains(local)
+                ? [ParameterSite(local)]
+                : [];
+        // A captured parameter goes into its cell on entry, which is a store into a cell: it escapes.
+        foreach (int slot in function.CapturedLocals)
+        {
+            if (slot < function.ParameterCount)
+                flow.Escaped.Add(ParameterSite(slot));
+        }
+
+        Queue<int> pending = new();
+        flow.LocalsBefore[function.EntryPoint] = entryLocals;
+        flow.StackBefore[function.EntryPoint] = [];
+        pending.Enqueue(function.EntryPoint);
+        while (pending.Count > 0)
+        {
+            int index = pending.Dequeue();
+            if (index >= typed.EndPoint || typed.States[index - function.EntryPoint] is null)
+                continue;
+            HashSet<int>[] state = flow.LocalsBefore[index].Select(set => new HashSet<int>(set)).ToArray();
+            List<HashSet<int>> stack = flow.StackBefore[index].Select(set => new HashSet<int>(set)).ToList();
+            Instruction instruction = _module.Instructions[index];
+            int nextDepth = index + 1 < typed.EndPoint && typed.States[index + 1 - function.EntryPoint] is { } after
+                ? after.Stack.Count
+                : -1;
+            Transfer(functionId, typed, index, instruction, state, stack, nextDepth, flow);
+
+            foreach (int successor in Successors(index, instruction, typed))
+            {
+                if (successor >= typed.EndPoint || typed.States[successor - function.EntryPoint] is null)
+                    continue;
+                if (Merge(flow, successor, state, stack))
+                    pending.Enqueue(successor);
+            }
+        }
+        return flow;
+    }
+
+    private static IEnumerable<int> Successors(int index, Instruction instruction, TypedFunction typed)
+    {
+        switch (instruction.OpCode)
+        {
+            case OpCode.Jump:
+                yield return instruction.Operand;
+                yield break;
+            case OpCode.JumpIfFalse:
+                yield return instruction.Operand;
+                yield return index + 1;
+                yield break;
+            case OpCode.Return or OpCode.Halt or OpCode.Throw:
+                yield break;
+            default:
+                if (index + 1 < typed.EndPoint)
+                    yield return index + 1;
+                yield break;
+        }
+    }
+
+    private static bool Merge(FunctionFlow flow, int target, HashSet<int>[] locals, List<HashSet<int>> stack)
+    {
+        if (!flow.LocalsBefore.TryGetValue(target, out HashSet<int>[]? existing))
+        {
+            flow.LocalsBefore[target] = locals.Select(set => new HashSet<int>(set)).ToArray();
+            flow.StackBefore[target] = stack.Select(set => new HashSet<int>(set)).ToList();
+            return true;
+        }
+        bool changed = false;
+        for (int local = 0; local < existing.Length; local++)
+        {
+            int before = existing[local].Count;
+            existing[local].UnionWith(locals[local]);
+            changed |= existing[local].Count != before;
+        }
+        List<HashSet<int>> existingStack = flow.StackBefore[target];
+        for (int depth = 0; depth < Math.Min(existingStack.Count, stack.Count); depth++)
+        {
+            int before = existingStack[depth].Count;
+            existingStack[depth].UnionWith(stack[depth]);
+            changed |= existingStack[depth].Count != before;
+        }
+        return changed;
+    }
+
+    private void Transfer(int functionId, TypedFunction typed, int index, Instruction instruction,
+        HashSet<int>[] locals, List<HashSet<int>> stack, int nextDepth, FunctionFlow flow)
+    {
+        FletFunction function = typed.Function;
+        HashSet<int> Pop()
+        {
+            if (stack.Count == 0)
+                return [];
+            HashSet<int> top = stack[^1];
+            stack.RemoveAt(stack.Count - 1);
+            return top;
+        }
+        void Escape(HashSet<int> sites) => flow.Escaped.UnionWith(sites);
+        void Push(HashSet<int> sites) => stack.Add(sites);
+        void PushUnknownTo(int depth)
+        {
+            while (depth >= 0 && stack.Count < depth)
+                stack.Add([]);
+        }
+
+        switch (instruction.OpCode)
+        {
+            case OpCode.LoadConstant or OpCode.LoadGlobal or OpCode.LoadUpvalue or OpCode.CreateUpvalueReference
+                or OpCode.CreateGlobalReference:
+                Push([]);
+                break;
+            case OpCode.LoadLocal:
+                Push(function.CapturedLocals.Contains(instruction.Operand) ? [] : new HashSet<int>(locals[instruction.Operand]));
+                break;
+            case OpCode.StoreLocal:
+            {
+                HashSet<int> value = Pop();
+                if (function.CapturedLocals.Contains(instruction.Operand))
+                    Escape(value);
+                else
+                    locals[instruction.Operand] = value;
+                break;
+            }
+            case OpCode.CreateLocalReference:
+                // The callee can read the local through the ref and keep what it finds.
+                if (!function.CapturedLocals.Contains(instruction.Operand))
+                    Escape(locals[instruction.Operand]);
+                Push([]);
+                break;
+            case OpCode.Pop:
+                Pop();
+                break;
+            case OpCode.Duplicate:
+                Push(stack.Count > 0 ? new HashSet<int>(stack[^1]) : []);
+                break;
+            case OpCode.CheckType or OpCode.CopyValue or OpCode.FreshLocalCell or OpCode.Jump:
+                break;
+            case OpCode.TypeIs or OpCode.Negate or OpCode.Not or OpCode.ToBoolean or OpCode.GetObjectField
+                or OpCode.CreateObjectFieldReference or OpCode.LoadReference or OpCode.GetRecordField
+                or OpCode.GetNativeProperty:
+                Pop();
+                Push([]);
+                break;
+            case OpCode.JumpIfFalse:
+                Pop();
+                break;
+            case OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or OpCode.Remainder
+                or OpCode.Equal or OpCode.NotEqual or OpCode.Less or OpCode.LessOrEqual or OpCode.Greater
+                or OpCode.GreaterOrEqual or OpCode.GetIndex:
+                Pop();
+                Pop();
+                Push([]);
+                break;
+            case OpCode.Return:
+            {
+                HashSet<int> value = Pop();
+                foreach (int site in value)
+                {
+                    if (site < 0)
+                        flow.Returned.Add(site);
+                    else
+                        flow.Escaped.Add(site);
+                }
+                break;
+            }
+            case OpCode.CreateObject or OpCode.MakeClosure:
+                Push([index]);
+                break;
+            case OpCode.SetObjectField or OpCode.InitializeObjectField:
+            {
+                HashSet<int> value = Pop();
+                Escape(value);
+                Pop();
+                Push(value);
+                break;
+            }
+            case OpCode.StoreReference or OpCode.StoreReferenceDiscard:
+            {
+                HashSet<int> value = Pop();
+                Escape(value);
+                Pop();
+                if (instruction.OpCode == OpCode.StoreReference)
+                    Push(value);
+                break;
+            }
+            case OpCode.StoreUpvalue:
+                Escape(Pop());
+                break;
+            case OpCode.CallFlet:
+            {
+                int count = instruction.Operand2;
+                List<HashSet<int>> arguments = [];
+                for (int argument = 0; argument < count; argument++)
+                    arguments.Insert(0, Pop());
+                HashSet<int> result = [];
+                if (_parameterEscapes.TryGetValue(instruction.Operand, out bool[]? escapes))
+                {
+                    for (int argument = 0; argument < arguments.Count; argument++)
+                    {
+                        if (argument >= escapes.Length || escapes[argument])
+                            Escape(arguments[argument]);
+                    }
+                    foreach (int parameter in _resultParameters[instruction.Operand])
+                    {
+                        if (parameter < arguments.Count)
+                            result.UnionWith(arguments[parameter]);
+                    }
+                }
+                else
+                {
+                    foreach (HashSet<int> argument in arguments)
+                        Escape(argument);
+                }
+                if (nextDepth > stack.Count)
+                    Push(result);
+                break;
+            }
+            case OpCode.CallObjectMethod:
+            {
+                int count = instruction.Operand2 + 1;
+                List<HashSet<int>> arguments = [];
+                for (int argument = 0; argument < count; argument++)
+                    arguments.Insert(0, Pop());
+                HashSet<int> result = [];
+                IReadOnlyList<int> targets = MethodTargets(typed, index, instruction);
+                if (targets.Count == 0)
+                {
+                    foreach (HashSet<int> argument in arguments)
+                        Escape(argument);
+                }
+                foreach (int target in targets)
+                {
+                    if (!_parameterEscapes.TryGetValue(target, out bool[]? escapes))
+                    {
+                        foreach (HashSet<int> argument in arguments)
+                            Escape(argument);
+                        continue;
+                    }
+                    for (int argument = 0; argument < arguments.Count; argument++)
+                    {
+                        if (argument >= escapes.Length || escapes[argument])
+                            Escape(arguments[argument]);
+                    }
+                    foreach (int parameter in _resultParameters[target])
+                    {
+                        if (parameter < arguments.Count)
+                            result.UnionWith(arguments[parameter]);
+                    }
+                }
+                if (nextDepth > stack.Count)
+                    Push(result);
+                break;
+            }
+            case OpCode.CallValue:
+            {
+                int count = instruction.Operand2;
+                for (int argument = 0; argument < count; argument++)
+                    Escape(Pop());
+                // The target is only called: its body gets its cells, never the closure.
+                Pop();
+                if (nextDepth > stack.Count)
+                    Push([]);
+                break;
+            }
+            default:
+                // Anything else may keep what it is given: every value on the stack escapes, and the stack is
+                // whatever depth the lowering says, of values this analysis does not follow.
+                foreach (HashSet<int> value in stack)
+                    Escape(value);
+                stack.Clear();
+                PushUnknownTo(nextDepth);
+                break;
+        }
+        _ = functionId;
+    }
+
+    /// <summary>The methods a CallObjectMethod can run, as the emitter resolves them.</summary>
+    private IReadOnlyList<int> MethodTargets(TypedFunction typed, int index, Instruction instruction)
+    {
+        string name = _module.Constants[instruction.Operand].AsString();
+        int receiverDepth = (typed.States[index - typed.Function.EntryPoint]?.Stack.Count ?? 0) - instruction.Operand2 - 1;
+        FlowState? state = typed.States[index - typed.Function.EntryPoint];
+        string? receiverType = state is not null && receiverDepth >= 0 && receiverDepth < state.Stack.Count
+            ? state.Stack[receiverDepth].DynamicTypeName
+            : null;
+        FletClass? staticClass = TryResolveClass(_module, receiverType);
+        IEnumerable<FletClass> candidates = staticClass is { IsStruct: true }
+            ? [staticClass]
+            : staticClass is not null
+                ? ConcreteClassesOf(staticClass)
+                : _module.Classes.Where(definition => !definition.IsInterface && !definition.IsAbstract);
+        HashSet<int> targets = [];
+        foreach (FletClass candidate in candidates)
+        {
+            if (candidate.FindMethod(name) is { FunctionId: >= 0, IsAbstract: false } method)
+                targets.Add(method.FunctionId);
+        }
+        return targets.ToList();
+    }
+
+    /// <summary>
+    /// Which sites and cells of a function get frame storage: non-escaping, one instance live at a time, and —
+    /// for an object — no counted field, since a frame cell is never freed and so never releases its fields; a
+    /// closure only over frame cells, a frame cell only under frame closures.
+    /// </summary>
+    private void DecideFrameStorage(int functionId, TypedFunction typed, FunctionFlow flow)
+    {
+        FletFunction function = typed.Function;
+        CLocalLiveness liveness = CLocalLiveness.Compute(_module, typed);
+        HashSet<int> sites = [];
+        for (int index = function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = _module.Instructions[index];
+            if (instruction.OpCode is not (OpCode.CreateObject or OpCode.MakeClosure) || flow.Escaped.Contains(index) ||
+                !flow.LocalsBefore.TryGetValue(index, out HashSet<int>[]? before))
+                continue;
+            if (instruction.OpCode == OpCode.CreateObject &&
+                ((uint)instruction.Operand >= (uint)_module.Classes.Count || _module.Classes[instruction.Operand].IsStruct ||
+                 _module.Classes[instruction.Operand].Fields.Any(field => TryGetClassFieldCType(_module, field) != "int64_t" &&
+                     TryGetClassFieldCType(_module, field) != "double" && TryGetClassFieldCType(_module, field) != "bool")))
+                continue;
+            // The previous instance of this site must be dead when the site runs again: not in a live local,
+            // not on the stack.
+            bool previousLive = false;
+            for (int local = 0; local < before.Length; local++)
+            {
+                if (before[local].Contains(index) && liveness.IsLiveIn(index, local))
+                    previousLive = true;
+            }
+            if (flow.StackBefore[index].Any(set => set.Contains(index)))
+                previousLive = true;
+            if (!previousLive)
+                sites.Add(index);
+        }
+
+        // Closures and cells decide each other: drop whichever side breaks the rule until nothing changes.
+        HashSet<int> cells = [.. function.CapturedLocals];
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (int slot in cells.ToList())
+            {
+                if (!IsFrameCellCandidate(functionId, typed, flow, liveness, slot, sites))
+                {
+                    cells.Remove(slot);
+                    changed = true;
+                }
+            }
+            foreach (int site in sites.ToList())
+            {
+                Instruction instruction = _module.Instructions[site];
+                if (instruction.OpCode != OpCode.MakeClosure)
+                    continue;
+                bool allFrameCells = _module.Functions[instruction.Operand].Captures.All(capture =>
+                    capture.Source == FletCaptureSource.Local && cells.Contains(capture.Slot));
+                if (!allFrameCells)
+                {
+                    sites.Remove(site);
+                    changed = true;
+                }
+            }
+        }
+        _frameSites[functionId] = sites;
+        _frameCells[functionId] = cells;
+    }
+
+    private bool IsFrameCellCandidate(int functionId, TypedFunction typed, FunctionFlow flow, CLocalLiveness liveness,
+        int slot, HashSet<int> frameSites)
+    {
+        FletFunction function = typed.Function;
+        // Every closure capturing the cell is made here, and lives in the frame too.
+        foreach (((int lambda, int capture), (int owner, int ownerSlot)) in _captureOwners)
+        {
+            if (owner != functionId || ownerSlot != slot)
+                continue;
+            if (_module.Functions[lambda].Captures[capture].Source != FletCaptureSource.Local)
+                return false;
+        }
+        for (int index = function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = _module.Instructions[index];
+            switch (instruction.OpCode)
+            {
+                case OpCode.CreateLocalReference when instruction.Operand == slot:
+                    return false;
+                case OpCode.MakeClosure when _module.Functions[instruction.Operand].Captures.Any(capture =>
+                    capture.Source == FletCaptureSource.Local && capture.Slot == slot):
+                    if (!frameSites.Contains(index))
+                        return false;
+                    break;
+                case OpCode.FreshLocalCell when instruction.Operand == slot:
+                {
+                    // The storage is reused, so no live closure may still hold the previous cell.
+                    if (!flow.LocalsBefore.TryGetValue(index, out HashSet<int>[]? before))
+                        break;
+                    for (int local = 0; local < before.Length; local++)
+                    {
+                        if (!liveness.IsLiveIn(index, local))
+                            continue;
+                        foreach (int site in before[local])
+                        {
+                            if (site >= 0 && _module.Instructions[site].OpCode == OpCode.MakeClosure &&
+                                _module.Functions[_module.Instructions[site].Operand].Captures.Any(capture =>
+                                    capture.Source == FletCaptureSource.Local && capture.Slot == slot))
+                                return false;
+                        }
+                    }
+                    if (flow.StackBefore[index].Any(set => set.Any(site => site >= 0 &&
+                            _module.Instructions[site].OpCode == OpCode.MakeClosure)))
+                        return false;
+                    break;
+                }
+            }
+        }
+        return true;
+    }
+}

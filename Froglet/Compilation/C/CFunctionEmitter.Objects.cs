@@ -50,6 +50,9 @@ internal sealed partial class CFunctionEmitter
 
     private CObjectModel? Objects => objects;
 
+    /// <summary>Declarations of the frame cells this function uses, emitted at the top of its body.</summary>
+    private readonly List<string> _frameStorage = [];
+
     /// <summary>The struct whose `this` this function receives by pointer, or -1.</summary>
     private int StructReceiver => objects?.StructReceiverOf(functionId) ?? -1;
 
@@ -196,6 +199,34 @@ internal sealed partial class CFunctionEmitter
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// A counted parameter this function never writes — no store, no ref taken — is used on the caller's
+    /// count: the caller holds it for the length of the call (a local of its own it cannot overwrite meanwhile,
+    /// since a ref to it would have given every loan a count of its own first). Retaining it on entry and
+    /// releasing it on exit was an increment and a decrement per call for nothing, two per method call.
+    /// </summary>
+    private bool IsLentParameter(int slot)
+    {
+        if (slot >= typed.ParameterTypes.Length || ByValueParameter(slot) >= 0 || IsCapturedSlot(slot))
+            return false;
+        _lentParameters ??= ComputeLentParameters();
+        return _lentParameters.Contains(slot);
+    }
+
+    private HashSet<int>? _lentParameters;
+
+    private HashSet<int> ComputeLentParameters()
+    {
+        HashSet<int> lent = [.. Enumerable.Range(0, typed.ParameterTypes.Length)];
+        for (int index = _function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode is OpCode.StoreLocal or OpCode.CreateLocalReference)
+                lent.Remove(instruction.Operand);
+        }
+        return lent;
     }
 
     private bool HasEqualityHooks => module.Classes.Any(definition => definition.FindMethod("equals") is not null);
@@ -434,9 +465,20 @@ internal sealed partial class CFunctionEmitter
         }
 
         string scratch = Scratch(depth);
-        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_object_new(&")
-            .Append(CObjectModel.ClassDefinitionName(definition.Id)).AppendLine(", status));");
-        EmitStatusCheck();
+        if (objects!.IsFrameSite(functionId, index))
+        {
+            // Never outlives this frame: its storage is a local, which clang keeps in registers.
+            string storage = $"o{index}";
+            _frameStorage.Add($"{CObjectModel.ClassCellName(definition.Id)} {storage};");
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_object_frame(&").Append(storage)
+                .Append(".header, &").Append(CObjectModel.ClassDefinitionName(definition.Id)).AppendLine("));");
+        }
+        else
+        {
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_object_new(&")
+                .Append(CObjectModel.ClassDefinitionName(definition.Id)).AppendLine(", status));");
+            EmitStatusCheck();
+        }
         for (int field = 0; field < definition.Fields.Count; field++)
         {
             string cType = CObjectModel.TryGetClassFieldCType(module, definition.Fields[field])!;

@@ -448,6 +448,14 @@ typedef struct FrogletList {
 
 #define FROGLET_AUX_CYCLIC 0x80u
 
+/*
+ * A value referring to a frame cell: an object or a closure the compiler proved never leaves the frame that
+ * made it, stored in that frame's locals. It is not counted at all — retain and release return on this bit —
+ * which is what lets clang see that nothing outside the frame ever learns its address, and keep its fields in
+ * registers. The bit is set by the frame constructor and travels with every copy of the value.
+ */
+#define FROGLET_AUX_FRAME 0x40u
+
 /* The collector's state byte: a colour in the low two bits, and whether the cell sits in the root buffer. */
 #define FROGLET_COLOR_MASK 0x03u
 #define FROGLET_BLACK 0x00u
@@ -729,7 +737,8 @@ static inline FrogletRecord *froglet_as_record(FrogletValue value) {
 
 /* Retains a value that is about to be stored in a second place. A scalar has nothing to retain. */
 static inline FrogletValue froglet_retain(FrogletValue value) {
-    if (froglet_is_reference(value))
+    /* native-objects: a frame cell is not counted; see FROGLET_AUX_FRAME. */
+    if (froglet_is_reference(value) && !(value.auxiliary & FROGLET_AUX_FRAME))
         (*froglet_references_of(value))++;
     return value;
 }
@@ -751,7 +760,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list);
 static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
     FrogletValue value = *slot;
     *slot = froglet_null();
-    if (!froglet_is_reference(value))
+    if (!froglet_is_reference(value) || (value.auxiliary & FROGLET_AUX_FRAME))
         return;
     if (--*froglet_references_of(value) > 0) {
         /* native-objects: a count that dropped without reaching zero may have left a cycle behind. Only a
@@ -773,7 +782,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
  * reason given above it: the fast path must stay out of any cycle of calls so clang keeps inlining it.
  */
 FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
-    if (!froglet_is_reference(child))
+    if (!froglet_is_reference(child) || (child.auxiliary & FROGLET_AUX_FRAME))
         return;
     if (--*froglet_references_of(child) > 0) {
         if (child.auxiliary & FROGLET_AUX_CYCLIC)
@@ -1818,6 +1827,49 @@ static inline FrogletClosure *froglet_function_target(
         return NULL;
     }
     return closure;
+}
+
+/* ---- frame cells ---------------------------------------------------------------------------------------
+ * An object, a closure or a capture cell the compiler proved never outlives its frame lives in that frame's C
+ * locals instead of the pool. Its count starts where no sequence of retains and releases a frame can make
+ * reaches zero, so the ordinary counting code is correct on it unchanged — and since every operation on it
+ * is visible, clang folds the count away and keeps the fields in registers. Such a cell is never marked
+ * cyclic: nothing outside the frame can point at it. */
+
+#define FROGLET_FRAME_COUNT (INT32_MAX / 2)
+
+static inline FrogletValue froglet_object_frame(FrogletObject *object, const FrogletClassDef *klass) {
+    object->references = FROGLET_FRAME_COUNT;
+    object->collector = 0;
+    object->hooks = 0;
+    object->reserved = 0;
+    object->klass = klass;
+    FrogletValue value = froglet_null();
+    value.payload.reference = object;
+    value.kind = FROGLET_OBJECT;
+    value.auxiliary = FROGLET_AUX_FRAME;
+    return value;
+}
+
+static inline FrogletValue froglet_closure_frame(FrogletClosure *closure, const FrogletFunctionDef *definition) {
+    closure->references = FROGLET_FRAME_COUNT;
+    closure->collector = 0;
+    memset(closure->reserved, 0, sizeof closure->reserved);
+    closure->definition = definition;
+    FrogletValue value = froglet_null();
+    value.payload.reference = closure;
+    value.kind = FROGLET_FUNCTION;
+    value.auxiliary = FROGLET_AUX_FRAME;
+    return value;
+}
+
+static inline FrogletCell *froglet_cell_frame(FrogletCell *cell, bool dynamic) {
+    cell->references = FROGLET_FRAME_COUNT;
+    cell->collector = 0;
+    cell->dynamic = dynamic;
+    cell->reserved = 0;
+    cell->as.value = froglet_null();
+    return cell;
 }
 
 /* ---- lists of references ------------------------------------------------------------------------------- */

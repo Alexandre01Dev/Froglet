@@ -56,16 +56,27 @@ internal sealed partial class CFunctionEmitter
     /// <summary>The cells of the variables this function captures, made on entry as the virtual machine makes them.</summary>
     private string EmitCellPrologue()
     {
-        if (objects is null || _function.CapturedLocals.Count == 0)
+        if (objects is null)
             return string.Empty;
         StringBuilder builder = new();
+        foreach (string storage in _frameStorage)
+            builder.Append("    ").AppendLine(storage);
         foreach (int slot in _function.CapturedLocals.Order())
         {
             string cell = CellExpression(slot);
             string? cellType = objects.CellType(functionId, slot);
-            builder.Append("    ").Append(cell).Append(" = froglet_cell_new(")
-                .Append(cellType is null ? "true" : "false").AppendLine(", status);");
-            builder.Append("    if (").Append(cell).Append(" == NULL) goto ").Append(EpilogueLabel).AppendLine(";");
+            if (objects.IsFrameCell(functionId, slot))
+            {
+                builder.Append("    FrogletCell ").Append(cell).AppendLine("_frame;");
+                builder.Append("    ").Append(cell).Append(" = froglet_cell_frame(&").Append(cell).Append("_frame, ")
+                    .Append(cellType is null ? "true" : "false").AppendLine(");");
+            }
+            else
+            {
+                builder.Append("    ").Append(cell).Append(" = froglet_cell_new(")
+                    .Append(cellType is null ? "true" : "false").AppendLine(", status);");
+                builder.Append("    if (").Append(cell).Append(" == NULL) goto ").Append(EpilogueLabel).AppendLine(";");
+            }
             if (slot >= typed.ParameterTypes.Length)
                 continue;
             string parameter = CTypeNames.LocalName(slot);
@@ -99,7 +110,14 @@ internal sealed partial class CFunctionEmitter
         if (objects is not null)
         {
             foreach (int slot in _function.CapturedLocals.Order())
-                builder.Append("    froglet_cell_release(&").Append(CellExpression(slot)).AppendLine(");");
+            {
+                // A frame cell is never freed, but what it holds is given back.
+                if (!objects.IsFrameCell(functionId, slot))
+                    builder.Append("    froglet_cell_release(&").Append(CellExpression(slot)).AppendLine(");");
+                else if (objects.CellType(functionId, slot) is null)
+                    builder.Append("    if (").Append(CellExpression(slot)).Append(" != NULL) froglet_release(&")
+                        .Append(CellExpression(slot)).AppendLine("->as.value);");
+            }
         }
         // The program a unit is, natively, is its entry point: when it returns, whatever cycles are left in
         // the root buffer are collected, so a host sees no cell outlive the call. Acyclic code never fills the
@@ -170,6 +188,10 @@ internal sealed partial class CFunctionEmitter
             return false;
         }
         DeclareCells();
+        // A frame cell's next instance is the same storage, still holding the value — which is what the
+        // virtual machine's fresh cell is given — and no live closure holds the previous one.
+        if (objects!.IsFrameCell(functionId, slot))
+            return true;
         _body.Append("    if (!froglet_cell_fresh(&").Append(CellExpression(slot)).Append(", status)) goto ")
             .Append(EpilogueLabel).AppendLine(";");
         return true;
@@ -213,10 +235,21 @@ internal sealed partial class CFunctionEmitter
         DeclareCells();
 
         string scratch = Scratch(depth);
-        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_closure_new(&")
-            .Append(CObjectModel.FunctionDefinitionName(lambda)).Append(", ")
-            .Append(objects.IsCyclicClosure(lambda) ? "true" : "false").AppendLine(", status));");
-        EmitStatusCheck();
+        if (objects.IsFrameSite(functionId, index))
+        {
+            string storage = $"k{index}_frame";
+            _frameStorage.Add($"union {{ FrogletClosure closure; unsigned char bytes[sizeof(FrogletClosure) + " +
+                $"{Math.Max(function.Captures.Count, 1)} * sizeof(FrogletCell *)]; }} {storage};");
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_closure_frame(&").Append(storage)
+                .Append(".closure, &").Append(CObjectModel.FunctionDefinitionName(lambda)).AppendLine("));");
+        }
+        else
+        {
+            _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_closure_new(&")
+                .Append(CObjectModel.FunctionDefinitionName(lambda)).Append(", ")
+                .Append(objects.IsCyclicClosure(lambda) ? "true" : "false").AppendLine(", status));");
+            EmitStatusCheck();
+        }
         for (int capture = 0; capture < function.Captures.Count; capture++)
         {
             FletCapture source = function.Captures[capture];

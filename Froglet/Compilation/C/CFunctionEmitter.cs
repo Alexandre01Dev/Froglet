@@ -444,7 +444,7 @@ internal sealed partial class CFunctionEmitter(
         List<string> dynamicParameters = [];
         for (int index = 0; index < typed.ParameterTypes.Length; index++)
         {
-            if (ByValueParameter(index) < 0 &&
+            if (ByValueParameter(index) < 0 && !IsLentParameter(index) &&
                 CValueModel.TryGetCType(module, typed.ParameterTypes[index]) == "FrogletValue")
                 dynamicParameters.Add(CTypeNames.LocalName(index));
         }
@@ -630,7 +630,7 @@ internal sealed partial class CFunctionEmitter(
                 // the local is dead afterwards, so lending would cost an increment now and a decrement when
                 // it is next overwritten, for a value nobody else will look at.
                 string localName = CTypeNames.LocalName(instruction.Operand);
-                if (!_liveness.IsLiveOut(index, instruction.Operand) &&
+                if (!_liveness.IsLiveOut(index, instruction.Operand) && !IsLentParameter(instruction.Operand) &&
                     IsDynamicValue(localType) && IsDynamicValue(pushed))
                 {
                     OwnLoansOf(instruction.Operand, state);

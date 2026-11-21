@@ -26,7 +26,7 @@ namespace Froglet.Compilation.C;
 /// other cell is acyclic for good, which is what lets the release fast path skip the collector for it.
 /// </para>
 /// </remarks>
-internal sealed class CObjectModel
+internal sealed partial class CObjectModel
 {
     private readonly BytecodeModule _module;
     private readonly IReadOnlyDictionary<int, TypedFunction> _functions;
@@ -61,6 +61,7 @@ internal sealed class CObjectModel
         ResolveCaptures(lowered);
         AssumeCellTypes();
         ComputeCyclicTypes();
+        ComputeEscapes(lowered);
     }
 
     // ---------------------------------------------------------------------------------------------------
