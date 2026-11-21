@@ -774,7 +774,7 @@ public sealed class CBackendSumTypeTests
     /// A whole program on the virtual machine and natively: the same printed lines, then the same ending — `ok`,
     /// or the code of the failure that ended it — with no cell alive once the program's globals are released.
     /// </summary>
-    private static void AssertProgramAgrees(string source, string name)
+    internal static void AssertProgramAgrees(string source, string name)
     {
         StringWriter output = new();
         Hosting.FletHost host = new Hosting.FletHostBuilder()
