@@ -2422,6 +2422,10 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1204", "Undefined function."),
         new DiagnosticInfo("FLET1205", "Function, method, or constructor argument count mismatch."),
         new DiagnosticInfo("FLET1206", "Assignment to a constant."),
+        new DiagnosticInfo(
+            "FLET1211",
+            "A ref cannot be returned or stored in a variable, field, global, or collection."
+        ),
         new DiagnosticInfo("FLET1214", "Unknown annotation type."),
         new DiagnosticInfo("FLET1215", "Annotated variable or field assignment contract mismatch."),
         new DiagnosticInfo("FLET1216", "Statically known call argument type mismatch."),
@@ -2440,12 +2444,18 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1229", "Event parameters cannot be ref."),
         new DiagnosticInfo("FLET1230", "Ref argument types are invariant."),
         new DiagnosticInfo("FLET1231", "Invalid, constant, or read-only ref target."),
+        new DiagnosticInfo("FLET1232", "A call cannot receive two references that may alias."),
         new DiagnosticInfo("FLET1233", "Missing or unexpected ref argument modifier."),
         new DiagnosticInfo("FLET1234", "Numeric literal is outside the declared type range."),
         new DiagnosticInfo("FLET1235", "Invalid nullable type suffix or nullable type shape."),
         new DiagnosticInfo("FLET1237", "A catch parameter cannot use ref."),
         new DiagnosticInfo("FLET1238", "A catch parameter must have type Error or an Error subclass."),
+        new DiagnosticInfo(
+            "FLET1239",
+            "A call cannot receive a reference into a container together with the container."
+        ),
         new DiagnosticInfo("FLET1240", "Bare throw is allowed only inside a catch block."),
+        new DiagnosticInfo("FLET1241", "A ref alias is used after its container was resized or replaced."),
         new DiagnosticInfo("FLET1242", "An is binding is only available as a direct if or while condition."),
         new DiagnosticInfo("FLET1243", "A using resource must implement Disposable."),
         new DiagnosticInfo("FLET1244", "A safe member access cannot be assigned or used as a ref target."),

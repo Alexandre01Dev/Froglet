@@ -659,6 +659,57 @@ C# `ref` argument. A closure may not capture a `ref` alias or a `ref` parameter 
 immediately; escape analysis is not yet implemented. Capturing the underlying ordinary local and passing it as `ref`
 inside the closure is supported.
 
+#### Reference safety without lifetimes
+
+Froglet has no garbage collector and no lifetime annotations. A `ref` stays sound because it cannot outlive what lent
+it and because one call never receives two references that may alias; the semantic checker enforces both, and the VM,
+the IL tier and the C backend need no extra check for it.
+
+- **A ref is never stored or returned.** Every ordinary read of a ref yields its value, so `var copy = alias;`,
+  `return alias;` and `items.add(alias)` copy the value. Writing `ref` where the reference itself would be kept is
+  `FLET1211`: `return ref v;`, `var copy = ref v;`, a global or field initializer, an assignment (`x = ref v`,
+  `this.f = ref v`, `list[0] = ref v`), and a List or Map literal element. Its fixes are mechanical: drop `ref` to copy
+  the value, or, for a local, declare a ref alias (`ref var copy = v;`). A closure may not capture a ref (`FLET1287`)
+  and a ref alias exists only inside a function or event (`FLET1228`). `ref` in any other expression (`1 + ref v`)
+  remains `FLET1233`.
+- **No two references that may alias in one call** (`FLET1232`): the same storage twice (`swap(ref a, ref a)`, also
+  through a ref alias of `a`), or two elements of one collection unless their indices are distinct constants.
+  `swap(ref list[0], ref list[2])`, `swap(ref m["a"], ref m["b"])`, `swap(ref p.x, ref p.y)` and
+  `swap(ref grid[i][0], ref grid[j][1])` are accepted; `swap(ref list[i], ref list[j])` and
+  `swap(ref list[i], ref list[i + 1])` are not, even when the program guarantees `i != j`. Integer constants of
+  different signs may alias (`list[-1]` can be `list[2]`).
+- **No reference into a container together with the container** (`FLET1239`): `reset(ref list, ref list[0])`,
+  `replace(ref p, ref p.x)`, `grow(list, ref list[0])` with `list` passed by value, `keep(p, ref p.items[0])`, and a
+  method receiving a reference into its own receiver (`p.bump(ref p.items[0])`, `this.bump(ref this.items[0])`). A
+  by-value object with a reference to one of its own fields stays valid (`touch(p, ref p.x)`, `p.bump(ref p.x)`): the
+  caller keeps the object alive and a field cannot be resized.
+- **A ref alias is not used after its container changes** (`FLET1241`). Inside one function, once a strict prefix of
+  the alias's target is resized (`add`, `removeAt`, `pop`, `clear`, `set`, `remove`, `pushBack`, `pushFront`,
+  `popBack`, `popFront`, `push`), assigned (`items = []`, `p = Point()`, `grid[0] = [7]`), or passed by `ref`, the
+  alias may not be read, written or passed again on any path. The check is a forward data flow over branches, loops
+  (a change late in a loop body reaches a use early in the next iteration), `break`, `continue`, `return`, `throw`,
+  `try`/`catch`/`finally` and `defer`, so the alias may be used freely before the change and the container changed
+  freely after the alias's last use. Writing the aliased element itself (`items[0] = 3`) and changing another element
+  (`grid[1].add(6)` with an alias into `grid[0]`) are accepted.
+
+The aliasing rules apply to Froglet functions, methods, constructors and function values. Calls to C# host bindings
+are exempt: the generated bridge copies each distinct target into one cell and writes it back once, so
+`accumulateRefs(ref value, ref value)` has defined C# `ref` semantics.
+
+What a call site cannot show is answered at run time, and every backend must keep it so: a callee may still reach
+the lent storage through a global, through a method of the object that owns it, through a closure, or through a second
+variable holding the same object. A reference to a collection element is therefore a (collection, index or key)
+handle that keeps the collection alive and is checked on every access (the VM's `FletIndexReference`: an index past
+the end is `FLET2501`, never a stray write), and a reference to an object field keeps the object alive for as long as
+the reference exists (the VM holds the `FletObject`; native C holds a count). A backend may lower a ref to a raw
+pointer only into storage that cannot move during the reference's life: a local of a running frame, or a field of an
+object it holds a count on.
+
+Froglet has no `in` (read-only reference) parameter. Records are immutable and shared by reference count, so they
+already pass without a copy; only a large `struct` would gain from one, and a backend may pass a struct argument the
+callee never writes by address as an optimisation. Should `in` be added, it follows the same rules: never stored or
+returned, and it may not alias a `ref` argument of the same call (two `in` arguments may alias each other).
+
 ## 7. Operators
 
 From highest to lowest precedence:
@@ -2106,11 +2157,15 @@ FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module
 FLET1605 incompatible features are active together
 FLET1606 duplicate feature activation in one source module
+FLET1211 a ref returned or stored in a variable, field, global, or collection
 FLET1228 invalid ref alias scope or const ref alias
 FLET1229 ref event parameter
 FLET1230 invariant ref type mismatch
 FLET1231 invalid or read-only ref target
+FLET1232 a call receives two references that may alias
 FLET1233 missing or unexpected ref argument modifier
+FLET1239 a call receives a reference into a container together with the container
+FLET1241 a ref alias used after its container was resized or replaced
 FLET1409 invalid class value-method signature
 FLET1410 equals and hashCode are not declared together
 FLET1439 derived class redeclares an equality hook declared by a base class

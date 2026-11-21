@@ -39,14 +39,14 @@ namespace Froglet.Compilation;
 /// </remarks>
 internal sealed partial class BytecodeCompiler
 {
+    // Built on first use: the static initializers of two partial files run in no guaranteed order.
+    private static HashSet<string>? _structuralCollectionMembers;
+
     /// <summary>
     /// The members that resize a collection. A ref alias to an element must not be used after one of them runs on
     /// its collection. Built from the read-only view rule (one list of what mutates), plus the Deque and
     /// PriorityQueue members that have no view yet.
     /// </summary>
-    private static HashSet<string>? _structuralCollectionMembers;
-
-    // Built on first use: static initializers of partial files run in no guaranteed order.
     private static HashSet<string> StructuralCollectionMembers => _structuralCollectionMembers ??= new(
         MutatingListMembers.Concat(MutatingMapMembers).Concat(["pushBack", "pushFront", "popBack", "popFront", "push"]),
         StringComparer.Ordinal);
