@@ -213,4 +213,15 @@ public static class FrogFormat
         : Decimal(duration.TotalSeconds, "0.0") + " s";
 
     public static string Count(int count, string one, string many) => count == 1 ? $"{count} {one}" : $"{count} {many}";
+
+    /// <summary>A coarse, readable age: "40 seconds", "12 minutes", "3 hours", "2 days".</summary>
+    public static string Age(TimeSpan age)
+    {
+        if (age < TimeSpan.Zero)
+            age = TimeSpan.Zero;
+        return age.TotalMinutes < 1 ? Count((int)age.TotalSeconds, "second", "seconds")
+            : age.TotalHours < 1 ? Count((int)age.TotalMinutes, "minute", "minutes")
+            : age.TotalDays < 2 ? Count((int)age.TotalHours, "hour", "hours")
+            : Count((int)age.TotalDays, "day", "days");
+    }
 }

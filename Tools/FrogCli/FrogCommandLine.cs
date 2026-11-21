@@ -42,8 +42,13 @@ public static class FrogCommandLine
         }
         catch (FrogPackageException exception)
         {
-            cli.Fail(exception is FrogResolutionException ? "Cannot resolve the dependencies" : "Failed",
-                exception.Message, exception.Hint);
+            cli.Fail(exception switch
+            {
+                FrogResolutionException => "Cannot resolve the dependencies",
+                FrogCapabilityException => "New capabilities need your approval",
+                FrogPublishForbiddenException => "Publishing refused",
+                _ => "Failed"
+            }, exception.Message, exception.Hint);
             return Cli.FailureExitCode;
         }
         catch (OperationCanceledException)

@@ -10,8 +10,16 @@ internal sealed class FletProjectSettings(
     IReadOnlyList<string>? packageReferences = null,
     string? projectDirectory = null,
     FletProjectManifest? manifest = null,
-    FletInstalledPackageSet? installedPackages = null)
+    FletInstalledPackageSet? installedPackages = null,
+    bool holdProjectToCapabilities = false)
 {
+    /// <summary>
+    /// Whether the project's own code is held to the capabilities its manifest declares (none without a
+    /// <c>capabilities</c> line), the way it will be once installed as a package: <c>frog publish</c> checks this.
+    /// A project whose manifest has a <c>capabilities</c> line is always held to it.
+    /// </summary>
+    public bool HoldProjectToCapabilities { get; } = holdProjectToCapabilities;
+
     /// <summary>The library packages installed for this project (<c>frog.lock</c> + <c>.frog/packages</c>).</summary>
     public FletInstalledPackageSet InstalledPackages { get; } = installedPackages ?? FletInstalledPackageSet.Empty;
 
@@ -46,7 +54,8 @@ internal sealed class FletProjectSettings(
 
     public static FletProjectSettings FromManifest(
         FletProjectManifest manifest,
-        FletInstalledPackageSet? installedPackages = null) => new(
+        FletInstalledPackageSet? installedPackages = null,
+        bool holdProjectToCapabilities = false) => new(
         enforceAutoIncludes: true,
         manifest.Includes,
         manifest.AuthorizedFeatures,
@@ -54,5 +63,6 @@ internal sealed class FletProjectSettings(
         manifest.PackageReferences,
         Path.GetDirectoryName(Path.GetFullPath(manifest.FilePath)),
         manifest,
-        installedPackages);
+        installedPackages,
+        holdProjectToCapabilities);
 }

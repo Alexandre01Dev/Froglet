@@ -192,7 +192,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     // ───────────────────────────── install / add / remove / update ─────────────────────────────
 
     private async Task<int> Install(IReadOnlyCollection<string>? update, string verb, FrogProject? project = null,
-        string? title = null, IReadOnlyList<string>? headline = null)
+        string? title = null, IReadOnlyList<string>? headline = null, IReadOnlyCollection<string>? adding = null,
+        IReadOnlyDictionary<string, string>? exact = null, bool allowNew = false)
     {
         project ??= FrogProject.Load(Environment.CurrentDirectory);
         using RegistryScope scope = new(OpenRegistry(project));
@@ -206,7 +207,18 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 Cache = new FrogCache(FrogPaths.Cache),
                 Frozen = _args.Flag("frozen"),
                 Update = update,
-                Progress = new InstallProgress(loader)
+                Progress = new InstallProgress(loader),
+                Cooldown = allowNew || _args.Flag("allow-new") ? TimeSpan.Zero : FrogCooldown.For(scope.Registry),
+                AllowedCapabilities = AllowedCapabilities(),
+                Adding = adding ?? [],
+                Exact = exact,
+                ConfirmCapabilities = CanAsk
+                    ? requests =>
+                    {
+                        loader.Complete(success: false);
+                        return AskCapabilities(requests);
+                    }
+                    : null
             });
             loader.Complete(success: true);
         }
@@ -230,15 +242,72 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                   ? $" · {report.Downloaded} downloaded ({FrogFormat.Bytes(report.DownloadedBytes)})"
                   : "");
         lines.Add(_out.Dim(summary));
+        foreach (FrogCapabilityGrant grant in report.Granted)
+        {
+            lines.Add(_out.Cyan(_out.Interactive ? "◆ " : "granted: ") + $"{grant.Name} {_out.Dim(grant.Version)} may use " +
+                string.Join(", ", grant.Added.Select(capability => _out.Bold(capability) + " " +
+                    _out.Dim("(" + FletCapabilities.Describe(capability) + ")"))));
+        }
 
         Succeed(title ?? (report.Changes.Count == 0 && verb == "install" ? "Already up to date" : verb switch
         {
             "update" => "Updated",
             _ => "Installed"
         }), lines);
+        foreach (string notice in report.Notices)
+            Warn(notice);
+        foreach (FrogHeldBackVersion held in report.HeldBack)
+        {
+            _out.Line("  " + _out.Dim($"{held.Name} {held.Version} is held back for {FrogFormat.Age(held.Remaining)} more " +
+                $"(published {FrogFormat.Age(held.Age)} ago); take it now with ") +
+                Code($"frog update {held.Name}@{held.Version}"));
+        }
         foreach (string warning in report.Warnings)
             Warn(warning);
         return 0;
+    }
+
+    /// <summary>Whether frog may ask a question: a real terminal on both ends.</summary>
+    private bool CanAsk => _out.Interactive && !Console.IsInputRedirected;
+
+    /// <summary>The capabilities <c>--allow-capability</c> allows (repeatable, or comma-separated).</summary>
+    private IReadOnlyCollection<string> AllowedCapabilities()
+    {
+        HashSet<string> allowed = new(StringComparer.Ordinal);
+        foreach ((string name, string value) in _args.Repeated)
+        {
+            if (name != "allow-capability")
+                continue;
+            foreach (string capability in value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                if (!FletCapabilities.IsKnown(capability))
+                {
+                    throw new CliUsageException(
+                        $"unknown capability '{capability}' for --allow-capability; expected one of {string.Join(", ", FletCapabilities.All)}.");
+                }
+                allowed.Add(capability);
+            }
+        }
+        return allowed;
+    }
+
+    /// <summary>Asks on the terminal whether to grant new capabilities; no is the default.</summary>
+    private bool AskCapabilities(IReadOnlyList<FrogCapabilityRequest> requests)
+    {
+        Console.Out.Flush();
+        _out.Error();
+        _out.Error("  " + _out.Yellow("⚠ ") + _out.Bold(requests.Count == 1
+            ? "A package would reach more than frog.lock grants it"
+            : "Packages would reach more than frog.lock grants them"));
+        foreach (FrogCapabilityRequest request in requests)
+            _out.Error("    • " + request.Describe());
+        _out.Error(_out.Dim("    A version that suddenly wants more is how a taken-over package starts."));
+        _out.Error();
+        Console.Error.Write("  Grant " + (requests.Count == 1 ? "it" : "them") + "? " + _out.Dim("[y/N] "));
+        string? answer = Console.ReadLine()?.Trim();
+        bool yes = answer is { Length: > 0 } && answer[0] is 'y' or 'Y';
+        _out.Error(_out.Dim(yes ? "  ↳ granted" : "  ↳ not granted"));
+        return yes;
     }
 
     private async Task<int> Add()
@@ -250,8 +319,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         string original = project.ManifestText;
         string text = original;
         List<string> added = [];
+        List<string> names = [];
+        List<string> headline = [];
+        bool allowNew = _args.Flag("allow-new");
         using (RegistryScope scope = new(OpenRegistry(project)))
         {
+            TimeSpan cooldown = allowNew ? TimeSpan.Zero : FrogCooldown.For(scope.Registry);
             foreach (string spec in _args.Positionals)
             {
                 (string name, string? range) = ParseSpec(spec);
@@ -262,11 +335,36 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                     FrogPackageIndex? index = await scope.Registry.GetIndexAsync(name) ?? throw new FrogResolutionException(
                         $"Package '{name}' does not exist in the registry {DisplayRegistry(scope.Registry)}.", null,
                         "Search for it: frog search " + name);
-                    FrogPublishedVersion latest = index.Latest ?? throw new FrogPackageException($"'{name}' has no published version.");
-                    range = "^" + latest.Version;
+                    if (index.Latest is null)
+                        throw new FrogPackageException($"'{name}' has no published version.");
+                    (FrogPublishedVersion? usable, IReadOnlyList<FrogHeldBackVersion> held) =
+                        FrogCooldown.Latest(index, cooldown, DateTimeOffset.UtcNow);
+                    if (usable is null && held.Count > 0)
+                    {
+                        // Every release is younger than the cooldown: a brand-new package, or only new versions.
+                        FrogHeldBackVersion newest = held[0];
+                        string why = $"Every version of '{name}' was published less than {FrogFormat.Age(FrogCooldown.Default)} " +
+                            $"ago (the newest, {newest.Version}, {FrogFormat.Age(newest.Age)} ago).";
+                        if (!CanAsk || !AskYoung(why, name, newest.Version))
+                        {
+                            throw new FrogPackageException(why + "\nfrog waits before using a new version, so that one " +
+                                "published from a hijacked account can be caught and yanked first.",
+                                $"Name it to take it now: frog add {name}@{newest.Version} (or pass --allow-new).");
+                        }
+                        allowNew = true;
+                        usable = index.Find(newest.Version);
+                    }
+                    FrogPublishedVersion chosen = usable ?? index.Latest;
+                    range = "^" + chosen.Version;
+                    if (usable is not null && held.Count > 0)
+                    {
+                        headline.Add(_out.Dim($"{name} {held[0].Version} is newer but only {FrogFormat.Age(held[0].Age)} old: " +
+                            $"started from {chosen.Version}. ") + Code($"frog add {name}@{held[0].Version}") + _out.Dim(" takes it."));
+                    }
                 }
                 text = FrogManifestEditor.SetDependency(text, name, range);
                 added.Add($"{name} {range}");
+                names.Add(name);
             }
         }
 
@@ -274,7 +372,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         try
         {
             return await Install(update: null, verb: "add", project,
-                title: "Added " + string.Join(", ", added));
+                title: "Added " + string.Join(", ", added), headline: headline, adding: names, allowNew: allowNew);
         }
         catch
         {
@@ -282,6 +380,17 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             File.WriteAllText(project.ManifestPath, original, new UTF8Encoding(false));
             throw;
         }
+    }
+
+    /// <summary>Asks whether to take a version younger than the cooldown; no is the default.</summary>
+    private bool AskYoung(string why, string name, string version)
+    {
+        Console.Out.Flush();
+        _out.Error();
+        _out.Error("  " + _out.Yellow("⚠ ") + why);
+        Console.Error.Write($"  Add {name} {version} anyway? " + _out.Dim("[y/N] "));
+        string? answer = Console.ReadLine()?.Trim();
+        return answer is { Length: > 0 } && answer[0] is 'y' or 'Y';
     }
 
     private static (string Name, string? Range) ParseSpec(string spec)
@@ -332,12 +441,25 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
         FletDependencyLock? current = project.ReadLock();
-        foreach (string name in _args.Positionals)
+        List<string> names = [];
+        Dictionary<string, string> exact = new(StringComparer.Ordinal);
+        foreach (string spec in _args.Positionals)
         {
+            // json@1.4.0 names one exact version: the update takes it (if every range allows it), cooldown or not.
+            int at = spec.IndexOf('@');
+            string name = at < 0 ? spec : spec[..at];
+            if (at >= 0)
+            {
+                string version = spec[(at + 1)..];
+                if (!FletPackageMetadata.TryParseVersion(version, out FletSemanticVersion parsed))
+                    throw new CliUsageException($"'{version}' is not an exact version: frog update {name}@1.4.0");
+                exact[name] = parsed.ToString();
+            }
             if (current?.Find(name) is null && project.Manifest.Dependencies.All(dependency => dependency.Name != name))
                 throw new FrogPackageException($"'{name}' is not among the dependencies.", "See: frog list");
+            names.Add(name);
         }
-        return await Install(update: _args.Positionals.ToArray(), verb: "update", project);
+        return await Install(update: names, verb: "update", project, exact: exact);
     }
 
     // ───────────────────────────── list / search ─────────────────────────────
@@ -496,7 +618,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         string entry = Path.Combine(project.Directory, name + ".flet");
         if (!File.Exists(entry))
             return;
-        FletCompilationResult compilation = Compile(entry, Console.Out);
+        // As its users will compile it: held to the capabilities its manifest declares (FLET1736).
+        FletCompilationResult compilation = Compile(entry, Console.Out, asPackage: true);
         if (!compilation.IsSuccess)
         {
             throw new FrogPackageException($"{name}.flet does not compile; nothing was published:\n" +
@@ -505,12 +628,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         }
     }
 
-    private static FletCompilationResult Compile(string entry, TextWriter output)
+    private static FletCompilationResult Compile(string entry, TextWriter output, bool asPackage = false)
     {
         string source = File.ReadAllText(entry, Encoding.UTF8);
         using HttpFletModule http = new(new FletEventLoop());
         FletHost host = CreateHost(output, null, http);
-        return FletCompilation.Create(source, entry).Compile(host);
+        FletCompilation compilation = FletCompilation.Create(source, entry);
+        return asPackage ? compilation.CompileAsPackage(host) : compilation.Compile(host);
     }
 
     /// <summary>
