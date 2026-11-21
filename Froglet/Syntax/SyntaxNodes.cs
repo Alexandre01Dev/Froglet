@@ -412,9 +412,16 @@ public sealed class ForStatementSyntax(
     SyntaxToken inKeyword,
     ExpressionSyntax collection,
     SyntaxToken closeParenthesisToken,
-    BlockStatementSyntax body) : StatementSyntax
+    BlockStatementSyntax body,
+    SyntaxToken? awaitKeyword = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.ForStatement;
+
+    /// <summary>
+    /// The contextual <c>await</c> of <c>for await (item in source)</c>, which awaits each item of an asynchronous
+    /// source such as a std.sync Channel (A8).
+    /// </summary>
+    public SyntaxToken? AwaitKeyword { get; } = awaitKeyword;
 
     public SyntaxToken ForKeyword { get; } = forKeyword;
 

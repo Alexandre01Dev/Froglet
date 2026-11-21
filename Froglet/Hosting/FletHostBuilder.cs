@@ -290,9 +290,13 @@ public sealed class FletHostBuilder
         host.SourceModuleProviders = new Dictionary<string, IFletSourceModuleProvider>(
             _sourceModuleProviders,
             StringComparer.OrdinalIgnoreCase);
-        host.GeneratedModuleProviders = new Dictionary<string, IFletGeneratedModuleProvider>(
+        Dictionary<string, IFletGeneratedModuleProvider> generatedModules = new(
             _generatedModuleProviders,
             StringComparer.Ordinal);
+        // std.sync comes with std, as Froglet source a host does not have to register (StandardLibrary/Sync).
+        if (moduleNames.Contains("std"))
+            generatedModules.TryAdd(StandardLibrary.Sync.StandardSyncModule.Name, new StandardLibrary.Sync.StandardSyncModule());
+        host.GeneratedModuleProviders = generatedModules;
         host.ManifestDirectiveProviders = _manifestDirectiveProviders.ToArray();
         host.Analyzers = Array.AsReadOnly(_analyzers.ToArray());
         host.NativeLibraries = _nativeLibraries is null ? null : new FletNativeLibraries(_nativeLibraries);

@@ -190,9 +190,12 @@ internal sealed partial class BytecodeCompiler
     };
 
     // An await that reaches the compiler was not in an async function's body: the lowering removes every one there.
-    private void ReportMisplacedAwait(AwaitExpressionSyntax awaitExpression)
+    private void ReportMisplacedAwait(AwaitExpressionSyntax awaitExpression) =>
+        ReportMisplacedAwait(awaitExpression.AwaitKeyword);
+
+    private void ReportMisplacedAwait(SyntaxToken awaitKeyword)
     {
-        TextSpan span = awaitExpression.AwaitKeyword.Span;
+        TextSpan span = awaitKeyword.Span;
         if (_childAccumulator is not null)
         {
             Report("FLET1963", "await cannot be used inside a trailing child block; await the value before the call.",

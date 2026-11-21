@@ -638,6 +638,7 @@ internal sealed partial class Parser
     private ForStatementSyntax ParseForStatement()
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.ForKeyword);
+        SyntaxToken? awaitKeyword = IsForAwaitStart() ? NextToken() : null;
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
         SyntaxToken inKeyword = MatchToken(SyntaxKind.InKeyword);
@@ -665,7 +666,8 @@ internal sealed partial class Parser
             inKeyword,
             collection,
             closeParenthesis,
-            body);
+            body,
+            awaitKeyword);
     }
 
     private BreakStatementSyntax ParseBreakStatement()

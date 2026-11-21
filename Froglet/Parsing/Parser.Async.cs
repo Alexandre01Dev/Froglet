@@ -39,6 +39,11 @@ internal sealed partial class Parser
         return new AwaitExpressionSyntax(awaitKeyword, operand);
     }
 
+    /// <summary><c>for await (</c>: the loop awaits each item of an asynchronous source.</summary>
+    private bool IsForAwaitStart() =>
+        Current.Kind == SyntaxKind.IdentifierToken && Current.Text == AwaitWord &&
+        Peek(1).Kind == SyntaxKind.OpenParenthesisToken;
+
     /// <summary>Whether the token at <paramref name="offset"/> is the contextual word <c>async</c>.</summary>
     private bool IsAsyncModifier(int offset) =>
         Peek(offset).Kind == SyntaxKind.IdentifierToken && Peek(offset).Text == AsyncWord;

@@ -57,7 +57,7 @@ internal sealed class AsyncLowerer
     /// <summary>Whether <paramref name="node"/> awaits, not counting the functions nested in it.</summary>
     public static bool ContainsAwait(SyntaxNode node)
     {
-        if (node is AwaitExpressionSyntax or AwaitBindingStatementSyntax)
+        if (node is AwaitExpressionSyntax or AwaitBindingStatementSyntax or ForStatementSyntax { AwaitKeyword: not null })
             return true;
         if (node is AnonymousFunctionExpressionSyntax or FunctionDeclarationSyntax or ClassDeclarationSyntax or
             InterfaceDeclarationSyntax)
@@ -792,6 +792,8 @@ internal sealed class AsyncLowerer
                     Block([test], loop.Body.Span)));
                 return before;
             }
+            case ForStatementSyntax { AwaitKeyword: not null } loop:
+                return NormalizeForAwait(loop);
             case ForStatementSyntax loop when ContainsAwait(loop.Collection):
             {
                 ExpressionSyntax collection = loop.Collection is RangeExpressionSyntax range
@@ -831,6 +833,49 @@ internal sealed class AsyncLowerer
             default:
                 return [statement];
         }
+    }
+
+    // for await (item in source) { body }, over anything whose next() returns a Future of a value with `done` and
+    // `value` (std.sync's Received):
+    //   const $source = source;
+    //   while (true) { var $step = await $source.next(); if ($step.done) { break; } var item = $step.value; body }
+    // The source is evaluated once, before the first item; continue fetches the next item, break leaves.
+    private List<StatementSyntax> NormalizeForAwait(ForStatementSyntax loop)
+    {
+        TextSpan span = loop.Collection.Span;
+        List<StatementSyntax> before = [];
+        ExpressionSyntax source = Linearize(loop.Collection, before);
+        string sourceName = _freshName("source");
+        string step = _freshName("step");
+        before.Add(new LoweredTypedDeclarationSyntax(Identifier(sourceName, span), source, source));
+        ExpressionSyntax next = new AwaitExpressionSyntax(
+            loop.AwaitKeyword!,
+            new CallExpressionSyntax(
+                new MemberAccessExpressionSyntax(Name(sourceName, span), Token(SyntaxKind.DotToken, ".", span),
+                    Identifier("next", span)),
+                Token(SyntaxKind.OpenParenthesisToken, "(", span),
+                [],
+                Token(SyntaxKind.CloseParenthesisToken, ")", span)));
+        StatementSyntax done = new IfStatementSyntax(
+            Token(SyntaxKind.IfKeyword, "if", span),
+            new MemberAccessExpressionSyntax(Name(step, span), Token(SyntaxKind.DotToken, ".", span),
+                Identifier("done", span)),
+            Block([new BreakStatementSyntax(Token(SyntaxKind.BreakKeyword, "break", span))], span),
+            null,
+            null);
+        StatementSyntax item = new VariableDeclarationSyntax(
+            Token(SyntaxKind.VarKeyword, "var", loop.Identifier.Span),
+            loop.Identifier,
+            null,
+            null,
+            Token(SyntaxKind.EqualsToken, "=", loop.Identifier.Span),
+            new MemberAccessExpressionSyntax(Name(step, loop.Identifier.Span),
+                Token(SyntaxKind.DotToken, ".", loop.Identifier.Span), Identifier("value", loop.Identifier.Span)));
+        before.Add(new WhileStatementSyntax(
+            loop.ForKeyword,
+            new LiteralExpressionSyntax(Token(SyntaxKind.TrueKeyword, "true", span, true)),
+            Block([Var(step, next, loop.AwaitKeyword!.Span), done, item, .. loop.Body.Statements], loop.Body.Span)));
+        return before;
     }
 
     /// <summary>
@@ -1219,7 +1264,7 @@ internal sealed class AsyncLowerer
             case ForStatementSyntax loop:
                 return new ForStatementSyntax(loop.ForKeyword, loop.OpenParenthesisToken, loop.Identifier,
                     loop.InKeyword, RewriteExpression(loop.Collection, context, state), loop.CloseParenthesisToken,
-                    (BlockStatementSyntax)RewriteStatement(loop.Body, context, state.InLoop));
+                    (BlockStatementSyntax)RewriteStatement(loop.Body, context, state.InLoop), loop.AwaitKeyword);
             case TryStatementSyntax tryStatement:
                 return new TryStatementSyntax(tryStatement.TryKeyword,
                     (BlockStatementSyntax)RewriteStatement(tryStatement.TryBody, context, state),

@@ -947,7 +947,8 @@ public sealed class FletExtensionLowerer
                             forStatement.InKeyword,
                             collection,
                             forStatement.CloseParenthesisToken,
-                            body);
+                            body,
+                            forStatement.AwaitKeyword);
             }
             case UsingStatementSyntax usingStatement:
             {

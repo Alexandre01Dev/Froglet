@@ -2591,6 +2591,11 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileForStatement(ForStatementSyntax forStatement)
     {
+        if (forStatement.AwaitKeyword is not null)
+        {
+            ReportMisplacedAwait(forStatement.AwaitKeyword);
+            return;
+        }
         if (forStatement.Collection is RangeExpressionSyntax range)
         {
             CompileRangeForStatement(forStatement, range);
