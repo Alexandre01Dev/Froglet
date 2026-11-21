@@ -800,6 +800,10 @@ function runtimeTypeExpression(type) {
   if (list) {
     return `FletTypeFacts.MakeListType(FletTypeFacts.${list[1]})`;
   }
+  const future = /^Future<(\w+)>$/u.exec(type);
+  if (future) {
+    return `FletTypeFacts.MakeFutureType(FletTypeFacts.${future[1]})`;
+  }
   if (type.endsWith("?")) {
     return `FletTypeFacts.${type.slice(0, -1)} + "?"`;
   }

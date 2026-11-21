@@ -3,6 +3,7 @@ namespace Froglet.Hosting;
 public sealed class FletHostBuilder
 {
     private IFletScheduler? _scheduler;
+    private FletClock _clock = FletClock.System;
     private readonly List<ModuleRegistration> _modules = [];
     private readonly List<FletFeatureManifest> _features = [];
     private readonly List<Froglet.Extensions.FletPackage> _packages = [];
@@ -28,6 +29,17 @@ public sealed class FletHostBuilder
     public FletHostBuilder UseScheduler(IFletScheduler scheduler)
     {
         _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
+        return this;
+    }
+
+    /// <summary>
+    /// The clock behind <c>now()</c> and <c>sleep(duration)</c> for every runtime built on this host:
+    /// <see cref="FletClock.System"/> by default, or a <see cref="FletTestClock"/> so timed code runs instantly and
+    /// deterministically.
+    /// </summary>
+    public FletHostBuilder UseClock(FletClock clock)
+    {
+        _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         return this;
     }
 
@@ -286,6 +298,7 @@ public sealed class FletHostBuilder
         }
 
         host.Scheduler = _scheduler;
+        host.Clock = _clock;
         host.Packages = _packages.ToArray();
         host.SourceModuleProviders = new Dictionary<string, IFletSourceModuleProvider>(
             _sourceModuleProviders,
@@ -293,9 +306,16 @@ public sealed class FletHostBuilder
         Dictionary<string, IFletGeneratedModuleProvider> generatedModules = new(
             _generatedModuleProviders,
             StringComparer.Ordinal);
-        // std.sync comes with std, as Froglet source a host does not have to register (StandardLibrary/Sync).
+        // std.sync, std.actors and std.streams come with std, as Froglet source a host does not have to register
+        // (StandardLibrary/Sync, Actors and Streams).
         if (moduleNames.Contains("std"))
+        {
             generatedModules.TryAdd(StandardLibrary.Sync.StandardSyncModule.Name, new StandardLibrary.Sync.StandardSyncModule());
+            generatedModules.TryAdd(
+                StandardLibrary.Actors.StandardActorsModule.Name, new StandardLibrary.Actors.StandardActorsModule());
+            generatedModules.TryAdd(
+                StandardLibrary.Streams.StandardStreamsModule.Name, new StandardLibrary.Streams.StandardStreamsModule());
+        }
         host.GeneratedModuleProviders = generatedModules;
         host.ManifestDirectiveProviders = _manifestDirectiveProviders.ToArray();
         host.Analyzers = Array.AsReadOnly(_analyzers.ToArray());

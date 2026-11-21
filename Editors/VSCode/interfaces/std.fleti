@@ -48,6 +48,10 @@ native fun max(a: Any, b?: Number): Number;
 /// Real-time: safe. Allocation: none.
 native fun min(a: Any, b?: Number): Number;
 
+/// Returns the host clock's monotonic time: real time, or the virtual time of a test clock.
+/// Real-time: safe. Allocation: none.
+native fun now(): Duration;
+
 /// Stops the program with runtime error FLET2010 carrying message.
 /// @param message What went wrong.
 /// Real-time: safe. Allocation: possible.
@@ -64,6 +68,11 @@ native fun print(values?: Any...): Void;
 /// @param step Increment, 1 by default; negative counts down.
 /// Real-time: unsafe. Allocation: possible.
 native fun range(start: Int, end: Int, step?: Int): List<Int>;
+
+/// Returns a Future that completes once duration has passed on the host clock; cancel() stops it.
+/// @param duration How long to wait; zero or less waits for the next timer.
+/// Real-time: unsafe. Allocation: possible.
+native fun sleep(duration: Duration): Future<Void>;
 
 /// Converts a value to its Froglet display String.
 /// @param value Value to convert.
@@ -134,6 +143,10 @@ native type Error {
 }
 
 native type Future {
+
+    /// Stops the host operation behind this pending Future, which then never completes; only a sleep can be stopped today. Returns whether one was stopped.
+    /// Real-time: safe. Allocation: none.
+    native fun cancel(): Bool;
 
     /// Lets this Future run without awaiting it. Its failure is still reported as an unhandled error.
     /// Real-time: safe. Allocation: none.

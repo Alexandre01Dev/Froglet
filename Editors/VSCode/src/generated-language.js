@@ -493,6 +493,8 @@ module.exports = {
     "std.max",
     "std.clamp",
     "std.panic",
+    "std.now",
+    "std.sleep",
     "std.assert",
     "core.windowWidth",
     "core.windowHeight",
@@ -771,6 +773,36 @@ module.exports = {
       "realTimeSafe": true,
       "mayAllocate": true,
       "documentation": "Stops the program with runtime error FLET2010 carrying message."
+    },
+    {
+      "name": "now",
+      "kind": "function",
+      "module": "std",
+      "signature": "now(): Duration",
+      "returnType": "Duration",
+      "parameters": [],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the host clock's monotonic time: real time, or the virtual time of a test clock."
+    },
+    {
+      "name": "sleep",
+      "kind": "function",
+      "module": "std",
+      "signature": "sleep(duration: Duration): Future<Void>",
+      "returnType": "Future<Void>",
+      "parameters": [
+        {
+          "name": "duration",
+          "type": "Duration",
+          "description": "How long to wait; zero or less waits for the next timer."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a Future that completes once duration has passed on the host clock; cancel() stops it."
     },
     {
       "name": "assert",
@@ -1478,6 +1510,11 @@ module.exports = {
       "documentation": "Extensible Froglet error base type exposed to catch blocks and runtime.error handlers. User classes may extend Error."
     },
     {
+      "name": "Duration",
+      "kind": "builtin",
+      "documentation": "A length of time, written 250ms, 2s or 1min and stored in seconds: what now() returns and sleep(duration) waits for."
+    },
+    {
       "name": "Future",
       "kind": "builtin",
       "documentation": "A value that is not ready yet, such as what an async function returns: await it for its T, or then(fun(result)) for its Result<T, Error>. Made by Future.resolved, Future.failed and Future.from."
@@ -1593,6 +1630,21 @@ module.exports = {
       "realTimeSafe": true,
       "mayAllocate": false,
       "documentation": "Source file path associated with the error.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Future",
+      "name": "cancel",
+      "kind": "method",
+      "signature": "cancel(): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Stops the host operation behind this pending Future, which then never completes; only a sleep can be stopped today. Returns whether one was stopped.",
       "parameters": [],
       "isVariadic": false,
       "module": "std",

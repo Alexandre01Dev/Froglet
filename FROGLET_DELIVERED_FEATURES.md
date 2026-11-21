@@ -40,6 +40,19 @@ not imply that every future backend or ecosystem integration is complete.
   or on the VM's own queue, which every entry point settles before returning under the instruction budget
 - [x] `std.sync` in Froglet (spec §10.2): `Semaphore` with `Permit`s usable with `using`, `Channel` bounded or not,
   and `for await (item in source)`. VM only: typed IL `FLETIL1407`, native C `FLETC1502`/`FLETC1503`
+- [x] The host clock (spec §10.3): `now()` and `sleep(duration)` as std globals, `Future.cancel()` for a pending
+  sleep; `FletHostBuilder.UseClock` with `FletClock.System` or a `FletTestClock` that jumps to the next timer once the
+  VM has nothing runnable; timers fired by deadline then creation on the VM's scheduler, or posted to a host scheduler
+  (`RunDueTimers`, `PendingTimerCount`)
+- [x] `std.actors` in Froglet (spec §10.4): typed mailboxes (`ActorRef<M>`, messages checked at compile time, handlers
+  matching their enum exhaustively), `send` with backpressure, `trySend`, `call` with `Reply<T>` and a timeout,
+  `stop`/`exited`; `Supervisor` with `OneForOne`/`OneForAll`, a restart budget (`maxRestarts` within `period`),
+  restart from the declared initial state keeping handle and mailbox, events; a local registry (`lookup`,
+  `registered`); an unsupervised failure fails the run (`FLET2032`) unless `exited(actor)` is awaited
+- [x] `std.streams` in Froglet (spec §10.5): `Stream<T>` over bounded channels with real backpressure; `streamOf`,
+  `generate`/`push`, `fromChannel`; `for await`, `forEach`, `collect`, `cancel`; `map`, `filter`, `mapAsync`
+  (concurrency limit, ordered), `take`, `merge`, `debounce`, `throttle`; errors downstream, cancellation upstream.
+  Example: `Examples/Froglet/actors` (a supervised game room, then fed by a debounced stream)
 - [x] All declared bytecode opcodes have explicit typed-IL handling; typed IL lowers function values, the shared cells
   they capture and function types in signatures (build, call, and module ownership checked), while a function that
   captures as an entry point or a direct-call target, and a function value called with a `ref` argument, intentionally

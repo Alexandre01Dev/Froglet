@@ -1267,6 +1267,170 @@ fun worker() {
 
 A `Channel` carries `Any` values until classes can take type parameters, when it becomes `Channel<T>`.
 
+### 10.3 The host clock: `now`, `sleep` and `Future.cancel`
+
+Time is the host's: `now()` reads a monotonic clock and `sleep(duration)` is a `Future<Void>` that completes once
+`duration` has passed on it. They are `std` globals, so a source function of the same name takes precedence.
+
+```flet
+fun blink() {
+    var started = now();
+    await sleep(250ms);
+    print("waited", now() - started);       // 0.25 under a test clock
+}
+var timeout = sleep(5s);
+timeout.cancel();                           // true: it never completes, and nothing waits for it
+```
+
+- The host chooses the clock with `FletHostBuilder.UseClock`: `FletClock.System`, the default, is real time from a
+  monotonic stopwatch; a `FletTestClock` starts at `0s` and moves only forward. `now()` returns the clock's `Now` as a
+  `Duration`, on the VM and on typed IL.
+- **Timers belong to the virtual machine that made them** and fire on its scheduler, ordered by deadline and then by
+  creation: two sleeps due at the same instant complete in the order they were started, and a continuation after a
+  timer is posted like any other. `sleep` with zero or a negative duration completes on the next timer turn, after
+  the work already runnable. A NaN or infinite duration is `FLET3002`.
+- **Settling waits for timers.** A VM that owns its queue (§10.1) runs what is runnable, then waits for its earliest
+  timer — or, on a test clock, jumps the clock to it — fires everything due by then, and repeats until neither work
+  nor timers are left or a continuation has failed. A program whose only pending work is `sleep(10min)` therefore
+  takes ten minutes on the real clock and no time on a test clock, which is what makes timed tests instant and
+  deterministic. The instruction budget still bounds a timer loop. An entry point therefore returns only once the
+  sleeps it started are over: right for a script or a test, wrong for a game frame, so a host whose calls must not
+  block gives its own scheduler.
+- With a host scheduler (`UseScheduler`), a real timer arms a system timer that posts the firing to that scheduler
+  when due; a test clock moves when the host calls `FletTestClock.Advance`, and `FletVirtualMachine.RunDueTimers()`
+  fires what became due. `PendingTimerCount` tells how many wait.
+- `future.cancel()` stops the host operation behind a pending Future, which then never completes and no longer holds
+  the run; it returns whether it stopped one. Only `sleep` timers can be stopped today; any other Future, or one
+  already complete, returns `false` and is left as it is.
+- `sleep` needs the VM's scheduler: called from typed IL it fails with `FLET2028`, and a module that awaits stays on
+  the VM anyway (`FLETIL1407`).
+
+### 10.4 `std.actors`
+
+`std.actors` brings Erlang/OTP's ideas to Froglet as a library written in Froglet, on §10.1 to §10.3: an actor is an
+async loop over its own bounded mailbox, with private state that nothing else touches; a `Supervisor` restarts an
+actor that fails. Where Erlang matches untyped tuples at run time, an actor's messages are a type of the program's own,
+usually an enum its handler matches exhaustively (`FLET1254` names a forgotten variant), and every send is checked
+against it at compile time.
+
+```flet
+import std.actors.{ ActorRef, Reply, Supervisor, Strategy, spawn, send, call, answer }
+
+enum Counter { Add(Int), Get(Reply<Int>), Fail }
+
+async fun count(total: Int, message: Counter): Int {
+    match (message) {
+        Counter.Add(n) => { return total + n; }
+        Counter.Get(reply) => { answer(reply, total); return total; }
+        Counter.Fail => { throw Error("Boom", "asked to fail"); }
+    }
+}
+
+fun main() {
+    var counters = Supervisor("counters", Strategy.OneForOne, maxRestarts: 3, period: 5s);
+    var counter = spawn(name: "counter", initial: 0, handle: count, supervisor: counters);
+    await send(counter, Counter.Add(2));                       // send(counter, "two") is FLET1216
+    Int total = await call<Counter, Int>(counter, fun(reply) => Counter.Get(reply), timeout: 1s);
+    await send(counter, Counter.Fail);                         // restarted from 0, same handle, same mailbox
+}
+main().detach();
+```
+
+Classes cannot take type parameters yet (§16.4), so the typed handles are generic records and the operations are
+module functions: `ActorRef<M>` (`id`, `name` and the actor's internal cell) and `Reply<T>`.
+
+- `spawn(name, initial, handle, capacity = 64, supervisor = null): ActorRef<M>` starts an actor. `handle` is a
+  `fun(S, M): Future<S>` — declare it `async fun` — that returns the next state; the actor awaits it before taking its
+  next message, so messages are handled one at a time, in the order they were sent, and a handler may itself await
+  (a call to another actor, a sleep). `initial` is the state the actor starts and restarts from: use an immutable value
+  (a record, an enum, a `PersistentMap`); a mutable List or object is shared, not copied, on restart. `capacity`
+  bounds the mailbox. A non-empty `name` is registered in the local registry until the actor ends
+  (`ActorNameTaken` if a running actor holds it); `""` spawns an anonymous actor.
+- `send(actor, message)` waits while the mailbox is full, so a fast sender runs at the actor's pace (backpressure);
+  it fails with `ActorStopped` once the actor has ended. `trySend` returns `false` instead of waiting. An actor that
+  sends to itself uses `trySend` or a mailbox large enough, since it is the only one that can make room.
+- `call<M, T>(actor, ask, timeout = 5s): T` builds the message around a `Reply<T>` with `ask` and waits for
+  `answer(reply, value)`. It fails with `CallTimeout` when no answer comes within `timeout` (the clock starts before
+  the message waits for room), with the handler's own error when the handler fails on that message, and with
+  `ActorStopped` once the actor has ended. `T` comes from an explicit argument or the expected type
+  (`Future<Int> total = call(...)`); the actor's side is always typed by the `Reply<T>` in its message. `answer`
+  returns `false` for a second answer, or one that comes after the caller gave up, which is dropped.
+- `stop(actor)` closes the mailbox: the actor handles what is already in it, refuses the rest with `ActorStopped`, and
+  the returned Future completes when it has ended. An actor stopped this way is not restarted. `exited(actor)`,
+  `isRunning(actor)` and `restartCount(actor)` observe it.
+- `Supervisor(name, strategy, maxRestarts = 3, period = 5s)` supervises the actors spawned with it. When a handler
+  fails, `OneForOne` restarts that actor, `OneForAll` every actor it supervises. A restart puts the state back to
+  `initial` before the next message; the handle, the name and the messages still in the mailbox survive it, the
+  message that failed is dropped, and a handler of an older incarnation that was still awaiting has what it returns
+  discarded. More than `maxRestarts` restarts within `period` (on the host clock), and the Supervisor gives up: it
+  stops every actor it supervises and `exited()` fails with `SupervisorGaveUp`, naming the actor and its error.
+  `onEvent(listener)` hears `SupervisorEvent.Started(name)`, `Restarted(name, error)`, `Stopped(name)` and
+  `GaveUp(error)` as they happen; `childNames()`, `restarts()`, `isRunning()` and `stop()`, which stops its actors once
+  their mailboxes are drained, complete the surface. `maxRestarts < 0` or `period <= 0s` is `ActorError`.
+- `lookup<M>(name): ActorRef<M>?` returns the running actor registered under `name` — trusting the caller for `M`,
+  as Erlang's `whereis` does, since type arguments do not exist at run time — and `registered()` lists the names. The
+  registry is per runtime, the identity a later cluster routes by.
+- **Errors in an actor always land somewhere:** in its Supervisor; in the caller of the `call` whose message failed;
+  and, for an actor nobody supervises, in `exited(actor)`, which fails with the error. If nothing awaits that Future
+  the run fails with `FLET2032`, at the site of the throw, exactly as an unobserved failed Future does; a Supervisor
+  that gives up while nothing awaits its `exited()` fails the run the same way.
+- Error codes: `ActorStopped`, `CallTimeout`, `ActorNameTaken`, `SupervisorGaveUp`, `SupervisorStopped` (spawning
+  under a stopped Supervisor), `ActorError` (an impossible setting).
+- Not yet: nested supervisors (a Supervisor supervising Supervisors), restart intensities per actor, links and
+  monitors between arbitrary actors, and distribution — the cluster of Part G routes through the registry by name.
+
+**A compiler limitation to know.** A record imported by a module whose values another module builds can be given a
+different identity in the entry file unless the entry file imports that record too (`FLET2005` "record type identity
+does not match"). It is not specific to std.actors, but message enums defined in their own module meet it: the entry
+file imports `Reply` as well (`Examples/Froglet/actors`).
+
+### 10.5 `std.streams`
+
+`std.streams` gives typed asynchronous streams over bounded channels, in Froglet, without Reactor's machinery: a
+`Stream<T>` is the reading end of a bounded `Channel` that a producer or an operator's own task fills.
+
+```flet
+import std.streams.{ Stream, Sink, generate, push, debounce, map, forEach }
+
+fun main() {
+    var keys = generate(fun(sink: Sink<String>) {
+        await push(sink, "h");
+        await push(sink, "he");
+        await sleep(100ms);
+        await push(sink, "hey");
+    });
+    var lengths = map(debounce(keys, 50ms), fun(text: String) => text.length);
+    await forEach(lengths, fun(n) { print(n); });        // 2 at 50ms, then 3 when the keys end
+}
+main().detach();
+```
+
+- **Sources:** `streamOf(items, capacity = 16)`; `generate(producer, capacity = 16)`, whose producer — an async
+  function of a `Sink<T>` — calls `push(sink, value)`, which waits while the stream is full; `fromChannel(channel)`.
+- **Reading:** `for await (item in stream)` (import `std.sync.{ Received }` with it, as for a `Channel`), `forEach(stream,
+  action)` — a plain or async action, awaited before the next item — and `collect(stream): List<T>`.
+- **Operators**, each a stage with its own task and a buffer of 16: `map(stream, transform)`, `filter(stream, keep)`,
+  `mapAsync(stream, transform, concurrency)` (at most `concurrency` async transforms at once, results in the order of
+  the items), `take(stream, count)` (then cancels what feeds it), `merge(streams)` (items as they come; it ends when all
+  have, and fails with the first that fails), `debounce(stream, quiet)` (an item comes out once `quiet` has passed
+  without a newer one, so a burst comes out as its last item; when the source ends, the item still waiting comes out
+  at once) and `throttle(stream, interval)` (the first item, then only items at least `interval` after the last one
+  let through; the others are dropped). Time is the host clock's (§10.3), so a test clock times them exactly.
+- **Backpressure is real:** a consumer that reads slowly leaves the stages in front of it full, and the producer's
+  next `push` waits; nothing is dropped, and nothing grows without bound, except where an operator drops by design
+  (`filter`, `debounce`, `throttle`).
+- **Errors travel downstream:** a producer or transform that fails ends the stream with its error, which the reader
+  gets after the items already delivered, and the stages upstream are cancelled. **Cancelling travels upstream:**
+  `cancel(stream)`, `take` and a failure close the stages that feed them, whose next `push` fails with
+  `StreamCancelled`, which ends a `generate` producer quietly.
+- `Stream<T>` is a generic record, so operators are module functions; reading `map(filter(...), ...)` inside out, or
+  one stage per line, replaces the fluent chain that generic methods will allow. An impossible setting is
+  `StreamError`.
+
+**Backends.** std.actors and std.streams are Froglet source served with `std` (like std.sync); they run on the VM.
+Typed IL refuses every module that uses them with `FLETIL1407` and nothing else, so such a module stays on the VM;
+the native C backend refuses async with `FLETC1502`/`FLETC1503`.
+
 ## 11. Modern Error Handling
 
 Froglet currently implements structured `Error` values, `throw`, ordered `catch` clauses, and `finally`:
@@ -1450,10 +1614,11 @@ max(a, b)        max(values)
 clamp(value, minimum, maximum)
 panic(message)
 assert(condition, message = "Assertion failed")
+now()            sleep(duration)          (the host clock, §10.3)
 ```
 
-Every one of them runs on the virtual machine and on typed IL with the same results and the same error codes and
-messages; the rules are written once (`Froglet/StandardLibrary/FletStandardFunctions.cs`) and both backends call
+Every one of them but `sleep`, which needs the VM's scheduler (§10.3), runs on the virtual machine and on typed IL
+with the same results and the same error codes and messages; the rules are written once (`Froglet/StandardLibrary/FletStandardFunctions.cs`) and both backends call
 them. Arguments are positional. A source function, class, record or local of the same name takes precedence, as for
 every native function. The native C backend does not emit these calls yet.
 

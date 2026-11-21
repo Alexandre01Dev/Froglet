@@ -1,0 +1,46 @@
+// The same room fed by a debounced Stream: ana drags her piece across the board, and her client produces a
+// position every 10ms while she drags. The room only needs where she lets go, so the moves go through
+// debounce(50ms): each burst of positions reaches the room as its last one.
+//
+//     froglet Examples/Froglet/actors/debounced_room.flet
+import std.actors.{ ActorRef, Reply, Supervisor, Strategy, spawn, send, call }
+import std.streams.{ Stream, Sink, generate, push, debounce, forEach }
+// Reply is imported here although only game_room names it: the compiler gives a record a different identity in
+// a module that imports another module's use of it without naming it (reported; see FROGLET_SPEC.md §10.4).
+import game_room.{ Room, RoomMsg, emptyRoom, handleRoom }
+
+fun look(lobby: ActorRef<RoomMsg>): String {
+    String text = await call<RoomMsg, String>(lobby, fun(reply) => RoomMsg.Look(reply), timeout: 1s);
+    return text;
+}
+
+// Two drags with a pause between them: (1, 0) to (4, 0), then (4, 1) to (4, 3).
+async fun drag(sink: Sink<RoomMsg>) {
+    for (x in 1..5) {
+        print("client: ana at (${x}, 0)");
+        await push(sink, RoomMsg.Move("ana", x, 0));
+        await sleep(10ms);
+    }
+    await sleep(200ms);
+    for (y in 1..4) {
+        print("client: ana at (4, ${y})");
+        await push(sink, RoomMsg.Move("ana", 4, y));
+        await sleep(10ms);
+    }
+}
+
+fun main() {
+    var rooms = Supervisor("rooms", Strategy.OneForOne, maxRestarts: 2, period: 10s);
+    var lobby = spawn(name: "lobby", initial: emptyRoom(), handle: handleRoom, supervisor: rooms);
+    await send(lobby, RoomMsg.Join("ana"));
+
+    Stream<RoomMsg> positions = generate(drag);
+    var settled = debounce(positions, 50ms);
+    await forEach(settled, fun(move) { await send(lobby, move); });
+
+    print("look: ${await look(lobby)}");
+    await rooms.stop();
+    print("closed");
+}
+
+main().detach();
