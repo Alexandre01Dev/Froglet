@@ -60,6 +60,8 @@ try
             .AddSingleton(analyzer)
             .AddSingleton(requestContext)
             .AddSingleton(workspaceIndex)
+            .AddSingleton(new Froglet.LanguageServer.Engine.NativeContractLocator())
+            .AddSingleton<NativeNavigator>()
             // Resolved lazily so language features build the library index only if requested.
             .AddSingleton(provider => new LanguageFeatures(
                 provider.GetRequiredService<FrogletAnalyzer>().Library))
@@ -68,6 +70,7 @@ try
         .WithHandler<CompletionRequestHandler>()
         .WithHandler<HoverRequestHandler>()
         .WithHandler<DefinitionRequestHandler>()
+        .WithHandler<TypeDefinitionRequestHandler>()
         .WithHandler<DocumentSymbolRequestHandler>()
         .WithHandler<SemanticTokensRequestHandler>()
         .WithHandler<ReferencesRequestHandler>()
@@ -100,6 +103,20 @@ try
             }
 
             documents.Encoding = PositionEncoding.Utf16;
+
+            // The folders the editor opened: where find-references looks when it starts from a contract that
+            // lives outside every project, bundled beside this server.
+            List<string> roots = [];
+            foreach (OmniSharp.Extensions.LanguageServer.Protocol.Models.WorkspaceFolder folder in
+                     request.WorkspaceFolders ?? [])
+            {
+                roots.Add(folder.Uri.GetFileSystemPath());
+            }
+
+            if (roots.Count == 0 && request.RootUri is { } rootUri)
+                roots.Add(rootUri.GetFileSystemPath());
+
+            workspaceIndex.WorkspaceRoots = roots;
 
             return Task.CompletedTask;
         })
