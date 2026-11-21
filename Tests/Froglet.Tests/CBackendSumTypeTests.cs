@@ -830,31 +830,15 @@ public sealed class CBackendSumTypeTests
                 }
                 """);
             string binary = Path.Combine(work, "program");
-            System.Diagnostics.ProcessStartInfo build = new(compiler)
-            {
-                WorkingDirectory = work, RedirectStandardOutput = true, RedirectStandardError = true
-            };
-            foreach (string argument in (string[])["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
-                         "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
-                         Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
-                         Path.Combine(work, "main.c"), "-o", binary, "-lm"])
-                build.ArgumentList.Add(argument);
-            using (System.Diagnostics.Process process = System.Diagnostics.Process.Start(build)!)
-            {
-                string error = process.StandardError.ReadToEnd();
-                process.StandardOutput.ReadToEnd();
-                process.WaitForExit();
-                Assert.True(process.ExitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{error}");
-            }
-            System.Diagnostics.ProcessStartInfo run = new(binary)
-            {
-                WorkingDirectory = work, RedirectStandardOutput = true, RedirectStandardError = true
-            };
-            using System.Diagnostics.Process program = System.Diagnostics.Process.Start(run)!;
-            string printed = program.StandardOutput.ReadToEnd();
-            string failure = program.StandardError.ReadToEnd();
-            program.WaitForExit();
-            Assert.True(program.ExitCode == 0, $"The native binary failed:{Environment.NewLine}{failure}");
+            // Bounded: a miscompiled endless loop fails the test instead of holding the test host.
+            (int buildExit, _, string error) = BoundedProcess.Run(compiler,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
+                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
+                    Path.Combine(work, "main.c"), "-o", binary, "-lm"], work);
+            Assert.True(buildExit == 0, $"The emitted C did not compile:{Environment.NewLine}{error}");
+            (int runExit, string printed, string failure) = BoundedProcess.Run(binary, [], work);
+            Assert.True(runExit == 0, $"The native binary failed:{Environment.NewLine}{failure}");
             return printed;
         }
         finally
