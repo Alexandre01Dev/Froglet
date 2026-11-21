@@ -8,6 +8,7 @@ using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.Syntax;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Froglet.Tests;
 
@@ -20,9 +21,17 @@ namespace Froglet.Tests;
 /// The tests that need a C compiler skip, passing, on a machine without one, as the other native tests do; every
 /// process they start has a timeout.
 /// </remarks>
-public sealed class CLibraryTests
+public sealed class CLibraryTests(ITestOutputHelper output)
 {
     private static FletHost Host => CBackendTests.Host;
+
+    /// <summary>The tool, or null with the reason the test skips written to its output.</summary>
+    private string? Need(string? tool, string what)
+    {
+        if (tool is null)
+            output.WriteLine($"Skipped: no {what} on this machine.");
+        return tool;
+    }
 
     /// <summary>One function per mapping, and the shapes the ABI has to keep straight.</summary>
     private const string AbiSource = """
@@ -293,13 +302,19 @@ public sealed class CLibraryTests
     // ───────────────────────────── the library, compiled and called ─────────────────────────────
 
     /// <summary>
-    /// The differential test: every call made from C, under ASan and UBSan, gives the answer the virtual machine
-    /// gives for the same call — the value, or the failure with its code — and no cell is alive afterwards.
+    /// The differential test: every call made from C — and from C++, the same caller compiled as C++ through the
+    /// header's <c>extern "C"</c> — under ASan and UBSan, gives the answer the virtual machine gives for the same
+    /// call, the value or the failure with its code, and no cell is alive afterwards.
     /// </summary>
-    [Fact]
-    public void TheLibraryAnswersAsTheVirtualMachineDoesUnderSanitizers()
+    [Theory]
+    [InlineData("C")]
+    [InlineData("C++")]
+    public void TheLibraryAnswersAsTheVirtualMachineDoesUnderSanitizers(string language)
     {
-        if (CCompiler() is not { } compiler)
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        string? cpp = null;
+        if (language == "C++" && (cpp = Need(Find("clang++") ?? Find("g++"), "C++ compiler (clang++ or g++)")) is null)
             return;
         (BytecodeModule module, SyntaxTree tree) = Compile(AbiSource);
         FletCLibraryResult library = FletCLibrary.Compile(module, tree, "abi", Host, "abi.flet");
@@ -398,38 +413,7 @@ public sealed class CLibraryTests
         Step("ignored result", "printf(\"status %d\\n\", abi_shout(rt, \"a\", 1, NULL));", () => "status 0");
         Step("abi version", "printf(\"%d\\n\", (int)abi_abi_version());", () => FletCLibrary.AbiVersion.ToString(CultureInfo.InvariantCulture));
 
-        string main = $$"""
-            #include "abi.h"
-            #include <stdio.h>
-            #include <string.h>
-
-            static abi_runtime *rt;
-            static void line(const char *label) { printf("%s: ", label); }
-            static int report(abi_status status, int message) {
-                if (status == ABI_OK) {
-                    printf("ok ");
-                    return 1;
-                }
-                printf("status %d %s", (int)status, abi_error_code(rt));
-                if (message)
-                    printf("|%s", abi_error_message(rt));
-                printf("\n");
-                return 0;
-            }
-            static void print_i64(int64_t value) { printf("%lld\n", (long long)value); }
-            static void print_f64(double value) {
-                uint64_t bits;
-                memcpy(&bits, &value, sizeof bits);
-                printf("%016llx\n", (unsigned long long)bits);
-            }
-            static void print_bool(bool value) { printf("%s\n", value ? "true" : "false"); }
-            static void print_text(abi_string *text) {
-                for (size_t index = 0; index < text->length; index++)
-                    printf("%02x", (unsigned char)text->utf8[index]);
-                printf("%s\n", text->utf8[text->length] == '\0' ? "" : " (no NUL)");
-                abi_string_free(text);
-                abi_string_free(text);
-            }
+        string main = CPrelude("abi") + $$"""
             static void print_point(abi_Point point) {
                 uint64_t bits;
                 memcpy(&bits, &point.y, sizeof bits);
@@ -449,6 +433,143 @@ public sealed class CLibraryTests
                 return 0;
             }
             """;
+        string[] actual = BuildAndRun(compiler, library, main, cpp).Split('\n');
+        expected.Add("live 0");
+        Assert.Equal(expected, actual);
+    }
+
+    /// <summary>
+    /// The helpers every C caller of these tests prints with, for library <paramref name="name"/>: a call's line is
+    /// its label, then <c>ok</c> and the value, or the status and error code (and message when asked).
+    /// </summary>
+    private static string CPrelude(string name) => $$"""
+        #include "{{name}}.h"
+        #include <stdio.h>
+        #include <string.h>
+
+        /* Not every test calls every helper. */
+        #define FLET_TEST_UNUSED __attribute__((unused))
+        static {{name}}_runtime *rt;
+        FLET_TEST_UNUSED static void line(const char *label) { printf("%s: ", label); }
+        FLET_TEST_UNUSED static int report({{name}}_status status, int message) {
+            if (status == 0) {
+                printf("ok ");
+                return 1;
+            }
+            printf("status %d %s", (int)status, {{name}}_error_code(rt));
+            if (message)
+                printf("|%s", {{name}}_error_message(rt));
+            printf("\n");
+            return 0;
+        }
+        FLET_TEST_UNUSED static void print_i64(int64_t value) { printf("%lld\n", (long long)value); }
+        FLET_TEST_UNUSED static void print_f64(double value) {
+            uint64_t bits;
+            memcpy(&bits, &value, sizeof bits);
+            printf("%016llx\n", (unsigned long long)bits);
+        }
+        FLET_TEST_UNUSED static void print_bool(bool value) { printf("%s\n", value ? "true" : "false"); }
+        FLET_TEST_UNUSED static void print_text({{name}}_string *text) {
+            for (size_t index = 0; index < text->length; index++)
+                printf("%02x", (unsigned char)text->utf8[index]);
+            printf("%s\n", text->utf8[text->length] == '\0' ? "" : " (no NUL)");
+            {{name}}_string_free(text);
+            {{name}}_string_free(text);
+        }
+
+        """;
+
+    /// <summary>
+    /// A Result whose Err text is built at run time is boxed rather than a value struct (the C backend holds an enum
+    /// String payload in a struct only when every one is a literal): the wrapper reads it through its variant table.
+    /// Also a regression test: a function named <c>check</c> was emitted as <c>flet_check_0</c>, the name of the
+    /// unit's first type-check table, and the unit did not compile; <c>text</c> and <c>box</c> are table prefixes too.
+    /// </summary>
+    [Fact]
+    public void ABoxedResultAnswersAsTheVirtualMachineDoes()
+    {
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
+            return;
+        (BytecodeModule module, SyntaxTree tree) = Compile("""
+            record Pair { left: Int, right: Int }
+            class Note { var text: String = ""; }
+            export fun check(text: String): Result<Int, String> {
+                if (text.length == 0) { return Err("empty: '" + text + "'"); }
+                return Ok(text.length);
+            }
+            export fun doubled(text: String): Result<String, String> {
+                if (text == "no") { return Err("refused " + text); }
+                return Ok(text + text);
+            }
+            export fun pair(n: Int): Result<Pair, String> {
+                if (n < 0) { return Err("negative " + str(n)); }
+                return Ok(Pair(left: n, right: n * 2));
+            }
+            export fun note(text: String): Result<Note, String> {
+                var made = Note();
+                made.text = text;
+                return Ok(made);
+            }
+            export fun noteText(n: Note): String { return n.text; }
+            export fun ratio(a: Float, b: Float): Result<Float, String> {
+                if (b == 0.0) { return Err("zero " + str(a)); }
+                return Ok(a / b);
+            }
+            export fun text(n: Int): Int { return n + 1; }
+            export fun box(n: Int): Int { return n * 2; }
+            """);
+        FletCLibraryResult library = FletCLibrary.Compile(module, tree, "boxed", Host, "boxed.flet");
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        Assert.Contains("froglet_variant_index(flet_r", library.Source);
+
+        FletVirtualMachine machine = new(module, Host);
+        Assert.True(machine.Execute().IsSuccess);
+        StringBuilder steps = new();
+        List<string> expected = [];
+        void Step(string label, string c, string function, Func<FletValue, string> ok, params FletValue[] arguments)
+        {
+            steps.Append("    line(\"").Append(label).Append("\");\n    { ").Append(c).AppendLine(" }");
+            FletExecutionResult call = machine.InvokeFunction(function, arguments);
+            Assert.True(call.IsSuccess, call.Error?.ToString());
+            expected.Add(label + ": " + (call.Value.Kind == FletValueKind.Enum ? Result(call.Value, ok) : "ok " + ok(call.Value)));
+        }
+        static string Result(FletValue value, Func<FletValue, string> ok)
+        {
+            FletEnumValue result = value.AsEnum();
+            return result.VariantName == "Ok" ? "ok " + ok(result.Payload[0]) : "status 1 |" + result.Payload[0].AsString();
+        }
+        FletValue S(string text) => FletValue.FromString(text);
+
+        Step("check ok", "int64_t r = 0; if (report(boxed_check(rt, \"frog\", 4, &r), 1)) print_i64(r);", "check", I64, S("frog"));
+        Step("check err", "int64_t r = 0; if (report(boxed_check(rt, \"\", 0, &r), 1)) print_i64(r);", "check", I64, S(""));
+        Step("doubled ok", "boxed_string r = {0}; if (report(boxed_doubled(rt, \"ab\", 2, &r), 1)) print_text(&r);", "doubled",
+            value => Hex(value.AsString()), S("ab"));
+        Step("doubled err", "boxed_string r = {0}; if (report(boxed_doubled(rt, \"no\", 2, &r), 1)) print_text(&r);", "doubled",
+            value => Hex(value.AsString()), S("no"));
+        Step("pair ok", "boxed_Pair r = {0}; if (report(boxed_pair(rt, 4, &r), 1)) printf(\"%lld %lld\\n\", (long long)r.left, (long long)r.right);",
+            "pair", value => $"{value.AsRecord().Fields[0].AsInteger()} {value.AsRecord().Fields[1].AsInteger()}", I(4));
+        Step("pair err", "boxed_Pair r = {0}; if (report(boxed_pair(rt, -3, &r), 1)) printf(\"%lld\\n\", (long long)r.left);",
+            "pair", I64, I(-3));
+        Step("note", "boxed_Note *n = NULL; boxed_string r = {0}; if (report(boxed_note(rt, \"hi\", 2, &n), 1) && " +
+            "report(boxed_noteText(rt, n, &r), 1)) print_text(&r); boxed_Note_release(n);",
+            "noteText", value => "ok " + Hex(value.AsString()), machine.InvokeFunction("note", [S("hi")]).Value.AsEnum().Payload[0]);
+        Step("ratio ok", "double r = 0; if (report(boxed_ratio(rt, 3.0, 2.0, &r), 1)) print_f64(r);", "ratio",
+            value => F64(value.AsFloat()), F(3.0), F(2.0));
+        Step("ratio err", "double r = 0; if (report(boxed_ratio(rt, 3.0, 0.0, &r), 1)) print_f64(r);", "ratio",
+            value => F64(value.AsFloat()), F(3.0), F(0.0));
+        Step("text", "int64_t r = 0; if (report(boxed_text(rt, 1, &r), 1)) print_i64(r);", "text", I64, I(1));
+        Step("box", "int64_t r = 0; if (report(boxed_box(rt, 21, &r), 1)) print_i64(r);", "box", I64, I(21));
+
+        string main = CPrelude("boxed") + $$"""
+            int main(void) {
+                if (boxed_runtime_create(&rt) != BOXED_OK)
+                    return 1;
+            {{steps}}
+                boxed_runtime_destroy(rt);
+                printf("live %llu\n", (unsigned long long)boxed_debug_live_cells());
+                return 0;
+            }
+            """;
         string[] actual = BuildAndRun(compiler, library, main).Split('\n');
         expected.Add("live 0");
         Assert.Equal(expected, actual);
@@ -457,7 +578,7 @@ public sealed class CLibraryTests
     [Fact]
     public void TheTopLevelCodeRunsWithEachRuntimeAndItsFailureIsReported()
     {
-        if (CCompiler() is not { } compiler)
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
             return;
         FletCLibraryResult library = Build("""
             Int runs = 0;
@@ -511,7 +632,7 @@ public sealed class CLibraryTests
     [Fact]
     public void HandlesOutliveTheirRuntimeOnlyAsShellsToRelease()
     {
-        if (CCompiler() is not { } compiler)
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
             return;
         FletCLibraryResult library = Build("""
             class Bag { var items: Int = 0; }
@@ -545,7 +666,8 @@ public sealed class CLibraryTests
     [Fact]
     public void OnlyTheExportedSymbolsAreVisible()
     {
-        if (CCompiler() is not { } compiler || OperatingSystem.IsWindows() || Find("nm") is not { } nm)
+        if (Need(CCompiler(), "C compiler") is not { } compiler ||
+            Need(OperatingSystem.IsWindows() ? null : Find("nm"), "nm (Unix symbol lister)") is not { } nm)
             return;
         FletCLibraryResult library = Build(AbiSource, "abi");
         string work = Directory.CreateTempSubdirectory("froglet-c-library-nm").FullName;
@@ -570,7 +692,8 @@ public sealed class CLibraryTests
     [Fact]
     public void TheHeaderCompilesAsCAndAsCpp()
     {
-        if (CCompiler() is null || (Find("clang++") ?? Find("g++")) is not { } cpp)
+        if (Need(CCompiler(), "C compiler") is null ||
+            Need(Find("clang++") ?? Find("g++"), "C++ compiler (clang++ or g++)") is not { } cpp)
             return;
         FletCLibraryResult library = Build(AbiSource, "abi");
         string work = Directory.CreateTempSubdirectory("froglet-c-library-cpp").FullName;
@@ -601,7 +724,7 @@ public sealed class CLibraryTests
     [Fact]
     public void RandomBytesCrossExactlyWhenTheyAreUtf8()
     {
-        if (CCompiler() is not { } compiler)
+        if (Need(CCompiler(), "C compiler") is not { } compiler)
             return;
         FletCLibraryResult library = Build("""
             export fun echo(text: String): String { return text; }
@@ -674,7 +797,7 @@ public sealed class CLibraryTests
                 return 0;
             }
             """;
-        string[] actual = BuildAndRun(compiler, library, main, ("inputs.txt", data.ToString())).Split('\n');
+        string[] actual = BuildAndRun(compiler, library, main, files: [("inputs.txt", data.ToString())]).Split('\n');
         expected.Add("live 0");
         Assert.Equal(expected, actual);
     }
@@ -687,7 +810,8 @@ public sealed class CLibraryTests
     [Fact]
     public void TheExampleLibraryAnswersFromCPythonAndRustAsItsReadmeSays()
     {
-        if (CCompiler() is not { } compiler || OperatingSystem.IsWindows())
+        if (Need(CCompiler(), "C compiler") is not { } compiler ||
+            Need(OperatingSystem.IsWindows() ? null : "ar", "Unix toolchain (this example builds with ar)") is null)
             return;
         string example = Path.Combine(RepositoryRoot(), "Examples", "Froglet", "c_library");
         string expected = string.Join('\n', [
@@ -721,14 +845,14 @@ public sealed class CLibraryTests
                 "libscoring.a", "-lm", "-o", "scores"], work, 180);
             Assert.Equal(expected, Run(Path.Combine(work, "scores"), [], work, 60).Trim().ReplaceLineEndings("\n"));
 
-            if (Find("python3") is { } python)
+            if (Need(Find("python3"), "python3: the Python caller is not run") is { } python)
             {
                 Assert.Equal(expected, Run(python, ["-I", Path.Combine(example, "scoring.py"), Path.Combine(work, shared)],
                     work, 60).Trim().ReplaceLineEndings("\n"));
             }
 
             // cargo only when it is installed, offline, with its target in the temporary folder: never a download.
-            if (Find("cargo") is { } cargo)
+            if (Need(Find("cargo"), "cargo: the Rust caller is not run") is { } cargo)
             {
                 string rust = Path.Combine(work, "rust");
                 Directory.CreateDirectory(Path.Combine(rust, "src"));
@@ -903,21 +1027,33 @@ public sealed class CLibraryTests
     /// The library and a caller, compiled as C11 with every warning an error, ASan and UBSan (any UB report fatal),
     /// and the allocation counters; the caller's output, trimmed.
     /// </summary>
-    private static string BuildAndRun(string compiler, FletCLibraryResult library, string main,
-        params (string Name, string Text)[] files)
+    private static string BuildAndRun(string compiler, FletCLibraryResult library, string main, string? cpp = null,
+        (string Name, string Text)[]? files = null)
     {
         string work = Directory.CreateTempSubdirectory("froglet-c-library").FullName;
         try
         {
             WriteLibrary(work, library);
-            File.WriteAllText(Path.Combine(work, "main.c"), main);
-            foreach ((string name, string text) in files)
+            foreach ((string name, string text) in files ?? [])
                 File.WriteAllText(Path.Combine(work, name), text);
-            Run(compiler,
-                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
-                    "-fno-sanitize-recover=undefined", "-fvisibility=hidden", "-DFROGLET_TRACK_ALLOCATIONS",
-                    library.SourceFileName, "main.c", "-o", "caller", "-lm"],
-                work, 180);
+            string[] checks = ["-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
+                "-fno-sanitize-recover=undefined", "-DFROGLET_TRACK_ALLOCATIONS"];
+            if (cpp is null)
+            {
+                File.WriteAllText(Path.Combine(work, "main.c"), main);
+                Run(compiler, ["-std=c11", .. checks, "-fvisibility=hidden", library.SourceFileName, "main.c", "-o", "caller", "-lm"],
+                    work, 180);
+            }
+            else
+            {
+                // The library compiled as C, the caller as C++ against the same header, linked by the C++ driver.
+                File.WriteAllText(Path.Combine(work, "main.cpp"), main);
+                Run(compiler, ["-std=c11", .. checks, "-fvisibility=hidden", "-c", library.SourceFileName, "-o", "library.o"],
+                    work, 180);
+                // `= {0}` is C's zero initializer, which C++'s -Wextra reports field by field.
+                Run(cpp, ["-std=c++17", .. checks, "-Wno-missing-field-initializers", "main.cpp", "library.o", "-o", "caller",
+                    "-lm"], work, 180);
+            }
             return Run(Path.Combine(work, "caller"), [], work, 60).Trim();
         }
         finally
