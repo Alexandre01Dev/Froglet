@@ -19,7 +19,8 @@ namespace Froglet.Compilation.C;
 internal sealed partial class CFunctionEmitter
 {
     /// <summary>An index reference into a map: the map and the key it captured, as variables.</summary>
-    private sealed record MapReference(string Map, string Key, CValueModel.MapLayout Layout, int? Root)
+    private sealed record MapReference(string Map, string Key, CValueModel.MapLayout Layout, int? Root,
+        int? MapLocal, int? KeyLocal)
         : IndexReference(Map, Key, MapReferenceElement, Root);
 
     /// <summary>What a map reference reports as its element to the list code, which never reads it.</summary>
@@ -103,12 +104,15 @@ internal sealed partial class CFunctionEmitter
         _body.Append("    froglet_map_touch(").Append(MapOf(map)).AppendLine(");");
     }
 
-    /// <summary>Finds a key that must be there, failing with FLET2502 as `m[k]` does on the virtual machine.</summary>
-    private string EmitRequiredFind(int index, string map, CValueModel.MapLayout layout, string key)
+    /// <summary>
+    /// Finds a key that must be there, failing with FLET2502 as `m[k]` does on the virtual machine. A lookup
+    /// this straight-line code already made for the same map and key is reused rather than repeated.
+    /// </summary>
+    private string EmitRequiredFind(int index, string map, CValueModel.MapLayout layout, string key,
+        int? mapLocal = null, int? keyLocal = null)
     {
-        string slot = $"g{index}";
-        Declare(slot, "int64_t", owned: false);
-        _body.Append("    ").Append(slot).Append(" = ").Append(FindCall(map, layout, key)).AppendLine(";");
+        string slot = RememberedLookup(mapLocal, keyLocal) ?? EmitFind(index, map, layout, key);
+        RememberLookup(mapLocal, keyLocal, slot);
         _body.Append("    if (").Append(slot).AppendLine(" < 0) {");
         _body.AppendLine("        froglet_fail(status, FROGLET_MAP_MISSING_KEY, \"Map does not contain the key.\");");
         _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
@@ -116,8 +120,40 @@ internal sealed partial class CFunctionEmitter
         return slot;
     }
 
-    private string EmitStoreSlot(int index, string map, CValueModel.MapLayout layout, string key) =>
-        EmitStoreSlot($"g{index}", map, layout, key);
+    private string EmitFind(int index, string map, CValueModel.MapLayout layout, string key)
+    {
+        string slot = $"g{index}";
+        Declare(slot, "int64_t", owned: false);
+        _body.Append("    ").Append(slot).Append(" = ").Append(FindCall(map, layout, key)).AppendLine(";");
+        return slot;
+    }
+
+    /// <summary>
+    /// The slot a store writes: a remembered lookup's when there is one — inserting only if it found nothing —
+    /// or a probe of its own. Either way it is the one lookup remembered afterwards, since an insertion may
+    /// have moved every entry.
+    /// </summary>
+    private string EmitStoreSlot(int index, string map, CValueModel.MapLayout layout, string key, int? mapLocal,
+        int? keyLocal)
+    {
+        string? remembered = RememberedLookup(mapLocal, keyLocal);
+        string slot;
+        if (remembered is not null)
+        {
+            slot = remembered;
+            _body.Append("    if (").Append(slot).AppendLine(" < 0) {");
+            _body.Append("        ").Append(slot).Append(" = ").Append(StoreSlotCall(map, layout, key)).AppendLine(";");
+            _body.Append("        if (status->code != NULL) goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
+        else
+        {
+            slot = EmitStoreSlot($"g{index}", map, layout, key);
+        }
+        _mapLookups.Clear();
+        RememberLookup(mapLocal, keyLocal, slot);
+        return slot;
+    }
 
     private string EmitStoreSlot(string slot, string map, CValueModel.MapLayout layout, string key)
     {
@@ -141,7 +177,7 @@ internal sealed partial class CFunctionEmitter
                 if (!TryPeek(state, depth - 2, out string? map, out reason) ||
                     TryMapKey(state, depth - 1, layout!, out reason) is not { } key)
                     return false;
-                string slot = EmitRequiredFind(index, map!, layout!, key);
+                string slot = EmitRequiredFind(index, map!, layout!, key, OriginOf(depth - 2), OriginOf(depth - 1));
                 ForgetSlot(depth - 2);
                 return TryStore(index, depth - 2, $"{Entries(map!, layout!)}[{slot}].value", layout!.ValueType,
                     owned: false, out reason);
@@ -153,7 +189,7 @@ internal sealed partial class CFunctionEmitter
                     TryMapKey(state, depth - 2, layout!, out reason) is not { } key ||
                     TryMapValue(state, depth - 1, layout!, out reason) is not { } value)
                     return false;
-                string slot = EmitStoreSlot(index, map!, layout!, key);
+                string slot = EmitStoreSlot(index, map!, layout!, key, OriginOf(depth - 3), OriginOf(depth - 2));
                 EmitMapValueWrite(map!, layout!, slot, value);
                 // SetIndex leaves the assigned value on the stack.
                 ForgetSlot(depth - 3);
@@ -167,7 +203,8 @@ internal sealed partial class CFunctionEmitter
             case OpCode.LoadReference when _virtualReferences.TryGetValue(depth - 1, out IndexReference? loaded) &&
                                            loaded is MapReference mapLoaded:
             {
-                string slot = EmitRequiredFind(index, mapLoaded.Map, mapLoaded.Layout, mapLoaded.Key);
+                string slot = EmitRequiredFind(index, mapLoaded.Map, mapLoaded.Layout, mapLoaded.Key,
+                    mapLoaded.MapLocal, mapLoaded.KeyLocal);
                 _virtualReferences.Remove(depth - 1);
                 ForgetSlot(depth - 1);
                 return TryStore(index, depth - 1, $"{Entries(mapLoaded.Map, mapLoaded.Layout)}[{slot}].value",
@@ -179,7 +216,8 @@ internal sealed partial class CFunctionEmitter
             {
                 if (TryMapValue(state, depth - 1, mapStored.Layout, out reason) is not { } value)
                     return false;
-                string slot = EmitStoreSlot(index, mapStored.Map, mapStored.Layout, mapStored.Key);
+                string slot = EmitStoreSlot(index, mapStored.Map, mapStored.Layout, mapStored.Key,
+                    mapStored.MapLocal, mapStored.KeyLocal);
                 EmitMapValueWrite(mapStored.Map, mapStored.Layout, slot, value);
                 _virtualReferences.Remove(depth - 2);
                 ForgetSlot(depth - 2);
@@ -309,7 +347,8 @@ internal sealed partial class CFunctionEmitter
             _body.Append("    ").Append(keyVariable).Append(" = ").Append(key).AppendLine(";");
 
         ForgetSlot(depth - 2);
-        _virtualReferences[depth - 2] = new MapReference(mapVariable, keyVariable, layout, loanRoot);
+        _virtualReferences[depth - 2] = new MapReference(mapVariable, keyVariable, layout, loanRoot,
+            OriginOf(depth - 2), OriginOf(depth - 1));
         return true;
     }
 
@@ -393,9 +432,10 @@ internal sealed partial class CFunctionEmitter
             {
                 if (TryMapKey(state, depth - 1, layout, out reason) is not { } key)
                     return false;
+                string slot = RememberedLookupAt(receiver, depth - 1) ?? EmitFind(index, map!, layout, key);
+                RememberLookupAt(receiver, depth - 1, slot);
                 ForgetSlot(receiver);
-                return TryStore(index, receiver, $"({FindCall(map!, layout, key)} >= 0)", BooleanType, owned: false,
-                    out reason);
+                return TryStore(index, receiver, $"({slot} >= 0)", BooleanType, owned: false, out reason);
             }
 
             case ("get", 1 or 2):
@@ -411,9 +451,8 @@ internal sealed partial class CFunctionEmitter
                         return false;
                     fallback = boxed!;
                 }
-                string slot = $"g{index}";
-                Declare(slot, "int64_t", owned: false);
-                _body.Append("    ").Append(slot).Append(" = ").Append(FindCall(map!, layout, key)).AppendLine(";");
+                string slot = RememberedLookupAt(receiver, receiver + 1) ?? EmitFind(index, map!, layout, key);
+                RememberLookupAt(receiver, receiver + 1, slot);
                 string found = BoxedMapValue($"{Entries(map!, layout)}[{slot}].value", layout);
                 ForgetSlot(receiver);
                 return TryStore(index, receiver, $"({slot} >= 0 ? {found} : {fallback})", IlValueType.Dynamic,
@@ -425,7 +464,7 @@ internal sealed partial class CFunctionEmitter
                 if (TryMapKey(state, receiver + 1, layout, out reason) is not { } key ||
                     TryMapValue(state, receiver + 2, layout, out reason) is not { } value)
                     return false;
-                string slot = EmitStoreSlot(index, map!, layout, key);
+                string slot = EmitStoreSlot(index, map!, layout, key, OriginOf(receiver), OriginOf(receiver + 1));
                 EmitMapValueWrite(map!, layout, slot, value);
                 ForgetSlot(receiver);
                 return TryStore(index, receiver,
@@ -437,6 +476,7 @@ internal sealed partial class CFunctionEmitter
             {
                 if (TryMapKey(state, depth - 1, layout, out reason) is not { } key)
                     return false;
+                _mapLookups.Clear();
                 ForgetSlot(receiver);
                 return TryStore(index, receiver,
                     $"froglet_map_remove({MapOf(map!)}, {FindCall(map!, layout, key)})", BooleanType, owned: false,

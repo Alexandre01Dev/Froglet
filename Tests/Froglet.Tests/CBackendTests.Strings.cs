@@ -334,6 +334,45 @@ public sealed partial class CBackendTests
             return checksum;
         }
         """, 2)]
+    // A lookup is reused across containsKey, the read and the store only while nothing can have moved the
+    // entries: here an alias removes the key, the key local is reassigned, and an insertion grows the map in
+    // between, and each must look again.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Map<Int, Int> m = { 1: 10, 2: 20 };
+            Map<Int, Int> alias = m;
+            Int key = 1;
+            Int checksum = 0;
+            if (m.containsKey(key)) {
+                checksum += m[key];
+                key = 2;
+                checksum += m[key] * 10;
+                Int other = 100;
+                while (other < 100 + iterations * 40) { m[other] = other; other += 1; }
+                m[key] = m[key] + 1;
+                checksum += m[key] * 100;
+                alias.remove(key);
+                checksum += m.get(key, -1) * 1000;
+                if (iterations > 1) { checksum += m[key]; }
+            }
+            return checksum;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Map<Int, Int> m = { 1: 10, 2: 20 };
+            Map<Int, Int> alias = m;
+            Int key = 2;
+            Int checksum = 0;
+            if (m.containsKey(key)) {
+                alias.remove(key);
+                if (iterations > 1) { checksum += m[key]; }
+                m[key] = 5;
+                checksum += m[key];
+            }
+            return checksum + m.length;
+        }
+        """, 2)]
     public void MapsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 

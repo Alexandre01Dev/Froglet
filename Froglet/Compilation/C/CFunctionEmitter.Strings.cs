@@ -44,6 +44,17 @@ internal sealed partial class CFunctionEmitter
     private bool? TryEmitTextOrMapInstruction(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
+        // The map lookups this straight-line code remembers: CFunctionEmitter.MapLookups.cs.
+        TrackBefore(index);
+        _currentState = state;
+        bool? emitted = DispatchTextOrMap(index, instruction, state, depth, out reason);
+        TrackAfter(index, instruction, state);
+        return emitted;
+    }
+
+    private bool? DispatchTextOrMap(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
         reason = null;
         switch (instruction.OpCode)
         {
