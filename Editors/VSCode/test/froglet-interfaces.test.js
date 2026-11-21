@@ -22,10 +22,15 @@ test("interface parser preserves modules, declarations, documentation, parameter
   const map = parsed.types.find((type) => type.name === "Map");
   const get = map.members.find((member) => member.name === "get");
 
+  // Declarations are rendered in ordinal order, so print is found by name rather than by position.
+  const print = parsed.functions.find((declaration) => declaration.name === "print");
   assert.equal(parsed.moduleName, "std");
-  assert.equal(parsed.functions[0].signature, "print(values?: Any...): Void");
-  assert.equal(parsed.functions[0].isVariadic, true);
-  assert.equal(parsed.functions[0].documentation, "Writes values to the host output separated by spaces.");
+  assert.equal(print.signature, "print(values?: Any...): Void");
+  assert.equal(print.isVariadic, true);
+  assert.equal(print.documentation, "Writes values to the host output separated by spaces.");
+  const range = parsed.functions.find((declaration) => declaration.name === "range");
+  assert.equal(range.signature, "range(start: Int, end: Int, step?: Int): List<Int>");
+  assert.equal(range.returnType, "List<Int>");
   for (const name of ["Error", "List", "Map", "String"]) {
     assert.ok(parsed.types.some((type) => type.name === name), `Missing standard type ${name}`);
   }

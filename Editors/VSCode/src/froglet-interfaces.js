@@ -124,8 +124,7 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
       return undefined;
     }
     take(state, ":");
-    let returnType = takeIdentifier(state)?.text ?? "Any";
-    if (take(state, "?")) returnType += "?";
+    const returnType = takeTypeName(state) ?? "Any";
     skipTo(state, ";");
     take(state, ";");
     const descriptor = descriptorBase(
@@ -246,8 +245,7 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
     }
     const optional = Boolean(take(state, "?"));
     take(state, ":");
-    let typeName = takeIdentifier(state)?.text ?? "Any";
-    if (take(state, "?")) typeName += "?";
+    const typeName = takeTypeName(state) ?? "Any";
     const variadic = Boolean(take(state, "..."));
     parameters.push({ name: parameterName.text, type: typeName, optional, variadic,
       reference, isReference: reference });
@@ -257,8 +255,7 @@ function parseNativeDeclaration(state, moduleName, ownerType, source, filePath, 
   }
   take(state, ")");
   take(state, ":");
-  let returnType = takeIdentifier(state)?.text ?? "Any";
-  if (take(state, "?")) returnType += "?";
+  const returnType = takeTypeName(state) ?? "Any";
   skipTo(state, ";");
   take(state, ";");
 
@@ -636,7 +633,7 @@ function interfaceTarget(descriptor) {
 
 function tokenizeInterface(source) {
   const tokens = [];
-  const pattern = /\/\/\/[^\r\n]*|\/\/(?!\/)[^\r\n]*|\/\*[\s\S]*?\*\/|\.\.\.|[\p{L}_][\p{L}\p{Nd}_]*|[{}():;,?.]/gu;
+  const pattern = /\/\/\/[^\r\n]*|\/\/(?!\/)[^\r\n]*|\/\*[\s\S]*?\*\/|\.\.\.|[\p{L}_][\p{L}\p{Nd}_]*|[{}():;,?.<>]/gu;
   for (const match of source.matchAll(pattern)) {
     const text = match[0];
     const kind = text.startsWith("///") ? "documentation"
@@ -692,6 +689,35 @@ function take(state, text) {
 
 function takeIdentifier(state) {
   return current(state)?.kind === "identifier" ? advance(state) : undefined;
+}
+
+/** A type as a signature writes it: a name, optional type arguments and a nullable suffix (List<Int>, Any?). */
+function takeTypeName(state) {
+  const name = takeIdentifier(state);
+  if (!name) {
+    return undefined;
+  }
+  let text = name.text;
+  if (take(state, "<")) {
+    const typeArguments = [];
+    while (state.cursor < state.tokens.length && current(state)?.text !== ">") {
+      const typeArgument = takeTypeName(state);
+      if (!typeArgument) {
+        advance(state);
+        continue;
+      }
+      typeArguments.push(typeArgument);
+      if (!take(state, ",")) {
+        break;
+      }
+    }
+    take(state, ">");
+    text += `<${typeArguments.join(", ")}>`;
+  }
+  if (take(state, "?")) {
+    text += "?";
+  }
+  return text;
 }
 
 function skipTo(state, text) {

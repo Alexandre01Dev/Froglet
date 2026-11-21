@@ -1040,6 +1040,9 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     FletValue IFletObjectRuntime.CreateDefaultMap() =>
         FletValue.FromMap(new FletMap(_nextObjectIdentity++, []));
 
+    FletValue IFletObjectRuntime.AdoptList(FletValue[] ownedItems) =>
+        FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, ownedItems));
+
     FletValue IFletObjectRuntime.CreateEmptyCollection(FletValueKind kind) =>
         TryCreateEmptyCollection(kind, out FletValue created)
             ? created
@@ -1407,7 +1410,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (bridgeError is not null)
             return bridgeError;
         ReadOnlySpan<FletValue> invocationArguments = bridgedArguments is null ? arguments : bridgedArguments;
-        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span);
+        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span, this);
         FletCallResult callResult;
 
         try

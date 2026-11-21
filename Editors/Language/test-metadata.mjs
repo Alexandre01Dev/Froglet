@@ -18,6 +18,11 @@ const standardLibrary = await readFile(
   path.join(repositoryRoot, "Froglet/StandardLibrary/StandardFletModule.cs"),
   "utf8"
 );
+// The rules and error codes of the standard-library globals (§13): Int, min, panic, assert and the rest.
+const standardFunctions = await readFile(
+  path.join(repositoryRoot, "Froglet/StandardLibrary/FletStandardFunctions.cs"),
+  "utf8"
+);
 const eventNames = await readFile(
   path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletEventNames.cs"),
   "utf8"
@@ -331,15 +336,15 @@ for (const symbol of metadata.nativeSymbols) {
   for (const parameter of symbol.parameters) {
     assert.ok(registration.includes(`"${parameter.description}"`),
       `${symbol.module}.${symbol.name} parameter '${parameter.name}' documentation drifted.`);
-    const runtimeType = parameter.type === "Sprite" ? "SpriteTypeName" : `FletTypeFacts.${parameter.type}`;
+    const runtimeType = runtimeTypeExpression(parameter.type);
     const parameterConstructor = symbol.module === "std" ? "(?:FletNativeParameterInfo|Parameter)" : "Parameter";
     assert.match(
       registration,
-      new RegExp(`${parameterConstructor}\\(\\s*"${parameter.name}",\\s*${runtimeType.replace(".", "\\.")}`, "u"),
+      new RegExp(`${parameterConstructor}\\(\\s*"${parameter.name}",\\s*${escapeRegExp(runtimeType)}`, "u"),
       `${symbol.module}.${symbol.name} parameter '${parameter.name}' type drifted.`
     );
   }
-  const runtimeReturnType = symbol.returnType === "Sprite" ? "SpriteTypeName" : `FletTypeFacts.${symbol.returnType}`;
+  const runtimeReturnType = runtimeTypeExpression(symbol.returnType);
   assert.ok(registration.includes(runtimeReturnType), `${symbol.module}.${symbol.name} return type drifted.`);
   if (symbol.module === "core") {
     assert.equal(registrationArguments[4], String(symbol.realTimeSafe), `${symbol.name} real-time flag drifted.`);
@@ -686,7 +691,7 @@ assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(
   "Event completion metadata drifted from CoreFletEventNames.cs.");
 
 const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +
-  standardLibrary + coreModule + httpModule + nativeGenerator + sdkTargets;
+  standardLibrary + standardFunctions + coreModule + httpModule + nativeGenerator + sdkTargets;
 const handoffDiagnostics = new Set(["FROGGEN106"]);
 for (const diagnostic of metadata.diagnostics) {
   assert.ok(
@@ -770,6 +775,28 @@ function validateJsonSchema(value, schema, rootSchema, location) {
   }
 }
 
+/**
+ * The C# expression a native registration spells a Froglet type with: a FletTypeFacts constant, a List built
+ * with MakeListType (std's range returns List<Int>), or a constant with a nullable suffix (std's typeOf takes Any?).
+ */
+function runtimeTypeExpression(type) {
+  if (type === "Sprite") {
+    return "SpriteTypeName";
+  }
+  const list = /^List<(\w+)>$/u.exec(type);
+  if (list) {
+    return `FletTypeFacts.MakeListType(FletTypeFacts.${list[1]})`;
+  }
+  if (type.endsWith("?")) {
+    return `FletTypeFacts.${type.slice(0, -1)} + "?"`;
+  }
+  return `FletTypeFacts.${type}`;
+}
+
+function escapeRegExp(text) {
+  return text.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
+}
+
 function nativeRegistrationBlock(source, name) {
   const startPattern = new RegExp(`module\\.NativeFunction\\(\\s*"${name}"`, "u");
   const match = startPattern.exec(source);
@@ -841,7 +868,9 @@ function parseInterfaceDeclarations(source) {
       currentType = undefined;
       continue;
     }
-    const functionMatch = /^native fun ([A-Za-z_][A-Za-z0-9_]*\([^;]*\): [A-Za-z_][A-Za-z0-9_]*);$/u.exec(line);
+    // A return type may carry type arguments or a nullable suffix: std's range returns List<Int>.
+    const functionMatch =
+      /^native fun ([A-Za-z_][A-Za-z0-9_]*\([^;]*\): [A-Za-z_][A-Za-z0-9_]*(?:<[^;]*>)?\??);$/u.exec(line);
     if (functionMatch) {
       const signature = functionMatch[1];
       const name = signature.slice(0, signature.indexOf("("));

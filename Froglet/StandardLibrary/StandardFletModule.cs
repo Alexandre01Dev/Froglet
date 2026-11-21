@@ -45,6 +45,7 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.String,
                 [Parameter("value", FletTypeFacts.Any, "Value to convert.")]));
 
+        RegisterGlobalFunctions(module);
         RegisterStringMembers(module);
         RegisterListMembers(module);
         RegisterMapMembers(module);
@@ -53,6 +54,152 @@ public sealed class StandardFletModule : IFletModule
         RegisterPriorityQueueMembers(module);
         RegisterErrorMembers(module);
     }
+
+    /// <summary>
+    /// The globals of FROGLET_SPEC.md §13 beyond print and str. Their rules live in
+    /// <see cref="FletStandardFunctions"/>, which typed IL calls too; the tag lets the compiler give
+    /// <c>min</c>, <c>max</c> and <c>clamp</c> the promoted type of their arguments, and lower
+    /// <c>panic</c> and <c>assert</c> to a throw.
+    /// </summary>
+    private static void RegisterGlobalFunctions(FletModuleBuilder module)
+    {
+        // Each registration names its function and states its summary and parameter types literally: the editor
+        // metadata check (Editors/Language/test-metadata.mjs) reads them from this file.
+        module.NativeFunction("typeOf", 1, 1,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
+                FletCallResult.Success(FletValue.FromString(FletStandardFunctions.TypeOf(arguments[0]))),
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Returns the name of the value's runtime type, such as Int, Float, String, List or a class name.",
+                FletTypeFacts.String,
+                [Parameter("value", FletTypeFacts.Any + "?", "Value to inspect; null is Null.")]),
+            FletStandardFunction.TypeOf);
+
+        module.NativeFunction("len", 1, 1,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) => FletStandardFunctions.Length(arguments[0]),
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Returns the length of a String or the number of elements in a collection; len(x) is x.length.",
+                FletTypeFacts.Int,
+                [Parameter("value", FletTypeFacts.Any, "A String, List, Map, Set, Deque or PriorityQueue.")]),
+            FletStandardFunction.Length);
+
+        module.NativeFunction("Int", 1, 1,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) => FletStandardFunctions.ToInt(arguments[0]),
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Converts a number to Int, truncating toward zero; NaN, infinities and out-of-range values fail.",
+                FletTypeFacts.Int,
+                [Parameter("value", FletTypeFacts.Number, "Number to convert.")]),
+            FletStandardFunction.Int);
+
+        module.NativeFunction("Float", 1, 1,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) => FletStandardFunctions.ToFloat(arguments[0]),
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Converts a number to Float.",
+                FletTypeFacts.Float,
+                [Parameter("value", FletTypeFacts.Number, "Number to convert.")]),
+            FletStandardFunction.Float);
+
+        module.NativeFunction("String", 1, 1,
+            Stringify,
+            realTimeSafe: false, mayAllocate: true,
+            new FletNativeFunctionInterface(
+                "Converts a value to its Froglet display String, exactly as str does.",
+                FletTypeFacts.String,
+                [Parameter("value", FletTypeFacts.Any, "Value to convert.")]),
+            FletStandardFunction.String);
+
+        module.NativeFunction("range", 2, 3,
+            (ref FletCallContext context, ReadOnlySpan<FletValue> arguments) => FletStandardFunctions.Range(
+                context.Runtime,
+                arguments[0],
+                arguments[1],
+                arguments.Length == 3 ? arguments[2] : FletValue.FromInteger(1)),
+            realTimeSafe: false, mayAllocate: true,
+            new FletNativeFunctionInterface(
+                "Returns a new List of the Ints that for (i in start..end step step) visits.",
+                FletTypeFacts.MakeListType(FletTypeFacts.Int),
+                [
+                    Parameter("start", FletTypeFacts.Int, "First value, included."),
+                    Parameter("end", FletTypeFacts.Int, "Bound, excluded."),
+                    Parameter("step", FletTypeFacts.Int, "Increment, 1 by default; negative counts down.",
+                        isOptional: true)
+                ]),
+            FletStandardFunction.Range);
+
+        module.NativeFunction("min", 1, 2,
+            Minimum,
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Returns the smaller of two numbers, or the smallest number in a List, Set or Deque.",
+                FletTypeFacts.Number,
+                [
+                    Parameter("a", FletTypeFacts.Any, "A number, or a collection of numbers when b is omitted."),
+                    Parameter("b", FletTypeFacts.Number, "The other number.", isOptional: true)
+                ]),
+            FletStandardFunction.Min);
+
+        module.NativeFunction("max", 1, 2,
+            Maximum,
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Returns the larger of two numbers, or the largest number in a List, Set or Deque.",
+                FletTypeFacts.Number,
+                [
+                    Parameter("a", FletTypeFacts.Any, "A number, or a collection of numbers when b is omitted."),
+                    Parameter("b", FletTypeFacts.Number, "The other number.", isOptional: true)
+                ]),
+            FletStandardFunction.Max);
+
+        module.NativeFunction("clamp", 3, 3,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
+                FletStandardFunctions.Clamp(arguments[0], arguments[1], arguments[2]),
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Returns min(max(value, minimum), maximum); bounds out of order or NaN fail.",
+                FletTypeFacts.Number,
+                [
+                    Parameter("value", FletTypeFacts.Number, "Number to clamp."),
+                    Parameter("minimum", FletTypeFacts.Number, "Lower bound, included."),
+                    Parameter("maximum", FletTypeFacts.Number, "Upper bound, included.")
+                ]),
+            FletStandardFunction.Clamp);
+
+        module.NativeFunction("panic", 1, 1,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) => FletStandardFunctions.Panic(arguments[0]),
+            realTimeSafe: true, mayAllocate: true,
+            new FletNativeFunctionInterface(
+                "Stops the program with runtime error FLET2010 carrying message.",
+                FletTypeFacts.Never,
+                [Parameter("message", FletTypeFacts.String, "What went wrong.")]),
+            FletStandardFunction.Panic);
+
+        module.NativeFunction("assert", 1, 2,
+            (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
+                FletStandardFunctions.Assert(arguments[0], arguments.Length == 2 ? arguments[1] : null),
+            realTimeSafe: true, mayAllocate: true,
+            new FletNativeFunctionInterface(
+                "Fails with runtime error FLET2011 when condition is false; the message is evaluated only then.",
+                FletTypeFacts.Void,
+                [
+                    Parameter("condition", FletTypeFacts.Bool, "What must hold."),
+                    Parameter("message", FletTypeFacts.String, "Error message, Assertion failed by default.",
+                        isOptional: true)
+                ]),
+            FletStandardFunction.Assert);
+    }
+
+    private static FletCallResult Minimum(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        arguments.Length == 2
+            ? FletStandardFunctions.Extreme(arguments[0], arguments[1], maximum: false)
+            : FletStandardFunctions.ExtremeOf(arguments[0], maximum: false);
+
+    private static FletCallResult Maximum(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        arguments.Length == 2
+            ? FletStandardFunctions.Extreme(arguments[0], arguments[1], maximum: true)
+            : FletStandardFunctions.ExtremeOf(arguments[0], maximum: true);
 
     private static void RegisterStringMembers(FletModuleBuilder module)
     {

@@ -150,7 +150,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Types indexés ici</span>
         </a>
         <a class="stat" href="#api-native">
-          <span class="stat-value">28</span>
+          <span class="stat-value">39</span>
           <span class="stat-label">Fonctions natives indexées</span>
         </a>
         <a class="stat" href="#membres">
@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">141</span>
+          <span class="stat-value">144</span>
           <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 28 types et 141 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 28 types et 144 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -1044,8 +1044,193 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       </div>
       <div class="module">
         <h3 id="module-std">Module <code>std</code>
-          <span class="count">2</span></h3>
+          <span class="count">13</span></h3>
 
+      <article class="symbol" id="fn-assert" data-search="assert assert(condition: bool, message?: string): void fails with runtime error flet2011 when condition is false; the message is evaluated only then.">
+        <header>
+          <h3><a class="anchor" href="#fn-assert">assert</a></h3>
+          <span class="subtitle">→ Void</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>assert(condition: Bool, message?: String): Void</code></pre>
+        <p class="doc">Fails with runtime error FLET2011 when condition is false; the message is evaluated only then.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>condition</code></td>
+            <td><code class="type">Bool</code></td>
+            <td>What must hold.</td>
+          </tr>
+          <tr>
+            <td><code>message</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">String</code></td>
+            <td>Error message, Assertion failed by default.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-clamp" data-search="clamp clamp(value: number, minimum: number, maximum: number): number returns min(max(value, minimum), maximum); bounds out of order or nan fail.">
+        <header>
+          <h3><a class="anchor" href="#fn-clamp">clamp</a></h3>
+          <span class="subtitle">→ Number</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>clamp(value: Number, minimum: Number, maximum: Number): Number</code></pre>
+        <p class="doc">Returns min(max(value, minimum), maximum); bounds out of order or NaN fail.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Number to clamp.</td>
+          </tr>
+          <tr>
+            <td><code>minimum</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Lower bound, included.</td>
+          </tr>
+          <tr>
+            <td><code>maximum</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Upper bound, included.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-float" data-search="float float(value: number): float converts a number to float.">
+        <header>
+          <h3><a class="anchor" href="#fn-float">Float</a></h3>
+          <span class="subtitle">→ Float</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>Float(value: Number): Float</code></pre>
+        <p class="doc">Converts a number to Float.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Number to convert.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-int" data-search="int int(value: number): int converts a number to int, truncating toward zero; nan, infinities and out-of-range values fail.">
+        <header>
+          <h3><a class="anchor" href="#fn-int">Int</a></h3>
+          <span class="subtitle">→ Int</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>Int(value: Number): Int</code></pre>
+        <p class="doc">Converts a number to Int, truncating toward zero; NaN, infinities and out-of-range values fail.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Number</code></td>
+            <td>Number to convert.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-len" data-search="len len(value: any): int returns the length of a string or the number of elements in a collection; len(x) is x.length.">
+        <header>
+          <h3><a class="anchor" href="#fn-len">len</a></h3>
+          <span class="subtitle">→ Int</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>len(value: Any): Int</code></pre>
+        <p class="doc">Returns the length of a String or the number of elements in a collection; len(x) is x.length.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>A String, List, Map, Set, Deque or PriorityQueue.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-max" data-search="max max(a: any, b?: number): number returns the larger of two numbers, or the largest number in a list, set or deque.">
+        <header>
+          <h3><a class="anchor" href="#fn-max">max</a></h3>
+          <span class="subtitle">→ Number</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>max(a: Any, b?: Number): Number</code></pre>
+        <p class="doc">Returns the larger of two numbers, or the largest number in a List, Set or Deque.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>a</code></td>
+            <td><code class="type">Any</code></td>
+            <td>A number, or a collection of numbers when b is omitted.</td>
+          </tr>
+          <tr>
+            <td><code>b</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Number</code></td>
+            <td>The other number.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-min" data-search="min min(a: any, b?: number): number returns the smaller of two numbers, or the smallest number in a list, set or deque.">
+        <header>
+          <h3><a class="anchor" href="#fn-min">min</a></h3>
+          <span class="subtitle">→ Number</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>min(a: Any, b?: Number): Number</code></pre>
+        <p class="doc">Returns the smaller of two numbers, or the smallest number in a List, Set or Deque.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>a</code></td>
+            <td><code class="type">Any</code></td>
+            <td>A number, or a collection of numbers when b is omitted.</td>
+          </tr>
+          <tr>
+            <td><code>b</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Number</code></td>
+            <td>The other number.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-panic" data-search="panic panic(message: string): never stops the program with runtime error flet2010 carrying message.">
+        <header>
+          <h3><a class="anchor" href="#fn-panic">panic</a></h3>
+          <span class="subtitle">→ Never</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>panic(message: String): Never</code></pre>
+        <p class="doc">Stops the program with runtime error FLET2010 carrying message.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>message</code></td>
+            <td><code class="type">String</code></td>
+            <td>What went wrong.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
       <article class="symbol" id="fn-print" data-search="print print(values?: any...): void writes values to the host output separated by spaces.">
         <header>
           <h3><a class="anchor" href="#fn-print">print</a></h3>
@@ -1066,6 +1251,36 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           </tbody>
         </table>
       </article>
+      <article class="symbol" id="fn-range" data-search="range range(start: int, end: int, step?: int): list&lt;int&gt; returns a new list of the ints that for (i in start..end step step) visits.">
+        <header>
+          <h3><a class="anchor" href="#fn-range">range</a></h3>
+          <span class="subtitle">→ List&lt;Int&gt;</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>range(start: Int, end: Int, step?: Int): List&lt;Int&gt;</code></pre>
+        <p class="doc">Returns a new List of the Ints that for (i in start..end step step) visits.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>start</code></td>
+            <td><code class="type">Int</code></td>
+            <td>First value, included.</td>
+          </tr>
+          <tr>
+            <td><code>end</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Bound, excluded.</td>
+          </tr>
+          <tr>
+            <td><code>step</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Int</code></td>
+            <td>Increment, 1 by default; negative counts down.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
       <article class="symbol" id="fn-str" data-search="str str(value: any): string converts a value to its froglet display string.">
         <header>
           <h3><a class="anchor" href="#fn-str">str</a></h3>
@@ -1082,6 +1297,46 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
             <td><code>value</code></td>
             <td><code class="type">Any</code></td>
             <td>Value to convert.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-string" data-search="string string(value: any): string converts a value to its froglet display string, exactly as str does.">
+        <header>
+          <h3><a class="anchor" href="#fn-string">String</a></h3>
+          <span class="subtitle">→ String</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>String(value: Any): String</code></pre>
+        <p class="doc">Converts a value to its Froglet display String, exactly as str does.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Value to convert.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="fn-typeof" data-search="typeof typeof(value: any?): string returns the name of the value's runtime type, such as int, float, string, list or a class name.">
+        <header>
+          <h3><a class="anchor" href="#fn-typeof">typeOf</a></h3>
+          <span class="subtitle">→ String</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>typeOf(value: Any?): String</code></pre>
+        <p class="doc">Returns the name of the value's runtime type, such as Int, Float, String, List or a class name.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any?</code></td>
+            <td>Value to inspect; null is Null.</td>
           </tr>
           </tbody>
         </table>
@@ -3084,6 +3339,21 @@ fun hashCode(): Int {
               data-search="flet2008 runtime reference target is stale.">
             <td><code><a class="anchor" href="#diag-flet2008">FLET2008</a></code></td>
             <td>Runtime reference target is stale.</td>
+          </tr>
+          <tr id="diag-flet2009"
+              data-search="flet2009 a number has no int value: int() of nan, an infinity or a value outside the int range.">
+            <td><code><a class="anchor" href="#diag-flet2009">FLET2009</a></code></td>
+            <td>A number has no Int value: Int() of NaN, an infinity or a value outside the Int range.</td>
+          </tr>
+          <tr id="diag-flet2010"
+              data-search="flet2010 the program called panic(message).">
+            <td><code><a class="anchor" href="#diag-flet2010">FLET2010</a></code></td>
+            <td>The program called panic(message).</td>
+          </tr>
+          <tr id="diag-flet2011"
+              data-search="flet2011 an assert(condition, message) condition was false.">
+            <td><code><a class="anchor" href="#diag-flet2011">FLET2011</a></code></td>
+            <td>An assert(condition, message) condition was false.</td>
           </tr>
           <tr id="diag-flet2401"
               data-search="flet2401 invalid runtime object or field access.">

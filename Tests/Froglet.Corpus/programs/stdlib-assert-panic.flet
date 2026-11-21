@@ -1,0 +1,29 @@
+// assert and panic (§13.5): ordinary runtime errors FLET2011 and FLET2010. The assert message is evaluated only
+// when the assertion fails; the final panic ends the program.
+var messagesBuilt = 0
+fun describe(level: Int): String {
+    messagesBuilt += 1
+    return "level ${level} is out of range"
+}
+
+fun load(level: Int): Int {
+    assert(level >= 1 && level <= 3, describe(level))
+    return level * 100
+}
+
+print(load(1), load(3), "messages built:", messagesBuilt)
+try { load(7) } catch (error) { print(error.code, error.message, "messages built:", messagesBuilt) }
+
+fun lookup(name: String): Int {
+    if (name == "frog") { return 1 }
+    panic("unknown creature '${name}'")
+}
+
+var id = if (true) lookup("frog") else panic("unreachable")
+print("id", id)
+try { lookup("newt") } catch (error) { print(error.code, error.message) }
+
+assert(len(range(0, 3)) == 3)
+print("done checking")
+lookup("toad")
+print("never printed")

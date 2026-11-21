@@ -1209,6 +1209,14 @@ internal sealed class TypedBytecodeLowerer(
             return false;
         }
 
+        // A standard-library global is typed by its arguments, exactly as the emitter will emit it.
+        if (IlStandardCalls.TryClassify(descriptor, state.Stack, instruction.Operand2, out IlStandardCall standard))
+        {
+            state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
+            state.Stack.Add(standard.Result);
+            return true;
+        }
+
         state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
         if (!TryMapType(descriptor.ReturnTypeName, out IlValueType returnType))
         {

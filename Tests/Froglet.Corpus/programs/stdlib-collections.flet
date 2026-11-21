@@ -1,0 +1,21 @@
+// Standard-library inspection, ranges and extremes (§13.2-13.4).
+var lanes = range(0, 5)
+var countdown = range(10, 0, -3)
+print(lanes, countdown, len(lanes), len("frog"), len({a: 1}))
+print(range(3, 3), range(0, 6, 2), typeOf(lanes))
+
+var damage: List<Int> = [12, 4, 30, 7]
+print("min", min(damage), "max", max(damage), "spread", max(damage) - min(damage))
+
+var speeds = Set<Float>()
+speeds.add(2.5)
+speeds.add(0.75)
+print(min(speeds), max(speeds), min(1, 2.5), typeOf(min(1, 2.5)), min(0.0, -0.0), max(-0.0, 0.0))
+
+fun clampVolume(level: Int): Int { return clamp(level, 0, 100) }
+print(clampVolume(-20), clampVolume(55), clampVolume(240), clamp(1.5, 0.0, 1.0))
+
+List<Int> empty = []
+try { print(max(empty)) } catch (error) { print(error.code, error.message) }
+try { print(clamp(5, 10, 0)) } catch (error) { print(error.code, error.message) }
+for (value in [1, 2.5, "text", true, null, [1], Set<Int>()]) { print(typeOf(value)) }

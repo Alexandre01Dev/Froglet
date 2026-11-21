@@ -1,3 +1,5 @@
+using Froglet.StandardLibrary;
+
 namespace Froglet.Hosting;
 
 public sealed class FletModuleBuilder
@@ -64,7 +66,27 @@ public sealed class FletModuleBuilder
         FletNativeFunction implementation,
         bool realTimeSafe = false,
         bool mayAllocate = true,
-        FletNativeFunctionInterface? functionInterface = null)
+        FletNativeFunctionInterface? functionInterface = null) =>
+        NativeFunction(
+            name,
+            minimumArguments,
+            maximumArguments,
+            implementation,
+            realTimeSafe,
+            mayAllocate,
+            functionInterface,
+            FletStandardFunction.None);
+
+    /// <summary>Registers a standard-library global, tagged so the compiler and typed IL recognise it.</summary>
+    internal void NativeFunction(
+        string name,
+        int minimumArguments,
+        int maximumArguments,
+        FletNativeFunction implementation,
+        bool realTimeSafe,
+        bool mayAllocate,
+        FletNativeFunctionInterface? functionInterface,
+        FletStandardFunction standardFunction)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
         ArgumentNullException.ThrowIfNull(implementation);
@@ -85,7 +107,8 @@ public sealed class FletModuleBuilder
             mayAllocate,
             functionInterface,
             implementation,
-            null));
+            null,
+            standardFunction));
     }
 
     /// <summary>Registers the single constructor callable for a native type.</summary>
@@ -303,7 +326,8 @@ public sealed class FletModuleBuilder
         bool MayAllocate,
         FletNativeFunctionInterface? Interface,
         FletNativeFunction Implementation,
-        string? DeclaringTypeName);
+        string? DeclaringTypeName,
+        FletStandardFunction StandardFunction = FletStandardFunction.None);
 
     internal sealed record PendingNativeMember(
         string TypeName,

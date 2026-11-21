@@ -75,6 +75,10 @@ delivered phase, because this corpus is also the acceptance suite for the native
 | `records-with` | A7 immutable records, copy-with, equality | `match` |
 | `collections-stack-set-deque` | `Set`, `Deque`, `List.pop`/`last`, Map removal order | `match` |
 | `collections-priority-queue` | `PriorityQueue` order, ties in push order | `match` |
+| `stdlib-conversions` | §13.1 `Int` truncation and `FLET2009`, `Float` of a `Number`, `String` | `match` |
+| `stdlib-collections` | §13.2–13.4 `len`, `range`, `min`/`max` of two numbers and of collections, `clamp`, `typeOf` | `match` |
+| `stdlib-assert-panic` | §13.5 lazy `assert` message, `panic` as `Never`, uncaught `FLET2010` | `match` |
+| `stdlib-int-nan` | §13.1 an uncaught `Int(NaN)` ends the program with `FLET2009` | `match` |
 
 Read as a measurement, that table is the distance between the language and a backend that consumes the
 typed IR. **All ten are lowered**, and the corpus caught every transition on its own, which is what it is

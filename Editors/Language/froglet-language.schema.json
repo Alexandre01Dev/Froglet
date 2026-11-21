@@ -186,6 +186,11 @@
       "type": "string",
       "pattern": "^[A-Za-z_][A-Za-z0-9_]*$"
     },
+    "typeName": {
+      "description": "A Froglet type as a native signature writes it: a name, optionally with type arguments and a nullable suffix (List<Int>, Any?).",
+      "type": "string",
+      "pattern": "^[A-Za-z_][A-Za-z0-9_]*(<[A-Za-z_][A-Za-z0-9_]*(, [A-Za-z_][A-Za-z0-9_]*)*>)?\\??$"
+    },
     "identifierArray": {
       "type": "array",
       "items": {
@@ -235,7 +240,7 @@
           "$ref": "#/$defs/identifier"
         },
         "type": {
-          "$ref": "#/$defs/identifier"
+          "$ref": "#/$defs/typeName"
         },
         "optional": {
           "type": "boolean"
@@ -997,7 +1002,7 @@
           "type": "string"
         },
         "returnType": {
-          "$ref": "#/$defs/identifier"
+          "$ref": "#/$defs/typeName"
         },
         "parameters": {
           "type": "array",

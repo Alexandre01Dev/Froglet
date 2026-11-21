@@ -303,6 +303,9 @@ public static class IlDynamicOperations
 
     public static FletValue CopyValue(int contextId, FletValue value) => Contexts[contextId].CopyValue(value);
 
+    /// <summary>The running module's context as a runtime, for helpers that build collections it owns.</summary>
+    internal static IFletObjectRuntime GetRuntime(int contextId) => Contexts[contextId];
+
     public static FletValue CreateError(FletValue[] arguments)
     {
         if (arguments.Length is < 1 or > 2)
@@ -796,9 +799,21 @@ public static class IlDynamicOperations
             : message;
     }
 
-    private sealed class FletIlThrownException(FletValue value) : Exception
+    /// <summary>
+    /// A Froglet value thrown out of generated code. Its message is the error's own <c>"FLETxxxx: message"</c>,
+    /// the form every other runtime error takes, so a host reading an uncaught <c>throw</c>, <c>panic</c> or
+    /// failed <c>assert</c> sees the code the virtual machine reports.
+    /// </summary>
+    private sealed class FletIlThrownException(FletValue value) : Exception(Describe(value))
     {
         public FletValue Value { get; } = value;
+
+        private static string Describe(FletValue value) => value.Kind switch
+        {
+            FletValueKind.Error => $"{value.AsError().Code}: {value.AsError().Message}",
+            FletValueKind.String => $"FLET4000: {value.AsString()}",
+            _ => $"A Froglet value of type '{FletTypeFacts.GetTypeName(value)}' was thrown."
+        };
     }
 
     private sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
@@ -1082,6 +1097,8 @@ public static class IlDynamicOperations
         }
 
         public FletValue CreateDefaultList() => FletValue.FromList(new FletList(_nextIdentity++, []));
+
+        public FletValue AdoptList(FletValue[] ownedItems) => CreateListOwning(ownedItems);
 
         public FletValue CreateDefaultMap() => FletValue.FromMap(new FletMap(_nextIdentity++, []));
 
