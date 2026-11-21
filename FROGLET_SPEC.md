@@ -1383,11 +1383,6 @@ module functions: `ActorRef<M>` (`id`, `name` and the actor's internal cell) and
 - Not yet: nested supervisors (a Supervisor supervising Supervisors), restart intensities per actor, links and
   monitors between arbitrary actors, and distribution — the cluster of Part G routes through the registry by name.
 
-**A compiler limitation to know.** A record imported by a module whose values another module builds can be given a
-different identity in the entry file unless the entry file imports that record too (`FLET2005` "record type identity
-does not match"). It is not specific to std.actors, but message enums defined in their own module meet it: the entry
-file imports `Reply` as well (`Examples/Froglet/actors`).
-
 ### 10.5 `std.streams`
 
 `std.streams` gives typed asynchronous streams over bounded channels, in Froglet, without Reactor's machinery: a
@@ -2839,7 +2834,13 @@ var older = ada with { age: 38 };
 A local can be reassigned, but a field cannot be assigned or passed by `ref`. `with { field: value }` returns a fresh
 record value, including for an empty update. Unknown or repeated field names and incompatible values are compile errors;
 the source value is unchanged. Record type identity is nominal: a module alias refers to the same declaration, while two
-same-named records from different modules or independently compiled modules remain distinct. The opaque VM identity is
+same-named records from different modules or independently compiled modules remain distinct. A record keeps that
+identity in a module that never imports it: a value can reach such a module through a signature (a callback parameter,
+an enum payload, a return type, an event contract), and its fields can be read and its value passed on there. That
+module has no name of its own for the record, so diagnostics name it by its signature name, the record, the keyword
+`in` and its module's file name (`Cannot assign a value of type 'Plain.in.lib3' to variable 'mine' of type 'Plain'`
+when the entry declares a `Plain` of its own). `in` is a keyword, so no program can write that name; importing the
+record stays the only way to name it. The opaque VM identity is
 scoped to one compiled module instance; Froglet exposes no bytecode serialization ABI for persisting it. Equality and
 hashing compare that record identity and field values structurally. Equality and hashing traverse nested record/enum values
 iteratively, following record fields and enum payloads only: `List`, `Map` and class instances held in a record field
