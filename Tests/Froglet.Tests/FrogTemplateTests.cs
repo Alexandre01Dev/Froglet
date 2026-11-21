@@ -66,7 +66,7 @@ public sealed class FrogTemplateTests : IDisposable
         FletExecutionResult result = machine.Execute();
 
         Assert.True(result.IsSuccess, result.Error?.ToString());
-        Assert.EndsWith(expectedEnd, output.ToString());
+        Assert.EndsWith(expectedEnd, Printed(output));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class FrogTemplateTests : IDisposable
 
         Assert.True(machine.Execute().IsSuccess);
 
-        string[] lines = output.ToString().TrimEnd('\n').Split('\n');
+        string[] lines = Printed(output).TrimEnd('\n').Split('\n');
         Assert.Equal(17, lines.Length);
         Assert.Equal("~@~*~~~~*~~~~*~~   score 0", lines[0]);
         Assert.EndsWith("score 3", lines[15]);
@@ -104,7 +104,7 @@ public sealed class FrogTemplateTests : IDisposable
         Assert.True(machine.Execute().IsSuccess);
         Assert.True(http.IsServing);
         int port = http.Endpoints.Single().Port;
-        Assert.Equal($"The site is up: http://127.0.0.1:{port}\n", output.ToString());
+        Assert.Equal($"The site is up: http://127.0.0.1:{port}\n", Printed(output));
 
         Task<(string Home, string Hello, string Health)> requests = Task.Run(async () =>
         {
@@ -160,6 +160,19 @@ public sealed class FrogTemplateTests : IDisposable
             Assert.False(file.Content.EndsWith("\n\n", StringComparison.Ordinal), file.Path);
             Assert.False(string.IsNullOrWhiteSpace(file.Description));
         });
+    }
+
+    [Fact]
+    public void ATemplateFileKeepsLfEndingsWhateverTheCheckoutGaveItsLiteral()
+    {
+        // The templates are raw string literals, which take the checkout's line endings: CRLF on Windows under
+        // core.autocrlf. frog new must write LF there too (the test above only sees CRLF on such a checkout).
+        FrogTemplateFile file = new("main.flet", "print(\"a\");\r\nprint(\"b\");\r\n", "the entry file");
+        FrogTemplateFile changed = file with { Content = "print(\"c\");\r\n" };
+
+        Assert.Equal("print(\"a\");\nprint(\"b\");\n", file.Content);
+        Assert.Equal("print(\"c\");\n", changed.Content);
+        Assert.Equal(file, new FrogTemplateFile("main.flet", "print(\"a\");\nprint(\"b\");\n", "the entry file"));
     }
 
     [Fact]
@@ -266,6 +279,9 @@ public sealed class FrogTemplateTests : IDisposable
         }
         return directory;
     }
+
+    /// <summary>What a program printed, with LF line endings: <c>print</c> ends a line with the platform's newline.</summary>
+    private static string Printed(StringWriter output) => output.ToString().ReplaceLineEndings("\n");
 
     private static FletHost CreateHost(TextWriter output, HttpFletModule http) => new FletHostBuilder()
         .AddStandardLoweringHandlers()
