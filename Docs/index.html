@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">145</span>
+          <span class="stat-value">149</span>
           <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 33 types et 145 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 33 types et 149 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -3350,6 +3350,11 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet1206">FLET1206</a></code></td>
             <td>Assignment to a constant.</td>
           </tr>
+          <tr id="diag-flet1211"
+              data-search="flet1211 a ref cannot be returned or stored in a variable, field, global, or collection.">
+            <td><code><a class="anchor" href="#diag-flet1211">FLET1211</a></code></td>
+            <td>A ref cannot be returned or stored in a variable, field, global, or collection.</td>
+          </tr>
           <tr id="diag-flet1214"
               data-search="flet1214 unknown annotation type.">
             <td><code><a class="anchor" href="#diag-flet1214">FLET1214</a></code></td>
@@ -3440,6 +3445,11 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet1231">FLET1231</a></code></td>
             <td>Invalid, constant, or read-only ref target.</td>
           </tr>
+          <tr id="diag-flet1232"
+              data-search="flet1232 a call cannot receive two references that may alias.">
+            <td><code><a class="anchor" href="#diag-flet1232">FLET1232</a></code></td>
+            <td>A call cannot receive two references that may alias.</td>
+          </tr>
           <tr id="diag-flet1233"
               data-search="flet1233 missing or unexpected ref argument modifier.">
             <td><code><a class="anchor" href="#diag-flet1233">FLET1233</a></code></td>
@@ -3465,10 +3475,20 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet1238">FLET1238</a></code></td>
             <td>A catch parameter must have type Error or an Error subclass.</td>
           </tr>
+          <tr id="diag-flet1239"
+              data-search="flet1239 a call cannot receive a reference into a container together with the container.">
+            <td><code><a class="anchor" href="#diag-flet1239">FLET1239</a></code></td>
+            <td>A call cannot receive a reference into a container together with the container.</td>
+          </tr>
           <tr id="diag-flet1240"
               data-search="flet1240 bare throw is allowed only inside a catch block.">
             <td><code><a class="anchor" href="#diag-flet1240">FLET1240</a></code></td>
             <td>Bare throw is allowed only inside a catch block.</td>
+          </tr>
+          <tr id="diag-flet1241"
+              data-search="flet1241 a ref alias is used after its container was resized or replaced.">
+            <td><code><a class="anchor" href="#diag-flet1241">FLET1241</a></code></td>
+            <td>A ref alias is used after its container was resized or replaced.</td>
           </tr>
           <tr id="diag-flet1242"
               data-search="flet1242 an is binding is only available as a direct if or while condition.">

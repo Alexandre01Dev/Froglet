@@ -156,6 +156,7 @@ internal sealed partial class BytecodeCompiler
 
         PatchCapturedLoopCells();
         ValidateRealTimeClosureBytecode();
+        AnalyzeReferenceAliasLifetimes();
 
         if (_diagnostics.Count > 0)
             return new FletCompilationResult(null, _diagnostics.ToArray(), _sourceGraph.Features);
@@ -738,16 +739,19 @@ internal sealed partial class BytecodeCompiler
                 variable.Initializer.Span);
         }
 
+        RefPath? aliasTarget = ResolveReferenceAliasTarget(variable.Initializer);
         CompileReferenceTarget(variable.Initializer);
         int localSlot = _currentFunction.NextLocalSlot++;
         string? typeName = declaredType ?? (targetType == FletTypeFacts.Any ? null : targetType);
-        currentScope.Add(name, new VariableSymbol(
+        VariableSymbol alias = new(
             localSlot,
             false,
             VariableStorage.Local,
             typeName,
             typeName,
-            true));
+            true);
+        currentScope.Add(name, alias);
+        RegisterReferenceAlias(alias, aliasTarget);
         Emit(OpCode.StoreLocal, localSlot, variable.Span);
     }
 
@@ -2785,10 +2789,7 @@ internal sealed partial class BytecodeCompiler
                 CompileChildBlock(childBlock);
                 break;
             case ReferenceExpressionSyntax reference:
-                Report(
-                    "FLET1233",
-                    "The 'ref' modifier is only valid for a ref function argument.",
-                    reference.RefKeyword.Span);
+                ReportMisplacedReference(reference);
                 CompileExpression(reference.Target);
                 break;
             case AssignmentExpressionSyntax assignment:
@@ -5030,6 +5031,7 @@ internal sealed partial class BytecodeCompiler
         ModuleState? declaringModule = null,
         IReadOnlyDictionary<string, string>? typeArguments = null)
     {
+        ValidateReferenceArgumentAliasing(call);
         if (_argumentEvaluationOrders.Remove(call, out int[]? order) &&
             !order.SequenceEqual(Enumerable.Range(0, call.Arguments.Count)))
         {

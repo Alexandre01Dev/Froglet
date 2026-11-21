@@ -361,5 +361,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.ok(language.snippets.some((snippet) => snippet.label === "privatefield"));
   assert.equal(language.diagnostics.find((diagnostic) => diagnostic.code === "FLET1216").summary,
     "Statically known call argument type mismatch.");
-  assert.equal(language.diagnostics.some((diagnostic) => diagnostic.code === "FLET1232"), false);
+  // FLET1232 once meant "compound member or index assignment is not implemented"; that limitation is gone and
+  // the code now names the reference-aliasing rule (Part F1), so the retired meaning must not come back.
+  assert.equal(language.diagnostics.find((diagnostic) => diagnostic.code === "FLET1232").summary,
+    "A call cannot receive two references that may alias.");
 });

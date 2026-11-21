@@ -3310,6 +3310,10 @@ module.exports = {
       "summary": "Assignment to a constant."
     },
     {
+      "code": "FLET1211",
+      "summary": "A ref cannot be returned or stored in a variable, field, global, or collection."
+    },
+    {
       "code": "FLET1214",
       "summary": "Unknown annotation type."
     },
@@ -3382,6 +3386,10 @@ module.exports = {
       "summary": "Invalid, constant, or read-only ref target."
     },
     {
+      "code": "FLET1232",
+      "summary": "A call cannot receive two references that may alias."
+    },
+    {
       "code": "FLET1233",
       "summary": "Missing or unexpected ref argument modifier."
     },
@@ -3402,8 +3410,16 @@ module.exports = {
       "summary": "A catch parameter must have type Error or an Error subclass."
     },
     {
+      "code": "FLET1239",
+      "summary": "A call cannot receive a reference into a container together with the container."
+    },
+    {
       "code": "FLET1240",
       "summary": "Bare throw is allowed only inside a catch block."
+    },
+    {
+      "code": "FLET1241",
+      "summary": "A ref alias is used after its container was resized or replaced."
     },
     {
       "code": "FLET1242",

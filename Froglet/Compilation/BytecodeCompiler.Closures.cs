@@ -122,6 +122,7 @@ internal sealed partial class BytecodeCompiler
     private void CompileCallValue(CallExpressionSyntax call)
     {
         call = RejectNamedArguments(call, "function values require positional arguments.");
+        ValidateReferenceArgumentAliasing(call);
         bool typed = FletTypeFacts.TryGetFunctionType(InferExpressionType(call.Target), out string[] types, out _);
         if (typed && types.Length != call.Arguments.Count)
             Report("FLET1205", $"Function value expects {types.Length} argument(s), but received " +
