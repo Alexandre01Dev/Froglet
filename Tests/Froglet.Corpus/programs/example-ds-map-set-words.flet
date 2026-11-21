@@ -1,0 +1,71 @@
+// Map<K, V> looks a value up by its key; Set<T> answers "have I seen this?". Both are hash tables:
+// lookup, insert and remove are O(1) expected, and both iterate in insertion order.
+//   map[key], get, set, remove, containsKey: O(1)    set.add, contains, remove: O(1)
+
+List<String> words = [
+    "the", "frog", "jumps", "over", "the", "log", "the", "frog", "sings",
+    "and", "the", "toad", "jumps", "too",
+];
+
+// Counting: one O(1) lookup and one O(1) update per word, so O(n) for the whole text.
+Map<String, Int> counts = {};
+for (word in words) {
+    counts[word] = counts.get(word, 0) + 1;
+}
+print("distinct words:", counts.length, "of", words.length);
+
+var best = "";
+var bestCount = 0;
+for (word in counts) {
+    if (counts[word] > bestCount) {
+        best = word;
+        bestCount = counts[word];
+    }
+}
+print("most frequent:", best, bestCount, "times");
+print("'frog' appears", counts["frog"], "times, 'newt'", counts.get("newt", 0));
+
+// A Set removes duplicates and keeps the first-seen order.
+Set<String> firstSeen = Set<String>();
+for (word in words) {
+    firstSeen.add(word); // a word already in the set changes nothing
+}
+print("vocabulary in order of appearance:", firstSeen);
+
+// Membership tests are what a Set is for: O(1) where List.contains is O(n).
+Set<String> stopWords = Set<String>();
+for (word in ["the", "and", "over", "too"]) {
+    stopWords.add(word);
+}
+List<String> keywords = [];
+for (word in firstSeen) {
+    if (!stopWords.contains(word)) {
+        keywords.add(word);
+    }
+}
+print("keywords:", keywords);
+
+// Two friend lists: who is in both? One pass over one list, O(1) per check in the other.
+Set<String> alice = Set<String>();
+for (name in ["bob", "carol", "dave", "erin"]) {
+    alice.add(name);
+}
+List<String> common = [];
+for (name in ["erin", "frank", "bob", "grace"]) {
+    if (alice.contains(name)) {
+        common.add(name);
+    }
+}
+print("friends in common:", common);
+
+// Removing from a Map is O(1) too, and the others keep their order.
+counts.remove("the");
+counts.remove("and");
+print("after removing two keys:", counts.length, "keys, first is", firstKey(counts));
+
+fun firstKey(map: Map<String, Int>): String {
+    for (key in map) {
+        return key;
+    }
+    return "";
+}

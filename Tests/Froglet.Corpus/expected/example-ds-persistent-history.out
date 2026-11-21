@@ -1,0 +1,8 @@
+v0 PersistentList[# Pond notes, frogs: 3] status: -
+v1 PersistentList[# Pond notes, frogs: 3, toads: 1] status: -
+v2 PersistentList[# Pond notes, frogs: 5, toads: 1] status: -
+v3 PersistentList[# Pond notes, frogs: 5, toads: 1] status: draft
+v4 PersistentList[# Pond notes, frogs: 5] status: draft
+back to v2: frogs: 5 - 3 lines
+v4 equals a document rebuilt from scratch: true
+v0 is untouched: PersistentList[# Pond notes, frogs: 3] 1 meta key

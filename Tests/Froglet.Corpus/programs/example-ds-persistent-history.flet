@@ -1,0 +1,37 @@
+// PersistentList<T> and PersistentMap<K, V> never change: every update returns a NEW collection that
+// shares almost everything with the old one (a 32-way trie). Keeping every version costs only what
+// changed, so an undo history, replays or rollback are cheap. Equal contents are equal values.
+//   list[i], set: O(log32 n), at most 7 levels    add, last: O(1) amortised    map get/set: O(log32 n)
+
+record Document { lines: PersistentList<String>, meta: PersistentMap<String, String> }
+
+var doc = Document(
+    lines: PersistentList<String>(["# Pond notes", "frogs: 3"]),
+    meta: PersistentMap<String, String>({author: "eft"}));
+List<Document> history = [doc];
+
+// Each edit builds a new version; the old ones stay exactly as they were.
+doc = doc with { lines: doc.lines.add("toads: 1") };
+history.add(doc);
+doc = doc with { lines: doc.lines.set(1, "frogs: 5") };
+history.add(doc);
+doc = doc with { meta: doc.meta.set("status", "draft") };
+history.add(doc);
+doc = doc with { lines: doc.lines.removeLast() };
+history.add(doc);
+
+for (version in 0..history.length) {
+    var v = history[version];
+    print("v${version}", v.lines, "status:", v.meta.get("status", "-"));
+}
+
+// Time travel: going back is just reading an old value. Nothing to undo, nothing to copy.
+var back = history[2];
+print("back to v2:", back.lines[1], "-", back.lines.length, "lines");
+
+// Values, not references: two versions with the same contents are equal, however they were built.
+var rebuilt = Document(
+    lines: PersistentList<String>(["# Pond notes", "frogs: 5"]),
+    meta: PersistentMap<String, String>({status: "draft", author: "eft"}));
+print("v4 equals a document rebuilt from scratch:", history[4] == rebuilt);
+print("v0 is untouched:", history[0].lines, history[0].meta.length, "meta key");

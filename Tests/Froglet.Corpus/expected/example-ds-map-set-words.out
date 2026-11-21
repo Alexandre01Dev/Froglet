@@ -1,0 +1,7 @@
+distinct words: 9 of 14
+most frequent: the 4 times
+'frog' appears 2 times, 'newt' 0
+vocabulary in order of appearance: Set{the, frog, jumps, over, log, sings, and, toad, too}
+keywords: [frog, jumps, log, sings, toad]
+friends in common: [erin, bob]
+after removing two keys: 7 keys, first is frog

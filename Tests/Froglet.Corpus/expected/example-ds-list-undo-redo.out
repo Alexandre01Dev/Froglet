@@ -1,0 +1,7 @@
+drawn -> 3 strokes: pen@1,1 pen@2,1 fill@5,5 
+undo twice -> 1 strokes: pen@1,1 
+top of redo stack: pen
+redo once -> 2 strokes: pen@1,1 pen@2,1 
+new stroke -> 3 strokes: pen@1,1 pen@2,1 eraser@2,1 
+redo stack after a new stroke: 0
+first pen last eraser
