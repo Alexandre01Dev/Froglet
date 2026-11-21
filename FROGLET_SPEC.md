@@ -1125,6 +1125,83 @@ backends only ever see positional calls:
 - Native functions, `Error(...)` and implicit Error constructors take positional arguments only (`FLET1294`). A named
   argument passed anywhere else that cannot bind names — collection methods, event emission — is `FLET1297`.
 
+### Overloads
+
+Status: designed, not implemented yet. The compiler still reports a second `init` as `FLET1402` and a second
+function of the same name as `FLET1207`. The codes below are reserved for this design.
+
+A module may declare several functions with the same name, and a class or struct several methods, static methods or
+`init` constructors with the same name, as long as their parameter lists differ. The parameter list is the
+signature: the declared types in order, with untyped parameters counting as `Any` and `ref` part of the type. Two
+declarations with the same signature are still `FLET1207` (functions) or `FLET1402` (members). The return type alone
+never tells overloads apart.
+
+```flet
+class Point {
+    var x: Float = 0.0
+    var y: Float = 0.0
+    init() {}
+    init(x: Float, y: Float) { this.x = x; this.y = y; }
+    init(other: Point) { this.x = other.x; this.y = other.y; }
+}
+```
+
+**Resolution is static.** At a call, the compiler binds each overload in turn (named arguments, then defaults, as in
+the rest of this section). Overloads that cannot bind the call are dropped. For the rest, each argument's conversion
+is ranked: *exact* (same type), then *numeric widening* (`Int32` to `Int`, `Int` to `Float`), then *reference*
+(a class to its base class or an interface, `T` to `T?`, anything to `Any`). One overload is better than another
+when no argument converts worse and at least one converts better. When both use reference conversions, the overload
+whose parameter type converts to the other's is the more specific. The call picks the single best overload:
+
+- no overload binds: `FLET1441`, which lists every overload with its signature;
+- two or more are equally good: `FLET1442` (ambiguous call), naming the candidates;
+- an argument is gradual (`Any` or untyped) and more than one overload still fits because of it: `FLET1443`,
+  asking for a cast (`x as Int`). The choice is never put off until run time. When only one overload fits, the
+  gradual argument is checked against that overload's contract at run time, as today.
+
+**Defaults and named arguments.** If two overloads of one set can both accept the same call because of defaults
+(for example `f(a: Int)` and `f(a: Int, b: Int = 0)` for `f(1)`), the second declaration is `FLET1444`. The check
+is made at declaration: for every argument count both overloads accept, their parameter types at those positions must
+not all be the same. Calls never need to break such a tie. A named argument selects among overloads by name too:
+an overload without that parameter name cannot bind the call.
+
+**Inheritance.** A method overrides the inherited overload whose parameter types match exactly. `override` with no
+match is `FLET1430`, now listing the inherited overloads. Same parameters with a different return type is still
+`FLET1425`. A method without `override` whose parameters match no inherited overload is a new overload, as in Java;
+writing `override` makes the intent checked. Static methods and constructors are not inherited. The value hooks
+`toString`, `equals`, `hashCode` and `dispose` cannot be overloaded (`FLET1445`), because the runtime finds them by
+name. Generic functions and methods cannot be overloaded yet (`FLET1446`): type-argument inference and overload
+choice would have to be solved together.
+
+**`super(...)` in constructors.** An `init` in a class that extends another user class may start with
+`super(arguments)`. It resolves among the base class's constructors by the rules above and runs that constructor
+on `this`. It is only allowed as the first statement of an `init` (`FLET1447`). Without it, no base constructor
+runs, which is today's behavior, kept so existing programs keep their meaning. Delegating to another constructor of
+the same class (`this(...)`) is future work.
+
+**Function values.** `var f = describe` names an overload set, so it is `FLET1448` unless an expected function
+type picks exactly one overload: `var f: fun(Int): String = describe`.
+
+**Bytecode names.** A name declared once keeps its plain bytecode name, so existing modules, host handles and stack
+traces do not change. Once a name is overloaded, each member is named `name(T1,T2)`: `describe(Int)`,
+`Point.init(Float,Float)`, `Point.describe(String?)`, with `Any` for an untyped parameter and `ref T` for a `ref`
+one. An override takes the bytecode name of the method it overrides. A new method keeps the plain name only if no
+other method of that name is visible in its class. Two inherited methods with the same plain name and different
+signatures (from a base class and an interface) are still `FLET1425`. Instance calls on a typed receiver dispatch
+on the chosen overload's bytecode name, so the VM, typed IL and native C need no new opcode. A dynamic call on an
+untyped receiver looks the method up by its source name. If that name is overloaded, the call fails at run time
+with `FLET2040`, the same on the VM and typed IL, and never chooses an overload. Native C gives each overload its
+own C function (`flet_<name>_<id>`). `FletCCompiler.CompileFunction` and the IL equivalent take the bytecode name;
+a plain name that is overloaded is reported as ambiguous (`FLETC1506`).
+
+**Modules, interfaces and hosts.** `export` applies to each declaration. Importing a name brings the exported
+members of its set, and private overloads stay callable inside their module. `FLET1304` is reported only for two
+exports with the same signature. `.fleti` files list each overload. Native modules still register one function per
+name (§14.5). Generated C# bindings map Froglet overloads to C# overloads whose handles use the bytecode name. Two
+overloads that map to the same C# signature (`Int` and `Int64` both become `long`) get a generator diagnostic. The
+language server shows every overload in completion and signature help, highlights the active one, and hover and
+go-to-definition follow the resolved overload.
+
 ### Trailing child-builder blocks
 
 A call may supply its `children` named argument with a block after its closing parenthesis:
@@ -2921,7 +2998,7 @@ scalar.
 
 ## 17. Out of Scope for Froglet 0.1
 
-- constructor overloads;
+- constructor and function overloads (designed in §10, "Overloads"; not implemented yet);
 - downloadable packages, version resolution, and re-exports;
 - coroutines beyond `async`/`await` (§10.1): `task`, `after`, `every` and `wait` remain reserved, and async code
   runs on the VM only (typed IL `FLETIL1407`, native C `FLETC15xx`);
