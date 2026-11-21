@@ -666,6 +666,30 @@
       "expected": "expected/collections-priority-queue.out",
       "source": "lf/collections: PriorityQueue ordering and FIFO ties",
       "il": "match"
+    },
+    {
+      "id": "collections-persistent",
+      "path": "programs/collections-persistent.flet",
+      "entry": "script",
+      "expected": "expected/collections-persistent.out",
+      "source": "lf/collections: PersistentList and PersistentMap as record fields, an undo history",
+      "il": "match"
+    },
+    {
+      "id": "collections-sorted",
+      "path": "programs/collections-sorted.flet",
+      "entry": "script",
+      "expected": "expected/collections-sorted.out",
+      "source": "lf/collections: SortedMap floor, ceiling and range, SortedSet order",
+      "il": "match"
+    },
+    {
+      "id": "collections-slot-map",
+      "path": "programs/collections-slot-map.flet",
+      "entry": "script",
+      "expected": "expected/collections-slot-map.out",
+      "source": "lf/collections: SlotMap handles, stale detection, dense iteration",
+      "il": "match"
     }
   ]
 }

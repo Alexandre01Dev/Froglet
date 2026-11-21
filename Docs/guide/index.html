@@ -49,6 +49,7 @@
             <li><a href="#analyseurs">Analyseurs</a></li>
             <li><a href="#outils-performances">Outils et statut</a></li>
           </ol>
+          <p><a href="debugging.html">Debugging (breakpoints, stepping, variables) ↗</a></p>
         </nav>
       </details>
     </aside>
@@ -368,6 +369,7 @@ fun adapt(value: Any): String {
       <section class="chapter" id="outils-performances" data-chapter>
         <p class="chapter-index">15 / Écosystème et état actuel</p>
         <h2>Éditeurs, temps réel et feuille de route</h2>
+        <p>To debug a program — breakpoints, stepping, variables, watches, stops on runtime errors — see <a href="debugging.html">Debugging</a>.</p>
         <p>JetBrains et VS Code offrent coloration, complétion, documentation, signatures et navigation dans les interfaces natives. Le serveur de langage partagé reste planifié.</p>
         <p>Froglet vise le temps réel souple, pas une échéance dure : .NET, le système et les pilotes peuvent retarder une frame. L’analyse transitive suit les appels connus et signale les opérations à risque. Les métadonnées de sûreté/allocation restent des engagements des auteurs C#, pas des preuves. Le budget compte des instructions, pas des millisecondes ; mesure dans l’hôte et préalloue pour les callbacks de jeu.</p>
         <div class="table-scroll">

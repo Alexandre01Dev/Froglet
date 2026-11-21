@@ -664,7 +664,8 @@ tasks.push("load", 1);
 print(tasks.pop()); // load
 ```
 
-A `Set` keeps insertion order and compares members as Map keys do. A `Deque` is a ring buffer, indexable like a List
+Every collection, with the cost of each operation, its memory per element and when to choose it, is described in
+[`Docs/collections.md`](../Docs/collections.md). A `Set` keeps insertion order and compares members as Map keys do. A `Deque` is a ring buffer, indexable like a List
 and iterable front to back; it is also the queue. A `PriorityQueue` pops the lowest priority first and equal
 priorities in push order; it is not iterable. Popping or reading an end of an empty collection reports `FLET2507`.
 

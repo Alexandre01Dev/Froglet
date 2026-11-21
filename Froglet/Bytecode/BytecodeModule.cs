@@ -17,7 +17,8 @@ public sealed class BytecodeModule
         FletEnumDefinition[] enums,
         FletRecordDefinition[] records,
         FletEventHandler[] eventHandlers,
-        FletExternFunction[]? externs = null)
+        FletExternFunction[]? externs = null,
+        FletDebugInfo? debugInfo = null)
     {
         if (sources.Length == 0)
             throw new ArgumentException("A bytecode module requires at least one source.", nameof(sources));
@@ -33,6 +34,7 @@ public sealed class BytecodeModule
         Records = records;
         EventHandlers = eventHandlers;
         Externs = externs ?? [];
+        DebugInfo = debugInfo ?? FletDebugInfo.Empty(instructions.Length, functions.Length);
     }
 
     public SourceText Source => Sources[0];
@@ -61,6 +63,9 @@ public sealed class BytecodeModule
     /// Functions implemented by native libraries, indexed by the operand of <see cref="OpCode.CallExtern"/>.
     /// </summary>
     public IReadOnlyList<FletExternFunction> Externs { get; }
+
+    /// <summary>Statement starts and local names, for debuggers. The virtual machine never reads it.</summary>
+    public FletDebugInfo DebugInfo { get; }
 
     private readonly ConcurrentDictionary<string, FletRuntimeTypeCheck> _runtimeTypeChecks =
         new(StringComparer.Ordinal);

@@ -6,6 +6,23 @@ namespace Froglet.Tests;
 public sealed class FletValueTests
 {
     [Fact]
+    public void A_top_level_scalar_displays_exactly_as_through_a_display_context()
+    {
+        int limit = FletValueDisplayContext.MaximumCharacters - "<output-limit>".Length;
+        FletValue[] values =
+        [
+            FletValue.Null, FletValue.True, FletValue.False, FletValue.FromInteger(-9_007_199_254_740_993),
+            FletValue.FromInteger(0), FletValue.FromFloat(0.1), FletValue.FromFloat(-0.0),
+            FletValue.FromFloat(double.NaN), FletValue.FromFloat(1e300), FletValue.FromString(""),
+            FletValue.FromString("text"), FletValue.FromString(new string('a', limit)),
+            FletValue.FromString(new string('a', limit + 1))
+        ];
+
+        foreach (FletValue value in values)
+            Assert.Equal(value.ToDisplayString(new FletValueDisplayContext(), depth: 0), value.ToDisplayString());
+    }
+
+    [Fact]
     public void NumericEquality_HasAConsistentHashCodeAcrossKinds()
     {
         FletValue integer = FletValue.FromInteger(42);

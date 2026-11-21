@@ -1,0 +1,136 @@
+using System.Runtime.CompilerServices;
+using Froglet.Bytecode;
+using Froglet.Debugging;
+
+namespace Froglet.Runtime;
+
+// The debugger's view of the machine. Nothing here runs unless a debugger is attached: the dispatch loop reaches
+// OnInstructionTrap only through the comparison it already made for the instruction budget.
+public sealed partial class FletVirtualMachine
+{
+    private FletDebugger? _debugger;
+
+    // The dispatch loop compares the executed count against this one field per instruction: its only debugger
+    // check point. Without a debugger it is the instruction budget, so the loop pays exactly the comparison it
+    // always paid; with one attached it is zero, so every instruction takes the trap (OnInstructionTrap), which
+    // checks the budget and then the debugger.
+    private long _instructionTrap;
+
+    /// <summary>The debugger attached to this machine, if any.</summary>
+    public FletDebugger? Debugger => _debugger;
+
+    /// <summary>
+    /// Attaches a debugger. Every instruction then passes through it, which is what makes breakpoints, stepping
+    /// and pausing possible; detached, the machine runs exactly as fast as without one.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The machine is executing, or another debugger is attached.</exception>
+    public void AttachDebugger(FletDebugger debugger)
+    {
+        ArgumentNullException.ThrowIfNull(debugger);
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        if (Volatile.Read(ref _executionState) != 0)
+            throw new InvalidOperationException("A debugger cannot be attached while the Froglet VM is executing.");
+        if (_debugger is not null && !ReferenceEquals(_debugger, debugger))
+            throw new InvalidOperationException("Another debugger is already attached to this Froglet VM.");
+        if (!ReferenceEquals(debugger.Module, _module))
+            throw new ArgumentException("The debugger was created for another module.", nameof(debugger));
+
+        _debugger = debugger;
+        debugger.Attach(this);
+    }
+
+    /// <summary>Detaches the debugger; the next execution runs at full speed.</summary>
+    public void DetachDebugger()
+    {
+        if (Volatile.Read(ref _executionState) != 0)
+            throw new InvalidOperationException("A debugger cannot be detached while the Froglet VM is executing.");
+        _debugger?.Detach(this);
+        _debugger = null;
+    }
+
+    // Called by BeginExecution once the budget is set.
+    private void ArmInstructionTrap()
+    {
+        _instructionTrap = _debugger is null ? _activeInstructionBudget : 0;
+        _debugger?.OnExecutionStarted();
+    }
+
+    // Kept out of line so the dispatch loop stays as small as it was: the hot path only compares and branches.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private FletExecutionResult? OnInstructionTrap(int instructionPointer, Instruction instruction, long executedCount)
+    {
+        if (executedCount >= _activeInstructionBudget)
+        {
+            Text.TextSpan span = instruction.Span;
+            FletRuntimeError budgetError = Error(
+                "FLET5001",
+                $"Instruction budget of {_activeInstructionBudget} was exceeded.",
+                span);
+            _debugger?.OnError(budgetError, instructionPointer, isCaught: false);
+            return FletExecutionResult.Failure(budgetError, executedCount);
+        }
+
+        _debugger?.OnInstruction(instructionPointer, _callFramePointer);
+        return null;
+    }
+
+    private void NotifyDebuggerOfError(FletRuntimeError error, int instructionPointer) =>
+        NotifyDebuggerOfError(new FletThrownError(FletValue.FromError(error), error), instructionPointer);
+
+    private void NotifyDebuggerOfError(FletThrownError error, int instructionPointer) =>
+        _debugger?.OnError(error.RuntimeError, instructionPointer, HasMatchingHandler(error.Value), error.Value);
+
+    // TryHandleThrownError pops handlers as it searches; the debugger must know the answer before that happens,
+    // while every frame is still there to inspect.
+    private bool HasMatchingHandler(FletValue error)
+    {
+        for (int index = _exceptionHandlers.Count - 1; index >= 0; index--)
+        {
+            if (FletTypeFacts.IsValueAssignableTo(error, _exceptionHandlers[index].CatchTypeName))
+                return true;
+        }
+
+        return false;
+    }
+
+    internal BytecodeModule DebugModule => _module;
+
+    internal int DebugCallDepth => _callFramePointer;
+
+    internal FletDebugFrameState GetDebugFrame(int frameIndex)
+    {
+        CallFrame frame = _callFrames[frameIndex];
+        return new FletDebugFrameState(frame.FunctionId, frame.ReturnInstructionPointer, frame.LocalCount);
+    }
+
+    internal FletValue ReadDebugLocal(int frameIndex, int slot)
+    {
+        CallFrame frame = _callFrames[frameIndex];
+        if ((uint)slot >= (uint)frame.LocalCount)
+            return FletValue.Null;
+        return frame.LocalCells?[slot]?.Value ?? _stack[frame.BasePointer + slot];
+    }
+
+    internal bool TryReadDebugUpvalue(int frameIndex, int index, out FletValue value)
+    {
+        CallFrame frame = _callFrames[frameIndex];
+        if (frame.Upvalues is { } upvalues && (uint)index < (uint)upvalues.Length)
+        {
+            value = upvalues[index].Value;
+            return true;
+        }
+
+        value = FletValue.Null;
+        return false;
+    }
+
+    internal int DebugUpvalueCount(int frameIndex) => _callFrames[frameIndex].Upvalues?.Length ?? 0;
+
+    internal FletValue ReadDebugGlobal(int slot) =>
+        (uint)slot < (uint)_globals.Length ? LoadGlobal(slot) : FletValue.Null;
+
+    internal void AbortForDebugger() => throw new FletDebugTerminatedException();
+}
+
+/// <summary>What the debugger reads of a call frame.</summary>
+internal readonly record struct FletDebugFrameState(int FunctionId, int ReturnInstructionPointer, int LocalCount);

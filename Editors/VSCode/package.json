@@ -14,7 +14,8 @@
     "vscode": "^1.90.0"
   },
   "categories": [
-    "Programming Languages"
+    "Programming Languages",
+    "Debuggers"
   ],
   "keywords": [
     "FrogEngine",
@@ -25,7 +26,10 @@
     "onLanguage:froglet",
     "onLanguage:froglet-interface",
     "onLanguage:froglet-project",
-    "onCommand:froglet.runFile"
+    "onCommand:froglet.runFile",
+    "onDebugResolve:froglet",
+    "onDebugDynamicConfigurations:froglet",
+    "onDebugInitialConfigurations"
   ],
   "main": "./src/extension.js",
   "scripts": {
@@ -33,7 +37,7 @@
     "generate:check": "node ../Language/generate.mjs --check",
     "metadata:test": "node ../Language/test-metadata.mjs",
     "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
-    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-interfaces.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && node --check src/froglet-lsp-client.js && node --check src/froglet-lsp-resolve.js && npm test",
+    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-interfaces.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && node --check src/froglet-lsp-client.js && node --check src/froglet-lsp-resolve.js && node --check src/froglet-debug.js && node --check src/froglet-debug-resolve.js && npm test",
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
@@ -193,6 +197,12 @@
           "default": "",
           "scope": "resource",
           "description": "Optional ScriptWindow title. Empty uses the runner default."
+        },
+        "froglet.debug.adapterPath": {
+          "type": "string",
+          "default": "",
+          "scope": "machine-overridable",
+          "description": "Path to the Froglet CLI used as the debug adapter (`froglet debug`). A path ending in .dll runs with `dotnet`. Empty: the FROGLET_DAP variable, then `froglet` on the PATH, then a build of the repository (Tools/FrogletCli)."
         }
       }
     },
@@ -298,6 +308,82 @@
       {
         "language": "froglet",
         "path": "./snippets/froglet.json"
+      }
+    ],
+    "breakpoints": [
+      {
+        "language": "froglet"
+      }
+    ],
+    "debuggers": [
+      {
+        "type": "froglet",
+        "label": "Froglet",
+        "languages": [
+          "froglet"
+        ],
+        "configurationAttributes": {
+          "launch": {
+            "required": [
+              "program"
+            ],
+            "properties": {
+              "program": {
+                "type": "string",
+                "description": "The .flet file to debug, or a project: its froglet.fletproj or its folder (the manifest's startup entry then runs after the module).",
+                "default": "${file}"
+              },
+              "stopOnEntry": {
+                "type": "boolean",
+                "description": "Stop before the first statement.",
+                "default": false
+              },
+              "cwd": {
+                "type": "string",
+                "description": "Folder a relative program path is resolved against.",
+                "default": "${workspaceFolder}"
+              },
+              "maxInstructions": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "Instruction budget per execution; 0 means no limit (pause stops a runaway loop).",
+                "default": 0
+              }
+            }
+          }
+        },
+        "initialConfigurations": [
+          {
+            "type": "froglet",
+            "request": "launch",
+            "name": "Debug Froglet file",
+            "program": "${file}",
+            "stopOnEntry": false
+          }
+        ],
+        "configurationSnippets": [
+          {
+            "label": "Froglet: Debug the current file",
+            "description": "Debug the .flet file in the active editor on the Froglet VM.",
+            "body": {
+              "type": "froglet",
+              "request": "launch",
+              "name": "Debug Froglet file",
+              "program": "^\"\\${file}\"",
+              "stopOnEntry": false
+            }
+          },
+          {
+            "label": "Froglet: Debug a project",
+            "description": "Debug a project through its froglet.fletproj (its startup entry runs after the module).",
+            "body": {
+              "type": "froglet",
+              "request": "launch",
+              "name": "Debug Froglet project",
+              "program": "^\"\\${workspaceFolder}/froglet.fletproj\""
+            }
+          }
+        ]
       }
     ]
   },
