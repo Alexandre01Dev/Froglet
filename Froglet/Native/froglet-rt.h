@@ -33,6 +33,21 @@
 #define FROGLET_ALWAYS_INLINE
 #endif
 
+/*
+ * The linkage of the few symbols froglet-rt.c defines: the cell pool, the cycle collector's root buffer and the
+ * allocation counters. External by default, so a program and the generated unit it links share one of each. A
+ * library built by `frog build --lib` compiles the runtime into its own translation unit with FROGLET_RT_PRIVATE
+ * defined, which makes them static: the library then exports its own functions and nothing else, and two Froglet
+ * libraries in one process never share, or clash over, a pool (Docs/froglet/c-abi.md).
+ */
+#ifdef FROGLET_RT_PRIVATE
+#define FROGLET_RT_API FROGLET_MAYBE_UNUSED static
+#define FROGLET_RT_DATA FROGLET_MAYBE_UNUSED static
+#else
+#define FROGLET_RT_API
+#define FROGLET_RT_DATA extern
+#endif
+
 #include <float.h>
 #include <math.h>
 #include <stdbool.h>
@@ -605,16 +620,16 @@ static inline bool froglet_class_set_contains(const FrogletClassSet *set, const 
 
 /* Defined in froglet-rt.c: remembering a cell whose count dropped, collecting, and freeing a dead cell of a
  * kind the inline fast path does not handle itself. */
-void froglet_cycle_candidate(void *cell, uint8_t type);
-void froglet_collect_cycles(void);
-void froglet_release_dead(FrogletValue value);
-void froglet_cell_dead(FrogletCell *cell);
-extern size_t froglet_cycle_root_count;
+FROGLET_RT_API void froglet_cycle_candidate(void *cell, uint8_t type);
+FROGLET_RT_API void froglet_collect_cycles(void);
+FROGLET_RT_API void froglet_release_dead(FrogletValue value);
+FROGLET_RT_API void froglet_cell_dead(FrogletCell *cell);
+FROGLET_RT_DATA size_t froglet_cycle_root_count;
 
 #ifdef FROGLET_TRACK_ALLOCATIONS
 /* Cells remembered as possible cycle roots, and collections run: zero for code that cannot form a cycle. */
-extern uint64_t froglet_cycle_candidates;
-extern uint64_t froglet_cycle_collections;
+FROGLET_RT_DATA uint64_t froglet_cycle_candidates;
+FROGLET_RT_DATA uint64_t froglet_cycle_collections;
 #endif
 
 /* ==== end native-objects (early declarations) ============================================================ */
@@ -667,9 +682,9 @@ static inline float froglet_narrow_f32(double value, FrogletStatus *status) {
  * and a figure taken with it on would be a figure of the instrument.
  */
 #ifdef FROGLET_TRACK_ALLOCATIONS
-extern uint64_t froglet_allocated_bytes;
-extern uint64_t froglet_live_cells;
-extern uint64_t froglet_reused_cells;
+FROGLET_RT_DATA uint64_t froglet_allocated_bytes;
+FROGLET_RT_DATA uint64_t froglet_live_cells;
+FROGLET_RT_DATA uint64_t froglet_reused_cells;
 /* Bytes taken from the system, which a reused cell does not add to: the two counters answer different
  * questions, one about the allocator's traffic and one about a record's footprint. */
 #define FROGLET_ON_ALLOCATE(SIZE) do { froglet_allocated_bytes += (uint64_t)(SIZE); } while (0)
@@ -711,8 +726,8 @@ extern uint64_t froglet_reused_cells;
 #define FROGLET_POOL_CLASSES 17
 #define FROGLET_POOL_CAPACITY 256
 
-extern FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
-extern int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
+FROGLET_RT_DATA FrogletRecord *froglet_pool[FROGLET_POOL_CLASSES];
+FROGLET_RT_DATA int32_t froglet_pool_depth[FROGLET_POOL_CLASSES];
 
 /* The pool class for a size, or FROGLET_POOL_CLASSES when the cell is too large to pool. */
 static inline int32_t froglet_pool_class(size_t size) {
@@ -721,10 +736,10 @@ static inline int32_t froglet_pool_class(size_t size) {
 }
 
 /* Defined in froglet-rt.c; identifies the runtime a generated unit was built against. */
-const char *froglet_runtime_version(void);
+FROGLET_RT_API const char *froglet_runtime_version(void);
 
 /* Hands every pooled cell back to the system. For a host shutting a runtime down, or measuring. */
-void froglet_pool_drain(void);
+FROGLET_RT_API void froglet_pool_drain(void);
 
 static inline FrogletValue froglet_null(void) {
     FrogletValue value;

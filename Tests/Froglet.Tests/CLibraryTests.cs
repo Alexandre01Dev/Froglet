@@ -1,0 +1,980 @@
+using System.Diagnostics;
+using System.Globalization;
+using System.Text;
+using Froglet.Bytecode;
+using Froglet.Compilation;
+using Froglet.Compilation.C;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.Syntax;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>
+/// <c>frog build --lib</c>: a Froglet module's exports as a C library (Docs/froglet/c-abi.md). The mappings and the
+/// refusals are checked on the generated header; the library itself is compiled with a real C compiler, under
+/// ASan and UBSan, called from C, and its every answer compared with the virtual machine's.
+/// </summary>
+/// <remarks>
+/// The tests that need a C compiler skip, passing, on a machine without one, as the other native tests do; every
+/// process they start has a timeout.
+/// </remarks>
+public sealed class CLibraryTests
+{
+    private static FletHost Host => CBackendTests.Host;
+
+    /// <summary>One function per mapping, and the shapes the ABI has to keep straight.</summary>
+    private const string AbiSource = """
+        /// The ABI test library: one function per mapping.
+
+        /// A point on the board.
+        record Point { x: Int, y: Float }
+        record Box { from: Point, to: Point, tag: UInt8 }
+        /// The three colours.
+        enum Color { Red, Green, Blue }
+        enum Shape { Circle(Float), Square(Float) }
+        record Named { name: String, size: Int }
+        class Counter {
+            var count: Int = 0;
+            fun bump(by: Int): Int {
+                this.count = this.count + by;
+                return this.count;
+            }
+        }
+
+        Int started = 0;
+        started = started + 1;
+
+        /// Adds two numbers.
+        /// Overflow is FLET2003.
+        export fun add(a: Int, b: Int): Int { return a + b; }
+        export fun half(x: Float): Float { return x / 2.0; }
+        export fun both(a: Bool, b: Bool): Bool { return a && b; }
+        export fun narrow(a: Int8, b: UInt16, c: Int32): Int { return a + b + c; }
+        export fun big(d: UInt64): UInt64 { return d; }
+        export fun single(e: Float32): Float32 { return e * 2.0; }
+        export fun divide(a: Int, b: Int): Int { return a / b; }
+        export fun shout(text: String): String { return text.toUpper() + "!"; }
+        export fun size(text: String): Int { return text.length; }
+        export fun echo(text: String): String { return text; }
+        export fun move(p: Point, dx: Int): Point { return Point(x: p.x + dx, y: p.y * 2.0); }
+        export fun span(b: Box): Int { return b.to.x - b.from.x + b.tag; }
+        export fun next(c: Color): Color {
+            if (c == Color.Red) { return Color.Green; }
+            if (c == Color.Green) { return Color.Blue; }
+            return Color.Red;
+        }
+        export fun parse(text: String): Result<Int, String> {
+            if (text.length == 0) { return Err("empty"); }
+            return Ok(text.length * 2);
+        }
+        export fun boom(n: Int): Int {
+            if (n > 1) { throw Error("BOOM", "too big"); }
+            return n;
+        }
+        export fun counter(start: Int): Counter {
+            var made = Counter();
+            made.count = start;
+            return made;
+        }
+        export fun bump(c: Counter, by: Int): Int { return c.bump(by); }
+        export fun circle(r: Float): Shape { return Shape.Circle(r); }
+        export fun area(s: Shape): Float {
+            return match (s) { Shape.Circle(r) => r * r * 3.0, Shape.Square(w) => w * w };
+        }
+        export fun named(name: String): Named { return Named(name: name, size: name.length); }
+        export fun nameOf(n: Named): String { return n.name; }
+        export fun squares(count: Int): List<Int> {
+            List<Int> values = [];
+            for (index in 0..count) { values.add(index * index); }
+            return values;
+        }
+        export fun total(values: List<Int>): Int {
+            Int sum = 0;
+            for (value in values) { sum = sum + value; }
+            return sum;
+        }
+        export fun startedCount(): Int { return started; }
+        export fun nothing() { }
+        fun helper(): Int { return 1; }
+        """;
+
+    // ───────────────────────────── the mapping, on the header ─────────────────────────────
+
+    [Fact]
+    public void ScalarsAndExactWidthsMapToTheirStdintTypes()
+    {
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        Assert.Equal("abi_status abi_add(abi_runtime *runtime, int64_t a, int64_t b, int64_t *result)", Prototype(library, "add"));
+        Assert.Equal("abi_status abi_half(abi_runtime *runtime, double x, double *result)", Prototype(library, "half"));
+        Assert.Equal("abi_status abi_both(abi_runtime *runtime, bool a, bool b, bool *result)", Prototype(library, "both"));
+        Assert.Equal("abi_status abi_narrow(abi_runtime *runtime, int8_t a, uint16_t b, int32_t c, int64_t *result)",
+            Prototype(library, "narrow"));
+        Assert.Equal("abi_status abi_big(abi_runtime *runtime, uint64_t d, uint64_t *result)", Prototype(library, "big"));
+        Assert.Equal("abi_status abi_single(abi_runtime *runtime, float e, float *result)", Prototype(library, "single"));
+        Assert.Equal("abi_status abi_nothing(abi_runtime *runtime)", Prototype(library, "nothing"));
+        // Only exports cross: a private function is compiled in, never exported.
+        Assert.DoesNotContain(library.Functions, function => function.FrogletName == "helper");
+        Assert.DoesNotContain("abi_helper", library.Header);
+    }
+
+    [Fact]
+    public void AStringIsPointerAndLengthInAndALibraryOwnedStringOut()
+    {
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        Assert.Equal("abi_status abi_shout(abi_runtime *runtime, const char *text, size_t text_length, abi_string *result)",
+            Prototype(library, "shout"));
+        Assert.Contains("typedef struct abi_string {\n    char *utf8;\n    size_t length;\n} abi_string;", library.Header);
+        Assert.Contains("ABI_API void abi_string_free(abi_string *string);", library.Header);
+    }
+
+    [Fact]
+    public void ARecordOfScalarsIsAStructByValueAndRecordsNest()
+    {
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        Assert.Contains("typedef struct abi_Point {\n    int64_t x;\n    double y;\n} abi_Point;", library.Header);
+        // The record a record holds is declared first, and by value inside it.
+        Assert.Contains("typedef struct abi_Box {\n    abi_Point from;\n    abi_Point to;\n    uint8_t tag;\n} abi_Box;", library.Header);
+        Assert.True(library.Header!.IndexOf("} abi_Point;", StringComparison.Ordinal) <
+            library.Header.IndexOf("} abi_Box;", StringComparison.Ordinal));
+        Assert.Equal("abi_status abi_move(abi_runtime *runtime, abi_Point p, int64_t dx, abi_Point *result)", Prototype(library, "move"));
+    }
+
+    [Fact]
+    public void AnEnumWithoutPayloadsIsAnInt32WithAConstantPerVariant()
+    {
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        Assert.Contains("typedef int32_t abi_Color;", library.Header);
+        Assert.Contains("    abi_Color_Red = 0,\n    abi_Color_Green = 1,\n    abi_Color_Blue = 2\n", library.Header);
+        Assert.Contains("The three colours.", library.Header);
+        Assert.Equal("abi_status abi_next(abi_runtime *runtime, abi_Color c, abi_Color *result)", Prototype(library, "next"));
+    }
+
+    [Fact]
+    public void EverythingElseIsAnOpaqueHandleWithRetainAndRelease()
+    {
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        foreach (string handle in (string[])["abi_Counter", "abi_Shape", "abi_Named", "abi_List_Int"])
+        {
+            Assert.Contains($"typedef struct {handle} {handle};", library.Header);
+            Assert.Contains($"ABI_API {handle} *{handle}_retain({handle} *handle);", library.Header);
+            Assert.Contains($"ABI_API void {handle}_release({handle} *handle);", library.Header);
+        }
+        Assert.Equal("abi_status abi_counter(abi_runtime *runtime, int64_t start, abi_Counter **result)", Prototype(library, "counter"));
+        Assert.Equal("abi_status abi_bump(abi_runtime *runtime, abi_Counter *c, int64_t by, int64_t *result)", Prototype(library, "bump"));
+        Assert.Equal("abi_status abi_total(abi_runtime *runtime, abi_List_Int *values, int64_t *result)", Prototype(library, "total"));
+    }
+
+    [Fact]
+    public void AResultReturnsItsOkValueAndErrBecomesAStatus()
+    {
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        Assert.Equal("abi_status abi_parse(abi_runtime *runtime, const char *text, size_t text_length, int64_t *result)",
+            Prototype(library, "parse"));
+        Assert.Contains("ABI_OK = 0,", library.Header);
+        Assert.Contains("ABI_ERR = 1,", library.Header);
+        Assert.Contains("ABI_FAILED = 2,", library.Header);
+        Assert.Contains("ABI_MISUSE = 3", library.Header);
+    }
+
+    [Fact]
+    public void TheHeaderHasGuardsExternCTheRuntimeAndTheModulesDocComments()
+    {
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        string header = library.Header!;
+        Assert.StartsWith("/*\n * abi.h — the C interface of the Froglet library \"abi\"", header);
+        Assert.Contains("#ifndef ABI_H\n#define ABI_H\n", header);
+        Assert.EndsWith("#endif /* ABI_H */\n", header);
+        Assert.Contains("#ifdef __cplusplus\nextern \"C\" {\n#endif", header);
+        Assert.Contains(" * The ABI test library: one function per mapping.", header);
+        Assert.Contains(" * Adds two numbers.\n * Overflow is FLET2003.\n *\n * Froglet: fun add(a: Int, b: Int): Int\n", header);
+        Assert.Contains("A point on the board.", header);
+        Assert.Contains("ABI_API abi_status abi_runtime_create(abi_runtime **runtime);", header);
+        Assert.Contains("ABI_API void abi_runtime_destroy(abi_runtime *runtime);", header);
+        Assert.Contains("ABI_API const char *abi_error_code(const abi_runtime *runtime);", header);
+        Assert.Contains("ABI_API const char *abi_error_message(const abi_runtime *runtime);", header);
+        Assert.Contains($"#define ABI_ABI_VERSION {FletCLibrary.AbiVersion}", header);
+        // The source is one translation unit with the runtime private to it.
+        Assert.StartsWith("/*\n * abi.c", library.Source);
+        Assert.Contains("#define FROGLET_RT_PRIVATE 1", library.Source);
+        Assert.Contains("#include \"froglet-rt.c\"", library.Source);
+        Assert.Equal(["froglet-rt-lib.h", "froglet-rt.c", "froglet-rt.h"], FletCLibraryResult.SupportFiles.Keys.Order());
+    }
+
+    [Fact]
+    public void TheExportedSymbolsAreTheFunctionsTheRuntimeAndTheHandles()
+    {
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        Assert.Contains("abi_add", library.ExportedSymbols);
+        Assert.Contains("abi_runtime_create", library.ExportedSymbols);
+        Assert.Contains("abi_Counter_release", library.ExportedSymbols);
+        Assert.Contains("abi_string_free", library.ExportedSymbols);
+        Assert.Equal(library.ExportedSymbols.Order(StringComparer.Ordinal), library.ExportedSymbols);
+        Assert.All(library.ExportedSymbols, symbol => Assert.StartsWith("abi_", symbol));
+    }
+
+    [Fact]
+    public void TheOutputIsTheSameEveryTime()
+    {
+        FletCLibraryResult first = Build(AbiSource, "abi");
+        FletCLibraryResult second = Build(AbiSource, "abi");
+        Assert.Equal(first.Header, second.Header);
+        Assert.Equal(first.Source, second.Source);
+        // No path but the file's own name: a build elsewhere writes the same files.
+        Assert.DoesNotContain(Path.GetTempPath(), first.Source);
+    }
+
+    [Theory]
+    [InlineData("export fun f(x: Int?): Int { return 1; }", "parameter 'x' is 'Int?', a nullable type")]
+    [InlineData("export fun f(x: Any): Int { return 1; }", "parameter 'x' is 'Any'")]
+    [InlineData("export fun f(g: fun(Int): Int): Int { return g(1); }", "parameter 'g'")]
+    [InlineData("export fun f(x): Int { return 1; }", "parameter 'x' has no declared type")]
+    [InlineData("export fun f(ref x: Int): Int { return 1; }", "parameter 'x' is a 'ref' parameter")]
+    [InlineData("export fun f<T>(x: T): Int { return 1; }", "is generic")]
+    [InlineData("export fun f(r: Result<Int, String>): Int { return 1; }", "a Result crosses the C ABI only as a return type")]
+    [InlineData("struct Pair { var a: Int = 0; }\nexport fun f(p: Pair): Int { return p.a; }", "the struct 'Pair'")]
+    [InlineData("export fun f(): Int? { return null; }", "its return type is 'Int?'")]
+    public void ASignatureThatCannotCrossIsRefusedNamingWhatCannot(string source, string expected)
+    {
+        FletCLibraryResult library = TryBuild(source, "refused");
+        Assert.False(library.IsSuccess);
+        FletCFallbackReason reason = Assert.Single(library.Diagnostics, diagnostic => diagnostic.Message.Contains(expected));
+        Assert.Contains(reason.Code, (string[])["FLETC1515", "FLETC1501", "FLETC1503"]);
+        Assert.Contains("'f'", reason.Message);
+        Assert.Null(library.Header);
+    }
+
+    [Fact]
+    public void EveryRefusedSignatureIsReportedNotOnlyTheFirst()
+    {
+        FletCLibraryResult library = TryBuild("""
+            export fun first(x: Int?): Int { return 1; }
+            export fun second(y: Any): Int { return 2; }
+            """, "refused");
+        Assert.Equal(2, library.Diagnostics.Count(diagnostic => diagnostic.Code == "FLETC1515"));
+        Assert.Contains(library.Diagnostics, diagnostic => diagnostic.Message.Contains("parameter 'x'"));
+        Assert.Contains(library.Diagnostics, diagnostic => diagnostic.Message.Contains("parameter 'y'"));
+    }
+
+    [Fact]
+    public void AModuleWithoutExportsANameThatCollidesAndABadNameAreRefused()
+    {
+        FletCLibraryResult empty = TryBuild("fun f(): Int { return 1; }", "lib");
+        Assert.Equal("FLETC1516", Assert.Single(empty.Diagnostics).Code);
+        Assert.Contains("exports no function", empty.Diagnostics[0].Message);
+
+        FletCLibraryResult collision = TryBuild("export fun runtime_create(): Int { return 1; }", "lib");
+        Assert.Contains(collision.Diagnostics, diagnostic => diagnostic.Code == "FLETC1516" &&
+            diagnostic.Message.Contains("lib_runtime_create"));
+
+        FletCLibraryResult badName = TryBuild("export fun f(): Int { return 1; }", "2lib");
+        Assert.Equal("FLETC1516", Assert.Single(badName.Diagnostics).Code);
+        Assert.False(FletCLibrary.IsValidName("int"));
+        Assert.False(FletCLibrary.IsValidName("froglet"));
+        Assert.False(FletCLibrary.IsValidName("FLET_tools"));
+        Assert.True(FletCLibrary.IsValidName("fletcher"));
+        Assert.Equal("FLETC1516", Assert.Single(TryBuild("export fun f(): Int { return 1; }", "froglet").Diagnostics).Code);
+        Assert.Equal("my_lib", FletCLibrary.TryNormalizeName("My-Lib"));
+        Assert.Equal("_2d", FletCLibrary.TryNormalizeName("2d"));
+        Assert.Null(FletCLibrary.TryNormalizeName("--"));
+    }
+
+    [Fact]
+    public void ParameterNamesTheWrapperUsesAreRenamedRatherThanShadowed()
+    {
+        FletCLibraryResult library = Build(
+            "export fun f(runtime: Int, result: Int, state: Int, flet_r: Int): Int { return runtime + result + state + flet_r; }",
+            "lib");
+        Assert.Equal("lib_status lib_f(lib_runtime *runtime, int64_t runtime_, int64_t result_, int64_t state_, " +
+            "int64_t p_flet_r, int64_t *result)", Prototype(library, "f"));
+    }
+
+    // ───────────────────────────── the library, compiled and called ─────────────────────────────
+
+    /// <summary>
+    /// The differential test: every call made from C, under ASan and UBSan, gives the answer the virtual machine
+    /// gives for the same call — the value, or the failure with its code — and no cell is alive afterwards.
+    /// </summary>
+    [Fact]
+    public void TheLibraryAnswersAsTheVirtualMachineDoesUnderSanitizers()
+    {
+        if (CCompiler() is not { } compiler)
+            return;
+        (BytecodeModule module, SyntaxTree tree) = Compile(AbiSource);
+        FletCLibraryResult library = FletCLibrary.Compile(module, tree, "abi", Host, "abi.flet");
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+
+        FletVirtualMachine machine = new(module, Host);
+        Assert.True(machine.Execute().IsSuccess);
+        Dictionary<string, FletValue> handles = new(StringComparer.Ordinal);
+        StringBuilder steps = new();
+        List<string> expected = [];
+        string text = "héllo, 世界 \U0001F438\u0000!";
+        string escaped = CBytes(text);
+
+        void Step(string label, string c, Func<string> vm)
+        {
+            steps.Append("    line(\"").Append(label).Append("\");\n    { ").Append(c).AppendLine(" }");
+            expected.Add(label + ": " + vm());
+        }
+        string Vm(string function, Func<FletValue, string> render, bool exact, params FletValue[] arguments)
+        {
+            FletExecutionResult call = machine.InvokeFunction(function, arguments);
+            if (!call.IsSuccess)
+                return $"status 2 {call.Error!.Code}" + (exact ? "|" + call.Error.Message : "");
+            return render(call.Value);
+        }
+        string Ok(string rendered) => "ok " + rendered;
+
+        Step("add", "int64_t r = 0; if (report(abi_add(rt, 2, 40, &r), 0)) print_i64(r);",
+            () => Vm("add", value => Ok(I64(value)), false, I(2), I(40)));
+        Step("add overflow", "int64_t r = 0; if (report(abi_add(rt, INT64_MAX, 1, &r), 0)) print_i64(r);",
+            () => Vm("add", value => Ok(I64(value)), false, I(long.MaxValue), I(1)));
+        Step("half", "double r = 0; if (report(abi_half(rt, 5.0, &r), 0)) print_f64(r);",
+            () => Vm("half", value => Ok(F64(value.AsFloat())), false, F(5.0)));
+        Step("both", "bool r = 0; if (report(abi_both(rt, true, false, &r), 0)) print_bool(r);",
+            () => Vm("both", value => Ok(value.AsBoolean() ? "true" : "false"), false, FletValue.True, FletValue.False));
+        Step("narrow", "int64_t r = 0; if (report(abi_narrow(rt, -100, 65535, -2147483647, &r), 0)) print_i64(r);",
+            () => Vm("narrow", value => Ok(I64(value)), false, I(-100), I(65535), I(-2147483647)));
+        Step("big", "uint64_t r = 0; if (report(abi_big(rt, 9223372036854775807ull, &r), 0)) print_i64((int64_t)r);",
+            () => Vm("big", value => Ok(I64(value)), false, I(long.MaxValue)));
+        Step("single", "float r = 0; if (report(abi_single(rt, 1.5f, &r), 0)) print_f64(r);",
+            () => Vm("single", value => Ok(F64(value.AsFloat())), false, F(1.5)));
+        Step("divide by zero", "int64_t r = 0; if (report(abi_divide(rt, 1, 0, &r), 1)) print_i64(r);",
+            () => Vm("divide", value => Ok(I64(value)), true, I(1), I(0)));
+        Step("shout", $"abi_string r = {{0}}; if (report(abi_shout(rt, {escaped}, {Encoding.UTF8.GetByteCount(text)}, &r), 0)) print_text(&r);",
+            () => Vm("shout", value => Ok(Hex(value.AsString())), false, FletValue.FromString(text)));
+        Step("size", $"int64_t r = 0; if (report(abi_size(rt, {escaped}, {Encoding.UTF8.GetByteCount(text)}, &r), 0)) print_i64(r);",
+            () => Vm("size", value => Ok(I64(value)), false, FletValue.FromString(text)));
+        Step("echo empty", "abi_string r = {0}; if (report(abi_echo(rt, NULL, 0, &r), 0)) print_text(&r);",
+            () => Vm("echo", value => Ok(Hex(value.AsString())), false, FletValue.FromString("")));
+        Step("move", "abi_Point r = {0}; abi_Point p = { 3, 1.25 }; if (report(abi_move(rt, p, 4, &r), 0)) print_point(r);",
+            () => Vm("move", value => Ok(Point(value)), false, PointValue(module, 3, 1.25), I(4)));
+        Step("span", "int64_t r = 0; abi_Box b = { { 1, 0.0 }, { 10, 0.0 }, 200 }; if (report(abi_span(rt, b, &r), 0)) print_i64(r);",
+            () => Vm("span", value => Ok(I64(value)), false, Record(module, "Box", PointValue(module, 1, 0.0),
+                PointValue(module, 10, 0.0), I(200))));
+        Step("next", "abi_Color r = -1; if (report(abi_next(rt, abi_Color_Green, &r), 0)) print_i64(r);",
+            () => Vm("next", value => Ok(VariantIndex(module, value).ToString(CultureInfo.InvariantCulture)), false,
+                EnumValue("Color", "Green")));
+        Step("parse ok", "int64_t r = 0; if (report(abi_parse(rt, \"frog\", 4, &r), 0)) print_i64(r);",
+            () => Vm("parse", ResultOk, false, FletValue.FromString("frog")));
+        Step("parse err", "int64_t r = 0; if (report(abi_parse(rt, \"\", 0, &r), 1)) print_i64(r);",
+            () => Vm("parse", ResultOk, false, FletValue.FromString("")));
+        Step("boom", "int64_t r = 0; if (report(abi_boom(rt, 5, &r), 1)) print_i64(r);",
+            () => Vm("boom", value => Ok(I64(value)), true, I(5)));
+        Step("counter", "if (report(abi_counter(rt, 5, &counter), 0)) printf(\"handle\\n\");",
+            () => Vm("counter", value => { handles["counter"] = value; return Ok("handle"); }, false, I(5)));
+        Step("bump", "int64_t r = 0; if (report(abi_bump(rt, counter, 2, &r), 0)) print_i64(r);",
+            () => Vm("bump", value => Ok(I64(value)), false, handles["counter"], I(2)));
+        Step("bump again", "int64_t r = 0; abi_Counter *again = abi_Counter_retain(counter); abi_Counter_release(counter); " +
+            "if (report(abi_bump(rt, again, 3, &r), 0)) print_i64(r); counter = again;",
+            () => Vm("bump", value => Ok(I64(value)), false, handles["counter"], I(3)));
+        Step("circle area", "abi_Shape *s = NULL; double r = 0; if (report(abi_circle(rt, 2.0, &s), 0) && " +
+            "report(abi_area(rt, s, &r), 0)) print_f64(r); abi_Shape_release(s);",
+            () => Vm("area", value => Ok(Ok(F64(value.AsFloat()))), false,
+                machine.InvokeFunction("circle", [F(2.0)]).Value));
+        Step("named", $"abi_Named *n = NULL; abi_string r = {{0}}; if (report(abi_named(rt, {escaped}, " +
+            $"{Encoding.UTF8.GetByteCount(text)}, &n), 0) && report(abi_nameOf(rt, n, &r), 0)) print_text(&r); abi_Named_release(n);",
+            () => Vm("nameOf", value => Ok(Ok(Hex(value.AsString()))), false,
+                machine.InvokeFunction("named", [FletValue.FromString(text)]).Value));
+        Step("squares total", "abi_List_Int *l = NULL; int64_t r = 0; if (report(abi_squares(rt, 10, &l), 0) && " +
+            "report(abi_total(rt, l, &r), 0)) print_i64(r); abi_List_Int_release(l);",
+            () => Vm("total", value => Ok(Ok(I64(value))), false, machine.InvokeFunction("squares", [I(10)]).Value));
+        Step("startedCount", "int64_t r = 0; if (report(abi_startedCount(rt, &r), 0)) print_i64(r);",
+            () => Vm("startedCount", value => Ok(I64(value)), false));
+        Step("nothing", "if (report(abi_nothing(rt), 0)) printf(\"done\\n\");",
+            () => Vm("nothing", _ => Ok("done"), false));
+        // The contract's refusals, which the virtual machine has no counterpart for.
+        Step("bad utf8", "abi_string r = {0}; report(abi_echo(rt, \"\\xC0\\x80\", 2, &r), 0);",
+            () => "status 3 FLETC1517");
+        Step("null with a length", "int64_t r = 0; report(abi_size(rt, NULL, 3, &r), 0);", () => "status 3 FLETC1517");
+        Step("wrong handle", "double r = 0; report(abi_area(rt, (abi_Shape *)(void *)counter, &r), 0);", () => "status 3 FLETC1517");
+        Step("null handle", "int64_t r = 0; report(abi_bump(rt, NULL, 1, &r), 0);", () => "status 3 FLETC1517");
+        Step("bad enum", "abi_Color r = 0; report(abi_next(rt, 7, &r), 0);", () => "status 3 FLETC1517");
+        Step("null runtime", "int64_t r = 0; printf(\"status %d\\n\", abi_add(NULL, 1, 2, &r));", () => "status 3");
+        Step("second runtime", "abi_runtime *other = NULL; printf(\"status %d\\n\", abi_runtime_create(&other)); abi_runtime_destroy(other);",
+            () => "status 3");
+        Step("ignored result", "printf(\"status %d\\n\", abi_shout(rt, \"a\", 1, NULL));", () => "status 0");
+        Step("abi version", "printf(\"%d\\n\", (int)abi_abi_version());", () => FletCLibrary.AbiVersion.ToString(CultureInfo.InvariantCulture));
+
+        string main = $$"""
+            #include "abi.h"
+            #include <stdio.h>
+            #include <string.h>
+
+            static abi_runtime *rt;
+            static void line(const char *label) { printf("%s: ", label); }
+            static int report(abi_status status, int message) {
+                if (status == ABI_OK) {
+                    printf("ok ");
+                    return 1;
+                }
+                printf("status %d %s", (int)status, abi_error_code(rt));
+                if (message)
+                    printf("|%s", abi_error_message(rt));
+                printf("\n");
+                return 0;
+            }
+            static void print_i64(int64_t value) { printf("%lld\n", (long long)value); }
+            static void print_f64(double value) {
+                uint64_t bits;
+                memcpy(&bits, &value, sizeof bits);
+                printf("%016llx\n", (unsigned long long)bits);
+            }
+            static void print_bool(bool value) { printf("%s\n", value ? "true" : "false"); }
+            static void print_text(abi_string *text) {
+                for (size_t index = 0; index < text->length; index++)
+                    printf("%02x", (unsigned char)text->utf8[index]);
+                printf("%s\n", text->utf8[text->length] == '\0' ? "" : " (no NUL)");
+                abi_string_free(text);
+                abi_string_free(text);
+            }
+            static void print_point(abi_Point point) {
+                uint64_t bits;
+                memcpy(&bits, &point.y, sizeof bits);
+                printf("%lld %016llx\n", (long long)point.x, (unsigned long long)bits);
+            }
+
+            int main(void) {
+                abi_Counter *counter = NULL;
+                if (abi_runtime_create(&rt) != ABI_OK) {
+                    printf("create failed: %s\n", abi_error_message(rt));
+                    return 1;
+                }
+            {{steps}}
+                abi_Counter_release(counter);
+                abi_runtime_destroy(rt);
+                printf("live %llu\n", (unsigned long long)abi_debug_live_cells());
+                return 0;
+            }
+            """;
+        string[] actual = BuildAndRun(compiler, library, main).Split('\n');
+        expected.Add("live 0");
+        Assert.Equal(expected, actual);
+    }
+
+    [Fact]
+    public void TheTopLevelCodeRunsWithEachRuntimeAndItsFailureIsReported()
+    {
+        if (CCompiler() is not { } compiler)
+            return;
+        FletCLibraryResult library = Build("""
+            Int runs = 0;
+            runs = runs + 1;
+            export fun count(): Int { return runs; }
+            """, "starts");
+        string output = BuildAndRun(compiler, library, """
+            #include "starts.h"
+            #include <stdio.h>
+            int main(void) {
+                for (int round = 0; round < 2; round++) {
+                    starts_runtime *rt = NULL;
+                    int64_t runs = 0;
+                    printf("%d ", starts_runtime_create(&rt));
+                    printf("%d %lld\n", starts_count(rt, &runs), (long long)runs);
+                    starts_runtime_destroy(rt);
+                }
+                starts_runtime_destroy(NULL);
+                printf("live %llu\n", (unsigned long long)starts_debug_live_cells());
+                return 0;
+            }
+            """);
+        // A runtime's globals are new each time: the top-level code runs again.
+        Assert.Equal("0 0 1\n0 0 1\nlive 0", output);
+
+        FletCLibraryResult failing = Build("""
+            Int zero = 0;
+            Int broken = 1 / zero;
+            export fun value(): Int { return broken; }
+            """, "fails");
+        string failure = BuildAndRun(compiler, failing, """
+            #include "fails.h"
+            #include <stdio.h>
+            int main(void) {
+                fails_runtime *rt = NULL;
+                int status = fails_runtime_create(&rt);
+                printf("%d %s %s\n", status, fails_error_code(rt), rt != NULL ? "runtime" : "none");
+                int64_t value = 0;
+                printf("%d\n", fails_value(rt, &value));
+                fails_runtime_destroy(rt);
+                fails_runtime *again = NULL;
+                printf("%d\n", fails_runtime_create(&again));
+                fails_runtime_destroy(again);
+                printf("live %llu\n", (unsigned long long)fails_debug_live_cells());
+                return 0;
+            }
+            """);
+        Assert.Equal("2 FLET2002 runtime\n3\n2\nlive 0", failure);
+    }
+
+    [Fact]
+    public void HandlesOutliveTheirRuntimeOnlyAsShellsToRelease()
+    {
+        if (CCompiler() is not { } compiler)
+            return;
+        FletCLibraryResult library = Build("""
+            class Bag { var items: Int = 0; }
+            export fun bag(): Bag { return Bag(); }
+            export fun fill(bag: Bag, count: Int): Int { bag.items = bag.items + count; return bag.items; }
+            """, "bags");
+        string output = BuildAndRun(compiler, library, """
+            #include "bags.h"
+            #include <stdio.h>
+            int main(void) {
+                bags_runtime *rt = NULL;
+                bags_runtime_create(&rt);
+                bags_Bag *bag = NULL;
+                int64_t items = 0;
+                bags_bag(rt, &bag);
+                bags_fill(rt, bag, 3, &items);
+                printf("%lld live %llu\n", (long long)items, (unsigned long long)bags_debug_live_cells());
+                bags_runtime_destroy(rt);
+                printf("live %llu\n", (unsigned long long)bags_debug_live_cells());
+                bags_runtime_create(&rt);
+                printf("%d %s\n", bags_fill(rt, bag, 1, &items), bags_error_code(rt));
+                bags_Bag_release(bag);
+                bags_runtime_destroy(rt);
+                return 0;
+            }
+            """);
+        Assert.Equal("3 live 1\nlive 0\n3 FLETC1517", output);
+    }
+
+    /// <summary>Only the exported functions are visible, in the object a static library holds and in the shared one.</summary>
+    [Fact]
+    public void OnlyTheExportedSymbolsAreVisible()
+    {
+        if (CCompiler() is not { } compiler || OperatingSystem.IsWindows() || Find("nm") is not { } nm)
+            return;
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        string work = Directory.CreateTempSubdirectory("froglet-c-library-nm").FullName;
+        try
+        {
+            WriteLibrary(work, library);
+            string[] flags = ["-std=c11", "-O2", "-fvisibility=hidden", "-fPIC"];
+            Run(compiler, [.. flags, "-c", "abi.c", "-o", "abi.o"], work, 120);
+            string shared = OperatingSystem.IsMacOS() ? "libabi.dylib" : "libabi.so";
+            Run(compiler, [.. flags, "-shared", "abi.c", "-o", shared, "-lm"], work, 120);
+
+            string[] expected = [.. library.ExportedSymbols];
+            Assert.Equal(expected, DefinedGlobals(nm, "abi.o", work));
+            Assert.Equal(expected, DefinedGlobals(nm, shared, work));
+        }
+        finally
+        {
+            Delete(work);
+        }
+    }
+
+    [Fact]
+    public void TheHeaderCompilesAsCAndAsCpp()
+    {
+        if (CCompiler() is null || (Find("clang++") ?? Find("g++")) is not { } cpp)
+            return;
+        FletCLibraryResult library = Build(AbiSource, "abi");
+        string work = Directory.CreateTempSubdirectory("froglet-c-library-cpp").FullName;
+        try
+        {
+            WriteLibrary(work, library);
+            File.WriteAllText(Path.Combine(work, "use.cpp"), """
+                #include "abi.h"
+                int main() {
+                    abi_runtime *runtime = nullptr;
+                    abi_Point point = { 1, 2.0 };
+                    (void)point;
+                    return abi_runtime_create(&runtime) == ABI_OK ? 0 : 1;
+                }
+                """);
+            Run(cpp, ["-std=c++17", "-Wall", "-Wextra", "-Werror", "-fsyntax-only", "use.cpp"], work, 120);
+        }
+        finally
+        {
+            Delete(work);
+        }
+    }
+
+    /// <summary>
+    /// Seeded random bytes through the UTF-8 decoder and encoder: a string .NET's strict decoder accepts crosses and
+    /// comes back byte for byte, with its UTF-16 length; anything else is refused as misuse, never decoded loosely.
+    /// </summary>
+    [Fact]
+    public void RandomBytesCrossExactlyWhenTheyAreUtf8()
+    {
+        if (CCompiler() is not { } compiler)
+            return;
+        FletCLibraryResult library = Build("""
+            export fun echo(text: String): String { return text; }
+            export fun units(text: String): Int { return text.length; }
+            """, "fuzz");
+        Random random = new(20261121);
+        UTF8Encoding strict = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+        List<byte[]> inputs = [];
+        List<string> expected = [];
+        for (int index = 0; index < 600; index++)
+        {
+            byte[] bytes = index % 3 == 0 ? RandomBytes(random) : Mutate(random, ValidUtf8(random));
+            string? decoded;
+            try
+            {
+                decoded = strict.GetString(bytes);
+            }
+            catch (DecoderFallbackException)
+            {
+                decoded = null;
+            }
+            inputs.Add(bytes);
+            expected.Add(decoded is null
+                ? "misuse misuse"
+                : $"{Convert.ToHexString(bytes).ToLowerInvariant()} {decoded.Length}");
+        }
+
+        StringBuilder data = new();
+        foreach (byte[] input in inputs)
+            data.Append(Convert.ToHexString(input)).Append('\n');
+        string main = """
+            #include "fuzz.h"
+            #include <stdio.h>
+            #include <stdlib.h>
+            #include <string.h>
+            static int digit(int c) { return c <= '9' ? c - '0' : c - 'A' + 10; }
+            int main(void) {
+                fuzz_runtime *rt = NULL;
+                if (fuzz_runtime_create(&rt) != FUZZ_OK)
+                    return 1;
+                FILE *file = fopen("inputs.txt", "r");
+                char line[4096];
+                unsigned char bytes[2048];
+                while (fgets(line, sizeof line, file) != NULL) {
+                    size_t length = strcspn(line, "\n") / 2;
+                    for (size_t index = 0; index < length; index++)
+                        bytes[index] = (unsigned char)(digit(line[2 * index]) * 16 + digit(line[2 * index + 1]));
+                    /* A copy of exactly `length` bytes, so ASan sees a read past them. */
+                    char *input = (char *)malloc(length == 0 ? 1 : length);
+                    memcpy(input, bytes, length);
+                    fuzz_string echoed = {0};
+                    int64_t units = 0;
+                    if (fuzz_echo(rt, input, length, &echoed) != FUZZ_OK) {
+                        printf("misuse ");
+                    } else {
+                        for (size_t index = 0; index < echoed.length; index++)
+                            printf("%02x", (unsigned char)echoed.utf8[index]);
+                        printf(" ");
+                        fuzz_string_free(&echoed);
+                    }
+                    if (fuzz_units(rt, input, length, &units) != FUZZ_OK)
+                        printf("misuse\n");
+                    else
+                        printf("%lld\n", (long long)units);
+                    free(input);
+                }
+                fclose(file);
+                fuzz_runtime_destroy(rt);
+                printf("live %llu\n", (unsigned long long)fuzz_debug_live_cells());
+                return 0;
+            }
+            """;
+        string[] actual = BuildAndRun(compiler, library, main, ("inputs.txt", data.ToString())).Split('\n');
+        expected.Add("live 0");
+        Assert.Equal(expected, actual);
+    }
+
+    /// <summary>
+    /// Examples/Froglet/c_library: the library built from its .flet, then called from C (statically linked), from
+    /// Python through ctypes and from Rust (shared and static library, no sanitizer: Python and cargo load them
+    /// as they are). Each prints what the README says it prints.
+    /// </summary>
+    [Fact]
+    public void TheExampleLibraryAnswersFromCPythonAndRustAsItsReadmeSays()
+    {
+        if (CCompiler() is not { } compiler || OperatingSystem.IsWindows())
+            return;
+        string example = Path.Combine(RepositoryRoot(), "Examples", "Froglet", "c_library");
+        string expected = string.Join('\n', [
+            "first jump: 360 points",
+            "best jump: 150 cm, 10 cm high",
+            "medal: gold",
+            "FROGGY: 360 points",
+            "speed: 3 m/s",
+            "score of a foul failed (status 2): JUMP_FOUL A jump cannot go backwards.",
+            "average of no jumps failed (status 2): FLET2002 Division by zero."]);
+        Assert.Contains("```text\n" + expected + "\n```", File.ReadAllText(Path.Combine(example, "README.md")).ReplaceLineEndings("\n"));
+
+        string path = Path.Combine(example, "scoring.flet");
+        FletCompilation compilation = FletCompilation.Create(File.ReadAllText(path), path);
+        FletCompilationResult compiled = compilation.Compile(Host);
+        Assert.True(compiled.IsSuccess, string.Join("\n", compiled.Diagnostics));
+        FletCLibraryResult library = FletCLibrary.Compile(compiled.Module!, compilation.SyntaxTree, "scoring", Host, "scoring.flet");
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+
+        string work = Directory.CreateTempSubdirectory("froglet-c-library-example").FullName;
+        try
+        {
+            WriteLibrary(work, library);
+            string[] flags = ["-std=c11", "-O2", "-fvisibility=hidden", "-fPIC"];
+            Run(compiler, [.. flags, "-c", "scoring.c", "-o", "scoring.o"], work, 180);
+            Run(Find("ar") ?? "ar", ["rcs", "libscoring.a", "scoring.o"], work, 60);
+            string shared = OperatingSystem.IsMacOS() ? "libscoring.dylib" : "libscoring.so";
+            Run(compiler, [.. flags, "-shared", "scoring.c", "-o", shared, "-lm"], work, 180);
+
+            Run(compiler, ["-std=c11", "-Wall", "-Wextra", "-Werror", "-I", work, Path.Combine(example, "main.c"),
+                "libscoring.a", "-lm", "-o", "scores"], work, 180);
+            Assert.Equal(expected, Run(Path.Combine(work, "scores"), [], work, 60).Trim().ReplaceLineEndings("\n"));
+
+            if (Find("python3") is { } python)
+            {
+                Assert.Equal(expected, Run(python, ["-I", Path.Combine(example, "scoring.py"), Path.Combine(work, shared)],
+                    work, 60).Trim().ReplaceLineEndings("\n"));
+            }
+
+            // cargo only when it is installed, offline, with its target in the temporary folder: never a download.
+            if (Find("cargo") is { } cargo)
+            {
+                string rust = Path.Combine(work, "rust");
+                Directory.CreateDirectory(Path.Combine(rust, "src"));
+                foreach (string file in (string[])["Cargo.toml", "build.rs", "src/main.rs"])
+                    File.Copy(Path.Combine(example, "rust", file), Path.Combine(rust, file));
+                string output = Run(cargo, ["run", "--offline", "--quiet"], rust, 300, new Dictionary<string, string>
+                {
+                    ["SCORING_LIB_DIR"] = work,
+                    ["CARGO_TARGET_DIR"] = Path.Combine(work, "target")
+                });
+                Assert.Equal(expected, output.Trim().ReplaceLineEndings("\n"));
+            }
+        }
+        finally
+        {
+            Delete(work);
+        }
+    }
+
+    // ───────────────────────────── helpers ─────────────────────────────
+
+    private static string RepositoryRoot()
+    {
+        for (DirectoryInfo? directory = new(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
+        {
+            if (File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+                return directory.FullName;
+        }
+        throw new InvalidOperationException("The repository root (FrogEngine.sln) was not found above the test binaries.");
+    }
+
+    private static (BytecodeModule Module, SyntaxTree Tree) Compile(string source)
+    {
+        FletCompilation compilation = FletCompilation.Create(source);
+        FletCompilationResult result = compilation.Compile(Host);
+        Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
+        return (result.Module!, compilation.SyntaxTree);
+    }
+
+    private static FletCLibraryResult TryBuild(string source, string name)
+    {
+        (BytecodeModule module, SyntaxTree tree) = Compile(source);
+        return FletCLibrary.Compile(module, tree, name, Host, name + ".flet");
+    }
+
+    private static FletCLibraryResult Build(string source, string name)
+    {
+        FletCLibraryResult library = TryBuild(source, name);
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        return library;
+    }
+
+    private static string Prototype(FletCLibraryResult library, string function) =>
+        Assert.Single(library.Functions, candidate => candidate.FrogletName == function).Prototype;
+
+    private static FletValue I(long value) => FletValue.FromInteger(value);
+
+    private static FletValue F(double value) => FletValue.FromFloat(value);
+
+    private static string I64(FletValue value) => value.AsInteger().ToString(CultureInfo.InvariantCulture);
+
+    private static string F64(double value) => BitConverter.DoubleToUInt64Bits(value).ToString("x16", CultureInfo.InvariantCulture);
+
+    private static string Hex(string text) => Convert.ToHexString(Encoding.UTF8.GetBytes(text)).ToLowerInvariant();
+
+    private static string Point(FletValue value)
+    {
+        IReadOnlyList<FletValue> fields = value.AsRecord().Fields;
+        return $"{fields[0].AsInteger()} {F64(fields[1].AsFloat())}";
+    }
+
+    private static string ResultOk(FletValue value)
+    {
+        FletEnumValue result = value.AsEnum();
+        return result.VariantName == "Ok"
+            ? "ok " + I64(result.Payload[0])
+            : "status 1 |" + result.Payload[0].AsString();
+    }
+
+    private static FletValue Record(BytecodeModule module, string name, params FletValue[] fields)
+    {
+        FletRecordDefinition definition = module.Records.Single(record => record.Name == name);
+        return FletValue.FromRecord(definition, fields);
+    }
+
+    private static FletValue PointValue(BytecodeModule module, long x, double y) => Record(module, "Point", I(x), F(y));
+
+    private static FletValue EnumValue(string enumeration, string variant) =>
+        FletValue.FromEnumValue(new FletArrayEnumValue(enumeration, variant, []));
+
+    private static int VariantIndex(BytecodeModule module, FletValue value)
+    {
+        FletEnumValue enumValue = value.AsEnum();
+        return module.Enums.Single(definition => definition.Name == enumValue.EnumName).Variants.ToList()
+            .FindIndex(variant => variant.Name == enumValue.VariantName);
+    }
+
+    /// <summary>A C string literal of the UTF-8 bytes, every byte as an octal escape.</summary>
+    private static string CBytes(string text) =>
+        "\"" + string.Concat(Encoding.UTF8.GetBytes(text).Select(value => "\\" + Convert.ToString(value, 8).PadLeft(3, '0'))) + "\"";
+
+    private static byte[] RandomBytes(Random random)
+    {
+        byte[] bytes = new byte[random.Next(0, 24)];
+        random.NextBytes(bytes);
+        return bytes;
+    }
+
+    private static byte[] ValidUtf8(Random random)
+    {
+        StringBuilder builder = new();
+        int count = random.Next(0, 12);
+        for (int index = 0; index < count; index++)
+        {
+            int point = random.Next(4) switch
+            {
+                0 => random.Next(0, 0x80),
+                1 => random.Next(0x80, 0x800),
+                2 => random.Next(0x800, 0x10000),
+                _ => random.Next(0x10000, 0x110000)
+            };
+            if (point is >= 0xD800 and <= 0xDFFF)
+                point = 0xFFFD;
+            builder.Append(char.ConvertFromUtf32(point));
+        }
+        return Encoding.UTF8.GetBytes(builder.ToString());
+    }
+
+    /// <summary>Half the time the valid bytes as they are; otherwise one byte changed, dropped or added.</summary>
+    private static byte[] Mutate(Random random, byte[] bytes)
+    {
+        if (bytes.Length == 0 || random.Next(2) == 0)
+            return bytes;
+        List<byte> mutated = [.. bytes];
+        int at = random.Next(mutated.Count);
+        switch (random.Next(3))
+        {
+            case 0:
+                mutated[at] = (byte)random.Next(256);
+                break;
+            case 1:
+                mutated.RemoveAt(at);
+                break;
+            default:
+                mutated.Insert(at, (byte)random.Next(0x80, 0x100));
+                break;
+        }
+        return [.. mutated];
+    }
+
+    private static string? CCompiler() => CBackendTests.FindCCompiler();
+
+    private static string? Find(string tool)
+    {
+        foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator))
+        {
+            if (directory.Length > 0 && File.Exists(Path.Combine(directory, tool)))
+                return Path.Combine(directory, tool);
+        }
+        return null;
+    }
+
+    private static void WriteLibrary(string work, FletCLibraryResult library)
+    {
+        File.WriteAllText(Path.Combine(work, library.HeaderFileName), library.Header);
+        File.WriteAllText(Path.Combine(work, library.SourceFileName), library.Source);
+        foreach ((string file, string text) in FletCLibraryResult.SupportFiles)
+            File.WriteAllText(Path.Combine(work, file), text);
+    }
+
+    /// <summary>
+    /// The library and a caller, compiled as C11 with every warning an error, ASan and UBSan (any UB report fatal),
+    /// and the allocation counters; the caller's output, trimmed.
+    /// </summary>
+    private static string BuildAndRun(string compiler, FletCLibraryResult library, string main,
+        params (string Name, string Text)[] files)
+    {
+        string work = Directory.CreateTempSubdirectory("froglet-c-library").FullName;
+        try
+        {
+            WriteLibrary(work, library);
+            File.WriteAllText(Path.Combine(work, "main.c"), main);
+            foreach ((string name, string text) in files)
+                File.WriteAllText(Path.Combine(work, name), text);
+            Run(compiler,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
+                    "-fno-sanitize-recover=undefined", "-fvisibility=hidden", "-DFROGLET_TRACK_ALLOCATIONS",
+                    library.SourceFileName, "main.c", "-o", "caller", "-lm"],
+                work, 180);
+            return Run(Path.Combine(work, "caller"), [], work, 60).Trim();
+        }
+        finally
+        {
+            Delete(work);
+        }
+    }
+
+    private static string[] DefinedGlobals(string nm, string file, string work)
+    {
+        string[] arguments = OperatingSystem.IsMacOS() ? ["-g", "-U", "-j", file]
+            : file.EndsWith(".so", StringComparison.Ordinal) ? ["-D", "--defined-only", "-g", file] : ["-g", "--defined-only", file];
+        return Run(nm, arguments, work, 60)
+            .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(line => line.Split(' ')[^1])
+            .Select(symbol => OperatingSystem.IsMacOS() && symbol.StartsWith('_') ? symbol[1..] : symbol)
+            .Where(symbol => !symbol.StartsWith("_init", StringComparison.Ordinal) && symbol is not ("_fini" or "_end" or "_edata" or "__bss_start"))
+            .Order(StringComparer.Ordinal)
+            .ToArray();
+    }
+
+    /// <summary>Runs a process to completion within <paramref name="seconds"/>, failing the test otherwise.</summary>
+    private static string Run(string file, string[] arguments, string directory, int seconds,
+        IReadOnlyDictionary<string, string>? environment = null)
+    {
+        ProcessStartInfo info = new(file)
+        {
+            WorkingDirectory = directory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (string argument in arguments)
+            info.ArgumentList.Add(argument);
+        foreach ((string key, string value) in environment ?? new Dictionary<string, string>())
+            info.Environment[key] = value;
+        using Process process = Process.Start(info) ?? throw new InvalidOperationException($"'{file}' could not start.");
+        Task<string> output = process.StandardOutput.ReadToEndAsync();
+        Task<string> error = process.StandardError.ReadToEndAsync();
+        if (!process.WaitForExit(TimeSpan.FromSeconds(seconds)))
+        {
+            process.Kill(entireProcessTree: true);
+            Assert.Fail($"'{Path.GetFileName(file)}' did not finish within {seconds} s.");
+        }
+        Assert.True(process.ExitCode == 0,
+            $"'{Path.GetFileName(file)} {string.Join(' ', arguments)}' failed ({process.ExitCode}):\n{error.Result}\n{output.Result}");
+        return output.Result;
+    }
+
+    private static void Delete(string work)
+    {
+        try
+        {
+            Directory.Delete(work, recursive: true);
+        }
+        catch (IOException)
+        {
+            // A leftover temporary folder is not a test failure.
+        }
+    }
+}

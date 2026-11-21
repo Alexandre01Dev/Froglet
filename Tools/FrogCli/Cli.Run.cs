@@ -401,11 +401,11 @@ internal sealed partial class Cli
             returnType = declaredReturn;
         }
 
-        string? compiler = FindCCompiler();
+        string? compiler = FindCCompiler(_args.Value("cc"));
         if (compiler is null)
         {
             return RefusedTier(run, "No C compiler found",
-                "The native backend builds the program with clang, gcc or cc (or the CC variable).\n" +
+                "The native backend builds the program with clang, gcc or cc (--cc, FROGLET_CC or CC choose one).\n" +
                 (OperatingSystem.IsMacOS()
                     ? "On macOS: xcode-select --install"
                     : OperatingSystem.IsWindows() ? "On Windows: install LLVM (clang)." : "On Linux: install gcc or clang."));
@@ -630,12 +630,20 @@ internal sealed partial class Cli
         return process.ExitCode;
     }
 
-    /// <summary>The C compiler: <c>CC</c> if set, else the first of clang, gcc and cc that answers.</summary>
-    private static string? FindCCompiler()
+    /// <summary>
+    /// The C compiler: <c>--cc</c> if given (and then that one or none), else <c>FROGLET_CC</c>, else <c>CC</c>, else the
+    /// first of clang, gcc and cc on the PATH — the order the benchmarks use too.
+    /// </summary>
+    private static string? FindCCompiler(string? requested = null)
     {
+        if (requested is { Length: > 0 })
+            return ResolveExecutable(requested);
         List<string> candidates = [];
-        if (Environment.GetEnvironmentVariable("CC") is { Length: > 0 } configured)
-            candidates.Add(configured);
+        foreach (string variable in (string[])["FROGLET_CC", "CC"])
+        {
+            if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } configured)
+                candidates.Add(configured);
+        }
         candidates.AddRange(["clang", "gcc", "cc"]);
         foreach (string candidate in candidates)
         {
