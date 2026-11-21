@@ -182,6 +182,8 @@ public static class FrogInstaller
             resolution = await FrogResolver.ResolveAsync(roots, request.Registry, new FrogResolveOptions
             {
                 Preferred = preferred,
+                Locked = current?.Packages.ToDictionary(package => package.Name, package => package.Version, StringComparer.Ordinal) ??
+                         new Dictionary<string, string>(),
                 Cooldown = request.Cooldown,
                 Now = request.Now ?? DateTimeOffset.UtcNow,
                 Exact = request.Exact ?? new Dictionary<string, string>(),
@@ -439,6 +441,7 @@ public static class FrogInstaller
                 old = FrogSourceScan.ExternsInFolder(folder);
             else if (request.Cache.TryRead(before.Integrity, out byte[] oldArchive))
                 old = FrogSourceScan.ExternsInArchive(oldArchive);
+            // Without the old version at hand there is nothing to compare with; the ffi grant still guards.
             if (old is null)
                 continue;
             string[] added = FrogSourceScan.ExternsInArchive(archives[package.Name]).Except(old, StringComparer.Ordinal).ToArray();

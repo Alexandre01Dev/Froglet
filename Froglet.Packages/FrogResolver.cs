@@ -197,6 +197,13 @@ public sealed class FrogResolveOptions
     public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
 
     /// <summary>
+    /// The versions the current lock pins, by package: exempt from the cooldown even while being updated (when they
+    /// are no longer <see cref="Preferred"/>), so an update never fails, or moves back, because of a version the
+    /// project already uses.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Locked { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
     /// Exact versions the user named for this run (<c>frog update json@1.4.0</c>): the only candidate for that
     /// package, exempt from the cooldown, and still required to fit every range.
     /// </summary>
@@ -414,6 +421,7 @@ public static class FrogResolver
             options.Preferred.TryGetValue(name, out string? preferred);
             exempt.TryGetValue(name, out string? named);
             options.Exact.TryGetValue(name, out string? only);
+            options.Locked.TryGetValue(name, out string? locked);
             List<(FrogPublishedVersion Version, FletSemanticVersion Semantic, bool Young)> ordered = [];
             foreach (FrogPublishedVersion version in index.Versions)
             {
@@ -425,7 +433,8 @@ public static class FrogResolver
                 bool isNamed = string.Equals(version.Version, named, StringComparison.Ordinal);
                 if (version.Yanked && !isPreferred && !isNamed)
                     continue;
-                bool young = !isPreferred && !isNamed && FrogCooldown.IsTooNew(version, options.Cooldown, options.Now);
+                bool isLocked = string.Equals(version.Version, locked, StringComparison.Ordinal);
+                bool young = !isPreferred && !isNamed && !isLocked && FrogCooldown.IsTooNew(version, options.Cooldown, options.Now);
                 ordered.Add((version, semantic, young));
             }
             ordered.Sort((left, right) => right.Semantic.CompareTo(left.Semantic));
