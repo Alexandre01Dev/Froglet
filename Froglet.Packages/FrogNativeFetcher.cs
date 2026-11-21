@@ -133,6 +133,13 @@ public sealed class FrogNativeFetcher : IDisposable
                             $"stopped at {Display(current)}.");
                     }
                     Uri next = target.IsAbsoluteUri ? target : new Uri(current, target);
+                    if (current.Scheme == Uri.UriSchemeHttps && next.Scheme != Uri.UriSchemeHttps)
+                    {
+                        throw new FrogPackageException(
+                            $"The download of '{download.Name}' of {owner} from {Display(current)} was redirected to " +
+                            $"{Display(next)}: frog downloads native files over https only, and never follows https to plain http.",
+                            "Ask the package's author to fix the URL.");
+                    }
                     if (!string.Equals(next.Host, current.Host, StringComparison.OrdinalIgnoreCase))
                     {
                         notices.Add($"{owner}: the download of '{download.Name}' from {current.Host} was redirected to " +

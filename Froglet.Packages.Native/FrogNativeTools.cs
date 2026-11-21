@@ -32,6 +32,47 @@ public static class FrogNativeTools
         return null;
     }
 
+    public const string CxxCompilerVariable = "FROGLET_CXX";
+
+    /// <summary>
+    /// The C++ compiler: <c>--cxx</c>, else <c>FROGLET_CXX</c>, else <c>CXX</c>, else the C++ driver next to the C
+    /// compiler (<c>clang</c> → <c>clang++</c>, <c>gcc</c> → <c>g++</c>), else the first of clang++, g++ and c++ on PATH.
+    /// </summary>
+    public static FrogTool? FindCxxCompiler(string? explicitCompiler = null, FrogTool? cCompiler = null)
+    {
+        if (!string.IsNullOrWhiteSpace(explicitCompiler))
+            return new FrogTool(ResolveNamed(explicitCompiler, "--cxx"), "--cxx");
+        if (Environment.GetEnvironmentVariable(CxxCompilerVariable) is { Length: > 0 } configured)
+            return new FrogTool(ResolveNamed(configured, CxxCompilerVariable), CxxCompilerVariable);
+        if (Environment.GetEnvironmentVariable("CXX") is { Length: > 0 } cxx && ResolveExecutable(cxx) is { } cxxPath)
+            return new FrogTool(cxxPath, "CXX");
+        if (cCompiler is not null)
+        {
+            string name = Path.GetFileNameWithoutExtension(cCompiler.Path);
+            string? sibling = name switch
+            {
+                "clang" => "clang++",
+                "gcc" => "g++",
+                "cc" => "c++",
+                _ when name.StartsWith("clang-", StringComparison.Ordinal) => "clang++" + name["clang".Length..],
+                _ => null
+            };
+            string? path = sibling is null ? null : Path.Combine(Path.GetDirectoryName(cCompiler.Path)!, sibling +
+                (OperatingSystem.IsWindows() ? ".exe" : ""));
+            if (path is not null && File.Exists(path))
+                return new FrogTool(path, "next to " + cCompiler.Name);
+        }
+        foreach (string candidate in (string[])["clang++", "g++", "c++"])
+        {
+            if (ResolveExecutable(candidate) is { } path)
+                return new FrogTool(path, "PATH");
+        }
+        return null;
+    }
+
+    /// <summary>Whether a compiler is clang (Apple's or LLVM's), from its <c>--version</c> line.</summary>
+    public static bool IsClang(string versionLine) => versionLine.Contains("clang", StringComparison.OrdinalIgnoreCase);
+
     /// <summary>What to tell someone who has no C compiler.</summary>
     public static string MissingCompilerHint() =>
         (OperatingSystem.IsMacOS() ? "Install one with: xcode-select --install"
@@ -71,7 +112,9 @@ public static class FrogNativeTools
             $"The program '{name}' named by {origin} was not found.",
             origin == "--cargo"
                 ? "Give the full path to cargo, or leave --cargo out to use the one on PATH."
-                : $"Give the full path to a C compiler, or leave {origin} out to use clang, gcc or cc from PATH.");
+                : origin is "--cxx" or CxxCompilerVariable
+                    ? $"Give the full path to a C++ compiler, or leave {origin} out to use clang++, g++ or c++ from PATH."
+                    : $"Give the full path to a C compiler, or leave {origin} out to use clang, gcc or cc from PATH.");
 
     /// <summary>An absolute path for <paramref name="name"/>: itself when it is a path, else the first match on PATH.</summary>
     public static string? ResolveExecutable(string name)

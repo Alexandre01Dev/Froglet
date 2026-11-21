@@ -273,6 +273,14 @@ public static class FrogInstaller
         List<string> notices = [.. MaintainerChanges(current, target, resolution), .. NewExterns(request, project, current, toInstall, archives)];
 
         Directory.CreateDirectory(project.PackagesDirectory);
+        // Forgotten before unpacking, so an install that fails from here on (a native build, a full disk) is
+        // re-extracted next time instead of being taken for the version the state last recorded.
+        if (toInstall.Count > 0)
+        {
+            foreach (FletLockedLibrary package in toInstall)
+                state.Remove(package.Name);
+            WriteState(project, state);
+        }
         for (int index = 0; index < toInstall.Count; index++)
         {
             FletLockedLibrary package = toInstall[index];

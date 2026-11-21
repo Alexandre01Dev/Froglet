@@ -31,6 +31,27 @@ public sealed class FrogNativeOptions
 
     /// <summary>How long one download may take.</summary>
     public TimeSpan DownloadTimeout { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>
+    /// Let cargo download the crates a wrapper crate's <c>Cargo.lock</c> pins (<c>--allow-network-build</c>). Without it,
+    /// and without a yes from <see cref="ConfirmNetworkBuild"/>, such a crate is refused before anything is unpacked.
+    /// </summary>
+    public bool AllowNetworkBuild { get; init; }
+
+    /// <summary>Asked, on a terminal, before a cargo build that downloads crates; true allows it. Null refuses.</summary>
+    public Func<FrogNetworkBuildRequest, bool>? ConfirmNetworkBuild { get; init; }
+}
+
+/// <summary>A cargo build that would download crates from the network and run their build scripts.</summary>
+/// <param name="Owner">The package, as people read it.</param>
+/// <param name="Library">The native library the crate builds.</param>
+/// <param name="Crates">The crates its <c>Cargo.lock</c> pins from a registry or a Git repository, <c>name version</c>.</param>
+public sealed record FrogNetworkBuildRequest(string Owner, string Library, IReadOnlyList<string> Crates)
+{
+    /// <summary>The question for a terminal.</summary>
+    public string Describe() =>
+        $"{Owner} builds '{Library}' with cargo, which would download {FrogFormat.Count(Crates.Count, "crate", "crates")} " +
+        $"({string.Join(", ", Crates.Take(6))}{(Crates.Count > 6 ? ", …" : "")}) and run their build.rs scripts on this machine.";
 }
 
 /// <summary>How a native library got onto this machine.</summary>
@@ -45,14 +66,17 @@ public enum FrogNativeOrigin
     /// <summary>Taken from the download cache, verified.</summary>
     Cached,
 
-    /// <summary>Compiled now from C sources.</summary>
-    BuiltFromC,
+    /// <summary>Compiled now from C or C++ sources.</summary>
+    BuiltFromSource,
 
     /// <summary>Built now with cargo.</summary>
     BuiltWithCargo,
 
     /// <summary>Already in place from an earlier install, inputs unchanged.</summary>
-    UpToDate
+    UpToDate,
+
+    /// <summary>Built earlier, with the very same inputs and tools, and taken from the build cache.</summary>
+    FromBuildCache
 }
 
 /// <summary>One native library this install made loadable.</summary>
@@ -177,8 +201,10 @@ public sealed class FrogNativeInstaller
                     "Ask the package's author to add the line; registries refuse such a package.");
             }
 
-            PlanOwner(package.Name, $"{package.Name} {package.Version}", metadata,
-                FletPackageLayout.PackageDirectory(_project.Directory, package.Name), package.Integrity, cargoAllowed,
+            string folder = FletPackageLayout.PackageDirectory(_project.Directory, package.Name);
+            byte[]? archive = archives.GetValueOrDefault(package.Name);
+            PlanOwner(package.Name, $"{package.Name} {package.Version}", metadata, folder, package.Integrity, cargoAllowed,
+                relative => archive is not null ? FrogArchive.TryReadEntryText(archive, relative) : ReadText(folder, relative),
                 isDirect: _project.Manifest.Dependencies.Any(dependency => dependency.Name == package.Name),
                 requiredBy: Lock.Packages.Where(other => other.Dependencies.ContainsKey(package.Name))
                     .Select(other => other.Name).FirstOrDefault());
@@ -189,7 +215,7 @@ public sealed class FrogNativeInstaller
         if (own.HasNativeCode)
         {
             PlanOwner(ProjectOwner, "this project", own, _project.Directory, ProjectInputs(_project, own), cargoAllowed: true,
-                isDirect: true, requiredBy: null);
+                relative => ReadText(_project.Directory, relative), isDirect: true, requiredBy: null);
         }
     }
 
@@ -220,7 +246,7 @@ public sealed class FrogNativeInstaller
     }
 
     private void PlanOwner(string owner, string display, FletPackageMetadata metadata, string root, string inputs,
-        bool cargoAllowed, bool isDirect, string? requiredBy)
+        bool cargoAllowed, Func<string, string?> readFile, bool isDirect, string? requiredBy)
     {
         IEnumerable<string> libraries = metadata.NativeLibraries.Select(library => library.Name)
             .Concat(metadata.NativeDownloads.Select(download => download.Name))
@@ -264,8 +290,81 @@ public sealed class FrogNativeInstaller
             if (_options.FromSource && source is null)
                 Warnings.Add($"{display} has no sources for '{library}': --from-source keeps its prebuilt file.");
 
-            _planned.Add(new PlannedLibrary(owner, display, library, kind, shipped, download, source, root, inputs));
+            bool network = kind == PlannedKind.BuildCargo && AllowsNetwork(display, library, source!, readFile);
+            _planned.Add(new PlannedLibrary(owner, display, library, kind, shipped, download, source, root, inputs, network));
         }
+    }
+
+    /// <summary>
+    /// Whether the wrapper crate's cargo build may use the network: never needed when its <c>Cargo.lock</c> pins only
+    /// path crates (or it ships none — cargo then builds offline and says so if it lacks a crate); otherwise only with
+    /// <see cref="FrogNativeOptions.AllowNetworkBuild"/> or a yes, refused here, before anything is unpacked.
+    /// </summary>
+    private bool AllowsNetwork(string display, string library, FletNativeSource source, Func<string, string?> readFile)
+    {
+        IReadOnlyList<string> remote = RemoteCrates(readFile(source.Folder + "/Cargo.lock"));
+        if (remote.Count == 0)
+            return false;
+        FrogNetworkBuildRequest ask = new(display, library, remote);
+        bool allowed = _options.AllowNetworkBuild || (!_request.Frozen && _options.ConfirmNetworkBuild?.Invoke(ask) == true);
+        if (!allowed)
+        {
+            throw new FrogPackageException(
+                ask.Describe() + " frog builds offline unless you allow it.",
+                "If you trust the package and its crates, run the same command with --allow-network-build " +
+                "(cargo then downloads exactly what the crate's Cargo.lock pins, and checks each crate's checksum).");
+        }
+        Notices.Add(ask.Describe().Replace(" would download ", " downloads ", StringComparison.Ordinal) +
+                    " The versions and checksums are the ones its Cargo.lock pins.");
+        return true;
+    }
+
+    /// <summary>The crates a <c>Cargo.lock</c> takes from a registry or Git (not path crates), as <c>name version</c>.</summary>
+    public static IReadOnlyList<string> RemoteCrates(string? cargoLock)
+    {
+        if (cargoLock is null)
+            return [];
+        List<string> remote = [];
+        string? name = null;
+        string? version = null;
+        string? source = null;
+        foreach (string raw in cargoLock.Split('\n').Append("[[package]]"))
+        {
+            string line = raw.Trim();
+            if (line.StartsWith('['))
+            {
+                if (name is not null && source is not null &&
+                    (source.StartsWith("registry+", StringComparison.Ordinal) || source.StartsWith("sparse+", StringComparison.Ordinal) ||
+                     source.StartsWith("git+", StringComparison.Ordinal)))
+                    remote.Add(version is null ? name : $"{name} {version}");
+                name = version = source = null;
+                continue;
+            }
+            if (TomlString(line, "name") is { } value)
+                name = value;
+            else if (TomlString(line, "version") is { } pinned)
+                version = pinned;
+            else if (TomlString(line, "source") is { } origin)
+                source = origin;
+        }
+        return remote;
+    }
+
+    private static string? TomlString(string line, string key)
+    {
+        if (!line.StartsWith(key, StringComparison.Ordinal))
+            return null;
+        string rest = line[key.Length..].TrimStart();
+        if (!rest.StartsWith('='))
+            return null;
+        rest = rest[1..].Trim();
+        return rest.Length >= 2 && rest[0] == '"' && rest[^1] == '"' ? rest[1..^1] : null;
+    }
+
+    private static string? ReadText(string root, string relative)
+    {
+        string path = Path.Combine(root, relative);
+        return File.Exists(path) ? File.ReadAllText(path) : null;
     }
 
     /// <summary>Stage 2: downloads (or takes from the cache) every file this platform gets, verifying each.</summary>
@@ -362,7 +461,7 @@ public sealed class FrogNativeInstaller
         string output = OutputPath(library, FletNativeFiles.ConventionalFileName(library.Library, _platform));
         string buildDirectory = Path.Combine(NativeRoot(_project.Directory), ".build", library.Owner, library.Library);
         FrogNativeBuildRequest request = new(library.Display, library.Source!, library.Root, output, buildDirectory,
-            _request.Frozen);
+            _request.Frozen, library.AllowNetwork);
         string staging = StagingDirectory();
         try
         {
@@ -375,17 +474,44 @@ public sealed class FrogNativeInstaller
                 return new NativeIndexEntry(library.Owner, library.Library, origin, Relative(output), plan.Stamp, library.Inputs);
             }
 
+            // The build cache: the same stamp (tools, versions, flags, every input, the output path) is the same library.
+            string cached = Path.Combine(_request.Cache.Directory, "native-builds", plan.Stamp, Path.GetFileName(output));
+            if (File.Exists(cached))
+            {
+                File.Copy(cached, Path.Combine(staging, Path.GetFileName(output)), overwrite: true);
+                Promote(staging, Path.GetDirectoryName(output)!);
+                Outcomes.Add(new FrogNativeOutcome(library.Owner, library.Library, FrogNativeOrigin.FromBuildCache, output,
+                    "from the build cache, same sources and tools"));
+                return new NativeIndexEntry(library.Owner, library.Library, origin, Relative(output), plan.Stamp, library.Inputs);
+            }
+
             _request.Progress?.Report(FrogPhase.Install, 0.97, $"building {library.Library} with {plan.Tool.Name}");
             FrogNativeBuildResult result = await builder.BuildAsync(request, plan, staging, cancellationToken).ConfigureAwait(false);
+            StoreInBuildCache(result.StagedFile, cached);
             Promote(staging, Path.GetDirectoryName(output)!);
             Warnings.AddRange(result.Warnings.Select(warning => $"{library.Display} ({library.Library}): {warning}"));
             Outcomes.Add(new FrogNativeOutcome(library.Owner, library.Library,
-                cargo ? FrogNativeOrigin.BuiltWithCargo : FrogNativeOrigin.BuiltFromC, output, result.Summary));
+                cargo ? FrogNativeOrigin.BuiltWithCargo : FrogNativeOrigin.BuiltFromSource, output, result.Summary));
             return new NativeIndexEntry(library.Owner, library.Library, origin, Relative(output), plan.Stamp, library.Inputs);
         }
         finally
         {
             DeleteQuietly(staging);
+        }
+    }
+
+    private static void StoreInBuildCache(string built, string cached)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(cached)!);
+            string temporary = cached + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            File.Copy(built, temporary);
+            File.Move(temporary, cached, overwrite: true);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+            // The cache is an optimization: a library that cannot be cached is simply rebuilt next time.
         }
     }
 
@@ -607,7 +733,8 @@ public sealed class FrogNativeInstaller
         FletNativeDownload? Download,
         FletNativeSource? Source,
         string Root,
-        string Inputs);
+        string Inputs,
+        bool AllowNetwork);
 
     /// <summary>One library in <c>.frog/native/index.json</c>.</summary>
     private sealed record NativeIndexEntry(string Owner, string Library, string Origin, string Path, string Stamp, string Inputs);

@@ -17,20 +17,31 @@ public sealed record FrogTool(string Path, string Origin)
 /// <param name="OutputPath">The absolute path the library will have once installed (macOS records it in the file).</param>
 /// <param name="BuildDirectory">A folder kept between builds (cargo's target directory lives there).</param>
 /// <param name="Frozen">The install is <c>--frozen</c>: cargo is held to the crate's own <c>Cargo.lock</c> too.</param>
+/// <param name="AllowNetwork">
+/// cargo may download the crates the wrapper's <c>Cargo.lock</c> pins (the user passed <c>--allow-network-build</c> or
+/// said yes); otherwise it builds <c>--offline</c>.
+/// </param>
 public sealed record FrogNativeBuildRequest(
     string Owner,
     FletNativeSource Source,
     string PackageRoot,
     string OutputPath,
     string BuildDirectory,
-    bool Frozen = false);
+    bool Frozen = false,
+    bool AllowNetwork = false);
 
-/// <summary>A prepared build: the exact command, and what decides whether an earlier build can be reused.</summary>
-/// <param name="Tool">The compiler or cargo.</param>
-/// <param name="Arguments">The full argument list.</param>
-/// <param name="Stamp">A hash of the tool's identity and version, the flags and every input file.</param>
-/// <param name="Inputs">The source files compiled (C) or the crate's manifest (cargo), absolute.</param>
-public sealed record FrogNativeBuildPlan(FrogTool Tool, IReadOnlyList<string> Arguments, string Stamp, IReadOnlyList<string> Inputs);
+/// <summary>One program run of a build, with its exact argument list.</summary>
+public sealed record FrogNativeBuildStep(FrogTool Tool, IReadOnlyList<string> Arguments);
+
+/// <summary>A prepared build: the exact commands, and what decides whether an earlier build can be reused.</summary>
+/// <param name="Steps">The commands, in order (compile each file, then link; or one cargo run).</param>
+/// <param name="Stamp">A hash of each tool's identity and version, the flags and every input file.</param>
+/// <param name="Inputs">The source files compiled or the crate's manifest, absolute.</param>
+public sealed record FrogNativeBuildPlan(IReadOnlyList<FrogNativeBuildStep> Steps, string Stamp, IReadOnlyList<string> Inputs)
+{
+    /// <summary>The tool of the last step: the linker driver, or cargo.</summary>
+    public FrogTool Tool => Steps[^1].Tool;
+}
 
 /// <summary>A finished build.</summary>
 /// <param name="StagedFile">The built library, in the staging folder, ready to be moved to its output path.</param>

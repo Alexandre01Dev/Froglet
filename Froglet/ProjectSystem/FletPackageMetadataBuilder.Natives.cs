@@ -9,7 +9,7 @@ namespace Froglet.ProjectSystem;
 /// native &lt;library&gt;                                        authorizes the library for extern (the C FFI form)
 /// native &lt;library&gt; &lt;platform&gt; &lt;relative-path&gt;            a file the package ships for one platform
 /// native &lt;library&gt; &lt;platform&gt; &lt;url&gt; sha256:&lt;hex&gt;          a prebuilt file frog install downloads
-/// native &lt;library&gt; source &lt;folder&gt; [file.c…] [-DNAME[=v]…]  C sources frog compiles for the platform installing it
+/// native &lt;library&gt; source &lt;folder&gt; [file.c|.cpp…] [-DNAME[=v]…]  C/C++ frog compiles for the platform installing it
 /// native &lt;library&gt; cargo &lt;folder&gt;                          a Rust crate with a C ABI, built with cargo
 /// </code>
 /// Every long form also authorizes the library.
@@ -22,7 +22,7 @@ internal sealed partial class FletPackageMetadataBuilder
     private const string NativeForms =
         "'native <library>', 'native <library> <platform> <relative-path>', " +
         "'native <library> <platform> <https-url> sha256:<hex>', " +
-        "'native <library> source <folder> [file.c…] [-DNAME[=value]…]' or 'native <library> cargo <folder>'";
+        "'native <library> source <folder> [file.c|file.cpp…] [-DNAME[=value]…]' or 'native <library> cargo <folder>'";
 
     private void ParseNative(string[] parts, int line, SourceText source, TextSpan span, DiagnosticBag diagnostics)
     {
@@ -181,15 +181,15 @@ internal sealed partial class FletPackageMetadataBuilder
             {
                 diagnostics.Report("FLET1512",
                     $"'{token}' is not allowed: frog chooses the compiler flags itself so every machine builds the same " +
-                    "library; a 'source' line takes C files and -D definitions only.", source, span);
+                    "library; a 'source' line takes C and C++ files and -D definitions only.", source, span);
                 return;
             }
             string file = token.Replace('\\', '/');
-            if (!file.EndsWith(".c", StringComparison.Ordinal) || !FletNativeFiles.IsContainedPath(file))
+            if (!FletNativeFiles.IsSourceFile(file) || !FletNativeFiles.IsContainedPath(file))
             {
                 diagnostics.Report("FLET1512",
-                    $"'{token}' is not a C file inside the source folder: list '.c' files relative to '{folder}'.",
-                    source, span);
+                    $"'{token}' is not a C or C++ file inside the source folder: list '.c', '.cpp', '.cc' or '.cxx' " +
+                    $"files relative to '{folder}'.", source, span);
                 return;
             }
             if (files.Contains(file, StringComparer.Ordinal))

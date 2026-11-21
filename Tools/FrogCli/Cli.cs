@@ -213,6 +213,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 AllowedCapabilities = allowed,
                 Adding = adding ?? [],
                 Exact = exact,
+                Native = NativeOptions(loader),
                 ConfirmCapabilities = CanAsk
                     ? requests =>
                     {
@@ -248,6 +249,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             lines.Add(_out.Cyan(_out.Interactive ? "◆ " : "granted: ") + $"{grant.Name} {_out.Dim(grant.Version)} may use " +
                 string.Join(", ", grant.Added.Select(capability => _out.Bold(capability) + " " +
                     _out.Dim("(" + FletCapabilities.Describe(capability) + ")"))));
+        }
+        lines.AddRange(NativeLines(report));
+        // Where repackaged code comes from, for every package this install added or changed.
+        foreach (FrogInstallChange change in report.Changes.Where(change => change.To is not null))
+        {
+            if (Provenance(project, change.Name) is { } provenance)
+                lines.Add(_out.Dim($"  {change.Name}: {provenance}"));
         }
 
         Succeed(title ?? (report.Changes.Count == 0 && verb == "install" ? "Already up to date" : verb switch
@@ -516,6 +524,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             }
             _out.Line(prefix + _out.Dim(branch) + label);
             string childPrefix = prefix + _out.Dim(last ? "    " : "│   ");
+            if (Provenance(project, package.Name) is { } provenance)
+                _out.Line(childPrefix + _out.Dim(provenance));
             List<FletLockedLibrary> children = package.Dependencies.Keys.Order(StringComparer.Ordinal)
                 .Select(name => packageLock.Find(name)!).ToList();
             for (int index = 0; index < children.Count; index++)

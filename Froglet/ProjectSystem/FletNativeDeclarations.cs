@@ -52,8 +52,9 @@ public enum FletNativeSourceKind
 /// <param name="Kind">C sources or a cargo crate.</param>
 /// <param name="Folder">The source folder, relative to the package root, '/'-separated, never leaving it.</param>
 /// <param name="Files">
-/// The C files to compile, relative to <see cref="Folder"/>, in the order given; empty means every <c>.c</c> file
-/// directly inside the folder, in ordinal order. Always empty for cargo.
+/// The C and C++ files to compile, relative to <see cref="Folder"/>, in the order given; empty means every
+/// <c>.c</c>, <c>.cpp</c>, <c>.cc</c> and <c>.cxx</c> file directly inside the folder, in ordinal order. Always empty
+/// for cargo.
 /// </param>
 /// <param name="Defines">Preprocessor definitions (<c>NAME</c> or <c>NAME=value</c>), in the order given. Empty for cargo.</param>
 /// <param name="Line">The manifest line.</param>
@@ -110,6 +111,13 @@ public static class FletNativeFiles
     public static bool IsContainedPath(string path) =>
         path.Length > 0 && !path.StartsWith('/') && !path.Contains(':') && !path.Contains('\\') &&
         path.Split('/').All(segment => segment is not ("" or "." or ".."));
+
+    /// <summary>The source files a <c>native … source</c> line compiles: C (<c>.c</c>) and C++ (<c>.cpp .cc .cxx</c>).</summary>
+    public static IReadOnlyList<string> SourceExtensions { get; } = [".c", ".cpp", ".cc", ".cxx"];
+
+    /// <summary>Whether <paramref name="path"/> names a C or C++ source file.</summary>
+    public static bool IsSourceFile(string path) =>
+        SourceExtensions.Any(extension => path.EndsWith(extension, StringComparison.Ordinal));
 
     /// <summary>The file a platform's loader and linker expect for <paramref name="library"/>.</summary>
     public static string ConventionalFileName(string library, string platform) =>

@@ -16,6 +16,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\Froglet\Froglet.csproj" />
     <ProjectReference Include="..\..\Froglet.Packages\Froglet.Packages.csproj" />
+    <ProjectReference Include="..\..\Froglet.Packages.Native\Froglet.Packages.Native.csproj" />
     <ProjectReference Include="..\..\Froglet.DebugAdapter\Froglet.DebugAdapter.csproj" />
     <ProjectReference Include="..\..\Froglet.Generators\Froglet.Generators.csproj" />
     <ProjectReference Include="..\Froglet.GeneratorIntegration\Froglet.GeneratorIntegration.csproj" />
