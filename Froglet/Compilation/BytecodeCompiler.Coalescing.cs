@@ -65,6 +65,16 @@ internal sealed partial class BytecodeCompiler
             : null;
     }
 
+    /// <summary>
+    /// A payload's static type when the typed tiers hold it unboxed and a check of it is worth emitting: a concrete
+    /// number, a Bool or a String. Null for anything else, a nullable or a type parameter included.
+    /// </summary>
+    private static string? UnboxedPayloadType(string type) =>
+        type is FletTypeFacts.Bool or FletTypeFacts.String ||
+        (type != FletTypeFacts.Number && FletTypeFacts.TryGetNumericType(type, out _))
+            ? type
+            : null;
+
     private static bool CanCoalescingFallbackBeNull(string type) =>
         type == FletTypeFacts.Null || FletTypeFacts.IsNullableType(type);
 }

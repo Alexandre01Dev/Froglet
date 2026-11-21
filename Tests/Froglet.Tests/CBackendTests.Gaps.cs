@@ -187,6 +187,56 @@ public sealed partial class CBackendTests
         Assert.True(new FletCCompiler(CompileProgram(source), Host).CompileProgram().IsSuccess);
     }
 
+    // ───────────── payloads read by a match or a `?` keep their static type ─────────────
+
+    [Fact]
+    public void MatchBindingsAndPropagatedValuesKeepTheirPayloadTypesOnEveryTier()
+    {
+        const string source = """
+            fun parse(value: Int): Result<Int, String> {
+                if (value % 10 == 0) { return Err("multiple of ten"); }
+                return Ok(value * 2);
+            }
+            fun combine(a: Int, b: Int): Result<Int, String> {
+                var left = parse(a)?;
+                var right = parse(b)?;
+                return Ok(left + right);
+            }
+            fun total(count: Int): Int {
+                Int checksum = 0;
+                Int index = 0;
+                while (index < count) {
+                    match (combine(index % 97, index % 89)) {
+                        Ok(value) => { checksum += value; },
+                        Err(message) => { checksum += message.length; }
+                    }
+                    index += 1;
+                }
+                return checksum;
+            }
+            enum Shape { Circle(Float), Label(String, Int) }
+            fun describe(shape: Shape): String {
+                return match (shape) {
+                    Shape.Circle(radius) => "circle ${radius * 2.0}",
+                    Shape.Label(text, size) => "${text} x${size + 1}"
+                };
+            }
+            print(total(1000), describe(Shape.Circle(1.5)), describe(Shape.Label("frog", 3)));
+            """;
+        AssertTiersAgree(source);
+
+        // The typed lowering, which IL and C share, holds the bindings as numbers rather than dynamic values.
+        BytecodeModule module = CompileProgram(source);
+        TypedBytecodeLowerer lowerer = new(FletLoweredModule.Create(module), Host, typedMaps: true);
+        foreach (string name in (string[])["combine", "total"])
+        {
+            FletFunction function = module.Functions.Single(candidate => candidate.Name == name);
+            Assert.True(lowerer.TryLower(function, out TypedFunction? typed, out FletIlFallbackReason? refused),
+                refused?.ToString());
+            Assert.DoesNotContain(typed!.LocalTypes, type => type is { IsDynamic: true, DynamicTypeName: "Any" });
+        }
+    }
+
     // ───────────── the standard-library globals of FROGLET_SPEC.md §13 ─────────────
 
     [Fact]
