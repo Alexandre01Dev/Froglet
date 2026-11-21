@@ -1,0 +1,464 @@
+// std.streams: typed asynchronous streams over bounded channels (FROGLET_SPEC.md §10.5).
+//
+// A Stream<T> is the reading end of a bounded Channel that a producer, or an operator's own task, fills. Every
+// stage holds a few items at most, so backpressure is real: a consumer that reads slowly leaves the stages in front
+// of it full, and the producer suspends on its next push until there is room again. Errors travel downstream and
+// end the stream where it is read; cancelling travels upstream and stops the producers. Time (debounce, throttle)
+// is the host clock's, which a test replaces with a test clock.
+//
+// Classes cannot take type parameters yet, so Stream<T> is a generic record and the operators are module functions:
+// map(filter(numbers, isEven), double) reads inside out, one stage per line reads best.
+
+import std.sync.{ Channel, Received }
+
+/// An asynchronous sequence of T: read it with for await (item in stream), or collect(stream). Reading it twice
+/// from two places shares the items between the readers, as two receivers share a Channel.
+export record Stream<T> { next: fun(): Future<Received>, cell: StreamCell }
+
+/// The producing end that generate hands its producer: push(sink, value) waits while the stream is full.
+export record Sink<T> { cell: StreamCell }
+
+/// The state behind a Stream. It belongs to std.streams: use the functions of this module, not its members.
+export class StreamCell {
+    var channel: Channel;
+    var failure: Error? = null;
+    var cancelled: Bool = false;
+    var upstream: List = [];
+
+    init(channel: Channel) {
+        this.channel = channel;
+    }
+
+    /// The next item, or the end; at the end of a stream that failed, its error.
+    fun next(): Received {
+        var step = await this.channel.next();
+        if (step.done) {
+            Error? failure = this.failure;
+            if (failure != null) {
+                throw failure;
+            }
+        }
+        return step;
+    }
+
+    fun complete() {
+        this.channel.close();
+    }
+
+    /// Ends the stream with error, which its reader gets after the items already buffered, and stops what feeds it.
+    fun fail(error: Error) {
+        if (this.cancelled) {
+            return;
+        }
+        if (this.failure == null) {
+            this.failure = error;
+        }
+        this.channel.close();
+        this.cancelUpstream();
+    }
+
+    /// Stops the stream: its producer's next push fails, which ends the producer quietly, and so on upstream.
+    fun cancel() {
+        if (this.cancelled) {
+            return;
+        }
+        this.cancelled = true;
+        this.channel.close();
+        this.cancelUpstream();
+    }
+
+    fun cancelUpstream() {
+        for (source in this.upstream) {
+            StreamCell cell = source;
+            cell.cancel();
+        }
+    }
+
+    /// The end of a stage's task: a push refused because this stream was cancelled is a normal end, not an error.
+    fun settle(error: Error) {
+        if (this.cancelled) {
+            this.cancelUpstream();
+            return;
+        }
+        this.fail(error);
+    }
+}
+
+// Hands the reading end of cell out as a Stream of the type the caller expects.
+fun wrap<T>(cell: StreamCell): Stream<T> {
+    Stream<T> stream = Stream(next: fun() => cell.next(), cell: cell);
+    return stream;
+}
+
+fun stageAfter(sources: List, capacity: Int): StreamCell {
+    if (capacity < 1) {
+        throw Error("StreamError", "A stream holds at least one item.");
+    }
+    var cell = StreamCell(Channel(capacity: capacity));
+    for (source in sources) {
+        cell.upstream.add(source);
+    }
+    return cell;
+}
+
+/// A stream of the items of a list, in order.
+export fun streamOf<T>(items: List<T>, capacity: Int = 16): Stream<T> {
+    var cell = stageAfter([], capacity);
+    pumpList(items, cell).detach();
+    Stream<T> stream = wrap(cell);
+    return stream;
+}
+
+fun pumpList<T>(items: List<T>, out: StreamCell) {
+    try {
+        for (item in items) {
+            await out.channel.send(item);
+        }
+        out.complete();
+    } catch (error) {
+        out.settle(error);
+    }
+}
+
+/// A stream that producer, an async function, fills through its Sink: each push waits while the stream holds
+/// capacity items, so the producer runs at the pace of whoever reads. The stream ends when producer returns, fails
+/// with its error, and a push after the stream was cancelled ends the producer quietly.
+///
+///     var ticks = generate(fun(sink: Sink<Int>) {
+///         for (i in 0..3) { await push(sink, i); await sleep(10ms); }
+///     });
+export fun generate<T>(producer: fun(Sink<T>): Future<Any>, capacity: Int = 16): Stream<T> {
+    var cell = stageAfter([], capacity);
+    Sink<T> sink = Sink(cell: cell);
+    runProducer(cell, sink, producer).detach();
+    Stream<T> stream = wrap(cell);
+    return stream;
+}
+
+fun runProducer<T>(cell: StreamCell, sink: Sink<T>, producer: fun(Sink<T>): Future<Any>) {
+    try {
+        var result = producer(sink);
+        if (result is Future) {
+            Future<Any?> running = result;
+            await running;
+        }
+        cell.complete();
+    } catch (error) {
+        cell.settle(error);
+    }
+}
+
+/// Puts value in the stream, waiting while it is full. Fails with StreamCancelled once nothing reads it anymore,
+/// which ends a generate producer quietly.
+export fun push<T>(sink: Sink<T>, value: T) {
+    try {
+        await sink.cell.channel.send(value);
+    } catch (error) {
+        if (error.code == "ChannelClosed") {
+            throw Error("StreamCancelled", "Nothing reads this stream anymore.");
+        }
+        throw error;
+    }
+}
+
+/// A stream of what is sent on channel, until it is closed. Cancelling the stream closes the channel.
+export fun fromChannel<T>(channel: Channel): Stream<T> {
+    var cell = StreamCell(channel);
+    Stream<T> stream = wrap(cell);
+    return stream;
+}
+
+/// Reads the whole stream into a list; fails with the stream's error.
+export fun collect<T>(stream: Stream<T>): List<T> {
+    List<T> items = [];
+    for await (item in stream) {
+        T value = item;
+        items.add(value);
+    }
+    return items;
+}
+
+/// Calls action with each item, in order, one at a time: an async action is awaited before the next item is read,
+/// so a slow action slows the producer down. A plain function works too. Fails with the stream's error or the
+/// action's.
+///
+///     await forEach(moves, fun(move) { await send(room, move); });
+export fun forEach<T>(stream: Stream<T>, action: fun(T): Future<Any>) {
+    for await (item in stream) {
+        T value = item;
+        var result = action(value);
+        if (result is Future) {
+            Future<Any?> pending = result;
+            await pending;
+        }
+    }
+}
+
+/// Stops reading the stream: whatever produces it stops at its next push.
+export fun cancel<T>(stream: Stream<T>) {
+    stream.cell.cancel();
+}
+
+/// transform applied to each item, in order.
+export fun map<A, B>(source: Stream<A>, transform: fun(A): B): Stream<B> {
+    var cell = stageAfter([source.cell], 16);
+    pumpMap(source, cell, transform).detach();
+    Stream<B> stream = wrap(cell);
+    return stream;
+}
+
+fun pumpMap<A, B>(source: Stream<A>, out: StreamCell, transform: fun(A): B) {
+    try {
+        for await (item in source) {
+            A value = item;
+            await out.channel.send(transform(value));
+        }
+        out.complete();
+    } catch (error) {
+        out.settle(error);
+    }
+}
+
+/// The items for which keep returns true, in order.
+export fun filter<T>(source: Stream<T>, keep: fun(T): Bool): Stream<T> {
+    var cell = stageAfter([source.cell], 16);
+    pumpFilter(source, cell, keep).detach();
+    Stream<T> stream = wrap(cell);
+    return stream;
+}
+
+fun pumpFilter<T>(source: Stream<T>, out: StreamCell, keep: fun(T): Bool) {
+    try {
+        for await (item in source) {
+            T value = item;
+            if (keep(value)) {
+                await out.channel.send(value);
+            }
+        }
+        out.complete();
+    } catch (error) {
+        out.settle(error);
+    }
+}
+
+/// transform, an async function, applied to each item with at most concurrency of them running at once; the
+/// results come out in the order of the items. The stream fails with the first transform that fails.
+export fun mapAsync<A, B>(source: Stream<A>, transform: fun(A): Future<B>, concurrency: Int): Stream<B> {
+    if (concurrency < 1) {
+        throw Error("StreamError", "mapAsync runs at least one transform at a time.");
+    }
+    var cell = stageAfter([source.cell], 16);
+    pumpMapAsync(source, cell, transform, concurrency).detach();
+    Stream<B> stream = wrap(cell);
+    return stream;
+}
+
+fun pumpMapAsync<A, B>(source: Stream<A>, out: StreamCell, transform: fun(A): Future<B>, concurrency: Int) {
+    var running = Deque();
+    try {
+        for await (item in source) {
+            A value = item;
+            running.pushBack(transform(value));
+            if (running.length >= concurrency) {
+                Future<B> oldest = running.popFront();
+                await out.channel.send(await oldest);
+            }
+        }
+        while (running.length > 0) {
+            Future<B> oldest = running.popFront();
+            await out.channel.send(await oldest);
+        }
+        out.complete();
+    } catch (error) {
+        // The transforms still running are not awaited anymore; observe them so a later failure is not reported
+        // as unhandled on top of the one that ended the stream.
+        while (running.length > 0) {
+            Future<B> abandoned = running.popFront();
+            abandoned.then(fun(result) {});
+        }
+        out.settle(error);
+    }
+}
+
+/// The first count items, then the end; what feeds it is cancelled once it has them.
+export fun take<T>(source: Stream<T>, count: Int): Stream<T> {
+    if (count < 0) {
+        throw Error("StreamError", "take keeps zero or more items.");
+    }
+    var cell = stageAfter([source.cell], 16);
+    pumpTake(source, cell, count).detach();
+    Stream<T> stream = wrap(cell);
+    return stream;
+}
+
+fun pumpTake<T>(source: Stream<T>, out: StreamCell, count: Int) {
+    var taken = 0;
+    try {
+        if (count > 0) {
+            for await (item in source) {
+                await out.channel.send(item);
+                taken = taken + 1;
+                if (taken >= count) {
+                    break;
+                }
+            }
+        }
+        out.complete();
+        source.cell.cancel();
+    } catch (error) {
+        out.settle(error);
+    }
+}
+
+/// The items of every stream as they come, interleaved; it ends when they all have, and fails with the first that
+/// fails, cancelling the others.
+export fun merge<T>(sources: List<Stream<T>>): Stream<T> {
+    List cells = [];
+    for (source in sources) {
+        cells.add(source.cell);
+    }
+    var cell = stageAfter(cells, 16);
+    var merging = Merging(sources.length);
+    if (sources.length == 0) {
+        cell.complete();
+    }
+    for (source in sources) {
+        pumpMerged(source, cell, merging).detach();
+    }
+    Stream<T> stream = wrap(cell);
+    return stream;
+}
+
+class Merging {
+    var open: Int = 0;
+
+    init(open: Int) {
+        this.open = open;
+    }
+}
+
+fun pumpMerged<T>(source: Stream<T>, out: StreamCell, merging: Merging) {
+    try {
+        for await (item in source) {
+            await out.channel.send(item);
+        }
+        merging.open = merging.open - 1;
+        if (merging.open == 0) {
+            out.complete();
+        }
+    } catch (error) {
+        out.settle(error);
+    }
+}
+
+/// Each item that is not followed by another within quiet, once quiet has passed: a burst of items comes out as its
+/// last one. When the source ends, the item still waiting comes out at once.
+export fun debounce<T>(source: Stream<T>, quiet: Duration): Stream<T> {
+    if (quiet <= 0s) {
+        throw Error("StreamError", "debounce waits for a quiet period longer than 0s.");
+    }
+    var cell = stageAfter([source.cell], 16);
+    pumpDebounce(source, cell, quiet).detach();
+    Stream<T> stream = wrap(cell);
+    return stream;
+}
+
+fun pumpDebounce<T>(source: Stream<T>, out: StreamCell, quiet: Duration) {
+    // timer is set while an item waits for its quiet period to pass; upcoming is the read still in flight when the
+    // timer won the race, kept so that no item is lost.
+    var latest = null;
+    Future<Void>? timer = null;
+    Future<Received>? upcoming = null;
+    try {
+        var reading = true;
+        while (reading) {
+            Future<Received> next = upcoming ?? source.next();
+            upcoming = next;
+            Future<Void>? deadline = timer;
+            if (deadline != null) {
+                var first = await firstOf(next, deadline);
+                if (first == 1) {
+                    timer = null;
+                    await out.channel.send(latest);
+                } else {
+                    var cancelled = deadline.cancel();
+                    timer = null;
+                    var step = await next;
+                    upcoming = null;
+                    if (step.done) {
+                        reading = false;
+                        await out.channel.send(latest);
+                    } else {
+                        latest = step.value;
+                        timer = sleep(quiet);
+                    }
+                }
+            } else {
+                var step = await next;
+                upcoming = null;
+                if (step.done) {
+                    reading = false;
+                } else {
+                    latest = step.value;
+                    timer = sleep(quiet);
+                }
+            }
+        }
+        out.complete();
+    } catch (error) {
+        Future<Void>? pending = timer;
+        if (pending != null) {
+            var ignored = pending.cancel();
+        }
+        out.settle(error);
+    }
+}
+
+// Which of two futures completes first, 0 or 1, whether it succeeds or fails; the other one is left as it is.
+fun firstOf(left: Future<Any?>, right: Future<Any?>): Future<Int> {
+    var decided = false;
+    return Future.from(fun(complete) {
+        left.then(fun(result) {
+            if (!decided) {
+                decided = true;
+                complete(Ok(0));
+            }
+        });
+        right.then(fun(result) {
+            if (!decided) {
+                decided = true;
+                complete(Ok(1));
+            }
+        });
+    });
+}
+
+/// The first item, then only the items that come at least interval after the last one let through; the others
+/// are dropped. Time is the host clock's, read when an item arrives.
+export fun throttle<T>(source: Stream<T>, interval: Duration): Stream<T> {
+    if (interval <= 0s) {
+        throw Error("StreamError", "throttle lets items through at an interval longer than 0s.");
+    }
+    var cell = stageAfter([source.cell], 16);
+    pumpThrottle(source, cell, interval).detach();
+    Stream<T> stream = wrap(cell);
+    return stream;
+}
+
+fun pumpThrottle<T>(source: Stream<T>, out: StreamCell, interval: Duration) {
+    var passed = false;
+    Duration last = 0s;
+    try {
+        for await (item in source) {
+            Duration at = now();
+            if (!passed || at - last >= interval) {
+                passed = true;
+                last = at;
+                await out.channel.send(item);
+            }
+        }
+        out.complete();
+    } catch (error) {
+        out.settle(error);
+    }
+}

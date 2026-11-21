@@ -19,6 +19,9 @@
     <EmbeddedResource Include="Native/froglet-rt.c" LogicalName="Froglet.Native.froglet-rt.c" />
     <!-- std.sync is Froglet source, served to every host that has std (StandardLibrary/Sync). -->
     <EmbeddedResource Include="StandardLibrary/Sync/sync.flet" LogicalName="Froglet.StandardLibrary.Sync.sync.flet" />
+    <!-- std.actors and std.streams are Froglet source over std.sync, served the same way. -->
+    <EmbeddedResource Include="StandardLibrary/Actors/actors.flet" LogicalName="Froglet.StandardLibrary.Actors.actors.flet" />
+    <EmbeddedResource Include="StandardLibrary/Streams/streams.flet" LogicalName="Froglet.StandardLibrary.Streams.streams.flet" />
     <EmbeddedResource Include="Native/froglet-rt-text.h" LogicalName="Froglet.Native.froglet-rt-text.h" />
   </ItemGroup>
   <ItemGroup>

@@ -1,0 +1,543 @@
+// std.actors: actors and supervision in the manner of Erlang/OTP, as a library (FROGLET_SPEC.md §10.4).
+//
+// An actor is an async loop over its own mailbox, a bounded Channel, with private state that nothing else touches:
+// the only way in is a message, handled one at a time, in the order sent. Its messages are a type of the program's
+// own, usually an enum its handler matches exhaustively, so a message the actor does not understand is a compile
+// error where Erlang finds out at run time. A Supervisor restarts an actor that fails, from the initial state it was
+// spawned with, within a restart budget. An error in an actor always lands somewhere: in its Supervisor, in the
+// caller of the call that failed, or, for an actor nobody supervises, in the run itself (FLET2032) unless something
+// awaits exited(actor).
+//
+// Classes cannot take type parameters yet, so the typed handles are generic records and the operations on them are
+// module functions: send(room, RoomMsg.Join("ana")) is checked against ActorRef<RoomMsg>.
+
+import std.sync.{ Channel, Received }
+
+/// A handle on an actor whose mailbox takes messages of type M. It stays valid across restarts: a restarted actor
+/// keeps its handle, its name and the messages still waiting in its mailbox. Two handles on one actor are equal.
+export record ActorRef<M> { id: Int, name: String, cell: ActorCell }
+
+/// Where an actor answers a call: the message that asks carries one, and answer(reply, value) completes the
+/// caller's Future. Only the first answer counts; one that comes after the caller gave up is dropped.
+export record Reply<T> { slot: ReplySlot }
+
+/// How a Supervisor restarts after a failure: only the actor that failed, or every actor it supervises.
+export enum Strategy { OneForOne, OneForAll }
+
+/// What a Supervisor tells the listener given to onEvent, as it happens.
+export enum SupervisorEvent {
+    Started(String),
+    Restarted(String, Error),
+    Stopped(String),
+    GaveUp(Error)
+}
+
+// A message on its way to an actor, with the reply slot of the call that sent it, if any.
+record Envelope<M> { message: M, reply: ReplySlot? }
+
+/// The waiting end of a call. It belongs to std.actors: use answer, not its members.
+export class ReplySlot {
+    var settled: Bool = false;
+    var completer: Any? = null;
+    var timer: Future<Void>? = null;
+
+    /// Completes the call once; later attempts return false.
+    fun settle(outcome: Result<Any?, Error>): Bool {
+        if (this.settled) {
+            return false;
+        }
+        this.settled = true;
+        Future<Void>? timer = this.timer;
+        if (timer != null) {
+            var ignored = timer.cancel();
+        }
+        var complete = this.completer;
+        if (complete != null) {
+            complete(outcome);
+        }
+        return true;
+    }
+
+    /// Fails the call with CallTimeout unless it is answered within timeout.
+    fun arm(timeout: Duration, actorName: String) {
+        var slot = this;
+        Future<Void> timer = sleep(timeout);
+        this.timer = timer;
+        timer.then(fun(result) {
+            var ignored = slot.settle(Err(Error("CallTimeout",
+                "Actor '${actorName}' did not answer within ${describe(timeout)}.")));
+        });
+    }
+}
+
+/// The state behind an ActorRef. It belongs to std.actors: use the functions of this module, not its members.
+export class ActorCell {
+    var id: Int = 0;
+    var name: String = "";
+    var mailbox: Channel;
+    var incarnation: Int = 0;
+    var running: Bool = true;
+    var exited: Bool = false;
+    var restarts: Int = 0;
+    var handled: Int = 0;
+    var supervisor: Supervisor? = null;
+    var exitCompleter: Any? = null;
+    var exit: Future<Void>;
+
+    init(id: Int, name: String, capacity: Int) {
+        this.id = id;
+        this.name = name;
+        this.mailbox = Channel(capacity: capacity);
+        var cell = this;
+        this.exit = Future.from(fun(complete) { cell.exitCompleter = complete; });
+    }
+
+    /// Back to the declared initial state, which the actor's loop picks up before its next message; whatever a
+    /// handler of the old incarnation still returns is dropped.
+    fun restart() {
+        this.incarnation = this.incarnation + 1;
+        this.restarts = this.restarts + 1;
+    }
+
+    /// A handler failed: the Supervisor decides, or, with none, the actor ends with the error.
+    fun crashed(error: Error) {
+        Supervisor? supervisor = this.supervisor;
+        if (supervisor != null) {
+            supervisor.childFailed(this, error);
+        } else {
+            this.finish(error);
+        }
+    }
+
+    /// Ends the actor for good: its name is freed, the messages still queued are refused with ActorStopped, and
+    /// exited(actor) completes, or fails with the error that ended it.
+    fun finish(error: Error?) {
+        if (this.exited) {
+            return;
+        }
+        this.exited = true;
+        this.running = false;
+        this.mailbox.close();
+        ActorRegistry.release(this.name, this.id);
+        Supervisor? supervisor = this.supervisor;
+        if (supervisor != null) {
+            supervisor.childEnded(this);
+        }
+        var complete = this.exitCompleter;
+        if (complete != null) {
+            if (error != null) {
+                complete(Err(error));
+            } else {
+                complete(Ok(null));
+            }
+        }
+    }
+}
+
+// The local registry: the living actors by name, and the source of actor ids. Static, so one per runtime.
+class ActorRegistry {
+    static var byName: Map = {};
+    static var nextId: Int = 1;
+
+    static fun claim(name: String, actor: Any) {
+        if (ActorRegistry.byName.containsKey(name)) {
+            throw Error("ActorNameTaken", "An actor named '${name}' is already running.");
+        }
+        ActorRegistry.byName[name] = actor;
+    }
+
+    static fun release(name: String, id: Int) {
+        if (name == "" || !ActorRegistry.byName.containsKey(name)) {
+            return;
+        }
+        ActorRef<Any> held = ActorRegistry.byName[name];
+        if (held.id == id) {
+            ActorRegistry.byName.remove(name);
+        }
+    }
+}
+
+/// Restarts the actors it supervises when one fails. strategy says which: OneForOne restarts the one that failed,
+/// OneForAll every one of them. More than maxRestarts restarts within period, and the Supervisor gives up: it stops
+/// every actor it supervises and exited() fails with SupervisorGaveUp.
+///
+///     var rooms = Supervisor("rooms", Strategy.OneForOne, maxRestarts: 3, period: 5s);
+///     var room = spawn(name: "room", initial: Room(players: {}), handle: handleRoom, supervisor: rooms);
+export class Supervisor {
+    var name: String = "";
+    var strategy: Strategy;
+    var maxRestarts: Int = 0;
+    var period: Duration = 0s;
+    var children: List = [];
+    var recent: List = [];
+    var total: Int = 0;
+    var running: Bool = true;
+    var stopping: Bool = false;
+    var listener: Any? = null;
+    var exitCompleter: Any? = null;
+    var exit: Future<Void>;
+
+    init(name: String, strategy: Strategy, maxRestarts: Int = 3, period: Duration = 5s) {
+        if (maxRestarts < 0) {
+            throw Error("ActorError", "A Supervisor allows zero or more restarts.");
+        }
+        if (period <= 0s) {
+            throw Error("ActorError", "A Supervisor counts its restarts over a period longer than 0s.");
+        }
+        this.name = name;
+        this.strategy = strategy;
+        this.maxRestarts = maxRestarts;
+        this.period = period;
+        var supervisor = this;
+        this.exit = Future.from(fun(complete) { supervisor.exitCompleter = complete; });
+    }
+
+    /// Calls listener, a fun(SupervisorEvent): Void, with each event, as it happens.
+    fun onEvent(listener) {
+        this.listener = listener;
+    }
+
+    /// The names of the actors it supervises, in the order they started.
+    fun childNames(): List<String> {
+        List<String> names = [];
+        for (child in this.children) {
+            ActorCell cell = child;
+            names.add(cell.name);
+        }
+        return names;
+    }
+
+    /// How many restarts it has made, each OneForAll restart counting once.
+    fun restarts(): Int {
+        return this.total;
+    }
+
+    /// Whether it still supervises: false once stopped or given up.
+    fun isRunning(): Bool {
+        return this.running;
+    }
+
+    /// Completes once it stops; fails with SupervisorGaveUp if it gave up.
+    fun exited(): Future<Void> {
+        return this.exit;
+    }
+
+    /// Stops every actor it supervises once each has handled the messages already in its mailbox, then itself.
+    fun stop() {
+        if (!this.running) {
+            await this.exit;
+            return;
+        }
+        this.stopping = true;
+        List pending = [];
+        for (child in this.children) {
+            ActorCell cell = child;
+            cell.mailbox.close();
+            pending.add(cell.exit);
+        }
+        for (waiting in pending) {
+            Future<Void> exit = waiting;
+            try {
+                await exit;
+            } catch (error) {
+                // A child that failed while stopping ended without a restart; the stop still completes.
+            }
+        }
+        this.running = false;
+        this.complete(null);
+    }
+
+    fun adopt(cell: ActorCell) {
+        if (!this.running || this.stopping) {
+            throw Error("SupervisorStopped", "Supervisor '${this.name}' has stopped.");
+        }
+        cell.supervisor = this;
+        this.children.add(cell);
+        this.report(SupervisorEvent.Started(cell.name));
+    }
+
+    fun childFailed(cell: ActorCell, error: Error) {
+        if (!this.running || this.stopping) {
+            cell.finish(null);
+            return;
+        }
+        Duration at = now();
+        List kept = [];
+        for (item in this.recent) {
+            Duration then = item;
+            if (at - then < this.period) {
+                kept.add(then);
+            }
+        }
+        this.recent = kept;
+        if (this.recent.length >= this.maxRestarts) {
+            this.giveUp(cell, error);
+            return;
+        }
+        this.recent.add(at);
+        this.total = this.total + 1;
+        match (this.strategy) {
+            Strategy.OneForOne => {
+                cell.restart();
+                this.report(SupervisorEvent.Restarted(cell.name, error));
+            }
+            Strategy.OneForAll => {
+                for (child in this.children) {
+                    ActorCell sibling = child;
+                    if (sibling.running) {
+                        sibling.restart();
+                        this.report(SupervisorEvent.Restarted(sibling.name, error));
+                    }
+                }
+            }
+        }
+    }
+
+    fun childEnded(cell: ActorCell) {
+        List kept = [];
+        for (child in this.children) {
+            ActorCell other = child;
+            if (other.id != cell.id) {
+                kept.add(other);
+            }
+        }
+        this.children = kept;
+        this.report(SupervisorEvent.Stopped(cell.name));
+    }
+
+    fun giveUp(cell: ActorCell, error: Error) {
+        this.running = false;
+        var failure = Error("SupervisorGaveUp",
+            "Supervisor '${this.name}' gave up after ${this.maxRestarts} restarts within ${describe(this.period)}: " +
+            "actor '${cell.name}' failed with ${error.code}: ${error.message}");
+        this.report(SupervisorEvent.GaveUp(failure));
+        List ending = [];
+        for (child in this.children) {
+            ending.add(child);
+        }
+        for (child in ending) {
+            ActorCell ended = child;
+            ended.finish(null);
+        }
+        this.complete(failure);
+    }
+
+    fun report(happened: SupervisorEvent) {
+        var listener = this.listener;
+        if (listener != null) {
+            listener(happened);
+        }
+    }
+
+    fun complete(failure: Error?) {
+        var complete = this.exitCompleter;
+        if (complete == null) {
+            return;
+        }
+        this.exitCompleter = null;
+        if (failure != null) {
+            complete(Err(failure));
+        } else {
+            complete(Ok(null));
+        }
+    }
+}
+
+/// Starts an actor and returns its handle. handle(state, message) returns the next state; declare it async fun, so
+/// it may await (a call to another actor, a sleep) while the actor waits for it before its next message. The actor
+/// starts from initial and, under a supervisor, restarts from it: make it an immutable value (a record, an enum, a
+/// PersistentMap). capacity bounds the mailbox, so send waits while it is full. A non-empty name is registered in
+/// the local registry until the actor ends; lookup(name) finds it.
+///
+///     enum Counter { Add(Int), Get(Reply<Int>) }
+///     async fun count(total: Int, message: Counter): Int {
+///         match (message) {
+///             Counter.Add(n) => { return total + n; }
+///             Counter.Get(reply) => { answer(reply, total); return total; }
+///         }
+///     }
+///     var counter = spawn(name: "counter", initial: 0, handle: count);
+export fun spawn<S, M>(name: String, initial: S, handle: fun(S, M): Future<S>, capacity: Int = 64, supervisor: Supervisor? = null): ActorRef<M> {
+    if (capacity < 1) {
+        throw Error("ActorError", "An actor's mailbox holds at least one message.");
+    }
+    var id = ActorRegistry.nextId;
+    ActorRegistry.nextId = id + 1;
+    var cell = ActorCell(id, name, capacity);
+    ActorRef<M> actor = ActorRef(id: id, name: name, cell: cell);
+    if (name != "") {
+        ActorRegistry.claim(name, actor);
+    }
+    if (supervisor != null) {
+        try {
+            supervisor.adopt(cell);
+        } catch (error) {
+            ActorRegistry.release(name, id);
+            throw error;
+        }
+    }
+    serve(cell, initial, handle).detach();
+    return actor;
+}
+
+// The actor's life: one message at a time, in order, until its mailbox is closed and drained. The state lives here,
+// not in the cell; a restart (a new incarnation) puts it back to initial before the next message.
+fun serve<S, M>(cell: ActorCell, initial: S, handle: fun(S, M): Future<S>) {
+    S state = initial;
+    var incarnation = cell.incarnation;
+    for await (item in cell.mailbox) {
+        Envelope<M> envelope = item;
+        if (!cell.running) {
+            refuse(envelope.reply, cell.name);
+            continue;
+        }
+        if (cell.incarnation != incarnation) {
+            state = initial;
+            incarnation = cell.incarnation;
+        }
+        try {
+            S next = await handle(state, envelope.message);
+            if (cell.incarnation == incarnation) {
+                state = next;
+            }
+            cell.handled = cell.handled + 1;
+        } catch (error) {
+            refuse(envelope.reply, cell.name, error);
+            if (cell.incarnation == incarnation && cell.running) {
+                cell.crashed(error);
+            }
+        }
+    }
+    cell.finish(null);
+}
+
+// Fails the call waiting on slot, if any: with failure, or with ActorStopped.
+fun refuse(slot: ReplySlot?, name: String, failure: Error? = null) {
+    if (slot != null) {
+        Error error = failure ?? stoppedError(name);
+        var ignored = slot.settle(Err(error));
+    }
+}
+
+// A Duration as people write it: 250ms, 5s, 1.5s.
+fun describe(duration: Duration): String {
+    Any raw = duration;
+    Float seconds = raw;
+    if (seconds < 0.0) {
+        return "${seconds}s";
+    }
+    var millis = Int(seconds * 1000.0 + 0.5);
+    if (millis % 1000 == 0) {
+        return "${millis / 1000}s";
+    }
+    if (millis < 1000) {
+        return "${millis}ms";
+    }
+    return "${seconds}s";
+}
+
+fun stoppedError(name: String): Error {
+    return Error("ActorStopped", "Actor '${name}' has stopped.");
+}
+
+/// Puts message in the actor's mailbox, waiting while the mailbox is full: a fast sender slows down to the actor's
+/// pace. Fails with ActorStopped once the actor has ended.
+export fun send<M>(actor: ActorRef<M>, message: M) {
+    var cell = actor.cell;
+    if (!cell.running) {
+        throw stoppedError(cell.name);
+    }
+    try {
+        await cell.mailbox.send(Envelope(message: message, reply: null));
+    } catch (error) {
+        if (error.code == "ChannelClosed") {
+            throw stoppedError(cell.name);
+        }
+        throw error;
+    }
+}
+
+/// Puts message in the mailbox if there is room right now; false when it is full or the actor has ended.
+export fun trySend<M>(actor: ActorRef<M>, message: M): Bool {
+    var cell = actor.cell;
+    if (!cell.running) {
+        return false;
+    }
+    return cell.mailbox.trySend(Envelope(message: message, reply: null));
+}
+
+/// Asks and waits for the answer: ask builds the message around the Reply the actor answers. Fails with
+/// CallTimeout when no answer comes within timeout (the clock starts before the message waits for room), with the
+/// actor's own error when its handler fails on this message, and with ActorStopped once it has ended. T comes from
+/// the expected type or an explicit argument: Int total = await call<Counter, Int>(counter, ...).
+///
+///     Future<Int> total = call(counter, fun(reply) => Counter.Get(reply), timeout: 1s);
+export fun call<M, T>(actor: ActorRef<M>, ask: fun(Reply<T>): M, timeout: Duration = 5s): T {
+    var cell = actor.cell;
+    if (!cell.running) {
+        throw stoppedError(cell.name);
+    }
+    var slot = ReplySlot();
+    Future<T> result = Future.from(fun(complete) { slot.completer = complete; });
+    Reply<T> reply = Reply(slot: slot);
+    slot.arm(timeout, cell.name);
+    try {
+        await cell.mailbox.send(Envelope(message: ask(reply), reply: slot));
+    } catch (error) {
+        var failure = error;
+        if (error.code == "ChannelClosed") {
+            failure = stoppedError(cell.name);
+        }
+        var ignored = slot.settle(Err(failure));
+    }
+    T value = await result;
+    return value;
+}
+
+/// Answers the call that carried reply; false when it was already answered or the caller gave up.
+export fun answer<T>(reply: Reply<T>, value: T): Bool {
+    return reply.slot.settle(Ok(value));
+}
+
+/// Asks the actor to stop once it has handled the messages already in its mailbox; new messages are refused. The
+/// Future completes when it has ended, or fails with the error that ended it. An actor stopped this way is not
+/// restarted.
+export fun stop<M>(actor: ActorRef<M>): Future<Void> {
+    actor.cell.mailbox.close();
+    return actor.cell.exit;
+}
+
+/// Completes when the actor ends normally; fails with its error when a failure ended it, which awaiting this
+/// handles. An actor nobody supervises and nobody awaits fails the run instead (FLET2032).
+export fun exited<M>(actor: ActorRef<M>): Future<Void> {
+    return actor.cell.exit;
+}
+
+/// Whether the actor still takes messages.
+export fun isRunning<M>(actor: ActorRef<M>): Bool {
+    return actor.cell.running;
+}
+
+/// How many times its supervisor has restarted it.
+export fun restartCount<M>(actor: ActorRef<M>): Int {
+    return actor.cell.restarts;
+}
+
+/// The running actor registered under name, or null. Its message type is the one the caller expects, as Erlang's
+/// whereis trusts the caller: ActorRef<RoomMsg>? room = lookup("room").
+export fun lookup<M>(name: String): ActorRef<M>? {
+    if (!ActorRegistry.byName.containsKey(name)) {
+        return null;
+    }
+    ActorRef<M> actor = ActorRegistry.byName[name];
+    return actor;
+}
+
+/// The names of the running registered actors, in the order they were registered.
+export fun registered(): List<String> {
+    List<String> names = [];
+    for (name in ActorRegistry.byName) {
+        names.add(name);
+    }
+    return names;
+}
