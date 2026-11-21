@@ -2,6 +2,7 @@ using System.Text;
 using Froglet.Compilation;
 using Froglet.Diagnostics;
 using Froglet.Extensions;
+using Froglet.Fory;
 using Froglet.Hosting;
 using Froglet.Packages;
 using Froglet.ProjectSystem;
@@ -486,6 +487,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         new FletHostBuilder()
             .AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AddForyModules()
             .AllowNativeLibraries(options =>
             {
                 foreach (FletNativeLibrary library in packageLibraries ?? [])

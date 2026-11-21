@@ -6,3 +6,7 @@ using System.Runtime.CompilerServices;
 
 // The structure benchmark measures the same internal types against the layouts they replaced.
 [assembly: InternalsVisibleTo("FrogletBenchmarks")]
+
+// The optional Fory XLang codec builds records, enums and lists of the running program, through the same
+// internal value types the backends use; it is a separate assembly so that the language core does not carry it.
+[assembly: InternalsVisibleTo("Froglet.Fory")]

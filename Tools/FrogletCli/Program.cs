@@ -5,6 +5,7 @@ using System.Text;
 using Froglet.Compilation;
 using Froglet.Compilation.Il;
 using Froglet.Diagnostics;
+using Froglet.Fory;
 using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
@@ -155,6 +156,7 @@ FletHost host = new FletHostBuilder()
     .AddStandardLoweringHandlers()
     .AddModule(new StandardFletModule(Console.Out), exposeGlobally: true)
     .AddModule(http)
+    .AddForyModules()
     .Build();
 FletCompilationResult compilation = FletCompilation.Create(source, filePath).Compile(host);
 if (!compilation.IsSuccess)

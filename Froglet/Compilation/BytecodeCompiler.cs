@@ -6174,13 +6174,25 @@ internal sealed partial class BytecodeCompiler
             return false;
         }
 
-        if (_sourceGraph.EnforceAutoIncludes)
+        // Under a governing manifest a module is reached only once this source brought it in (an include, an
+        // import, a manifest auto-include); its functions are then reachable qualified too, as `fory.encode`.
+        if (_sourceGraph.EnforceAutoIncludes && !IncludesNativeModule(function.ModuleName))
         {
             function = null;
             return false;
         }
 
         return true;
+    }
+
+    private bool IncludesNativeModule(string moduleName)
+    {
+        foreach (NativeFunctionDescriptor included in _currentModule.NativeFunctions.Values)
+        {
+            if (string.Equals(included.ModuleName, moduleName, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private void SetCurrentModule(ModuleState module)
