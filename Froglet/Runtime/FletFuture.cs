@@ -30,6 +30,7 @@ public sealed class FletFuture
     private readonly object _gate = new();
     private FletValue _result;
     private bool _completed;
+    private bool _observed;
 
     /// <param name="scheduler">Where continuations are posted. Never used to run one inline.</param>
     /// <param name="identity">A stable number for display and hashing, assigned by the runtime that made it.</param>
@@ -41,6 +42,21 @@ public sealed class FletFuture
 
     /// <summary>A stable identity, so two futures are told apart by who they are, not by what they hold.</summary>
     public long Identity { get; }
+
+    /// <summary>
+    /// Whether a continuation was ever registered. A future that fails while nothing observes it is how an
+    /// asynchronous error gets lost, so the runtime that made it reports such a failure instead of dropping it.
+    /// </summary>
+    internal bool WasObserved
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _observed;
+            }
+        }
+    }
 
     /// <summary>Whether the future already carries its result.</summary>
     public bool IsCompleted
@@ -89,6 +105,7 @@ public sealed class FletFuture
         FletValue result;
         lock (_gate)
         {
+            _observed = true;
             if (!_completed)
             {
                 _pending.Add(continuation);

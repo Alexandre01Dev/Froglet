@@ -255,6 +255,14 @@ public static class FletIlSupportMatrix
             "against the module's own definition table, so this code is no longer produced; it is kept so " +
             "published catalogues keep a stable meaning."),
         Entry(
+            FletIlFallbackCode.AsyncUnsupported,
+            FletIlFallbackCategory.Construct,
+            FletIlSupportLevel.TemporarilyLimited,
+            "Futures and async functions",
+            "A Future posts its continuations to the virtual machine's scheduler and runs them through closures the " +
+            "VM owns, and an async function is lowered onto those continuations. Typed IL has no scheduler of its " +
+            "own yet, so a module that creates, completes or awaits a Future stays on the VM."),
+        Entry(
             FletIlFallbackCode.NativeHostMissing,
             FletIlFallbackCategory.NativeInterop,
             FletIlSupportLevel.Rejected,

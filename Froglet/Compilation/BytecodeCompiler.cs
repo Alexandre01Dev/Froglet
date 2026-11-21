@@ -469,6 +469,8 @@ internal sealed partial class BytecodeCompiler
                 CompileExpressionStatement(expressionStatement);
                 break;
             default:
+                if (TryCompileLoweredAsyncStatement(statement))
+                    break;
                 Report("FLET9001", $"Unsupported statement node '{statement.Kind}'.", statement.Span);
                 break;
         }
@@ -549,7 +551,8 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.IsMapType(inferredExpressionType) ||
             FletTypeFacts.IsElementCollectionType(inferredExpressionType) ||
             FletTypeFacts.TryGetKeyedCollectionType(inferredExpressionType, out _, out _, out _) ||
-            FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _);
+            FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _) ||
+            FletTypeFacts.IsFutureTypeName(inferredExpressionType);
         string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.LengthUnit
                 ? inferredExpressionType
@@ -3581,6 +3584,8 @@ internal sealed partial class BytecodeCompiler
     {
         if (TryCompileInferredCollectionConstruction(call))
             return;
+        if (TryCompileFutureCall(call, expectedType))
+            return;
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
             if (CompileEnumConstructor(call, memberAccess, expectedType))
@@ -5336,6 +5341,7 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call when TryGetInferredCollectionConstruction(call, out string inferredCollection) =>
             inferredCollection,
         CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),
+        CallExpressionSyntax call when TryInferFutureCallType(call, out string futureCallType) => futureCallType,
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: NameExpressionSyntax name } call
             when TryResolveRecord(name.IdentifierToken.Text, out RecordBuilder? recordBuilder) &&
@@ -6221,7 +6227,8 @@ internal sealed partial class BytecodeCompiler
         public BlockStatementSyntax Body { get; } = body;
 
         public bool MayCreateClosures { get; } = body.DescendantsAndSelf().Any(node =>
-            node is AnonymousFunctionExpressionSyntax or FunctionDeclarationSyntax);
+            node is AnonymousFunctionExpressionSyntax or FunctionDeclarationSyntax or IFletClosureCreatingSyntax ||
+            IsFutureFromCall(node));
 
         public ModuleState Module { get; } = module;
 

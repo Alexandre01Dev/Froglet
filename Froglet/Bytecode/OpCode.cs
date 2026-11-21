@@ -85,5 +85,27 @@ public enum OpCode : byte
     CallExtern,
 
     /// <summary>Pushes an empty Set, Deque or PriorityQueue; the operand is its <c>FletValueKind</c>.</summary>
-    CreateCollection
+    CreateCollection,
+
+    /// <summary>Pushes a new pending Future whose continuations go to the runtime's scheduler.</summary>
+    CreateFuture,
+
+    /// <summary>
+    /// Pops a <c>Result</c> and the Future under it and completes that Future with it. Completing one twice is a
+    /// runtime error (FLET2031), never a silently ignored second answer.
+    /// </summary>
+    CompleteFuture,
+
+    /// <summary>
+    /// Pops a value and pushes a Future already completed with it: <c>Ok(value)</c> when the operand is 0, and
+    /// <c>Err(value)</c>, the value being an Error, when it is 1.
+    /// </summary>
+    CompletedFuture,
+
+    /// <summary>
+    /// Pops a callback and the Future under it and registers the callback to receive the Future's
+    /// <c>Result&lt;T, Error&gt;</c>. It is always posted to the scheduler, never run here, even when the Future has
+    /// already completed.
+    /// </summary>
+    FutureThen
 }

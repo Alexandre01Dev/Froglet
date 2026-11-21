@@ -437,10 +437,17 @@ public sealed class TypeAnnotationTests
                 diagnostic.Code is "FLET1214" or "FLET1225" or "FLET1235" or "FLET1258");
         }
 
+        // Future became writable with A8 (a signature, a field or a Future.from executor names it), so it is now in
+        // the published list and the loop above checks it in the form it is offered.
+        Assert.Contains(FletTypeFacts.Future, FletTypeFacts.BuiltInTypeNames);
+        FletCompilationResult future = FletCompilation
+            .Create($"fun f(value: {FletTypeFacts.Future}<Int>): {FletTypeFacts.Future}<Int> {{ return value; }}")
+            .Compile(CreateHost());
+        Assert.True(future.IsSuccess, string.Join(Environment.NewLine, future.Diagnostics));
+
         // Left out because a source file cannot write them; if that changes, they belong in the list.
         foreach ((string name, string written) in new[]
                  {
-                     (FletTypeFacts.Future, $"{FletTypeFacts.Future}<Int>"),
                      (FletTypeFacts.Never, FletTypeFacts.Never),
                  })
         {

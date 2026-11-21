@@ -841,6 +841,16 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 }
                 break;
+            case OpCode.CreateFuture or OpCode.CompleteFuture or OpCode.CompletedFuture or OpCode.FutureThen:
+                // Futures post their continuations to the virtual machine's scheduler and run them through
+                // closures the VM owns; async code stays on the VM until typed IL has a scheduler of its own.
+                failureReason = Fallback(
+                    FletIlFallbackCode.AsyncUnsupported,
+                    $"Opcode '{instruction.OpCode}' belongs to Futures and async functions, which run on the " +
+                    $"virtual machine only, in function '{function.Name}'.",
+                    function,
+                    instruction);
+                return false;
             case OpCode.CreateCollection:
                 string? collectionName = (FletValueKind)instruction.Operand switch
                 {
