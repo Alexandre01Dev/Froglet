@@ -129,6 +129,7 @@ static int32_t *froglet_count_of(void *cell) { return (int32_t *)cell; }
 static uint8_t *froglet_state_of(void *cell, uint8_t type) {
     switch (type) {
         case FROGLET_RECORD:
+        case FROGLET_ENUM:
             return &((FrogletRecord *)cell)->header.collector;
         case FROGLET_LIST:
             return &((FrogletList *)cell)->collector;
@@ -165,7 +166,8 @@ static void froglet_visit_value(FrogletValue value, bool cyclic_only, FrogletVis
 static void froglet_visit_children(
         void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) {
     switch (type) {
-        case FROGLET_RECORD: {
+        case FROGLET_RECORD:
+        case FROGLET_ENUM: {
             FrogletRecord *record = (FrogletRecord *)cell;
             if (record->header.definition->slots != NULL)
                 return;
@@ -213,6 +215,7 @@ static void froglet_visit_children(
 static void froglet_free_cell(void *cell, uint8_t type) {
     switch (type) {
         case FROGLET_RECORD:
+        case FROGLET_ENUM:
             froglet_cell_give_back(cell, froglet_cell_size(((FrogletRecord *)cell)->header.definition));
             return;
         case FROGLET_LIST: {
@@ -309,6 +312,7 @@ void froglet_release_dead(FrogletValue value) {
             froglet_release_list(froglet_as_list(value));
             return;
         case FROGLET_RECORD:
+        case FROGLET_ENUM:
             froglet_release_cell(froglet_as_record(value));
             return;
         default:

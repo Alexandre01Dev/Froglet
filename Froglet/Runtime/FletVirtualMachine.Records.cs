@@ -16,7 +16,16 @@ public sealed partial class FletVirtualMachine
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(expectedTypeName);
         if (resolved.Shape != FletRuntimeTypeCheck.Kind.Unresolved)
             return resolved.Accepts(value);
+        return IsUnresolvedRuntimeValueAssignableTo(module, value, expectedTypeName);
+    }
 
+    /// <summary>
+    /// The full check, for a name whose resolved contract is <see cref="FletRuntimeTypeCheck.Kind.Unresolved"/>.
+    /// Callers that cached the contract come here directly instead of looking the name up again.
+    /// </summary>
+    internal static bool IsUnresolvedRuntimeValueAssignableTo(
+        BytecodeModule module, FletValue value, string expectedTypeName)
+    {
         while (true)
         {
             if (FletTypeFacts.IsNullableType(expectedTypeName))

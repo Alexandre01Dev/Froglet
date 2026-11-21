@@ -112,6 +112,19 @@ deterministically counts every reachable Froglet opcode in basic-block batches w
 positive maximum, reset for each root invocation, and report `FLET5001` when exceeded. The terminal preserves
 `IL instruction budget` and `Budgeted IL instructions` output unchanged.
 
+## Debug a Froglet file or project
+
+Press F5 in a `.flet` file to debug it on the Froglet VM: breakpoints (with conditions, hit counts and log
+messages), step over/into/out, pause, the call stack with typed locals, expandable records, lists, maps and objects,
+read-only watch and hover expressions (calls and assignments are refused), and a stop on uncaught runtime errors.
+`Run > Add Configuration...` offers *Froglet: Debug the current file* and *Froglet: Debug a project*; a project runs
+its manifest's startup entry after the module, like `frog run`.
+
+The adapter is `froglet debug` (the Froglet CLI). The extension finds it through `froglet.debug.adapterPath`, then
+`FROGLET_DAP`, then `froglet` on the PATH, then a repository build of `Tools/FrogletCli`. A debugging session always
+runs on the VM, never the IL or native C tier. `test/e2e/run-debug-e2e.sh` checks the whole path in a real VS Code
+and takes the screenshots used by `Docs/guide/debugging.html`.
+
 ## Source module root
 
 Froglet resolves every source import from the entry file directory, including imports made transitively by another

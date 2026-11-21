@@ -41,6 +41,29 @@ public static class FrogletBuiltInTypes
             "leaves it open."),
         [FletTypeFacts.Map] = new("Map<K, V>",
             "An ordered, mutable map, such as `{name: \"Kat\"}`. `Map<K, V>` fixes the key and value types."),
+        [FletTypeFacts.Set] = new("Set<T>",
+            "A mutable hash set that keeps insertion order, such as `Set<String>()`. Members compare as Map keys do."),
+        [FletTypeFacts.Deque] = new("Deque<T>",
+            "A mutable double-ended queue, such as `Deque<Int>()`: push and pop at both ends in O(1). It is also the " +
+            "queue: `pushBack` then `popFront`."),
+        [FletTypeFacts.PriorityQueue] = new("PriorityQueue<T>",
+            "A mutable min-heap, such as `PriorityQueue<Job>()`: `push(item, priority)`, and `pop()` returns the " +
+            "lowest priority first, ties in push order."),
+        [FletTypeFacts.PersistentList] = new("PersistentList<T>",
+            "An immutable list value, such as `PersistentList<Int>([1, 2])`. Updates return a new list and share the " +
+            "rest: `list = list.add(3)`. Usable in records; equal contents mean equal lists."),
+        [FletTypeFacts.SortedSet] = new("SortedSet<T>",
+            "A mutable set kept in order, such as `SortedSet<Int>()`: `first`, `last`, `floor`, `ceiling` and " +
+            "`range(from, to)` in O(log n). Values are all numbers or all Strings."),
+        [FletTypeFacts.SortedMap] = new("SortedMap<K, V>",
+            "A mutable map ordered by key, such as `SortedMap<Int, String>()`: iterates keys in order and answers " +
+            "`floor`, `ceiling` and `range(from, to)` in O(log n). Keys are all numbers or all Strings."),
+        [FletTypeFacts.SlotMap] = new("SlotMap<T>",
+            "A mutable slot map, such as `SlotMap<Enemy>()`: `insert` returns an Int handle, and `get`, `set` and " +
+            "`remove` by handle are O(1). A removed value's handle stays stale instead of reaching a newer value."),
+        [FletTypeFacts.PersistentMap] = new("PersistentMap<K, V>",
+            "An immutable map value, such as `PersistentMap<String, Int>({hp: 3})`. Updates return a new map: " +
+            "`map = map.set(key, value)`. Iterates in hash order, the same in every run."),
         [FletTypeFacts.ReadList] = new("ReadList<T>",
             "A read-only view of a `List<T>`: reads, indexing, slicing and iteration, but no `add`, `pop` or index " +
             "write. A `List<Int>` is a `ReadList<Int>` and a `ReadList<Number>`."),

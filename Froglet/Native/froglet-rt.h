@@ -252,6 +252,8 @@ typedef enum FrogletKind {
     FROGLET_FLOAT,
     FROGLET_RECORD,
     FROGLET_LIST,
+    /* A boxed enum: a record cell whose definition is its variant's (see the sum types section). */
+    FROGLET_ENUM,
     /* native-objects: a class instance and a function value, both reference counted cells. */
     FROGLET_OBJECT,
     FROGLET_FUNCTION
@@ -300,6 +302,8 @@ typedef enum FrogletCheckShape {
     FROGLET_CHECK_RECORD,
     /* An exact-width numeric contract: `kind` is the FrogletSlotKind of the width, whose range is tested. */
     FROGLET_CHECK_WIDTH,
+    /* An enum: `record` is its first variant's definition and `kind` how many variants follow it. */
+    FROGLET_CHECK_ENUM,
     /*
      * native-objects: an instance of a class the compiler found assignable to the contract, or a function of
      * one signature. Neither adds a member to the struct below — every table in the wild initialises it
@@ -333,6 +337,8 @@ typedef struct FrogletFieldCheck {
 typedef struct FrogletFieldSlot {
     uint16_t offset;
     uint8_t kind;
+    /* For FROGLET_RECORD, the record held inline at this offset, as its value struct; NULL for a scalar. */
+    const struct FrogletRecordDef *record;
 } FrogletFieldSlot;
 
 struct FrogletRecordDef {
@@ -342,8 +348,8 @@ struct FrogletRecordDef {
     /*
      * Zero and NULL mean the uniform layout: fields are FrogletValue, in the flexible array. A typed layout
      * gives the cell's total size and where each field sits. Only records whose every field is a
-     * non-nullable scalar get one today, which is what makes their release trivial — there is nothing in
-     * such a cell to release.
+     * non-nullable scalar, or a non-nullable record with a typed layout of its own held inline, get one,
+     * which is what makes their release trivial — there is nothing in such a cell to release.
      */
     uint16_t cell_size;
     const FrogletFieldSlot *slots;
@@ -731,7 +737,7 @@ static inline double froglet_as_f64(FrogletValue value) {
 }
 
 static inline bool froglet_is_reference(FrogletValue value) {
-    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST ||
+    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST || value.kind == FROGLET_ENUM ||
         value.kind == FROGLET_OBJECT || value.kind == FROGLET_FUNCTION;
 }
 
@@ -780,7 +786,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
     }
     if (value.kind == FROGLET_LIST)
         froglet_release_list(froglet_as_list(value));
-    else if (value.kind == FROGLET_RECORD)
+    else if (value.kind == FROGLET_RECORD || value.kind == FROGLET_ENUM)
         froglet_release_cell(froglet_as_record(value));
     else
         froglet_release_dead(value);
@@ -800,7 +806,7 @@ FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
     }
     if (child.kind == FROGLET_LIST)
         froglet_release_list(froglet_as_list(child));
-    else if (child.kind == FROGLET_RECORD)
+    else if (child.kind == FROGLET_RECORD || child.kind == FROGLET_ENUM)
         froglet_release_cell(froglet_as_record(child));
     else
         froglet_release_dead(child);
@@ -1035,8 +1041,24 @@ static inline FrogletValue froglet_record_new(
  * offsets are aligned, but punning a char* into an int64_t* is the kind of thing the optimiser is entitled
  * to act on, and every compiler folds a fixed-size memcpy into the load or store it is.
  */
-static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const FrogletFieldSlot *slot) {
-    const char *base = (const char *)record + slot->offset;
+/*
+ * A record held inline in another, read out as a cell of its own: what a generic reader — one that does not
+ * know the field's C type — gets for it. The emitted code never comes here for a field it knows, since it
+ * reads the inline struct directly. A cell is the only thing a uniform value can be, so this allocates; and
+ * since no status reaches a field read, running out of memory reads as null, which every typed consumer then
+ * refuses with its own code.
+ */
+static inline FrogletValue froglet_inline_record_read(const FrogletRecordDef *definition, const char *payload) {
+    FrogletStatus status = FROGLET_OK;
+    FrogletValue cell = froglet_record_new_bare(definition, &status);
+    if (froglet_failed(&status))
+        return froglet_null();
+    memcpy((char *)froglet_as_record(cell) + sizeof(FrogletRecordHeader), payload,
+        froglet_cell_size(definition) - sizeof(FrogletRecordHeader));
+    return cell;
+}
+
+static inline FrogletValue froglet_slot_read_at(const char *base, const FrogletFieldSlot *slot) {
     switch (slot->kind) {
         case FROGLET_INTEGER: {
             int64_t value;
@@ -1069,9 +1091,15 @@ static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const 
         FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_UINT64, uint64_t, froglet_from_i64, int64_t)
         FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_FLOAT32, float, froglet_from_f64, double)
 #undef FROGLET_SLOT_READ_WIDTH
+        case FROGLET_RECORD:
+            return froglet_inline_record_read(slot->record, base);
         default:
             return froglet_null();
     }
+}
+
+static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const FrogletFieldSlot *slot) {
+    return froglet_slot_read_at((const char *)record + slot->offset, slot);
 }
 
 static inline void froglet_slot_write(
@@ -1109,6 +1137,11 @@ static inline void froglet_slot_write(
         FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_UINT64, uint64_t, froglet_as_i64)
         FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_FLOAT32, float, froglet_as_f64)
 #undef FROGLET_SLOT_WRITE_WIDTH
+        case FROGLET_RECORD:
+            /* The field's contract was checked before this: the value is a cell of exactly this record. */
+            memcpy(base, (const char *)froglet_as_record(value) + sizeof(FrogletRecordHeader),
+                froglet_cell_size(slot->record) - sizeof(FrogletRecordHeader));
+            break;
         default:
             break;
     }
@@ -1275,6 +1308,15 @@ static inline bool froglet_check_accepts(const FrogletFieldCheck *check, Froglet
             return value.kind == FROGLET_FUNCTION &&
                 (const void *)((const FrogletClosure *)value.payload.reference)->definition->signature ==
                     (const void *)check->record;
+        case FROGLET_CHECK_ENUM: {
+            if (value.kind != FROGLET_ENUM)
+                return false;
+            const FrogletRecordDef *variant = froglet_as_record(value)->header.definition;
+            for (int32_t index = 0; index < check->kind; index++)
+                if (variant == &check->record[index])
+                    return true;
+            return false;
+        }
         case FROGLET_CHECK_WIDTH: {
             /* FletNumericType.Contains: an integer width takes an Integer in its range, Float32 a Float in
              * float's range or not finite. */
@@ -1417,6 +1459,60 @@ static inline double froglet_to_f64(FrogletValue value) {
     return value.kind == FROGLET_INTEGER ? (double)froglet_as_i64(value) : froglet_as_f64(value);
 }
 
+/*
+ * The interpreter's truthiness (FletValue.IsTruthy), for `if`, `while`, `!`, `&&` and `||`: null is false, a
+ * Bool is itself, an Integer is true unless zero, a Float unless its bits are zero — so -0.0 and NaN are true —
+ * and a list unless empty. Every other kind the native runtime holds is true. A kind added to the runtime that
+ * the interpreter treats otherwise (a String, a Map) must be added here with it.
+ */
+static inline bool froglet_f64_truthy(double value) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits != 0;
+}
+
+static inline bool froglet_truthy(FrogletValue value) {
+    switch (value.kind) {
+        case FROGLET_NULL:
+            return false;
+        case FROGLET_BOOL:
+            return froglet_as_bool(value);
+        case FROGLET_INTEGER:
+            return froglet_as_i64(value) != 0;
+        case FROGLET_FLOAT:
+            return froglet_f64_truthy(froglet_as_f64(value));
+        case FROGLET_LIST:
+            return froglet_as_list(value)->count != 0;
+        default:
+            return true;
+    }
+}
+
+static inline bool froglet_equals(FrogletValue left, FrogletValue right);
+
+/*
+ * Two typed payloads of the same record, compared slot by slot where they lie: an inline record is walked in
+ * place rather than read out into a cell. The Float rule is the interpreter's — NaN equals NaN, and the two
+ * zeroes are equal — which is why this is not a memcmp.
+ */
+FROGLET_MAYBE_UNUSED static bool froglet_typed_payload_equals(
+        const FrogletRecordDef *definition, const char *a, const char *b) {
+    for (int32_t index = 0; index < definition->field_count; index++) {
+        const FrogletFieldSlot *slot = &definition->slots[index];
+        size_t at = slot->offset - sizeof(FrogletRecordHeader);
+        if (slot->kind == FROGLET_RECORD) {
+            if (!froglet_typed_payload_equals(slot->record, a + at, b + at))
+                return false;
+            continue;
+        }
+        /* Every scalar slot, whatever its width, is read out as the uniform value the interpreter would
+         * compare: an Int32 widened to an Int, a Float32 to a Float. */
+        if (!froglet_equals(froglet_slot_read_at(a + at, slot), froglet_slot_read_at(b + at, slot)))
+            return false;
+    }
+    return true;
+}
+
 static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
     while (true) {
         /* An Integer and a Float of the same magnitude are equal in Froglet: FletValue.Equals compares two
@@ -1436,7 +1532,10 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
                 return left.payload.bits == right.payload.bits;
             case FROGLET_FLOAT:
                 return froglet_eq_f64(froglet_as_f64(left), froglet_as_f64(right));
+            /* An enum cell is laid out as a record of its payloads under its variant's definition, so the record
+             * walk is the enum rule too: the same variant, then equal payloads. */
             case FROGLET_RECORD:
+            case FROGLET_ENUM:
                 break;
             case FROGLET_LIST:
             /* native-objects: a function value has an identity too; a class instance without an `equals`
@@ -1457,17 +1556,11 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
         if (definition != b->header.definition)
             return false;
 
-        /* A typed cell holds scalars, so there is no nesting to walk: compare each field through its slot,
-         * which keeps the Float rules — NaN equals NaN here, and the two zeroes are equal. */
-        if (definition->slots != NULL) {
-            for (int32_t index = 0; index < definition->field_count; index++) {
-                if (!froglet_equals(
-                        froglet_slot_read(a, &definition->slots[index]),
-                        froglet_slot_read(b, &definition->slots[index])))
-                    return false;
-            }
-            return true;
-        }
+        /* A typed cell holds scalars and inline records: compare them where they lie, which keeps the
+         * Float rules — NaN equals NaN here, and the two zeroes are equal — and allocates nothing. */
+        if (definition->slots != NULL)
+            return froglet_typed_payload_equals(definition,
+                (const char *)a + sizeof(FrogletRecordHeader), (const char *)b + sizeof(FrogletRecordHeader));
 
         for (int32_t index = 1; index < a->header.field_count; index++) {
             if (!froglet_equals(a->fields[index], b->fields[index]))
@@ -1977,5 +2070,182 @@ static inline void froglet_native_list_u64(const FrogletList *list, FrogletStatu
         }
     }
 }
+
+/* ======================================================================================================
+ * BEGIN sum types and errors: enums, Result, Optional, and try/catch/finally/throw.
+ *
+ * An enum whose payloads are all scalars is not a cell at all: the emitter declares a value struct per enum,
+ * a tag and the payload fields, and passes it by value like any C struct, so clang takes it apart into
+ * registers exactly as it does a hand-written tagged union. Nothing for that is needed here.
+ *
+ * What is needed here is the error half. A failure in Froglet — a `throw`, or any runtime error such as an
+ * overflow — is catchable, and it travels natively the way every failure already does: in the FrogletStatus,
+ * out through each function's single epilogue. A `try` body's failures jump to its handler instead of the
+ * epilogue, and that is the only difference. No setjmp, no longjmp: a longjmp out of a frame skips the
+ * releases that frame owes, which on reference-counted values is a leak at best (see
+ * Tools/FrogletBenchmarks/Suite/Kernels/exceptions.longjmp.c, which is also 500 times slower).
+ * ====================================================================================================== */
+
+/* The interpreter's codes for the failures this section introduces. */
+#define FROGLET_ENUM_PAYLOAD "FLET2001"
+#define FROGLET_THROWN_VALUE "FLET4000"
+#define FROGLET_LEAVE_CATCH "FLET9025"
+#define FROGLET_BARE_THROW "FLET9026"
+
+/*
+ * An Error value: what `Error(code, message)` makes and what a catch clause receives. It is the status's own
+ * two fields, so catching a failure is a copy and throwing one is a copy back. Both strings have static
+ * storage duration, as every status string does — a code and a message are literals in the emitted unit or
+ * in this header — so the value owns nothing and needs no release.
+ */
+typedef struct froglet_error_value {
+    const char *code;
+    const char *message;
+} froglet_error_value;
+
+/*
+ * Whether a handler may receive a failure. The interpreter turns every runtime error into a catchable Error,
+ * with four exceptions: running out of memory is a .NET OutOfMemoryException that never reaches its handlers;
+ * a value of the wrong kind in a typed slot is an InvalidOperationException, reported outside every handler;
+ * and LEAVE_CATCH or a bare `throw` with no caught error are returned directly rather than thrown. The
+ * emitter refuses an Error constructed with one of these four codes, so a code alone tells them apart.
+ */
+static inline bool froglet_catchable(const FrogletStatus *status) {
+    /* All four are FLET9xxx codes, so a user's code is told apart by its first characters, not four strcmps:
+       on the exceptions kernel those were half the cost of catching. */
+    const char *code = status->code;
+    if (code[0] != 'F' || code[1] != 'L' || code[2] != 'E' || code[3] != 'T' || code[4] != '9')
+        return true;
+    return strcmp(status->code, FROGLET_OUT_OF_MEMORY) != 0 &&
+        strcmp(status->code, FROGLET_KIND_MISMATCH) != 0 &&
+        strcmp(status->code, FROGLET_LEAVE_CATCH) != 0 &&
+        strcmp(status->code, FROGLET_BARE_THROW) != 0;
+}
+
+/*
+ * FletValue.IsTruthy, for a condition the lowering types as a dynamic value — an enum payload bound by a
+ * match, say. A Float is tested as a double, so -0.0 is false and NaN is true, as in .NET. A string or a map is
+ * truthy when it is not empty; neither is emitted yet, and this must learn their counts when they are.
+ */
+static inline bool froglet_is_truthy(FrogletValue value) {
+    switch (value.kind) {
+        case FROGLET_NULL:
+            return false;
+        case FROGLET_BOOL:
+            return froglet_as_bool(value);
+        case FROGLET_INTEGER:
+            return froglet_as_i64(value) != 0;
+        case FROGLET_FLOAT:
+            return froglet_as_f64(value) != 0;
+        case FROGLET_LIST:
+            return froglet_as_list(value)->count != 0;
+        default:
+            return true;
+    }
+}
+
+/*
+ * Boxed enums. An enum the emitter cannot hold as a value struct — a payload that holds a reference, a nullable
+ * enum, one in an `Any` slot — is a cell: the record layout, uniform fields for the payloads, and for its
+ * definition the variant's own static FrogletRecordDef, one per variant in a table per enum. The variant's
+ * definition carries the payload contracts, so froglet_record_init_field checks them as the virtual machine's
+ * MAKE_ENUM does; releasing and comparing are the record's, since a cell is a cell. The kind is the only
+ * difference, and it is what keeps an enum from passing for a record.
+ */
+static inline FrogletValue froglet_enum_new(const FrogletRecordDef *variant, FrogletStatus *status) {
+    FrogletValue value = froglet_record_new_bare(variant, status);
+    if (value.kind == FROGLET_RECORD)
+        value.kind = FROGLET_ENUM;
+    return value;
+}
+
+static inline bool froglet_is_variant(FrogletValue value, const FrogletRecordDef *variant) {
+    return value.kind == FROGLET_ENUM && froglet_as_record(value)->header.definition == variant;
+}
+
+/* The position of a boxed enum's variant in its enum's table, or -1 when the value is not of that enum. */
+static inline int32_t froglet_variant_index(FrogletValue value, const FrogletRecordDef *variants, int32_t count) {
+    if (value.kind != FROGLET_ENUM)
+        return -1;
+    const FrogletRecordDef *variant = froglet_as_record(value)->header.definition;
+    for (int32_t index = 0; index < count; index++)
+        if (variant == &variants[index])
+            return index;
+    return -1;
+}
+
+/* A payload of a boxed enum, borrowed: valid while the cell is. Only after a payload count check. */
+static inline FrogletValue froglet_enum_payload(FrogletValue value, int32_t index) {
+    return froglet_as_record(value)->fields[index];
+}
+
+static inline bool froglet_enum_has_payload(FrogletValue value, int32_t index) {
+    return value.kind == FROGLET_ENUM && froglet_as_record(value)->header.field_count > index;
+}
+
+/* Ordinal equality of two static strings, which is .NET's string equality for text that encodes to UTF-8. */
+static inline bool froglet_cstr_equals(const char *left, const char *right) {
+    return left == right || strcmp(left, right) == 0;
+}
+
+/*
+ * The caught-error stack, which is the interpreter's `_caughtErrors` reproduced rather than approximated.
+ * A handler pushes the error it receives, LEAVE_CATCH pops it, and a bare `throw` rethrows and pops the top.
+ * The interpreter does not pop on every way out of a catch block — a `return` inside one leaves its entry
+ * behind — so a bare `throw` further out can rethrow an error other than the one its own catch received.
+ * Reproducing the stack is what keeps the native answer equal to the interpreter's in that case too.
+ *
+ * Static per unit, like everything else in this header, because a unit is one thread's code.
+ */
+FROGLET_MAYBE_UNUSED static froglet_error_value *froglet_caught_errors;
+FROGLET_MAYBE_UNUSED static int64_t froglet_caught_count;
+FROGLET_MAYBE_UNUSED static int64_t froglet_caught_capacity;
+
+/* Takes the failure out of the status, which is how a handler starts: the status is clean again. */
+static inline froglet_error_value froglet_catch(FrogletStatus *status) {
+    froglet_error_value caught = { status->code, status->message };
+    status->code = NULL;
+    status->message = NULL;
+    return caught;
+}
+
+static inline bool froglet_caught_push(froglet_error_value error, FrogletStatus *status) {
+    if (froglet_caught_count == froglet_caught_capacity) {
+        int64_t grown = froglet_caught_capacity < 8 ? 8 : froglet_caught_capacity * 2;
+        froglet_error_value *errors = (froglet_error_value *)realloc(
+            froglet_caught_errors, (size_t)grown * sizeof(froglet_error_value));
+        if (errors == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "The caught-error stack could not grow.");
+            return false;
+        }
+        froglet_caught_errors = errors;
+        froglet_caught_capacity = grown;
+    }
+    froglet_caught_errors[froglet_caught_count++] = error;
+    return true;
+}
+
+static inline bool froglet_leave_catch(FrogletStatus *status) {
+    if (froglet_caught_count == 0) {
+        froglet_fail(status, FROGLET_LEAVE_CATCH, "LEAVE_CATCH was executed without an active caught error.");
+        return false;
+    }
+    froglet_caught_count--;
+    return true;
+}
+
+/* A bare `throw`: the top caught error fails again, and leaves the stack. Always reports a failure. */
+static inline void froglet_rethrow(FrogletStatus *status) {
+    if (froglet_caught_count == 0) {
+        froglet_fail(status, FROGLET_BARE_THROW, "A bare throw was executed without an active caught error.");
+        return;
+    }
+    froglet_error_value error = froglet_caught_errors[--froglet_caught_count];
+    froglet_fail(status, error.code, error.message);
+}
+
+/* ====================================================================================================== *
+ * END sum types and errors.
+ * ====================================================================================================== */
 
 #endif /* FROGLET_RT_H */

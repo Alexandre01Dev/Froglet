@@ -47,6 +47,7 @@ internal sealed partial class CFunctionEmitter(
     IReadOnlySet<(int Label, int Local)>? carried = null,
     Func<int, IlValueType?>? calleeReturn = null,
     int entryFunctionId = -1,
+    bool programGlobals = false,
     CObjectModel? objects = null)
 {
     private const string EpilogueLabel = "flet_done";
@@ -283,7 +284,7 @@ internal sealed partial class CFunctionEmitter(
         }
 
         _usedRecords.Add(recordId);
-        value = $"({CValueModel.RecordValueName(recordId)}){{ {string.Join(", ", fields)} }}";
+        value = ByValueLiteral(recordId, fields);
         return true;
     }
 
@@ -460,8 +461,12 @@ internal sealed partial class CFunctionEmitter(
             // lent from the steady local when they are emitted, which may turn out to be none of them; and a
             // loan may be consumed by an operation that reads the list from registers instead, such as an
             // append loop's add.
+            // An Error local too: a finally keeps the pending error in one and rethrows from the caught-error
+            // stack instead, so nothing reads it back.
             bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' && char.IsAsciiDigit(name[1])) ||
-                name.StartsWith("flet_count", StringComparison.Ordinal);
+                name.StartsWith("flet_count", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
+                // A virtual list's elements are written once each, and the program may read only some.
+                name.StartsWith("vl", StringComparison.Ordinal);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
                 .AppendLine(cType == "FrogletValue" ? " = froglet_null();" : IsStructType(cType) ? " = {0};" : " = 0;");
@@ -543,7 +548,10 @@ internal sealed partial class CFunctionEmitter(
         for (int index = _function.EntryPoint; index < typed.EndPoint; index++)
         {
             Instruction instruction = module.Instructions[index];
-            if (instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse)
+            // A jump the lowering proved unreachable is never emitted, so its target would be a label nothing
+            // jumps to — which -Werror rejects. Code after a `return` inside a catch block is the common case.
+            if (instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse &&
+                typed.States[index - _function.EntryPoint] is not null)
                 _labels.Add(instruction.Operand);
         }
     }
@@ -574,6 +582,8 @@ internal sealed partial class CFunctionEmitter(
                 _virtualSlots.Clear();
                 _virtualLocals.Clear();
                 _virtualReferences.Clear();
+                _virtualListLocals.Clear();
+                _virtualListSlots.Clear();
                 ClearObjectSlots(); // native-objects
                 EnterCarriedLabel(index);
                 _reachable = true;
@@ -589,7 +599,7 @@ internal sealed partial class CFunctionEmitter(
 
             if (_fused.Contains(index))
                 continue;
-            if (!TryEmitInstruction(index, module.Instructions[index], state, out reason))
+            if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
                 return false;
             if (module.Instructions[index].OpCode is OpCode.Jump or OpCode.Return)
                 _reachable = false;
@@ -613,6 +623,8 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.LoadLocal:
             {
+                if (TryLoadVirtualList(instruction.Operand, depth))
+                    return true;
                 if (!TryGetPushedType(index, out IlValueType pushed, out reason))
                     return false;
                 IlValueType localType = typed.LocalTypes[instruction.Operand] ?? pushed;
@@ -730,14 +742,9 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.Not:
             {
-                if (!TryPeek(state, depth - 1, out string? source, out reason))
+                if (!TryReadTruth(index, state, depth - 1, "negation", out string? condition, out reason))
                     return false;
-                if (!Effective(state, depth - 1).IsBoolean)
-                {
-                    reason = FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "negation");
-                    return false;
-                }
-                return TryStore(index, depth - 1, $"!{source}", IlValueType.Boolean, owned: false, out reason);
+                return TryStore(index, depth - 1, $"!{condition}", IlValueType.Boolean, owned: false, out reason);
             }
 
             case OpCode.Equal or OpCode.NotEqual or OpCode.Less or OpCode.LessOrEqual
@@ -756,14 +763,8 @@ internal sealed partial class CFunctionEmitter(
             {
                 if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason, survivingDepth: depth - 1))
                     return false;
-                if (!TryPeek(state, depth - 1, out string? condition, out reason))
+                if (!TryReadTruth(index, state, depth - 1, "branch condition", out string? condition, out reason))
                     return false;
-                if (!Effective(state, depth - 1).IsBoolean)
-                {
-                    reason = FletCFallbackReason.UnsupportedType(
-                        Effective(state, depth - 1).DisplayName, "branch condition");
-                    return false;
-                }
                 // The join variables of the target are written only on the path that goes there, and so is
                 // what a loop this jump leaves had deferred.
                 string copies = EmitCarriedCopies(instruction.Operand) + LoopExitCode(index, instruction.Operand, "        ");
@@ -782,9 +783,13 @@ internal sealed partial class CFunctionEmitter(
             }
 
             case OpCode.CreateList:
-                return TryEmitCreateList(index, instruction, state, depth, out reason);
+                if (TryEmitVirtualList(index, instruction, state, depth, out bool virtualList, out reason))
+                    return virtualList || TryEmitCreateList(index, instruction, state, depth, out reason);
+                return false;
 
             case OpCode.GetIndex:
+                if (TryReadVirtualListElement(index, depth, out reason) is { } elementRead)
+                    return elementRead;
                 return TryEmitGetIndex(index, state, depth, out reason);
 
             case OpCode.SetIndex:
@@ -803,7 +808,32 @@ internal sealed partial class CFunctionEmitter(
                 return TryEmitIteration(index, instruction, state, depth, out reason);
 
             case OpCode.GetNativeProperty:
+                if (TryReadVirtualListLength(index, depth, out reason) is { } lengthRead)
+                    return lengthRead;
                 return TryEmitListProperty(index, instruction, state, depth, out reason);
+
+            case OpCode.CheckRangeStep:
+                return TryEmitCheckRangeStep(state, depth, out reason);
+
+            // The end of a program's top-level code: it leaves through the epilogue like a return without a
+            // value, so whatever the top-level code still holds in its slots is released there.
+            case OpCode.Halt:
+                _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
+                return true;
+
+            case OpCode.LoadGlobal:
+                return TryEmitLoadGlobal(index, instruction, state, depth, out reason);
+
+            case OpCode.StoreGlobal:
+                return TryEmitStoreGlobal(instruction, state, depth, out reason);
+
+            case OpCode.ToBoolean:
+            {
+                if (!TryReadTruth(index, state, depth - 1, "a truth value", out string? truth, out reason))
+                    return false;
+                ForgetSlot(depth - 1);
+                return TryStore(index, depth - 1, truth!, IlValueType.Boolean, owned: false, out reason);
+            }
 
             case OpCode.CallNativeMethod:
                 return TryEmitListMethod(index, instruction, state, depth, out reason);
@@ -973,6 +1003,11 @@ internal sealed partial class CFunctionEmitter(
             virtualReceiver.RecordId == instruction.Operand2)
         {
             _virtualSlots.Remove(depth - 1);
+            if (InlineFieldRecord(instruction.Operand2, fieldIndex) is { } inlineRecord)
+            {
+                PushInlineRecord(index, depth - 1, inlineRecord, virtualReceiver.FieldVariables[fieldIndex]);
+                return true;
+            }
             return TryStore(index, depth - 1, virtualReceiver.FieldVariables[fieldIndex],
                 virtualReceiver.FieldTypes[fieldIndex], owned: false, out reason);
         }
@@ -987,6 +1022,11 @@ internal sealed partial class CFunctionEmitter(
         if (TryGetTypedFieldAccess(instruction.Operand2, fieldIndex, receiver!, out IlValueType declared)
             is { } access)
         {
+            if (InlineFieldRecord(instruction.Operand2, fieldIndex) is { } inlineRecord)
+            {
+                PushInlineRecord(index, depth - 1, inlineRecord, access);
+                return true;
+            }
             return TryStore(index, depth - 1, access, declared, owned: false, out reason);
         }
 
@@ -1221,6 +1261,7 @@ internal sealed partial class CFunctionEmitter(
 
     private void ForgetSlot(int depth)
     {
+        _virtualListSlots.Remove(depth);
         _virtualSlots.Remove(depth);
         _scalarSlots.Remove(depth);
         _virtualReferences.Remove(depth);
@@ -1889,6 +1930,8 @@ internal sealed partial class CFunctionEmitter(
         int valueDepth, IlValueType declared, out FletCFallbackReason? reason)
     {
         IlValueType valueType = Effective(state, valueDepth);
+        if (InlineFieldRecord(recordId, fieldIndex) is { } inlineRecord)
+            return TryEmitInlineFieldWrite(recordId, fieldIndex, inlineRecord, target, state, valueDepth, out reason);
         if (!TryPeek(state, valueDepth, out string? value, out reason))
             return false;
 
@@ -2149,6 +2192,11 @@ internal sealed partial class CFunctionEmitter(
         }
 
         string? pushedCType = CValueModel.TryGetCType(module, pushed);
+        if (NumericShape(pushedCType) is { Integer: true } && pushedCType != "int64_t")
+        {
+            pushed = IntegerType;
+            pushedCType = "int64_t";
+        }
         if (CValueModel.TryGetHelperSuffix(pushedCType) is not { } suffix)
         {
             reason = FletCFallbackReason.UnsupportedType(pushed.DisplayName, "arithmetic result");
@@ -2694,6 +2742,23 @@ internal sealed partial class CFunctionEmitter(
             return true;
         }
 
+        // An Int going into a slot the lowering types as an exact-width integer — the result of arithmetic
+        // on UInt8 or Int32 values — stays an Int. The virtual machine computes every integer in 64 bits and
+        // checks a width only where a value meets a contract: a typed local, field, parameter or return. A
+        // narrowing here would fail an intermediate such as `(a * b) % m` that the interpreter accepts, so
+        // the check is deferred to whoever needs the width, through the ordinary checked conversion.
+        if (!owned && expressionType is { } wide && CValueModel.TryGetCType(module, wide) == "int64_t" &&
+            NumericShape(cType) is { Integer: true } && cType != "int64_t")
+        {
+            string wideName = CTypeNames.StackName(depth, "int64_t", owned: true);
+            Declare(wideName, "int64_t", owned: false);
+            if (!string.Equals(wideName, expression, StringComparison.Ordinal))
+                _body.Append("    ").Append(wideName).Append(" = ").Append(expression).AppendLine(";");
+            _scalarSlots[depth] = IntegerType;
+            SetBorrowed(depth, false);
+            return true;
+        }
+
         string converted = expression;
         if (expressionType is { } source && !owned &&
             !TryConvert(expression, source, pushed, out converted!, out reason))
@@ -2781,6 +2846,12 @@ internal sealed partial class CFunctionEmitter(
             return false;
         if (string.Equals(from, to, StringComparison.Ordinal))
             return true;
+        // Enums and Results as value structs: CFunctionEmitter.SumTypes.cs.
+        if (TryConvertSumType(expression, from, to, out string? sum, out reason) is { } handled)
+        {
+            converted = sum;
+            return handled;
+        }
 
         if (to == "FrogletValue")
         {

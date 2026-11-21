@@ -32,7 +32,7 @@ public sealed class CBackendTests
 {
     // The standard library is there because List's members — add, length, removeAt — come from it. The
     // output it would print to goes nowhere: these tests compare results and failure codes, not output.
-    private static readonly FletHost Host = new FletHostBuilder()
+    internal static readonly FletHost Host = new FletHostBuilder()
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
         .Build();
 
@@ -675,6 +675,271 @@ public sealed class CBackendTests
             return values.length;
         }
         """, 3)]
+    // Range loops with a step: positive, negative, a step that does not divide the range, a break and a
+    // continue, and a step computed at runtime that is zero (FLET2505). kernel(1) runs at initialisation.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            for (i in 0..iterations) {
+                if (i % 11 == 0) {
+                    continue;
+                }
+                Int bucket = match (i % 4) { 0 => 3, 1 => 5, 2 => 7, _ => 11 };
+                checksum += if (i % 2 == 0) bucket else 0 - bucket;
+                for (j in 0..10 step 3) {
+                    if (j > 6) {
+                        break;
+                    }
+                    checksum += j;
+                }
+            }
+            return checksum;
+        }
+        """, 500)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            for (i in 20..0 step -3) {
+                total = total * 3 + i;
+            }
+            for (k in 0..iterations step 4) {
+                total += k;
+            }
+            return total;
+        }
+        """, 17)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            for (i in 0..10 step iterations - 3) {
+                total += i;
+            }
+            return total;
+        }
+        """, 3)]
+    // Records holding records, held inline as structs: the suite's nested kernel, equality through nested
+    // fields (NaN equal to NaN, as the interpreter has it), three levels with narrow fields, a list of them,
+    // and an Any rejected by an inline field's contract. (A null literal is still refused natively.)
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Body { position: Vec, velocity: Vec, mass: Int }
+
+        fun advance(body: Body): Body {
+            var position = body.position;
+            return body with { position: Vec(x: position.x + body.velocity.x, y: position.y + body.velocity.y) };
+        }
+
+        fun kernel(iterations: Int): Int {
+            var body = Body(position: Vec(x: 0, y: 0), velocity: Vec(x: 3, y: -2), mass: 5);
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                body = advance(body);
+                if (body.position.x > 1000) {
+                    body = body with { velocity: Vec(x: -3, y: body.velocity.y) };
+                }
+                if (body.position.x < 0) {
+                    body = body with { velocity: Vec(x: 3, y: body.velocity.y) };
+                }
+                if (body.position.y < -1000) {
+                    body = body with { velocity: Vec(x: body.velocity.x, y: 2) };
+                }
+                if (body.position.y > 0) {
+                    body = body with { velocity: Vec(x: body.velocity.x, y: -2) };
+                }
+                checksum += body.position.x + body.mass;
+                index += 1;
+            }
+            return checksum + body.position.y;
+        }
+        """, 2000)]
+    [InlineData("""
+        record Vec { x: Float, y: Float }
+        record Pair { a: Vec, b: Vec }
+        fun kernel(iterations: Int): Int {
+            Float nan = 0.0 / 0.0;
+            var p = Pair(a: Vec(x: nan, y: 1.0), b: Vec(x: 2.0, y: 0.0 - 0.0));
+            var q = Pair(a: Vec(x: nan, y: 1.0), b: Vec(x: 2.0, y: 0.0));
+            Int total = 0;
+            if (p == q) { total += 1; }
+            if (p.a == q.a) { total += 10; }
+            if (p != Pair(a: Vec(x: 1.0, y: 1.0), b: p.b)) { total += 100; }
+            return total + iterations;
+        }
+        """, 3)]
+    [InlineData("""
+        record Flags { active: Bool, weight: Float }
+        record Inner { flags: Flags, count: Int }
+        record Outer { inner: Inner, label: Int, other: Inner }
+        fun bump(o: Outer): Outer {
+            return o with { inner: o.inner with { count: o.inner.count + o.label, flags: Flags(active: !o.inner.flags.active, weight: o.inner.flags.weight * 2.0) } };
+        }
+        fun kernel(iterations: Int): Int {
+            var o = Outer(inner: Inner(flags: Flags(active: true, weight: 0.5), count: 1), label: 3, other: Inner(flags: Flags(active: false, weight: 1.0), count: 7));
+            Int index = 0;
+            while (index < iterations) {
+                o = bump(o);
+                index += 1;
+            }
+            Int lit = if (o.inner.flags.active) 1 else 0;
+            return o.inner.count * 1000 + lit * 100 + o.other.count + (if (o.inner.flags.weight > 100.0) 10 else 0);
+        }
+        """, 9)]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Body { position: Vec, velocity: Vec }
+        fun kernel(iterations: Int): Int {
+            List<Body> bodies = [];
+            Int index = 0;
+            while (index < 20) {
+                bodies.add(Body(position: Vec(x: index, y: 0), velocity: Vec(x: index % 3 - 1, y: 1)));
+                index += 1;
+            }
+            Int step = 0;
+            while (step < iterations) {
+                Int i = 0;
+                while (i < bodies.length) {
+                    var b = bodies[i];
+                    bodies[i] = b with { position: Vec(x: b.position.x + b.velocity.x, y: b.position.y + b.velocity.y) };
+                    i += 1;
+                }
+                step += 1;
+            }
+            Int checksum = 0;
+            for (b in bodies) { checksum += b.position.x * 100 + b.position.y; }
+            return checksum;
+        }
+        """, 6)]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Body { position: Vec, mass: Int }
+        fun kernel(iterations: Int): Int {
+            Any wrong = Vec(x: 1, y: 2);
+            if (iterations > 1) {
+                wrong = 7;
+            }
+            var body = Body(position: wrong, mass: 3);
+            return body.mass + body.position.x;
+        }
+        """, 2)]
+    // Equality through exact-width fields, flat and inline: an Int32 or a Float32 field compares as the
+    // interpreter compares it.
+    [InlineData("""
+        record Small { a: Int32, b: Float32, c: UInt8 }
+        record Holder { small: Small, tag: Int }
+        fun kernel(iterations: Int): Int {
+            var x = Holder(small: Small(a: 7, b: 1.5, c: 200), tag: iterations);
+            var y = Holder(small: Small(a: 7, b: 1.5, c: 200), tag: iterations);
+            var z = Holder(small: Small(a: 8, b: 1.5, c: 200), tag: iterations);
+            Int total = 0;
+            if (x == y) { total += 1; }
+            if (x != z) { total += 10; }
+            if (x.small == y.small) { total += 100; }
+            return total + x.small.c;
+        }
+        """, 3)]
+    // A list literal read back only by constant indices and its length is never built: its elements are
+    // variables. Negative indices count from the end; a list of records reads its fields; an unread element
+    // is fine; and a list that escapes — passed on, written, iterated — is still a real list.
+    [InlineData("""
+        record Box { value: Int, tag: Int }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                var box = Box(value: index % 97, tag: index % 7);
+                var moved = box with { value: box.value + 1 };
+                List<Int> items = [box.value, moved.value, box.tag];
+                checksum += items[0] + items[1] + items[2] + items[-1] * items.length;
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 300)]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        fun kernel(iterations: Int): Int {
+            List<Vec> corners = [Vec(x: 0, y: iterations), Vec(x: iterations, y: 1), Vec(x: 2, y: 2)];
+            return corners[1].x * 100 + corners[0].y + corners[-1].x;
+        }
+        """, 7)]
+    [InlineData("""
+        fun total(values: List<Int>): Int {
+            Int sum = 0;
+            for (value in values) { sum += value; }
+            return sum;
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> kept = [iterations, 2, 3];
+            List<Int> passed = [4, iterations, 6];
+            List<Int> written = [7, 8, 9];
+            written[0] = iterations;
+            return kept[0] + kept[2] + total(passed) * 100 + written[0] * 10000;
+        }
+        """, 5)]
+    // Exact-width arithmetic is done in 64 bits, as the interpreter does it, and narrowed with its check
+    // only where a value meets a width: the suite's widths kernel, an intermediate that leaves the narrow
+    // range but comes back into it, a store that does not fit (FLET2005), and truthiness on every kind.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int32 accumulator = 0;
+            UInt8 small = 0;
+            UInt16 medium = 0;
+            UInt32 large = 0;
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                small = (small + 7) % 251;
+                medium = (medium + small * 3) % 65000;
+                large = (large + medium) % 4000000000;
+                accumulator = accumulator + medium - 32000;
+                if (accumulator > 1000000 || accumulator < -1000000) {
+                    checksum += accumulator;
+                    accumulator = 0;
+                }
+                index += 1;
+            }
+            return checksum + accumulator + small + medium + large;
+        }
+        """, 20000)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            UInt8 a = 200;
+            UInt8 b = 100;
+            UInt8 c = (a * b) % 251;
+            UInt8 d = 0;
+            if (iterations > 2) {
+                d = a + b;
+            }
+            return c + d;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            UInt8 a = 200;
+            UInt8 b = 100;
+            UInt8 d = 0;
+            if (iterations > 2) {
+                d = a + b;
+            }
+            return d;
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Float zero = 0.0;
+            Float negativeZero = 0.0 - 0.0;
+            List<Int> empty = [];
+            List<Int> full = [iterations];
+            if (iterations) { total += 1; }
+            if (!zero) { total += 10; }
+            if (negativeZero) { total += 100; }
+            if (!empty) { total += 1000; }
+            if (full && iterations > 0 || zero) { total += 10000; }
+            return total;
+        }
+        """, 4)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)
@@ -772,6 +1037,138 @@ public sealed class CBackendTests
         FletCCompilationResult emitted = new FletCCompiler(module).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
         Assert.Equal(expected, BuildAndRun(compiler, emitted, argument));
+    }
+
+    // Whole programs: top-level code, globals read and written by functions, a global that holds a list and
+    // one that holds a record, a function reading a global before its initialiser has run (null, as in the
+    // virtual machine), and a failure in top-level code.
+    [Theory]
+    [InlineData("""
+        Int scale = 3;
+        Int counter = 0;
+        fun bump(by: Int): Int {
+            counter = counter + by * scale;
+            return counter;
+        }
+        Int first = bump(2);
+        Int result = bump(first) + counter;
+        """, "result")]
+    [InlineData("""
+        List<Int> values = [1, 2, 3];
+        fun grow(count: Int): Int {
+            Int index = 0;
+            while (index < count) {
+                values.add(index * index);
+                index += 1;
+            }
+            return values.length;
+        }
+        Int grown = grow(5);
+        Int result = grown * 100 + values[7];
+        """, "result")]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        Vec origin = Vec(x: 4, y: 5);
+        fun shifted(by: Int): Vec {
+            return origin with { x: origin.x + by };
+        }
+        Vec moved = shifted(10);
+        Int result = moved.x * 100 + moved.y;
+        """, "result")]
+    [InlineData("""
+        Int total = 0;
+        Int index = 0;
+        while (index < 1000) {
+            total = total + index % 7;
+            index = index + 1;
+        }
+        Int result = total;
+        """, "result")]
+    [InlineData("""
+        Int big = 9223372036854775807;
+        Int result = big + 1;
+        """, "result")]
+    [InlineData("""
+        fun early(): Int {
+            return late + 1;
+        }
+        Int first = early();
+        Int late = 5;
+        Int result = first;
+        """, "result")]
+    public void ANativeProgramGivesTheSameGlobalsAsTheVirtualMachine(string source, string global)
+    {
+        if (FindCCompiler() is not { } compiler)
+            return;
+
+        FletCompilationResult compilation = FletCompilation.Create(source, "program.flet").Compile(Host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        BytecodeModule module = compilation.Module!;
+
+        FletVirtualMachine machine = new(module, Host);
+        FletExecutionResult execution = machine.Execute();
+        string expected = !execution.IsSuccess
+            ? $"error {execution.Error?.Code}"
+            : machine.TryGetGlobal(global, out FletValue value) ? $"ok {value.AsInteger()}" : "missing";
+
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        int globalIndex = module.GlobalNames.ToList().IndexOf(global);
+        Assert.True(globalIndex >= 0);
+        string actual = BuildAndRunProgram(compiler, emitted, globalIndex);
+        Assert.Equal(expected, actual);
+    }
+
+    private static string BuildAndRunProgram(string compiler, FletCCompilationResult emitted, int globalIndex)
+    {
+        string work = Directory.CreateTempSubdirectory("froglet-c-program").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+            File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+            File.WriteAllText(Path.Combine(work, "program.c"), emitted.Source!);
+            File.WriteAllText(Path.Combine(work, "main.c"), $$"""
+                #include "froglet-rt.h"
+                #include <stdio.h>
+                void {{emitted.EntryPointName}}(FrogletStatus *);
+                FrogletValue flet_program_global(int32_t);
+                void flet_program_release(void);
+                int main(void) {
+                    FrogletStatus status = FROGLET_OK;
+                    {{emitted.EntryPointName}}(&status);
+                    char text[64];
+                    if (status.code != NULL)
+                        snprintf(text, sizeof text, "error %s", status.code);
+                    else
+                        snprintf(text, sizeof text, "ok %lld", (long long)froglet_as_i64(flet_program_global({{globalIndex}})));
+                    flet_program_release();
+                    if (froglet_live_cells != 0) {
+                        printf("leaked %llu", (unsigned long long)froglet_live_cells);
+                        return 0;
+                    }
+                    froglet_pool_drain();
+                    printf("%s", text);
+                    return 0;
+                }
+                """);
+            string binary = Path.Combine(work, "program");
+            (int exitCode, string output, string error) build = Execute(
+                compiler,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
+                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
+                    Path.Combine(work, "main.c"), "-o", binary, "-lm"],
+                work);
+            Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");
+            (int exitCode, string output, string error) run = Execute(binary, [], work);
+            Assert.True(run.exitCode == 0, $"The native binary failed:{Environment.NewLine}{run.error}");
+            return run.output.Trim();
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (IOException) { }
+        }
     }
 
     [Fact]
@@ -1047,7 +1444,7 @@ public sealed class CBackendTests
         Assert.NotNull(emitted.FailureReason);
     }
 
-    private static BytecodeModule Compile(string source)
+    internal static BytecodeModule Compile(string source)
     {
         FletCompilationResult compilation = FletCompilation
             // `var` rather than a written type, so the epilogue holds whatever the kernel under test returns.
@@ -1057,7 +1454,7 @@ public sealed class CBackendTests
         return compilation.Module!;
     }
 
-    private static string RunOnVirtualMachine(BytecodeModule module, long argument)
+    internal static string RunOnVirtualMachine(BytecodeModule module, long argument)
     {
         FletVirtualMachine machine = new(module, Host);
         FletExecutionResult initialization = machine.Execute();
@@ -1069,7 +1466,7 @@ public sealed class CBackendTests
     }
 
     /// <summary>Runs <c>kernel</c> as typed IL, rendered in the virtual machine's two shapes.</summary>
-    private static string RunOnIl(BytecodeModule module, long argument)
+    internal static string RunOnIl(BytecodeModule module, long argument)
     {
         FletIlCompilationResult compiled = new FletIlCompiler(module, Host).CompileFunction("kernel");
         Assert.True(compiled.IsSuccess, compiled.FailureReason);
@@ -1083,7 +1480,7 @@ public sealed class CBackendTests
         }
     }
 
-    private static string BuildAndRun(string compiler, FletCCompilationResult emitted, long argument)
+    internal static string BuildAndRun(string compiler, FletCCompilationResult emitted, long argument)
     {
         string work = Directory.CreateTempSubdirectory("froglet-c-backend").FullName;
         try
@@ -1177,7 +1574,7 @@ public sealed class CBackendTests
         return (process.ExitCode, output, error);
     }
 
-    private static string? FindCCompiler()
+    internal static string? FindCCompiler()
     {
         foreach (string candidate in (string[])["clang", "gcc", "cc"])
         {

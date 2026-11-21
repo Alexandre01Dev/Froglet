@@ -11,7 +11,10 @@ internal sealed class FletObject
         Owner = owner;
         ClassDefinition = classDefinition;
         Identity = identity;
-        _fields = classDefinition.Fields.Select(CreateFieldDefault).ToArray();
+        IReadOnlyList<FletField> fields = classDefinition.Fields;
+        _fields = fields.Count == 0 ? [] : new FletValue[fields.Count];
+        for (int index = 0; index < _fields.Length; index++)
+            _fields[index] = CreateFieldDefault(fields[index]);
     }
 
     public FletClass ClassDefinition { get; }
@@ -27,6 +30,9 @@ internal sealed class FletObject
         FletFieldDefaultKind.EmptySet => Owner.CreateEmptyCollection(FletValueKind.Set),
         FletFieldDefaultKind.EmptyDeque => Owner.CreateEmptyCollection(FletValueKind.Deque),
         FletFieldDefaultKind.EmptyPriorityQueue => Owner.CreateEmptyCollection(FletValueKind.PriorityQueue),
+        FletFieldDefaultKind.EmptySortedSet => Owner.CreateEmptyCollection(FletValueKind.SortedSet),
+        FletFieldDefaultKind.EmptySortedMap => Owner.CreateEmptyCollection(FletValueKind.SortedMap),
+        FletFieldDefaultKind.EmptySlotMap => Owner.CreateEmptyCollection(FletValueKind.SlotMap),
         _ => field.DefaultValue
     };
 

@@ -847,9 +847,19 @@ internal sealed class TypedBytecodeLowerer(
                     FletValueKind.Set => FletTypeFacts.Set,
                     FletValueKind.Deque => FletTypeFacts.Deque,
                     FletValueKind.PriorityQueue => FletTypeFacts.PriorityQueue,
+                    FletValueKind.PersistentList => FletTypeFacts.PersistentList,
+                    FletValueKind.PersistentMap => FletTypeFacts.PersistentMap,
+                    FletValueKind.SortedSet => FletTypeFacts.SortedSet,
+                    FletValueKind.SortedMap => FletTypeFacts.SortedMap,
+                    FletValueKind.SlotMap => FletTypeFacts.SlotMap,
                     _ => null
                 };
-                if (collectionName is null)
+                if (instruction.Operand2 == 1 && collectionName is not null &&
+                    !TryPopDynamic(function, instruction, state, out _, out failureReason))
+                {
+                    return false;
+                }
+                if (collectionName is null || instruction.Operand2 is not (0 or 1))
                 {
                     failureReason = Fallback(
                         FletIlFallbackCode.InvalidOperandMetadata,

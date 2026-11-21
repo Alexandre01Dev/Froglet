@@ -1,0 +1,19 @@
+SortedMap<Int, String> timeline = SortedMap<Int, String>();
+timeline[120] = "boss";
+timeline[0] = "start";
+timeline[45] = "chest";
+timeline[90] = "trap";
+timeline[60] = "door";
+
+var now = 70;
+print("last event", timeline.floor(now) ?? -1, "next event", timeline.ceiling(now) ?? -1);
+print("between 40 and 100", timeline.range(40, 100));
+for (time in timeline) {
+    print(time, timeline[time]);
+}
+
+SortedSet<String> visitors = SortedSet<String>();
+for (name in ["toad", "frog", "newt", "frog", "eft"]) {
+    visitors.add(name);
+}
+print(visitors, visitors.first, visitors.last, visitors.length);

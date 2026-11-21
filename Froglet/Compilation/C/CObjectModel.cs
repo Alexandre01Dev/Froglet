@@ -330,10 +330,12 @@ internal sealed partial class CObjectModel
         // Every MakeClosure names the function whose frame its captures come from: the one it sits in. A
         // capture of an upvalue goes one closure further out, to whatever that one captured.
         Dictionary<int, int> creator = [];
-        foreach (int functionId in _functions.Keys)
+        _ = lowered;
+        foreach ((int functionId, TypedFunction typed) in _functions)
         {
-            FletLoweredFunction function = lowered.Functions[functionId];
-            for (int index = function.EntryPoint; index < function.EndPoint; index++)
+            // The typed function's own extent: a program's top-level code has a function id of its own that
+            // the lowered module's table does not.
+            for (int index = typed.Function.EntryPoint; index < typed.EndPoint; index++)
             {
                 Instruction instruction = _module.Instructions[index];
                 if (instruction.OpCode == OpCode.MakeClosure && (uint)instruction.Operand < (uint)_module.Functions.Count)
@@ -484,6 +486,12 @@ internal sealed partial class CObjectModel
 
     internal bool IsCyclicRecord(int recordId) => _cyclicTypes.Contains(RecordNode(recordId));
 
+    /// <summary>Whether a boxed enum of this enum can be on a cycle: a payload that can reach back through a class
+    /// field, a list or a cell.</summary>
+    internal bool IsCyclicEnum(int enumId) => _cyclicTypes.Contains(EnumNode(enumId));
+
+    private static string EnumNode(int enumId) => $"enum:{enumId}";
+
     /// <summary>Whether a closure over these cells can be on a cycle: when one of its cells holds any value.</summary>
     internal bool IsCyclicClosure(int lambdaId)
     {
@@ -542,6 +550,12 @@ internal sealed partial class CObjectModel
             return definition.IsStruct ? null : ClassNode(definition.Id);
         if (CValueModel.TryResolveRecordId(_module, name, out int recordId))
             return RecordNode(recordId);
+        string enumName = FletTypeFacts.TryGetResultTypes(name, out _, out _) ? FletTypeFacts.Result : name;
+        foreach (FletEnumDefinition enumDefinition in _module.Enums)
+        {
+            if (string.Equals(enumDefinition.Name, enumName, StringComparison.Ordinal))
+                return EnumNode(enumDefinition.Id);
+        }
         if (FletTypeFacts.TryGetListElementType(name, out string element))
             return ListNode(element);
         return null;
@@ -569,6 +583,8 @@ internal sealed partial class CObjectModel
         }
         for (int recordId = 0; recordId < _module.Records.Count; recordId++)
             AddNode(RecordNode(recordId));
+        foreach (FletEnumDefinition definition in _module.Enums)
+            AddNode(EnumNode(definition.Id));
 
         List<(string From, string TypeName, bool Mutable)> pending = [];
         foreach (FletClass definition in _module.Classes)
@@ -582,6 +598,16 @@ internal sealed partial class CObjectModel
         {
             foreach (FletRecordFieldDefinition field in _module.Records[recordId].Fields)
                 pending.Add((RecordNode(recordId), field.RuntimeTypeName ?? field.TypeName, false));
+        }
+        // An enum's payloads, like a record's fields, are fixed when it is made: immutable edges.
+        foreach (FletEnumDefinition definition in _module.Enums)
+        {
+            foreach (FletEnumVariantDefinition variant in definition.Variants)
+            {
+                IReadOnlyList<string> payloads = variant.RuntimePayloadTypes ?? variant.PayloadTypes;
+                foreach (string payload in payloads)
+                    pending.Add((EnumNode(definition.Id), payload, false));
+            }
         }
         if (HasDynamicCells)
             pending.Add((FunctionNode, FletTypeFacts.Any, true));

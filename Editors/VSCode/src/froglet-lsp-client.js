@@ -141,4 +141,4 @@ function current() {
   return client;
 }
 
-module.exports = { start, stop, current };
+module.exports = { start, stop, current, readLoginShellPath };

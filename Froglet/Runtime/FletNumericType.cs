@@ -19,7 +19,25 @@ public sealed record FletNumericType
         IsSigned = isSigned;
         MinimumIntegerValue = minimumIntegerValue;
         MaximumIntegerValue = maximumIntegerValue;
+        // A range test on every typed store used to convert the value to decimal and compare twice. The bounds
+        // are fixed, so they are clamped to the Int64 range once; a missing bound accepts nothing, exactly as
+        // the lifted decimal comparison against null did.
+        _hasIntegerBounds = minimumIntegerValue.HasValue && maximumIntegerValue.HasValue &&
+            minimumIntegerValue.Value <= long.MaxValue && maximumIntegerValue.Value >= long.MinValue;
+        if (_hasIntegerBounds)
+        {
+            _minimumInteger = minimumIntegerValue!.Value <= long.MinValue
+                ? long.MinValue
+                : (long)decimal.Ceiling(minimumIntegerValue.Value);
+            _maximumInteger = maximumIntegerValue!.Value >= long.MaxValue
+                ? long.MaxValue
+                : (long)decimal.Floor(maximumIntegerValue.Value);
+        }
     }
+
+    private readonly bool _hasIntegerBounds;
+    private readonly long _minimumInteger;
+    private readonly long _maximumInteger;
 
     public string CanonicalName { get; }
 
@@ -44,8 +62,7 @@ public sealed record FletNumericType
         if (!IsInteger)
             return true;
 
-        decimal decimalValue = value;
-        return decimalValue >= MinimumIntegerValue && decimalValue <= MaximumIntegerValue;
+        return _hasIntegerBounds && value >= _minimumInteger && value <= _maximumInteger;
     }
 
     internal bool Contains(double value)
