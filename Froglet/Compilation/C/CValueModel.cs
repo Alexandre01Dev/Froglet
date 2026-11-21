@@ -213,6 +213,12 @@ internal static class CValueModel
     internal sealed record ListElement(string CType, int RecordId, string DefinitionName, IlValueType ElementType)
     {
         internal bool IsRecord => RecordId >= 0;
+
+        /// <summary>Elements are counted references — objects, functions — rather than values (native-objects).</summary>
+        internal bool HoldsReferences => CType == "FrogletValue";
+
+        /// <summary>Whether the element type can reach back to the list, which makes the list a cycle candidate.</summary>
+        internal bool Cyclic { get; init; }
     }
 
     /// <summary>
@@ -250,7 +256,8 @@ internal static class CValueModel
         string name = element.IsRecord ? $"List<{module.Records[element.RecordId].Name}>" : $"List<{element.CType}>";
         string record = element.IsRecord ? $"&{RecordDefinitionName(element.RecordId)}" : "NULL";
         return $"FROGLET_MAYBE_UNUSED static const FrogletListDef {element.DefinitionName} = " +
-            $"{{ \"{name}\", {kind}, (uint16_t)sizeof({element.CType}), {record} }};";
+            $"{{ \"{name}\", {kind}, (uint16_t)sizeof({element.CType}), {record}, " +
+            $"{(element.HoldsReferences ? "true" : "false")}, {(element.Cyclic ? "true" : "false")} }};";
     }
 
     /// <summary>The member name of one field inside a typed cell.</summary>

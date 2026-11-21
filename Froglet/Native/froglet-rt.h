@@ -251,7 +251,10 @@ typedef enum FrogletKind {
     FROGLET_INTEGER,
     FROGLET_FLOAT,
     FROGLET_RECORD,
-    FROGLET_LIST
+    FROGLET_LIST,
+    /* native-objects: a class instance and a function value, both reference counted cells. */
+    FROGLET_OBJECT,
+    FROGLET_FUNCTION
 } FrogletKind;
 
 /*
@@ -273,7 +276,16 @@ typedef enum FrogletCheckShape {
     FROGLET_CHECK_ANY = 0,
     FROGLET_CHECK_EXACT_KIND,
     FROGLET_CHECK_NUMBER,
-    FROGLET_CHECK_RECORD
+    FROGLET_CHECK_RECORD,
+    /*
+     * native-objects: an instance of a class the compiler found assignable to the contract, or a function of
+     * one signature. Neither adds a member to the struct below — every table in the wild initialises it
+     * positionally, and -Wextra refuses a member left out — so `record` carries a pointer to the contract's
+     * own data instead, converted through void * and back: a FrogletClassSet for a class, the interned
+     * signature text for a function.
+     */
+    FROGLET_CHECK_CLASS,
+    FROGLET_CHECK_FUNCTION
 } FrogletCheckShape;
 
 typedef struct FrogletRecordDef FrogletRecordDef;
@@ -320,7 +332,11 @@ struct FrogletRecordDef {
  */
 typedef struct FrogletRecordHeader {
     int32_t references;
-    int32_t field_count;
+    /* Sixteen bits are plenty for a record's fields, and the two bytes they leave hold the cycle collector's
+     * state for a record that can be on a cycle (native-objects); the header stays 16 bytes. */
+    int16_t field_count;
+    uint8_t collector;
+    uint8_t reserved;
     union {
         const FrogletRecordDef *definition;
         /*
@@ -367,6 +383,10 @@ typedef struct FrogletListDef {
     uint8_t element_kind;
     uint16_t element_size;
     const FrogletRecordDef *record;
+    /* native-objects: elements are FrogletValue references, counted by the list (List<Shape>), and — when
+     * the element type can reach back — the list can be on a reference cycle. Both false for scalars. */
+    bool holds_references;
+    bool cyclic;
 } FrogletListDef;
 
 typedef struct FrogletList {
@@ -380,8 +400,145 @@ typedef struct FrogletList {
     const FrogletListDef *definition;
     /* How many elements fit inline after the cell, fixed at creation; it decides the block's size, and so
      * which pool the block goes back to. */
-    int64_t inline_capacity;
+    int32_t inline_capacity;
+    /* native-objects: the cycle collector's state, for a list that can be on a cycle. */
+    uint8_t collector;
+    uint8_t reserved[3];
 } FrogletList;
+
+/* ==== native-objects: cell layouts and collector entry points ===========================================
+ *
+ * Classes, function values and capture cells are the part of the heap that can form reference cycles
+ * (FROGLET_SPEC.md §2.7): a class's `var` fields, a closure's captured cells and a mutable list can point back
+ * at whatever holds them. Each is a counted cell like a record, and each that can actually reach back is marked
+ * so that the cycle collector below — Bacon and Rajan's synchronous trial deletion — looks at it. A cell that
+ * cannot reach back is never marked, and code made only of such cells never calls the collector.
+ *
+ * The mark lives in two places on purpose. A cell's header says whether it can be on a cycle; a value that
+ * refers to it carries the same answer in its `auxiliary` byte (FROGLET_AUX_CYCLIC), so the release fast path
+ * decides from a register whether a count that dropped without reaching zero needs remembering, and acyclic
+ * code pays one never-taken branch for the existence of the collector. `auxiliary` is free on references: only
+ * a Length, which is not a reference, gives it another meaning.
+ * --------------------------------------------------------------------------------------------------------- */
+
+#define FROGLET_AUX_CYCLIC 0x80u
+
+/* The collector's state byte: a colour in the low two bits, and whether the cell sits in the root buffer. */
+#define FROGLET_COLOR_MASK 0x03u
+#define FROGLET_BLACK 0x00u
+#define FROGLET_GRAY 0x01u
+#define FROGLET_WHITE 0x02u
+#define FROGLET_PURPLE 0x03u
+#define FROGLET_BUFFERED 0x04u
+
+/* A capture cell is never a value, so it has no FrogletKind; the collector names it with this instead. */
+#define FROGLET_CAPTURE_CELL 0xF0u
+
+typedef struct FrogletClassDef FrogletClassDef;
+
+/* A method as the class table stores it. Each call site casts it back to the one type every class it can
+ * reach implements it with, which the compiler checked; `void (*)(void)` is C's portable "any function". */
+typedef void (*FrogletMethod)(void);
+
+/*
+ * A class: its name, the size of its cells, where its counted fields are, its methods by the unit's selector
+ * numbers, and its `equals` hook. Identity is the address, as for records.
+ */
+struct FrogletClassDef {
+    const char *name;
+    uint16_t cell_size;
+    uint16_t reference_count;
+    bool cyclic;
+    const uint16_t *reference_offsets;
+    const FrogletMethod *methods;
+    bool (*equals)(FrogletValue self, FrogletValue other, FrogletStatus *status);
+};
+
+/*
+ * An object's header. Its fields follow, laid out by their declared types — an Int is an int64_t — base class
+ * first, so a subclass's cell starts with its base's. 16 bytes, like a record's, and pooled the same way: the
+ * class pointer sits where a record keeps its definition, which is where a free cell keeps its link.
+ */
+typedef struct FrogletObject {
+    int32_t references;
+    uint8_t collector;
+    /* Set while this object's `equals` hook runs: a hook comparing its own receiver again is refused, as the
+     * virtual machine refuses it (FLET2601). */
+    uint8_t hooks;
+    uint16_t reserved;
+    const FrogletClassDef *klass;
+} FrogletObject;
+
+/*
+ * A captured variable's shared cell. A closure holds the cell, not the value, so a write through either side
+ * is seen by both, and a loop that declares the variable gets a fresh cell per iteration, exactly as the
+ * virtual machine's FreshLocalCell does. A cell whose variable is only ever one scalar type holds that scalar;
+ * one that can hold a reference holds a FrogletValue and is the only kind of cell that can be on a cycle.
+ */
+typedef struct FrogletCell {
+    int32_t references;
+    uint8_t collector;
+    bool dynamic;
+    uint16_t reserved;
+    union {
+        FrogletValue value;
+        int64_t i64;
+        double f64;
+        bool b;
+    } as;
+} FrogletCell;
+
+typedef struct FrogletClosure FrogletClosure;
+
+/*
+ * A function that can be a value: how many arguments it takes, how many cells it captures, its signature —
+ * interned per unit, so a `fun(Int): Int` contract is a pointer comparison — and the entry every unknown call
+ * goes through, which checks and unboxes the arguments and boxes the result.
+ */
+typedef struct FrogletFunctionDef {
+    const char *name;
+    const char *signature;
+    int32_t parameter_count;
+    int32_t capture_count;
+    FrogletValue (*invoke)(FrogletClosure *closure, const FrogletValue *arguments, FrogletStatus *status);
+} FrogletFunctionDef;
+
+struct FrogletClosure {
+    int32_t references;
+    uint8_t collector;
+    uint8_t reserved[3];
+    const FrogletFunctionDef *definition;
+    FrogletCell *captures[];
+};
+
+/* The classes a class contract accepts: the named class and every class the compiler found assignable to it. */
+typedef struct FrogletClassSet {
+    int32_t count;
+    const FrogletClassDef *const *classes;
+} FrogletClassSet;
+
+static inline bool froglet_class_set_contains(const FrogletClassSet *set, const FrogletClassDef *klass) {
+    for (int32_t index = 0; index < set->count; index++)
+        if (set->classes[index] == klass)
+            return true;
+    return false;
+}
+
+/* Defined in froglet-rt.c: remembering a cell whose count dropped, collecting, and freeing a dead cell of a
+ * kind the inline fast path does not handle itself. */
+void froglet_cycle_candidate(void *cell, uint8_t type);
+void froglet_collect_cycles(void);
+void froglet_release_dead(FrogletValue value);
+void froglet_cell_dead(FrogletCell *cell);
+extern size_t froglet_cycle_root_count;
+
+#ifdef FROGLET_TRACK_ALLOCATIONS
+/* Cells remembered as possible cycle roots, and collections run: zero for code that cannot form a cycle. */
+extern uint64_t froglet_cycle_candidates;
+extern uint64_t froglet_cycle_collections;
+#endif
+
+/* ==== end native-objects (early declarations) ============================================================ */
 
 #define FROGLET_OUT_OF_MEMORY "FLET9030"
 #define FROGLET_FIELD_CONTRACT "FLET2005"
@@ -532,7 +689,8 @@ static inline double froglet_as_f64(FrogletValue value) {
 }
 
 static inline bool froglet_is_reference(FrogletValue value) {
-    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST;
+    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST ||
+        value.kind == FROGLET_OBJECT || value.kind == FROGLET_FUNCTION;
 }
 
 static inline FrogletList *froglet_as_list(FrogletValue value) { return (FrogletList *)value.payload.reference; }
@@ -570,12 +728,39 @@ static inline FROGLET_ALWAYS_INLINE void froglet_release(FrogletValue *slot) {
     *slot = froglet_null();
     if (!froglet_is_reference(value))
         return;
-    if (--*froglet_references_of(value) > 0)
+    if (--*froglet_references_of(value) > 0) {
+        /* native-objects: a count that dropped without reaching zero may have left a cycle behind. Only a
+         * cell that can be on one is remembered, and only those carry the mark. */
+        if (value.auxiliary & FROGLET_AUX_CYCLIC)
+            froglet_cycle_candidate(value.payload.reference, value.kind);
         return;
+    }
     if (value.kind == FROGLET_LIST)
         froglet_release_list(froglet_as_list(value));
-    else
+    else if (value.kind == FROGLET_RECORD)
         froglet_release_cell(froglet_as_record(value));
+    else
+        froglet_release_dead(value);
+}
+
+/*
+ * native-objects: releases one count a dying cell held, from the slow path. Not froglet_release, for the
+ * reason given above it: the fast path must stay out of any cycle of calls so clang keeps inlining it.
+ */
+FROGLET_MAYBE_UNUSED static void froglet_release_child(FrogletValue child) {
+    if (!froglet_is_reference(child))
+        return;
+    if (--*froglet_references_of(child) > 0) {
+        if (child.auxiliary & FROGLET_AUX_CYCLIC)
+            froglet_cycle_candidate(child.payload.reference, child.kind);
+        return;
+    }
+    if (child.kind == FROGLET_LIST)
+        froglet_release_list(froglet_as_list(child));
+    else if (child.kind == FROGLET_RECORD)
+        froglet_release_cell(froglet_as_record(child));
+    else
+        froglet_release_dead(child);
 }
 
 /*
@@ -597,12 +782,15 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
             for (int32_t index = 0; index < field_count; index++) {
                 FrogletValue field = record->fields[index];
                 record->fields[index] = froglet_null();
-                if (!froglet_is_reference(field))
+                /* native-objects: anything but a record — a list, an object, a function — is released by
+                 * the general child path, which also remembers a cyclic count that did not reach zero. */
+                if (field.kind != FROGLET_RECORD) {
+                    froglet_release_child(field);
                     continue;
-                if (--*froglet_references_of(field) != 0)
-                    continue;
-                if (field.kind == FROGLET_LIST) {
-                    froglet_release_list(froglet_as_list(field));
+                }
+                if (--*froglet_references_of(field) != 0) {
+                    if (field.auxiliary & FROGLET_AUX_CYCLIC)
+                        froglet_cycle_candidate(field.payload.reference, field.kind);
                     continue;
                 }
                 FrogletRecord *child = froglet_as_record(field);
@@ -612,6 +800,14 @@ FROGLET_MAYBE_UNUSED static void froglet_release_cell(FrogletRecord *record) {
                 else
                     froglet_release_cell(child);
             }
+        }
+
+        /* native-objects: a cell the cycle collector still lists is left for it to free, coloured black —
+         * its buffer would otherwise point at a cell already reused. */
+        if (record->header.collector & FROGLET_BUFFERED) {
+            record->header.collector = FROGLET_BUFFERED | FROGLET_BLACK;
+            record = next;
+            continue;
         }
 
         /* The cell goes back on its free list rather than to the system, up to the cap. Past the cap it is
@@ -639,8 +835,25 @@ static inline size_t froglet_list_block_size(const FrogletListDef *definition, i
  * separate array goes back to the system if the list grew into one, and the cell to its pool.
  */
 FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
+    /* native-objects: a list of references gives each element its count back. */
+    if (list->definition->holds_references) {
+        FrogletValue *items = (FrogletValue *)list->items;
+        int64_t count = list->count;
+        list->count = 0;
+        for (int64_t index = 0; index < count; index++) {
+            FrogletValue item = items[index];
+            items[index] = froglet_null();
+            froglet_release_child(item);
+        }
+    }
     if (list->items != (void *)(list + 1))
         free(list->items);
+    /* native-objects: left for the cycle collector to free when it still lists the list. */
+    if (list->collector & FROGLET_BUFFERED) {
+        list->items = (void *)(list + 1);
+        list->collector = FROGLET_BUFFERED | FROGLET_BLACK;
+        return;
+    }
     FROGLET_ON_DEAD();
     size_t block = froglet_list_block_size(list->definition, list->inline_capacity);
     int32_t pool_class = froglet_pool_class(block);
@@ -746,9 +959,13 @@ static inline FrogletValue froglet_record_new_bare(
 
     FROGLET_ON_LIVE();
     record->header.references = 1;
-    record->header.field_count = definition->field_count;
+    record->header.field_count = (int16_t)definition->field_count;
+    record->header.collector = 0;
+    record->header.reserved = 0;
     record->header.definition = definition;
 
+    /* native-objects: a record that can be on a cycle is marked by the code that builds it, which knows its
+     * type statically; froglet_record_copy and froglet_record_with pass the mark on. */
     FrogletValue value = froglet_null();
     value.payload.reference = record;
     value.kind = FROGLET_RECORD;
@@ -850,13 +1067,16 @@ static inline FrogletValue froglet_list_new(
     list->version = 0;
     list->count = 0;
     list->capacity = capacity;
-    list->inline_capacity = capacity;
+    list->inline_capacity = (int32_t)capacity;
+    list->collector = 0;
+    memset(list->reserved, 0, sizeof list->reserved);
     list->items = (void *)(list + 1);
     list->definition = definition;
 
     FrogletValue value = froglet_null();
     value.payload.reference = list;
     value.kind = FROGLET_LIST;
+    value.auxiliary = definition->cyclic ? FROGLET_AUX_CYCLIC : 0u;
     return value;
 }
 
@@ -970,6 +1190,16 @@ static inline bool froglet_check_accepts(const FrogletFieldCheck *check, Froglet
         case FROGLET_CHECK_RECORD:
             return value.kind == FROGLET_RECORD &&
                 froglet_as_record(value)->header.definition == check->record;
+        /* native-objects: a class contract accepts the classes the compiler found assignable to it; a
+         * function contract, a function whose signature is the same interned text. */
+        case FROGLET_CHECK_CLASS:
+            return value.kind == FROGLET_OBJECT && froglet_class_set_contains(
+                (const FrogletClassSet *)(const void *)check->record,
+                ((const FrogletObject *)value.payload.reference)->klass);
+        case FROGLET_CHECK_FUNCTION:
+            return value.kind == FROGLET_FUNCTION &&
+                (const void *)((const FrogletClosure *)value.payload.reference)->definition->signature ==
+                    (const void *)check->record;
         default:
             return false;
     }
@@ -1029,6 +1259,7 @@ static inline FrogletValue froglet_record_copy(FrogletValue source, FrogletStatu
     FrogletValue copy = froglet_record_new_bare(from->header.definition, status);
     if (froglet_failed(status))
         return copy;
+    copy.auxiliary = source.auxiliary; /* native-objects: the copy can be on a cycle when the original can. */
 
     FrogletRecord *to = froglet_as_record(copy);
     const FrogletRecordDef *definition = from->header.definition;
@@ -1057,6 +1288,7 @@ static inline FrogletValue froglet_record_with(
     FrogletValue updated = froglet_record_new_bare(from->header.definition, status);
     if (froglet_failed(status))
         return updated;
+    updated.auxiliary = source.auxiliary; /* native-objects: as for a copy. */
 
     FrogletRecord *to = froglet_as_record(updated);
     const FrogletRecordDef *definition = from->header.definition;
@@ -1109,6 +1341,10 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
             case FROGLET_RECORD:
                 break;
             case FROGLET_LIST:
+            /* native-objects: a function value has an identity too; a class instance without an `equals`
+             * hook is compared by identity, and a unit with a hook compares through froglet_equals_hooked. */
+            case FROGLET_FUNCTION:
+            case FROGLET_OBJECT:
                 /* A list is mutable and has an identity; FletValue.Equals compares two by reference. */
                 return left.payload.reference == right.payload.reference;
             default:
@@ -1276,5 +1512,257 @@ static inline int64_t froglet_list_index_of_bool(const FrogletList *list, bool v
             return index;
     return -1;
 }
+
+/* ==== native-objects: objects, closures, capture cells ===================================================
+ *
+ * The cells declared near the top, and what the emitted code does with them. The cycle collector itself is
+ * out of line, in froglet-rt.c: it runs rarely, and nothing about it needs inlining.
+ * --------------------------------------------------------------------------------------------------------- */
+
+#define FROGLET_NO_METHOD "FLET2404"
+#define FROGLET_ABSTRACT_METHOD "FLET2405"
+#define FROGLET_FIELD_TYPE "FLET2403"
+#define FROGLET_NOT_A_FUNCTION "FLET2028"
+#define FROGLET_ARGUMENT_COUNT "FLET2029"
+#define FROGLET_HOOK_RECURSION "FLET2601"
+#define FROGLET_RETURN_CONTRACT "FLET2006"
+
+/* A cell from the pool, or from the system: the same free lists records and lists use, by size. */
+static inline void *froglet_cell_take(size_t size, FrogletStatus *status) {
+    int32_t pool_class = froglet_pool_class(size);
+    void *cell;
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool[pool_class] != NULL) {
+        FrogletRecord *pooled = froglet_pool[pool_class];
+        froglet_pool[pool_class] = pooled->header.pool_next;
+        froglet_pool_depth[pool_class]--;
+        FROGLET_ON_REUSE();
+        cell = pooled;
+    } else {
+        cell = malloc(size);
+        if (cell == NULL) {
+            froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet object could not be allocated.");
+            return NULL;
+        }
+        FROGLET_ON_ALLOCATE(size);
+    }
+    FROGLET_ON_LIVE();
+    return cell;
+}
+
+/* Hands a dead cell back to its free list, or to the system past the cap. */
+static inline void froglet_cell_give_back(void *cell, size_t size) {
+    FROGLET_ON_DEAD();
+    int32_t pool_class = froglet_pool_class(size);
+    if (pool_class < FROGLET_POOL_CLASSES && froglet_pool_depth[pool_class] < FROGLET_POOL_CAPACITY) {
+        FrogletRecord *pooled = (FrogletRecord *)cell;
+        pooled->header.pool_next = froglet_pool[pool_class];
+        froglet_pool[pool_class] = pooled;
+        froglet_pool_depth[pool_class]++;
+    } else {
+        free(cell);
+    }
+}
+
+static inline FrogletObject *froglet_as_object(FrogletValue value) { return (FrogletObject *)value.payload.reference; }
+
+static inline FrogletClosure *froglet_as_closure(FrogletValue value) {
+    return (FrogletClosure *)value.payload.reference;
+}
+
+static inline size_t froglet_closure_size(int32_t capture_count) {
+    return sizeof(FrogletClosure) + (size_t)capture_count * sizeof(FrogletCell *);
+}
+
+/*
+ * A new object with every counted field null and a count of one. The emitter writes the declared defaults
+ * straight after, scalars included, so only the counted fields need clearing here: a failure before they are
+ * written must not release whatever the cell's previous tenant left.
+ */
+static inline FrogletValue froglet_object_new(const FrogletClassDef *klass, FrogletStatus *status) {
+    FrogletObject *object = (FrogletObject *)froglet_cell_take(klass->cell_size, status);
+    if (object == NULL)
+        return froglet_null();
+    object->references = 1;
+    object->collector = 0;
+    object->hooks = 0;
+    object->reserved = 0;
+    object->klass = klass;
+    for (uint16_t index = 0; index < klass->reference_count; index++) {
+        FrogletValue empty = froglet_null();
+        memcpy((char *)object + klass->reference_offsets[index], &empty, sizeof empty);
+    }
+
+    FrogletValue value = froglet_null();
+    value.payload.reference = object;
+    value.kind = FROGLET_OBJECT;
+    value.auxiliary = klass->cyclic ? FROGLET_AUX_CYCLIC : 0u;
+    return value;
+}
+
+/* Whether a value is an instance of a class, for the receiver check a dynamic receiver needs. */
+static inline bool froglet_is_object_of(FrogletValue value, const FrogletClassDef *klass) {
+    return value.kind == FROGLET_OBJECT && froglet_as_object(value)->klass == klass;
+}
+
+/*
+ * The method a class implements for a selector, or NULL with the virtual machine's failure: FLET2404 for a
+ * receiver that is not an object or has no such method. A class table entry is NULL exactly where FindMethod
+ * finds nothing or an abstract method; the compiler says which code applies through `abstract_code`.
+ */
+static inline FrogletMethod froglet_method_of(
+        FrogletValue receiver, int32_t selector, FrogletStatus *status) {
+    if (receiver.kind != FROGLET_OBJECT) {
+        froglet_fail(status, FROGLET_NO_METHOD, "Method calls on Froglet objects require an object receiver.");
+        return NULL;
+    }
+    FrogletMethod method = froglet_as_object(receiver)->klass->methods[selector];
+    if (method == NULL)
+        froglet_fail(status, FROGLET_NO_METHOD, "The receiver's class has no such method.");
+    return method;
+}
+
+/* A capture cell holding a scalar, with a count of one: the frame's. */
+static inline FrogletCell *froglet_cell_new(bool dynamic, FrogletStatus *status) {
+    FrogletCell *cell = (FrogletCell *)froglet_cell_take(sizeof(FrogletCell), status);
+    if (cell == NULL)
+        return NULL;
+    cell->references = 1;
+    cell->collector = 0;
+    cell->dynamic = dynamic;
+    cell->reserved = 0;
+    cell->as.value = froglet_null();
+    return cell;
+}
+
+static inline void froglet_cell_retain(FrogletCell *cell) {
+    if (cell != NULL)
+        cell->references++;
+}
+
+/*
+ * Releases a frame's or a closure's hold on a cell. Only a cell holding a reference can be on a cycle, so
+ * only that kind is remembered when its count drops without reaching zero.
+ */
+static inline void froglet_cell_release(FrogletCell **slot) {
+    FrogletCell *cell = *slot;
+    *slot = NULL;
+    if (cell == NULL)
+        return;
+    if (--cell->references > 0) {
+        if (cell->dynamic)
+            froglet_cycle_candidate(cell, FROGLET_CAPTURE_CELL);
+        return;
+    }
+    froglet_cell_dead(cell);
+}
+
+/*
+ * FreshLocalCell: the variable gets a new cell holding the value the old one held, and the old cell stays
+ * with whatever closures captured it. A loop body that declares a captured variable runs this every
+ * iteration, which is what gives each iteration's closures their own variable.
+ */
+static inline bool froglet_cell_fresh(FrogletCell **slot, FrogletStatus *status) {
+    FrogletCell *old = *slot;
+    FrogletCell *fresh = froglet_cell_new(old->dynamic, status);
+    if (fresh == NULL)
+        return false;
+    fresh->as = old->as;
+    if (fresh->dynamic)
+        fresh->as.value = froglet_retain(fresh->as.value);
+    *slot = fresh;
+    froglet_cell_release(&old);
+    return true;
+}
+
+/* Writes a dynamic cell: the cell takes its own count of the value and lets go of the old one. */
+static inline void froglet_cell_assign(FrogletCell *cell, FrogletValue value) {
+    froglet_assign(&cell->as.value, value);
+}
+
+/*
+ * A closure over `capture_count` cells, which the caller then fills with froglet_closure_capture. It can be on
+ * a cycle exactly when one of its cells can: the compiler knows which cells hold references and says so.
+ */
+static inline FrogletValue froglet_closure_new(
+        const FrogletFunctionDef *definition, bool cyclic, FrogletStatus *status) {
+    FrogletClosure *closure = (FrogletClosure *)froglet_cell_take(
+        froglet_closure_size(definition->capture_count), status);
+    if (closure == NULL)
+        return froglet_null();
+    closure->references = 1;
+    closure->collector = 0;
+    memset(closure->reserved, 0, sizeof closure->reserved);
+    closure->definition = definition;
+    for (int32_t index = 0; index < definition->capture_count; index++)
+        closure->captures[index] = NULL;
+
+    FrogletValue value = froglet_null();
+    value.payload.reference = closure;
+    value.kind = FROGLET_FUNCTION;
+    value.auxiliary = cyclic ? FROGLET_AUX_CYCLIC : 0u;
+    return value;
+}
+
+static inline void froglet_closure_capture(FrogletValue closure, int32_t index, FrogletCell *cell) {
+    froglet_cell_retain(cell);
+    froglet_as_closure(closure)->captures[index] = cell;
+}
+
+/*
+ * CallValue's two checks, in the virtual machine's order: the target must be a function (FLET2028), and it
+ * must take as many arguments as the call passes (FLET2029). The closure is returned for the call itself.
+ */
+static inline FrogletClosure *froglet_function_target(
+        FrogletValue target, int32_t argument_count, FrogletStatus *status) {
+    if (target.kind != FROGLET_FUNCTION) {
+        froglet_fail(status, FROGLET_NOT_A_FUNCTION, "The called value is not a function belonging to this runtime.");
+        return NULL;
+    }
+    FrogletClosure *closure = froglet_as_closure(target);
+    if (closure->definition->parameter_count != argument_count) {
+        froglet_fail(status, FROGLET_ARGUMENT_COUNT, "The function takes a different number of arguments.");
+        return NULL;
+    }
+    return closure;
+}
+
+/* ---- lists of references ------------------------------------------------------------------------------- */
+
+/* Overwrites one element of a list of references: the list takes a count of the new value and lets go of
+ * the old one, in that order, so writing an element over itself is safe. */
+static inline void froglet_list_store_reference(FrogletList *list, int64_t slot, FrogletValue value) {
+    froglet_assign(&((FrogletValue *)list->items)[slot], value);
+}
+
+/* Removes an element of a list of references at a checked position, releasing the list's count of it. */
+static inline void froglet_list_remove_reference(FrogletList *list, int64_t slot) {
+    FrogletValue removed = ((FrogletValue *)list->items)[slot];
+    ((FrogletValue *)list->items)[slot] = froglet_null();
+    froglet_list_remove_slot(list, slot);
+    froglet_release(&removed);
+}
+
+/* `clear` on a list of references: every element's count goes back, and the version moves if there was any. */
+static inline void froglet_list_clear_references(FrogletList *list) {
+    int64_t count = list->count;
+    if (count == 0)
+        return;
+    list->count = 0;
+    froglet_list_touch(list);
+    FrogletValue *items = (FrogletValue *)list->items;
+    for (int64_t index = 0; index < count; index++)
+        froglet_release(&items[index]);
+}
+
+/* The first element equal to a value, by froglet_equals, as FletList.IndexOf compares. */
+static inline int64_t froglet_list_index_of_value(const FrogletList *list, FrogletValue value) {
+    const FrogletValue *items = (const FrogletValue *)list->items;
+    for (int64_t index = 0; index < list->count; index++)
+        if (froglet_equals(items[index], value))
+            return index;
+    return -1;
+}
+
+/* ==== end native-objects ================================================================================== */
 
 #endif /* FROGLET_RT_H */
