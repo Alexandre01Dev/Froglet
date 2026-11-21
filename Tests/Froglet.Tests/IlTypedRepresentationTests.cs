@@ -746,6 +746,39 @@ public sealed class IlTypedRepresentationTests
         AssertSameAsVm(source);
     }
 
+    /// <summary>Native functions and String members called through the stack buffer, and their errors.</summary>
+    [Theory]
+    [InlineData("""
+        Int total = 0;
+        Int i = 0;
+        while (i < 50) {
+            String name = "frog" + str(i % 10);
+            String label = "${name}:${i % 7}";
+            total += label.length;
+            if (label.contains("7")) { total += 1; }
+            total += label.indexOf(":");
+            if (label.startsWith("frog1")) { total += 2; }
+            i += 1;
+        }
+        print(str(total));
+        String text = "  Hello Frog  ";
+        print(text.trim().toUpper() + "|" + text.substring(2, 5) + "|" + text.replace("o", "0"));
+        print(str(text.endsWith("  ")) + " " + str(str(3.5)) + " " + str(true));
+        """)]
+    public void DirectNativeCalls_AgreeWithTheVm(string source) => AssertSameAsVm(source);
+
+    [Theory]
+    [InlineData("""
+        String s = "frog";
+        print(s.substring(10, 2));
+        """, "FLET3002")]
+    public void DirectNativeCalls_FailLikeTheVm(string source, string code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
     /// <summary>A long-lived object whose methods read and write its fields allocates nothing per call.</summary>
     [Fact]
     public void MethodCalls_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""

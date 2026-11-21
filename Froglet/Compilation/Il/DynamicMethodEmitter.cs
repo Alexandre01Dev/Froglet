@@ -31,6 +31,9 @@ internal sealed partial class DynamicMethodEmitter(
     /// <summary>The module type being built, for static fields an emission adds as it needs them.</summary>
     private TypeBuilder? _moduleTypeBuilder;
 
+    /// <summary>The module's host field, which direct native member calls hand to the member.</summary>
+    private FieldBuilder? _hostFieldForMembers;
+
     public FletIlCompiledFunction Emit(
         IReadOnlyDictionary<int, TypedFunction> functions,
         int rootFunctionId)
@@ -76,6 +79,7 @@ internal sealed partial class DynamicMethodEmitter(
         FieldBuilder? hostField = host is null
             ? null
             : typeBuilder.DefineField("Host", typeof(FletHost), FieldAttributes.Private | FieldAttributes.Static);
+        _hostFieldForMembers = hostField;
         FieldBuilder contextField = typeBuilder.DefineField(
             "ContextId", typeof(int), FieldAttributes.Private | FieldAttributes.Static);
         _contextObjectField = typeBuilder.DefineField(
@@ -176,6 +180,11 @@ internal sealed partial class DynamicMethodEmitter(
         generatedType.GetField("ContextObject", BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, IlDynamicOperations.GetContext(contextId));
         types?.AttachContext(IlDynamicOperations.GetContext(contextId));
+        foreach ((NativeMemberDescriptor member, FieldBuilder memberField) in _memberFields)
+        {
+            generatedType.GetField(memberField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
+                .SetValue(null, member);
+        }
         foreach ((IlEnumLayout enumLayout, FieldBuilder definitionField) in _enumDefinitionFields)
         {
             generatedType.GetField(definitionField.Name, BindingFlags.NonPublic | BindingFlags.Static)!
@@ -1637,6 +1646,14 @@ internal sealed partial class DynamicMethodEmitter(
             EmitNativeCallWithReferences(il, instruction, state, hostField, contextField, descriptor);
             return;
         }
+        if (instruction.Operand2 is >= 1 and <= 3 &&
+            TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType directReturn) &&
+            (directReturn.IsVoid || directReturn.IsDynamic || directReturn.IsBoolean || directReturn.IsString ||
+             (directReturn.IsNumeric && directReturn.NumericType!.BitWidth == 64)))
+        {
+            EmitDirectNativeCall(il, instruction, state, hostField, directReturn);
+            return;
+        }
         int argumentCount = instruction.Operand2;
         int argumentStart = state.Stack.Count - argumentCount;
         LocalBuilder[] arguments = new LocalBuilder[argumentCount];
@@ -1685,6 +1702,44 @@ internal sealed partial class DynamicMethodEmitter(
         {
             il.Emit(OpCodes.Castclass, returnType.ClrType);
         }
+    }
+
+    /// <summary>
+    /// A native function of one to three arguments called through a stack buffer instead of an object array:
+    /// each argument boxed into a Froglet value as <see cref="IlNativeCallOperations.ToFletValue"/> would, and
+    /// the result converted as <see cref="IlNativeCallOperations.ToClrValue"/> would.
+    /// </summary>
+    private void EmitDirectNativeCall(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        FieldBuilder hostField,
+        IlValueType returnType)
+    {
+        int count = instruction.Operand2;
+        int start = state.Stack.Count - count;
+        LocalBuilder[] arguments = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            EmitConversion(il, state.Stack[start + index], IlValueType.Dynamic);
+            arguments[index] = il.DeclareLocal(typeof(FletValue));
+            il.Emit(OpCodes.Stloc, arguments[index]);
+        }
+        il.Emit(OpCodes.Ldsfld, hostField);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldstr, module.Sources[instruction.SourceIndex].FilePath);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Start);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
+        foreach (LocalBuilder argument in arguments)
+            il.Emit(OpCodes.Ldloc, argument);
+        il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod($"Invoke{count}")!);
+        if (returnType.IsVoid)
+        {
+            il.Emit(OpCodes.Pop);
+            il.Emit(OpCodes.Ldnull);
+            return;
+        }
+        EmitConversion(il, IlValueType.Dynamic, returnType);
     }
 
     private void EmitNativeCallWithReferences(

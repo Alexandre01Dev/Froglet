@@ -1,5 +1,6 @@
 using System.Reflection.Emit;
 using Froglet.Bytecode;
+using Froglet.Hosting;
 using Froglet.Runtime;
 
 namespace Froglet.Compilation.Il;
@@ -582,6 +583,8 @@ internal sealed partial class DynamicMethodEmitter
         FieldBuilder contextField)
     {
         string name = module.Constants[instruction.Operand].AsString();
+        if (TryEmitStringMember(il, instruction, state, result, contextField))
+            return true;
         if (instruction.Operand2 != 1 || state.Stack.Count < 2)
             return false;
         IlValueType argumentType = state.Stack[^1];
@@ -912,6 +915,93 @@ internal sealed partial class DynamicMethodEmitter
         il.Emit(OpCodes.Isinst, layout.BaseType);
         il.Emit(OpCodes.Ldnull);
         il.Emit(OpCodes.Cgt_Un);
+        return true;
+    }
+
+    private readonly Dictionary<NativeMemberDescriptor, FieldBuilder> _memberFields = [];
+
+    /// <summary>A static field of the module holding a native member resolved at compile time.</summary>
+    private FieldBuilder MemberField(NativeMemberDescriptor member)
+    {
+        if (!_memberFields.TryGetValue(member, out FieldBuilder? field))
+        {
+            field = _moduleTypeBuilder!.DefineField(
+                $"Member_{_memberFields.Count}",
+                typeof(NativeMemberDescriptor),
+                System.Reflection.FieldAttributes.Private | System.Reflection.FieldAttributes.Static);
+            _memberFields.Add(member, field);
+        }
+        return field;
+    }
+
+    /// <summary>
+    /// A native method on a receiver statically a String, called directly when the value is a String — whose
+    /// members are the ones resolved here — and through the general path otherwise, null included.
+    /// </summary>
+    private bool TryEmitStringMember(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        int count = instruction.Operand2;
+        if (host is null || _hostFieldForMembers is null || count > 2 || state.Stack.Count < count + 1)
+            return false;
+        IlValueType receiverType = state.Stack[state.Stack.Count - count - 1];
+        if (!(receiverType.IsString || (receiverType.IsDynamic && receiverType.DynamicTypeName == FletTypeFacts.String)))
+            return false;
+        string name = module.Constants[instruction.Operand].AsString();
+        if (!host.TryResolveMember(FletTypeFacts.String, name, out NativeMemberDescriptor? member) ||
+            member!.Kind != NativeMemberKind.Method || count < member.MinimumArguments ||
+            count > member.MaximumArguments || member.Parameters.Any(parameter => parameter.IsReference))
+        {
+            return false;
+        }
+        int start = state.Stack.Count - count;
+        LocalBuilder[] arguments = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            EmitConversion(il, state.Stack[start + index], state.Stack[start + index].Widen());
+            EmitConversion(il, state.Stack[start + index].Widen(), IlValueType.Dynamic);
+            arguments[index] = il.DeclareLocal(typeof(FletValue));
+            il.Emit(OpCodes.Stloc, arguments[index]);
+        }
+        EmitConversion(il, receiverType, IlValueType.Dynamic);
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, receiver);
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Ldc_I4, (int)FletValueKind.String);
+        il.Emit(OpCodes.Ldc_I4_0);
+        il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsKind)));
+        il.Emit(OpCodes.Brfalse, slow);
+        il.Emit(OpCodes.Ldsfld, MemberField(member));
+        il.Emit(OpCodes.Ldsfld, _hostFieldForMembers);
+        il.Emit(OpCodes.Ldstr, module.Sources[instruction.SourceIndex].FilePath);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Start);
+        il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
+        il.Emit(OpCodes.Ldloc, receiver);
+        foreach (LocalBuilder argument in arguments)
+            il.Emit(OpCodes.Ldloc, argument);
+        il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod($"InvokeMember{count}")!);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        foreach (LocalBuilder argument in arguments)
+            il.Emit(OpCodes.Ldloc, argument);
+        FlowState dynamicOperands = state.Clone();
+        for (int index = dynamicOperands.Stack.Count - count - 1; index < dynamicOperands.Stack.Count; index++)
+            dynamicOperands.Stack[index] = IlValueType.Dynamic;
+        EmitNativeMethod(il, instruction, dynamicOperands, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
         return true;
     }
 }
