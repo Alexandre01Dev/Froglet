@@ -25,7 +25,7 @@ namespace Froglet.Runtime;
 /// reference with anything else.
 /// </para>
 /// </remarks>
-public readonly struct FletValue : IEquatable<FletValue>
+public readonly partial struct FletValue : IEquatable<FletValue>
 {
     private readonly long _bits;
     private readonly object? _reference;
@@ -138,6 +138,21 @@ public readonly struct FletValue : IEquatable<FletValue>
 
     internal static FletValue FromPriorityQueue(FletPriorityQueue value) =>
         new(FletValueKind.PriorityQueue, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromPersistentList(FletPersistentList value) =>
+        new(FletValueKind.PersistentList, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromPersistentMap(FletPersistentMap value) =>
+        new(FletValueKind.PersistentMap, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromSortedSet(FletSortedSet value) =>
+        new(FletValueKind.SortedSet, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromSortedMap(FletSortedMap value) =>
+        new(FletValueKind.SortedMap, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromSlotMap(FletSlotMap value) =>
+        new(FletValueKind.SlotMap, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     internal static FletValue FromError(FletRuntimeError value) =>
         new(FletValueKind.Error, reference: value ?? throw new ArgumentNullException(nameof(value)));
@@ -316,12 +331,34 @@ public readonly struct FletValue : IEquatable<FletValue>
         ? (FletPriorityQueue)_reference!
         : throw new InvalidOperationException($"Expected PriorityQueue, found {Kind}.");
 
+    internal FletPersistentList AsPersistentList() => Kind == FletValueKind.PersistentList
+        ? (FletPersistentList)_reference!
+        : throw new InvalidOperationException($"Expected PersistentList, found {Kind}.");
+
+    internal FletPersistentMap AsPersistentMap() => Kind == FletValueKind.PersistentMap
+        ? (FletPersistentMap)_reference!
+        : throw new InvalidOperationException($"Expected PersistentMap, found {Kind}.");
+
+    internal FletSortedSet AsSortedSet() => Kind == FletValueKind.SortedSet
+        ? (FletSortedSet)_reference!
+        : throw new InvalidOperationException($"Expected SortedSet, found {Kind}.");
+
+    internal FletSortedMap AsSortedMap() => Kind == FletValueKind.SortedMap
+        ? (FletSortedMap)_reference!
+        : throw new InvalidOperationException($"Expected SortedMap, found {Kind}.");
+
+    internal FletSlotMap AsSlotMap() => Kind == FletValueKind.SlotMap
+        ? (FletSlotMap)_reference!
+        : throw new InvalidOperationException($"Expected SlotMap, found {Kind}.");
+
     public FletRuntimeError AsError() => Kind == FletValueKind.Error
         ? (FletRuntimeError)_reference!
         : throw new InvalidOperationException($"Expected Error, found {Kind}.");
 
     internal FletReferenceKind ReferenceKind => Kind == FletValueKind.Reference
-        ? (FletReferenceKind)_auxiliary
+        ? (FletReferenceKind)_auxiliary == FletReferenceKind.CompactIndex
+            ? FletReferenceKind.Index
+            : (FletReferenceKind)_auxiliary
         : throw new InvalidOperationException($"Expected Reference, found {Kind}.");
 
     internal int ReferenceSlot => Kind == FletValueKind.Reference
@@ -351,7 +388,9 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal FletIndexReference ReferenceIndex =>
         Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.Index
             ? (FletIndexReference)_reference!
-            : throw new InvalidOperationException("Expected an index reference.");
+            : Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.CompactIndex
+                ? new FletIndexReference(CompactIndexReceiver, FromInteger(_bits))
+                : throw new InvalidOperationException("Expected an index reference.");
 
     internal bool HasSameReferenceTarget(FletValue other)
     {
@@ -382,6 +421,8 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueDisplayContext? existing = _activeDisplayContext;
         if (existing is not null)
             return ToDisplayString(existing, depth: 0);
+        if (TryFormatTopLevelScalar(out string? scalar))
+            return scalar;
 
         FletValueDisplayContext context = new();
         _activeDisplayContext = context;
@@ -417,6 +458,14 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Set => FormatSequence(AsSet(), "Set{", AsSet().Values, "}", context, depth),
             FletValueKind.Deque => FormatSequence(AsDeque(), "Deque[", AsDeque().Values, "]", context, depth),
             FletValueKind.PriorityQueue => FormatPriorityQueue(AsPriorityQueue(), context, depth),
+            FletValueKind.PersistentList =>
+                FormatSequence(AsPersistentList(), "PersistentList[", AsPersistentList(), "]", context, depth),
+            FletValueKind.PersistentMap =>
+                FormatEntries(AsPersistentMap(), "PersistentMap{", AsPersistentMap().Entries, context, depth),
+            FletValueKind.SortedSet => FormatSequence(AsSortedSet(), "SortedSet{", AsSortedSet().Values, "}", context, depth),
+            FletValueKind.SlotMap => FormatSequence(AsSlotMap(), "SlotMap[", AsSlotMap().Values, "]", context, depth),
+            FletValueKind.SortedMap =>
+                FormatEntries(AsSortedMap(), "SortedMap{", AsSortedMap().Entries, context, depth),
             FletValueKind.Error => FormatError(AsError(), context),
             FletValueKind.Reference => context.Append("<ref>"),
             FletValueKind.Function => context.Append("<function>"),
@@ -489,6 +538,38 @@ public readonly struct FletValue : IEquatable<FletValue>
                 continue;
             }
 
+            if (left.Kind == FletValueKind.PersistentList)
+            {
+                FletPersistentList leftList = left.AsPersistentList();
+                FletPersistentList rightList = right.AsPersistentList();
+                if (leftList.Count != rightList.Count)
+                    return false;
+                if (!compared.Add((left._reference!, right._reference!)))
+                    continue;
+                for (int index = 0; index < leftList.Count; index++)
+                    pending.Push((leftList[index], rightList[index]));
+                continue;
+            }
+
+            if (left.Kind == FletValueKind.PersistentMap)
+            {
+                // Not positional: equal maps iterate alike except where whole hashes collide, so each key of the
+                // left one is looked up in the right one and the values are compared pairwise.
+                FletPersistentMap leftMap = left.AsPersistentMap();
+                FletPersistentMap rightMap = right.AsPersistentMap();
+                if (leftMap.Count != rightMap.Count)
+                    return false;
+                if (!compared.Add((left._reference!, right._reference!)))
+                    continue;
+                foreach (KeyValuePair<FletValue, FletValue> entry in leftMap.Entries)
+                {
+                    if (!rightMap.TryGetValue(entry.Key, out FletValue rightValue))
+                        return false;
+                    pending.Push((entry.Value, rightValue));
+                }
+                continue;
+            }
+
             if (!left.EqualsNonStructural(right))
                 return false;
         }
@@ -508,7 +589,8 @@ public readonly struct FletValue : IEquatable<FletValue>
             _bits == other._bits && string.Equals(ReferenceText, other.ReferenceText, StringComparison.Ordinal),
         FletValueKind.Object => AsObject().Owner.AreObjectsEqual(AsObject(), other.AsObject()),
         FletValueKind.List or FletValueKind.Map or FletValueKind.Function or FletValueKind.Future or
-            FletValueKind.Set or FletValueKind.Deque or FletValueKind.PriorityQueue =>
+            FletValueKind.Set or FletValueKind.Deque or FletValueKind.PriorityQueue or FletValueKind.SortedSet or
+            FletValueKind.SortedMap or FletValueKind.SlotMap =>
             ReferenceEquals(_reference, other._reference),
         FletValueKind.Error => Equals(_reference, other._reference),
         FletValueKind.Reference => _auxiliary == other._auxiliary && _bits == other._bits &&
@@ -553,28 +635,45 @@ public readonly struct FletValue : IEquatable<FletValue>
                 continue;
             }
 
-            HashCode hash = new();
-            hash.Add(value.Kind);
-            if (value.Kind == FletValueKind.Record)
-                hash.Add(RuntimeHelpers.GetHashCode(value.AsRecord().Definition));
+            int hash = FletHashing.Seed(value.Kind);
+            switch (value.Kind)
+            {
+                case FletValueKind.Record:
+                    hash = FletHashing.Combine(hash, FletHashing.String(value.AsRecord().RecordName));
+                    break;
+                case FletValueKind.Enum:
+                    hash = FletHashing.Combine(hash, FletHashing.String(value.AsEnum().EnumName));
+                    hash = FletHashing.Combine(hash, FletHashing.String(value.AsEnum().VariantName));
+                    break;
+            }
+
+            IReadOnlyList<FletValue> hashedChildren = GetStructuralChildren(value);
+            if (value.Kind == FletValueKind.PersistentMap)
+            {
+                // Order-independent, like the map's equality: a sum of key-value pair hashes.
+                int sum = 0;
+                for (int index = 0; index < hashedChildren.Count; index += 2)
+                {
+                    sum = unchecked(sum + FletHashing.Combine(
+                        ChildHash(hashedChildren[index], hashes),
+                        ChildHash(hashedChildren[index + 1], hashes)));
+                }
+                hash = FletHashing.Combine(hash, sum);
+            }
             else
             {
-                hash.Add(value.AsEnum().EnumName, StringComparer.Ordinal);
-                hash.Add(value.AsEnum().VariantName, StringComparer.Ordinal);
+                foreach (FletValue child in hashedChildren)
+                    hash = FletHashing.Combine(hash, ChildHash(child, hashes));
             }
-            foreach (FletValue child in GetStructuralChildren(value))
-            {
-                int childHash = IsStructuralComposite(child.Kind)
-                    ? hashes[child._reference!]
-                    : child.GetNonStructuralHashCode();
-                hash.Add(childHash);
-            }
-            hashes[identity] = hash.ToHashCode();
+            hashes[identity] = hash;
             visiting.Remove(identity);
         }
 
         return hashes[_reference!];
     }
+
+    private static int ChildHash(FletValue child, Dictionary<object, int> hashes) =>
+        IsStructuralComposite(child.Kind) ? hashes[child._reference!] : child.GetNonStructuralHashCode();
 
     private int GetNonStructuralHashCode()
     {
@@ -584,18 +683,23 @@ public readonly struct FletValue : IEquatable<FletValue>
         return Kind switch
         {
             FletValueKind.Null => 0,
-            FletValueKind.Bool => HashCode.Combine(Kind, _bits),
+            FletValueKind.Bool => FletHashing.Combine(FletHashing.Seed(Kind), (int)_bits),
             FletValueKind.Integer => AsFloat().GetHashCode(),
-            FletValueKind.String => StringComparer.Ordinal.GetHashCode(ReferenceText!),
+            FletValueKind.String => FletHashing.String(ReferenceText!),
             FletValueKind.Length => AsLength().GetHashCode(),
-            FletValueKind.LengthUnit => HashCode.Combine(Kind, _bits),
-            FletValueKind.NativeObject => HashCode.Combine(Kind, _bits, ReferenceText),
+            FletValueKind.LengthUnit => FletHashing.Combine(FletHashing.Seed(Kind), (int)_bits),
+            FletValueKind.NativeObject => FletHashing.Combine(
+                FletHashing.Combine(FletHashing.Seed(Kind), StableIdentityHash(_bits)),
+                FletHashing.String(ReferenceText!)),
             FletValueKind.Object => AsObject().Owner.GetObjectHashCode(AsObject()),
             FletValueKind.List => StableIdentityHash(AsList().Identity),
             FletValueKind.Map => StableIdentityHash(AsMap().Identity),
             FletValueKind.Set => StableIdentityHash(AsSet().Identity),
             FletValueKind.Deque => StableIdentityHash(AsDeque().Identity),
             FletValueKind.PriorityQueue => StableIdentityHash(AsPriorityQueue().Identity),
+            FletValueKind.SortedSet => StableIdentityHash(AsSortedSet().Identity),
+            FletValueKind.SortedMap => StableIdentityHash(AsSortedMap().Identity),
+            FletValueKind.SlotMap => StableIdentityHash(AsSlotMap().Identity),
             FletValueKind.Error or FletValueKind.Function => _reference!.GetHashCode(),
             FletValueKind.Future => StableIdentityHash(AsFuture().Identity),
             FletValueKind.Reference => HashCode.Combine(
@@ -610,11 +714,14 @@ public readonly struct FletValue : IEquatable<FletValue>
     }
 
     private static bool IsStructuralComposite(FletValueKind kind) =>
-        kind is FletValueKind.Enum or FletValueKind.Record;
+        kind is FletValueKind.Enum or FletValueKind.Record or FletValueKind.PersistentList or
+            FletValueKind.PersistentMap;
 
     // The whole record/enum acyclicity guarantee lives in this one method: structural traversal follows record
-    // fields and enum payloads and nothing else. List, Map, class objects and closures are compared and hashed by
-    // reference identity, so traversal never enters a mutable container and can never come back out through one.
+    // fields, enum payloads and the elements of the persistent collections, and nothing else. All four are immutable
+    // values built from values that already existed, so following them cannot loop. List, Map, Set, Deque,
+    // PriorityQueue, class objects and closures are compared and hashed by reference identity, so traversal never
+    // enters a mutable container and can never come back out through one.
     // That non-traversal is the load-bearing cause, not field immutability: a record *is* reachable from its own
     // List field (see RecordTests), and only the fact that this method refuses to follow that List keeps the
     // record/enum half of the heap a DAG. Widening this switch to a mutable container silently destroys the
@@ -624,6 +731,8 @@ public readonly struct FletValue : IEquatable<FletValue>
     {
         FletValueKind.Enum => value.AsEnum().Payload,
         FletValueKind.Record => value.AsRecord().Fields,
+        FletValueKind.PersistentList => value.AsPersistentList(),
+        FletValueKind.PersistentMap => value.AsPersistentMap().Flattened,
         _ => []
     };
 
@@ -694,6 +803,11 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.Set => AsSet().Count != 0,
         FletValueKind.Deque => AsDeque().Count != 0,
         FletValueKind.PriorityQueue => AsPriorityQueue().Count != 0,
+        FletValueKind.PersistentList => AsPersistentList().Count != 0,
+        FletValueKind.PersistentMap => AsPersistentMap().Count != 0,
+        FletValueKind.SortedSet => AsSortedSet().Count != 0,
+        FletValueKind.SortedMap => AsSortedMap().Count != 0,
+        FletValueKind.SlotMap => AsSlotMap().Count != 0,
         _ => true
     };
 
@@ -877,6 +991,46 @@ public readonly struct FletValue : IEquatable<FletValue>
             }
             if (!context.IsLimited)
                 result.Append(context.Append(close));
+            return result.ToString();
+        }
+        finally
+        {
+            context.LeaveComposite(identity);
+        }
+    }
+
+    private static string FormatEntries(
+        object identity,
+        string open,
+        IEnumerable<KeyValuePair<FletValue, FletValue>> entries,
+        FletValueDisplayContext context,
+        int depth)
+    {
+        if (!context.EnterComposite(identity))
+            return context.Append(open + "...}");
+        try
+        {
+            StringBuilder result = new();
+            result.Append(context.Append(open));
+            bool first = true;
+            foreach (KeyValuePair<FletValue, FletValue> entry in entries)
+            {
+                if (context.IsLimited)
+                    break;
+                if (!first)
+                    result.Append(context.Append(", "));
+                first = false;
+                if (context.IsLimited)
+                    break;
+                result.Append(entry.Key.ToDisplayString(context, depth + 1));
+                if (context.IsLimited)
+                    break;
+                result.Append(context.Append(": "));
+                if (!context.IsLimited)
+                    result.Append(entry.Value.ToDisplayString(context, depth + 1));
+            }
+            if (!context.IsLimited)
+                result.Append(context.Append("}"));
             return result.ToString();
         }
         finally

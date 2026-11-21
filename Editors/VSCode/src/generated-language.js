@@ -382,14 +382,24 @@ module.exports = {
       "Map",
       "Set",
       "Deque",
-      "PriorityQueue"
+      "PriorityQueue",
+      "PersistentList",
+      "PersistentMap",
+      "SortedSet",
+      "SortedMap",
+      "SlotMap"
     ],
     "genericArity": {
       "List": 1,
       "Map": 2,
       "Set": 1,
       "Deque": 1,
-      "PriorityQueue": 1
+      "PriorityQueue": 1,
+      "PersistentList": 1,
+      "PersistentMap": 2,
+      "SortedSet": 1,
+      "SortedMap": 2,
+      "SlotMap": 1
     },
     "mutableVariance": "invariant",
     "rawTypes": "gradual",
@@ -421,7 +431,12 @@ module.exports = {
       "List",
       "Map",
       "Set",
-      "Deque"
+      "Deque",
+      "PersistentList",
+      "PersistentMap",
+      "SortedSet",
+      "SortedMap",
+      "SlotMap"
     ],
     "listIterationValue": "value",
     "mapIterationValue": "key",
@@ -1243,6 +1258,31 @@ module.exports = {
       "name": "PriorityQueue",
       "kind": "builtin",
       "documentation": "Mutable identity-based binary min-heap: the lowest priority pops first, ties in push order."
+    },
+    {
+      "name": "PersistentList",
+      "kind": "builtin",
+      "documentation": "Immutable list value with structural sharing (32-way trie): updates return a new list."
+    },
+    {
+      "name": "PersistentMap",
+      "kind": "builtin",
+      "documentation": "Immutable map value with structural sharing (CHAMP trie): updates return a new map; iterates in hash order."
+    },
+    {
+      "name": "SortedSet",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based set kept in order (B+tree): floor, ceiling and range queries; numbers or Strings."
+    },
+    {
+      "name": "SortedMap",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based map ordered by key (B+tree): floor, ceiling and range queries; numbers or Strings."
+    },
+    {
+      "name": "SlotMap",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based slot map: insert returns a generational Int handle; get, set and remove by handle are O(1)."
     },
     {
       "name": "Optional",
@@ -2370,6 +2410,870 @@ module.exports = {
       "module": "std",
       "interfaceFileName": "std.fleti",
       "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of values in this PersistentList.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "last",
+      "kind": "property",
+      "signature": "last: T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the last value. Fails on an empty PersistentList.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "add",
+      "kind": "method",
+      "signature": "add(value: T): PersistentList",
+      "returnType": "PersistentList",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentList with value appended; this one is unchanged.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to append."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "set",
+      "kind": "method",
+      "signature": "set(index: Int, value: T): PersistentList",
+      "returnType": "PersistentList",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentList with the value at index replaced; this one is unchanged.",
+      "parameters": [
+        {
+          "name": "index",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Zero-based index; negative counts from the end."
+        },
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Replacement value."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "removeLast",
+      "kind": "method",
+      "signature": "removeLast(): PersistentList",
+      "returnType": "PersistentList",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentList without its last value. Fails on an empty PersistentList.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentList",
+      "name": "contains",
+      "kind": "method",
+      "signature": "contains(value: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Returns whether this PersistentList contains value.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of entries in this PersistentMap.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "containsKey",
+      "kind": "method",
+      "signature": "containsKey(key: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether this PersistentMap contains key.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "get",
+      "kind": "method",
+      "signature": "get(key: Any, fallback?: Any): Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the value for key, an optional fallback, or null.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to read."
+        },
+        {
+          "name": "fallback",
+          "type": "Any",
+          "optional": true,
+          "variadic": false,
+          "description": "Value used when missing."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "set",
+      "kind": "method",
+      "signature": "set(key: Any, value: Any): PersistentMap",
+      "returnType": "PersistentMap",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentMap with key bound to value; this one is unchanged.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to store."
+        },
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to store."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "PersistentMap",
+      "name": "remove",
+      "kind": "method",
+      "signature": "remove(key: Any): PersistentMap",
+      "returnType": "PersistentMap",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new PersistentMap without key; this one is unchanged.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to remove."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of values in this SortedSet.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "first",
+      "kind": "property",
+      "signature": "first: T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the smallest value. Fails on an empty SortedSet.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "last",
+      "kind": "property",
+      "signature": "last: T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the largest value. Fails on an empty SortedSet.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "add",
+      "kind": "method",
+      "signature": "add(value: T): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Adds value in order and returns whether it was absent. Values are all numbers or all Strings.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to add."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "remove",
+      "kind": "method",
+      "signature": "remove(value: T): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes value and returns whether it was present.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to remove."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "contains",
+      "kind": "method",
+      "signature": "contains(value: T): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether this SortedSet contains value.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "floor",
+      "kind": "method",
+      "signature": "floor(value: T): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the largest value not above value, or null.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Upper bound, inclusive."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "ceiling",
+      "kind": "method",
+      "signature": "ceiling(value: T): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the smallest value not below value, or null.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Lower bound, inclusive."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "range",
+      "kind": "method",
+      "signature": "range(from: T, to: T): PersistentList",
+      "returnType": "PersistentList",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns the values from from, inclusive, to to, exclusive, in order.",
+      "parameters": [
+        {
+          "name": "from",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Lower bound, inclusive."
+        },
+        {
+          "name": "to",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Upper bound, exclusive."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedSet",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every value from this SortedSet.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of entries in this SortedMap.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "first",
+      "kind": "property",
+      "signature": "first: Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the smallest key. Fails on an empty SortedMap.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "last",
+      "kind": "property",
+      "signature": "last: Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the largest key. Fails on an empty SortedMap.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "containsKey",
+      "kind": "method",
+      "signature": "containsKey(key: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether this SortedMap contains key.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to find."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "get",
+      "kind": "method",
+      "signature": "get(key: Any, fallback?: Any): Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the value for key, an optional fallback, or null.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to read."
+        },
+        {
+          "name": "fallback",
+          "type": "Any",
+          "optional": true,
+          "variadic": false,
+          "description": "Value used when missing."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "set",
+      "kind": "method",
+      "signature": "set(key: Any, value: Any): Any",
+      "returnType": "Any",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Stores a value for key, in key order, and returns the value. Keys are all numbers or all Strings.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to store."
+        },
+        {
+          "name": "value",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to store."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "remove",
+      "kind": "method",
+      "signature": "remove(key: Any): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes key and returns whether it existed.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Key to remove."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "floor",
+      "kind": "method",
+      "signature": "floor(key: Any): Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the largest key not above key, or null.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Upper bound, inclusive."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "ceiling",
+      "kind": "method",
+      "signature": "ceiling(key: Any): Any",
+      "returnType": "Any",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the smallest key not below key, or null.",
+      "parameters": [
+        {
+          "name": "key",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Lower bound, inclusive."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "range",
+      "kind": "method",
+      "signature": "range(from: Any, to: Any): PersistentList",
+      "returnType": "PersistentList",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns the keys from from, inclusive, to to, exclusive, in order.",
+      "parameters": [
+        {
+          "name": "from",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Lower bound, inclusive."
+        },
+        {
+          "name": "to",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "Upper bound, exclusive."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SortedMap",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every entry from this SortedMap.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of live values in this SlotMap.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "insert",
+      "kind": "method",
+      "signature": "insert(value: T): Int",
+      "returnType": "Int",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Adds value and returns its handle, an Int that is never 0.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to add."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "get",
+      "kind": "method",
+      "signature": "get(handle: Int): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the value a handle names, or null when the handle is stale.",
+      "parameters": [
+        {
+          "name": "handle",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Handle returned by insert."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "contains",
+      "kind": "method",
+      "signature": "contains(handle: Int): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether a handle still names a live value.",
+      "parameters": [
+        {
+          "name": "handle",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Handle returned by insert."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "set",
+      "kind": "method",
+      "signature": "set(handle: Int, value: T): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Replaces the value a handle names; returns false, changing nothing, when the handle is stale.",
+      "parameters": [
+        {
+          "name": "handle",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Handle returned by insert."
+        },
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Replacement value."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "remove",
+      "kind": "method",
+      "signature": "remove(handle: Int): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Removes the value a handle names, in O(1), and returns whether it was live.",
+      "parameters": [
+        {
+          "name": "handle",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Handle returned by insert."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "handleAt",
+      "kind": "method",
+      "signature": "handleAt(index: Int): Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the handle of the value at a position in iteration order.",
+      "parameters": [
+        {
+          "name": "index",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Zero-based position."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every value; every handle given out so far becomes stale.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     }
   ],
   "diagnostics": [
@@ -2516,6 +3420,14 @@ module.exports = {
     {
       "code": "FLET1245",
       "summary": "Optional member access requires ?. or a non-null flow check."
+    },
+    {
+      "code": "FLET1249",
+      "summary": "A SortedSet or SortedMap key type is not a number type or String."
+    },
+    {
+      "code": "FLET1259",
+      "summary": "A persistent collection is written in place, or the new collection an update returns is dropped."
     },
     {
       "code": "FLET1260",
@@ -2840,6 +3752,14 @@ module.exports = {
     {
       "code": "FLET2506",
       "summary": "Dynamic List slice step is zero."
+    },
+    {
+      "code": "FLET2509",
+      "summary": "A SlotMap was indexed with a stale handle: its value was removed, or it was never issued."
+    },
+    {
+      "code": "FLET2508",
+      "summary": "A SortedSet or SortedMap was given a key it cannot order: not a number or String, NaN, or the other kind."
     },
     {
       "code": "FLET2507",

@@ -258,8 +258,12 @@ internal sealed partial class BytecodeCompiler
         {
             if (shape.Name == FletTypeFacts.Optional)
                 return new TypeShape(FletTypeFacts.Any, [], true);
-            if (shape.Name is FletTypeFacts.List or FletTypeFacts.Map)
+            if (shape.Name is FletTypeFacts.List or FletTypeFacts.Map ||
+                FletTypeFacts.TryGetElementCollectionType(shape.Name, out _, out _) ||
+                FletTypeFacts.TryGetKeyedCollectionType(shape.Name, out _, out _, out _))
+            {
                 return new TypeShape(shape.Name, [], shape.IsNullable);
+            }
         }
         return shape with
         {
@@ -313,7 +317,8 @@ internal sealed partial class BytecodeCompiler
         if (leftShape is null || rightShape is null || leftShape.IsFunction || rightShape.IsFunction ||
             leftShape.Arguments.Count == 0 || leftShape.Arguments.Count != rightShape.Arguments.Count ||
             !string.Equals(leftShape.Name, rightShape.Name, StringComparison.Ordinal) ||
-            leftShape.Name is FletTypeFacts.List or FletTypeFacts.Map or FletTypeFacts.Optional)
+            leftShape.Name is FletTypeFacts.List or FletTypeFacts.Map or FletTypeFacts.Optional ||
+            IsInvariantCollectionName(leftShape.Name))
         {
             return false;
         }

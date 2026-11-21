@@ -15,7 +15,8 @@ const frogIconIco = await readFile(path.join(repositoryDirectory, "Core/Assets/I
 const frogIconPng = await readFile(path.join(repositoryDirectory, "Core/Assets/Icons/frog_normal.png"));
 
 // The collections whose members the metadata writes over their element type T, where the .fleti says Any.
-const elementCollectionTypes = new Set(["List", "Set", "Deque", "PriorityQueue"]);
+const elementCollectionTypes =
+  new Set(["List", "Set", "Deque", "PriorityQueue", "PersistentList", "SortedSet", "SlotMap"]);
 
 validateMetadata(metadata);
 const interfaceSources = new Map(await Promise.all(metadata.interfaces.modules.map(async (entry) => [
@@ -314,7 +315,9 @@ function validateMetadata(value) {
 
   assert.equal(value.collections.listType, "List");
   assert.equal(value.collections.mapType, "Map");
-  assert.deepEqual(value.collections.genericTypes, ["List", "Map", "Set", "Deque", "PriorityQueue"]);
+  assert.deepEqual(value.collections.genericTypes,
+    ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap",
+      "SlotMap"]);
   assert.equal(value.collections.recursiveTypeReferences, true);
   assert.equal(value.collections.listElementInference, true);
   assert.equal(value.collections.mixedIntFloatElementType, "Float");
@@ -334,7 +337,8 @@ function validateMetadata(value) {
   assert.equal(value.collections.iterationSyntax, "for (item in collection)");
   assert.equal(value.collections.iterationItemType, "Any");
   assert.equal(value.collections.iterationVariableScope, "body");
-  assert.deepEqual(value.collections.supportedIterationTypes, ["List", "Map", "Set", "Deque"]);
+  assert.deepEqual(value.collections.supportedIterationTypes,
+    ["List", "Map", "Set", "Deque", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap"]);
   assert.equal(value.collections.listIterationValue, "value");
   assert.equal(value.collections.mapIterationValue, "key");
   assert.equal(value.collections.evaluateCollectionOnce, true);
@@ -383,8 +387,8 @@ function validateMetadata(value) {
     typeNames.filter((name) => name !== "Sprite").sort(),
     [
       "Any", "Bool", "Byte", "Deque", "Disposable", "Error", "Float", "Float32", "Float64", "Int", "Int16", "Int32", "Int64",
-      "Int8", "List", "Map", "Null", "Number", "Optional", "PriorityQueue", "Set", "String", "UInt16", "UInt32", "UInt64",
-      "UInt8", "Void"
+      "Int8", "List", "Map", "Null", "Number", "Optional", "PersistentList", "PersistentMap", "PriorityQueue", "Set",
+      "SlotMap", "SortedMap", "SortedSet", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
     ],
     "Canonical built-in types must match Froglet."
   );

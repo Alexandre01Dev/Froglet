@@ -1,0 +1,4 @@
+after three ticks SlotMap[Bullet(9, 3), Bullet(13, 1), Bullet(26, 2)]
+second is stale false true
+fourth reused its slot true 99
+live 3 sum of x 134

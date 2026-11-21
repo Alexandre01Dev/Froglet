@@ -1,0 +1,25 @@
+record Bullet { x: Int, speed: Int }
+
+SlotMap<Bullet> bullets = SlotMap();
+var first = bullets.insert(Bullet(x: 0, speed: 3));
+var second = bullets.insert(Bullet(x: 10, speed: 1));
+var third = bullets.insert(Bullet(x: 20, speed: 2));
+
+for (tick in 0..3) {
+    for (index in 0..bullets.length) {
+        var handle = bullets.handleAt(index);
+        var bullet = bullets[handle];
+        bullets[handle] = bullet with { x: bullet.x + bullet.speed };
+    }
+}
+print("after three ticks", bullets);
+
+bullets.remove(second);
+var fourth = bullets.insert(Bullet(x: 99, speed: 0));
+print("second is stale", bullets.contains(second), bullets.get(second) == null);
+print("fourth reused its slot", fourth != second, bullets[fourth].x);
+var total = 0;
+for (bullet in bullets) {
+    total = total + bullet.x;
+}
+print("live", bullets.length, "sum of x", total);

@@ -22,7 +22,7 @@ namespace Froglet.Compilation.C;
 /// no string yet, so accepting it would be a promise the backend could not keep for some input.
 /// </para>
 /// </remarks>
-internal static class CValueModel
+internal static partial class CValueModel
 {
     /// <summary>The C type for a value, or <see langword="null"/> when the runtime has no representation.</summary>
     /// <param name="module">The module, for resolving a dynamic type's written name.</param>
@@ -37,6 +37,8 @@ internal static class CValueModel
             return null;
         if (!type.IsDynamic)
             return CTypeNames.TryGetScalarType(type);
+        if (TryGetSumCType(module, type, atBoundary) is { } sum)
+            return sum;
         if (!IsRepresentableDynamic(module, type.DynamicTypeName, atBoundary))
             return null;
 

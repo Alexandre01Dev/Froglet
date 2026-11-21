@@ -146,7 +146,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Mots-clés indexés</span>
         </a>
         <a class="stat" href="#types">
-          <span class="stat-value">28</span>
+          <span class="stat-value">33</span>
           <span class="stat-label">Types indexés ici</span>
         </a>
         <a class="stat" href="#api-native">
@@ -154,7 +154,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Fonctions natives indexées</span>
         </a>
         <a class="stat" href="#membres">
-          <span class="stat-value">55</span>
+          <span class="stat-value">95</span>
           <span class="stat-label">Membres de types indexés</span>
         </a>
         <a class="stat" href="#evenements">
@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">141</span>
+          <span class="stat-value">145</span>
           <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 28 types et 141 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 33 types et 145 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -402,6 +402,22 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           </header>
           <p class="doc">Allocation-free explicit view of T? with hasValue, value, and orElse presence operations.</p>
         </article>
+        <article class="symbol compact" id="type-persistentlist"
+                 data-search="persistentlist immutable list value with structural sharing (32-way trie): updates return a new list.">
+          <header>
+            <h3><a class="anchor" href="#type-persistentlist">PersistentList</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Immutable list value with structural sharing (32-way trie): updates return a new list.</p>
+        </article>
+        <article class="symbol compact" id="type-persistentmap"
+                 data-search="persistentmap immutable map value with structural sharing (champ trie): updates return a new map; iterates in hash order.">
+          <header>
+            <h3><a class="anchor" href="#type-persistentmap">PersistentMap</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Immutable map value with structural sharing (CHAMP trie): updates return a new map; iterates in hash order.</p>
+        </article>
         <article class="symbol compact" id="type-priorityqueue"
                  data-search="priorityqueue mutable identity-based binary min-heap: the lowest priority pops first, ties in push order.">
           <header>
@@ -417,6 +433,30 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
             <div class="badges"><span class="badge badge-muted">intégré</span></div>
           </header>
           <p class="doc">Mutable identity-based insertion-ordered hash set; members compare as Map keys do.</p>
+        </article>
+        <article class="symbol compact" id="type-slotmap"
+                 data-search="slotmap mutable identity-based slot map: insert returns a generational int handle; get, set and remove by handle are o(1).">
+          <header>
+            <h3><a class="anchor" href="#type-slotmap">SlotMap</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Mutable identity-based slot map: insert returns a generational Int handle; get, set and remove by handle are O(1).</p>
+        </article>
+        <article class="symbol compact" id="type-sortedmap"
+                 data-search="sortedmap mutable identity-based map ordered by key (b+tree): floor, ceiling and range queries; numbers or strings.">
+          <header>
+            <h3><a class="anchor" href="#type-sortedmap">SortedMap</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Mutable identity-based map ordered by key (B+tree): floor, ceiling and range queries; numbers or Strings.</p>
+        </article>
+        <article class="symbol compact" id="type-sortedset"
+                 data-search="sortedset mutable identity-based set kept in order (b+tree): floor, ceiling and range queries; numbers or strings.">
+          <header>
+            <h3><a class="anchor" href="#type-sortedset">SortedSet</a></h3>
+            <div class="badges"><span class="badge badge-muted">intégré</span></div>
+          </header>
+          <p class="doc">Mutable identity-based set kept in order (B+tree): floor, ceiling and range queries; numbers or Strings.</p>
         </article>
         <article class="symbol compact" id="type-sprite"
                  data-search="sprite opaque frogengine sprite engine object.">
@@ -1473,6 +1513,211 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       </article>
       </div>
       <div class="module">
+        <h3 id="membres-persistentlist"><code>PersistentList</code>
+          <span class="count">6</span></h3>
+
+      <article class="symbol" id="m-persistentlist-add" data-search="add add(value: t): persistentlist returns a new persistentlist with value appended; this one is unchanged.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentlist-add">add</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>add(value: T): PersistentList</code></pre>
+        <p class="doc">Returns a new PersistentList with value appended; this one is unchanged.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Value to append.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-persistentlist-contains" data-search="contains contains(value: any): bool returns whether this persistentlist contains value.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentlist-contains">contains</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>contains(value: Any): Bool</code></pre>
+        <p class="doc">Returns whether this PersistentList contains value.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Value to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-persistentlist-last" data-search="last last: t returns the last value. fails on an empty persistentlist.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentlist-last">last</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>last: T</code></pre>
+        <p class="doc">Returns the last value. Fails on an empty PersistentList.</p>
+
+      </article>
+      <article class="symbol" id="m-persistentlist-length" data-search="length length: int returns the number of values in this persistentlist.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentlist-length">length</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>length: Int</code></pre>
+        <p class="doc">Returns the number of values in this PersistentList.</p>
+
+      </article>
+      <article class="symbol" id="m-persistentlist-removelast" data-search="removelast removelast(): persistentlist returns a new persistentlist without its last value. fails on an empty persistentlist.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentlist-removelast">removeLast</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>removeLast(): PersistentList</code></pre>
+        <p class="doc">Returns a new PersistentList without its last value. Fails on an empty PersistentList.</p>
+
+      </article>
+      <article class="symbol" id="m-persistentlist-set" data-search="set set(index: int, value: t): persistentlist returns a new persistentlist with the value at index replaced; this one is unchanged.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentlist-set">set</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>set(index: Int, value: T): PersistentList</code></pre>
+        <p class="doc">Returns a new PersistentList with the value at index replaced; this one is unchanged.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>index</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Zero-based index; negative counts from the end.</td>
+          </tr>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Replacement value.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-persistentmap"><code>PersistentMap</code>
+          <span class="count">5</span></h3>
+
+      <article class="symbol" id="m-persistentmap-containskey" data-search="containskey containskey(key: any): bool returns whether this persistentmap contains key.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentmap-containskey">containsKey</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>containsKey(key: Any): Bool</code></pre>
+        <p class="doc">Returns whether this PersistentMap contains key.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-persistentmap-get" data-search="get get(key: any, fallback?: any): any returns the value for key, an optional fallback, or null.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentmap-get">get</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>get(key: Any, fallback?: Any): Any</code></pre>
+        <p class="doc">Returns the value for key, an optional fallback, or null.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to read.</td>
+          </tr>
+          <tr>
+            <td><code>fallback</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Any</code></td>
+            <td>Value used when missing.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-persistentmap-length" data-search="length length: int returns the number of entries in this persistentmap.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentmap-length">length</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>length: Int</code></pre>
+        <p class="doc">Returns the number of entries in this PersistentMap.</p>
+
+      </article>
+      <article class="symbol" id="m-persistentmap-remove" data-search="remove remove(key: any): persistentmap returns a new persistentmap without key; this one is unchanged.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentmap-remove">remove</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>remove(key: Any): PersistentMap</code></pre>
+        <p class="doc">Returns a new PersistentMap without key; this one is unchanged.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to remove.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-persistentmap-set" data-search="set set(key: any, value: any): persistentmap returns a new persistentmap with key bound to value; this one is unchanged.">
+        <header>
+          <h3><a class="anchor" href="#m-persistentmap-set">set</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>set(key: Any, value: Any): PersistentMap</code></pre>
+        <p class="doc">Returns a new PersistentMap with key bound to value; this one is unchanged.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to store.</td>
+          </tr>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Value to store.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
         <h3 id="membres-priorityqueue"><code>PriorityQueue</code>
           <span class="count">5</span></h3>
 
@@ -1609,6 +1854,526 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
       <article class="symbol" id="m-set-remove" data-search="remove remove(value: t): bool removes value and returns whether it was present.">
         <header>
           <h3><a class="anchor" href="#m-set-remove">remove</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>remove(value: T): Bool</code></pre>
+        <p class="doc">Removes value and returns whether it was present.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Value to remove.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-slotmap"><code>SlotMap</code>
+          <span class="count">8</span></h3>
+
+      <article class="symbol" id="m-slotmap-clear" data-search="clear clear(): void removes every value; every handle given out so far becomes stale.">
+        <header>
+          <h3><a class="anchor" href="#m-slotmap-clear">clear</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>clear(): Void</code></pre>
+        <p class="doc">Removes every value; every handle given out so far becomes stale.</p>
+
+      </article>
+      <article class="symbol" id="m-slotmap-contains" data-search="contains contains(handle: int): bool returns whether a handle still names a live value.">
+        <header>
+          <h3><a class="anchor" href="#m-slotmap-contains">contains</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>contains(handle: Int): Bool</code></pre>
+        <p class="doc">Returns whether a handle still names a live value.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>handle</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Handle returned by insert.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-slotmap-get" data-search="get get(handle: int): t returns the value a handle names, or null when the handle is stale.">
+        <header>
+          <h3><a class="anchor" href="#m-slotmap-get">get</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>get(handle: Int): T</code></pre>
+        <p class="doc">Returns the value a handle names, or null when the handle is stale.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>handle</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Handle returned by insert.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-slotmap-handleat" data-search="handleat handleat(index: int): int returns the handle of the value at a position in iteration order.">
+        <header>
+          <h3><a class="anchor" href="#m-slotmap-handleat">handleAt</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>handleAt(index: Int): Int</code></pre>
+        <p class="doc">Returns the handle of the value at a position in iteration order.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>index</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Zero-based position.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-slotmap-insert" data-search="insert insert(value: t): int adds value and returns its handle, an int that is never 0.">
+        <header>
+          <h3><a class="anchor" href="#m-slotmap-insert">insert</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>insert(value: T): Int</code></pre>
+        <p class="doc">Adds value and returns its handle, an Int that is never 0.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Value to add.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-slotmap-length" data-search="length length: int returns the number of live values in this slotmap.">
+        <header>
+          <h3><a class="anchor" href="#m-slotmap-length">length</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>length: Int</code></pre>
+        <p class="doc">Returns the number of live values in this SlotMap.</p>
+
+      </article>
+      <article class="symbol" id="m-slotmap-remove" data-search="remove remove(handle: int): bool removes the value a handle names, in o(1), and returns whether it was live.">
+        <header>
+          <h3><a class="anchor" href="#m-slotmap-remove">remove</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>remove(handle: Int): Bool</code></pre>
+        <p class="doc">Removes the value a handle names, in O(1), and returns whether it was live.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>handle</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Handle returned by insert.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-slotmap-set" data-search="set set(handle: int, value: t): bool replaces the value a handle names; returns false, changing nothing, when the handle is stale.">
+        <header>
+          <h3><a class="anchor" href="#m-slotmap-set">set</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>set(handle: Int, value: T): Bool</code></pre>
+        <p class="doc">Replaces the value a handle names; returns false, changing nothing, when the handle is stale.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>handle</code></td>
+            <td><code class="type">Int</code></td>
+            <td>Handle returned by insert.</td>
+          </tr>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Replacement value.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-sortedmap"><code>SortedMap</code>
+          <span class="count">11</span></h3>
+
+      <article class="symbol" id="m-sortedmap-ceiling" data-search="ceiling ceiling(key: any): any returns the smallest key not below key, or null.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-ceiling">ceiling</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>ceiling(key: Any): Any</code></pre>
+        <p class="doc">Returns the smallest key not below key, or null.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Lower bound, inclusive.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedmap-clear" data-search="clear clear(): void removes every entry from this sortedmap.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-clear">clear</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>clear(): Void</code></pre>
+        <p class="doc">Removes every entry from this SortedMap.</p>
+
+      </article>
+      <article class="symbol" id="m-sortedmap-containskey" data-search="containskey containskey(key: any): bool returns whether this sortedmap contains key.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-containskey">containsKey</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>containsKey(key: Any): Bool</code></pre>
+        <p class="doc">Returns whether this SortedMap contains key.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedmap-first" data-search="first first: any returns the smallest key. fails on an empty sortedmap.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-first">first</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>first: Any</code></pre>
+        <p class="doc">Returns the smallest key. Fails on an empty SortedMap.</p>
+
+      </article>
+      <article class="symbol" id="m-sortedmap-floor" data-search="floor floor(key: any): any returns the largest key not above key, or null.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-floor">floor</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>floor(key: Any): Any</code></pre>
+        <p class="doc">Returns the largest key not above key, or null.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Upper bound, inclusive.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedmap-get" data-search="get get(key: any, fallback?: any): any returns the value for key, an optional fallback, or null.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-get">get</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>get(key: Any, fallback?: Any): Any</code></pre>
+        <p class="doc">Returns the value for key, an optional fallback, or null.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to read.</td>
+          </tr>
+          <tr>
+            <td><code>fallback</code> <span class="optional">optionnel</span></td>
+            <td><code class="type">Any</code></td>
+            <td>Value used when missing.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedmap-last" data-search="last last: any returns the largest key. fails on an empty sortedmap.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-last">last</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>last: Any</code></pre>
+        <p class="doc">Returns the largest key. Fails on an empty SortedMap.</p>
+
+      </article>
+      <article class="symbol" id="m-sortedmap-length" data-search="length length: int returns the number of entries in this sortedmap.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-length">length</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>length: Int</code></pre>
+        <p class="doc">Returns the number of entries in this SortedMap.</p>
+
+      </article>
+      <article class="symbol" id="m-sortedmap-range" data-search="range range(from: any, to: any): persistentlist returns the keys from from, inclusive, to to, exclusive, in order.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-range">range</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>range(from: Any, to: Any): PersistentList</code></pre>
+        <p class="doc">Returns the keys from from, inclusive, to to, exclusive, in order.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>from</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Lower bound, inclusive.</td>
+          </tr>
+          <tr>
+            <td><code>to</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Upper bound, exclusive.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedmap-remove" data-search="remove remove(key: any): bool removes key and returns whether it existed.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-remove">remove</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>remove(key: Any): Bool</code></pre>
+        <p class="doc">Removes key and returns whether it existed.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to remove.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedmap-set" data-search="set set(key: any, value: any): any stores a value for key, in key order, and returns the value. keys are all numbers or all strings.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedmap-set">set</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>set(key: Any, value: Any): Any</code></pre>
+        <p class="doc">Stores a value for key, in key order, and returns the value. Keys are all numbers or all Strings.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>key</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Key to store.</td>
+          </tr>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">Any</code></td>
+            <td>Value to store.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      </div>
+      <div class="module">
+        <h3 id="membres-sortedset"><code>SortedSet</code>
+          <span class="count">10</span></h3>
+
+      <article class="symbol" id="m-sortedset-add" data-search="add add(value: t): bool adds value in order and returns whether it was absent. values are all numbers or all strings.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-add">add</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>add(value: T): Bool</code></pre>
+        <p class="doc">Adds value in order and returns whether it was absent. Values are all numbers or all Strings.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Value to add.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedset-ceiling" data-search="ceiling ceiling(value: t): t returns the smallest value not below value, or null.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-ceiling">ceiling</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>ceiling(value: T): T</code></pre>
+        <p class="doc">Returns the smallest value not below value, or null.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Lower bound, inclusive.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedset-clear" data-search="clear clear(): void removes every value from this sortedset.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-clear">clear</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>clear(): Void</code></pre>
+        <p class="doc">Removes every value from this SortedSet.</p>
+
+      </article>
+      <article class="symbol" id="m-sortedset-contains" data-search="contains contains(value: t): bool returns whether this sortedset contains value.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-contains">contains</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>contains(value: T): Bool</code></pre>
+        <p class="doc">Returns whether this SortedSet contains value.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Value to find.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedset-first" data-search="first first: t returns the smallest value. fails on an empty sortedset.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-first">first</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>first: T</code></pre>
+        <p class="doc">Returns the smallest value. Fails on an empty SortedSet.</p>
+
+      </article>
+      <article class="symbol" id="m-sortedset-floor" data-search="floor floor(value: t): t returns the largest value not above value, or null.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-floor">floor</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>floor(value: T): T</code></pre>
+        <p class="doc">Returns the largest value not above value, or null.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>value</code></td>
+            <td><code class="type">T</code></td>
+            <td>Upper bound, inclusive.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedset-last" data-search="last last: t returns the largest value. fails on an empty sortedset.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-last">last</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>last: T</code></pre>
+        <p class="doc">Returns the largest value. Fails on an empty SortedSet.</p>
+
+      </article>
+      <article class="symbol" id="m-sortedset-length" data-search="length length: int returns the number of values in this sortedset.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-length">length</a></h3>
+          <span class="subtitle">propriété</span>
+          <div class="badges"><span class="badge badge-safe">temps réel</span><span class="badge badge-safe">sans allocation</span></div>
+        </header>
+        <pre class="signature"><code>length: Int</code></pre>
+        <p class="doc">Returns the number of values in this SortedSet.</p>
+
+      </article>
+      <article class="symbol" id="m-sortedset-range" data-search="range range(from: t, to: t): persistentlist returns the values from from, inclusive, to to, exclusive, in order.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-range">range</a></h3>
+          <span class="subtitle">méthode</span>
+          <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-muted">peut allouer</span></div>
+        </header>
+        <pre class="signature"><code>range(from: T, to: T): PersistentList</code></pre>
+        <p class="doc">Returns the values from from, inclusive, to to, exclusive, in order.</p>
+
+        <table class="params">
+          <thead><tr><th>Paramètre</th><th>Type</th><th>Rôle</th></tr></thead>
+          <tbody>
+          <tr>
+            <td><code>from</code></td>
+            <td><code class="type">T</code></td>
+            <td>Lower bound, inclusive.</td>
+          </tr>
+          <tr>
+            <td><code>to</code></td>
+            <td><code class="type">T</code></td>
+            <td>Upper bound, exclusive.</td>
+          </tr>
+          </tbody>
+        </table>
+      </article>
+      <article class="symbol" id="m-sortedset-remove" data-search="remove remove(value: t): bool removes value and returns whether it was present.">
+        <header>
+          <h3><a class="anchor" href="#m-sortedset-remove">remove</a></h3>
           <span class="subtitle">méthode</span>
           <div class="badges"><span class="badge badge-warn">hors temps réel</span><span class="badge badge-safe">sans allocation</span></div>
         </header>
@@ -2725,6 +3490,16 @@ fun hashCode(): Int {
             <td><code><a class="anchor" href="#diag-flet1245">FLET1245</a></code></td>
             <td>Optional member access requires ?. or a non-null flow check.</td>
           </tr>
+          <tr id="diag-flet1249"
+              data-search="flet1249 a sortedset or sortedmap key type is not a number type or string.">
+            <td><code><a class="anchor" href="#diag-flet1249">FLET1249</a></code></td>
+            <td>A SortedSet or SortedMap key type is not a number type or String.</td>
+          </tr>
+          <tr id="diag-flet1259"
+              data-search="flet1259 a persistent collection is written in place, or the new collection an update returns is dropped.">
+            <td><code><a class="anchor" href="#diag-flet1259">FLET1259</a></code></td>
+            <td>A persistent collection is written in place, or the new collection an update returns is dropped.</td>
+          </tr>
           <tr id="diag-flet1260"
               data-search="flet1260 duplicate event contract.">
             <td><code><a class="anchor" href="#diag-flet1260">FLET1260</a></code></td>
@@ -3134,6 +3909,16 @@ fun hashCode(): Int {
               data-search="flet2507 an end of an empty list, deque or priorityqueue was read or removed.">
             <td><code><a class="anchor" href="#diag-flet2507">FLET2507</a></code></td>
             <td>An end of an empty List, Deque or PriorityQueue was read or removed.</td>
+          </tr>
+          <tr id="diag-flet2508"
+              data-search="flet2508 a sortedset or sortedmap was given a key it cannot order: not a number or string, nan, or the other kind.">
+            <td><code><a class="anchor" href="#diag-flet2508">FLET2508</a></code></td>
+            <td>A SortedSet or SortedMap was given a key it cannot order: not a number or String, NaN, or the other kind.</td>
+          </tr>
+          <tr id="diag-flet2509"
+              data-search="flet2509 a slotmap was indexed with a stale handle: its value was removed, or it was never issued.">
+            <td><code><a class="anchor" href="#diag-flet2509">FLET2509</a></code></td>
+            <td>A SlotMap was indexed with a stale handle: its value was removed, or it was never issued.</td>
           </tr>
           <tr id="diag-flet3002"
               data-search="flet3002 invalid native function or member arguments, including string bounds.">

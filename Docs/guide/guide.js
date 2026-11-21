@@ -13,6 +13,27 @@
       .map((link) => [link.getAttribute("href").slice(1), link])
   );
 
+  // The language guide is still French; the pages written since (Debugging) are English. Each page's <html lang>
+  // picks the strings this script shows.
+  const english = document.documentElement.lang.startsWith("en");
+  const strings = english
+    ? {
+      noMatch: "No section matches. Clear the search with Esc.",
+      matches: (count) => `${count} matching section${count > 1 ? "s" : ""}.`,
+      copy: "Copy", copyLabel: "Copy the code sample", copyTitle: "Copy the code",
+      copied: "Copied", failed: "Failed",
+      copiedStatus: "Code copied to the clipboard.",
+      failedStatus: "This browser cannot copy; select the code by hand."
+    }
+    : {
+      noMatch: "Aucun chapitre ne correspond. Effacez la recherche avec Échap.",
+      matches: (count) => `${count} section${count > 1 ? "s" : ""} correspondante${count > 1 ? "s" : ""}.`,
+      copy: "Copier", copyLabel: "Copier l’extrait de code", copyTitle: "Copier le code",
+      copied: "Copié", failed: "Échec",
+      copiedStatus: "Extrait copié dans le presse-papiers.",
+      failedStatus: "Copie impossible dans ce navigateur ; sélectionnez le code manuellement."
+    };
+
   searchForm.addEventListener("submit", (event) => event.preventDefault());
 
   function filterGuide() {
@@ -37,9 +58,9 @@
     if (!query) {
       searchStatus.textContent = "";
     } else if (matches === 0) {
-      searchStatus.textContent = "Aucun chapitre ne correspond. Effacez la recherche avec Échap.";
+      searchStatus.textContent = strings.noMatch;
     } else {
-      searchStatus.textContent = `${matches} section${matches > 1 ? "s" : ""} correspondante${matches > 1 ? "s" : ""}.`;
+      searchStatus.textContent = strings.matches(matches);
     }
   }
 
@@ -106,9 +127,9 @@
     const button = document.createElement("button");
     button.className = "copy-code";
     button.type = "button";
-    button.textContent = "Copier";
-    button.setAttribute("aria-label", "Copier l’extrait de code");
-    button.title = "Copier le code";
+    button.textContent = strings.copy;
+    button.setAttribute("aria-label", strings.copyLabel);
+    button.title = strings.copyTitle;
     wrapper.append(button);
 
     button.addEventListener("click", async () => {
@@ -126,12 +147,12 @@
         copied = fallbackCopy(text);
       }
 
-      button.textContent = copied ? "Copié" : "Échec";
+      button.textContent = copied ? strings.copied : strings.failed;
       searchStatus.textContent = copied
-        ? "Extrait copié dans le presse-papiers."
-        : "Copie impossible dans ce navigateur ; sélectionnez le code manuellement.";
+        ? strings.copiedStatus
+        : strings.failedStatus;
       window.setTimeout(() => {
-        button.textContent = "Copier";
+        button.textContent = strings.copy;
         if (searchInput.value.trim()) {
           filterGuide();
         } else {

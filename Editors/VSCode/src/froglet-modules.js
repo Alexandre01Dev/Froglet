@@ -1852,7 +1852,11 @@ function collectRequiredFieldInitializationDiagnostics(module, classDefinition, 
 function isDefaultableFieldType(typeName, module, visiting) {
   if (!typeName || typeName.endsWith("?")) return true;
   const base = typeName.replace(/<.*>$/u, "");
-  if (["Bool", "List", "Map", "Set", "Deque", "PriorityQueue"].includes(base) || isNumericTypeName(base)) return true;
+  if (["Bool", "List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet",
+    "SortedMap", "SlotMap"].includes(base) ||
+    isNumericTypeName(base)) {
+    return true;
+  }
   const target = module.classes.find((candidate) => candidate.name === base);
   if (!target || target.isInterface || target.isAbstract || visiting.has(base)) return false;
   if (target.constructor?.parameters.length) return false;

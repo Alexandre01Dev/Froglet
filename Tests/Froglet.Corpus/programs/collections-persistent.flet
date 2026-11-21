@@ -1,0 +1,19 @@
+record Board { cells: PersistentList<String>, owners: PersistentMap<String, Int> }
+
+var board = Board(cells: PersistentList<String>([".", ".", ".", "."]), owners: PersistentMap<String, Int>());
+List<Board> history = [board];
+
+for (move in 0..4) {
+    var player = move % 2 + 1;
+    var mark = if (player == 1) "x" else "o";
+    var counted = board.owners.get(mark, 0) + 1;
+    board = Board(cells: board.cells.set(move, mark), owners: board.owners.set(mark, counted));
+    history.add(board);
+}
+
+print("now", board.cells, board.owners["x"], board.owners["o"]);
+print("undo twice", history[history.length - 3].cells);
+print("first untouched", history[0].cells, history[0].owners.length);
+var rebuiltOwners = PersistentMap<String, Int>({x: 1, o: 1});
+var rebuilt = Board(cells: PersistentList<String>(["x", "o", ".", "."]), owners: rebuiltOwners);
+print("same as rebuilt", history[2] == rebuilt);

@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- Add a Froglet debugger (`debuggers` contribution, type `froglet`): launch a `.flet` file or a project, F5 without
+  a `launch.json`, breakpoints with conditions, hit counts and log points, stepping, pause, typed variables, watch
+  and hover expressions on dotted names, and stops on uncaught runtime errors. The adapter is `froglet debug`, found
+  through `froglet.debug.adapterPath`, `FROGLET_DAP`, the PATH or a repository build.
+
 ## 0.9.0
 
 - Add interfaces, abstract classes/methods, single base-class inheritance, interface inheritance/implementation,
