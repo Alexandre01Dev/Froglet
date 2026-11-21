@@ -89,5 +89,5 @@ internal static class CTypeNames
     /// question disappear — every <c>s</c> is released and no <c>b</c> ever is.
     /// </param>
     internal static string StackName(int depth, string cType, bool owned = true) =>
-        $"{(owned ? 's' : 'b')}{depth}_{cType.Replace("_t", string.Empty, StringComparison.Ordinal)}";
+        $"{(owned ? 's' : 'b')}{depth}_{cType.Replace("_t", string.Empty, StringComparison.Ordinal).Replace(" *", "_p", StringComparison.Ordinal)}";
 }

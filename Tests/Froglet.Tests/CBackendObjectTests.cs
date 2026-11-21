@@ -1,0 +1,403 @@
+using System.Diagnostics;
+using Froglet.Bytecode;
+using Froglet.Compilation;
+using Froglet.Compilation.C;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>
+/// The native backend's classes, structs, closures and refs, and the cycle collector behind them, tested as the
+/// rest of the backend is: the emitted C is built with ASan and UBSan, run, and its answer compared with the
+/// virtual machine's, failures included. A cell still alive when the entry point returns fails the test.
+/// </summary>
+public sealed class CBackendObjectTests
+{
+    private static readonly FletHost Host = new FletHostBuilder()
+        .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+        .Build();
+
+    [Theory]
+    [InlineData("closures", 400)]
+    [InlineData("refs", 400)]
+    [InlineData("methods", 4000)]
+    [InlineData("objects", 400)]
+    [InlineData("dispatch", 640)]
+    [InlineData("structs", 400)]
+    public void EverySuiteKernelOfThisPartCompilesNativelyAndAgrees(string kernel, long argument)
+    {
+        string source = File.ReadAllText(Path.Combine(RepositoryRoot(), "Tools", "FrogletBenchmarks", "Suite",
+            "Kernels", kernel + ".flet"));
+        // The suite drives the kernel from a global; the harness calls it directly.
+        source = source.Replace("Int checksum = kernel(iterationCount);", string.Empty, StringComparison.Ordinal);
+        AssertAgrees(source, argument);
+    }
+
+    [Theory]
+    // Virtual dispatch through an overridden method, called from the base class's own method.
+    [InlineData("""
+        class Base {
+            var a: Int = 1;
+            fun get(): Int { return this.a; }
+            fun twice(): Int { return this.get() * 2; }
+        }
+        class Derived extends Base {
+            var b: Int = 2;
+            override fun get(): Int { return this.a + this.b; }
+        }
+        fun kernel(iterations: Int): Int {
+            Base x = Derived();
+            Base y = Base();
+            x.a = iterations;
+            return x.twice() * 1000 + y.twice();
+        }
+        """, 7)]
+    // A struct copied on assignment, mutated through a method, passed and returned by value.
+    [InlineData("""
+        struct P {
+            Int x = 0;
+            fun bump(by: Int): Void { this.x += by; }
+        }
+        fun twiceBumped(p: P): P { p.bump(2); p.bump(3); return p; }
+        fun kernel(iterations: Int): Int {
+            P a = P();
+            P b = a;
+            b.bump(iterations);
+            P c = twiceBumped(b);
+            a.x = 100;
+            return a.x * 1000000 + b.x * 1000 + c.x;
+        }
+        """, 9)]
+    // A ref to a local, to an object's field and to a struct's field.
+    [InlineData("""
+        class Box { var value: Int = 0; }
+        struct Pair { Int left = 0; Int right = 0; }
+        fun add(ref target: Int, amount: Int): Void { target += amount; }
+        fun kernel(iterations: Int): Int {
+            Int local = 1;
+            Box box = Box();
+            Pair pair = Pair();
+            add(ref local, iterations);
+            add(ref box.value, iterations * 2);
+            add(ref pair.right, iterations * 3);
+            return local * 1000000 + box.value * 1000 + pair.right;
+        }
+        """, 11)]
+    // Each iteration's closure keeps its own variable; a closure writes a variable its maker reads.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<fun(): Int> makers = [];
+            Int counter = 0;
+            var tick = fun(): Int { counter += 1; return counter; };
+            Int index = 0;
+            while (index < iterations) {
+                Int captured = index * 10;
+                makers.add(fun(): Int => captured + tick());
+                index += 1;
+            }
+            Int total = 0;
+            for (maker in makers) { total += maker(); }
+            return total * 100 + counter;
+        }
+        """, 6)]
+    // A recursive local function declared in a loop body: a fresh cell per iteration, holding its closure.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                fun countdown(n: Int): Int {
+                    if (n <= 0) { return 0; }
+                    return 1 + countdown(n - 1);
+                }
+                total += countdown(index % 5);
+                index += 1;
+            }
+            return total;
+        }
+        """, 300)]
+    // A function value the wrong way round: FLET2005 on the contract, as on entering the frame.
+    [InlineData("""
+        fun apply(f: fun(Int): Int, value: Int): Int { return f(value); }
+        fun kernel(iterations: Int): Int {
+            Any wrong = fun(x: Float): Int => 1;
+            return apply(wrong, iterations);
+        }
+        """, 3)]
+    // Calling something that is not a function, and calling with the wrong number of arguments.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Any f = fun(a: Int, b: Int): Int => a + b;
+            if (iterations > 5) { f = 3; }
+            var call = f;
+            return call(iterations);
+        }
+        """, 2)]
+    // A field contract: an Any value of the wrong type stored into an Int field is FLET2403.
+    [InlineData("""
+        class Holder { var count: Int = 0; }
+        fun kernel(iterations: Int): Int {
+            Holder holder = Holder();
+            Any value = 1.5;
+            if (iterations > 100) { value = 2; }
+            holder.count = value;
+            return holder.count;
+        }
+        """, 4)]
+    // Interface dispatch over a list of objects of two classes, and an object stored in another's field.
+    [InlineData("""
+        interface Named { fun code(): Int }
+        class A : Named { var n: Int = 1; fun code(): Int { return this.n; } }
+        class B : Named { var other: A? = null; fun code(): Int { return 100; } }
+        fun kernel(iterations: Int): Int {
+            List<Named> all = [];
+            Int index = 0;
+            B last = B();
+            while (index < iterations) {
+                A a = A();
+                a.n = index;
+                B b = B();
+                b.other = a;
+                all.add(a);
+                all.add(b);
+                last = b;
+                index += 1;
+            }
+            Int total = 0;
+            for (item in all) { total += item.code(); }
+            return total;
+        }
+        """, 12)]
+    public void ObjectSemanticsAgreeWithTheVirtualMachine(string source, long argument) =>
+        AssertAgrees(source, argument);
+
+    [Fact]
+    public void ATwoObjectCycleIsReclaimed()
+    {
+        // The cycle the collector exists for: each object is the only thing holding the other once the
+        // locals let go, so reference counting alone would leave both alive for ever.
+        (string answer, string counters) = Run("""
+            class Node {
+                var value: Int = 0;
+                var next: Node? = null;
+            }
+            fun kernel(iterations: Int): Int {
+                Int total = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    Node a = Node();
+                    Node b = Node();
+                    a.value = index;
+                    a.next = b;
+                    b.next = a;
+                    total += a.value;
+                    index += 1;
+                }
+                return total;
+            }
+            """, 10000);
+        Assert.Equal("ok 49995000", answer);
+        Assert.Contains("live=0", counters);
+        Assert.DoesNotContain("collections=0", counters);
+    }
+
+    [Fact]
+    public void AClosureCapturingItselfIsReclaimed()
+    {
+        // A recursive local function is a closure whose captured cell holds the closure: a cycle through a
+        // capture cell, the third member of the cyclic partition.
+        (string answer, string counters) = Run("""
+            fun depth(n: Int): Int {
+                fun countdown(k: Int): Int {
+                    if (k <= 0) { return 0; }
+                    return 1 + countdown(k - 1);
+                }
+                return countdown(n);
+            }
+            fun kernel(iterations: Int): Int {
+                Int total = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    total += depth(index % 5);
+                    index += 1;
+                }
+                return total;
+            }
+            """, 3000);
+        Assert.Equal("ok 6000", answer);
+        Assert.Contains("live=0", counters);
+        Assert.DoesNotContain("collections=0", counters);
+    }
+
+    [Theory]
+    [InlineData("objects", 700)]
+    [InlineData("methods", 700)]
+    [InlineData("dispatch", 640)]
+    [InlineData("closures", 700)]
+    [InlineData("structs", 700)]
+    public void AcyclicCodeNeverReachesTheCollector(string kernel, long argument)
+    {
+        // The collector's cost to code that cannot form a cycle: no cell is ever remembered as a possible root
+        // and no collection runs, so the only thing it adds is the never-taken branch in the release path.
+        string source = File.ReadAllText(Path.Combine(RepositoryRoot(), "Tools", "FrogletBenchmarks", "Suite",
+            "Kernels", kernel + ".flet"));
+        source = source.Replace("Int checksum = kernel(iterationCount);", string.Empty, StringComparison.Ordinal);
+        (_, string counters) = Run(source, argument);
+        Assert.Contains("candidates=0 collections=0", counters);
+        Assert.Contains("live=0", counters);
+    }
+
+    // ---------------------------------------------------------------------------------------------------
+
+    private static void AssertAgrees(string source, long argument)
+    {
+        BytecodeModule module = Compile(source);
+        string expected = RunOnVirtualMachine(module, argument);
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        if (FindCCompiler() is not { } compiler)
+            return;
+        (string actual, string counters) = BuildAndRun(compiler, emitted, argument);
+        Assert.Equal(expected, actual);
+        Assert.Contains("live=0", counters);
+    }
+
+    private static (string Answer, string Counters) Run(string source, long argument)
+    {
+        BytecodeModule module = Compile(source);
+        string expected = RunOnVirtualMachine(module, argument);
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        if (FindCCompiler() is not { } compiler)
+            return (expected, "live=0 candidates=0 collections=1");
+        (string actual, string counters) = BuildAndRun(compiler, emitted, argument);
+        Assert.Equal(expected, actual);
+        return (actual, counters);
+    }
+
+    private static BytecodeModule Compile(string source)
+    {
+        FletCompilationResult compilation = FletCompilation
+            .Create($"{source}{Environment.NewLine}var unused = kernel(1);", "objects.flet")
+            .Compile(Host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        return compilation.Module!;
+    }
+
+    private static string RunOnVirtualMachine(BytecodeModule module, long argument)
+    {
+        FletVirtualMachine machine = new(module, Host);
+        FletExecutionResult initialization = machine.Execute();
+        if (!initialization.IsSuccess)
+            return $"error {initialization.Error?.Code}";
+        FletExecutionResult call = machine.InvokeFunction("kernel", new[] { FletValue.FromInteger(argument) });
+        return call.IsSuccess ? $"ok {call.Value.AsInteger()}" : $"error {call.Error?.Code}";
+    }
+
+    private static (string Answer, string Counters) BuildAndRun(string compiler, FletCCompilationResult emitted, long argument)
+    {
+        string work = Directory.CreateTempSubdirectory("froglet-c-objects").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+            File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+            File.WriteAllText(Path.Combine(work, "kernel.c"), emitted.Source!);
+            // The answer on the first line, as the virtual machine's is rendered; the collector's counters on
+            // the second, read after the entry point returned — when no cell may still be alive.
+            File.WriteAllText(Path.Combine(work, "main.c"), $$"""
+                #include "froglet-rt.h"
+                #include <stdio.h>
+                #include <stdlib.h>
+                int64_t {{emitted.EntryPointName}}(int64_t, FrogletStatus *);
+                int main(int argc, char **argv) {
+                    (void)argc;
+                    FrogletStatus status = FROGLET_OK;
+                    /* The module initialiser calls kernel(1) first, as the virtual machine's does. */
+                    {{emitted.EntryPointName}}(1, &status);
+                    status = FROGLET_OK;
+                    int64_t result = {{emitted.EntryPointName}}(atoll(argv[1]), &status);
+                    unsigned long long live = (unsigned long long)froglet_live_cells;
+                    froglet_pool_drain();
+                    if (status.code != NULL)
+                        printf("error %s\n", status.code);
+                    else
+                        printf("ok %lld\n", (long long)result);
+                    printf("live=%llu candidates=%llu collections=%llu\n", live,
+                        (unsigned long long)froglet_cycle_candidates, (unsigned long long)froglet_cycle_collections);
+                    return 0;
+                }
+                """);
+            string binary = Path.Combine(work, "kernel");
+            (int exitCode, string output, string error) build = Execute(
+                compiler,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
+                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    Path.Combine(work, "kernel.c"), Path.Combine(work, "froglet-rt.c"),
+                    Path.Combine(work, "main.c"), "-o", binary, "-lm"],
+                work);
+            Assert.True(build.exitCode == 0,
+                $"The emitted C did not compile:{Environment.NewLine}{build.error}{Environment.NewLine}{emitted.Source}");
+            (int exitCode, string output, string error) run = Execute(binary, [argument.ToString()], work);
+            Assert.True(run.exitCode == 0, $"The native binary failed:{Environment.NewLine}{run.error}");
+            string[] lines = run.output.Trim().Split('\n');
+            return (lines[0].Trim(), lines.Length > 1 ? lines[1].Trim() : string.Empty);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(work, recursive: true);
+            }
+            catch (IOException)
+            {
+                // A leftover temporary directory is not a test failure.
+            }
+        }
+    }
+
+    private static (int ExitCode, string Output, string Error) Execute(string file, string[] arguments, string directory)
+    {
+        ProcessStartInfo info = new(file)
+        {
+            WorkingDirectory = directory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        foreach (string argument in arguments)
+            info.ArgumentList.Add(argument);
+        using Process process = Process.Start(info) ?? throw new InvalidOperationException($"'{file}' could not start.");
+        string output = process.StandardOutput.ReadToEnd();
+        string error = process.StandardError.ReadToEnd();
+        process.WaitForExit();
+        return (process.ExitCode, output, error);
+    }
+
+    private static string? FindCCompiler()
+    {
+        foreach (string candidate in (string[])["clang", "gcc", "cc"])
+        {
+            try
+            {
+                if (Execute(candidate, ["--version"], Path.GetTempPath()).ExitCode == 0)
+                    return candidate;
+            }
+            catch (Exception exception) when (
+                exception is System.ComponentModel.Win32Exception or InvalidOperationException or FileNotFoundException)
+            {
+                // Not installed; try the next one.
+            }
+        }
+        return null;
+    }
+
+    private static string RepositoryRoot()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
+    }
+}

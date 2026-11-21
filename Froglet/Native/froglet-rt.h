@@ -1684,6 +1684,20 @@ static inline bool froglet_is_object_of(FrogletValue value, const FrogletClassDe
     return value.kind == FROGLET_OBJECT && froglet_as_object(value)->klass == klass;
 }
 
+/* Whether a value is an instance of one of a set of classes: a class and its subclasses, an interface's. */
+static inline bool froglet_is_instance(FrogletValue value, const FrogletClassSet *set) {
+    return value.kind == FROGLET_OBJECT && froglet_class_set_contains(set, froglet_as_object(value)->klass);
+}
+
+/*
+ * One field of an object, as an lvalue of the field's own C type. Reached through the field's offset in the
+ * class that declares it rather than through a pointer to that class's cell struct: a subclass's cell is a
+ * different struct with the same leading members, and a struct-typed access would let the optimiser assume
+ * the two never alias. A scalar access at an offset is what both are.
+ */
+#define FROGLET_FIELD(VALUE, TYPE, CELL, FIELD) \
+    (*(TYPE *)(void *)((char *)(VALUE).payload.reference + offsetof(CELL, FIELD)))
+
 /*
  * The method a class implements for a selector, or NULL with the virtual machine's failure: FLET2404 for a
  * receiver that is not an object or has no such method. A class table entry is NULL exactly where FindMethod
