@@ -774,16 +774,19 @@ over, on the same keys. Integer keys arrive scrambled; String keys (`entity-0000
 
 | 100 000 keys | Layout | insert ns | hit ns | miss ns | iterate ns/key | remove ns | bytes/entry |
 |---|---|---:|---:|---:|---:|---:|---:|
-| Int | SortedDictionary | 234–241 | 176–190 | 102–105 | 25–46 | 120–122 | 176.3 |
-| Int | B+tree, 16 | 233–237 | 183–185 | 158–163 | 3.5–3.7 | 204–205 | 172.0 |
-| Int | B+tree, 32 | 231 | 157–174 | 162–163 | 3.2–3.3 | 203–206 | 146.1 |
-| Int | **B+tree, 64** | 214–240 | **145–148** | 147–165 | **2.8–2.9** | 214–252 | **134.5** |
-| Int | B+tree, 128 | 254–264 | 149–155 | 151–161 | 2.8–2.9 | 246–268 | 130.4 |
-| String | SortedDictionary | 470–472 | 334–371 | 202–208 | 15.4 | 249–251 | 176.3 |
-| String | B+tree, 16 | 205–213 | 367–388 | 130–138 | 2.9–3.0 | 244–249 | 128.0 |
-| String | B+tree, 32 | 176–180 | 337–339 | 126 | 2.6–2.7 | 245–253 | 111.1 |
-| String | **B+tree, 64** | **163–164** | 324–344 | 115–124 | 2.7 | 246–252 | **103.4** |
-| String | B+tree, 128 | 161–174 | 326–332 | 113–115 | 2.7–2.8 | 298–308 | 100.0 |
+| Int | SortedDictionary | 234–241 | 176–190 | 102–105 | 25–46 | 120–122 | 88.0 |
+| Int | B+tree, 16 | 233–237 | 183–185 | 158–163 | 3.5–3.7 | 204–205 | 85.8 |
+| Int | B+tree, 32 | 231 | 157–174 | 162–163 | 3.2–3.3 | 203–206 | 72.9 |
+| Int | **B+tree, 64** | 214–240 | **145–148** | 147–165 | **2.8–2.9** | 214–252 | **67.1** |
+| Int | B+tree, 128 | 254–264 | 149–155 | 151–161 | 2.8–2.9 | 246–268 | 65.1 |
+| String | SortedDictionary | 470–472 | 334–371 | 202–208 | 15.4 | 249–251 | 88.0 |
+| String | B+tree, 16 | 205–213 | 367–388 | 130–138 | 2.9–3.0 | 244–249 | 63.8 |
+| String | B+tree, 32 | 176–180 | 337–339 | 126 | 2.6–2.7 | 245–253 | 55.4 |
+| String | **B+tree, 64** | **163–164** | 324–344 | 115–124 | 2.7 | 246–252 | **51.6** |
+| String | B+tree, 128 | 161–174 | 326–332 | 113–115 | 2.7–2.8 | 298–308 | 49.9 |
+
+The byte column was re-measured after the reading was corrected (see the next section): the first run counted the free
+space between small objects and doubled every figure in it, for both trees alike, so the ratios never moved.
 
 Width 64 is the one shipped: the fastest hits on numbers, the cheapest iteration (ten times cheaper than following
 red-black tree pointers), and 24% to 41% fewer bytes than the red-black tree; 128 saves another 3% of bytes but
@@ -791,6 +794,38 @@ starts to lose on removal, which shifts a node's arrays. Where the red-black tre
 numbers: it unlinks one node, where the B+tree shifts up to 64 keys and sometimes rebalances.
 
 The String rows include one change found by this measurement. Keys loaded in ascending order used to fill every leaf
-to exactly half (206.8 bytes per entry at width 64), because an even split leaves the left half behind for good; the
-last leaf now keeps all but one entry when it splits on an append, as SQLite's B-tree does, which halved the bytes for
-a sequential load (103.4) without changing scrambled loads.
+to exactly half (about 103 bytes per entry at width 64), because an even split leaves the left half behind for good;
+the last leaf now keeps all but one entry when it splits on an append, as SQLite's B-tree does, which halved the bytes
+for a sequential load (51.6) without changing scrambled loads.
+
+### What every collection keeps alive per element, and a measuring trap, 2026-11-21
+
+`dotnet run -c Release --project Tools/FrogletBenchmarks -- structures memory` builds each collection with a million
+Int elements and reports the bytes it keeps alive per element (the values themselves excluded, growth slack included)
+and the bytes allocated while building it. The figures are exact and identical across runs.
+
+| Collection | retained bytes/element | allocated while building |
+|---|---:|---:|
+| List | 25.2 | 50.3 |
+| Map | 69.2 | 138.4 |
+| Set | 52.4 | 104.9 |
+| Deque | 25.2 | 50.3 |
+| PriorityQueue | 41.9 | 83.9 |
+| PersistentList, built by `add` | 25.0 | 486.0 |
+| PersistentList, built from a List | 25.0 | 50.7 |
+| PersistentMap | 71.2 | 1 521.2 |
+| SortedSet | 37.3 | 37.3 |
+| SortedMap | 68.3 | 68.3 |
+| SlotMap | 41.9 | 83.9 |
+
+The array-backed collections retain 24 bytes per value (one `FletValue`) times their growth slack, plus their own
+per-entry fields; they allocate about twice what they keep, which is the doubling's discarded arrays. The persistent
+collections retain as little as the mutable ones but pay per update: every `add` copies the list's tail, about 486
+bytes per element when a list is built one `add` at a time, and every `set` on a map copies its path, about 1.5 KB.
+Building a PersistentList from a List (`PersistentList(items)`) costs 50 bytes per element instead.
+
+**The trap.** `GC.GetTotalMemory(true)` counts the free space between surviving small objects as in use. For anything
+made of one large array the difference is invisible, but for a structure of many small arrays (a tree, a trie) it
+doubled the figure: the B+tree's first table said 134.5 bytes per entry. The probe now reads the heap size less its
+fragmentation after compacting collections, and checks itself with a calibration row: the same values split into bare
+32-element arrays, which allocate nothing but their result and read 25.0 retained and 25.0 allocated.

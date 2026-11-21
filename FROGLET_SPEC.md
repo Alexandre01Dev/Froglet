@@ -825,8 +825,24 @@ Linked lists are deliberately absent. A contiguous array beats a linked list for
 update on current hardware, and under the reference-counted native memory model a doubly linked list forms cycles
 that leak while freeing a long chain recurses.
 
+The cost of every operation, the memory each collection keeps per element, and when to choose which are in
+[`Docs/collections.md`](Docs/collections.md). In brief (*n* elements, *k* returned):
+
+| Collection | Read / lookup | Insert | Remove | Iterate | Bytes per element |
+|---|---|---|---|---|---:|
+| `List<T>` | O(1) index | O(1) amortised at the end | O(1) `pop`, O(n) `removeAt` | O(n) | 25 |
+| `Map<K, V>` | O(1) expected | O(1) amortised | O(1) amortised | O(n), insertion order | 69 |
+| `Set<T>` | O(1) expected | O(1) amortised | O(1) amortised | O(n), insertion order | 52 |
+| `Deque<T>` | O(1) ends and index | O(1) amortised at both ends | O(1) at both ends | O(n) | 25 |
+| `PriorityQueue<T>` | O(1) `peek` | O(log n) | O(log n) `pop` | — | 42 |
+| `SortedMap<K, V>` / `SortedSet<T>` | O(log n), `floor`, `ceiling`; O(1) `first`, `last` | O(log n) | O(log n) | O(n), ascending; `range` O(log n + k) | 68 / 37 |
+| `SlotMap<T>` | O(1) by handle | O(1) amortised | O(1) by handle | O(n), dense | 42 |
+| `PersistentList<T>` | O(log₃₂ n) index, O(1) `last` | O(1) amortised, returns a new list | O(1) amortised `removeLast` | O(n) | 25 |
+| `PersistentMap<K, V>` | O(log₃₂ n) | O(log₃₂ n), returns a new map | O(log₃₂ n) | O(n), hash order | 71 |
+
 Collection literals, collection construction, and declarations that default to an empty collection allocate and are
-forbidden in real-time callbacks. List and Deque indexed replacement is allocation-free; Map insertion and every
+forbidden in real-time callbacks. List and Deque indexed replacement allocates nothing in the collection (the virtual machine currently allocates a
+small reference cell per indexed write, a known defect; `map.set` and the other methods do not); Map insertion and every
 growing operation (`add`, `pushFront`, `pushBack`, `push`) remain forbidden there, while reading and shrinking members
 (`contains`, `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, `last`, `length`) are real-time safe. `remove` and
 `clear` keep the List/Map rule and are not. Every persistent update allocates a new version and is forbidden there; a

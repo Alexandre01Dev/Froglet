@@ -22,6 +22,8 @@ internal static class StructureBenchmark
 
     public static int Run(string[] args)
     {
+        if (args.Contains("memory"))
+            return RunMemory();
         bool sorted = args.Contains("sorted");
         string[] sizeArguments = args.Skip(1).Where(argument => argument != "sorted").ToArray();
         int[] sizes = sizeArguments.Length > 0
@@ -52,6 +54,104 @@ internal static class StructureBenchmark
 
         Console.Write(report);
         return 0;
+    }
+
+    /// <summary>
+    /// <c>structures memory</c>: the bytes each collection keeps alive per element at a million Int elements, values
+    /// excluded (they exist before and after), growth slack included, which is what a program actually pays. A
+    /// million, because the collector's own accounting moves by a few megabytes between two readings, which would
+    /// swamp the 2.4 MB a hundred thousand values take.
+    /// </summary>
+    private static int RunMemory()
+    {
+        const int size = 1_000_000;
+        FletValue[] values = Enumerable.Range(0, size)
+            .Select(index => FletValue.FromInteger(index * 2_654_435_761L % 1_000_000_007L))
+            .ToArray();
+        (string Name, Func<object> Build)[] collections =
+        [
+            ("List", () => { FletList list = new(1, []); foreach (FletValue value in values) list.Add(value); return list; }),
+            ("Map", () => { FletMap map = new(1, []); foreach (FletValue value in values) map.Set(value, value); return map; }),
+            ("Set", () => { FletSet set = new(1); foreach (FletValue value in values) set.Add(value); return set; }),
+            ("Deque", () => { FletDeque deque = new(1); foreach (FletValue value in values) deque.PushBack(value); return deque; }),
+            ("PriorityQueue", () =>
+            {
+                FletPriorityQueue queue = new(1);
+                foreach (FletValue value in values) queue.Push(value, value.AsInteger());
+                return queue;
+            }),
+            ("PersistentList (built by add)", () =>
+            {
+                FletPersistentList list = FletPersistentList.Empty;
+                foreach (FletValue value in values) list = list.Add(value);
+                return list;
+            }),
+            ("PersistentList (built from a List)", () => FletPersistentList.Create(values)),
+            ("calibration: the values in bare 32-element arrays", () => values.Chunk(32).ToArray()),
+            ("PersistentMap", () =>
+            {
+                FletPersistentMap map = FletPersistentMap.Empty;
+                foreach (FletValue value in values) map = map.Set(value, value);
+                return map;
+            }),
+            ("SortedSet", () => { FletSortedSet set = new(1); foreach (FletValue value in values) set.Add(value); return set; }),
+            ("SortedMap", () => { FletSortedMap map = new(1); foreach (FletValue value in values) map.Set(value, value); return map; }),
+            ("SlotMap", () => { FletSlotMap slots = new(1); foreach (FletValue value in values) slots.Insert(value); return slots; }),
+        ];
+
+        StringBuilder report = new();
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"Retained bytes per element, {size:N0} Int elements, {DateTime.Now:yyyy-MM-dd HH:mm}");
+        report.AppendLine();
+        report.AppendLine("| Collection | retained bytes/element | allocated bytes/element |");
+        report.AppendLine("|---|---:|---:|");
+        foreach ((string name, Func<object> build) in collections)
+        {
+            // Twice, keeping the second: the first run also pays for one-time statics such as an empty node.
+            RetainedBytes(build);
+            long bytes = RetainedBytes(build);
+            long allocated = AllocatedBytes(build);
+            report.AppendLine(CultureInfo.InvariantCulture,
+                $"| {name} | {bytes / (double)size:F1} | {allocated / (double)size:F1} |");
+        }
+        Console.Write(report);
+        return 0;
+    }
+
+    // Its own frame, so the collection dies when it returns and cannot inflate the next measurement's baseline.
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static long RetainedBytes(Func<object> build)
+    {
+        long before = CompactedHeapBytes();
+        object built = build();
+        long after = CompactedHeapBytes();
+        GC.KeepAlive(built);
+        return after - before;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+    private static long AllocatedBytes(Func<object> build)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        object built = build();
+        long after = GC.GetAllocatedBytesForCurrentThread();
+        GC.KeepAlive(built);
+        return after - before;
+    }
+
+    // GC.GetTotalMemory counts the free space between surviving small objects as in use, which doubled the reading
+    // for anything built from many small arrays (a tree, a trie). The heap size less its fragmentation, after
+    // compacting collections, is what the objects occupy: the bare-arrays row of `structures memory`, which allocates
+    // nothing but its result, reads the same retained as allocated.
+    private static long CompactedHeapBytes()
+    {
+        for (int pass = 0; pass < 3; pass++)
+        {
+            GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+            GC.WaitForPendingFinalizers();
+        }
+        GCMemoryInfo info = GC.GetGCMemoryInfo(GCKind.FullBlocking);
+        return info.HeapSizeBytes - info.FragmentedBytes;
     }
 
     /// <summary>
@@ -168,11 +268,11 @@ internal static class StructureBenchmark
     private static double RetainedBytesPerEntry<TMap>(Keys keys)
         where TMap : struct, IMapUnderTest<TMap>
     {
-        long before = GC.GetTotalMemory(forceFullCollection: true);
+        long before = CompactedHeapBytes();
         TMap map = TMap.Create();
         foreach (FletValue key in keys.Present)
             map.Set(key, key);
-        long after = GC.GetTotalMemory(forceFullCollection: true);
+        long after = CompactedHeapBytes();
         GC.KeepAlive(map.Root);
         return (after - before) / (double)keys.Present.Length;
     }
