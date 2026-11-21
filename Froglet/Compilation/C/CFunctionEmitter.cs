@@ -721,7 +721,7 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.Not:
             {
-                if (!TryReadBool(index, state, depth - 1, "negation", out string? condition, out reason))
+                if (!TryReadTruth(index, state, depth - 1, "negation", out string? condition, out reason))
                     return false;
                 return TryStore(index, depth - 1, $"!{condition}", IlValueType.Boolean, owned: false, out reason);
             }
@@ -742,7 +742,7 @@ internal sealed partial class CFunctionEmitter(
             {
                 if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason, survivingDepth: depth - 1))
                     return false;
-                if (!TryReadBool(index, state, depth - 1, "branch condition", out string? condition, out reason))
+                if (!TryReadTruth(index, state, depth - 1, "branch condition", out string? condition, out reason))
                     return false;
                 // The join variables of the target are written only on the path that goes there, and so is
                 // what a loop this jump leaves had deferred.
@@ -793,6 +793,14 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.CheckRangeStep:
                 return TryEmitCheckRangeStep(state, depth, out reason);
+
+            case OpCode.ToBoolean:
+            {
+                if (!TryReadTruth(index, state, depth - 1, "a truth value", out string? truth, out reason))
+                    return false;
+                ForgetSlot(depth - 1);
+                return TryStore(index, depth - 1, truth!, IlValueType.Boolean, owned: false, out reason);
+            }
 
             case OpCode.CallNativeMethod:
                 return TryEmitListMethod(index, instruction, state, depth, out reason);
@@ -2140,6 +2148,11 @@ internal sealed partial class CFunctionEmitter(
         }
 
         string? pushedCType = CValueModel.TryGetCType(module, pushed);
+        if (NumericShape(pushedCType) is { Integer: true } && pushedCType != "int64_t")
+        {
+            pushed = IntegerType;
+            pushedCType = "int64_t";
+        }
         if (CValueModel.TryGetHelperSuffix(pushedCType) is not { } suffix)
         {
             reason = FletCFallbackReason.UnsupportedType(pushed.DisplayName, "arithmetic result");
@@ -2672,6 +2685,23 @@ internal sealed partial class CFunctionEmitter(
             if (!string.Equals(scalarName, expression, StringComparison.Ordinal))
                 _body.Append("    ").Append(scalarName).Append(" = ").Append(expression).AppendLine(";");
             _scalarSlots[depth] = scalarSource;
+            SetBorrowed(depth, false);
+            return true;
+        }
+
+        // An Int going into a slot the lowering types as an exact-width integer — the result of arithmetic
+        // on UInt8 or Int32 values — stays an Int. The virtual machine computes every integer in 64 bits and
+        // checks a width only where a value meets a contract: a typed local, field, parameter or return. A
+        // narrowing here would fail an intermediate such as `(a * b) % m` that the interpreter accepts, so
+        // the check is deferred to whoever needs the width, through the ordinary checked conversion.
+        if (!owned && expressionType is { } wide && CValueModel.TryGetCType(module, wide) == "int64_t" &&
+            NumericShape(cType) is { Integer: true } && cType != "int64_t")
+        {
+            string wideName = CTypeNames.StackName(depth, "int64_t", owned: true);
+            Declare(wideName, "int64_t", owned: false);
+            if (!string.Equals(wideName, expression, StringComparison.Ordinal))
+                _body.Append("    ").Append(wideName).Append(" = ").Append(expression).AppendLine(";");
+            _scalarSlots[depth] = IntegerType;
             SetBorrowed(depth, false);
             return true;
         }
