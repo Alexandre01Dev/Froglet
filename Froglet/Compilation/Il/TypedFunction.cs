@@ -13,7 +13,8 @@ internal readonly record struct IlValueType(
     FletNumericType? NumericType,
     string? DynamicTypeName = null,
     bool IsDynamicReference = false,
-    IlNominalType? Nominal = null)
+    IlNominalType? Nominal = null,
+    IlFieldOrigin? FieldOrigin = null)
 {
     public static IlValueType Boolean { get; } = new(typeof(bool), null);
 
@@ -60,6 +61,9 @@ internal readonly record struct IlValueType(
     /// </summary>
     public IlValueType Widen() => IsNominal ? FromDynamic(Nominal!.Name) : this;
 
+    /// <summary>This type without the field it may point into: what a parameter of ref type is compared with.</summary>
+    public IlValueType WithoutOrigin() => FieldOrigin is null ? this : this with { FieldOrigin = null };
+
     public bool IsReference => ClrType.IsByRef || IsDynamicReference;
 
     public bool IsManagedReference => ClrType.IsByRef;
@@ -105,6 +109,12 @@ internal readonly record struct IlValueType(
                 ? FletTypeFacts.Void
                 : FletTypeFacts.Null);
 }
+
+/// <summary>
+/// The object field a managed reference points into, in the IL tier's refined lowering: a store through it
+/// must meet the field's contract, as the virtual machine checks it on every store through a field reference.
+/// </summary>
+internal sealed record IlFieldOrigin(IlClassLayout Layout, int Slot);
 
 /// <summary>
 /// A user-defined Froglet type the IL tier represents with a .NET type it generates. One instance per type per

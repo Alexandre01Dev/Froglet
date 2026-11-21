@@ -48,7 +48,12 @@ internal sealed class IlGeneratedTypes
         _records = new IlRecordLayout?[module.Records.Count];
         _recordResolved = new bool[module.Records.Count];
         _recordInProgress = new bool[module.Records.Count];
+        _classes = new IlClassLayout?[module.Classes.Count];
+        _classResolved = new bool[module.Classes.Count];
     }
+
+    private readonly IlClassLayout?[] _classes;
+    private readonly bool[] _classResolved;
 
     public AssemblyBuilder Assembly { get; }
 
@@ -97,6 +102,26 @@ internal sealed class IlGeneratedTypes
             byKey!.RuntimeTypeKey.Length > 0)
         {
             return TryRecordType(byKey.Id, out type);
+        }
+
+        int classMatch = -1;
+        for (int index = 0; index < _module.Classes.Count; index++)
+        {
+            if (!string.Equals(_module.Classes[index].Name, typeName, StringComparison.Ordinal))
+                continue;
+            if (classMatch >= 0)
+                return false;
+            classMatch = index;
+        }
+        if (classMatch >= 0)
+        {
+            if (_module.Records.Any(record => string.Equals(record.Name, typeName, StringComparison.Ordinal)) ||
+                GetClass(classMatch) is not { } classLayout)
+            {
+                return false;
+            }
+            type = IlValueType.FromNominal(classLayout);
+            return true;
         }
 
         int match = -1;
@@ -149,6 +174,305 @@ internal sealed class IlGeneratedTypes
                 .GetField(IlRecordLayout.DefinitionFieldName, BindingFlags.Public | BindingFlags.Static)!
                 .SetValue(null, layout.Definition);
         }
+
+        foreach (IlClassLayout? layout in _classes)
+        {
+            if (layout is not null)
+                CreateClassType(layout);
+        }
+    }
+
+    private static void CreateClassType(IlClassLayout layout)
+    {
+        if (layout.CreatedType is not null)
+            return;
+        if (layout.Base is not null)
+            CreateClassType(layout.Base);
+        layout.CreatedType = layout.Type.CreateType()!;
+        layout.CreatedType
+            .GetField(IlClassLayout.DefinitionFieldName, BindingFlags.Public | BindingFlags.Static)!
+            .SetValue(null, layout.Definition);
+    }
+
+    /// <summary>Gives every generated class its owner: the execution context its objects belong to.</summary>
+    public void AttachContext(IFletObjectRuntime owner)
+    {
+        foreach (IlClassLayout? layout in _classes)
+        {
+            layout?.CreatedType!
+                .GetField(IlClassLayout.OwnerFieldName, BindingFlags.Public | BindingFlags.Static)!
+                .SetValue(null, owner);
+        }
+    }
+
+    /// <summary>
+    /// The layout of a class, or null when its objects stay the virtual machine's array form: an interface, a
+    /// struct (value semantics, handled apart), a class extending the built-in Error, or a class whose base has
+    /// no layout. A class with a layout derives from its base's generated class, so a field of the base is one
+    /// .NET field for the whole hierarchy.
+    /// </summary>
+    public IlClassLayout? GetClass(int classId)
+    {
+        if ((uint)classId >= (uint)_classes.Length)
+            return null;
+        if (_classResolved[classId])
+            return _classes[classId];
+        if (_created)
+            return null;
+        _classResolved[classId] = true;
+
+        FletClass definition = _module.Classes[classId];
+        if (definition.IsInterface || definition.IsStruct ||
+            definition.AssignableTypeNames.Contains(FletTypeFacts.Error, StringComparer.Ordinal))
+        {
+            return null;
+        }
+        IlClassLayout? baseLayout = null;
+        if (definition.BaseClassId is int baseId)
+        {
+            baseLayout = GetClass(baseId);
+            if (baseLayout is null)
+                return null;
+        }
+
+        IlClassLayout layout = DefineClass(definition, baseLayout);
+        _classes[classId] = layout;
+        return layout;
+    }
+
+    private IlClassLayout DefineClass(FletClass definition, IlClassLayout? baseLayout)
+    {
+        TypeAttributes attributes = TypeAttributes.Public | TypeAttributes.Class | TypeAttributes.BeforeFieldInit;
+        if (definition.IsAbstract)
+            attributes |= TypeAttributes.Abstract;
+        else if (!_module.Classes.Any(candidate => candidate.BaseClassId == definition.Id))
+            attributes |= TypeAttributes.Sealed;
+        TypeBuilder type = Module.DefineType(
+            $"FrogletObject_{definition.Id}_{DynamicMethodEmitter.SanitizeName(definition.Name)}",
+            attributes,
+            baseLayout?.Type ?? typeof(FletObject));
+        IlClassLayout layout = new(definition, type, baseLayout);
+
+        int inherited = baseLayout?.Fields.Length ?? 0;
+        FieldBuilder[] fields = new FieldBuilder[definition.Fields.Count];
+        IlValueType[] fieldTypes = new IlValueType[definition.Fields.Count];
+        for (int slot = 0; slot < fields.Length; slot++)
+        {
+            if (slot < inherited)
+            {
+                fields[slot] = baseLayout!.Fields[slot];
+                fieldTypes[slot] = baseLayout.FieldTypes[slot];
+                continue;
+            }
+            fieldTypes[slot] = MapObjectFieldType(definition.Fields[slot]);
+            fields[slot] = type.DefineField(
+                $"F{slot}_{DynamicMethodEmitter.SanitizeName(definition.Fields[slot].Name)}",
+                fieldTypes[slot].ClrType,
+                FieldAttributes.Public);
+        }
+        layout.Fields = fields;
+        layout.FieldTypes = fieldTypes;
+        layout.DefinitionField = type.DefineField(
+            IlClassLayout.DefinitionFieldName, typeof(FletClass), FieldAttributes.Public | FieldAttributes.Static);
+        layout.OwnerField = type.DefineField(
+            IlClassLayout.OwnerFieldName, typeof(IFletObjectRuntime), FieldAttributes.Public | FieldAttributes.Static);
+
+        DefineClassMembers(layout, inherited);
+        return layout;
+    }
+
+    /// <summary>
+    /// A field is typed when its contract is a scalar and its default already is a value of that scalar, so
+    /// the typed field starts with exactly what the virtual machine's field starts with. A default that is not
+    /// — a field initialised by <c>init</c>, starting as Null — keeps the field dynamic, as does every other
+    /// contract.
+    /// </summary>
+    private static IlValueType MapObjectFieldType(FletField field)
+    {
+        if (field.DefaultKind != FletFieldDefaultKind.Value || field.TypeName is null ||
+            !TypedBytecodeLowerer.TryMapType(field.RuntimeTypeName ?? field.TypeName, out IlValueType scalar))
+        {
+            return IlValueType.Dynamic;
+        }
+        FletValue initial = field.DefaultValue;
+        bool fits = scalar switch
+        {
+            { IsBoolean: true } => initial.Kind == FletValueKind.Bool,
+            { IsString: true } => initial.Kind == FletValueKind.String,
+            { NumericType: { IsInteger: true } numeric } => initial.Kind == FletValueKind.Integer &&
+                numeric.Contains(initial.AsInteger()),
+            { NumericType: { IsFloatingPoint: true } numeric } =>
+                initial.Kind == FletValueKind.Float && numeric.Contains(initial.AsFloat()) ||
+                initial.Kind == FletValueKind.Integer,
+            _ => false
+        };
+        return fits ? scalar : IlValueType.Dynamic;
+    }
+
+    private static void DefineClassMembers(IlClassLayout layout, int inherited)
+    {
+        TypeBuilder type = layout.Type;
+        ConstructorInfo baseConstructor = layout.Base?.Constructor ?? typeof(FletObject).GetConstructor(
+            BindingFlags.NonPublic | BindingFlags.Instance, [typeof(long)])!;
+        ConstructorBuilder constructor = type.DefineConstructor(
+            MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName |
+            MethodAttributes.RTSpecialName,
+            CallingConventions.Standard,
+            [typeof(long)]);
+        ILGenerator il = constructor.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Call, baseConstructor);
+        // The fields start in slot order, a base's first, so a default collection draws its identity at the
+        // point the virtual machine draws it.
+        for (int slot = inherited; slot < layout.Fields.Length; slot++)
+        {
+            il.Emit(OpCodes.Ldarg_0);
+            IlValueType fieldType = layout.FieldTypes[slot];
+            if (fieldType.IsDynamic)
+            {
+                il.Emit(OpCodes.Ldsfld, layout.OwnerField);
+                il.Emit(OpCodes.Ldsfld, layout.DefinitionField);
+                il.Emit(OpCodes.Ldc_I4, slot);
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.FieldDefault)));
+            }
+            else
+            {
+                EmitScalarDefault(il, fieldType, layout.Definition.Fields[slot].DefaultValue);
+            }
+            il.Emit(OpCodes.Stfld, layout.Fields[slot]);
+        }
+        il.Emit(OpCodes.Ret);
+        layout.Constructor = constructor;
+
+        MethodBuilder isBoxed = type.DefineMethod(
+            "IsBoxed",
+            MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            typeof(bool),
+            [typeof(FletValue)]);
+        ILGenerator test = isBoxed.GetILGenerator();
+        test.Emit(OpCodes.Ldarga_S, (byte)0);
+        test.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        test.Emit(OpCodes.Isinst, type);
+        test.Emit(OpCodes.Ldnull);
+        test.Emit(OpCodes.Cgt_Un);
+        test.Emit(OpCodes.Ret);
+        layout.IsBoxedMethod = isBoxed;
+
+        MethodBuilder unbox = type.DefineMethod(
+            "Unbox",
+            MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            type,
+            [typeof(FletValue)]);
+        ILGenerator cast = unbox.GetILGenerator();
+        cast.Emit(OpCodes.Ldarga_S, (byte)0);
+        cast.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        cast.Emit(OpCodes.Castclass, type);
+        cast.Emit(OpCodes.Ret);
+        layout.UnboxMethod = unbox;
+
+        if (layout.Definition.IsAbstract)
+            return;
+
+        Override(type, typeof(FletObject).GetProperty(nameof(FletObject.ClassDefinition))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldsfld, layout.DefinitionField);
+            body.Emit(OpCodes.Ret);
+        });
+        Override(type, typeof(FletObject).GetProperty(nameof(FletObject.Owner))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldsfld, layout.OwnerField);
+            body.Emit(OpCodes.Ret);
+        });
+        Override(type, typeof(FletObject).GetMethod(nameof(FletObject.GetField))!, body =>
+        {
+            Label[] cases = layout.Fields.Select(_ => body.DefineLabel()).ToArray();
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Switch, cases);
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
+            body.Emit(OpCodes.Throw);
+            for (int slot = 0; slot < cases.Length; slot++)
+            {
+                body.MarkLabel(cases[slot]);
+                body.Emit(OpCodes.Ldarg_0);
+                body.Emit(OpCodes.Ldfld, layout.Fields[slot]);
+                DynamicMethodEmitter.EmitConversion(body, layout.FieldTypes[slot], IlValueType.Dynamic);
+                body.Emit(OpCodes.Ret);
+            }
+        });
+        Override(type, typeof(FletObject).GetMethod(nameof(FletObject.SetField))!, body =>
+        {
+            Label[] cases = layout.Fields.Select(_ => body.DefineLabel()).ToArray();
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Switch, cases);
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
+            body.Emit(OpCodes.Throw);
+            for (int slot = 0; slot < cases.Length; slot++)
+            {
+                body.MarkLabel(cases[slot]);
+                body.Emit(OpCodes.Ldarg_0);
+                body.Emit(OpCodes.Ldarg_2);
+                DynamicMethodEmitter.EmitConversion(body, IlValueType.Dynamic, layout.FieldTypes[slot]);
+                body.Emit(OpCodes.Stfld, layout.Fields[slot]);
+                body.Emit(OpCodes.Ret);
+            }
+        });
+        Override(type, typeof(FletObject).GetMethod(nameof(FletObject.Copy))!, body =>
+        {
+            LocalBuilder copy = body.DeclareLocal(type);
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Newobj, constructor);
+            body.Emit(OpCodes.Stloc, copy);
+            for (int slot = 0; slot < layout.Fields.Length; slot++)
+            {
+                body.Emit(OpCodes.Ldloc, copy);
+                if (layout.FieldTypes[slot].IsDynamic)
+                {
+                    body.Emit(OpCodes.Ldsfld, layout.OwnerField);
+                    body.Emit(OpCodes.Ldarg_0);
+                    body.Emit(OpCodes.Ldfld, layout.Fields[slot]);
+                    body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.CopyFieldValue)));
+                }
+                else
+                {
+                    body.Emit(OpCodes.Ldarg_0);
+                    body.Emit(OpCodes.Ldfld, layout.Fields[slot]);
+                }
+                body.Emit(OpCodes.Stfld, layout.Fields[slot]);
+            }
+            body.Emit(OpCodes.Ldloc, copy);
+            body.Emit(OpCodes.Ret);
+        });
+
+    }
+
+    private static void EmitScalarDefault(ILGenerator il, IlValueType type, FletValue value)
+    {
+        if (type.IsBoolean)
+        {
+            il.Emit(value.AsBoolean() ? OpCodes.Ldc_I4_1 : OpCodes.Ldc_I4_0);
+            return;
+        }
+        if (type.IsString)
+        {
+            il.Emit(OpCodes.Ldstr, value.AsString());
+            return;
+        }
+        FletNumericType numeric = type.NumericType!;
+        if (numeric.IsFloatingPoint)
+        {
+            if (numeric.BitWidth == 32)
+                il.Emit(OpCodes.Ldc_R4, (float)value.AsFloat());
+            else
+                il.Emit(OpCodes.Ldc_R8, value.AsFloat());
+            return;
+        }
+        if (numeric.BitWidth == 64)
+            il.Emit(OpCodes.Ldc_I8, value.AsInteger());
+        else
+            il.Emit(OpCodes.Ldc_I4, unchecked((int)value.AsInteger()));
     }
 
     private static void CreateValueType(IlRecordLayout layout, HashSet<IlRecordLayout> created)
@@ -361,9 +685,12 @@ internal sealed class IlGeneratedTypes
     private static void Override(TypeBuilder type, MethodInfo baseMethod, Action<ILGenerator> body)
     {
         MethodAttributes visibility = baseMethod.IsPublic ? MethodAttributes.Public : MethodAttributes.Assembly;
+        // A class some other generated class derives from overrides again below it, so only a sealed type's
+        // override may be final.
+        MethodAttributes final = type.IsSealed ? MethodAttributes.Final : 0;
         MethodBuilder method = type.DefineMethod(
             baseMethod.Name,
-            visibility | MethodAttributes.Virtual | MethodAttributes.HideBySig | MethodAttributes.Final,
+            visibility | MethodAttributes.Virtual | MethodAttributes.HideBySig | final,
             baseMethod.ReturnType,
             baseMethod.GetParameters().Select(parameter => parameter.ParameterType).ToArray());
         body(method.GetILGenerator());
@@ -419,4 +746,50 @@ internal sealed class IlRecordLayout(FletRecordDefinition definition, TypeBuilde
 
     /// <summary>Unboxes the dynamic value on top of the stack, refusing a value of any other type.</summary>
     public void EmitUnbox(ILGenerator il) => il.Emit(OpCodes.Call, UnboxMethod);
+}
+
+/// <summary>How the generated module holds one class: a subclass of <see cref="FletObject"/> with typed fields.</summary>
+internal sealed class IlClassLayout(FletClass definition, TypeBuilder type, IlClassLayout? baseLayout)
+    : IlNominalType(definition.Name)
+{
+    internal const string DefinitionFieldName = "Definition";
+    internal const string OwnerFieldName = "Owner";
+
+    public FletClass Definition { get; } = definition;
+
+    public TypeBuilder Type { get; } = type;
+
+    public IlClassLayout? Base { get; } = baseLayout;
+
+    public override Type SlotType => Type;
+
+    /// <summary>The .NET field of every slot, inherited ones included.</summary>
+    public FieldBuilder[] Fields { get; set; } = [];
+
+    /// <summary>The IL type each slot is stored as.</summary>
+    public IlValueType[] FieldTypes { get; set; } = [];
+
+    public FieldBuilder DefinitionField { get; set; } = null!;
+
+    public FieldBuilder OwnerField { get; set; } = null!;
+
+    /// <summary><c>.ctor(long identity)</c>: an object with every field at its default.</summary>
+    public ConstructorBuilder Constructor { get; set; } = null!;
+
+    public MethodBuilder? IsBoxedMethod { get; set; }
+
+    public MethodBuilder? UnboxMethod { get; set; }
+
+    public Type? CreatedType { get; set; }
+
+    /// <summary>Whether this class, or a class deriving from it, is <paramref name="other"/>.</summary>
+    public bool DerivesFrom(IlClassLayout other)
+    {
+        for (IlClassLayout? current = this; current is not null; current = current.Base)
+        {
+            if (ReferenceEquals(current, other))
+                return true;
+        }
+        return false;
+    }
 }

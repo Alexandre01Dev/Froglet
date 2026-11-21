@@ -50,7 +50,9 @@ internal sealed partial class TypedBytecodeLowerer
         {
             OpCode.LoadLocal or OpCode.StoreLocal or OpCode.Duplicate or OpCode.Pop or OpCode.Return or
                 OpCode.Jump or OpCode.CallFlet or OpCode.CopyValue or OpCode.MakeRecord or OpCode.CopyRecord or
-                OpCode.GetRecordField or OpCode.UpdateRecordField => true,
+                OpCode.GetRecordField or OpCode.UpdateRecordField or OpCode.CreateObject or
+                OpCode.GetObjectField or OpCode.SetObjectField or OpCode.InitializeObjectField or
+                OpCode.CreateObjectFieldReference or OpCode.CallObjectMethod => true,
             // A type check is nominal-aware only when it checks for a nominal type; any other check sees the
             // boxed value, exactly as it would without refinement.
             OpCode.CheckType => types is not null &&
@@ -102,4 +104,29 @@ internal sealed partial class TypedBytecodeLowerer
 
     private static void WidenNominalOperands(FlowState state, int operandCount) =>
         WidenNominalOperands(state.Stack, operandCount);
+
+    /// <summary>
+    /// A field reference on an object of a generated class: a managed reference straight to the .NET field,
+    /// carrying the field it points into so a store through it still meets the field's contract. A constant
+    /// field keeps the dynamic path, whose reference refuses it with FLET2402 as the virtual machine does.
+    /// </summary>
+    private bool TryGetTypedFieldReference(Instruction instruction, FlowState state, out IlValueType reference)
+    {
+        reference = default;
+        if (state.Stack.Count == 0 || state.Stack[^1].Nominal is not IlClassLayout layout ||
+            (uint)instruction.Operand >= (uint)layout.Fields.Length ||
+            (uint)instruction.Operand2 >= (uint)_module.Classes.Count ||
+            types!.GetClass(instruction.Operand2) is not { } staticLayout ||
+            !layout.DerivesFrom(staticLayout) ||
+            layout.FieldTypes[instruction.Operand].IsDynamic ||
+            layout.Definition.Fields[instruction.Operand].IsConst)
+        {
+            return false;
+        }
+        reference = IlValueType.FromReference(layout.FieldTypes[instruction.Operand]) with
+        {
+            FieldOrigin = new IlFieldOrigin(layout, instruction.Operand)
+        };
+        return true;
+    }
 }

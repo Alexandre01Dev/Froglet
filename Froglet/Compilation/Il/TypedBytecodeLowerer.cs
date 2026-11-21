@@ -472,7 +472,12 @@ internal sealed partial class TypedBytecodeLowerer(
                 state.Stack.Add(IlValueType.FromReference(referencedGlobal));
                 break;
             case OpCode.CreateObjectFieldReference:
-                if (!TryPopDynamic(function, instruction, state, out IlValueType objectReference, out failureReason))
+                if (Refined && TryGetTypedFieldReference(instruction, state, out IlValueType fieldReference))
+                {
+                    state.Stack[^1] = fieldReference;
+                    break;
+                }
+                if (!TryPopReceiver(function, instruction, state, out IlValueType objectReference, out failureReason))
                     return false;
                 state.Stack.Add(IlValueType.FromDynamicReference(GetObjectFieldType(instruction, objectReference)));
                 break;
@@ -842,17 +847,19 @@ internal sealed partial class TypedBytecodeLowerer(
                         instruction);
                     return false;
                 }
-                state.Stack.Add(IlValueType.FromDynamic(_module.Classes[instruction.Operand].Name));
+                state.Stack.Add(types?.GetClass(instruction.Operand) is { Definition.IsAbstract: false } created
+                    ? IlValueType.FromNominal(created)
+                    : IlValueType.FromDynamic(_module.Classes[instruction.Operand].Name));
                 break;
             case OpCode.GetObjectField:
-                if (!TryPopDynamic(function, instruction, state, out IlValueType objectValue, out failureReason))
+                if (!TryPopReceiver(function, instruction, state, out IlValueType objectValue, out failureReason))
                     return false;
                 state.Stack.Add(GetObjectFieldType(instruction, objectValue));
                 break;
             case OpCode.SetObjectField:
             case OpCode.InitializeObjectField:
                 if (!TryPop(function, instruction, state, out IlValueType fieldValue, out failureReason) ||
-                    !TryPopDynamic(function, instruction, state, out IlValueType fieldReceiver, out failureReason))
+                    !TryPopReceiver(function, instruction, state, out IlValueType fieldReceiver, out failureReason))
                 {
                     return false;
                 }
@@ -1146,7 +1153,7 @@ internal sealed partial class TypedBytecodeLowerer(
             if (parameter.IsReference)
                 parameterType = IlValueType.FromReference(parameterType);
 
-            IlValueType argumentType = state.Stack[^1];
+            IlValueType argumentType = state.Stack[^1].WithoutOrigin();
             state.Stack.RemoveAt(state.Stack.Count - 1);
             if ((parameter.IsReference && argumentType != parameterType &&
                  (!argumentType.IsDynamicReference ||
@@ -1368,15 +1375,28 @@ internal sealed partial class TypedBytecodeLowerer(
         FletFunction caller,
         Instruction instruction,
         FlowState state,
+        out FletIlFallbackReason? failureReason) =>
+        TryPopReceiver(caller, instruction, state, out _, out failureReason);
+
+    /// <summary>
+    /// The receiver of an opcode that takes a dynamic one, or in refined lowering a nominal one: the emitter
+    /// handles it as it is, or boxes it and meets the same check a dynamic receiver meets.
+    /// </summary>
+    private bool TryPopReceiver(
+        FletFunction caller,
+        Instruction instruction,
+        FlowState state,
+        out IlValueType type,
         out FletIlFallbackReason? failureReason)
     {
         if (Refined && state.Stack.Count > 0 && state.Stack[^1].IsNominal)
         {
+            type = state.Stack[^1];
             state.Stack.RemoveAt(state.Stack.Count - 1);
             failureReason = null;
             return true;
         }
-        return TryPopDynamic(caller, instruction, state, out _, out failureReason);
+        return TryPopDynamic(caller, instruction, state, out type, out failureReason);
     }
 
     /// <summary>
@@ -1545,7 +1565,7 @@ internal sealed partial class TypedBytecodeLowerer(
                 return false;
         }
 
-        if (!TryPopDynamic(caller, instruction, state, out IlValueType receiverType, out failureReason))
+        if (!TryPopReceiver(caller, instruction, state, out IlValueType receiverType, out failureReason))
             return false;
         if (HasCapturingObjectMethod(instruction, receiverType))
         {

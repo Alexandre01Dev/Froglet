@@ -2,35 +2,32 @@ using Froglet.Bytecode;
 
 namespace Froglet.Runtime;
 
-internal sealed class FletObject
+/// <summary>An instance of a Froglet class: its identity, its class and its fields.</summary>
+/// <remarks>
+/// This is the contract every object satisfies, and the only state it carries is the identity, which every
+/// object has. The virtual machine stores fields as one <see cref="FletValue"/> array
+/// (<see cref="FletArrayObject"/>). The typed IL tier generates one subclass per class, holding the fields as
+/// typed .NET fields and mirroring the class hierarchy, so an object it builds is already a runtime object:
+/// crossing into the host or a dynamic operation wraps the same instance, and identity is kept.
+/// </remarks>
+internal abstract class FletObject
 {
-    private readonly FletValue[] _fields;
-
-    public FletObject(IFletObjectRuntime owner, FletClass classDefinition, long identity)
+    protected FletObject(long identity)
     {
-        Owner = owner;
-        ClassDefinition = classDefinition;
         Identity = identity;
-        _fields = classDefinition.Fields.Select(CreateFieldDefault).ToArray();
     }
 
-    public FletClass ClassDefinition { get; }
+    /// <summary>An object whose fields are one array, the virtual machine's form, with every field defaulted.</summary>
+    public static FletObject Create(IFletObjectRuntime owner, FletClass classDefinition, long identity) =>
+        new FletArrayObject(owner, classDefinition, identity);
 
-    public IFletObjectRuntime Owner { get; }
+    public abstract FletClass ClassDefinition { get; }
+
+    public abstract IFletObjectRuntime Owner { get; }
 
     public long Identity { get; }
 
-    private FletValue CreateFieldDefault(FletField field) => field.DefaultKind switch
-    {
-        FletFieldDefaultKind.EmptyList => Owner.CreateDefaultList(),
-        FletFieldDefaultKind.EmptyMap => Owner.CreateDefaultMap(),
-        FletFieldDefaultKind.EmptySet => Owner.CreateEmptyCollection(FletValueKind.Set),
-        FletFieldDefaultKind.EmptyDeque => Owner.CreateEmptyCollection(FletValueKind.Deque),
-        FletFieldDefaultKind.EmptyPriorityQueue => Owner.CreateEmptyCollection(FletValueKind.PriorityQueue),
-        _ => field.DefaultValue
-    };
-
-    public FletValue GetField(int slot) => _fields[slot];
+    public abstract FletValue GetField(int slot);
 
     public bool TryGetField(string name, out FletValue value)
     {
@@ -38,7 +35,7 @@ internal sealed class FletObject
         {
             if (!string.Equals(ClassDefinition.Fields[index].Name, name, StringComparison.Ordinal))
                 continue;
-            value = _fields[index];
+            value = GetField(index);
             return true;
         }
 
@@ -46,18 +43,66 @@ internal sealed class FletObject
         return false;
     }
 
-    public void SetField(int slot, FletValue value)
+    /// <summary>Stores a field. The value has already met the field's contract.</summary>
+    public abstract void SetField(int slot, FletValue value);
+
+    /// <summary>A new object of the same class whose fields are copies of these, as a struct is copied.</summary>
+    public abstract FletObject Copy(long identity);
+
+    public virtual IEnumerable<FletValue> FieldValues
+    {
+        get
+        {
+            for (int index = 0; index < ClassDefinition.Fields.Count; index++)
+                yield return GetField(index);
+        }
+    }
+
+    /// <summary>The value a field starts with, as both backends create it.</summary>
+    internal static FletValue CreateFieldDefault(IFletObjectRuntime owner, FletField field) => field.DefaultKind switch
+    {
+        FletFieldDefaultKind.EmptyList => owner.CreateDefaultList(),
+        FletFieldDefaultKind.EmptyMap => owner.CreateDefaultMap(),
+        FletFieldDefaultKind.EmptySet => owner.CreateEmptyCollection(FletValueKind.Set),
+        FletFieldDefaultKind.EmptyDeque => owner.CreateEmptyCollection(FletValueKind.Deque),
+        FletFieldDefaultKind.EmptyPriorityQueue => owner.CreateEmptyCollection(FletValueKind.PriorityQueue),
+        _ => field.DefaultValue
+    };
+}
+
+/// <summary>An object whose fields are one <see cref="FletValue"/> array: the virtual machine's form.</summary>
+internal sealed class FletArrayObject : FletObject
+{
+    private readonly FletValue[] _fields;
+
+    public FletArrayObject(IFletObjectRuntime owner, FletClass classDefinition, long identity)
+        : base(identity)
+    {
+        Owner = owner;
+        ClassDefinition = classDefinition;
+        _fields = new FletValue[classDefinition.Fields.Count];
+        for (int index = 0; index < _fields.Length; index++)
+            _fields[index] = CreateFieldDefault(owner, classDefinition.Fields[index]);
+    }
+
+    public override FletClass ClassDefinition { get; }
+
+    public override IFletObjectRuntime Owner { get; }
+
+    public override FletValue GetField(int slot) => _fields[slot];
+
+    public override void SetField(int slot, FletValue value)
     {
         _fields[slot] = value;
     }
 
-    public FletObject Copy(long identity)
+    public override FletObject Copy(long identity)
     {
-        FletObject copy = new(Owner, ClassDefinition, identity);
+        FletArrayObject copy = new(Owner, ClassDefinition, identity);
         for (int index = 0; index < _fields.Length; index++)
             copy._fields[index] = Owner.CopyValue(_fields[index]);
         return copy;
     }
 
-    public IEnumerable<FletValue> FieldValues => _fields;
+    public override IEnumerable<FletValue> FieldValues => _fields;
 }

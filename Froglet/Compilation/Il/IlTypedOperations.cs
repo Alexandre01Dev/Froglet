@@ -50,4 +50,33 @@ internal static class IlTypedOperations
             $"FLET2005: Record field '{definition.Name}.{field.Name}' expects '{field.TypeName}', " +
             $"but found '{FletTypeFacts.GetTypeName(value)}'.");
     }
+
+    internal static readonly MethodInfo FromObjectMethod =
+        typeof(FletValue).GetMethod(nameof(FletValue.FromObject), BindingFlags.NonPublic | BindingFlags.Static)!;
+
+    /// <summary>A field's starting value when it is not held as a typed field: a default collection, Null.</summary>
+    internal static FletValue FieldDefault(IFletObjectRuntime owner, FletClass definition, int slot) =>
+        FletObject.CreateFieldDefault(owner, definition.Fields[slot]);
+
+    internal static FletValue CopyFieldValue(IFletObjectRuntime owner, FletValue value) => owner.CopyValue(value);
+
+    internal static Exception ObjectFieldIndexOutOfRange(int slot) =>
+        new ArgumentOutOfRangeException(nameof(slot), slot, "The object has no field at this slot.");
+
+    /// <summary>
+    /// Checks a value about to be stored in an object field against the field's contract, as the virtual
+    /// machine does on every field store, and hands it back.
+    /// </summary>
+    internal static FletValue CheckObjectField(FletValue value, FletClass definition, int slot, int contextId)
+    {
+        FletField field = definition.Fields[slot];
+        if (field.TypeName is not null &&
+            !IlDynamicOperations.IsAssignable(contextId, value, field.RuntimeTypeName ?? field.TypeName))
+        {
+            throw new InvalidOperationException(
+                $"FLET2403: Field '{field.Name}' expects '{field.TypeName}', " +
+                $"but received '{FletTypeFacts.GetTypeName(value)}'.");
+        }
+        return value;
+    }
 }

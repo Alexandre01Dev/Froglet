@@ -62,6 +62,9 @@ public static class IlDynamicOperations
         }
     }
 
+    /// <summary>The context generated code holds in a static field, to reach it without a lookup.</summary>
+    internal static IlExecutionContext GetContext(int contextId) => Contexts[contextId];
+
     /// <summary>The virtual machine's assignability rule for this context's module.</summary>
     internal static bool IsAssignable(int contextId, FletValue value, string typeName) =>
         Contexts[contextId].IsRuntimeValueAssignableTo(value, typeName);
@@ -853,7 +856,7 @@ public static class IlDynamicOperations
         public FletValue Value { get; } = value;
     }
 
-    private sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
+    internal sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
     {
         /// <summary>The lease's method table, held weakly: see <see cref="IlDynamicOperations.AttachMethods"/>.</summary>
         private WeakReference<IReadOnlyDictionary<int, MethodInfo>>? _methods;
@@ -895,6 +898,9 @@ public static class IlDynamicOperations
                     $"but received '{FletTypeFacts.GetTypeName(value)}'.");
             }
         }
+
+        /// <summary>The next object identity, drawn from the counter every identity of this module shares.</summary>
+        public long NextIdentity() => _nextIdentity++;
 
         public void AttachMethods(IReadOnlyDictionary<int, MethodInfo> methods) =>
             _methods = new WeakReference<IReadOnlyDictionary<int, MethodInfo>>(methods);
@@ -1064,7 +1070,7 @@ public static class IlDynamicOperations
                 throw new InvalidOperationException($"FLET2401: Interface '{classDefinition.Name}' cannot be instantiated.");
             if (classDefinition.IsAbstract)
                 throw new InvalidOperationException($"FLET2401: Abstract class '{classDefinition.Name}' cannot be instantiated.");
-            return FletValue.FromObject(new FletObject(this, classDefinition, _nextIdentity++));
+            return FletValue.FromObject(FletObject.Create(this, classDefinition, _nextIdentity++));
         }
 
         /// <summary>

@@ -25,6 +25,9 @@ internal sealed partial class DynamicMethodEmitter(
     /// </summary>
     private FieldBuilder[] _externAddressFields = [];
 
+    /// <summary>The generated module's execution context, held for the code that draws object identities.</summary>
+    private FieldBuilder? _contextObjectField;
+
     public FletIlCompiledFunction Emit(
         IReadOnlyDictionary<int, TypedFunction> functions,
         int rootFunctionId)
@@ -72,6 +75,10 @@ internal sealed partial class DynamicMethodEmitter(
             : typeBuilder.DefineField("Host", typeof(FletHost), FieldAttributes.Private | FieldAttributes.Static);
         FieldBuilder contextField = typeBuilder.DefineField(
             "ContextId", typeof(int), FieldAttributes.Private | FieldAttributes.Static);
+        _contextObjectField = typeBuilder.DefineField(
+            "ContextObject",
+            typeof(IlDynamicOperations.IlExecutionContext),
+            FieldAttributes.Private | FieldAttributes.Static);
         FieldBuilder contextLeaseField = typeBuilder.DefineField(
             "ContextLease",
             typeof(IlDynamicOperations.IlContextLease),
@@ -163,6 +170,9 @@ internal sealed partial class DynamicMethodEmitter(
         if (host is not null)
             generatedType.GetField("Host", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, host);
         generatedType.GetField("ContextId", BindingFlags.NonPublic | BindingFlags.Static)!.SetValue(null, contextId);
+        generatedType.GetField("ContextObject", BindingFlags.NonPublic | BindingFlags.Static)!
+            .SetValue(null, IlDynamicOperations.GetContext(contextId));
+        types?.AttachContext(IlDynamicOperations.GetContext(contextId));
         generatedType.GetField("ContextLease", BindingFlags.NonPublic | BindingFlags.Static)!
             .SetValue(null, contextLease);
         foreach (FieldBuilder? globalField in globalFields)
@@ -458,6 +468,12 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Ldsflda, globalFields[instruction.Operand]!);
                 break;
             case FletOpCode.CreateObjectFieldReference:
+                if (GetNextStackType(function, instructionIndex).FieldOrigin is { } origin)
+                {
+                    il.Emit(OpCodes.Ldflda, origin.Layout.Fields[origin.Slot]);
+                    break;
+                }
+                state = BoxNominalOperands(il, instruction, state, force: true);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObjectFieldReference)));
@@ -496,6 +512,13 @@ internal sealed partial class DynamicMethodEmitter(
                         instruction.OpCode == FletOpCode.StoreReference,
                         state.Stack[^1],
                         state.Stack[^2].ElementType);
+                else if (state.Stack[^2].FieldOrigin is { } storeOrigin && state.Stack[^1] != state.Stack[^2].ElementType)
+                    EmitCheckedFieldReferenceStore(
+                        il,
+                        instruction.OpCode == FletOpCode.StoreReference,
+                        storeOrigin,
+                        state.Stack[^1],
+                        contextField);
                 else
                     EmitReferenceStore(
                         il,
@@ -630,6 +653,12 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CallObjectMethod:
+                if (TryEmitTypedMethodCall(il, instruction, state, GetNextStackType(function, instructionIndex),
+                        functions, methods, contextField))
+                {
+                    break;
+                }
+                state = BoxNominalOperands(il, instruction, state, force: true);
                 EmitObjectMethodCall(il, instruction, state);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
@@ -642,6 +671,14 @@ internal sealed partial class DynamicMethodEmitter(
                     GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CreateObject:
+                if (GetNextStackType(function, instructionIndex).Nominal is IlClassLayout createdLayout)
+                {
+                    il.Emit(OpCodes.Ldsfld, _contextObjectField!);
+                    il.Emit(OpCodes.Call, typeof(IlDynamicOperations.IlExecutionContext)
+                        .GetMethod(nameof(IlDynamicOperations.IlExecutionContext.NextIdentity))!);
+                    il.Emit(OpCodes.Newobj, createdLayout.Constructor);
+                    break;
+                }
                 il.Emit(OpCodes.Ldsfld, contextField);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateObject)));
@@ -663,6 +700,9 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.IsEnumVariant)));
                 break;
             case FletOpCode.GetObjectField:
+                if (TryEmitTypedFieldRead(il, instruction, state, GetNextStackType(function, instructionIndex)))
+                    break;
+                state = BoxNominalOperands(il, instruction, state, force: true);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand);
                 il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetObjectField)));
@@ -670,6 +710,9 @@ internal sealed partial class DynamicMethodEmitter(
                 break;
             case FletOpCode.SetObjectField:
             case FletOpCode.InitializeObjectField:
+                if (TryEmitTypedFieldStore(il, instruction, state, GetNextStackType(function, instructionIndex), contextField))
+                    break;
+                state = BoxNominalOperands(il, instruction, state, force: true);
                 EmitObjectFieldStore(il, instruction, state, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CreateList:

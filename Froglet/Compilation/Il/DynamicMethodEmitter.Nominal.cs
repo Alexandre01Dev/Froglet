@@ -47,6 +47,9 @@ internal sealed partial class DynamicMethodEmitter
             case IlRecordLayout record:
                 record.EmitBox(il);
                 return;
+            case IlClassLayout:
+                il.Emit(OpCodes.Call, IlTypedOperations.FromObjectMethod);
+                return;
             default:
                 throw new InvalidOperationException($"No boxing for nominal type '{nominal.Name}'.");
         }
@@ -59,6 +62,9 @@ internal sealed partial class DynamicMethodEmitter
             case IlRecordLayout record:
                 record.EmitUnbox(il);
                 return;
+            case IlClassLayout layout:
+                il.Emit(OpCodes.Call, layout.UnboxMethod!);
+                return;
             default:
                 throw new InvalidOperationException($"No unboxing for nominal type '{nominal.Name}'.");
         }
@@ -67,6 +73,7 @@ internal sealed partial class DynamicMethodEmitter
     private static MethodInfo IsBoxedMethod(IlNominalType nominal) => nominal switch
     {
         IlRecordLayout record => record.IsBoxedMethod,
+        IlClassLayout layout => layout.IsBoxedMethod!,
         _ => throw new InvalidOperationException($"No box test for nominal type '{nominal.Name}'.")
     };
 

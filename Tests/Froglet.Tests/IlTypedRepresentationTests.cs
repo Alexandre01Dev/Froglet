@@ -155,6 +155,210 @@ public sealed class IlTypedRepresentationTests
         Assert.NotNull(vmOutput);
     }
 
+    [Theory]
+    [InlineData("""
+        class Counter {
+            var value: Int = 0;
+            var steps: Int = 0;
+            var log: List<Int> = [];
+            var label: String = "c";
+            fun add(amount: Int): Int {
+                this.value = this.value + amount;
+                this.steps += 1;
+                this.log.add(amount);
+                return this.value;
+            }
+            fun reset(): Void {
+                this.value = 0;
+            }
+        }
+        var c = Counter();
+        var d = Counter();
+        c.add(3);
+        c.add(4);
+        d.add(10);
+        print(str(c.value) + " " + str(c.steps) + " " + str(c.log) + " " + c.label);
+        c.reset();
+        print(str(c.value));
+        print(str(c));
+        print(str(d));
+        print(str(c == d));
+        print(str(c == c));
+        Any any = d;
+        print(str(any));
+        List<Counter> all = [c, d];
+        for (x in all) { x.add(1); }
+        print(str(c.value) + " " + str(d.value));
+        var m = {"k": c};
+        print(str(m["k"].value));
+        """)]
+    [InlineData("""
+        interface Shape {
+            fun area(): Int
+            fun name(): String
+        }
+        class Square : Shape {
+            var side: Int = 0;
+            init(side: Int) { this.side = side; }
+            fun area(): Int { return this.side * this.side; }
+            fun name(): String { return "square"; }
+        }
+        class Rect : Shape {
+            var width: Int = 0;
+            var height: Int = 0;
+            init(width: Int, height: Int) {
+                this.width = width;
+                this.height = height;
+            }
+            fun area(): Int { return this.width * this.height; }
+            fun name(): String { return "rect"; }
+            fun toString(): String { return "Rect(" + str(this.width) + "x" + str(this.height) + ")"; }
+        }
+        fun total(shapes: List<Shape>): Int {
+            Int sum = 0;
+            for (s in shapes) { sum += s.area(); }
+            return sum;
+        }
+        fun describe(s: Shape): String { return s.name() + "=" + str(s.area()); }
+        List<Shape> shapes = [Square(3), Rect(2, 5), Square(1)];
+        print(str(total(shapes)));
+        for (s in shapes) { print(describe(s)); }
+        print(str(shapes[1]));
+        Shape first = shapes[0];
+        print(str(first.area()));
+        """)]
+    [InlineData("""
+        abstract class Animal {
+            var name: String = "?";
+            var legs: Int = 4;
+            fun speak(): String { return this.name + " makes a sound"; }
+            fun describe(): String { return this.speak() + " on " + str(this.legs) + " legs"; }
+        }
+        class Dog extends Animal {
+            var tricks: Int = 0;
+            init(name: String) { this.name = name; }
+            fun speak(): String { return this.name + " barks"; }
+        }
+        class Bird extends Animal {
+            init(name: String) {
+                this.name = name;
+                this.legs = 2;
+            }
+        }
+        class Puppy extends Dog {
+            init(name: String) { this.name = name + " jr"; }
+            fun speak(): String { return this.name + " yips"; }
+        }
+        List<Animal> zoo = [Dog("rex"), Bird("tweety"), Puppy("rex")];
+        for (a in zoo) { print(a.describe()); }
+        Dog d = Dog("fido");
+        d.tricks += 2;
+        print(str(d.tricks) + " " + d.speak());
+        Animal a = d;
+        print(a.speak());
+        """)]
+    [InlineData("""
+        class Node {
+            var value: Int = 0;
+            var next: Node? = null;
+            init(value: Int) { this.value = value; }
+        }
+        var head = Node(1);
+        head.next = Node(2);
+        var n = head.next ?? head;
+        print(str(n.value));
+        class Acc {
+            var total: Float = 0;
+            var items: Map<String, Int> = {};
+            fun bump(by: Float): Float {
+                this.total += by;
+                return this.total;
+            }
+        }
+        var acc = Acc();
+        acc.bump(1.5);
+        acc.bump(2);
+        print(str(acc.total));
+        acc.items["a"] = 1;
+        print(str(acc.items));
+        var f = fun(x: Acc): Float { return x.bump(1); };
+        print(str(f(acc)));
+        class Pair {
+            var a: Int = 1;
+            var b: Int = 2;
+            fun equals(other: Pair): Bool { return this.a == other.a; }
+            fun hashCode(): Int { return this.a; }
+        }
+        var p = Pair();
+        var q = Pair();
+        q.b = 9;
+        print(str(p == q));
+        Map<Pair, Int> lookup = Map<Pair, Int>();
+        lookup[p] = 1;
+        print(str(lookup[q]));
+        print(str(p));
+        """)]
+    public void Classes_AgreeWithTheVm(string source) => AssertSameAsVm(source);
+
+    [Theory]
+    [InlineData("""
+        class Box {
+            var value: Int = 0;
+            fun set(v: Any): Void { this.value = v; }
+        }
+        var b = Box();
+        b.set(3);
+        print(str(b.value));
+        b.set("no");
+        """, "FLET2403")]
+    [InlineData("""
+        class Box { var value: Int = 0; }
+        fun read(b: Box): Int { return b.value; }
+        fun pick(flag: Bool): Any {
+            if (flag) { return Box(); }
+            return 5;
+        }
+        print(str(read(pick(true))));
+        print(str(read(pick(false))));
+        """, "FLET2005")]
+    public void ClassContracts_FailLikeTheVm(string source, string code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
+    /// <summary>A long-lived object whose methods read and write its fields allocates nothing per call.</summary>
+    [Fact]
+    public void MethodCalls_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""
+        class Counter {
+            var value: Int = 0;
+            var steps: Int = 0;
+            fun add(amount: Int): Int {
+                this.value = this.value + amount;
+                this.steps = this.steps + 1;
+                return this.value;
+            }
+            fun reset(): Void {
+                this.value = 0;
+            }
+        }
+        fun kernel(iterations: Int): Int {
+            Counter counter = Counter();
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                counter.add(index % 97);
+                if (counter.value > 100000) {
+                    checksum += counter.value;
+                    counter.reset();
+                }
+                index += 1;
+            }
+            return checksum + counter.value + counter.steps;
+        }
+        """);
+
     /// <summary>
     /// A record built and updated in a loop never leaves its struct: twice the iterations allocate exactly what
     /// the shorter run allocates, so nothing is allocated per iteration.
