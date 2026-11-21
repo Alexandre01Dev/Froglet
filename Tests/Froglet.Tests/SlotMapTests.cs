@@ -148,16 +148,26 @@ public sealed class SlotMapTests
     }
 
     [Fact]
-    public void NativeCBackend_RefusesTheSlotMap()
+    public void NativeCBackend_EmitsTheSlotMapAndRefusesItsBareForm()
     {
-        FletCompilationResult compilation = FletCompilation
-            .Create("fun kernel(n: Int): Int { var slots = SlotMap<Int>(); return slots.insert(n); }\n" +
-                "var unused = kernel(1);", "backend.flet")
-            .Compile(CreateHost(TextWriter.Null));
-        Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
-        FletCCompilationResult emitted = new FletCCompiler(compilation.Module!).CompileFunction("kernel");
-        Assert.False(emitted.IsSuccess);
-        Assert.StartsWith("FLETC15", emitted.FailureReason!.Code);
+        // Native since the C backend's slot map, with the virtual machine's handles; CBackendTests.Collections
+        // compares them. The bare gradual form has no element layout and is refused.
+        (string Kernel, bool Native)[] kernels =
+        [
+            ("fun kernel(n: Int): Int { var slots = SlotMap<Int>(); return slots.insert(n); }", true),
+            ("fun kernel(n: Int): Int { var slots = SlotMap(); return slots.insert(n); }", false)
+        ];
+        foreach ((string kernel, bool native) in kernels)
+        {
+            FletCompilationResult compilation = FletCompilation
+                .Create($"{kernel}\nvar unused = kernel(1);", "backend.flet")
+                .Compile(CreateHost(TextWriter.Null));
+            Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
+            FletCCompilationResult emitted = new FletCCompiler(compilation.Module!).CompileFunction("kernel");
+            Assert.True(emitted.IsSuccess == native, $"{kernel}: {emitted.FailureReason}");
+            if (!native)
+                Assert.StartsWith("FLETC15", emitted.FailureReason!.Code);
+        }
     }
 
     [Theory]

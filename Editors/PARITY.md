@@ -201,7 +201,7 @@ does not win over the import.
   `native fun print` as a method named `print`. Contracts now get no Froglet diagnostics, an outline from the
   contract reader (module → types → members), no Froglet completion, hover, signature help or semantic tokens,
   and `.fleti` files are no longer indexed as Froglet source. Inside a contract, a type named in a signature opens
-  that type's declaration.
+  that type's declaration. The editors also refuse edits to contracts the user does not own (below).
 
 ### Found and fixed on the way
 
@@ -219,6 +219,39 @@ does not win over the import.
 | VS Code | **Verified end to end** in VS Code with the extension under development: a real Cmd-click (sent through the renderer) on `print` opens the bundled `std.fleti` at `native fun print`, on `numbers.add` at `List.add`; peek on `numbers.length` shows the List property; references from the contract's `print` list the call in `main.flet`; the opened contract shows 0 problems and an outline. `Editors/VSCode/test/e2e/run-navigation-e2e.sh`, captures in `Editors/VSCode/test/e2e/proof/`. No extension change was needed: `.fleti` files are already `froglet-interface` documents sent to the server. |
 | Neovim | **Verified headless** (Neovim 0.11, `nvim --headless --clean -l Editors/Neovim/test/navigation.lua`): `gd` on `print` and on `numbers.add` lands on the declaration lines, the contract attaches with no diagnostics, references from it reach the project. One plugin fix: Neovim started a *second* server for a contract outside the project root, which knew nothing of the project; a `.fleti` buffer now joins the server of the buffer it was opened from (`server.root_for_buffer`, used by both `lsp/froglet_lsp.lua` and `setup()`). This also replaced the 0.11 config's `"*.frogproj"` root marker, which root markers take literally and never matched. `vim.lsp.buf.type_definition()` gives the new type definition. |
 | JetBrains | **Not verified**: no Rider session in this environment. The platform LSP client sends the same `textDocument/definition`; `.fleti` files are already a supported file type of the LSP descriptor, and `FrogletInterfaceWritingAccessProvider` already makes them read-only. The plugin's own `gotoDeclarationHandler` only maps exported Froglet classes and variables to generated C# bindings, so it does not compete with native navigation. |
+| Agents (`frog mcp`) | **Same answers, same code.** The order above lives in one protocol-free class, `Workspace/SymbolNavigation.cs`, which the language server's `NativeNavigator` turns into LSP locations and the MCP server's `frog_definition` / `frog_references` into lines and columns (`origin`, `native`, `rendered`, `ambiguous`, `matchedBy` in the answers). Positions inside a `.fleti` contract are accepted too. `frog mcp`'s analysis host registers `std` only (`frog check` also adds `http`), so `HttpServer` resolves there when a contract declares `http` — a project's generated one, a package's — and the MCP server ships no contracts beside itself, so `std` opens a rendered copy. Covered by `Tests/Froglet.Mcp.Tests/NativeNavigationToolTests.cs`. |
+
+### Contracts the user does not own open read-only
+
+A contract describes natives a host implements: editing a copy the user does not own changes nothing the host
+provides, and saved, it makes the editor and the program disagree. So, as C# metadata and Python stubs do, those
+contracts open read-only.
+
+**Which ones** (`Tools/FrogletLanguageServer/Engine/ContractAccess.cs`, the only place the rule is written):
+
+| Owner | Where | Read-only |
+|---|---|---|
+| `bundled` | the first-party contracts beside the server (`<server>/interfaces/`) | yes |
+| `generated` | anything under a project's `obj/Froglet/` (the build's `obj/Froglet/interfaces`) | yes |
+| `rendered` | `obj/Froglet/language-server/` and `<temp>/froglet-lsp/contracts/` (the server's own copies) | yes |
+| `package` | `.frog/packages/<name>/…` (installed with frog) | yes |
+| `user` | any other `.fleti` — a source file of the workspace, such as a library author's own contract, or this repository's `Froglet/Interfaces/std.fleti` | **no** |
+
+**Editors ask, they do not guess.** The server answers `froglet/contractAccess` (`{ uris }` → one
+`{ uri, readOnly, owner, reason }` per URI), announced as `experimental.frogletContractAccess` in the `initialize`
+result so a client never asks a server that cannot answer. No editor restates the rule from paths.
+
+**The server cannot be fooled by an edited buffer.** It never reads a contract from an editor buffer: analysis
+registers contracts from disk, navigation reads them from disk, the workspace index does not index `.fleti`, and a
+rendered copy that differs from the host's rendering is rewritten. `ContractAccessTests` opens the bundled
+`http.fleti` with a buffer that deletes `HttpServer` and `listen` and shifts every line: analysis still knows both,
+and go-to-definition still lands on the line the file on disk has.
+
+| Editor | How | State |
+|---|---|---|
+| VS Code | **A read-only content provider**, scheme `froglet-contract:`. Every location the server returns to a read-only contract — Cmd/Ctrl-click, F12, peek, type definition, references — is rewritten to that scheme by the client's middleware, and the provider serves the file from disk; the URI converters map it back to `file:` on the wire, so the server still answers outline, definition and references inside it. Chosen over `workbench.action.files.setActiveEditorReadonlyInSession` alone because that command only acts on the **active** editor, and a peek view never is one: peeked contracts would have stayed editable. The command is still used for the other way in — a contract opened as a plain file from the Explorer or Quick Open is made read-only in the session when it becomes active. A status-bar lock, "Read-only contract", carries the server's reason as its tooltip. (`src/froglet-contracts.js`) | **Verified end to end**: typing into the std contract after a real Cmd-click leaves it unchanged and clean, and VS Code answers "Cannot edit in read-only editor"; the same file opened from disk is refused too; the project's own `interfaces/garden.fleti` accepts the edit. Captures `test/e2e/proof/readonly-*.png`. |
+| Neovim | On attach, the plugin asks the server and sets `readonly` and `nomodifiable` on a read-only contract, keeping the reason in `b:froglet_contract_reason` (`server.protect_contract`, called from both `lsp/froglet_lsp.lua` and `setup()`). An edit then fails with Neovim's own E21. | **Verified headless** (`test/navigation.lua`): the std contract is `readonly` + `nomodifiable` and refuses `nvim_buf_set_lines`; the project's own contract stays modifiable and accepts an edit. |
+| JetBrains | Unchanged: `FrogletInterfaceWritingAccessProvider` already makes **every** `.fleti` non-writable, so every contract the user does not own is read-only there. | **Gap, not closed here**: the user's own `.fleti` is read-only too. Closing it means asking `froglet/contractAccess` — asynchronously, since the platform asks the provider synchronously, then caching per file — and that cannot be compiled here: the Gradle build needs the Rider 2025.3 SDK, which is not cached on this machine (about 2 GB). Untested Java was not shipped. |
 
 ## Debugging (Debug Adapter Protocol)
 

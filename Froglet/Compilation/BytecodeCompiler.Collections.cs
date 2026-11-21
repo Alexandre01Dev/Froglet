@@ -137,8 +137,10 @@ internal sealed partial class BytecodeCompiler
             ExpressionSyntax source = arguments[0];
             CompileValueArgument(source);
             ValidateCollectionSource(typeName, source);
+            EmitLiteralSourceCheck(typeName, source);
             _instructions.Add(new Instruction(
                 OpCode.CreateCollection, (int)kind, 1, span, _currentModule.Source.SourceIndex));
+            EmitCollectionInstanceCheck(collectionName, typeName, span);
             return;
         }
 
@@ -149,6 +151,42 @@ internal sealed partial class BytecodeCompiler
         }
 
         Emit(OpCode.CreateCollection, (int)kind, span);
+        EmitCollectionInstanceCheck(collectionName, typeName, span);
+    }
+
+    /// <summary>
+    /// Types a List or Map literal given as a persistent collection's source by the collection it builds, as a
+    /// literal is typed by the declaration it initialises: <c>PersistentMap&lt;String, Int&gt;({x: 1})</c> checks its
+    /// literal as a <c>Map&lt;String, Int&gt;</c>. On the virtual machine that is a kind test; it lets the typed tiers
+    /// hold the literal by its element types.
+    /// </summary>
+    private void EmitLiteralSourceCheck(string typeName, ExpressionSyntax source)
+    {
+        if (source is ListExpressionSyntax &&
+            FletTypeFacts.TryGetCollectionElementType(typeName, FletTypeFacts.PersistentList, out string element) &&
+            element != FletTypeFacts.Any)
+        {
+            EmitTypeCheck(FletTypeFacts.MakeListType(element), source.Span);
+        }
+        else if (source is MapExpressionSyntax &&
+                 FletTypeFacts.TryGetKeyedCollectionType(typeName, out string collection, out string key, out string value) &&
+                 collection == FletTypeFacts.PersistentMap && key != FletTypeFacts.Any)
+        {
+            EmitTypeCheck(FletTypeFacts.MakeMapType(key, value), source.Span);
+        }
+    }
+
+    /// <summary>
+    /// Names the instance a construction builds, with its type arguments, as the check that follows an empty
+    /// List literal names its element type. <c>CreateCollection</c> carries only the kind, so without this a
+    /// <c>var queue = Deque&lt;Int&gt;()</c> reaches the typed tiers as a bare <c>Deque</c>, and the native backend,
+    /// which stores elements by their declared type, would have nothing to lay them out by. On the virtual machine
+    /// the check is a kind test that a value just built always passes.
+    /// </summary>
+    private void EmitCollectionInstanceCheck(string collectionName, string typeName, TextSpan span)
+    {
+        if (typeName != collectionName && TryGetCollectionName(typeName, out string named) && named == collectionName)
+            EmitTypeCheck(typeName, span);
     }
 
     /// <summary>

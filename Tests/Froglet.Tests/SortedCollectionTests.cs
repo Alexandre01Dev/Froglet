@@ -140,21 +140,29 @@ public sealed class SortedCollectionTests
     }
 
     [Fact]
-    public void NativeCBackend_RefusesTheSortedCollections()
+    public void NativeCBackend_EmitsIntAndStringKeysAndRefusesTheRest()
     {
-        foreach (string kernel in new[]
-                 {
-                     "fun kernel(n: Int): Int { var set = SortedSet<Int>(); set.add(n); return set.length; }",
-                     "fun kernel(n: Int): Int { var map = SortedMap<Int, Int>(); map[n] = n; return map.first; }"
-                 })
+        // Native since the C backend's B+tree: Int and String keys, compared as the virtual machine compares them.
+        // A Float key may arrive as an Int the program stored, which the virtual machine keeps as an Integer, so
+        // it is refused; so is the bare gradual form. CBackendTests.Collections compares the native answers.
+        (string Kernel, bool Native)[] kernels =
+        [
+            ("fun kernel(n: Int): Int { var set = SortedSet<Int>(); set.add(n); return set.length; }", true),
+            ("fun kernel(n: Int): Int { var map = SortedMap<Int, Int>(); map[n] = n; return map.first; }", true),
+            ("fun kernel(n: Int): Int { var map = SortedMap<String, Int>(); map[\"k\"] = n; return map.length; }", true),
+            ("fun kernel(n: Int): Int { var map = SortedMap<Float, Int>(); map[1.5] = n; return map.length; }", false),
+            ("fun kernel(n: Int): Int { var set = SortedSet(); set.add(n); return set.length; }", false)
+        ];
+        foreach ((string kernel, bool native) in kernels)
         {
             FletCompilationResult compilation = FletCompilation
                 .Create($"{kernel}\nvar unused = kernel(1);", "backend.flet")
                 .Compile(CreateHost(TextWriter.Null));
             Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
             FletCCompilationResult emitted = new FletCCompiler(compilation.Module!).CompileFunction("kernel");
-            Assert.False(emitted.IsSuccess);
-            Assert.StartsWith("FLETC15", emitted.FailureReason!.Code);
+            Assert.True(emitted.IsSuccess == native, $"{kernel}: {emitted.FailureReason}");
+            if (!native)
+                Assert.StartsWith("FLETC15", emitted.FailureReason!.Code);
         }
     }
 

@@ -736,6 +736,13 @@ internal sealed partial class CFunctionEmitter
         for (int field = 0; field < definition.Fields.Count; field++)
         {
             string cType = CObjectModel.TryGetClassFieldCType(module, definition.Fields[field])!;
+            // A field typed with a collection starts as an empty one of its own, as FletObject builds it.
+            if (definition.Fields[field].DefaultKind != FletFieldDefaultKind.Value)
+            {
+                if (!TryEmitEmptyCollectionField(scratch, definition, field, cType, out reason))
+                    return false;
+                continue;
+            }
             if (!TryRenderFieldDefault(definition, field, cType, out string? value, out reason))
                 return false;
             // A counted field starts null, which the allocation already wrote.
@@ -804,6 +811,60 @@ internal sealed partial class CFunctionEmitter
             reason = ObjectsUnsupported($"the default value of '{definition.Name}.{field.Name}'");
             return false;
         }
+        return true;
+    }
+
+    /// <summary>
+    /// The empty collection a field typed with one starts as — a List, a Map, a Set, a Deque or a PriorityQueue —
+    /// written into the new object's field, with the cycle mark when its type can reach itself.
+    /// </summary>
+    private bool TryEmitEmptyCollectionField(string scratch, FletClass definition, int fieldIndex, string cType,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        FletField field = definition.Fields[fieldIndex];
+        string typeName = field.RuntimeTypeName ?? field.TypeName ?? string.Empty;
+        string? make = null;
+        if (cType == "FrogletValue" && !typeName.EndsWith('?'))
+        {
+            if (field.DefaultKind == FletFieldDefaultKind.EmptyList &&
+                CValueModel.TryGetListElement(module, typeName) is { } element)
+            {
+                UseList(element);
+                make = $"froglet_list_new(&{element.DefinitionName}, 0, status)";
+            }
+            else if (field.DefaultKind == FletFieldDefaultKind.EmptyMap &&
+                     CValueModel.TryGetMapLayout(module, typeName) is { } map)
+            {
+                UseMap(map);
+                make = $"froglet_map_new(&{map.DefinitionName}, status)";
+            }
+            else if (CValueModel.TryGetCollectionLayout(module, typeName) is { } layout &&
+                     field.DefaultKind == layout.Collection switch
+                     {
+                         FletTypeFacts.Set => FletFieldDefaultKind.EmptySet,
+                         FletTypeFacts.Deque => FletFieldDefaultKind.EmptyDeque,
+                         FletTypeFacts.PriorityQueue => FletFieldDefaultKind.EmptyPriorityQueue,
+                         FletTypeFacts.SortedSet => FletFieldDefaultKind.EmptySortedSet,
+                         FletTypeFacts.SortedMap => FletFieldDefaultKind.EmptySortedMap,
+                         FletTypeFacts.SlotMap => FletFieldDefaultKind.EmptySlotMap,
+                         _ => FletFieldDefaultKind.Value
+                     })
+            {
+                UseCollection(layout);
+                make = CollectionConstructor(layout);
+            }
+        }
+        if (make is null)
+        {
+            reason = ObjectsUnsupported($"the empty-collection default of '{definition.Name}.{field.Name}'");
+            return false;
+        }
+        string lvalue = ObjectFieldLvalue(scratch, definition.Id, fieldIndex, cType);
+        _body.Append("    ").Append(lvalue).Append(" = ").Append(make).AppendLine(";");
+        EmitStatusCheck();
+        if (field.DefaultKind != FletFieldDefaultKind.EmptyList && objects?.IsCyclicType(typeName) == true)
+            _body.Append("    ").Append(lvalue).AppendLine(".auxiliary = FROGLET_AUX_CYCLIC;");
         return true;
     }
 

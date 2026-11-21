@@ -1,0 +1,25 @@
+// A `Deque<Int>` used from both ends: values pushed at the back, every third one also at the front, and once it
+// holds more than 64 a value taken from each end per step, so the ring buffer wraps all the time. Then drained.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Deque<Int> queue = Deque<Int>();
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        queue.pushBack(index);
+        if (index % 3 == 0) {
+            queue.pushFront(index * 2);
+        }
+        if (queue.length > 64) {
+            checksum += queue.popFront() - queue.popBack() % 7;
+        }
+        index += 1;
+    }
+    while (queue.length > 0) {
+        checksum += queue.popFront();
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

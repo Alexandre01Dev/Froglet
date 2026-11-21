@@ -372,6 +372,298 @@ internal static class CSharpCounterparts
         }
     }
 
+    internal static class DequeBothEnds
+    {
+        // .NET has no double-ended queue, so this is the ring buffer a C# programmer would write for one.
+        private sealed class Ring
+        {
+            private long[] _items = new long[4];
+            private int _head;
+
+            public int Count { get; private set; }
+
+            public void PushBack(long value)
+            {
+                Grow();
+                _items[(_head + Count) & (_items.Length - 1)] = value;
+                Count++;
+            }
+
+            public void PushFront(long value)
+            {
+                Grow();
+                _head = (_head - 1) & (_items.Length - 1);
+                _items[_head] = value;
+                Count++;
+            }
+
+            public long PopFront()
+            {
+                long value = _items[_head];
+                _head = (_head + 1) & (_items.Length - 1);
+                Count--;
+                return value;
+            }
+
+            public long PopBack()
+            {
+                Count--;
+                return _items[(_head + Count) & (_items.Length - 1)];
+            }
+
+            private void Grow()
+            {
+                if (Count < _items.Length)
+                    return;
+                long[] grown = new long[_items.Length * 2];
+                for (int index = 0; index < Count; index++)
+                    grown[index] = _items[(_head + index) & (_items.Length - 1)];
+                _items = grown;
+                _head = 0;
+            }
+        }
+
+        internal static long Run(int iterations)
+        {
+            Ring queue = new();
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                queue.PushBack(index);
+                if (index % 3 == 0)
+                    queue.PushFront(index * 2);
+                if (queue.Count > 64)
+                    checksum += queue.PopFront() - queue.PopBack() % 7;
+            }
+            while (queue.Count > 0)
+                checksum += queue.PopFront();
+            return checksum;
+        }
+    }
+
+    internal static class PriorityQueueTies
+    {
+        internal static long Run(int iterations)
+        {
+            // Ties pop first in first out in Froglet, so the priority carries a sequence number here too.
+            PriorityQueue<long, (double Priority, long Sequence)> queue = new();
+            long sequence = 0;
+            long checksum = 0;
+            long seed = 12345;
+            for (long index = 0; index < iterations; index++)
+            {
+                seed = (seed * 1103515245 + 12345) % 2147483648;
+                queue.Enqueue(index, (seed % 1000, sequence++));
+                if (queue.Count > 128)
+                    checksum += queue.Dequeue();
+            }
+            while (queue.Count > 0)
+                checksum += queue.Dequeue() % 1000;
+            return checksum;
+        }
+    }
+
+    internal static class SetInt
+    {
+        internal static long Run(int iterations)
+        {
+            HashSet<long> seen = [];
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                long value = index * 7919 % 4096;
+                if (seen.Add(value))
+                    checksum += value;
+                if (seen.Contains(value / 2))
+                    checksum += 1;
+                if (index % 5 == 0)
+                    seen.Remove(index * 31 % 4096);
+            }
+            foreach (long value in seen)
+                checksum += value;
+            return checksum + seen.Count;
+        }
+    }
+
+    internal static class SortedMapInt
+    {
+        internal static long Run(int iterations)
+        {
+            // .NET's ordered map is a red-black tree; its floor is GetViewBetween's Max, an O(log n) view.
+            SortedDictionary<long, long> scores = [];
+            SortedSet<long> keys = [];
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                long key = index * 7919 % 4096;
+                scores[key] = index;
+                keys.Add(key);
+                checksum += scores.TryGetValue(index * 31 % 4096, out long read) ? read : 0;
+                long probe = index * 13 % 4096;
+                checksum += keys.Count > 0 && keys.Min <= probe ? keys.GetViewBetween(keys.Min, probe).Max : -1;
+                if (index % 3 == 0)
+                {
+                    long removed = index * 17 % 4096;
+                    scores.Remove(removed);
+                    keys.Remove(removed);
+                }
+            }
+            foreach ((long key, long value) in scores)
+                checksum += key * value;
+            return checksum;
+        }
+    }
+
+    internal static class PersistentListInt
+    {
+        internal static long Run(int iterations)
+        {
+            System.Collections.Immutable.ImmutableList<long> current = System.Collections.Immutable.ImmutableList<long>.Empty;
+            for (long index = 0; index < 4096; index++)
+                current = current.Add(index);
+            System.Collections.Immutable.ImmutableList<long> saved = current;
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                int position = (int)(index * 7919 % 4096);
+                current = current.SetItem(position, index);
+                checksum += current[(int)(index * 31 % 4096)] + saved[position];
+                if (index % 64 == 0)
+                    saved = current;
+            }
+            return checksum + current.Count;
+        }
+    }
+
+    internal static class PersistentMapInt
+    {
+        internal static long Run(int iterations)
+        {
+            System.Collections.Immutable.ImmutableDictionary<long, long> current =
+                System.Collections.Immutable.ImmutableDictionary<long, long>.Empty;
+            System.Collections.Immutable.ImmutableDictionary<long, long> saved = current;
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                long key = index * 7919 % 2048;
+                current = current.SetItem(key, index);
+                checksum += current.TryGetValue(index * 31 % 2048, out long read) ? read : 0;
+                checksum += saved.TryGetValue(key, out long old) ? old : 0;
+                if (index % 4 == 0)
+                    current = current.Remove(index * 13 % 2048);
+                if (index % 64 == 0)
+                    saved = current;
+            }
+            return checksum + current.Count;
+        }
+    }
+
+    internal static class SlotMapInt
+    {
+        // .NET has no slot map; this is the one a C# programmer writes for entities.
+        private sealed class Slots
+        {
+            private long[] _values = new long[4];
+            private int[] _slotOfValue = new int[4];
+            private uint[] _generations = new uint[4];
+            private int[] _dense = new int[4];
+            private int[] _nextFree = new int[4];
+            private int _slotCount;
+            private int _freeHead = -1;
+
+            public int Count { get; private set; }
+
+            public long Insert(long value)
+            {
+                if (Count == _values.Length)
+                {
+                    Array.Resize(ref _values, _values.Length * 2);
+                    Array.Resize(ref _slotOfValue, _slotOfValue.Length * 2);
+                }
+                int slot;
+                if (_freeHead >= 0)
+                {
+                    slot = _freeHead;
+                    _freeHead = _nextFree[slot];
+                }
+                else
+                {
+                    if (_slotCount == _generations.Length)
+                    {
+                        Array.Resize(ref _generations, _generations.Length * 2);
+                        Array.Resize(ref _dense, _dense.Length * 2);
+                        Array.Resize(ref _nextFree, _nextFree.Length * 2);
+                    }
+                    slot = _slotCount++;
+                    _generations[slot] = 1;
+                }
+                _values[Count] = value;
+                _slotOfValue[Count] = slot;
+                _dense[slot] = Count;
+                Count++;
+                return (long)((ulong)_generations[slot] << 32 | (uint)slot);
+            }
+
+            public bool TryGet(long handle, out long value)
+            {
+                int slot = (int)(handle & 0xFFFFFFFF);
+                value = 0;
+                if (handle <= 0 || (uint)slot >= (uint)_slotCount || _generations[slot] != (uint)((ulong)handle >> 32) ||
+                    _dense[slot] < 0)
+                    return false;
+                value = _values[_dense[slot]];
+                return true;
+            }
+
+            public void Remove(long handle)
+            {
+                int slot = (int)(handle & 0xFFFFFFFF);
+                if (handle <= 0 || (uint)slot >= (uint)_slotCount || _generations[slot] != (uint)((ulong)handle >> 32) ||
+                    _dense[slot] < 0)
+                    return;
+                int position = _dense[slot];
+                int last = --Count;
+                if (position != last)
+                {
+                    _values[position] = _values[last];
+                    int moved = _slotOfValue[last];
+                    _slotOfValue[position] = moved;
+                    _dense[moved] = position;
+                }
+                _generations[slot]++;
+                _dense[slot] = -1;
+                _nextFree[slot] = _freeHead;
+                _freeHead = slot;
+            }
+
+            public long Sum()
+            {
+                long sum = 0;
+                for (int position = 0; position < Count; position++)
+                    sum += _values[position];
+                return sum;
+            }
+        }
+
+        internal static long Run(int iterations)
+        {
+            Slots slots = new();
+            List<long> handles = [];
+            int oldest = 0;
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                handles.Add(slots.Insert(index));
+                long probe = handles[(int)(index * 7 % handles.Count)];
+                if (slots.TryGet(probe, out long value))
+                    checksum += value;
+                if (slots.Count > 1024)
+                    slots.Remove(handles[oldest++]);
+            }
+            return checksum + slots.Sum() + slots.Count;
+        }
+    }
+
     internal static class FloatMath
     {
         internal static double Run(int iterations)
@@ -731,6 +1023,253 @@ internal static class CSharpCounterparts
             }
 
             return ticks * 1000 + turns;
+        }
+    }
+
+    internal static class Ecs
+    {
+        private sealed record Position(double X, double Y);
+
+        private sealed record Velocity(double Dx, double Dy);
+
+        private sealed record Lifetime(long Frames);
+
+        private sealed class Column
+        {
+            internal readonly List<long> Members = [];
+            internal readonly List<long> Positions = [];
+
+            internal bool Holds(long index) => index < Positions.Count && Positions[(int)index] != 0;
+
+            internal void Insert(long index)
+            {
+                while (Positions.Count <= index)
+                    Positions.Add(0);
+                if (Positions[(int)index] != 0)
+                    return;
+                Members.Add(index);
+                Positions[(int)index] = Members.Count;
+            }
+
+            internal void Erase(long index)
+            {
+                if (!Holds(index))
+                    return;
+                int at = (int)Positions[(int)index] - 1;
+                long moved = Members[^1];
+                Members.RemoveAt(Members.Count - 1);
+                if (moved != index)
+                {
+                    Members[at] = moved;
+                    Positions[(int)moved] = at + 1;
+                }
+                Positions[(int)index] = 0;
+            }
+        }
+
+        private sealed class Swarm
+        {
+            internal readonly List<long> Generations = [];
+            internal readonly List<bool> Living = [];
+            internal readonly List<long> Vacant = [];
+            internal readonly List<Position> Positions = [];
+            internal readonly List<Velocity> Velocities = [];
+            internal readonly List<Lifetime> Lifetimes = [];
+            internal readonly Column Placed = new(), Moving = new(), Mortal = new();
+            internal readonly Column[] Columns;
+            internal long Capacity, Population, Seed = 2026, Spawned, Expired;
+
+            internal Swarm() => Columns = [Placed, Moving, Mortal];
+
+            private bool IsAlive(long index, long generation) =>
+                index >= 0 && index < Capacity && Living[(int)index] && Generations[(int)index] == generation;
+
+            private long Spawn()
+            {
+                long index;
+                if (Vacant.Count > 0)
+                {
+                    index = Vacant[^1];
+                    Vacant.RemoveAt(Vacant.Count - 1);
+                    Living[(int)index] = true;
+                }
+                else
+                {
+                    index = Capacity++;
+                    Generations.Add(1);
+                    Living.Add(true);
+                    while (Positions.Count < Capacity)
+                    {
+                        Positions.Add(new Position(0, 0));
+                        Velocities.Add(new Velocity(0, 0));
+                        Lifetimes.Add(new Lifetime(0));
+                    }
+                }
+                Population++;
+                return index;
+            }
+
+            internal void Despawn(long index, long generation)
+            {
+                if (!IsAlive(index, generation))
+                    return;
+                foreach (Column column in Columns)
+                    column.Erase(index);
+                Generations[(int)index]++;
+                Living[(int)index] = false;
+                Vacant.Add(index);
+                Population--;
+            }
+
+            private long Random(long bound)
+            {
+                Seed = (Seed * 1103515245 + 12345) % 2147483648;
+                return Seed / 65536 % bound;
+            }
+
+            internal void Launch()
+            {
+                long row = Spawn();
+                long generation = Generations[(int)row];
+                Positions[(int)row] = new Position(Random(1024), Random(1024));
+                Velocities[(int)row] = new Velocity(Random(129) - 64, Random(129) - 64);
+                Lifetimes[(int)row] = new Lifetime(8 + Random(48));
+                foreach (Column column in Columns)
+                {
+                    if (IsAlive(row, generation))
+                        column.Insert(row);
+                }
+                Spawned++;
+            }
+        }
+
+        private sealed class Query(Column[] columns)
+        {
+            private readonly List<long> _rows = [];
+
+            internal List<long> Begin()
+            {
+                _rows.Clear();
+                Column walked = columns[0];
+                foreach (Column column in columns)
+                {
+                    if (column.Members.Count < walked.Members.Count)
+                        walked = column;
+                }
+                foreach (long index in walked.Members)
+                {
+                    if (Matches(walked, index))
+                        _rows.Add(index);
+                }
+                return _rows;
+            }
+
+            private bool Matches(Column walked, long index)
+            {
+                foreach (Column column in columns)
+                {
+                    if (column != walked && !column.Holds(index))
+                        return false;
+                }
+                return true;
+            }
+        }
+
+        private interface ISystem
+        {
+            void Run();
+        }
+
+        private sealed class Spawner(Swarm swarm, long size) : ISystem
+        {
+            public void Run()
+            {
+                while (swarm.Population < size)
+                    swarm.Launch();
+            }
+        }
+
+        private sealed class Movement(Swarm swarm) : ISystem
+        {
+            private readonly Query _moving = new([swarm.Placed, swarm.Moving]);
+
+            public void Run()
+            {
+                const double step = 0.015625;
+                foreach (long index in _moving.Begin())
+                {
+                    int row = (int)index;
+                    Position p = swarm.Positions[row];
+                    Velocity v = swarm.Velocities[row];
+                    double x = p.X + v.Dx * step, y = p.Y + v.Dy * step, dx = v.Dx, dy = v.Dy;
+                    if (x < 0)
+                    {
+                        x = -x;
+                        dx = -dx;
+                    }
+                    else if (x >= 1024)
+                    {
+                        x = 2047 - x;
+                        dx = -dx;
+                    }
+                    if (y < 0)
+                    {
+                        y = -y;
+                        dy = -dy;
+                    }
+                    else if (y >= 1024)
+                    {
+                        y = 2047 - y;
+                        dy = -dy;
+                    }
+                    swarm.Positions[row] = new Position(x, y);
+                    if (dx != v.Dx || dy != v.Dy)
+                        swarm.Velocities[row] = new Velocity(dx, dy);
+                }
+            }
+        }
+
+        private sealed class Aging(Swarm swarm) : ISystem
+        {
+            private readonly Query _aging = new([swarm.Mortal]);
+
+            public void Run()
+            {
+                foreach (long index in _aging.Begin())
+                {
+                    int row = (int)index;
+                    long left = swarm.Lifetimes[row].Frames - 1;
+                    if (left <= 0)
+                    {
+                        swarm.Despawn(row, swarm.Generations[row]);
+                        swarm.Expired++;
+                    }
+                    else
+                    {
+                        swarm.Lifetimes[row] = new Lifetime(left);
+                    }
+                }
+            }
+        }
+
+        internal static long Run(int iterations)
+        {
+            Swarm swarm = new();
+            List<ISystem> schedule = [new Spawner(swarm, 256), new Movement(swarm), new Aging(swarm)];
+            for (int frame = 0; frame < iterations; frame++)
+            {
+                foreach (ISystem system in schedule)
+                    system.Run();
+            }
+
+            long quadrant = 0;
+            foreach (long index in swarm.Placed.Members)
+            {
+                Position p = swarm.Positions[(int)index];
+                if (p.X < 512 && p.Y < 512)
+                    quadrant++;
+            }
+            return swarm.Spawned * 1000000 + swarm.Expired * 1000 + quadrant;
         }
     }
 }

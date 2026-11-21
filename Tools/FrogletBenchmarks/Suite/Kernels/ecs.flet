@@ -1,0 +1,552 @@
+// core.ecs: a swarm of 256 particles with a position, a velocity and a lifetime, run for `iterations` frames:
+// topped up by a spawner, moved by a two-component query, aged and despawned while their query iterates.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+//
+// A suite kernel is one file, so the runtime below is Examples/Froglet/ecs/ecs.flet verbatim without its
+// `export` keywords; EcsPackageTests keeps the two identical.
+
+// ──── The core.ecs runtime ────
+
+// core.ecs — an entity-component-system written in pure Froglet.
+//
+// Nothing here knows a component type, so the same code runs on the VM, on typed IL and on the native C
+// backend. The typed side lives in the world subclass a program writes:
+//
+//     record Position { x: Float, y: Float }
+//
+//     class Swarm extends World {
+//         component Position positions;      // List<Position>, one row per entity slot
+//         Column placed;                     // which entities hold a Position
+//         init() { this.placed = this.column("Position"); }
+//         override fun grow(capacity: Int): Void {
+//             while (this.positions.length < capacity) { this.positions.add(Position(x: 0.0, y: 0.0)); }
+//         }
+//     }
+//
+// Storage. An entity is a generational handle into a slot map. A component's values are a typed List of
+// records with one row per entity slot (the row of entity `e` is `e.index`), so rows never move: the library
+// never needs to copy a value it cannot name. Which entities hold the component is a Column, a sparse set of
+// slot indices (a packed list of members plus a slot-to-position table), so membership tests, attach and
+// detach are O(1) and a query walks only the members of its smallest Column.
+//
+// Changes during iteration. Every change takes effect at once: a despawned handle is dead immediately and its
+// slot can be reused by the next spawn. A query walks a snapshot taken by begin(): the entities of its smallest
+// Column that match then. So an iteration never visits an entity spawned after it began, nor one that gained
+// the last of its components after it began. next() also skips the entities of the snapshot that, when it
+// reaches them, are despawned or no longer hold every component — so it never visits an entity after it was
+// despawned or lost a component; a `for` loop over begin() gets the same guarantee by calling live(row).
+// Leaving a loop early is always safe: there is no lock to release.
+
+/// A generational handle. `index` is the entity's slot, which is also its row in every typed column;
+/// `generation` tells a live entity from an earlier one that held the same slot.
+record Entity { index: Int, generation: Int }
+
+/// The set of entities holding one component type: a sparse set over entity slots.
+class Column {
+    readonly name: String = "";
+    // The slots of the entities holding the component, packed, in no particular order.
+    List<Int> members = [];
+    // For every slot, its position in `members` plus one; 0 when the slot does not hold the component.
+    List<Int> positions = [];
+    // Whether a world erases this column's members when it despawns them (set on first attach).
+    Bool registered = false;
+
+    init(name: String) {
+        this.name = name;
+    }
+
+    fun count(): Int {
+        return this.members.length;
+    }
+
+    fun holds(index: Int): Bool {
+        return index >= 0 && index < this.positions.length && this.positions[index] != 0;
+    }
+
+    fun insert(index: Int): Bool {
+        List<Int> positions = this.positions;
+        while (positions.length <= index) {
+            positions.add(0);
+        }
+        if (positions[index] != 0) {
+            return false;
+        }
+        List<Int> members = this.members;
+        members.add(index);
+        positions[index] = members.length;
+        return true;
+    }
+
+    fun erase(index: Int): Bool {
+        List<Int> positions = this.positions;
+        if (index >= positions.length || positions[index] == 0) {
+            return false;
+        }
+        List<Int> members = this.members;
+        Int at = positions[index] - 1;
+        Int moved = members.pop();
+        if (moved != index) {
+            members[at] = moved;
+            positions[moved] = at + 1;
+        }
+        positions[index] = 0;
+        return true;
+    }
+}
+
+/// The entities holding every one of a set of components. begin() takes a snapshot of the entities that match
+/// now and returns their slots; there are two ways to walk it:
+///
+///     for (row in moving.begin()) { ... }       // the fastest: the snapshot as it was taken
+///
+///     moving.begin();
+///     while (moving.next()) {                   // skips the entities a change made stop matching
+///         Int row = moving.row;
+///         ...
+///     }
+///
+/// A `for` loop may despawn, detach or attach the entity it stands on and spawn new ones; if it changes other
+/// entities of the snapshot, it calls live(row) before using a row. next() does that check itself.
+class Query {
+    World world;
+    List<Column> columns = [];
+    // The snapshot taken by begin(): the slots of the entities that matched.
+    List<Int> rows = [];
+    // The world's change count when the snapshot was taken: while it is unchanged every entry still matches.
+    Int seen = 0;
+    Int cursor = 0;
+    /// The slot of the entity next() stopped on, which is its row in every typed column; -1 outside a match.
+    Int row = 0;
+
+    init(world: World, columns: List<Column>) {
+        this.world = world;
+        this.row = -1;
+        for (column in columns) {
+            this.columns.add(column);
+        }
+    }
+
+    /// The column with the fewest members, which is the one the query walks.
+    fun driver(): Column {
+        List<Column> columns = this.columns;
+        Column smallest = columns[0];
+        for (column in columns) {
+            if (column.members.length < smallest.members.length) {
+                smallest = column;
+            }
+        }
+        return smallest;
+    }
+
+    /// Takes the snapshot of the entities that match now and returns their slots (the query's own list,
+    /// refilled by the next begin()).
+    fun begin(): List<Int> {
+        List<Int> rows = this.rows;
+        rows.clear();
+        this.cursor = 0;
+        this.row = -1;
+        this.seen = this.world.changes;
+        List<Column> columns = this.columns;
+        Int arity = columns.length;
+        if (arity == 0) {
+            return rows;
+        }
+        Column walked = this.driver();
+        List<Int> members = walked.members;
+        if (arity == 1) {
+            for (index in members) {
+                rows.add(index);
+            }
+            return rows;
+        }
+        // Every member of the walked column holds it: test the other columns only, the first two through
+        // their slot tables, and all of them through matches() when there are more than three.
+        List<Int> a = walked.positions;
+        List<Int> b = walked.positions;
+        Int found = 0;
+        for (column in columns) {
+            if (column != walked) {
+                if (found == 0) {
+                    a = column.positions;
+                } else if (found == 1) {
+                    b = column.positions;
+                }
+                found += 1;
+            }
+        }
+        Bool more = arity > 3;
+        for (index in members) {
+            if (index < a.length && a[index] != 0 && index < b.length && b[index] != 0 &&
+                    (!more || this.matches(index))) {
+                rows.add(index);
+            }
+        }
+        return rows;
+    }
+
+    /// Moves to the next entity of the snapshot that still matches; false once the snapshot is exhausted.
+    fun next(): Bool {
+        List<Int> rows = this.rows;
+        Int cursor = this.cursor;
+        while (cursor < rows.length) {
+            Int index = rows[cursor];
+            cursor += 1;
+            if (this.live(index)) {
+                this.cursor = cursor;
+                this.row = index;
+                return true;
+            }
+        }
+        this.cursor = cursor;
+        this.row = -1;
+        return false;
+    }
+
+    /// Whether a slot of the snapshot still holds the entity it held at begin(), with every component of the
+    /// query. Always true until something in the world is spawned, despawned, attached or detached.
+    fun live(index: Int): Bool {
+        World world = this.world;
+        if (world.changes == this.seen) {
+            return true;
+        }
+        return world.living[index] && world.born[index] <= this.seen && this.matches(index);
+    }
+
+    /// Whether the entity in this slot holds every component of the query.
+    fun matches(index: Int): Bool {
+        for (column in this.columns) {
+            List<Int> positions = column.positions;
+            if (index >= positions.length || positions[index] == 0) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    /// The handle of the entity next() stopped on.
+    fun entity(): Entity {
+        return this.world.entityAt(this.row);
+    }
+
+    /// How many entities match now (walks the smallest column; does not disturb an iteration).
+    fun count(): Int {
+        if (this.columns.length == 0) {
+            return 0;
+        }
+        Int total = 0;
+        for (index in this.driver().members) {
+            if (this.matches(index)) {
+                total += 1;
+            }
+        }
+        return total;
+    }
+}
+
+/// One step of a frame. A Schedule runs its systems in the order they were added.
+interface System {
+    fun run(): Void;
+}
+
+/// Systems in a declared order: run() calls each once, first added first.
+class Schedule {
+    List<System> systems = [];
+    Int frames = 0;
+
+    fun add(system: System): Schedule {
+        this.systems.add(system);
+        return this;
+    }
+
+    fun run(): Void {
+        for (system in this.systems) {
+            system.run();
+        }
+        this.frames += 1;
+    }
+}
+
+/// The entities and their component columns. A program subclasses it to declare its typed columns and
+/// overrides grow() to extend them as the slot map grows.
+class World {
+    // For every slot, the generation of its current or next occupant; bumped by despawn.
+    List<Int> generations = [];
+    List<Bool> living = [];
+    // For every slot, the change count just after its current occupant was spawned.
+    List<Int> born = [];
+    // Free slots, reused last freed first.
+    List<Int> vacant = [];
+    List<Column> columns = [];
+    /// Slots ever allocated. Every typed column must hold at least this many rows.
+    Int capacity = 0;
+    /// Live entities.
+    Int population = 0;
+    /// Bumped by every spawn, despawn, attach and detach: a query re-checks its snapshot only after one.
+    Int changes = 0;
+
+    /// Called when the slot map grows: extend every typed column to `capacity` rows.
+    fun grow(capacity: Int): Void {
+    }
+
+    /// The column of this name, created and registered on first use.
+    fun column(name: String): Column {
+        for (existing in this.columns) {
+            if (existing.name == name) {
+                return existing;
+            }
+        }
+        Column created = Column(name);
+        this.register(created);
+        return created;
+    }
+
+    fun register(column: Column): Void {
+        if (!column.registered) {
+            column.registered = true;
+            this.columns.add(column);
+        }
+    }
+
+    fun spawn(): Entity {
+        Int index = 0;
+        List<Int> vacant = this.vacant;
+        this.changes += 1;
+        if (vacant.length > 0) {
+            index = vacant.pop();
+            this.living[index] = true;
+            this.born[index] = this.changes;
+        } else {
+            index = this.capacity;
+            this.capacity += 1;
+            this.generations.add(1);
+            this.living.add(true);
+            this.born.add(this.changes);
+            this.grow(this.capacity);
+        }
+        this.population += 1;
+        return Entity(index: index, generation: this.generations[index]);
+    }
+
+    fun isAlive(entity: Entity): Bool {
+        Int index = entity.index;
+        return index >= 0 && index < this.capacity && this.living[index] &&
+            this.generations[index] == entity.generation;
+    }
+
+    /// Kills a live entity: it leaves every column and its slot is free for the next spawn. False for a
+    /// stale handle.
+    fun despawn(entity: Entity): Bool {
+        if (!this.isAlive(entity)) {
+            return false;
+        }
+        Int index = entity.index;
+        for (column in this.columns) {
+            column.erase(index);
+        }
+        this.changes += 1;
+        this.generations[index] += 1;
+        this.living[index] = false;
+        this.vacant.add(index);
+        this.population -= 1;
+        return true;
+    }
+
+    /// Gives a live entity the component; write its value at `entity.index` in the typed column. False for a
+    /// stale handle or an entity that already holds it.
+    fun attach(entity: Entity, column: Column): Bool {
+        Int index = entity.index;
+        if (index < 0 || index >= this.capacity || !this.living[index] ||
+                this.generations[index] != entity.generation) {
+            return false;
+        }
+        if (!column.registered) {
+            this.register(column);
+        }
+        if (!column.insert(index)) {
+            return false;
+        }
+        this.changes += 1;
+        return true;
+    }
+
+    /// Takes the component away from a live entity. False for a stale handle or an entity without it.
+    fun detach(entity: Entity, column: Column): Bool {
+        if (!this.isAlive(entity) || !column.erase(entity.index)) {
+            return false;
+        }
+        this.changes += 1;
+        return true;
+    }
+
+    fun has(entity: Entity, column: Column): Bool {
+        return this.isAlive(entity) && column.holds(entity.index);
+    }
+
+    fun query(columns: List<Column>): Query {
+        return Query(this, columns);
+    }
+
+    /// The handle of the live entity in a slot.
+    fun entityAt(index: Int): Entity {
+        return Entity(index: index, generation: this.generations[index]);
+    }
+}
+
+// ──── The benchmark: a swarm of 256 particles for `iterations` frames ────
+
+record Position { x: Float, y: Float }
+record Velocity { dx: Float, dy: Float }
+record Lifetime { frames: Int }
+
+class Swarm extends World {
+    List<Position> positions = [];
+    List<Velocity> velocities = [];
+    List<Lifetime> lifetimes = [];
+    Column placed;
+    Column moving;
+    Column mortal;
+    Int seed = 2026;
+    Int spawned = 0;
+    Int expired = 0;
+
+    init() {
+        this.placed = this.column("Position");
+        this.moving = this.column("Velocity");
+        this.mortal = this.column("Lifetime");
+    }
+
+    override fun grow(capacity: Int): Void {
+        while (this.positions.length < capacity) {
+            this.positions.add(Position(x: 0.0, y: 0.0));
+            this.velocities.add(Velocity(dx: 0.0, dy: 0.0));
+            this.lifetimes.add(Lifetime(frames: 0));
+        }
+    }
+
+    fun random(bound: Int): Int {
+        this.seed = (this.seed * 1103515245 + 12345) % 2147483648;
+        return (this.seed / 65536) % bound;
+    }
+
+    fun launch(): Entity {
+        Entity particle = this.spawn();
+        Int row = particle.index;
+        Float x = this.random(1024) * 1.0;
+        Float y = this.random(1024) * 1.0;
+        this.positions[row] = Position(x: x, y: y);
+        Float dx = (this.random(129) - 64) * 1.0;
+        Float dy = (this.random(129) - 64) * 1.0;
+        this.velocities[row] = Velocity(dx: dx, dy: dy);
+        this.lifetimes[row] = Lifetime(frames: 8 + this.random(48));
+        this.attach(particle, this.placed);
+        this.attach(particle, this.moving);
+        this.attach(particle, this.mortal);
+        this.spawned += 1;
+        return particle;
+    }
+}
+
+class Spawner : System {
+    Swarm swarm;
+    Int size = 0;
+
+    init(swarm: Swarm, size: Int) {
+        this.swarm = swarm;
+        this.size = size;
+    }
+
+    fun run(): Void {
+        Swarm swarm = this.swarm;
+        Int size = this.size;
+        while (swarm.population < size) {
+            swarm.launch();
+        }
+    }
+}
+
+class Movement : System {
+    Swarm swarm;
+    Query moving;
+
+    init(swarm: Swarm) {
+        this.swarm = swarm;
+        this.moving = swarm.query([swarm.placed, swarm.moving]);
+    }
+
+    fun run(): Void {
+        Float step = 0.015625;
+        List<Position> positions = this.swarm.positions;
+        List<Velocity> velocities = this.swarm.velocities;
+        for (row in this.moving.begin()) {
+            Position p = positions[row];
+            Velocity v = velocities[row];
+            Float x = p.x + v.dx * step;
+            Float y = p.y + v.dy * step;
+            Float dx = v.dx;
+            Float dy = v.dy;
+            if (x < 0.0) {
+                x = -x;
+                dx = -dx;
+            } else if (x >= 1024.0) {
+                x = 2047.0 - x;
+                dx = -dx;
+            }
+            if (y < 0.0) {
+                y = -y;
+                dy = -dy;
+            } else if (y >= 1024.0) {
+                y = 2047.0 - y;
+                dy = -dy;
+            }
+            positions[row] = Position(x: x, y: y);
+            if (dx != v.dx || dy != v.dy) {
+                velocities[row] = Velocity(dx: dx, dy: dy);
+            }
+        }
+    }
+}
+
+class Aging : System {
+    Swarm swarm;
+    Query aging;
+
+    init(swarm: Swarm) {
+        this.swarm = swarm;
+        this.aging = swarm.query([swarm.mortal]);
+    }
+
+    fun run(): Void {
+        Swarm swarm = this.swarm;
+        List<Lifetime> lifetimes = swarm.lifetimes;
+        for (row in this.aging.begin()) {
+            Int left = lifetimes[row].frames - 1;
+            if (left <= 0) {
+                swarm.despawn(swarm.entityAt(row));
+                swarm.expired += 1;
+            } else {
+                lifetimes[row] = Lifetime(frames: left);
+            }
+        }
+    }
+}
+
+fun kernel(iterations: Int): Int {
+    Swarm swarm = Swarm();
+    Schedule schedule = Schedule();
+    schedule.add(Spawner(swarm, 256)).add(Movement(swarm)).add(Aging(swarm));
+    Int frame = 0;
+    while (frame < iterations) {
+        schedule.run();
+        frame += 1;
+    }
+    Int quadrant = 0;
+    for (index in swarm.placed.members) {
+        Position p = swarm.positions[index];
+        if (p.x < 512.0 && p.y < 512.0) {
+            quadrant += 1;
+        }
+    }
+    return swarm.spawned * 1000000 + swarm.expired * 1000 + quadrant;
+}
+
+Int checksum = kernel(iterationCount);

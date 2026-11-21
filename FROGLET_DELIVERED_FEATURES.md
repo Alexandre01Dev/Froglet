@@ -175,6 +175,12 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   the mutable collections invariant
 - [x] Deterministic value hashing (`FletHashing`): a value hashes the same in every process, so a hash-ordered
   PersistentMap iterates identically on every run
+- [x] The collections compiled natively by the C backend: Set on the native Map's compact table, Deque as a power-of-two
+  ring, PriorityQueue as a binary heap with FIFO ties, SortedSet and SortedMap on a C port of the B+tree,
+  PersistentList as a 32-way trie of shared counted nodes, PersistentMap as the same CHAMP with the virtual machine's
+  hash (same iteration order), and SlotMap with the same handles; elements stored by type, counted cells pooled by
+  size, `FLET2504` on iteration, the cycle collector tracing every mutable one that can hold a reference, and empty
+  collection defaults for class fields; differential tests under ASan and UBSan with a live-cell check
 - [x] Allocation-free `Optional<T>` view over nullable values
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,

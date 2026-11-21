@@ -85,10 +85,15 @@ public sealed class FletCCompiler
     /// </summary>
     /// <remarks>
     /// Strings, maps and slices live in their own file, <c>froglet-rt-text.h</c>, which <c>froglet-rt.h</c>
-    /// includes; it is spliced in here, so every consumer still writes one header beside the unit.
+    /// includes, and the other collections in <c>froglet-rt-collections.h</c>, which it includes in turn; both are
+    /// spliced in here, so every consumer still writes one header beside the unit.
     /// </remarks>
     public static string RuntimeHeaderSource { get; } = ReadEmbedded("Froglet.Native.froglet-rt.h").Replace(
-        "#include \"froglet-rt-text.h\"", ReadEmbedded("Froglet.Native.froglet-rt-text.h"), StringComparison.Ordinal);
+        "#include \"froglet-rt-text.h\"",
+        ReadEmbedded("Froglet.Native.froglet-rt-text.h").Replace(
+            "#include \"froglet-rt-collections.h\"", ReadEmbedded("Froglet.Native.froglet-rt-collections.h"),
+            StringComparison.Ordinal),
+        StringComparison.Ordinal);
 
     /// <summary>
     /// The native runtime's translation unit. Nearly all of the runtime is <c>static inline</c> in the
@@ -393,9 +398,32 @@ public sealed class FletCCompiler
         // Every function has emitted by now, so the set of records the unit mentions is complete — but a
         // record typed by another one brings that one in, so the closure is taken before anything renders.
         CValueModel.ExpandRecordClosure(_module, usedRecords);
-        if (!CValueModel.TryEmitRecordTables(_module, usedRecords, out string? tables,
-                out FletCFallbackReason? tableReason, objects))
-            return FletCCompilationResult.Unsupported(tableReason!);
+        string? tables;
+        while (true)
+        {
+            if (!CValueModel.TryEmitRecordTables(_module, usedRecords, out tables,
+                    out FletCFallbackReason? tableReason, objects))
+                return FletCCompilationResult.Unsupported(tableReason!);
+            // A field typed with a collection of records names that record's value struct through the
+            // collection's element definition, so the record needs a table even if nothing else mentions it.
+            int known = usedRecords.Count;
+            foreach (CValueModel.CollectionLayout layout in objects.UsedCollections)
+            {
+                if (layout.Element is { IsRecord: true } element)
+                    usedRecords.Add(element.RecordId);
+            }
+            if (usedRecords.Count == known)
+                break;
+            CValueModel.ExpandRecordClosure(_module, usedRecords);
+        }
+        // The collections the check tables name: their definitions, declared before the tables that point at them.
+        foreach (CValueModel.CollectionLayout layout in objects.UsedCollections)
+        {
+            if (layout.Element is { } element)
+                usedLists[element.DefinitionName] = element;
+            foreach ((string definitionName, string text) in CValueModel.RenderCollectionDefinitions(layout))
+                unitDefinitions.TryAdd(definitionName, text);
+        }
         // native-objects: method tables, class definitions and function values' entries name emitted
         // functions, so they render once every body has; their declarations go first in the unit.
         if (!objects.TryRenderTables(callee => names.TryGetValue(callee, out string? name) ? name : null, checks,
@@ -412,6 +440,7 @@ public sealed class FletCCompiler
             .AppendLine("#include \"froglet-rt.h\"")
             .AppendLine();
         source.Append(objectDeclarations);
+        source.Append(CValueModel.RenderCollectionForwardDeclarations(objects.UsedCollections));
         if (tables!.Length > 0)
             source.Append(tables);
         source.Append(checks.Render());

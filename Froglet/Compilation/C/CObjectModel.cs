@@ -552,6 +552,19 @@ internal sealed partial class CObjectModel
             yield return node["list:".Length..];
             yield break;
         }
+        if (node.StartsWith(CollectionPrefix, StringComparison.Ordinal))
+        {
+            // Set, Deque, PriorityQueue, the sorted and persistent collections and SlotMap: what they hold.
+            string collection = node[CollectionPrefix.Length..];
+            if (FletTypeFacts.TryGetElementCollectionType(collection, out _, out string element))
+                yield return element;
+            else if (FletTypeFacts.TryGetKeyedCollectionType(collection, out _, out string keyed, out string held))
+            {
+                yield return keyed;
+                yield return held;
+            }
+            yield break;
+        }
         if (!node.StartsWith("map:", StringComparison.Ordinal))
             yield break;
         string name = node["map:".Length..];
@@ -667,10 +680,33 @@ internal sealed partial class CObjectModel
             return ListNode(element);
         if (name == FletTypeFacts.Map || FletTypeFacts.TryGetMapTypes(name, out _, out _))
             return MapNode(name);
+        if (FletTypeFacts.IsElementCollectionType(name) || FletTypeFacts.TryGetKeyedCollectionType(name, out _, out _, out _))
+            return CollectionPrefix + name;
         return null;
     }
 
     private static string MapNode(string typeName) => $"map:{typeName}";
+
+    /// <summary>The graph node of a collection beside List and Map: <c>coll:Deque&lt;Node&gt;</c>.</summary>
+    private const string CollectionPrefix = "coll:";
+
+    /// <summary>
+    /// Whether an element of a collection node can be replaced after the collection is made: every mutable one,
+    /// and not a persistent one, which is fixed when built — as a record's fields are.
+    /// </summary>
+    private static bool IsMutableContainer(string node) =>
+        !node.StartsWith(CollectionPrefix, StringComparison.Ordinal) ||
+        !(FletTypeFacts.TryGetElementCollectionType(node[CollectionPrefix.Length..], out string name, out _) ||
+          FletTypeFacts.TryGetKeyedCollectionType(node[CollectionPrefix.Length..], out name, out _, out _)) ||
+        !FletTypeFacts.IsPersistentCollectionName(name);
+
+    private readonly Dictionary<string, CValueModel.CollectionLayout> _usedCollections = new(StringComparer.Ordinal);
+
+    /// <summary>Records a collection layout a check table names, so its definitions are emitted and declared early.</summary>
+    internal void UseCollection(CValueModel.CollectionLayout layout) => _usedCollections.TryAdd(layout.TypeName, layout);
+
+    /// <summary>The collection layouts the unit's check tables name.</summary>
+    internal IReadOnlyCollection<CValueModel.CollectionLayout> UsedCollections => _usedCollections.Values;
 
     private void ComputeCyclicTypes()
     {
@@ -730,12 +766,14 @@ internal sealed partial class CObjectModel
             foreach (string target in Targets(typeName))
             {
                 if ((target.StartsWith("list:", StringComparison.Ordinal) ||
-                     target.StartsWith("map:", StringComparison.Ordinal)) && !nodes.Contains(target))
+                     target.StartsWith("map:", StringComparison.Ordinal) ||
+                     target.StartsWith(CollectionPrefix, StringComparison.Ordinal)) && !nodes.Contains(target))
                 {
                     AddNode(target);
-                    // An element, a key and a value can all be replaced after the container is made.
+                    // An element, a key and a value can all be replaced after the container is made, except in
+                    // a persistent collection, whose elements are fixed when it is built.
                     foreach (string contained in ContainedTypes(target))
-                        pending.Add((target, contained, true));
+                        pending.Add((target, contained, IsMutableContainer(target)));
                 }
                 edges[from].Add((target, mutable));
             }

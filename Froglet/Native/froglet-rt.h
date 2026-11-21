@@ -263,8 +263,24 @@ typedef enum FrogletKind {
     FROGLET_OBJECT,
     FROGLET_FUNCTION,
     /* A boxed Error: a record-layout cell holding the error's code and message (the sum types section). */
-    FROGLET_ERROR
+    FROGLET_ERROR,
+    /*
+     * The collections beside List and Map: froglet-rt-collections.h. Numbered from 32 so they never meet the
+     * exact-width slot kinds, which start at 16 and share the byte a list definition stores its element kind
+     * in. A Set is a map cell without values; every other one has a cell of its own.
+     */
+    FROGLET_SET = 32,
+    FROGLET_DEQUE,
+    FROGLET_PRIORITY_QUEUE,
+    FROGLET_PERSISTENT_LIST,
+    FROGLET_PERSISTENT_MAP,
+    FROGLET_SORTED_SET,
+    FROGLET_SORTED_MAP,
+    FROGLET_SLOT_MAP
 } FrogletKind;
+
+/* Whether a kind is one of the collections of froglet-rt-collections.h. */
+#define FROGLET_IS_COLLECTION_KIND(KIND) ((KIND) >= FROGLET_SET && (KIND) <= FROGLET_SLOT_MAP)
 
 /*
  * What one slot of a typed cell or one element of a list stores. Bool, Int and Float are their runtime kinds.
@@ -319,7 +335,15 @@ typedef enum FrogletCheckShape {
      * signature text for a function.
      */
     FROGLET_CHECK_CLASS,
-    FROGLET_CHECK_FUNCTION
+    FROGLET_CHECK_FUNCTION,
+    /*
+     * A collection of froglet-rt-collections.h laid out as the contract's instance is: `kind` is its kind and
+     * `record` its definition, through void * like a class set. The virtual machine erases type arguments and
+     * tests the kind alone; a native collection is stored by its element type, so one laid out for another
+     * instance could not be read as this one. Only a value that went through Any can be one, and it fails the
+     * contract instead of being misread.
+     */
+    FROGLET_CHECK_COLLECTION
 } FrogletCheckShape;
 
 typedef struct FrogletRecordDef FrogletRecordDef;
@@ -770,8 +794,14 @@ static inline double froglet_as_f64(FrogletValue value) {
 static inline bool froglet_is_reference(FrogletValue value) {
     return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST || value.kind == FROGLET_ENUM ||
         value.kind == FROGLET_ERROR || value.kind == FROGLET_STRING || value.kind == FROGLET_MAP ||
-        value.kind == FROGLET_OBJECT || value.kind == FROGLET_FUNCTION;
+        value.kind == FROGLET_OBJECT || value.kind == FROGLET_FUNCTION || FROGLET_IS_COLLECTION_KIND(value.kind);
 }
+
+/* The count and the definition of a collection of froglet-rt-collections.h, whatever its kind. */
+static inline int64_t froglet_collection_count(FrogletValue value);
+static inline const void *froglet_collection_definition(FrogletValue value);
+/* Structural equality of two persistent collections of the same kind, as FletValue.Equals compares them. */
+FROGLET_MAYBE_UNUSED static bool froglet_persistent_equals(FrogletValue left, FrogletValue right);
 
 static inline FrogletList *froglet_as_list(FrogletValue value) { return (FrogletList *)value.payload.reference; }
 
@@ -1355,6 +1385,10 @@ static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFiel
             return value.kind == FROGLET_FUNCTION &&
                 (const void *)((const FrogletClosure *)value.payload.reference)->definition->signature ==
                     (const void *)check->record;
+        case FROGLET_CHECK_COLLECTION:
+            if (value.kind != check->kind)
+                return false;
+            return froglet_collection_definition(value) == (const void *)check->record;
         case FROGLET_CHECK_ENUM: {
             if (value.kind != FROGLET_ENUM)
                 return false;
@@ -1537,6 +1571,9 @@ static inline bool froglet_truthy(FrogletValue value) {
         case FROGLET_MAP:
             return froglet_text_or_map_count(value) != 0;
         default:
+            /* Every collection of froglet-rt-collections.h is true unless it is empty, as FletValue.IsTruthy says. */
+            if (FROGLET_IS_COLLECTION_KIND(value.kind))
+                return froglet_collection_count(value) != 0;
             return true;
     }
 }
@@ -1599,8 +1636,19 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
              * hook is compared by identity, and a unit with a hook compares through froglet_equals_hooked. */
             case FROGLET_FUNCTION:
             case FROGLET_OBJECT:
+            /* The mutable collections of froglet-rt-collections.h have an identity like a list's. */
+            case FROGLET_SET:
+            case FROGLET_DEQUE:
+            case FROGLET_PRIORITY_QUEUE:
+            case FROGLET_SORTED_SET:
+            case FROGLET_SORTED_MAP:
+            case FROGLET_SLOT_MAP:
                 /* A list or a map is mutable and has an identity; FletValue.Equals compares two by reference. */
                 return left.payload.reference == right.payload.reference;
+            /* A persistent collection is a value: equal elements, in order for a list, by key for a map. */
+            case FROGLET_PERSISTENT_LIST:
+            case FROGLET_PERSISTENT_MAP:
+                return froglet_persistent_equals(left, right);
             case FROGLET_STRING:
                 return froglet_text_equal(left, right);
             case FROGLET_ERROR:

@@ -20,8 +20,10 @@ syntax shortcuts are now the priority track. One delivered implementation replac
 6 (JSON packages and deterministic resolution), 9 (controlled plugin/handler contracts), 10 (controlled parse
 hooks and the extension AST), and 11 (lowering, `use` shortcuts, and manifest-defined annotations). The generic
 framework is delivered and proven by three external example features (`component`, `shared`, `singleton class`);
-`core.ecs` is NOT delivered — it becomes an ordinary external package built on this framework, with no compiler
-changes required.
+`core.ecs` is delivered (2026-11-21) as an ordinary package on this framework with no compiler change: a runtime
+written in Froglet (`Examples/Froglet/ecs/ecs.flet`) and a JSON feature whose `component`, `system` and `query` lower
+to ordinary declarations — thinner sugar than planned, because the declarative lowering cannot generate member
+bodies or records (the gaps are listed in `Examples/Froglet/ecs/README.md`).
 
 ## Current Stage
 
@@ -75,7 +77,7 @@ Remaining major scope:
 - [x] Controlled parser hooks, the intermediate extension AST, declarative lowering, JSON-defined annotations,
   and explicitly registered versioned lowering handlers
 - [ ] Runtime and native executable plugin interfaces beyond the compiler lowering-handler contract
-- [ ] `core.ecs` shipped as an external package on the delivered framework
+- [x] `core.ecs` shipped as an external package on the delivered framework (`Examples/Froglet/ecs`)
 - [ ] Language server architecture
 - [ ] Final diagnostics pass
 - [ ] Full spec hardening
@@ -151,18 +153,20 @@ implementation and regression tests agreed.
 
 ### Phase 5 audit: Syntax Extensions and Lowering
 
-- Stage: the generic JSON modding framework is delivered; first-party `core.ecs` remains a future package.
+- Stage: the generic JSON modding framework is delivered; first-party `core.ecs` is delivered as a package.
 - [x] Feature authorization, permissions, dependencies, conflicts, immutable activation, and `use`.
 - [x] JSON package discovery/resolution, controlled parse shapes, the intermediate extension AST,
   backend-neutral declarative lowering with source mapping, JSON-defined annotations, and explicitly
   registered versioned lowering handlers.
-- [ ] `core.ecs` (`component`, `system`, `query`) shipped as an external package on this framework.
+- [x] `core.ecs` (`component`, `system`, `query`) shipped as an external package on this framework:
+  `Examples/Froglet/ecs` (runtime in Froglet, VM/IL/native identical, `Tests/Froglet.Tests/EcsPackageTests.cs`).
 - Evidence: `Froglet/Extensions` (package model, JSON reader, resolver, active syntax set, pipeline, lowerer,
   handlers), `Parser.Extensions.cs`, `ExtensionSyntaxNodes.cs`, the example package under
   `Examples/Froglet/packages`, and `Tests/Froglet.Tests/LanguageModdingTests.cs` (21 tests, including VM/IL
   parity for lowered programs and the extension-node boundary).
-- [ ] Remaining acceptance criteria: ship `core.ecs` as a package, extend the lowered-declaration templates as
-  package needs grow, and connect the shared editor consumption of package metadata.
+- [ ] Remaining acceptance criteria: extend the lowered-declaration templates as package needs grow (core.ecs needs
+  record declarations, generated member bodies, `extends`, and expression templates beyond literal-name calls —
+  see `Examples/Froglet/ecs/README.md`), and connect the shared editor consumption of package metadata.
 
 ### Phase 6 audit: Diagnostics Pass
 
@@ -1330,7 +1334,8 @@ Exit criteria:
 - [ ] Compiler can load extension manifests.
 - [ ] Parser recognizes activated extensions only when the right manifests are active.
 - [ ] Lowering produces normal Froglet declarations with stable source mapping.
-- [ ] `component`, `system`, and `query` are implemented for first-party ECS.
+- [x] `component`, `system`, and `query` are implemented for first-party ECS (as declarative lowerings over the
+  pure-Froglet runtime; see `Examples/Froglet/ecs/README.md` for what they lower to and what they cannot do yet).
 - [ ] Dependency validation catches missing required modules such as `core` for extension manifests.
 - [ ] JetBrains/VS Code metadata is generated or consumed from the same manifest model.
 - [ ] Plugins load through explicit, versioned permission levels.

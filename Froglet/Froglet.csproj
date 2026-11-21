@@ -23,6 +23,7 @@
     <EmbeddedResource Include="StandardLibrary/Actors/actors.flet" LogicalName="Froglet.StandardLibrary.Actors.actors.flet" />
     <EmbeddedResource Include="StandardLibrary/Streams/streams.flet" LogicalName="Froglet.StandardLibrary.Streams.streams.flet" />
     <EmbeddedResource Include="Native/froglet-rt-text.h" LogicalName="Froglet.Native.froglet-rt-text.h" />
+    <EmbeddedResource Include="Native/froglet-rt-collections.h" LogicalName="Froglet.Native.froglet-rt-collections.h" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Interfaces/*.fleti">

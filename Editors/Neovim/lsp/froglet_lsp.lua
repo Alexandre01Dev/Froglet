@@ -22,7 +22,8 @@ return {
   root_dir = function(bufnr, on_dir)
     on_dir(server.root_for_buffer(bufnr))
   end,
-  on_attach = function(client)
+  on_attach = function(client, bufnr)
     server.check_version(client)
+    server.protect_contract(client, bufnr)
   end,
 }

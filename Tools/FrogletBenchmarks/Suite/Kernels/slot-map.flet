@@ -1,0 +1,31 @@
+// A `SlotMap<Int>` kept at 1 024 live values: each step inserts one, reads back a value by a handle kept earlier —
+// often a stale one — and once more than 1 024 are live removes the oldest, so slots are freed and reused all the
+// time. Then iterated.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    SlotMap<Int> slots = SlotMap<Int>();
+    List<Int> handles = [];
+    Int oldest = 0;
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        Int handle = slots.insert(index);
+        handles.add(handle);
+        Int probe = handles[(index * 7) % handles.length];
+        if (slots.contains(probe)) {
+            checksum += slots[probe];
+        }
+        if (slots.length > 1024) {
+            slots.remove(handles[oldest]);
+            oldest += 1;
+        }
+        index += 1;
+    }
+    for (value in slots) {
+        checksum += value;
+    }
+    return checksum + slots.length;
+}
+
+Int checksum = kernel(iterationCount);

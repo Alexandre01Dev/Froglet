@@ -88,16 +88,37 @@ public static class FrogArchive
     public static string Integrity(ReadOnlySpan<byte> archive) =>
         FletDependencyLock.FormatIntegrity(SHA256.HashData(archive));
 
+    /// <summary>The largest manifest an archive may carry.</summary>
+    public const int MaxManifestBytes = 1024 * 1024;
+
     /// <summary>Reads the root <c>froglet.fletproj</c> of an archive.</summary>
     public static string ReadManifestText(byte[] archive)
     {
         using ZipArchive zip = Open(archive);
         ZipArchiveEntry? entry = zip.GetEntry(FletProjectManifest.DefaultFileName) ??
             throw new FrogPackageException($"The archive has no {FletProjectManifest.DefaultFileName} at its root.");
-        if (entry.Length > 1024 * 1024)
+        if (entry.Length > MaxManifestBytes)
             throw new FrogPackageException("The archive's manifest is abnormally large.");
-        using StreamReader reader = new(entry.Open(), Encoding.UTF8);
-        return reader.ReadToEnd();
+        return ReadText(entry, MaxManifestBytes);
+    }
+
+    /// <summary>
+    /// Reads an entry as UTF-8 text, never more than it declares nor more than <paramref name="limit"/>: an entry
+    /// whose compressed data expands beyond its declared size is refused instead of filling memory.
+    /// </summary>
+    internal static string ReadText(ZipArchiveEntry entry, long limit)
+    {
+        using MemoryStream buffer = new();
+        try
+        {
+            using Stream input = entry.Open();
+            CopyBounded(input, buffer, Math.Min(entry.Length, limit));
+        }
+        catch (InvalidDataException exception)
+        {
+            throw new FrogPackageException("The package archive is corrupt.", exception);
+        }
+        return Encoding.UTF8.GetString(buffer.GetBuffer(), 0, (int)buffer.Length);
     }
 
     /// <summary>The entry names of an archive, validated.</summary>
@@ -125,9 +146,16 @@ public static class FrogArchive
                 {
                     string path = Path.GetFullPath(Path.Combine(staging, entry.FullName.Replace('/', Path.DirectorySeparatorChar)));
                     Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-                    using Stream input = entry.Open();
                     using FileStream output = File.Create(path);
-                    CopyBounded(input, output, entry.Length);
+                    try
+                    {
+                        using Stream input = entry.Open();
+                        CopyBounded(input, output, entry.Length);
+                    }
+                    catch (InvalidDataException exception)
+                    {
+                        throw new FrogPackageException($"The package archive is corrupt at '{entry.FullName}'.", exception);
+                    }
                 }
             }
 
@@ -213,4 +241,15 @@ public static class FrogFormat
         : Decimal(duration.TotalSeconds, "0.0") + " s";
 
     public static string Count(int count, string one, string many) => count == 1 ? $"{count} {one}" : $"{count} {many}";
+
+    /// <summary>A coarse, readable age: "40 seconds", "12 minutes", "3 hours", "2 days".</summary>
+    public static string Age(TimeSpan age)
+    {
+        if (age < TimeSpan.Zero)
+            age = TimeSpan.Zero;
+        return age.TotalMinutes < 1 ? Count((int)age.TotalSeconds, "second", "seconds")
+            : age.TotalHours < 1 ? Count((int)age.TotalMinutes, "minute", "minutes")
+            : age.TotalDays < 2 ? Count((int)age.TotalHours, "hour", "hours")
+            : Count((int)age.TotalDays, "day", "days");
+    }
 }

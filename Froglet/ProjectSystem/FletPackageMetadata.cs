@@ -11,7 +11,7 @@ namespace Froglet.ProjectSystem;
 public sealed class FletPackageMetadata
 {
     public static FletPackageMetadata Empty { get; } = new(
-        null, null, null, null, null, [], null, [], [], [], null, []);
+        null, null, null, null, null, [], null, [], [], [], null, [], [], []);
 
     internal FletPackageMetadata(
         string? name,
@@ -25,9 +25,13 @@ public sealed class FletPackageMetadata
         IReadOnlyList<FletProjectDependency> dependencies,
         IReadOnlyList<FletNativeLibrary> nativeLibraries,
         string? registry,
-        IReadOnlyList<string> nativeLibraryNames)
+        IReadOnlyList<string> nativeLibraryNames,
+        IReadOnlyList<string> capabilities,
+        IReadOnlyList<FletPackageUpstream> upstreams)
     {
         NativeLibraryNames = nativeLibraryNames;
+        Capabilities = capabilities;
+        Upstreams = upstreams;
         Name = name;
         Version = version;
         FrogletVersion = frogletVersion;
@@ -78,6 +82,22 @@ public sealed class FletPackageMetadata
     /// <summary>The registry the project installs from (<c>registry &lt;url-or-folder&gt;</c>), when pinned.</summary>
     public string? Registry { get; }
 
+    /// <summary>
+    /// What this package's own code may reach (<c>capabilities net fs</c>), as <see cref="FletCapabilities"/>
+    /// names in documented order. Empty: pure code. A dependency's code is held to it by the compiler, and a
+    /// project that declares the line holds its own code to it too.
+    /// </summary>
+    public IReadOnlyList<string> Capabilities { get; }
+
+    /// <summary>
+    /// Where repackaged code comes from (<c>upstream &lt;source-url&gt; &lt;version&gt;</c>, repeatable): a package
+    /// that ships native binaries or C sources carries someone else's code, and registries require it to say whose.
+    /// </summary>
+    public IReadOnlyList<FletPackageUpstream> Upstreams { get; }
+
+    /// <summary>Whether the manifest has a <c>capabilities</c> line, even an empty-looking one.</summary>
+    public bool DeclaresCapabilities { get; internal init; }
+
     /// <summary>Whether <paramref name="name"/> can name a package: a lowercase Froglet identifier, not a keyword.</summary>
     public static bool IsValidName(string? name) => FletPackageMetadataBuilder.IsValidPackageName(name);
 
@@ -105,6 +125,9 @@ public sealed class FletPackageMetadata
     public IReadOnlyList<FletNativeLibrary> NativeLibrariesFor(string platform) =>
         NativeLibraries.Where(library => string.Equals(library.Platform, platform, StringComparison.Ordinal)).ToArray();
 }
+
+/// <summary>One <c>upstream &lt;source-url&gt; &lt;version&gt;</c> line: the origin of code a package repackages.</summary>
+public sealed record FletPackageUpstream(string Url, string Version, int Line);
 
 /// <summary>One <c>dependency &lt;name&gt; &lt;range&gt;</c> line.</summary>
 public sealed record FletProjectDependency(string Name, FletVersionRange Range, int Line);

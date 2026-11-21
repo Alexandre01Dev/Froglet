@@ -22,7 +22,8 @@ internal static partial class CValueModel
         // A nullable list or map — a field set later, say — is null or the collection, held as a dynamic value;
         // every operation on one wants the collection, which a check or the flow typing makes it first.
         if (typeName.Length > 1 && typeName.EndsWith('?') &&
-            (TryGetMapLayout(module, typeName[..^1]) is not null || TryGetListElement(module, typeName[..^1]) is not null))
+            (TryGetMapLayout(module, typeName[..^1]) is not null || TryGetListElement(module, typeName[..^1]) is not null ||
+             TryGetCollectionLayout(module, typeName[..^1]) is not null))
             return "FrogletValue";
         if (CObjectModel.TryResolveClass(module, typeName) is not { } definition)
             return null;

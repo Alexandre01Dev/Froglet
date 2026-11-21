@@ -41,13 +41,16 @@ for _ in $(seq 1 50); do
     sleep 0.1
 done
 
+# The packages are published seconds before they are installed. From an HTTP registry frog waits a day before a
+# range picks a new version (a version published from a hijacked account gets that day to be caught and yanked),
+# so the sample says it takes them anyway: --allow-new.
 (cd "$WORK/libraries/text" && "$FROG" publish)
-(cd "$WORK/libraries/json" && "$FROG" install && "$FROG" publish)
+(cd "$WORK/libraries/json" && "$FROG" install --allow-new && "$FROG" publish)
 "$FROG" search json
-(cd "$WORK/weather" && "$FROG" install && "$FROG" list && "$FROG" run)
+(cd "$WORK/weather" && "$FROG" install --allow-new && "$FROG" list && "$FROG" run)
 
 if [[ "${KEEP:-0}" == "1" ]]; then
     echo
     echo "The registry keeps running on $FROG_REGISTRY (pid $SERVER, storage $WORK/registry)."
-    echo "Use it from any project:  frog add json --registry $FROG_REGISTRY"
+    echo "Use it from any project:  frog add json --registry $FROG_REGISTRY --allow-new"
 fi

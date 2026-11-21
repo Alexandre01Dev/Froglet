@@ -40,7 +40,7 @@ dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel all \
   --report Tools/FrogletBenchmarks/Reports/suite-$(date +%F).md
 ```
 
-`--kernel all` runs 31 kernels — the seven above and 24 more, one per part of the language — on C#, on the
+`--kernel all` runs 32 kernels — the seven above and 25 more, one per part of the language — on C#, on the
 three Froglet tiers (the VM, the typed IL tier, the native C backend) and on every hand-written C counterpart,
 then writes one Markdown report: a summary of geometric means against C# and against C, a table of every
 kernel at a glance, the list of refusals, and one table per kernel. `--kernel calls,strings` runs a list, and
@@ -58,7 +58,8 @@ they meant. The latest committed report is [`Reports/suite-2026-11-20.md`](Repor
 
 What it covers, by aspect: scalars and control flow (`integer`, `control`, `widths`, `float`, `units`),
 functions (`calls`, `closures`, `refs`), records (`record`, `state`, `step`, `nested`, `allocation`), collections
-(`list`, `particles`, `record-list`, `sort`, `slices`, `map-int`, `map-string`), classes, interfaces and structs
+(`list`, `particles`, `record-list`, `sort`, `slices`, `map-int`, `map-string`, `ecs` — the pure-Froglet
+`core.ecs` of `Examples/Froglet/ecs`), classes, interfaces and structs
 (`methods`, `objects`, `dispatch`, `structs`), sum types and errors (`enums`, `optional`, `result`,
 `exceptions`), and strings (`strings`, `string-build`, `text`).
 
@@ -930,3 +931,48 @@ made of one large array the difference is invisible, but for a structure of many
 doubled the figure: the B+tree's first table said 134.5 bytes per entry. The probe now reads the heap size less its
 fragmentation after compacting collections, and checks itself with a calibration row: the same values split into bare
 32-element arrays, which allocate nothing but their result and read 25.0 retained and 25.0 allocated.
+
+### The other collections natively, 2026-11-21
+
+```
+dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel deque,priority-queue,set-int,sorted-map,persistent-list,persistent-map,slot-map,map-int,map-string --runs 5
+```
+
+Seven kernels added with the native Set, Deque, PriorityQueue, SortedSet/SortedMap, PersistentList/PersistentMap and
+SlotMap, each with a hand-written C counterpart of the same data structure specialised to `int64_t` (a ring buffer, a
+binary heap, an open-addressing set, a treap, a refcounted 32-way trie, a HAMT, a slot map) and an idiomatic C#
+one. Medians over five runs, in ms, on lf/native-collections:
+
+| Kernel | C# | Native C | C by hand | vs hand C |
+|---|---|---|---|---|
+| `deque` | 1.46 | **0.926** | 0.728 | **1.27** |
+| `priority-queue` | 10.31 | **4.97** | 5.77 | **0.86** |
+| `set-int` | 1.62 | **1.34** | 0.903 | 1.48 |
+| `sorted-map` | 29.22 | **8.62** | 14.75 | **0.58** |
+| `persistent-list` | 38.62 | **25.68** | 20.93 | **1.23** |
+| `persistent-map` | 57.58 | **43.77** | 39.07 | **1.12** |
+| `slot-map` | 2.86 | **1.23** | 0.833 | 1.48 |
+| `map-int` | 1.27 | **0.286** | 0.310 (idiomatic), 0.238 (optimised) | **0.92** |
+| `map-string` | 5.09 | **4.86** | 9.32 | **0.52** |
+
+The native SortedMap's B+tree beats the hand-written treap: a lookup is two binary searches in contiguous nodes where
+the treap chases a dozen pointers. The persistent collections pay what a hand-written persistent structure pays —
+a copied path per update — plus the generic element size the runtime reads from its definition.
+
+The map table the Set shares with Map got three changes, measured on `set-int` and `map-int`: an insertion probes once
+(the probe that misses remembers the first free slot, and is reused when no room had to be made); an Int removal
+probes once; and a removed slot whose successor is empty becomes empty itself, with the markers just before it, so a
+table that keeps removing and adding stops walking markers. The entry clear is always inlined. `map-int` went from
+1.31x to 0.92x of its idiomatic hand C; `set-int` from 1.58x to 1.48x.
+
+Two kernels are over 1.3x, and what was measured:
+
+- **`set-int`, 1.48x.** Without its removals it runs at 1.12x. The cost is the insertion-ordered compact table under
+  churn: compaction is 15% of the native time (0.21 of 1.39 ms, eleven compactions of an 8 192-entry table), and the
+  footprint is 192 KB (16-byte entries and a 4-byte index twice their number) against the hand-written set's 72 KB,
+  which has no order to keep and deletes by backward shift. Order is observable — iteration and display — so the
+  table keeps it; renumbering the index in one pass instead of rebuilding it did not help. A Set layout without the
+  stored hash for Int keys, or an ordered open-addressing table with links, are the candidates.
+- **`slot-map`, 1.48x.** Neither the kernel's List of handles (growing it by hand changes 1.45x to 1.42x), nor the
+  List's version bump, nor the second resolve of `contains` followed by an indexed read accounts for it; giving the
+  hand-written slot map a heap cell, to test aliasing, made it faster rather than slower. Not found yet.

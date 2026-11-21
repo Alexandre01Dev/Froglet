@@ -2,8 +2,9 @@
   <!-- The Froglet MCP server (Model Context Protocol over stdio), as a library: `frog mcp` hosts it.
        It answers with the language server's own analysis engine, compiled from the server's sources
        exactly as the WASM playground does, so an agent, an editor and the compiler never disagree.
-       Only the folders that do not touch OmniSharp are linked; WorkspaceIndex's one protocol call is
-       compiled out by FROGLET_LSP_PROTOCOL_FREE. -->
+       Only the folders that do not touch OmniSharp are linked, plus the workspace's index and navigation
+       (SymbolNavigation, which go-to-definition and find-references share with the editors);
+       WorkspaceIndex's one protocol call is compiled out by FROGLET_LSP_PROTOCOL_FREE. -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
@@ -32,6 +33,7 @@
     <Compile Include="$(FrogletLspDir)Engine/**/*.cs" Link="LanguageServer/Engine/%(RecursiveDir)%(Filename)%(Extension)" />
     <Compile Include="$(FrogletLspDir)Analysis/FrogletAnalyzer.cs" Link="LanguageServer/Analysis/FrogletAnalyzer.cs" />
     <Compile Include="$(FrogletLspDir)Workspace/WorkspaceIndex.cs" Link="LanguageServer/Workspace/WorkspaceIndex.cs" />
+    <Compile Include="$(FrogletLspDir)Workspace/SymbolNavigation.cs" Link="LanguageServer/Workspace/SymbolNavigation.cs" />
     <Compile Include="$(FrogletLspDir)ServerLog.cs" Link="LanguageServer/ServerLog.cs" />
     <Compile Include="$(FrogletLspDir)FrogletServerInfo.cs" Link="LanguageServer/FrogletServerInfo.cs" />
   </ItemGroup>

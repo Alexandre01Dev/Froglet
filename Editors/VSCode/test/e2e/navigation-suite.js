@@ -4,7 +4,9 @@
 // (`--extensionTestsPath`, see run-navigation-e2e.sh). The extension under development starts the repository's
 // language server; the scenario Cmd/Ctrl-clicks `print` and a List member with a real mouse gesture sent through
 // the renderer's DevTools port, and checks that the editor lands on the declaration line of the .fleti contract.
-// Then peek definition, the opened contract's diagnostics and outline, and find-references from inside it.
+// Then: the opened contract refuses typing (it is read-only, as C# metadata is), so does the same contract opened
+// from disk as a plain file, while a contract the project writes itself stays editable; peek definition, the opened
+// contract's diagnostics and outline, and find-references from inside it.
 //
 // Environment: FROGLET_E2E_OUT (folder for the report and the PNGs), FROGLET_E2E_CDP (DevTools port).
 
@@ -127,6 +129,18 @@ async function modifierClick(lineText, word) {
   return point;
 }
 
+// Types into the focused editor through the renderer, as a keyboard would.
+async function typeText(text) {
+  await vscode.commands.executeCommand("workbench.action.focusActiveEditorGroup");
+  await sleep(300);
+  await cdp("Input.insertText", { text });
+  await sleep(400);
+}
+
+async function statusBarText() {
+  return inRenderer(`[...document.querySelectorAll('.statusbar-item')].map((item) => item.textContent.trim()).join(' | ')`);
+}
+
 // ---------------------------------------------------------------- helpers
 
 function positionOf(document, needle, occurrence = 0, delta = 1) {
@@ -190,6 +204,8 @@ async function run() {
   assert.equal(printDefinitions.length, 1);
   const print = targetOf(printDefinitions[0]);
   assert.match(print.uri.fsPath, /interfaces[\\/]std\.fleti$/);
+  // The bundled std contract is not the user's: it is served read-only.
+  assert.equal(print.uri.scheme, "froglet-contract");
   const contractLines = fs.readFileSync(print.uri.fsPath, "utf8").split(/\r?\n/);
   assert.match(contractLines[print.range.start.line], /^native fun print\(/);
   log("definition of print", { contract: print.uri.fsPath, line: print.range.start.line + 1, text: contractLines[print.range.start.line] });
@@ -200,6 +216,16 @@ async function run() {
   let active = await landedOn("std.fleti", print.range.start.line);
   log("cmd-click print", { opened: active.document.uri.fsPath, line: active.selection.active.line + 1, text: active.document.lineAt(active.selection.active.line).text });
   await screenshot("1-cmd-click-print");
+
+  // Typing into it changes nothing: VS Code answers "Cannot edit in read-only editor".
+  const before = active.document.getText();
+  await typeText("edited ");
+  assert.equal(active.document.getText(), before);
+  assert.equal(active.document.isDirty, false);
+  const refusal = await inRenderer(`document.querySelector('.monaco-editor-overlaymessage')?.textContent ?? ''`);
+  log("typing refused in the std contract", { scheme: active.document.uri.scheme, dirty: active.document.isDirty, message: refusal, status: await statusBarText() });
+  assert.match(refusal, /read-only/i);
+  await screenshot("2-typing-refused");
 
   // The opened contract is not Froglet source: no syntax errors on `native fun …`.
   await sleep(1500);
@@ -222,7 +248,7 @@ async function run() {
   await modifierClick(addLine, "add");
   active = await landedOn("std.fleti", add.range.start.line);
   log("cmd-click numbers.add", { line: active.selection.active.line + 1, text: active.document.lineAt(active.selection.active.line).text, type: ownerType(contractLines, add.range.start.line) });
-  await screenshot("2-cmd-click-list-add");
+  await screenshot("3-cmd-click-list-add");
 
   // 4. Peek definition on `length` shows the List property inline.
   editor = await showMain();
@@ -234,7 +260,8 @@ async function run() {
   assert.match(contractLines[lengthDefinition.range.start.line], /native property length: Int;/);
   assert.equal(ownerType(contractLines, lengthDefinition.range.start.line), "List");
   log("peek numbers.length", { line: lengthDefinition.range.start.line + 1, text: contractLines[lengthDefinition.range.start.line].trim() });
-  await screenshot("3-peek-list-length");
+  assert.equal(lengthDefinition.uri.scheme, "froglet-contract");
+  await screenshot("4-peek-list-length");
   await vscode.commands.executeCommand("closeReferenceSearch");
 
   // 5. Find references from the contract's `native fun print` lists the call in main.flet.
@@ -248,8 +275,40 @@ async function run() {
   await vscode.commands.executeCommand("editor.action.referenceSearch.trigger");
   await sleep(1500);
   log("references from the contract", { references: references.map((location) => `${path.basename(location.uri.fsPath)}:${location.range.start.line + 1}`) });
-  await screenshot("4-references-from-contract");
+  await screenshot("5-references-from-contract");
   await vscode.commands.executeCommand("closeReferenceSearch");
+
+  // 6. The same contract opened from disk as a plain file (as from the Explorer) is made read-only too.
+  await vscode.commands.executeCommand("workbench.action.closeAllEditors");
+  const asFile = await vscode.window.showTextDocument(
+    await vscode.workspace.openTextDocument(vscode.Uri.file(print.uri.fsPath)), { preview: false });
+  assert.equal(asFile.document.uri.scheme, "file");
+  await waitFor(async () => (await statusBarText()).includes("Read-only contract"), "the read-only lock", 10000);
+  const fileBefore = asFile.document.getText();
+  await typeText("edited ");
+  assert.equal(asFile.document.getText(), fileBefore);
+  assert.equal(asFile.document.isDirty, false);
+  log("typing refused in the std contract opened as a file", { scheme: asFile.document.uri.scheme, status: await statusBarText() });
+  await screenshot("6-file-opened-read-only");
+
+  // 7. A contract the project writes itself (interfaces/garden.fleti) opens as an ordinary, editable file.
+  editor = await showMain();
+  const bloom = targetOf((await vscode.commands.executeCommand("vscode.executeDefinitionProvider", main.uri, positionOf(main, "bloom", 0, 2)))[0]);
+  assert.equal(bloom.uri.scheme, "file");
+  assert.match(bloom.uri.fsPath, /interfaces[\\/]garden\.fleti$/);
+  const bloomLine = main.lineAt(positionOf(main, "bloom", 0).line).text;
+  await modifierClick(bloomLine, "bloom");
+  const own = await landedOn("garden.fleti", bloom.range.start.line);
+  await sleep(1000);
+  const ownBefore = own.document.getText();
+  own.selection = new vscode.Selection(0, 0, 0, 0);
+  await typeText("// Edited by this project: its own contract stays editable.\n");
+  assert.notEqual(own.document.getText(), ownBefore);
+  assert.equal(own.document.isDirty, true);
+  assert.ok(!(await statusBarText()).includes("Read-only contract"));
+  log("the project's own contract is editable", { file: own.document.uri.fsPath, dirty: own.document.isDirty });
+  await screenshot("7-own-contract-editable");
+  await vscode.commands.executeCommand("workbench.action.files.revert");
 
   report.passed = true;
   log("done");

@@ -1055,10 +1055,12 @@ internal sealed partial class TypedBytecodeLowerer(
                         instruction);
                     return false;
                 }
+                IlValueType? lastArgument = instruction.Operand2 > 0 ? state.Stack[^1] : null;
                 state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
                 if (!TryPopNativeReceiver(function, instruction, state, out IlValueType methodReceiver, out failureReason))
                     return false;
-                state.Stack.Add(GetNativeMemberType(instruction, methodReceiver, NativeMemberKind.Method));
+                state.Stack.Add(TryGetCollectionLookupWithFallback(instruction, methodReceiver, lastArgument) ??
+                    GetNativeMemberType(instruction, methodReceiver, NativeMemberKind.Method));
                 break;
             case OpCode.Return:
                 if (!TryPop(function, instruction, state, out IlValueType returnedType, out failureReason))
@@ -2029,12 +2031,16 @@ internal sealed partial class TypedBytecodeLowerer(
         IlValueType receiverType,
         NativeMemberKind kind)
     {
-        if (host is null || (uint)instruction.Operand >= (uint)_module.Constants.Count ||
+        if ((uint)instruction.Operand >= (uint)_module.Constants.Count ||
             _module.Constants[instruction.Operand].Kind != FletValueKind.String)
         {
             return IlValueType.Dynamic;
         }
         string memberName = _module.Constants[instruction.Operand].AsString();
+        if (TryGetCollectionMemberType(instruction, receiverType, memberName, kind, out IlValueType collectionResult))
+            return collectionResult;
+        if (host is null)
+            return IlValueType.Dynamic;
         IEnumerable<NativeMemberDescriptor> candidates = host.GetMemberCandidates(memberName)
             .Where(candidate => candidate.Kind == kind);
         if (receiverType.DynamicTypeName is string receiverName && receiverName != FletTypeFacts.Any)
@@ -2083,6 +2089,8 @@ internal sealed partial class TypedBytecodeLowerer(
     /// </summary>
     private IlValueType GetIndexedType(IlValueType receiverType)
     {
+        if (TryGetCollectionIndexedType(receiverType, out IlValueType collectionElement))
+            return collectionElement;
         if (receiverType.DynamicTypeName is not null &&
             FletTypeFacts.TryGetListElementType(receiverType.DynamicTypeName, out string elementTypeName) &&
             TryMapType(elementTypeName, out IlValueType elementType))
@@ -2101,6 +2109,8 @@ internal sealed partial class TypedBytecodeLowerer(
     /// <summary>What a `for` over a receiver binds: a list's element, and with <c>typedMaps</c> a map's key.</summary>
     private IlValueType GetIteratedType(IlValueType receiverType)
     {
+        if (TryGetCollectionIteratedType(receiverType, out IlValueType collectionElement))
+            return collectionElement;
         if (typedMaps && receiverType.DynamicTypeName is not null &&
             FletTypeFacts.TryGetMapTypes(receiverType.DynamicTypeName, out string keyTypeName, out _) &&
             TryMapType(keyTypeName, out IlValueType keyType))

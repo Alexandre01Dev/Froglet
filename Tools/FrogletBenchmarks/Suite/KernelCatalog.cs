@@ -198,6 +198,55 @@ internal static class KernelCatalog
             "A `Dictionary<string, long>` keyed by concatenated strings.",
             [C("map-string.c", "C by hand, hash table", CStyle.Idiomatic, "FNV-1a open addressing; the key formatted on the stack, copied only when inserted.")],
             150_000),
+        Kernel(
+            "deque", CollectionsAspect,
+            "A `Deque<Int>` pushed at both ends and popped from both once it holds 64, so its ring buffer wraps all the time.",
+            "A ring buffer of `long` written for it: .NET has no double-ended queue.",
+            [C("deque.c", "C by hand, ring buffer", CStyle.Idiomatic, "A power-of-two ring of `int64_t`, doubled when full.")],
+            300_000),
+        Kernel(
+            "priority-queue", CollectionsAspect,
+            "A `PriorityQueue<Int>` kept at 128 items, priorities from a linear congruential generator, many of them tied.",
+            "`PriorityQueue<long, (double, long)>`, the sequence number breaking ties first in first out.",
+            [C("priority-queue.c", "C by hand, binary heap", CStyle.Idiomatic, "A min-heap of (priority, sequence, item) entries.")],
+            200_000),
+        Kernel(
+            "set-int", CollectionsAspect,
+            "A `Set<Int>` of up to 4 096 values: an `add` and a `contains` per step, a `remove` every fifth, then iterated.",
+            "A `HashSet<long>`.",
+            [C("set-int.c", "C by hand, hash set", CStyle.Idiomatic, "Open addressing with linear probing and backward-shift removal.")],
+            200_000),
+        Kernel(
+            "sorted-map", CollectionsAspect,
+            "A `SortedMap<Int, Int>` of up to 4 096 keys: a store, a `get` and a `floor` per step, a `remove` every third, then iterated in key order.",
+            "A `SortedDictionary<long, long>`, with a `SortedSet<long>` of its keys for the floor query, which `SortedDictionary` lacks.",
+            [C("sorted-map.c", "C by hand, treap", CStyle.Idiomatic, "A binary search tree balanced by random priorities, rotations on insertion and removal.")],
+            50_000),
+        Kernel(
+            "persistent-list", CollectionsAspect,
+            "A `PersistentList<Int>` of 4 096 elements: a `set` on the newest version, a read from it and one from a version saved every 64 steps.",
+            "`ImmutableList<long>` with `SetItem` — an AVL tree, .NET's persistent list.",
+            [C("persistent-list.c", "C by hand, persistent trie", CStyle.Idiomatic, "A three-level 32-way trie of `int64_t` with counted nodes and path copying.")],
+            100_000),
+        Kernel(
+            "persistent-map", CollectionsAspect,
+            "A `PersistentMap<Int, Int>` of up to 2 048 keys: a `set` and two `get`s per step, one on a version saved every 64 steps, and a `remove` every fourth.",
+            "`ImmutableDictionary<long, long>` with `SetItem` and `Remove`.",
+            [C("persistent-map.c", "C by hand, HAMT", CStyle.Idiomatic, "A hash array mapped trie of `int64_t` with counted nodes and path copying.")],
+            100_000),
+        Kernel(
+            "slot-map", CollectionsAspect,
+            "A `SlotMap<Int>` kept at 1 024 live values: an `insert`, a `contains` and an indexed read by a kept handle per step, the oldest removed once full.",
+            "A slot map written for it — generations, dense values and a free list: .NET has none.",
+            [C("slot-map.c", "C by hand, slot map", CStyle.Idiomatic, "Dense `int64_t` values, per-slot generations and a free list, swap-remove.")],
+            200_000),
+
+        Kernel(
+            "ecs", CollectionsAspect,
+            "core.ecs, the pure-Froglet entity-component-system: 256 particles with a position, a velocity and a lifetime, topped up by a spawner, moved by a two-component query and despawned while their query iterates, for `iterations` frames.",
+            "The same ECS: `List`s of `sealed record`s per component, a sparse set per component, an interface per system.",
+            [C("ecs.c", "C by hand", CStyle.Idiomatic, "The same ECS: arrays of structs, sparse sets of `int64_t`, systems through a table of function pointers.")],
+            40),
 
         // Classes, interfaces and structs.
         Kernel(
@@ -325,6 +374,13 @@ internal static class KernelCatalog
         "slices" => CSharpCounterparts.Slices.Run,
         "map-int" => CSharpCounterparts.MapInt.Run,
         "map-string" => CSharpCounterparts.MapString.Run,
+        "deque" => CSharpCounterparts.DequeBothEnds.Run,
+        "priority-queue" => CSharpCounterparts.PriorityQueueTies.Run,
+        "set-int" => CSharpCounterparts.SetInt.Run,
+        "sorted-map" => CSharpCounterparts.SortedMapInt.Run,
+        "persistent-list" => CSharpCounterparts.PersistentListInt.Run,
+        "persistent-map" => CSharpCounterparts.PersistentMapInt.Run,
+        "slot-map" => CSharpCounterparts.SlotMapInt.Run,
         "methods" => CSharpCounterparts.Methods.Run,
         "objects" => CSharpCounterparts.Objects.Run,
         "dispatch" => CSharpCounterparts.Dispatch.Run,
@@ -336,6 +392,7 @@ internal static class KernelCatalog
         "strings" => CSharpCounterparts.Strings.Run,
         "string-build" => CSharpCounterparts.StringBuild.Run,
         "text" => CSharpCounterparts.Text.Run,
+        "ecs" => CSharpCounterparts.Ecs.Run,
         _ => throw new InvalidOperationException($"Kernel '{name}' has no C# counterpart.")
     };
 

@@ -2,6 +2,7 @@ using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.LanguageServer.Analysis;
 using Froglet.LanguageServer.Documents;
+using Froglet.LanguageServer.Engine;
 using Froglet.LanguageServer.Language;
 using Froglet.LanguageServer.Mcp.Protocol;
 using Froglet.LanguageServer.Workspace;
@@ -33,6 +34,7 @@ internal sealed class FrogletWorkspace
     private readonly DocumentStore _documents = new();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly Lazy<LanguageFeatures> _features;
+    private readonly Lazy<SymbolNavigation> _navigation;
 
     public FrogletWorkspace(string workingDirectory, Action<FletHostBuilder>? configureHost = null)
     {
@@ -45,7 +47,14 @@ internal sealed class FrogletWorkspace
             configureHost?.Invoke(builder);
         });
         Index = new WorkspaceIndex(_documents);
+        // The folder the client started the server in stands for an editor's workspace folder — when it is a
+        // project: a question starting from a contract outside every project (one a repository keeps, one
+        // rendered for a loose script) still finds that project's uses. A home folder is never walked.
+        if (InterfaceFileReader.ProjectDirectoryOf(Path.Combine(WorkingDirectory, "_")) is { } project)
+            Index.WorkspaceRoots = [project];
         _features = new Lazy<LanguageFeatures>(() => new LanguageFeatures(Analyzer.Library));
+        _navigation = new Lazy<SymbolNavigation>(() => new SymbolNavigation(
+            Features, Index, new NativeContractLocator(), Analyzer.LibraryFor, Analyzer.HostFor, ReadText));
     }
 
     /// <summary>Where relative paths start: the folder the client started the server in.</summary>
@@ -56,6 +65,9 @@ internal sealed class FrogletWorkspace
     public WorkspaceIndex Index { get; }
 
     public LanguageFeatures Features => _features.Value;
+
+    /// <summary>Go-to-definition and find-references exactly as the editors answer them, natives included.</summary>
+    public SymbolNavigation Navigation => _navigation.Value;
 
     public async Task<IDisposable> EnterAsync(CancellationToken cancellationToken)
     {

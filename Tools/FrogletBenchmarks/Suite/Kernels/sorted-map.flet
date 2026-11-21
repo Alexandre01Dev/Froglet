@@ -1,0 +1,25 @@
+// A `SortedMap<Int, Int>` of up to 4 096 keys: each step stores a key, reads another back with `get`, asks for
+// the `floor` of a third, and every third step removes one; then the map is iterated in key order.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    SortedMap<Int, Int> scores = SortedMap<Int, Int>();
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        Int key = (index * 7919) % 4096;
+        scores[key] = index;
+        checksum += scores.get((index * 31) % 4096) ?? 0;
+        checksum += scores.floor((index * 13) % 4096) ?? -1;
+        if (index % 3 == 0) {
+            scores.remove((index * 17) % 4096);
+        }
+        index += 1;
+    }
+    for (key in scores) {
+        checksum += key * scores[key];
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);
