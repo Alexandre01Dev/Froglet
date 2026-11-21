@@ -300,6 +300,25 @@ public sealed partial class CBackendTests
             return checksum;
         }
         """, 3)]
+    // Ranges of a literal that stay in the frame are views of its units: here one is a needle ending at the
+    // literal's last unit (read as one word only when eight bytes follow it), one is a view of a view, and one
+    // is a range of a two-byte literal holding only one-byte units, which must be narrowed, not viewed.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            String eight = "abcdefgh";
+            String tail = eight.substring(6);
+            Int checksum = "xxgh".indexOf(tail) * 10 + tail.length;
+            String inner = eight.substring(1, 6).substring(2, 3);
+            if (inner == "def") { checksum += 100; }
+            String wide = "Āabc";
+            String narrow = wide.substring(1);
+            if (narrow == "abc") { checksum += 1000; }
+            if (wide.substring(0, 1) == "Ā") { checksum += 2000; }
+            String spaced = "   padded   ".trim();
+            if (spaced.startsWith("pad") && spaced.endsWith("ded")) { checksum += 4000; }
+            return checksum + iterations;
+        }
+        """, 1)]
     public void StringsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 

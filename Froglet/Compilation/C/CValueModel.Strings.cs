@@ -82,7 +82,8 @@ internal static partial class CValueModel
             units.Append('0');
 
         return $"FROGLET_MAYBE_UNUSED static struct {{ FrogletString header; {(wide ? "uint16_t" : "uint8_t")} " +
-            $"units[{size}]; }} {name} = {{ {{ FROGLET_TEXT_IMMORTAL, 0, {text.Length}, {size}, {(wide ? 1 : 0)}, 0, 0 }}, " +
+            $"units[{size}]; }} {name} = {{ {{ FROGLET_TEXT_IMMORTAL, 0, {text.Length}, {name}.units, {size}, " +
+            $"{(wide ? 1 : 0)}, 0, 1, 0 }}, " +
             $"{{ {units} }} }};";
     }
 
