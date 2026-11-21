@@ -32,7 +32,7 @@ public sealed class CBackendTests
 {
     // The standard library is there because List's members — add, length, removeAt — come from it. The
     // output it would print to goes nowhere: these tests compare results and failure codes, not output.
-    private static readonly FletHost Host = new FletHostBuilder()
+    internal static readonly FletHost Host = new FletHostBuilder()
         .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
         .Build();
 
@@ -1047,7 +1047,7 @@ public sealed class CBackendTests
         Assert.NotNull(emitted.FailureReason);
     }
 
-    private static BytecodeModule Compile(string source)
+    internal static BytecodeModule Compile(string source)
     {
         FletCompilationResult compilation = FletCompilation
             // `var` rather than a written type, so the epilogue holds whatever the kernel under test returns.
@@ -1057,7 +1057,7 @@ public sealed class CBackendTests
         return compilation.Module!;
     }
 
-    private static string RunOnVirtualMachine(BytecodeModule module, long argument)
+    internal static string RunOnVirtualMachine(BytecodeModule module, long argument)
     {
         FletVirtualMachine machine = new(module, Host);
         FletExecutionResult initialization = machine.Execute();
@@ -1069,7 +1069,7 @@ public sealed class CBackendTests
     }
 
     /// <summary>Runs <c>kernel</c> as typed IL, rendered in the virtual machine's two shapes.</summary>
-    private static string RunOnIl(BytecodeModule module, long argument)
+    internal static string RunOnIl(BytecodeModule module, long argument)
     {
         FletIlCompilationResult compiled = new FletIlCompiler(module, Host).CompileFunction("kernel");
         Assert.True(compiled.IsSuccess, compiled.FailureReason);
@@ -1083,7 +1083,7 @@ public sealed class CBackendTests
         }
     }
 
-    private static string BuildAndRun(string compiler, FletCCompilationResult emitted, long argument)
+    internal static string BuildAndRun(string compiler, FletCCompilationResult emitted, long argument)
     {
         string work = Directory.CreateTempSubdirectory("froglet-c-backend").FullName;
         try
@@ -1177,7 +1177,7 @@ public sealed class CBackendTests
         return (process.ExitCode, output, error);
     }
 
-    private static string? FindCCompiler()
+    internal static string? FindCCompiler()
     {
         foreach (string candidate in (string[])["clang", "gcc", "cc"])
         {

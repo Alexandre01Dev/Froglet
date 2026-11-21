@@ -87,6 +87,9 @@ internal sealed partial class CFunctionEmitter
         Dictionary<int, VirtualRecord>? virtualLocals = handler >= 0 ? new(_virtualLocals) : null;
         int start = _body.Length;
 
+        if (instruction.OpCode == OpCode.Jump && !TryWidenOnJump(instruction, state, out reason))
+            return false;
+
         bool? handled = TryEmitSumTypeInstruction(index, instruction, state, out reason);
         if (handled == false)
             return false;
@@ -97,6 +100,40 @@ internal sealed partial class CFunctionEmitter
             RouteFailuresToHandler(index, start, handler, virtualLocals!);
         if (instruction.OpCode == OpCode.Throw)
             _reachable = false;
+        return true;
+    }
+
+    /// <summary>
+    /// The one edge where the lowering lets two paths disagree on a slot's type: a <c>Jump</c> into a label
+    /// only jumps reach, whose top slot it has widened to <c>Any</c> (see <c>TryWidenMergedStack</c>). The
+    /// value is boxed into the label's slot on this edge; without it, a <c>match</c> whose arms give an
+    /// <c>Int</c> and an <c>Any</c> read the label's dynamic slot on the path that had written the integer.
+    /// </summary>
+    private bool TryWidenOnJump(Instruction instruction, FlowState state, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        int depth = state.Stack.Count;
+        int target = instruction.Operand - _function.EntryPoint;
+        if (depth == 0 || target < 0 || target >= typed.States.Length ||
+            typed.States[target] is not { } targetState || targetState.Stack.Count != depth)
+            return true;
+
+        IlValueType wanted = targetState.Stack[depth - 1];
+        IlValueType have = Effective(state, depth - 1);
+        if (!TryGetCType(wanted, $"stack slot {depth - 1}", out string? wantedCType, out reason) ||
+            !TryGetCType(have, $"stack slot {depth - 1}", out string? haveCType, out reason))
+            return false;
+        if (string.Equals(wantedCType, haveCType, StringComparison.Ordinal))
+            return true;
+
+        if (!TryPeek(state, depth - 1, out string? value, out reason) ||
+            !TryConvert(value!, have, wanted, out string? converted, out reason))
+            return false;
+        string slot = CTypeNames.StackName(depth - 1, wantedCType!, owned: true);
+        StoreInto(slot, wanted, converted!, owned: false, movedFrom: null);
+        if (ConversionCanFail(have, wanted))
+            EmitStatusCheck();
+        ForgetSlot(depth - 1);
         return true;
     }
 
@@ -129,6 +166,34 @@ internal sealed partial class CFunctionEmitter
             case OpCode.Equal or OpCode.NotEqual:
                 return TryEmitSumComparison(index, instruction, state, depth, out reason);
 
+            case OpCode.CheckType when IsCheckProvenByCall(index, instruction, state, depth):
+                return true;
+
+            case OpCode.CheckType when IsNullableRecordContract(module.Constants[instruction.Operand].AsString()) &&
+                                       !_virtualSlots.ContainsKey(depth - 1):
+                return TryEmitNullableRecordCheck(index, instruction, state, depth, out reason);
+
+            // The contract checks the shared code leaves out between two dynamic values, then the shared case.
+            case OpCode.Return when !typed.ReturnType.IsVoid:
+                return TryEnforceReturnContract(state, depth, out reason) ? null : false;
+
+            case OpCode.CallFlet:
+                return TryEnforceParameterContracts(instruction, state, depth, out reason) ? null : false;
+
+            // A dynamic condition is the virtual machine's truthiness test; the shared jump then branches on
+            // the bool it leaves in the slot.
+            case OpCode.JumpIfFalse when depth > 0 && IsDynamicValue(Effective(state, depth - 1)):
+            {
+                if (!TryPeek(state, depth - 1, out string? condition, out reason))
+                    return false;
+                string test = CTypeNames.StackName(depth - 1, "bool", owned: true);
+                ForgetSlot(depth - 1);
+                Declare(test, "bool", owned: false);
+                _body.Append("    ").Append(test).Append(" = froglet_is_truthy(").Append(condition).AppendLine(");");
+                _scalarSlots[depth - 1] = IlValueType.Boolean;
+                return null;
+            }
+
             case OpCode.MakeEnum:
                 return TryEmitMakeEnum(index, instruction, state, depth, out reason);
 
@@ -159,7 +224,8 @@ internal sealed partial class CFunctionEmitter
                 return true;
 
             case OpCode.LeaveCatch:
-                _body.Append("    if (!froglet_leave_catch(status)) goto ").Append(EpilogueLabel).AppendLine(";");
+                if (ModuleRethrows)
+                    _body.Append("    if (!froglet_leave_catch(status)) goto ").Append(EpilogueLabel).AppendLine(";");
                 return true;
 
             case OpCode.Throw:
@@ -168,6 +234,141 @@ internal sealed partial class CFunctionEmitter
             default:
                 return null;
         }
+    }
+
+    // ---------------------------------------------------------------------------------------------------
+    // Contracts between dynamic values
+    // ---------------------------------------------------------------------------------------------------
+
+    /// <summary>
+    /// Whether a value of <paramref name="source"/> needs a runtime test to be held as <paramref name="target"/>:
+    /// both are dynamic values — between C types the conversion itself is the test — and the source type is
+    /// not assignable to the target's. A null the lowering types as Null needs one only where null is refused.
+    /// </summary>
+    private bool NeedsDynamicContract(IlValueType declaredSource, IlValueType source, IlValueType target)
+    {
+        if (!IsDynamicValue(source) || !IsDynamicValue(target) || target.DynamicTypeName is not { } targetName)
+            return false;
+        if (declaredSource.IsNull)
+            return !FletTypeFacts.IsNullableType(targetName);
+        if (declaredSource.DynamicTypeName is not { } sourceName)
+            return true;
+        // A record has two spellings, the display name a slot carries and the runtime key a contract does; the
+        // same definition under both is the same type, and checking it would build a record kept virtual.
+        if (CValueModel.TryResolveRecordId(module, sourceName, out int sourceRecord) &&
+            CValueModel.TryResolveRecordId(module, targetName, out int targetRecord) &&
+            sourceRecord == targetRecord && (!sourceName.EndsWith('?') || targetName.EndsWith('?')))
+            return false;
+        return !FletTypeFacts.IsTypeAssignableTo(sourceName, targetName);
+    }
+
+    private bool TryEmitContract(string value, string contract, string code, string message,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (checkTable(contract) is not { } table)
+        {
+            reason = FletCFallbackReason.UnsupportedType(contract, "a runtime contract");
+            return false;
+        }
+        _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value).AppendLine(")) {");
+        _body.Append("        froglet_fail(status, \"").Append(code).Append("\", \"")
+            .Append(message.Replace("\\", "\\\\", StringComparison.Ordinal)
+                .Replace("\"", "\\\"", StringComparison.Ordinal))
+            .AppendLine("\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+        return true;
+    }
+
+    /// <summary>
+    /// A return value is checked against the declared return type once the frame is gone, with FLET2006, as
+    /// the virtual machine checks it. Between two C types the conversion is the check; between two dynamic
+    /// values the shared code had none, so an `Any` returned as `Int?` was never tested.
+    /// </summary>
+    private bool TryEnforceReturnContract(FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if (depth == 0 || ByValueReturn >= 0 ||
+            !NeedsDynamicContract(state.Stack[depth - 1], Effective(state, depth - 1), typed.ReturnType))
+            return true;
+        string contract = _function.RuntimeReturnTypeName ?? _function.ReturnTypeName ?? FletTypeFacts.Any;
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        return TryEmitContract(value!, contract, "FLET2006",
+            $"Function '{_function.Name}' expects return type '{_function.ReturnTypeName}'.", out reason);
+    }
+
+    /// <summary>A parameter's contract, checked by the caller before the call as the virtual machine does.</summary>
+    private bool TryEnforceParameterContracts(Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        if ((uint)instruction.Operand >= (uint)module.Functions.Count ||
+            calleeParameters(instruction.Operand) is not { } parameters)
+            return true;
+        FletFunction callee = module.Functions[instruction.Operand];
+        for (int argument = 0; argument < parameters.Length && argument < callee.Parameters.Count; argument++)
+        {
+            int slot = depth - parameters.Length + argument;
+            // A record crossing by value is a struct of its fields, typed by construction.
+            if (slot < 0 || (instruction.Operand != entryFunctionId &&
+                    CValueModel.TryGetByValueRecord(module, parameters[argument]) >= 0) ||
+                !NeedsDynamicContract(state.Stack[slot], Effective(state, slot), parameters[argument]))
+                continue;
+            FletParameterInfo parameter = callee.Parameters[argument];
+            if ((parameter.RuntimeTypeName ?? parameter.TypeName) is not { } contract)
+                continue;
+            if (!TryPeek(state, slot, out string? value, out reason) ||
+                !TryEmitContract(value!, contract, "FLET2005",
+                    $"Parameter '{parameter.Name}' expects '{parameter.TypeName}'.", out reason))
+                return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// A type check of a call's result against the callee's own return type, which the callee has already
+    /// enforced on every path (see <see cref="TryEnforceReturnContract"/>): `Int? found = lookup(i)`.
+    /// </summary>
+    private bool IsCheckProvenByCall(int index, Instruction instruction, FlowState state, int depth)
+    {
+        if (depth == 0 || _labels.Contains(index) || index - 1 < _function.EntryPoint ||
+            module.Instructions[index - 1] is not { OpCode: OpCode.CallFlet } call ||
+            calleeReturn?.Invoke(call.Operand) is not { } returned ||
+            !TypedBytecodeLowerer.TryMapType(module.Constants[instruction.Operand].AsString(), out IlValueType expected))
+            return false;
+        return returned == expected && Effective(state, depth - 1) == expected && IsDynamicValue(expected);
+    }
+
+    /// <summary>A contract that is a record or null: `Vec?`, in either of its spellings.</summary>
+    private bool IsNullableRecordContract(string contract)
+    {
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
+        return resolved.Shape is FletRuntimeTypeCheck.Kind.Record
+            ? resolved.Nullable
+            : contract.EndsWith('?') && CValueModel.TryResolveRecordByDisplayName(module, contract, out _);
+    }
+
+    /// <summary>
+    /// A check against `Vec?`. The shared record check is the nominal receiver test, which refuses null; the
+    /// contract accepts it, and the virtual machine tests the contract. A null the lowering types as Null
+    /// satisfies it statically.
+    /// </summary>
+    private bool TryEmitNullableRecordCheck(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        string contract = module.Constants[instruction.Operand].AsString();
+        IlValueType source = Effective(state, depth - 1);
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        if (!state.Stack[depth - 1].IsNull &&
+            !TryEmitContract(value!, contract, "FLET2005",
+                $"Expected a value of type '{module.GetDisplayTypeName(contract)}'.", out reason))
+            return false;
+        return TryStore(index, depth - 1, value!, source, owned: false, out reason);
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -329,11 +530,9 @@ internal sealed partial class CFunctionEmitter
         int[] carriers = layout.VariantsWithPayload(payload).ToArray();
         CValueModel.SumField[] fields = carriers.Select(variant => layout.Variants[variant].Payload[payload])
             .Distinct().ToArray();
-        if (fields.Length != 1)
+        if (fields.Length == 0)
         {
-            reason = UnsupportedEnum(fields.Length == 0
-                ? "a payload read no variant can satisfy"
-                : "a payload read whose index holds different types in different variants");
+            reason = UnsupportedEnum("a payload read no variant can satisfy");
             return false;
         }
         if (!TryPeek(state, depth - 1, out string? subject, out reason))
@@ -351,9 +550,28 @@ internal sealed partial class CFunctionEmitter
             _body.AppendLine("    }");
         }
 
-        IlValueType payloadType = IlValueType.FromDynamic(layout.Variants[carriers[0]].PayloadTypes[payload]);
+        if (fields.Length == 1)
+        {
+            IlValueType payloadType = IlValueType.FromDynamic(layout.Variants[carriers[0]].PayloadTypes[payload]);
+            ForgetSlot(depth - 1);
+            return TryStore(index, depth - 1, $"{subject}.{fields[0].Name}", payloadType, owned: false, out reason);
+        }
+
+        // Variants that disagree on the type at this index: the payload is read by tag and boxed, which is what
+        // the lowering types it as anyway — and once the match has tested the variant, clang knows the tag.
+        string? selected = null;
+        foreach (CValueModel.SumField field in fields.Reverse())
+        {
+            int[] users = carriers.Where(variant => layout.Variants[variant].Payload[payload] == field).ToArray();
+            IlValueType fieldType = IlValueType.FromDynamic(layout.Variants[users[0]].PayloadTypes[payload]);
+            if (!TryConvert($"{subject}.{field.Name}", fieldType, IlValueType.Dynamic, out string? boxed, out reason))
+                return false;
+            selected = selected is null
+                ? boxed
+                : $"({string.Join(" || ", users.Select(variant => $"{subject}.tag == {variant}u"))} ? {boxed} : {selected})";
+        }
         ForgetSlot(depth - 1);
-        return TryStore(index, depth - 1, $"{subject}.{fields[0].Name}", payloadType, owned: false, out reason);
+        return TryStore(index, depth - 1, selected!, IlValueType.Dynamic, owned: false, out reason);
     }
 
     // ---------------------------------------------------------------------------------------------------
@@ -400,6 +618,24 @@ internal sealed partial class CFunctionEmitter
         {
             reason = FletCFallbackReason.UnsupportedType(FletTypeFacts.String, "a comparison");
             return false;
+        }
+        // Against null, equality is a kind test: FletValue.Equals is true for two nulls and false for null and
+        // anything else, a number included. A slot of a C type is never null.
+        else if (leftNull != rightNull)
+        {
+            int other = leftNull ? right : left;
+            if (!TryGetCType(Effective(state, other), $"stack slot {other}", out string? otherCType, out reason))
+                return false;
+            if (otherCType == "FrogletValue")
+            {
+                if (!TryPeek(state, other, out string? otherValue, out reason))
+                    return false;
+                test = $"({otherValue}.kind == FROGLET_NULL)";
+            }
+            else
+            {
+                test = "false";
+            }
         }
 
         if (test is null)
@@ -480,6 +716,48 @@ internal sealed partial class CFunctionEmitter
         }
         return TryStore(index, depth - arguments, $"({CValueModel.ErrorCType}){{ {code}, {message} }}", ErrorType,
             owned: false, out reason);
+    }
+
+    private bool? _moduleRethrows;
+
+    /// <summary>
+    /// Whether a bare <c>throw</c> can run anywhere in the module. The caught-error stack is observable only
+    /// through one — LEAVE_CATCH pops what its own handler pushed, so it never finds the stack empty — and
+    /// without one the stack is not kept at all. On the exceptions kernel keeping it was a third of the
+    /// distance to the hand-written C.
+    /// </summary>
+    /// <remarks>
+    /// The rethrow the compiler writes after a catch's last clause, for an error no clause matched, does not
+    /// count: natively every caught value is an Error and the clauses a function the backend accepts can have
+    /// all test <c>Error</c>, so the last one always matches. The whole module is scanned rather than the unit,
+    /// which only ever keeps the stack where it was not strictly needed.
+    /// </remarks>
+    private bool ModuleRethrows => _moduleRethrows ??= Enumerable.Range(0, module.Instructions.Count).Any(index =>
+        module.Instructions[index] is { OpCode: OpCode.Throw, Operand: 1 } && !IsNoMatchRethrow(index));
+
+    /// <summary>
+    /// The compiler's rethrow for an error no catch clause matched: reached only by the last clause's failed
+    /// <c>TypeIs Error</c>, and not by falling through. Jumps name absolute instructions, so the whole stream
+    /// is searched for the ones reaching it.
+    /// </summary>
+    private bool IsNoMatchRethrow(int index)
+    {
+        if (index == 0 || module.Instructions[index - 1].OpCode is not (OpCode.Jump or OpCode.Return))
+            return false;
+        int jumps = 0;
+        bool guarded = false;
+        for (int source = 0; source < module.Instructions.Count; source++)
+        {
+            Instruction instruction = module.Instructions[source];
+            if (instruction.OpCode is not (OpCode.Jump or OpCode.JumpIfFalse) || instruction.Operand != index)
+                continue;
+            jumps++;
+            guarded = instruction.OpCode == OpCode.JumpIfFalse && source > 0 &&
+                module.Instructions[source - 1] is { OpCode: OpCode.TypeIs } test &&
+                module.Constants[test.Operand].Kind == FletValueKind.String &&
+                module.Constants[test.Operand].AsString() == FletTypeFacts.Error;
+        }
+        return jumps == 1 && guarded;
     }
 
     private static bool IsReservedCode(string literal) =>
@@ -574,11 +852,14 @@ internal sealed partial class CFunctionEmitter
 
         _body.Append(pads);
         _body.Append("flet_h").Append(index).AppendLine(":;");
+        // Each pad has already moved the failure into the error slot.
         string slot = CTypeNames.StackName(0, CValueModel.ErrorCType, owned: true);
         Declare(slot, CValueModel.ErrorCType, owned: false);
-        _body.Append("    ").Append(slot).AppendLine(" = froglet_catch(status);");
-        _body.Append("    if (!froglet_caught_push(").Append(slot).Append(", status)) goto ").Append(EpilogueLabel)
-            .AppendLine(";");
+        if (ModuleRethrows)
+        {
+            _body.Append("    if (!froglet_caught_push(").Append(slot).Append(", status)) goto ").Append(EpilogueLabel)
+                .AppendLine(";");
+        }
         _reachable = true;
         return true;
     }
@@ -600,6 +881,11 @@ internal sealed partial class CFunctionEmitter
         int mark = _body.Length;
         _body.Append(pad).AppendLine(":;");
         _body.Append("    if (!froglet_catchable(status)) goto ").Append(EpilogueLabel).AppendLine(";");
+        // The failure leaves the status before anything else runs: a cell allocated below checks the status,
+        // and would otherwise read the failure being caught as its own.
+        string errorSlot = CTypeNames.StackName(0, CValueModel.ErrorCType, owned: true);
+        Declare(errorSlot, CValueModel.ErrorCType, owned: false);
+        _body.Append("    ").Append(errorSlot).AppendLine(" = froglet_catch(status);");
         _body.Append(LoopExitCode(index, handler, "    "));
         foreach ((int local, VirtualRecord virtualRecord) in virtualLocals.OrderBy(entry => entry.Key))
         {

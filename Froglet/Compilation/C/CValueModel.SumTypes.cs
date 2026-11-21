@@ -218,12 +218,7 @@ internal static partial class CValueModel
         return new SumLayout(cName, enumId, typeName, variants, ordered.ToArray());
     }
 
-    private static string HelperSuffixOf(string cType) => cType switch
-    {
-        "int64_t" => "i64",
-        "double" => "f64",
-        _ => "b"
-    };
+    private static string HelperSuffixOf(string cType) => ScalarSuffix(cType) ?? cType;
 
     /// <summary>The name part a Result type argument contributes to its struct, or null without a layout.</summary>
     private static string? ResultArgumentSuffix(BytecodeModule module, string argument)
@@ -236,9 +231,17 @@ internal static partial class CValueModel
     private static string? ResultArgumentFromSuffix(string suffix) => suffix switch
     {
         "none" => FletTypeFacts.Never,
+        "bool" => FletTypeFacts.Bool,
         "i64" => FletTypeFacts.Int,
         "f64" => FletTypeFacts.Float,
-        "b" => FletTypeFacts.Bool,
+        "i8" => "Int8",
+        "i16" => "Int16",
+        "i32" => "Int32",
+        "u8" => "UInt8",
+        "u16" => "UInt16",
+        "u32" => "UInt32",
+        "u64" => "UInt64",
+        "f32" => "Float32",
         _ => null
     };
 
@@ -278,8 +281,8 @@ internal static partial class CValueModel
                 if (!item.Present || item.Payload.Length == 0)
                     continue;
                 builder.Append("    case ").Append(variant).Append("u: return ")
-                    .Append(string.Join(" && ", item.Payload.Select(field => field.CType == "double"
-                        ? $"froglet_eq_f64(left.{field.Name}, right.{field.Name})"
+                    .Append(string.Join(" && ", item.Payload.Select(field => field.CType is "double" or "float"
+                        ? $"froglet_eq_{ScalarSuffix(field.CType)}(left.{field.Name}, right.{field.Name})"
                         : $"left.{field.Name} == right.{field.Name}")))
                     .AppendLine(";");
             }

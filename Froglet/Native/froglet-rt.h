@@ -251,7 +251,9 @@ typedef enum FrogletKind {
     FROGLET_INTEGER,
     FROGLET_FLOAT,
     FROGLET_RECORD,
-    FROGLET_LIST
+    FROGLET_LIST,
+    /* A boxed enum: a record cell whose definition is its variant's (see the sum types section). */
+    FROGLET_ENUM
 } FrogletKind;
 
 /*
@@ -296,7 +298,9 @@ typedef enum FrogletCheckShape {
     FROGLET_CHECK_NUMBER,
     FROGLET_CHECK_RECORD,
     /* An exact-width numeric contract: `kind` is the FrogletSlotKind of the width, whose range is tested. */
-    FROGLET_CHECK_WIDTH
+    FROGLET_CHECK_WIDTH,
+    /* An enum: `record` is its first variant's definition and `kind` how many variants follow it. */
+    FROGLET_CHECK_ENUM
 } FrogletCheckShape;
 
 typedef struct FrogletRecordDef FrogletRecordDef;
@@ -557,7 +561,7 @@ static inline double froglet_as_f64(FrogletValue value) {
 }
 
 static inline bool froglet_is_reference(FrogletValue value) {
-    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST;
+    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST || value.kind == FROGLET_ENUM;
 }
 
 static inline FrogletList *froglet_as_list(FrogletValue value) { return (FrogletList *)value.payload.reference; }
@@ -1027,6 +1031,15 @@ static inline bool froglet_check_accepts(const FrogletFieldCheck *check, Froglet
         case FROGLET_CHECK_RECORD:
             return value.kind == FROGLET_RECORD &&
                 froglet_as_record(value)->header.definition == check->record;
+        case FROGLET_CHECK_ENUM: {
+            if (value.kind != FROGLET_ENUM)
+                return false;
+            const FrogletRecordDef *variant = froglet_as_record(value)->header.definition;
+            for (int32_t index = 0; index < check->kind; index++)
+                if (variant == &check->record[index])
+                    return true;
+            return false;
+        }
         case FROGLET_CHECK_WIDTH: {
             /* FletNumericType.Contains: an integer width takes an Integer in its range, Float32 a Float in
              * float's range or not finite. */
@@ -1186,7 +1199,10 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
                 return left.payload.bits == right.payload.bits;
             case FROGLET_FLOAT:
                 return froglet_eq_f64(froglet_as_f64(left), froglet_as_f64(right));
+            /* An enum cell is laid out as a record of its payloads under its variant's definition, so the record
+             * walk is the enum rule too: the same variant, then equal payloads. */
             case FROGLET_RECORD:
+            case FROGLET_ENUM:
                 break;
             case FROGLET_LIST:
                 /* A list is mutable and has an identity; FletValue.Equals compares two by reference. */
@@ -1444,10 +1460,76 @@ typedef struct froglet_error_value {
  * emitter refuses an Error constructed with one of these four codes, so a code alone tells them apart.
  */
 static inline bool froglet_catchable(const FrogletStatus *status) {
+    /* All four are FLET9xxx codes, so a user's code is told apart by its first characters, not four strcmps:
+       on the exceptions kernel those were half the cost of catching. */
+    const char *code = status->code;
+    if (code[0] != 'F' || code[1] != 'L' || code[2] != 'E' || code[3] != 'T' || code[4] != '9')
+        return true;
     return strcmp(status->code, FROGLET_OUT_OF_MEMORY) != 0 &&
         strcmp(status->code, FROGLET_KIND_MISMATCH) != 0 &&
         strcmp(status->code, FROGLET_LEAVE_CATCH) != 0 &&
         strcmp(status->code, FROGLET_BARE_THROW) != 0;
+}
+
+/*
+ * FletValue.IsTruthy, for a condition the lowering types as a dynamic value — an enum payload bound by a
+ * match, say. A Float is tested as a double, so -0.0 is false and NaN is true, as in .NET. A string or a map is
+ * truthy when it is not empty; neither is emitted yet, and this must learn their counts when they are.
+ */
+static inline bool froglet_is_truthy(FrogletValue value) {
+    switch (value.kind) {
+        case FROGLET_NULL:
+            return false;
+        case FROGLET_BOOL:
+            return froglet_as_bool(value);
+        case FROGLET_INTEGER:
+            return froglet_as_i64(value) != 0;
+        case FROGLET_FLOAT:
+            return froglet_as_f64(value) != 0;
+        case FROGLET_LIST:
+            return froglet_as_list(value)->count != 0;
+        default:
+            return true;
+    }
+}
+
+/*
+ * Boxed enums. An enum the emitter cannot hold as a value struct — a payload that holds a reference, a nullable
+ * enum, one in an `Any` slot — is a cell: the record layout, uniform fields for the payloads, and for its
+ * definition the variant's own static FrogletRecordDef, one per variant in a table per enum. The variant's
+ * definition carries the payload contracts, so froglet_record_init_field checks them as the virtual machine's
+ * MAKE_ENUM does; releasing and comparing are the record's, since a cell is a cell. The kind is the only
+ * difference, and it is what keeps an enum from passing for a record.
+ */
+static inline FrogletValue froglet_enum_new(const FrogletRecordDef *variant, FrogletStatus *status) {
+    FrogletValue value = froglet_record_new_bare(variant, status);
+    if (value.kind == FROGLET_RECORD)
+        value.kind = FROGLET_ENUM;
+    return value;
+}
+
+static inline bool froglet_is_variant(FrogletValue value, const FrogletRecordDef *variant) {
+    return value.kind == FROGLET_ENUM && froglet_as_record(value)->header.definition == variant;
+}
+
+/* The position of a boxed enum's variant in its enum's table, or -1 when the value is not of that enum. */
+static inline int32_t froglet_variant_index(FrogletValue value, const FrogletRecordDef *variants, int32_t count) {
+    if (value.kind != FROGLET_ENUM)
+        return -1;
+    const FrogletRecordDef *variant = froglet_as_record(value)->header.definition;
+    for (int32_t index = 0; index < count; index++)
+        if (variant == &variants[index])
+            return index;
+    return -1;
+}
+
+/* A payload of a boxed enum, borrowed: valid while the cell is. Only after a payload count check. */
+static inline FrogletValue froglet_enum_payload(FrogletValue value, int32_t index) {
+    return froglet_as_record(value)->fields[index];
+}
+
+static inline bool froglet_enum_has_payload(FrogletValue value, int32_t index) {
+    return value.kind == FROGLET_ENUM && froglet_as_record(value)->header.field_count > index;
 }
 
 /* Ordinal equality of two static strings, which is .NET's string equality for text that encodes to UTF-8. */

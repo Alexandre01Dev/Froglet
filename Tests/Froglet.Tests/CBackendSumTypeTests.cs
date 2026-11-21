@@ -1,0 +1,452 @@
+using System.Reflection;
+using Froglet.Bytecode;
+using Froglet.Compilation.C;
+using Froglet.Compilation.Il;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>
+/// Sum types and errors on the native backend — enums, Result, Optional and null, try/catch/finally/throw —
+/// tested as the rest of the backend is: the emitted C is compiled under AddressSanitizer and UBSan, run, and its
+/// answer compared with the virtual machine's, failures and leaked cells included.
+/// </summary>
+/// <remarks>
+/// The harness's module also runs <c>kernel(1)</c> when it initialises, so a case that should fail does so only
+/// for its own argument: a failure at 1 would fail the initialisation instead.
+/// </remarks>
+public sealed class CBackendSumTypeTests
+{
+    [Theory]
+    // The enums kernel's shape: a payload enum built by a match, joined, passed by value, matched again; and a
+    // plain enum carried around the loop and through a call that returns it.
+    [InlineData("""
+        enum Shape { Circle(Int), Rect(Int, Int), Empty }
+        enum Direction { North, East, South, West }
+        fun area(shape: Shape): Int {
+            return match (shape) {
+                Shape.Circle(radius) => 3 * radius * radius,
+                Shape.Rect(width, height) => width * height,
+                Shape.Empty => 0
+            };
+        }
+        fun turn(direction: Direction): Direction {
+            return match (direction) {
+                Direction.North => Direction.East,
+                Direction.East => Direction.South,
+                Direction.South => Direction.West,
+                Direction.West => Direction.North
+            };
+        }
+        fun ordinal(direction: Direction): Int {
+            return match (direction) {
+                Direction.North => 0,
+                Direction.East => 1,
+                Direction.South => 2,
+                Direction.West => 3
+            };
+        }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Direction heading = Direction.North;
+            Int index = 0;
+            while (index < iterations) {
+                Shape shape = match (index % 3) {
+                    0 => Shape.Circle(index % 13),
+                    1 => Shape.Rect(index % 7, index % 11),
+                    _ => Shape.Empty
+                };
+                checksum += area(shape) + ordinal(heading);
+                heading = turn(heading);
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 500)]
+    // Equality is the variant and then its payload, as FletValue.Equals compares them.
+    [InlineData("""
+        enum Shape { Circle(Int), Rect(Int, Int), Empty }
+        fun pick(value: Int): Shape {
+            return match (value % 4) {
+                0 => Shape.Circle(value % 3),
+                1 => Shape.Rect(value % 2, 1),
+                2 => Shape.Circle(1),
+                _ => Shape.Empty
+            };
+        }
+        fun kernel(iterations: Int): Int {
+            Int count = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Shape a = pick(index);
+                Shape b = pick(index + 2);
+                if (a == b) { count += 1; }
+                if (a != Shape.Empty) { count += 10; }
+                if (a == Shape.Circle(1)) { count += 100; }
+                index += 1;
+            }
+            return count;
+        }
+        """, 200)]
+    // Float and Bool payloads, a payload-free variant, and a match whose arms are blocks.
+    [InlineData("""
+        enum Token { Number(Float), Flag(Bool), End }
+        fun weigh(token: Token): Int {
+            match (token) {
+                Token.Number(value) => {
+                    if (value > 2.5) { return 3; }
+                    return 2;
+                },
+                Token.Flag(set) => {
+                    if (set) { return 1; }
+                    return 0;
+                },
+                Token.End => { return -1; }
+            }
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Token token = match (index % 3) {
+                    0 => Token.Number(index * 0.5),
+                    1 => Token.Flag(index % 2 == 0),
+                    _ => Token.End
+                };
+                total += weigh(token);
+                index += 1;
+            }
+            return total;
+        }
+        """, 300)]
+    // An overflow inside a payload's arithmetic is FLET2003 on every backend.
+    [InlineData("""
+        enum Shape { Circle(Int), Empty }
+        fun area(shape: Shape): Int {
+            return match (shape) {
+                Shape.Circle(radius) => 3 * radius * radius,
+                Shape.Empty => 0
+            };
+        }
+        fun kernel(iterations: Int): Int {
+            return area(Shape.Circle(iterations));
+        }
+        """, 3037000500)]
+    // A Void function, which leaves the null every Froglet call has: what `sort` was refused for.
+    [InlineData("""
+        fun bump(values: List<Int>, by: Int): Void {
+            if (by > 3) { return; }
+            values.add(by);
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            Int index = 0;
+            while (index < iterations) {
+                bump(values, index % 7);
+                index += 1;
+            }
+            return values.length;
+        }
+        """, 100)]
+    public void AnEnumOrAVoidCallGivesTheVirtualMachinesAnswer(string source, long argument) =>
+        AssertNativeAgrees(source, argument);
+
+    [Theory]
+    // The optional kernel's shape: `Int?` returned, `??`, and a null test.
+    [InlineData("""
+        fun lookup(index: Int): Int? {
+            if (index % 3 == 0) { return null; }
+            return index % 97;
+        }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Int? found = lookup(index);
+                checksum += found ?? 5;
+                if (found != null) { checksum += 1; }
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 400)]
+    // Null as an argument, stored in a typed local, compared both ways round; and Optional<T> spelled out.
+    [InlineData("""
+        fun choose(value: Int?, fallback: Int): Int {
+            if (value == null) { return fallback; }
+            return value ?? 0;
+        }
+        fun maybe(index: Int): Optional<Int> {
+            if (index % 2 == 0) { return index; }
+            return null;
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Int? none = null;
+                total += choose(none, 2) + choose(index, 0);
+                Optional<Int> spelled = maybe(index);
+                if (null != spelled) { total += 3; }
+                index += 1;
+            }
+            return total;
+        }
+        """, 50)]
+    // A record whose field is a nullable record, built with null and with a value.
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Maybe { value: Vec?, tag: Int }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Maybe empty = Maybe(value: null, tag: 1);
+                Maybe full = Maybe(value: Vec(x: index, y: 2), tag: 2);
+                if (empty.value == null) { total += empty.tag; }
+                if (full.value != null) { total += full.tag * 10; }
+                if (full.value == empty.value) { total += 1000; }
+                index += 1;
+            }
+            return total;
+        }
+        """, 40)]
+    public void NullAndOptionalValuesGiveTheVirtualMachinesAnswer(string source, long argument) =>
+        AssertNativeAgrees(source, argument);
+
+    [Theory]
+    // The exceptions kernel's shape: a throw from a callee caught in a loop, and its code compared.
+    [InlineData("""
+        fun check(value: Int): Int {
+            if (value % 50 == 0) { throw Error("BAD_VALUE", "value is a multiple of fifty"); }
+            return value * 2;
+        }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                try { checksum += check(index % 1000); }
+                catch (error: Error) { if (error.code == "BAD_VALUE") { checksum += 9; } }
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 400)]
+    // A runtime failure is catchable, with its own code.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int caught = 0;
+            Int index = 0;
+            while (index < iterations) {
+                try { caught += 10 / (index % 4); }
+                catch (error: Error) {
+                    if (error.code == "FLET2002") { caught += 1000; }
+                }
+                index += 1;
+            }
+            return caught;
+        }
+        """, 30)]
+    // An uncaught throw ends the call with its code.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            if (iterations > 5) { throw Error("TOO_BIG", "the argument is too big"); }
+            return iterations;
+        }
+        """, 10)]
+    // A thrown String is FLET4000.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            try {
+                if (iterations > 0) { throw "broken"; }
+                return 0;
+            }
+            catch (error: Error) {
+                if (error.code == "FLET4000") { return 7; }
+                return 1;
+            }
+        }
+        """, 3)]
+    // A bare rethrow from an inner catch reaches the outer one, and finally runs on both paths.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> log = [];
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                try {
+                    try {
+                        if (index % 3 == 0) { throw Error("INNER", "inner"); }
+                        total += 1;
+                    }
+                    catch (error: Error) {
+                        total += 100;
+                        throw;
+                    }
+                    finally { log.add(index); }
+                }
+                catch (error: Error) {
+                    if (error.code == "INNER") { total += 10000; }
+                }
+                index += 1;
+            }
+            return total + log.length;
+        }
+        """, 20)]
+    // A failure inside a try body whose record local is still taken apart into C variables: the handler has to
+    // see the record as it was when the call failed.
+    [InlineData("""
+        record Point { x: Int, y: Int }
+        fun risky(value: Int): Int {
+            if (value % 4 == 0) { throw Error("E", "e"); }
+            return value;
+        }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                var p = Point(x: index, y: 1);
+                try {
+                    p = Point(x: risky(index), y: 2);
+                    checksum += p.y;
+                }
+                catch (error: Error) { checksum += p.x + p.y * 100; }
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 30)]
+    // Return from inside a try, a catch that returns, and a finally that records each call.
+    [InlineData("""
+        fun step(log: List<Int>, value: Int): Int {
+            try {
+                if (value % 2 == 0) { return value; }
+                throw Error("ODD", "odd");
+            }
+            catch (error: Error) { return -1; }
+            finally { log.add(value); }
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> log = [];
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                total += step(log, index);
+                index += 1;
+            }
+            return total * 1000 + log.length;
+        }
+        """, 25)]
+    // An overflow inside try/finally: the finally runs, then the failure leaves the call.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> log = [];
+            Int big = 9223372036854775800;
+            try { big = big + iterations; }
+            finally { log.add(1); }
+            return big + log.length;
+        }
+        """, 100)]
+    // A break out of a catch block, which the interpreter allows and the native stack reproduces.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int index = 0;
+            while (index < iterations) {
+                try {
+                    if (index == 7) { throw Error("STOP", "stop"); }
+                }
+                catch (error: Error) { break; }
+                index += 1;
+            }
+            return index;
+        }
+        """, 20)]
+    public void ErrorsAndHandlersGiveTheVirtualMachinesAnswer(string source, long argument) =>
+        AssertNativeAgrees(source, argument);
+
+    [Theory]
+    // A break out of a try body leaves the interpreter's handler installed until the function returns, so a
+    // later failure lands in a catch the program has left. Refused rather than given other semantics.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int index = 0;
+            while (index < iterations) {
+                try { if (index == 3) { break; } }
+                catch (error: Error) { return -1; }
+                index += 1;
+            }
+            return index;
+        }
+        """, "FLETC1511")]
+    // A caught runtime failure's message is the runtime's own text, which is not the interpreter's.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            try { return 10 / (iterations - 3); }
+            catch (error: Error) {
+                if (error.message == "x") { return 1; }
+                return 2;
+            }
+        }
+        """, "FLETC1514")]
+    public void ASumTypeConstructTheBackendCannotReproduceIsRefused(string source, string code)
+    {
+        BytecodeModule module = CBackendTests.Compile(source);
+        FletCCompilationResult emitted = new FletCCompiler(module, CBackendTests.Host).CompileFunction("kernel");
+        Assert.False(emitted.IsSuccess);
+        Assert.Equal(code, emitted.FailureReason!.Code);
+    }
+
+    [Fact]
+    public void AScalarEnumIsAValueStructAndNeverACell()
+    {
+        BytecodeModule module = CBackendTests.Compile("""
+            enum Shape { Circle(Int), Rect(Int, Int), Empty }
+            fun area(shape: Shape): Int {
+                return match (shape) {
+                    Shape.Circle(radius) => radius,
+                    Shape.Rect(width, height) => width * height,
+                    Shape.Empty => 0
+                };
+            }
+            fun kernel(iterations: Int): Int { return area(Shape.Rect(iterations, 2)); }
+            """);
+
+        FletCCompilationResult emitted = new FletCCompiler(module, CBackendTests.Host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        Assert.Contains("typedef struct flet_enum_", emitted.Source);
+        Assert.DoesNotContain("froglet_record_new", emitted.Source);
+    }
+
+    private static void AssertNativeAgrees(string source, long argument)
+    {
+        BytecodeModule module = CBackendTests.Compile(source);
+        string expected = CBackendTests.RunOnVirtualMachine(module, argument);
+
+        // The IL tier is held to the same answer wherever it accepts the program — except that it rethrows a
+        // thrown non-Error value as itself, where the interpreter turns it into FLET4000, which is its own bug.
+        if (TryRunOnIl(module, argument) is { } il)
+            Assert.Equal(expected, il);
+
+        FletCCompilationResult emitted = new FletCCompiler(module, CBackendTests.Host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        if (CBackendTests.FindCCompiler() is not { } compiler)
+            return;
+        Assert.Equal(expected, CBackendTests.BuildAndRun(compiler, emitted, argument));
+    }
+
+    private static string? TryRunOnIl(BytecodeModule module, long argument)
+    {
+        FletIlCompilationResult compiled = new FletIlCompiler(module, CBackendTests.Host).CompileFunction("kernel");
+        if (!compiled.IsSuccess)
+            return null;
+        try
+        {
+            return $"ok {compiled.Function!.Invoke(argument)}";
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            Runtime.FletValue thrown = IlDynamicOperations.GetExceptionValue(exception.InnerException);
+            return thrown.Kind == Runtime.FletValueKind.Error ? $"error {thrown.AsError().Code}" : null;
+        }
+    }
+}
