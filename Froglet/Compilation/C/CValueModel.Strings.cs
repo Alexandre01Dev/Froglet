@@ -69,7 +69,8 @@ internal static partial class CValueModel
     internal static string RenderTextLiteral(string name, string text)
     {
         bool wide = text.Any(character => character > 0xFF);
-        int size = Math.Max(text.Length, 1);
+        // Rounded up to eight units: the search reads a short needle as one eight-byte word.
+        int size = Math.Max((text.Length + 7) / 8 * 8, 8);
         StringBuilder units = new();
         for (int index = 0; index < text.Length; index++)
         {

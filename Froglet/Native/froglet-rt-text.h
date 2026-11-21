@@ -655,10 +655,12 @@ static inline int64_t froglet_text_find(const FrogletString *haystack, const Fro
         const uint8_t *search = froglet_text_bytes(needle);
         int64_t count = needle->length;
         int64_t length = haystack->length;
-        uint64_t wanted = 0;
-        for (int64_t index = 0; index < count; index++)
-            wanted |= (uint64_t)search[index] << (index * 8);
+        /* One load: every string's units are followed by at least eight readable bytes when it holds at
+         * most eight — a pooled block, a stack buffer and a literal are all rounded up to them. */
         uint64_t mask = count == 8 ? ~(uint64_t)0 : (((uint64_t)1 << (count * 8)) - 1);
+        uint64_t wanted;
+        memcpy(&wanted, search, sizeof wanted);
+        wanted &= mask;
         const uint64_t ones = 0x0101010101010101ull;
         const uint64_t pattern = ones * search[0];
         int64_t position = from;
@@ -992,50 +994,69 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
     int64_t length = text->length;
     if (!text->wide) {
         const uint8_t *bytes = froglet_text_bytes(text);
-        int64_t first_change = -1;
-        bool widens = false;
-        for (int64_t index = 0; index < length; index++) {
-            uint16_t mapped = map->latin1[bytes[index]];
-            if (mapped != bytes[index]) {
-                if (first_change < 0)
-                    first_change = index;
-                if (mapped > 0xFFu)
-                    widens = true;
+        const uint16_t *latin1 = map->latin1;
+        /*
+         * Straight into where the result goes: the string itself when the caller gives up the only count of
+         * it — after a scan, since a unit mapped out of the byte range (ÿ and µ uppercase) needs the two-byte
+         * form and the source would already be overwritten — or a new string in one pass otherwise, started
+         * over in the two-byte form if a unit leaves the byte range. Two passes and a variable-length memcpy
+         * cost a five-letter word ten nanoseconds on the text kernel.
+         */
+        bool in_place = owned && text->references == 1;
+        uint16_t changed = 0;
+        uint16_t above = 0;
+        FrogletString *target = text;
+        if (in_place) {
+            for (int64_t index = 0; index < length; index++) {
+                uint16_t mapped = latin1[bytes[index]];
+                changed |= (uint16_t)(mapped ^ bytes[index]);
+                above |= (uint16_t)(mapped & 0xFF00u);
             }
-        }
-        if (first_change < 0) {
-            FrogletValue same = froglet_text_share(value, into, status);
-            if (owned)
-                froglet_release(&value);
-            return same;
-        }
-        if (!widens) {
-            FrogletString *target = text;
-            if (!(owned && text->references == 1)) {
-                target = froglet_text_allocate_in(length, 0, into, status);
-                if (target == NULL)
-                    return owned ? value : froglet_null();
-                memcpy(froglet_text_bytes(target), bytes, (size_t)first_change);
-                target->length = length;
+            if (above == 0 && changed != 0) {
+                for (int64_t index = 0; index < length; index++)
+                    froglet_text_bytes(text)[index] = (uint8_t)latin1[bytes[index]];
+                text->hash = 0;
             }
+            if (above == 0)
+                return value;
+        } else {
+            target = froglet_text_allocate_in(length, 0, into, status);
+            if (target == NULL)
+                return owned ? value : froglet_null();
             uint8_t *out = froglet_text_bytes(target);
-            for (int64_t index = first_change; index < length; index++)
-                out[index] = (uint8_t)map->latin1[bytes[index]];
-            target->hash = 0;
-            if (target != text && owned)
-                froglet_release(&value);
-            return froglet_from_text(target);
+            for (int64_t index = 0; index < length; index++) {
+                uint16_t mapped = latin1[bytes[index]];
+                changed |= (uint16_t)(mapped ^ bytes[index]);
+                above |= (uint16_t)(mapped & 0xFF00u);
+                out[index] = (uint8_t)mapped;
+            }
+            if (above == 0 && changed != 0) {
+                target->length = length;
+                if (owned)
+                    froglet_release(&value);
+                return froglet_from_text(target);
+            }
+            bool reuse = target->on_stack;
+            if (!reuse)
+                froglet_release_text(target);
+            if (above == 0) {
+                /* Nothing changed: the string itself, or a copy of it if it lives on a stack. */
+                FrogletValue same = froglet_text_share(value, reuse ? into : NULL, status);
+                if (owned)
+                    froglet_release(&value);
+                return same;
+            }
         }
-        FrogletString *target = froglet_text_allocate_in(length, 1, into, status);
-        if (target == NULL)
+        FrogletString *wide = froglet_text_allocate_in(length, 1, in_place ? NULL : into, status);
+        if (wide == NULL)
             return owned ? value : froglet_null();
-        uint16_t *units = froglet_text_wide_units(target);
+        uint16_t *units = froglet_text_wide_units(wide);
         for (int64_t index = 0; index < length; index++)
-            units[index] = map->latin1[bytes[index]];
-        target->length = length;
+            units[index] = latin1[bytes[index]];
+        wide->length = length;
         if (owned)
             froglet_release(&value);
-        return froglet_from_text(target);
+        return froglet_from_text(wide);
     }
 
     const uint16_t *units = froglet_text_wide_units(text);

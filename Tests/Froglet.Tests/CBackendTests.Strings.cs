@@ -106,6 +106,30 @@ public sealed partial class CBackendTests
             return checksum + iterations;
         }
         """, 1)]
+    // Case changes of a string held only once, which are written where it is: unchanged, changed, and one
+    // that leaves Latin-1 (ÿ uppercases to Ÿ), which must not be half-rewritten first. The strings come back
+    // from a function, so they are on the heap with a count of one, and the results go into a map.
+    [InlineData("""
+        fun make(prefix: String, n: Int, suffix: String): String { return prefix + str(n) + suffix; }
+        fun kernel(iterations: Int): Int {
+            Map<Int, String> results = Map<Int, String>();
+            String plain = make("AB", iterations, "");
+            results[1] = plain.toUpper();
+            String mixed = make("ab", iterations, "é");
+            results[2] = mixed.toUpper();
+            String leaving = make("ab", iterations, "ÿµ");
+            results[3] = leaving.toUpper();
+            String lowered = make("Ÿ", iterations, "Q");
+            results[4] = lowered.toLower();
+            Int checksum = 0;
+            for (key in results) { checksum = checksum * 100 + results[key].length * 10 + key; }
+            if (results[1] == "AB" + str(iterations)) { checksum += 1; }
+            if (results[2] == "AB" + str(iterations) + "É") { checksum += 2; }
+            if (results[3] == "AB" + str(iterations) + "ŸΜ") { checksum += 4; }
+            if (results[4] == "ÿ" + str(iterations) + "q") { checksum += 8; }
+            return checksum;
+        }
+        """, 7)]
     // Trim removes .NET's white space, which reaches well past ASCII; a wide string whose wide units are all
     // trimmed must compare equal to the narrow literal. (A C# string rather than a raw one: Froglet has no
     // escape for these characters, so they go into the source themselves.)
