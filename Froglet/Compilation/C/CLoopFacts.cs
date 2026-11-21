@@ -272,6 +272,10 @@ internal sealed class CLoopFacts
 
                 case OpCode.LoadReference or OpCode.StoreReference or OpCode.StoreReferenceDiscard:
                     appendOnly = false;
+                    // native-objects: a store through a ref to a local can rewrite a list's local with no
+                    // StoreLocal in the loop, so such a loop's lists are not steady.
+                    if (instruction.OpCode != OpCode.LoadReference && depth >= 2 && state.Stack[depth - 2].IsManagedReference)
+                        calm = false;
                     break;
 
                 default:
