@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -11,6 +13,7 @@ using Froglet.Hosting;
 using Froglet.Packages;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
+using Froglet.StandardLibrary.Http;
 
 namespace Froglet.Cli;
 
@@ -32,12 +35,25 @@ internal sealed partial class Cli
     private const int RuntimeErrorExitCode = 2;
 
     /// <summary>
-    /// <c>frog run [fichier.flet] [--vm|--il|--native] [--entry fonction]</c>. A file runs on its own when no
-    /// manifest governs it; inside a project, dependencies are installed first if needed.
+    /// <c>frog run [file.flet] [--vm|--il|--native] [--entry function] [--port n] [--invoke event [--arg v]…]</c>.
+    /// A file runs on its own when no manifest governs it; inside a project, dependencies are installed first
+    /// if needed. A program that starts an <c>http</c> server keeps running until Ctrl+C or SIGTERM.
     /// </summary>
     private async Task<int> RunProject()
     {
         RunTier tier = SelectTier();
+        IReadOnlyList<EventInvocation> invocations = ParseInvocations();
+        int? port = null;
+        if (_args.Value("port") is { } portText)
+        {
+            if (!int.TryParse(portText, NumberStyles.None, CultureInfo.InvariantCulture, out int value) || value > 65535)
+                throw new CliUsageException("--port needs a TCP port between 0 and 65535 (0 picks a free one).");
+            port = value;
+        }
+        if (tier != RunTier.Vm && _args.Value("max-instructions") is not null)
+            throw new CliUsageException("--max-instructions caps the VM only; the IL tier and the C backend have no instruction budget.");
+        if (tier == RunTier.Native && invocations.Count > 0)
+            throw new CliUsageException("--invoke needs the VM or the IL tier: the C backend runs one function.");
         string? file = _args.Positionals.FirstOrDefault();
         string entry;
         FrogProject? project;
@@ -83,16 +99,24 @@ internal sealed partial class Cli
             (startupLine is { Kind: FletProjectStartupKind.Function } ? startupLine.Target : null);
         string? startupEvent = startupLine is { Kind: FletProjectStartupKind.Event } ? startupLine.Target : null;
 
-        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project));
+        // Froglet runs on this thread only. The http module serves sockets on the thread pool and posts each
+        // request to this loop, which Serve drains for as long as a server listens.
+        FletEventLoop loop = new();
+        using HttpFletModule http = new(loop, Console.Out) { PortOverride = port, LogRequests = true };
+        FletHost host = CreateHost(Console.Out, InstalledNativeLibraries(project), http);
         FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(entry, Encoding.UTF8), entry).Compile(host);
         if (!compilation.IsSuccess)
         {
-            Fail("Compilation failed",
-                string.Join("\n", compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())), null);
+            Console.Out.Flush();
+            int errors = PrintDiagnostics(compilation.Diagnostics);
+            Fail(errors == 0 ? "Compilation failed" : $"Compilation failed: {FrogFormat.Count(errors, "error", "errors")}",
+                null, ExplainHint(compilation.Diagnostics) ?? "frog check lists every problem of the project without running it.");
             return FailureExitCode;
         }
+        if (compilation.Diagnostics.Count > 0)
+            PrintDiagnostics(compilation.Diagnostics);
 
-        RunContext run = new(entry, compilation.Module!, host, budget, entryFunction, startupEvent);
+        RunContext run = new(entry, compilation.Module!, host, budget, entryFunction, startupEvent, http, loop, invocations);
         return tier switch
         {
             RunTier.Il => RunOnIl(run),
@@ -107,7 +131,72 @@ internal sealed partial class Cli
         FletHost Host,
         long Budget,
         string? EntryFunction,
-        string? StartupEvent);
+        string? StartupEvent,
+        HttpFletModule Http,
+        FletEventLoop Loop,
+        IReadOnlyList<EventInvocation> Invocations);
+
+    /// <summary>An event to dispatch after initialization: <c>--invoke name --arg value…</c>.</summary>
+    internal sealed record EventInvocation(string EventName, IReadOnlyList<FletValue> Arguments);
+
+    private IReadOnlyList<EventInvocation> ParseInvocations()
+    {
+        List<(string Name, List<FletValue> Arguments)> invocations = [];
+        foreach ((string option, string value) in _args.Repeated)
+        {
+            if (option == "invoke")
+            {
+                invocations.Add((value, []));
+                continue;
+            }
+            if (invocations.Count == 0)
+                throw new CliUsageException("--arg belongs to the --invoke before it: --invoke tick --arg 0.5");
+            invocations[^1].Arguments.Add(ParseArgument(value));
+        }
+        return invocations.Select(invocation => new EventInvocation(invocation.Name, invocation.Arguments)).ToArray();
+    }
+
+    /// <summary>A command-line value as Froglet sees it: null, a Bool, an Int, a Float, else a String.</summary>
+    internal static FletValue ParseArgument(string text)
+    {
+        if (string.Equals(text, "null", StringComparison.Ordinal))
+            return FletValue.Null;
+        if (bool.TryParse(text, out bool boolean))
+            return FletValue.FromBoolean(boolean);
+        if (long.TryParse(text, NumberStyles.Integer, CultureInfo.InvariantCulture, out long integer))
+            return FletValue.FromInteger(integer);
+        if (double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double number))
+            return FletValue.FromFloat(number);
+        return FletValue.FromString(text);
+    }
+
+    /// <summary>
+    /// Keeps the process alive while a server the program started is listening, running each request's
+    /// handler on this thread. Ctrl+C and SIGTERM (what a container or a service manager sends) stop the
+    /// servers, and the process then exits normally instead of being torn down mid-response.
+    /// </summary>
+    private void Serve(RunContext run)
+    {
+        if (!run.Http.IsServing)
+            return;
+        Console.Out.Flush();
+        if (_out.Interactive)
+            _out.Error(_out.Dim("  Serving until Ctrl+C."));
+
+        void Stop(PosixSignalContext signal)
+        {
+            signal.Cancel = true;
+            // On a terminal, \r writes over the "^C" it echoed.
+            _out.Error((_out.Interactive ? "\r" : "") + _out.Dim("  Stopping the server…"));
+            run.Http.StopAll();
+        }
+
+        using PosixSignalRegistration onInterrupt = PosixSignalRegistration.Create(PosixSignal.SIGINT, Stop);
+        using PosixSignalRegistration onTerminate = PosixSignalRegistration.Create(PosixSignal.SIGTERM, Stop);
+        run.Loop.RunUntil(() => !run.Http.IsServing, Timeout.InfiniteTimeSpan);
+        Console.Out.Flush();
+        _out.Error(_out.Dim("  Server stopped."));
+    }
 
     private RunTier SelectTier()
     {
@@ -171,6 +260,8 @@ internal sealed partial class Cli
     {
         using FletVirtualMachine machine = new(run.Module, run.Host);
         FletExecutionOptions options = new() { InstructionBudget = run.Budget };
+        run.Http.AttachRuntime(machine);
+        run.Http.HandlerExecutionOptions = options;
         FletExecutionResult result = machine.Execute(options);
         if (result.IsSuccess && run.EntryFunction is not null)
         {
@@ -181,14 +272,23 @@ internal sealed partial class Cli
         }
         if (result.IsSuccess && run.StartupEvent is not null)
             result = machine.InvokeEvent(run.StartupEvent, ReadOnlySpan<FletValue>.Empty, options);
+        foreach (EventInvocation invocation in run.Invocations)
+        {
+            if (!result.IsSuccess)
+                break;
+            result = machine.InvokeEvent(invocation.EventName, invocation.Arguments.ToArray(), options);
+        }
         Console.Out.Flush();
         if (!result.IsSuccess)
         {
             bool budgetExceeded = result.Error?.Code == "FLET5001";
-            Fail(budgetExceeded ? "The instruction budget ran out" : "Runtime error", result.Error?.ToString(),
+            if (result.Error is { } error)
+                PrintRuntimeError(error);
+            Fail(budgetExceeded ? "The instruction budget ran out" : "Runtime error", null,
                 budgetExceeded ? "Raise --max-instructions, or drop it: frog run has no cap by default." : null);
             return RuntimeErrorExitCode;
         }
+        Serve(run);
         return 0;
     }
 
@@ -212,11 +312,14 @@ internal sealed partial class Cli
         }
 
         using FletIlCompiledModule module = il.Module!;
+        run.Http.AttachRuntime(module);
         try
         {
             module.Initialize();
             if (run.StartupEvent is not null)
                 module.InvokeEventValues(run.StartupEvent);
+            foreach (EventInvocation invocation in run.Invocations)
+                module.InvokeEventValues(invocation.EventName, invocation.Arguments.ToArray());
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
         {
@@ -227,43 +330,70 @@ internal sealed partial class Cli
             return RuntimeErrorExitCode;
         }
         Console.Out.Flush();
+        Serve(run);
         return 0;
     }
 
     // ───────────────────────────── native (C backend) ─────────────────────────────
 
+    /// <summary>
+    /// The whole program in C: its top-level code runs first, then the entry function if there is one — the
+    /// one named by --entry or a 'startup … function' line, else a parameterless <c>main</c> the file declares —
+    /// and what that function returns is printed. A Froglet error ends the program with the VM's report and
+    /// exit code 2.
+    /// </summary>
     private async Task<int> RunNative(RunContext run)
     {
-        string function = run.EntryFunction ?? "main";
-        Froglet.Bytecode.FletFunction? declared = run.Module.Functions.FirstOrDefault(candidate => candidate.Name == function);
-        if (declared is null)
+        string? function = run.EntryFunction;
+        if (function is null && DeclaresMain(run.Module))
+            function = "main";
+        if (function is not null)
         {
-            return RefusedTier(run, "The C backend compiles a function, not a script",
-                $"This file has no function '{function}'. The C backend does not compile top-level code: " +
-                "it starts from a function without parameters — main by default, or the one named by --entry " +
-                "or a 'startup … function' line — and prints what it returns.\n" +
-                "For example:  fun main(): Int { return fib(30); }");
-        }
-        if (declared.ParameterCount != 0)
-        {
-            return RefusedTier(run, "The entry function takes parameters",
-                $"'{function}' expects {FrogFormat.Count(declared.ParameterCount, "parameter", "parameters")}; " +
-                "the native program calls it without arguments.");
+            Froglet.Bytecode.FletFunction? declared = run.Module.Functions.FirstOrDefault(candidate => candidate.Name == function);
+            if (declared is null)
+            {
+                return RefusedTier(run, $"There is no function '{function}' to start from",
+                    $"--entry or the manifest's 'startup … function' line names '{function}', which this program " +
+                    "does not declare.");
+            }
+            if (declared.ParameterCount != 0)
+            {
+                return RefusedTier(run, "The entry function takes parameters",
+                    $"'{function}' expects {FrogFormat.Count(declared.ParameterCount, "parameter", "parameters")}; " +
+                    "the native program calls it without arguments.");
+            }
         }
 
-        FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host).CompileFunction(function);
+        FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host).CompileProgram(function);
         if (!emitted.IsSuccess)
         {
-            return RefusedTier(run, "The C backend cannot compile this program yet",
-                "For now it compiles numbers, booleans, records, enums and lists; " +
-                "strings and print do not exist natively yet.",
-                emitted.FailureReason?.ToString());
+            return UsesText(run.Module, run.Host)
+                ? RefusedTier(run, "The C backend has no strings yet",
+                    "This program prints or works with text, and strings and print are not native yet. " +
+                    "Numbers, booleans, records, enums and lists are: a program made of those runs natively, " +
+                    "and prints what its main function returns.",
+                    emitted.FailureReason?.ToString())
+                : RefusedTier(run, "The C backend cannot compile this program yet",
+                    "For now it compiles numbers, booleans, records, enums and lists; strings and print are not " +
+                    "native yet.",
+                    emitted.FailureReason?.ToString());
         }
 
-        if (!TryReadEntrySignature(emitted.Source!, emitted.EntryPointName!, out string returnType))
+        string? returnType = null;
+        if (emitted.EntryFunctionName is { } entryName)
         {
-            return RefusedTier(run, "The C backend produced an unexpected entry function",
-                $"The signature of '{function}' could not be read from the generated C.");
+            if (!TryReadFunctionSignature(emitted.Source!, entryName, out string declaredReturn))
+            {
+                return RefusedTier(run, "The C backend produced an unexpected entry function",
+                    $"The signature of '{function}' could not be read from the generated C.");
+            }
+            if (NativePrint(declaredReturn) is null)
+            {
+                return RefusedTier(run, $"'{function}' returns a value the native program cannot print yet",
+                    "Natively, an entry function can return nothing, a number or a Bool; it returns a " +
+                    $"{declaredReturn} here.");
+            }
+            returnType = declaredReturn;
         }
 
         string? compiler = FindCCompiler();
@@ -276,11 +406,13 @@ internal sealed partial class Cli
                     : OperatingSystem.IsWindows() ? "On Windows: install LLVM (clang)." : "On Linux: install gcc or clang."));
         }
 
-        string mainSource = NativeMainSource(emitted.EntryPointName!, returnType);
+        // The program's main is appended to the emitted unit rather than compiled apart: every function but the
+        // top-level entry is static, so only code in the same translation unit can call the entry function.
+        string source = emitted.Source! + NativeMainSource(emitted.EntryPointName!, emitted.EntryFunctionName, returnType);
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
         string[] flags = ["-std=c11", "-O2"];
-        string key = NativeCacheKey(compiler, flags, linkerArguments, emitted.Source!, mainSource);
+        string key = NativeCacheKey(compiler, flags, linkerArguments, source);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
         string binary = Path.Combine(directory, OperatingSystem.IsWindows() ? "program.exe" : "program");
 
@@ -291,7 +423,7 @@ internal sealed partial class Cli
             using (RiverLoader loader = new(_out, "Compiling natively"))
             {
                 loader.Report(0.2, "Compiling natively", Path.GetFileName(compiler));
-                build = await BuildNative(compiler, flags, linkerArguments, directory, binary, emitted.Source!, mainSource);
+                build = await BuildNative(compiler, flags, linkerArguments, directory, binary, source);
                 loader.Complete(success: build.exitCode == 0);
             }
             if (build.exitCode != 0)
@@ -308,12 +440,28 @@ internal sealed partial class Cli
         return RunBinary(binary);
     }
 
-    /// <summary>Reads the C return type of the entry function and checks it takes only the status pointer.</summary>
-    private static bool TryReadEntrySignature(string source, string entryPoint, out string returnType)
+    /// <summary>Whether the entry file itself declares a parameterless <c>main</c>.</summary>
+    private static bool DeclaresMain(Froglet.Bytecode.BytecodeModule module) =>
+        module.Functions.Any(candidate => candidate.Name == "main" &&
+            candidate.EntryPoint >= 0 && candidate.EntryPoint < module.Instructions.Count &&
+            module.Instructions[candidate.EntryPoint].SourceIndex == 0);
+
+    /// <summary>Whether the program holds text: a string literal, or a call to print or str.</summary>
+    private static bool UsesText(Froglet.Bytecode.BytecodeModule module, FletHost host) =>
+        module.Constants.Any(constant => constant.Kind == FletValueKind.String) ||
+        module.Instructions.Any(instruction => instruction.OpCode == Froglet.Bytecode.OpCode.CallNative &&
+            host.GetFunction(instruction.Operand).Name is "print" or "str");
+
+    /// <summary>
+    /// Reads the C return type of a function the unit declares and checks it takes only the status pointer.
+    /// The entry function is static, so its forward declaration may carry storage-class words first.
+    /// </summary>
+    private static bool TryReadFunctionSignature(string source, string name, out string returnType)
     {
         returnType = "";
         Match match = Regex.Match(source,
-            @"^(?<type>[A-Za-z_][A-Za-z0-9_ \*]*?)\s*\b" + Regex.Escape(entryPoint) + @"\((?<parameters>[^)]*)\);",
+            @"^(?:FROGLET_MAYBE_UNUSED\s+)?(?:static\s+)?(?<type>[A-Za-z_][A-Za-z0-9_ \*]*?)\s*\b" + Regex.Escape(name) +
+            @"\((?<parameters>[^)]*)\);",
             RegexOptions.Multiline);
         if (!match.Success)
             return false;
@@ -324,34 +472,50 @@ internal sealed partial class Cli
         return true;
     }
 
-    /// <summary>The <c>main</c> of the native program: call the entry, report a Froglet error, print the result.</summary>
-    private static string NativeMainSource(string entryPoint, string returnType)
+    /// <summary>The C statement that prints an entry function's result, or null for a type it cannot print.</summary>
+    private static string? NativePrint(string returnType) => returnType switch
     {
-        string print = returnType switch
-        {
-            "void" => "",
-            "bool" => "    puts(result ? \"true\" : \"false\");\n",
-            "double" => "    froglet_print_double(result);\n",
-            "float" => "    froglet_print_double((double)result);\n",
-            "int64_t" or "int32_t" or "int16_t" or "int8_t" or "int" or "long" or "long long" =>
-                "    printf(\"%lld\\n\", (long long)result);\n",
-            "uint64_t" or "uint32_t" or "uint16_t" or "uint8_t" =>
-                "    printf(\"%llu\\n\", (unsigned long long)result);\n",
-            _ => "    (void)result;\n"
-        };
-        string call = returnType == "void"
-            ? $"    {entryPoint}(&status);\n"
-            : $"    {returnType} result = {entryPoint}(&status);\n";
+        "void" => "",
+        "bool" => "puts(result ? \"true\" : \"false\");",
+        "double" => "froglet_print_double(result);",
+        "float" => "froglet_print_double((double)result);",
+        "int64_t" or "int32_t" or "int16_t" or "int8_t" or "int" or "long" or "long long" =>
+            "printf(\"%lld\\n\", (long long)result);",
+        "uint64_t" or "uint32_t" or "uint16_t" or "uint8_t" =>
+            "printf(\"%llu\\n\", (unsigned long long)result);",
+        _ => null
+    };
+
+    /// <summary>
+    /// The native program's <c>main</c>: run the top-level code, then the entry function and print its result,
+    /// report a Froglet error as "CODE: message" on standard error with exit code 2, and release the globals.
+    /// </summary>
+    private static string NativeMainSource(string program, string? entryFunction, string? returnType)
+    {
+        string call = entryFunction is null
+            ? ""
+            : returnType == "void"
+                ? $$"""
+                      if (status.code == NULL)
+                          {{entryFunction}}(&status);
+
+                  """
+                : $$"""
+                      if (status.code == NULL) {
+                          {{returnType}} result = {{entryFunction}}(&status);
+                          if (status.code == NULL)
+                              {{NativePrint(returnType!)}}
+                      }
+
+                  """;
         return $$"""
-            /* Generated by frog run --native. */
-            #include "froglet-rt.h"
+
+            /* ───── Added by frog run --native: the program's main. ───── */
             #include <stdio.h>
             #include <stdlib.h>
 
-            {{returnType}} {{entryPoint}}(FrogletStatus *);
-
             /* The shortest of %.15g and %.17g that reads back exactly, like the VM's number formatting. */
-            static void froglet_print_double(double value) {
+            FROGLET_MAYBE_UNUSED static void froglet_print_double(double value) {
                 char text[64];
                 snprintf(text, sizeof text, "%.15g", value);
                 if (strtod(text, NULL) != value)
@@ -361,29 +525,33 @@ internal sealed partial class Cli
 
             int main(void) {
                 FrogletStatus status = FROGLET_OK;
-            {{call}}    if (status.code != NULL) {
+                {{program}}(&status);
+            {{call}}    int exit_code = 0;
+                if (status.code != NULL) {
+                    fflush(stdout);
                     fprintf(stderr, "%s: %s\n", status.code, status.message != NULL ? status.message : "");
-                    return 2;
+                    exit_code = 2;
                 }
-            {{print}}    return 0;
+                flet_program_release();
+                return exit_code;
             }
 
             """;
     }
 
     private static string NativeCacheKey(string compiler, string[] flags, IReadOnlyList<string> linkerArguments,
-        string source, string mainSource)
+        string source)
     {
         StringBuilder material = new();
         material.Append(FrogVersion.Text).Append('\0').Append(compiler).Append('\0')
             .AppendJoin(' ', flags).Append('\0').AppendJoin(' ', linkerArguments).Append('\0')
             .Append(FletCCompiler.RuntimeHeaderSource).Append('\0').Append(FletCCompiler.RuntimeSource).Append('\0')
-            .Append(source).Append('\0').Append(mainSource);
+            .Append(source);
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(material.ToString())))[..24].ToLowerInvariant();
     }
 
     private static async Task<(int ExitCode, string Error)> BuildNative(string compiler, string[] flags,
-        IReadOnlyList<string> linkerArguments, string directory, string binary, string source, string mainSource)
+        IReadOnlyList<string> linkerArguments, string directory, string binary, string source)
     {
         // Built in a sibling folder and moved into place, so a failed or interrupted build never leaves a
         // half-written binary in the cache.
@@ -394,10 +562,9 @@ internal sealed partial class Cli
             await File.WriteAllTextAsync(Path.Combine(staging, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
             await File.WriteAllTextAsync(Path.Combine(staging, "froglet-rt.c"), FletCCompiler.RuntimeSource);
             await File.WriteAllTextAsync(Path.Combine(staging, "program.c"), source);
-            await File.WriteAllTextAsync(Path.Combine(staging, "main.c"), mainSource);
             string output = Path.Combine(staging, Path.GetFileName(binary));
             List<string> arguments = [.. flags, "-I", staging, Path.Combine(staging, "program.c"),
-                Path.Combine(staging, "froglet-rt.c"), Path.Combine(staging, "main.c"), "-o", output, .. linkerArguments];
+                Path.Combine(staging, "froglet-rt.c"), "-o", output, .. linkerArguments];
             if (!OperatingSystem.IsWindows())
                 arguments.Add("-lm");
 
@@ -430,12 +597,31 @@ internal sealed partial class Cli
         }
     }
 
-    private static int RunBinary(string binary)
+    /// <summary>
+    /// Runs the native program with its output streaming through. Its standard error is read: a Froglet error
+    /// arrives there as "CODE: message" with exit code 2, and is reported the way the VM reports one.
+    /// </summary>
+    private int RunBinary(string binary)
     {
         Console.Out.Flush();
-        ProcessStartInfo info = new(binary) { UseShellExecute = false };
+        ProcessStartInfo info = new(binary) { UseShellExecute = false, RedirectStandardError = true };
         using Process process = Process.Start(info) ?? throw new FrogPackageException($"Cannot start {binary}.");
+        string error = process.StandardError.ReadToEnd();
         process.WaitForExit();
+        Match failure = Regex.Match(error, @"^(?<code>FLET[A-Z]*\d+): (?<message>.*)$", RegexOptions.Multiline);
+        if (process.ExitCode == RuntimeErrorExitCode && failure.Success)
+        {
+            string code = failure.Groups["code"].Value;
+            bool budgetExceeded = code == "FLET5001";
+            _out.Error(_out.Bold(_out.Red("error")) + " " + _out.Dim(code) + ": " + _out.Bold(failure.Groups["message"].Value.TrimEnd()));
+            Fail(budgetExceeded ? "The instruction budget ran out" : "Runtime error", null,
+                FrogDiagnosticCatalog.Find(code) is { HasExamples: true }
+                    ? $"frog explain {code} shows why, with an example and its fix."
+                    : "The native program has no source positions yet: frog run --vm shows the line.");
+            return RuntimeErrorExitCode;
+        }
+        if (error.Length > 0)
+            Console.Error.Write(error);
         return process.ExitCode;
     }
 

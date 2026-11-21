@@ -36,6 +36,22 @@ test("the setting wins over the environment, which wins over the repository buil
   }
 });
 
+test("the repository build prefers frog over the deprecated FrogletCli alias", () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-dap-"));
+  try {
+    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+    for (const [project, assembly] of [["FrogCli", "frog.dll"], ["FrogletCli", "FrogletCli.dll"]]) {
+      const dll = path.join(root, "Tools", project, "bin", "Debug", "net10.0", assembly);
+      fs.mkdirSync(path.dirname(dll), { recursive: true });
+      fs.writeFileSync(dll, "");
+    }
+    const built = resolveAdapter(root, "", { PATH: "" });
+    assert.equal(built.args[0], path.join(root, "Tools", "FrogCli", "bin", "Debug", "net10.0", "frog.dll"));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("a hover evaluates the dotted name that ends at the hovered word", () => {
   const line = "    var scaled = player.position.x * factor;";
   const slice = (offset) => {

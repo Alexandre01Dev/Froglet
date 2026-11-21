@@ -6,6 +6,9 @@ portable Froglet bytecode executed by a virtual machine written entirely in C#.
 The `Froglet` project has no dependency on `Core`. FrogEngine and external libraries extend the language by
 registering `IFletModule` implementations with `FletHostBuilder`.
 
+`frog` is the one command-line tool: it creates, runs, checks and tests projects and manages packages. The first five
+minutes are in [Running Froglet with `frog`](#running-froglet-with-frog).
+
 ## Implementation Status
 
 - [x] Parser, AST, bytecode compiler, VM, and the documented core language surface are implemented.
@@ -778,24 +781,62 @@ cannot listen and `FLET3202` a request or response used after its handler return
 `HttpFletModule` with its scheduler, attaches the runtime with `AttachRuntime`, and keeps draining while
 `IsServing` holds. `Examples/Froglet/web_server` is a complete site with its commands.
 
-## Running Froglet Files
+## Running Froglet with `frog`
 
-The standalone CLI compiles and executes a `.flet` file without loading `Core` or Python:
+`frog` (`Tools/FrogCli`) is a single executable that carries the .NET runtime, so installing it is all a newcomer
+needs. On macOS and Linux:
 
 ```bash
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/hello.flet
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/control_flow.flet
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/functions.flet
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/modules/main.flet
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/classes.flet
+curl -fsSL <release address>/install.sh | sh
 ```
 
-The CLI hosts the `http` module and keeps running while a server listens, until Ctrl+C or SIGTERM. `--il` runs the
+On Windows, in PowerShell:
+
+```powershell
+irm <release address>/install.ps1 | iex
+```
+
+Both scripts install `frog` into `~/.frog/bin` and ask before adding it to `PATH`; `installer/frog/install.sh` from a
+checkout installs the build of `Tools/FrogCli/publish.sh` instead of downloading one. Then:
+
+```bash
+frog new hello        # a project: manifest, main.flet, a module and its test, README, .gitignore
+cd hello
+frog run              # Hello, world!
+frog test             # 1 test passed
+```
+
+| Command | What it does |
+|---|---|
+| `frog new <name> [--template app\|lib\|game\|web]` | creates a project that runs and passes its tests as created; `web` serves a site with the `http` module |
+| `frog init [folder]` | makes a project of an existing folder |
+| `frog run [file.flet]` | runs a file, inside a project or not, on the VM (`--vm`, default), the IL tier (`--il`) or the C backend (`--native`) |
+| `frog check [file.flet…]` | compiles without running and prints every diagnostic with its source line |
+| `frog test [file\|folder…]` | runs the `*_test.flet` files: each function named `test…` is a test, and fails by throwing |
+| `frog explain <CODE> [--json]` | what a diagnostic means, how to fix it, and for common codes a failing and a fixed example |
+| `frog add`, `install`, `publish`… | packages: see [`Docs/PACKAGES.md`](../Docs/PACKAGES.md) |
+
+`frog fmt` is not available yet: Froglet has no formatter, and `frog` will reuse the language server's once it
+exists rather than ship a second set of rules. During development, `dotnet run --project Tools/FrogCli -- <command>`
+runs the same tool from the sources. `Tools/FrogletCli` is a deprecated alias of `frog run` kept for existing scripts:
+it prints one notice on standard error and forwards its command line unchanged.
+
+Any example of the repository runs without a project:
+
+```bash
+frog run Examples/Froglet/hello.flet
+frog run Examples/Froglet/control_flow.flet
+frog run Examples/Froglet/functions.flet
+frog run Examples/Froglet/modules/main.flet
+frog run Examples/Froglet/classes.flet
+```
+
+`frog run` hosts the `http` module and keeps running while a server listens, until Ctrl+C or SIGTERM. `--il` runs the
 file on the typed IL tier instead of the VM, and `--port <n>` imposes the port every server listens on (`0` picks a
 free one):
 
 ```bash
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- --il --port 8081 Examples/Froglet/web_server/server.flet
+frog run --il --port 8081 Examples/Froglet/web_server/server.flet
 ```
 
 ### FrogEngine Standalone Runner
@@ -868,12 +909,10 @@ runs do not silently ignore a requested limit.
 Events can be invoked in order after module initialization. Every `--arg` belongs to the preceding `--invoke`:
 
 ```bash
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- \
-  --invoke game.start \
-  --invoke game.update --arg 0.25 \
-  --invoke game.fixedUpdate --arg 0.016 \
-  Examples/Froglet/events.flet
+frog run Examples/Froglet/source_events.flet --invoke scored --arg 3 --invoke scored --arg 10
 ```
+
+(`Examples/Froglet/events.flet` handles `game.*` events, which only a game host such as `Core` declares.)
 
 CLI arguments are converted to `null`, Boolean, integer, floating-point, or string Froglet values.
 
@@ -1075,12 +1114,11 @@ diagnostic, type, and completion changes introduced by optional types and String
 Use a custom instruction budget when testing potentially unbounded code:
 
 ```bash
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- \
-  --max-instructions 100 Examples/Froglet/errors/instruction_budget.flet
+frog run --max-instructions 100 Examples/Froglet/errors/instruction_budget.flet
 ```
 
-Compilation diagnostics and runtime errors are written to standard error with their original file, line, and
-column. An instruction-budget overrun produces `FLET5001`. The process exits with a non-zero code when loading,
+Compilation diagnostics and runtime errors are written to standard error with their original file, line, column and
+the source line they point at; `frog explain <CODE>` says more about any code. An instruction-budget overrun produces `FLET5001`. The process exits with a non-zero code when loading,
 compilation, or execution fails.
 
 ## Verification
