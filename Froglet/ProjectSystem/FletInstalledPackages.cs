@@ -16,13 +16,15 @@ public sealed class FletInstalledPackage
         string version,
         string rootDirectory,
         IReadOnlyList<string> dependencies,
-        FletProjectManifest manifest)
+        FletProjectManifest manifest,
+        IReadOnlyList<string>? grantedCapabilities = null)
     {
         Name = name;
         Version = version;
         RootDirectory = rootDirectory;
         Dependencies = dependencies;
         Manifest = manifest;
+        GrantedCapabilities = FletCapabilities.Normalize(grantedCapabilities);
     }
 
     public string Name { get; }
@@ -38,6 +40,12 @@ public sealed class FletInstalledPackage
     /// <summary>The package's own manifest; its <c>include</c> lines are the auto-includes of its modules.</summary>
     public FletProjectManifest Manifest { get; }
 
+    /// <summary>
+    /// What the package's code may reach: the capabilities <c>frog.lock</c> grants it, which the loader has
+    /// already checked cover everything its manifest declares (FLET1737 otherwise).
+    /// </summary>
+    public IReadOnlyList<string> GrantedCapabilities { get; }
+
     /// <summary>The package's native library declarations, with paths made absolute.</summary>
     public IReadOnlyList<FletNativeLibrary> NativeLibraries =>
         Manifest.Package.NativeLibraries
@@ -50,7 +58,8 @@ public sealed class FletInstalledPackage
 /// what is actually unpacked in <c>.frog/packages</c>. Nothing here downloads or writes: an absent,
 /// stale or incomplete install is a diagnostic telling the user to run <c>frog install</c>.
 /// Diagnostics: FLET1730 missing lock, FLET1731 unreadable lock, FLET1732 lock out of date with the
-/// manifest, FLET1733 package missing or different from the lock.
+/// manifest, FLET1733 package missing or different from the lock, FLET1737 a package declares a capability
+/// the lock does not grant.
 /// </summary>
 public sealed class FletInstalledPackageSet
 {
@@ -157,12 +166,25 @@ public sealed class FletInstalledPackageSet
                 continue;
             }
 
+            IReadOnlyList<string> ungranted = FletCapabilities.Missing(metadata.Capabilities, locked.GrantedCapabilities);
+            if (ungranted.Count > 0)
+            {
+                string list = string.Join(", ", ungranted.Select(capability => $"'{capability}'"));
+                diagnostics.Report("FLET1737",
+                    $"Package '{locked.Name}' {locked.Version} declares the capabilit{(ungranted.Count == 1 ? "y" : "ies")} " +
+                    $"{list}, which {FletPackageLayout.LockFileName} does not grant it; run 'frog install' to review and " +
+                    $"grant {(ungranted.Count == 1 ? "it" : "them")} (or 'frog install --allow-capability {ungranted[0]}').",
+                    lockSource, anchor);
+                continue;
+            }
+
             packages.Add(new FletInstalledPackage(
                 locked.Name,
                 locked.Version,
                 Path.GetFullPath(root),
                 metadata.Dependencies.Select(dependency => dependency.Name).ToArray(),
-                result.Manifest));
+                result.Manifest,
+                locked.GrantedCapabilities));
         }
 
         if (diagnostics.Count != errors)

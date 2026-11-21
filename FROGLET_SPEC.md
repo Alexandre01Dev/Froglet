@@ -2124,9 +2124,11 @@ the process down. Calling native code is therefore opt-in, twice:
   native sqlite3
   ```
 
-  An extern naming a library the manifest does not list is `FLET1851`, so a dependency cannot start loading native
-  code without the project saying so. The line authorizes; it loads nothing by itself. Embedded source (no
-  manifest) is governed by the host's opt-in alone.
+  An extern naming a library the manifest does not list is `FLET1851`. The line authorizes; it loads nothing by
+  itself. Embedded source (no manifest) is governed by the host's opt-in alone.
+- **A library package** lists the libraries its own externs bind in its own manifest (`FLET1851` otherwise) and
+  declares the `ffi` capability; the project consents by granting it, a grant `frog.lock` records (§15.1.2), so a
+  dependency cannot start loading native code without the project saying so (`FLET1736`).
 
 #### 14.6.5 Resolution and failure
 
@@ -2324,8 +2326,28 @@ outdated dependencies (`FLET1703`), dependency cycles (`FLET1704`), and unsafe o
 (`FLET1706`, `FLET1701`) are stable diagnostics. `use vendor.feature` activates an installed, authorized feature;
 before parsing, the compiler scans the module's `use` directives so activated keywords parse through controlled
 pattern shapes compiled from the JSON. An installed-but-unactivated keyword reports `FLET1709` with the exact `use`
-line to add. Keyword conflicts between two active manifests name both features (`FLET1707`) and reserved Froglet
-words are rejected as extension keywords (`FLET1708`).
+line to add. Keyword conflicts between two active features of one package name both features (`FLET1707`).
+
+A package is untrusted data and is bounded (`FletPackageLimits`; the audit is `Docs/froglet/security.md`). A document
+is at most 256 KB, refused before parsing and never read past the limit (`FLET1740`). JSON nests at most 32 levels,
+`optional`/`repeat`/`choice` pattern elements at most 4 and expression templates at most 8 (`FLET1741`). A package
+has at most 32 features, 128 syntaxes and 128 annotations, a syntax at most 64 pattern elements (nested ones
+included) and 16 lowered declarations, a `repeat` at most 256 iterations, a declaration at most 64 fields and 8
+handlers, an annotation at most 32 parameters, a `call` at most 32 arguments, a metadata object at most 32 entries;
+ids and names are at most 128 characters, identifiers 64, templates 256, free text 8 192 (`FLET1742`). Package,
+dependency and syntax ids use `[a-z0-9._-]` (starting and ending with a letter or digit, no `..`); feature names and
+`incompatibleFeatures` are dotted lower-case identifiers (`vendor.feature`), `requiredModules` lower-case module
+names; keywords, captures, annotations, parameters, `call` names and `interfaces` are ASCII identifiers; handler ids
+are ASCII letters, digits, `.`, `_` and `-`; punctuation is one to three ASCII symbols (`FLET1743`). A syntax may not
+start with a core Froglet keyword (every lexer keyword and the contextual words `async await extern match record step
+strict type with native module package feature new let yield case default switch do`), and an annotation may not be
+named like one or like `@allow` (`FLET1744`); the reader refuses such a package and activation refuses one a host
+built in C#. Two installed packages claiming the same leading keyword or annotation name is `FLET1745`, naming both
+packages and features, whether or not both are activated. Lowering a module spends at most 100 000 units plus 16 per
+source character (a node visited inside an expansion, a declaration produced, 64 characters of generated text); a
+generated name or type over 1 024 characters or string over 64 KB, or an exhausted budget, is `FLET1746`. A `repeat`
+iteration that consumes no token ends the repeat, and extension constructs nest at most 16 deep in the source and in
+lowering (`FLET1711`).
 
 **A20 source resolution and locks (opt-in host API).** `IFletPackageSource.GetCandidates(id)` returns raw UTF-8
 JSON bytes and stable source locators. The host supplies the complete source list; Froglet has no registry, HTTP,
@@ -2447,7 +2469,8 @@ manifest lines (for example `web`, `server`, `db`). All claimed lines of a manif
 provider, which returns diagnostics (mapped to the manifest) and a typed configuration object retrievable from the
 compilation result; a throwing provider reports `FLET1511`. Built-in words (`include`, `feature`, `package`,
 `startup`, `edition`, and the library-package words of §15.1.2: `name`, `version`, `froglet`, `description`,
-`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`) cannot be claimed, and a first
+`license`, `author`, `repository`, `keywords`, `dependency`, `native`, `registry`, `capabilities`, `upstream`) cannot
+be claimed, and a first
 word no provider claims is still rejected with `FLET1501`, so existing manifests parse exactly as before.
 
 ### 15.1.2 Library Packages
@@ -2465,6 +2488,8 @@ froglet     0.1                       # minimum language version
 description Write JSON                # also license, author (repeatable), repository, keywords, registry
 dependency  texte ^0.3.1              # the range is the rest of the line
 native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so
+capabilities ffi                      # what the package's own code reaches: net fs process env ffi
+upstream    https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0   # origin of repackaged code
 ```
 
 `name` and `version` make a project publishable. A `froglet` value newer than the compiler is an error.
@@ -2473,13 +2498,16 @@ comparators joined by spaces, hyphen ranges and `||` alternatives; a prerelease 
 prerelease of the same `major.minor.patch`. `native` declares one shipped file per (library, .NET runtime
 identifier); it is metadata for the C FFI, nothing loads it here. Diagnostics: `FLET1513` name, `FLET1514`
 version, `FLET1515` language version, `FLET1516` dependency, `FLET1512` native line (shared with the `native
-<library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry. `FletProjectManifest.ParsePackageManifest` reads a dependency's manifest
-tolerantly, skipping host-claimed directive lines.
+<library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry,
+`FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable).
+`FletProjectManifest.ParsePackageManifest` reads a dependency's manifest tolerantly, skipping host-claimed
+directive lines.
 
 **Lock and install.** `frog.lock` (JSON format 1, next to the manifest, committed) records the manifest's ranges
 (`requires`) and every package of the graph with its exact version, `sha256:` archive integrity, declared language
-version and the exact versions of its dependencies; its bytes are deterministic. Packages are unpacked into
-`.frog/packages/<name>/` (not committed).
+version, the exact versions of its dependencies and, when there is one, the capabilities the project granted it
+(`"capabilities": ["net"]`); its bytes are deterministic. Packages are unpacked into `.frog/packages/<name>/`
+(not committed). Installing never runs code.
 
 **Compilation.** When the manifest declares dependencies or a `frog.lock` exists, the compiler loads the
 installed set before parsing modules: a missing lock (`FLET1730`), a malformed lock (`FLET1731`), a lock that no
@@ -2490,6 +2518,16 @@ or the package folder for package modules), then, when its first segment names a
 package (`json` → `json.flet`, `json.lexer` → `json/lexer.flet`) — only if the importer declares that package: the
 project in its manifest, a package in its own (`FLET1734` otherwise). Package modules use their own manifest's
 auto-includes; one the host does not register is `FLET1735`. Projects without dependencies or lock are unaffected.
+
+**Capabilities.** A package's code reaches outside the program only as far as its `capabilities` line declares
+and `frog.lock` grants it: `net`, `fs`, `process` and `env` for a host module whose `FletModuleInfo.Capability`
+says so (`http` is `net`), `ffi` for any `extern`. Froglet has no reflection, eval or dynamic import, so the check
+is complete at compile time: an `include`, an `import`, a manifest `include` line, a host-generated module that
+reaches a capability, or an `extern` beyond the package's capabilities is `FLET1736`; a capability the package
+declares but the lock does not grant is `FLET1737`; a path include leaving the package folder is `FLET1738`. A
+project's own code is unrestricted unless its manifest has a `capabilities` line; `FletCompilation.CompileAsPackage`
+holds a library to its declaration as its users will. Granting, the new-version cooldown and the registry's
+rules belong to `frog` (`Docs/PACKAGES.md`, "Supply-chain defences").
 
 ### 15.2 C# Binding Exports
 
@@ -2609,11 +2647,11 @@ FLET1703 package dependency missing or does not satisfy its version constraint
 FLET1704 package dependency cycle
 FLET1705 duplicate package id or duplicate feature across packages
 FLET1706 invalid, unsafe, duplicate, or unreadable package path
-FLET1707 syntax or annotation conflict between two active manifests
-FLET1708 invalid pattern or reserved word used as an extension keyword
+FLET1707 syntax or annotation conflict between two active features of one package
+FLET1708 invalid lowering template for an extension syntax
 FLET1709 installed extension syntax used without its `use` activation
 FLET1710 extension syntax used in an invalid context
-FLET1711 extension lowering exceeded the maximum expansion depth
+FLET1711 extension constructs nested deeper than 16, in the source or in lowering
 FLET1712 annotation is not declared by any active manifest
 FLET1713 annotation target is missing or invalid
 FLET1714 invalid annotation arguments or non-repeatable duplication
@@ -2629,6 +2667,13 @@ FLET1732 frog.lock does not match the manifest dependencies
 FLET1733 locked library package missing from .frog/packages or different from the lock
 FLET1734 import of a library package the importer does not declare as a dependency
 FLET1735 library package auto-includes a native module the host does not register
+FLET1740 language-extension package larger than 256 KB
+FLET1741 package nesting too deep (JSON, pattern elements or expression templates)
+FLET1742 package has too many of something, or something too long
+FLET1743 package id, name or identifier outside its strict alphabet
+FLET1744 package redefines or shadows a core keyword or the built-in @allow
+FLET1745 two packages claim the same syntax keyword or annotation name
+FLET1746 extension lowering exceeded its expansion budget, or generated text too long
 FLET1602 feature is not authorized by froglet.fletproj
 FLET1603 feature requires an ungranted permission
 FLET1604 feature requires a missing include module

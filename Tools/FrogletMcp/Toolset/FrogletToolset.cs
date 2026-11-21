@@ -6,7 +6,16 @@ using Froglet.LanguageServer.Mcp.Protocol;
 namespace Froglet.LanguageServer.Mcp.Toolset;
 
 /// <summary>The Froglet tools, each one a thin layer over the language server's engine or the VM.</summary>
-internal sealed partial class FrogletToolset(FrogletWorkspace workspace, IFrogletExplanationSource explanations)
+/// <remarks>
+/// Only frog_test and frog_verify_snippet run code, and only on the VM: under an instruction budget, with the standard
+/// library (which prints to a captured buffer and touches no file, network or process), and without native libraries
+/// unless <paramref name="allowNativeLibraries"/> (frog_test only). The other tools compile and read; none starts a
+/// process, loads an assembly or reaches the network. Docs/froglet/security.md has the whole audit.
+/// </remarks>
+internal sealed partial class FrogletToolset(
+    FrogletWorkspace workspace,
+    IFrogletExplanationSource explanations,
+    bool allowNativeLibraries = false)
 {
     /// <summary>The most diagnostics one answer carries unless the caller asks for fewer or more.</summary>
     private const int DefaultDiagnosticLimit = 200;

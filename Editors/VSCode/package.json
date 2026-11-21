@@ -32,12 +32,22 @@
     "onDebugInitialConfigurations"
   ],
   "main": "./src/extension.js",
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "In Restricted Mode, Froglet never starts a program the folder chose: workspace values of froglet.lsp.path and froglet.debug.adapterPath are ignored, a server or CLI built inside the folder is not used, and Run and Debug are disabled. The language server you installed still runs: it only reads files.",
+      "restrictedConfigurations": [
+        "froglet.lsp.path",
+        "froglet.debug.adapterPath"
+      ]
+    }
+  },
   "scripts": {
     "generate": "node ../Language/generate.mjs",
     "generate:check": "node ../Language/generate.mjs --check",
     "metadata:test": "node ../Language/test-metadata.mjs",
     "test": "node --test test/*.test.js && npm run generate:check && npm run metadata:test",
-    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-interfaces.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && node --check src/froglet-lsp-client.js && node --check src/froglet-lsp-resolve.js && node --check src/froglet-debug.js && node --check src/froglet-debug-resolve.js && npm test",
+    "check": "node --check src/extension.js && node --check src/froglet-symbols.js && node --check src/froglet-modules.js && node --check src/froglet-diagnostic-state.js && node --check src/froglet-interfaces.js && node --check src/froglet-formatting.js && node --check src/froglet-runner.js && node --check src/froglet-lsp-client.js && node --check src/froglet-lsp-resolve.js && node --check src/froglet-debug.js && node --check src/froglet-debug-resolve.js && node --check src/froglet-trust.js && npm test",
     "package": "npx @vscode/vsce package"
   },
   "contributes": {
@@ -47,12 +57,13 @@
         "froglet.lsp.enabled": {
           "type": "boolean",
           "default": true,
-          "description": "Utiliser le serveur de langage Froglet (diagnostics, complétion, survol, symboles, coloration sémantique). Désactivez-le pour revenir aux fournisseurs internes de l'extension."
+          "description": "Use the Froglet language server (diagnostics, completion, hover, symbols, semantic highlighting). Turn it off to fall back to the extension's built-in providers."
         },
         "froglet.lsp.path": {
           "type": "string",
           "default": "",
-          "description": "Chemin de froglet-lsp. Un chemin finissant par .dll est lancé avec « dotnet ». Vide : la variable FROGLET_LSP, puis une compilation du dépôt, puis le PATH."
+          "scope": "machine-overridable",
+          "description": "Path to froglet-lsp. A path ending in .dll runs with `dotnet`. Empty: the FROGLET_LSP variable, then the PATH, then (in a trusted folder, after you agree) a build inside the repository. A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
         },
         "froglet.lsp.logLevel": {
           "type": "string",
@@ -65,7 +76,7 @@
             "error",
             "none"
           ],
-          "description": "Verbosité du journal du serveur, visible dans la sortie « Froglet Language Server »."
+          "description": "How much the server logs, in the \"Froglet Language Server\" output."
         },
         "froglet.entryFile": {
           "type": "string",
@@ -202,7 +213,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Path to the Froglet CLI used as the debug adapter (`frog debug`). A path ending in .dll runs with `dotnet`. Empty: the FROGLET_DAP variable, then `frog` (or the older `froglet`) on the PATH, then a build of the repository (Tools/FrogCli)."
+          "description": "Path to the Froglet CLI used as the debug adapter (`frog debug`). A path ending in .dll runs with `dotnet`. Empty: the FROGLET_DAP variable, then `frog` (or the older `froglet`) on the PATH, then (in a trusted folder, after you agree) a build of the repository (Tools/FrogCli). A value from the folder's own settings is ignored in Restricted Mode and asked about once otherwise."
         }
       }
     },

@@ -69,8 +69,17 @@ public sealed class LspTestClient : IAsyncDisposable
     /// <summary>The <c>result</c> of the <c>initialize</c> response, once the handshake ran.</summary>
     public JsonElement InitializeResult { get; private set; }
 
+    /// <summary>The server's process id, for inspecting what it loaded and started.</summary>
+    public int ProcessId => _process.Id;
+
     /// <summary>Starts the server executable with stdio redirected.</summary>
-    public static LspTestClient Start(params string[] extraArguments)
+    public static LspTestClient Start(params string[] extraArguments) => StartIn(RepositoryLayout.Root, extraArguments);
+
+    /// <summary>
+    /// Starts the server in <paramref name="workingDirectory"/>, as an editor that starts it in the opened folder does
+    /// (JetBrains sets the project folder as the working directory).
+    /// </summary>
+    public static LspTestClient StartIn(string workingDirectory, params string[] extraArguments)
     {
         ProcessStartInfo startInfo = new("dotnet")
         {
@@ -78,7 +87,7 @@ public sealed class LspTestClient : IAsyncDisposable
             RedirectStandardOutput = true,
             RedirectStandardError = true,
             UseShellExecute = false,
-            WorkingDirectory = RepositoryLayout.Root,
+            WorkingDirectory = workingDirectory,
         };
 
         startInfo.ArgumentList.Add(RepositoryLayout.ServerAssemblyPath);

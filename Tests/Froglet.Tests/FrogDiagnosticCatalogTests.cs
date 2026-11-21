@@ -27,7 +27,21 @@ public sealed class FrogDiagnosticCatalogTests : IDisposable
             Directory.Delete(_root, recursive: true);
     }
 
-    public static TheoryData<string> DocumentedCodes => new(FrogDiagnosticCatalog.Documented.Select(entry => entry.Code));
+    /// <summary>The hand-written entries that carry a failing and a fixed example (a few, such as FLET1740, cannot).</summary>
+    public static TheoryData<string> DocumentedCodes =>
+        new(FrogDiagnosticCatalog.Documented.Where(entry => entry.HasExamples).Select(entry => entry.Code));
+
+    [Fact]
+    public void EveryPackageRuleHasAHandWrittenExplanation()
+    {
+        foreach (string code in new[] { "FLET1740", "FLET1741", "FLET1742", "FLET1743", "FLET1744", "FLET1745", "FLET1746" })
+        {
+            FrogDiagnosticExplanation? entry = FrogDiagnosticCatalog.Documented.SingleOrDefault(candidate => candidate.Code == code);
+            Assert.NotNull(entry);
+            Assert.Equal("Packages and language extensions", entry.Family);
+            Assert.True(entry.HasExamples || code == "FLET1740", $"{code} should come with a failing and a fixed example");
+        }
+    }
 
     [Theory]
     [MemberData(nameof(DocumentedCodes))]
