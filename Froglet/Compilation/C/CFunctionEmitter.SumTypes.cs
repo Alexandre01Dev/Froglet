@@ -163,6 +163,14 @@ internal sealed partial class CFunctionEmitter
                 return TryEmitSumConstant(index, instruction, depth, out reason);
 
             case OpCode.Duplicate when _staticStrings.TryGetValue(depth - 1, out string? duplicated):
+                // Merge of the strings branch: a literal the native String backs is copied by the general
+                // Duplicate too, so the copy's slot holds the String as well as the C literal.
+                if (IsBackedText(depth - 1))
+                {
+                    _staticStrings[depth] = duplicated;
+                    BackText(depth, duplicated);
+                    return null;
+                }
                 ForgetSlot(depth);
                 _staticStrings[depth] = duplicated;
                 return true;
@@ -171,6 +179,9 @@ internal sealed partial class CFunctionEmitter
             case OpCode.CheckType when _staticStrings.ContainsKey(depth - 1):
                 if (module.Constants[instruction.Operand].AsString() == FletTypeFacts.String)
                     return true;
+                // Merge of the strings branch: a literal the native String backs is checked like any String.
+                if (IsBackedText(depth - 1))
+                    return null;
                 reason = FletCFallbackReason.UnsupportedType(
                     module.Constants[instruction.Operand].AsString(), "a type check of a String");
                 return false;
@@ -613,15 +624,14 @@ internal sealed partial class CFunctionEmitter
 
         if (constant.Kind == FletValueKind.String && pushed.IsString)
         {
-            if (CValueModel.TryRenderCString(constant.AsString()) is not { } literal)
-            {
-                reason = FletCFallbackReason.UnsupportedType(
-                    FletTypeFacts.String, "a string constant holding NUL or an unpaired surrogate");
-                return false;
-            }
+            // Merge of the strings branch: the slot holds the native String (CFunctionEmitter.Strings.cs) for
+            // every String consumer, and the C literal is kept beside it for the ones here that take one —
+            // Error(code, message), `error.code == "..."`, `throw "text"`. A constant with no C literal form
+            // is only refused by those.
             ForgetSlot(depth);
-            _staticStrings[depth] = literal;
-            return true;
+            if (CValueModel.TryRenderCString(constant.AsString()) is { } literal)
+                _staticStrings[depth] = literal;
+            return TryEmitTextLiteral(index, instruction, depth, out reason);
         }
 
         return null;
@@ -966,7 +976,10 @@ internal sealed partial class CFunctionEmitter
                 return false;
             test = $"{leftLayout.CName}_equals({leftValue}, {rightValue})";
         }
-        else if (_staticStrings.ContainsKey(left) || _staticStrings.ContainsKey(right))
+        // Merge of the strings branch: only a C string with no native String behind it is refused here; a
+        // literal the String backs is compared by the general path, as a String.
+        else if ((_staticStrings.ContainsKey(left) && !IsBackedText(left)) ||
+                 (_staticStrings.ContainsKey(right) && !IsBackedText(right)))
         {
             reason = FletCFallbackReason.UnsupportedType(FletTypeFacts.String, "a comparison");
             return false;
