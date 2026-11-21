@@ -40,7 +40,7 @@ dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel all \
   --report Tools/FrogletBenchmarks/Reports/suite-$(date +%F).md
 ```
 
-`--kernel all` runs 31 kernels — the seven above and 24 more, one per part of the language — on C#, on the
+`--kernel all` runs 32 kernels — the seven above and 25 more, one per part of the language — on C#, on the
 three Froglet tiers (the VM, the typed IL tier, the native C backend) and on every hand-written C counterpart,
 then writes one Markdown report: a summary of geometric means against C# and against C, a table of every
 kernel at a glance, the list of refusals, and one table per kernel. `--kernel calls,strings` runs a list, and
@@ -58,7 +58,8 @@ they meant. The latest committed report is [`Reports/suite-2026-11-20.md`](Repor
 
 What it covers, by aspect: scalars and control flow (`integer`, `control`, `widths`, `float`, `units`),
 functions (`calls`, `closures`, `refs`), records (`record`, `state`, `step`, `nested`, `allocation`), collections
-(`list`, `particles`, `record-list`, `sort`, `slices`, `map-int`, `map-string`), classes, interfaces and structs
+(`list`, `particles`, `record-list`, `sort`, `slices`, `map-int`, `map-string`, `ecs` — the pure-Froglet
+`core.ecs` of `Examples/Froglet/ecs`), classes, interfaces and structs
 (`methods`, `objects`, `dispatch`, `structs`), sum types and errors (`enums`, `optional`, `result`,
 `exceptions`), and strings (`strings`, `string-build`, `text`).
 

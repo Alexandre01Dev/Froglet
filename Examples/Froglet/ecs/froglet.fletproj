@@ -1,0 +1,9 @@
+# core.ecs: ecs.flet is the runtime (import ecs.*), core-ecs/ the syntax (feature core.ecs), main.flet the demo.
+name        ecs
+version     0.1.0
+froglet     0.1
+description An entity-component-system in pure Froglet, with the core.ecs syntax (component, system, query)
+include std
+package core-ecs
+feature core.ecs
+startup main.flet root

@@ -1,0 +1,82 @@
+{
+  "schemaVersion": 1,
+  "id": "core.ecs",
+  "version": "0.1.0",
+  "froglet": { "minimumVersion": "0.1" },
+  "documentation": "The core.ecs syntax: component, system and query, lowered to ordinary Froglet over the pure-Froglet ecs module (import ecs.*).",
+  "features": [
+    {
+      "name": "core.ecs",
+      "permissions": ["declarative"],
+      "documentation": "Entity-component-system declarations. The runtime is the ecs module, written in Froglet; import it with 'import ecs.*;'.",
+      "syntaxes": [
+        {
+          "id": "system",
+          "category": "typeDeclaration",
+          "contexts": ["topLevel"],
+          "documentation": "system <Name> { members } declares a class implementing System. A Schedule runs its systems in the order they are added, calling run() once per frame.",
+          "snippet": "system ${1:Name} {\n\tfun run(): Void {\n\t\t$0\n\t}\n}",
+          "pattern": [
+            { "kind": "keyword", "text": "system" },
+            { "kind": "identifier", "capture": "name" },
+            { "kind": "classBody", "capture": "body" }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "class",
+                "name": { "capture": "name" },
+                "body": { "capture": "body" },
+                "interfaces": ["System"],
+                "metadata": { "kind": "core.ecs.system" }
+              }
+            ]
+          }
+        },
+        {
+          "id": "component",
+          "category": "memberDeclaration",
+          "contexts": ["classBody"],
+          "documentation": "component <Type> <name>; declares, in a World subclass, the typed column holding one <Type> record per entity slot: a List<Type> whose row for entity e is e.index. Extend it in grow().",
+          "snippet": "component ${1:Type} ${2:name};",
+          "pattern": [
+            { "kind": "keyword", "text": "component" },
+            { "kind": "typeReference", "capture": "type" },
+            { "kind": "identifier", "capture": "name" }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "global",
+                "type": { "template": "List<{type}>" },
+                "name": { "capture": "name" },
+                "metadata": { "kind": "core.ecs.component" }
+              }
+            ]
+          }
+        },
+        {
+          "id": "query",
+          "category": "memberDeclaration",
+          "contexts": ["classBody"],
+          "documentation": "query <name>; declares a Query field. Assign it in init with world.query([columns]); iterate with begin() and next().",
+          "snippet": "query ${1:name};",
+          "pattern": [
+            { "kind": "keyword", "text": "query" },
+            { "kind": "identifier", "capture": "name" }
+          ],
+          "lowering": {
+            "declarations": [
+              {
+                "kind": "global",
+                "type": { "template": "Query" },
+                "name": { "capture": "name" },
+                "metadata": { "kind": "core.ecs.query" }
+              }
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

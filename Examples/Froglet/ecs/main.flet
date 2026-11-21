@@ -1,0 +1,203 @@
+// A swarm of particles on core.ecs: two thousand entities with a position, a velocity and a lifetime,
+// despawned when their lifetime runs out and replaced on the next frame.
+//
+//     frog run main.flet --vm        (also --il, --native: the same output on all three)
+//
+// The time step is 1/64 s and every coordinate a multiple of 1/64, so every Float sum below is exact and the
+// three tiers print the same digits whatever the C compiler fuses.
+
+use core.ecs;
+import ecs.*;
+
+record Position { x: Float, y: Float }
+record Velocity { dx: Float, dy: Float }
+record Lifetime { frames: Int }
+
+class Swarm extends World {
+    component Position positions;
+    component Velocity velocities;
+    component Lifetime lifetimes;
+    Column placed;
+    Column moving;
+    Column mortal;
+    Int seed = 2026;
+    Int spawned = 0;
+    Int expired = 0;
+
+    init() {
+        this.placed = this.column("Position");
+        this.moving = this.column("Velocity");
+        this.mortal = this.column("Lifetime");
+    }
+
+    override fun grow(capacity: Int): Void {
+        while (this.positions.length < capacity) {
+            this.positions.add(Position(x: 0.0, y: 0.0));
+            this.velocities.add(Velocity(dx: 0.0, dy: 0.0));
+            this.lifetimes.add(Lifetime(frames: 0));
+        }
+    }
+
+    // A linear congruential generator, so every tier draws the same particles.
+    fun random(bound: Int): Int {
+        this.seed = (this.seed * 1103515245 + 12345) % 2147483648;
+        return (this.seed / 65536) % bound;
+    }
+
+    fun launch(): Entity {
+        Entity particle = this.spawn();
+        Int row = particle.index;
+        this.positions[row] = Position(x: this.random(1024) * 1.0, y: this.random(1024) * 1.0);
+        this.velocities[row] = Velocity(dx: (this.random(129) - 64) * 1.0, dy: (this.random(129) - 64) * 1.0);
+        this.lifetimes[row] = Lifetime(frames: 30 + this.random(150));
+        this.attach(particle, this.placed);
+        this.attach(particle, this.moving);
+        this.attach(particle, this.mortal);
+        this.spawned += 1;
+        return particle;
+    }
+}
+
+// Keeps the swarm at its size: replaces last frame's expired particles.
+system Spawner {
+    Swarm swarm;
+    Int size = 0;
+
+    init(swarm: Swarm, size: Int) {
+        this.swarm = swarm;
+        this.size = size;
+    }
+
+    fun run(): Void {
+        Swarm swarm = this.swarm;
+        while (swarm.population < this.size) {
+            swarm.launch();
+        }
+    }
+}
+
+// Integrates every particle that has a position and a velocity, bouncing off the walls of a 1024 x 1024 box.
+system Movement {
+    Swarm swarm;
+    query moving;
+
+    init(swarm: Swarm) {
+        this.swarm = swarm;
+        this.moving = swarm.query([swarm.placed, swarm.moving]);
+    }
+
+    fun run(): Void {
+        Float step = 0.015625;
+        List<Position> positions = this.swarm.positions;
+        List<Velocity> velocities = this.swarm.velocities;
+        for (row in this.moving.begin()) {
+            Position p = positions[row];
+            Velocity v = velocities[row];
+            Float x = p.x + v.dx * step;
+            Float y = p.y + v.dy * step;
+            Float dx = v.dx;
+            Float dy = v.dy;
+            if (x < 0.0) {
+                x = -x;
+                dx = -dx;
+            } else if (x >= 1024.0) {
+                x = 2047.0 - x;
+                dx = -dx;
+            }
+            if (y < 0.0) {
+                y = -y;
+                dy = -dy;
+            } else if (y >= 1024.0) {
+                y = 2047.0 - y;
+                dy = -dy;
+            }
+            positions[row] = Position(x: x, y: y);
+            if (dx != v.dx || dy != v.dy) {
+                velocities[row] = Velocity(dx: dx, dy: dy);
+            }
+        }
+    }
+}
+
+// Ages every mortal particle and despawns the ones whose time is up, while iterating. Only the entity the loop
+// stands on is despawned, so the snapshot needs no re-check (see Query.live).
+system Aging {
+    Swarm swarm;
+    query aging;
+
+    init(swarm: Swarm) {
+        this.swarm = swarm;
+        this.aging = swarm.query([swarm.mortal]);
+    }
+
+    fun run(): Void {
+        Swarm swarm = this.swarm;
+        List<Lifetime> lifetimes = swarm.lifetimes;
+        for (row in this.aging.begin()) {
+            Int left = lifetimes[row].frames - 1;
+            if (left <= 0) {
+                swarm.despawn(swarm.entityAt(row));
+                swarm.expired += 1;
+            } else {
+                lifetimes[row] = Lifetime(frames: left);
+            }
+        }
+    }
+}
+
+// Prints a line every `period` frames and folds the state into a checksum.
+system Census {
+    Swarm swarm;
+    query placed;
+    Int period = 1;
+    Int frame = 0;
+    Int checksum = 0;
+
+    init(swarm: Swarm, period: Int) {
+        this.swarm = swarm;
+        this.placed = swarm.query([swarm.placed]);
+        this.period = period;
+    }
+
+    fun run(): Void {
+        this.frame += 1;
+        if (this.frame % this.period != 0) {
+            return;
+        }
+        Float sumX = 0.0;
+        Float sumY = 0.0;
+        Int cells = 0;
+        Query placed = this.placed;
+        placed.begin();
+        while (placed.next()) {
+            Position p = this.swarm.positions[placed.row];
+            sumX += p.x;
+            sumY += p.y;
+            if (p.x < 512.0 && p.y < 512.0) {
+                cells += 1;
+            }
+        }
+        print("frame ${this.frame}: ${this.swarm.population} alive, ${this.swarm.spawned} spawned, " +
+            "${this.swarm.expired} expired, ${cells} in the first quadrant, centre (${sumX}, ${sumY})");
+        this.checksum = (this.checksum * 31 + this.swarm.population * 7 + this.swarm.expired + cells) % 1000000007;
+    }
+}
+
+fun simulate(size: Int, frames: Int, period: Int): Int {
+    Swarm swarm = Swarm();
+    Census census = Census(swarm, period);
+    Schedule schedule = Schedule();
+    schedule.add(Spawner(swarm, size)).add(Movement(swarm)).add(Aging(swarm)).add(census);
+    Int frame = 0;
+    while (frame < frames) {
+        schedule.run();
+        frame += 1;
+    }
+    return census.checksum * 1000 + swarm.capacity % 1000;
+}
+
+fun main(): Int {
+    return simulate(2000, 120, 30);
+}
+
+print(main());
