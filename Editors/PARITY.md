@@ -211,6 +211,14 @@ does not win over the import.
   `Editors/VSCode/interfaces`) got no analysis at all: the host refused to build ("Module 'http' is already
   registered"). Each module is now registered once, the project's generated contract first, and a host that still
   cannot build falls back to the standard one with a warning.
+- A module read from a contract registered every member as a method, so the editor's analysis disagreed with
+  `frog check` on correct code: `HttpServer()` was "Undefined function 'HttpServer'" (no constructor),
+  `server.port` "Undefined native property", and `server.get("/", handler)` did not exist (the reader stopped at the
+  `)` inside `fun(HttpRequest, HttpResponse): Void` and split its commas). `native init(…)` is now the type's
+  constructor with its declared parameters, `native property x: T` a property of type `T` (writable when documented
+  `Writable: yes.`), and parameter lists balance their parentheses. `ContractConstructorTests` compares the
+  contract-backed host with the real http module: same registrations, same diagnostics on the same programs.
+- A contract line holding only spaces threw while reading, and the project lost every native that contract declares.
 
 ### Per editor
 
