@@ -1,4 +1,3 @@
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using Froglet.Bytecode;
@@ -11,8 +10,64 @@ namespace Froglet.Compilation.Il;
 /// <summary>Runtime services used by generated IL for Froglet values that require dynamic identity.</summary>
 public static class IlDynamicOperations
 {
-    private static readonly ConcurrentDictionary<int, IlExecutionContext> Contexts = new();
+    private static readonly ContextTable Contexts = new();
     private static int _nextContextId;
+
+    /// <summary>
+    /// The live execution contexts, indexed by id. Every dynamic operation of generated code starts with this
+    /// lookup, so it is a bounds-checked array read rather than the concurrent dictionary it used to be — a
+    /// hash, a bucket walk and an equality test on every record field read and every method call.
+    /// </summary>
+    /// <remarks>
+    /// Ids only grow, so a slot is written once and cleared once. Writers take a lock and publish a new array
+    /// when it grows; readers read whichever array is current without one, which is safe because a slot a
+    /// reader can reach is only ever cleared after the module that owns it can no longer run.
+    /// </remarks>
+    private sealed class ContextTable
+    {
+        private readonly object _gate = new();
+        private IlExecutionContext?[] _contexts = new IlExecutionContext?[16];
+
+        public IlExecutionContext this[int id]
+        {
+            get
+            {
+                IlExecutionContext?[] contexts = Volatile.Read(ref _contexts);
+                return ((uint)id < (uint)contexts.Length ? contexts[id] : null) ??
+                    throw new KeyNotFoundException($"The IL execution context {id} is no longer registered.");
+            }
+            set
+            {
+                lock (_gate)
+                {
+                    IlExecutionContext?[] contexts = _contexts;
+                    if (id >= contexts.Length)
+                    {
+                        Array.Resize(ref contexts, Math.Max(id + 1, contexts.Length * 2));
+                        Volatile.Write(ref _contexts, contexts);
+                    }
+                    contexts[id] = value;
+                }
+            }
+        }
+
+        public void TryRemove(int id, out IlExecutionContext? removed)
+        {
+            lock (_gate)
+            {
+                removed = (uint)id < (uint)_contexts.Length ? _contexts[id] : null;
+                if (removed is not null)
+                    _contexts[id] = null;
+            }
+        }
+    }
+
+    /// <summary>The context generated code holds in a static field, to reach it without a lookup.</summary>
+    internal static IlExecutionContext GetContext(int contextId) => Contexts[contextId];
+
+    /// <summary>The virtual machine's assignability rule for this context's module.</summary>
+    internal static bool IsAssignable(int contextId, FletValue value, string typeName) =>
+        Contexts[contextId].IsRuntimeValueAssignableTo(value, typeName);
 
     internal static IlContextLease Register(BytecodeModule module, FletHost? host)
     {
@@ -893,7 +948,7 @@ public static class IlDynamicOperations
         public FletValue Value { get; } = value;
     }
 
-    private sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
+    internal sealed class IlExecutionContext(BytecodeModule module, FletHost? host) : IFletObjectRuntime
     {
         /// <summary>The lease's method table, held weakly: see <see cref="IlDynamicOperations.AttachMethods"/>.</summary>
         private WeakReference<IReadOnlyDictionary<int, MethodInfo>>? _methods;
@@ -935,6 +990,15 @@ public static class IlDynamicOperations
                     $"but received '{FletTypeFacts.GetTypeName(value)}'.");
             }
         }
+
+        /// <summary>The next object identity, drawn from the counter every identity of this module shares.</summary>
+        public long NextIdentity() => _nextIdentity++;
+
+        /// <summary>
+        /// Draws identities that nothing will hold: the ones the virtual machine spends on the default
+        /// collections of a struct copy before it overwrites them, which shift every later identity.
+        /// </summary>
+        public void AdvanceIdentity(int count) => _nextIdentity += count;
 
         public void AttachMethods(IReadOnlyDictionary<int, MethodInfo> methods) =>
             _methods = new WeakReference<IReadOnlyDictionary<int, MethodInfo>>(methods);
@@ -1104,7 +1168,7 @@ public static class IlDynamicOperations
                 throw new InvalidOperationException($"FLET2401: Interface '{classDefinition.Name}' cannot be instantiated.");
             if (classDefinition.IsAbstract)
                 throw new InvalidOperationException($"FLET2401: Abstract class '{classDefinition.Name}' cannot be instantiated.");
-            return FletValue.FromObject(new FletObject(this, classDefinition, _nextIdentity++));
+            return FletValue.FromObject(FletObject.Create(this, classDefinition, _nextIdentity++));
         }
 
         /// <summary>
@@ -1164,6 +1228,10 @@ public static class IlDynamicOperations
         /// </summary>
         public FletValue CreateListOwning(FletValue[] ownedValues) =>
             FletValue.FromList(FletList.Adopt(_nextIdentity++, ownedValues));
+
+        /// <summary>A list of Ints over an array the caller gives up, drawing its identity as any list does.</summary>
+        public FletValue CreateIntegerList(long[] ownedValues) =>
+            FletValue.FromList(FletList.AdoptIntegers(_nextIdentity++, ownedValues));
 
         public FletValue CreateMap(IReadOnlyList<FletValue> values)
         {

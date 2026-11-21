@@ -1506,7 +1506,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             return Error("FLET2401", $"Interface '{classDefinition.Name}' cannot be instantiated.", instruction.Span);
         if (classDefinition.IsAbstract)
             return Error("FLET2401", $"Abstract class '{classDefinition.Name}' cannot be instantiated.", instruction.Span);
-        Push(FletValue.FromObject(new FletObject(this, classDefinition, _nextObjectIdentity++)));
+        Push(FletValue.FromObject(FletObject.Create(this, classDefinition, _nextObjectIdentity++)));
         return null;
     }
 

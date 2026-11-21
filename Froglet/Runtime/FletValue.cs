@@ -160,7 +160,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
     // Payloads and record fields are snapshotted from already-created values. Do not add a direct
     // back-reference or mutable structural child: cyclic structural roots compare by identity.
     internal static FletValue FromEnum(string enumName, string variantName, IReadOnlyList<FletValue> payload) =>
-        new(FletValueKind.Enum, reference: new FletEnumValue(enumName, variantName, payload.ToArray()));
+        new(FletValueKind.Enum, reference: new FletArrayEnumValue(enumName, variantName, payload.ToArray()));
 
     /// <summary>
     /// Builds an enum value over a payload array the caller gives up, saving the copy. Both backends build
@@ -168,7 +168,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
     /// allocated and reachable from nowhere else.
     /// </summary>
     internal static FletValue FromEnumOwning(string enumName, string variantName, FletValue[] ownedPayload) =>
-        new(FletValueKind.Enum, reference: new FletEnumValue(
+        new(FletValueKind.Enum, reference: new FletArrayEnumValue(
             enumName,
             variantName,
             // A variant carrying nothing — and most carry nothing — keeps the shared empty array rather than
@@ -180,7 +180,7 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         new(FletValueKind.Enum, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
     internal static FletValue FromRecord(FletRecordDefinition definition, IReadOnlyList<FletValue> fields) =>
-        new(FletValueKind.Record, reference: new FletRecordValue(definition, fields));
+        new(FletValueKind.Record, reference: FletRecordValue.Create(definition, fields));
 
     /// <summary>
     /// Wraps a record value that already exists. Free, where <see cref="FromRecord(FletRecordDefinition,
