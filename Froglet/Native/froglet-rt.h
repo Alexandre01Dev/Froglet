@@ -1,5 +1,6 @@
 /*
- * froglet-rt.h — the Froglet native runtime.
+ * froglet-rt.h — the Froglet native runtime, code name CCMEL: "CCMEL's Chocolate Milk Execution Layer", a
+ * recursive acronym in the spirit of GNU, and a nod to a classic Belgian chocolate milk — frogs love chocolate.
  *
  * This is the C half of the native port. The Froglet compiler stays in C#; it emits C that includes this
  * header, and clang or gcc produces the binary. Nothing here depends on .NET.
@@ -11,8 +12,9 @@
  * which NaN equals NaN — which C's `==` does not — so that is reproduced too. Each of these is a place where
  * "obvious" C would silently disagree with the virtual machine.
  *
- * Scope today: scalars and records. Enums, lists and strings join the same reference-counted partition
- * later; this header is deliberately the subset the native backend emits, not a sketch of all of it.
+ * Scope: what the native backend emits — scalars of every width, records, enums and sum types, Result and
+ * Optional, exceptions, strings, lists, maps, classes, closures and whole programs — on one reference-counted
+ * partition with a cycle collector. It is deliberately the subset the backend emits, not a sketch of more.
  */
 
 #ifndef FROGLET_RT_H

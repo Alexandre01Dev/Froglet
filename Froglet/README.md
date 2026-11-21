@@ -816,6 +816,10 @@ frog test             # 1 test passed
 | `frog explain <CODE> [--json]` | what a diagnostic means, how to fix it, and for common codes a failing and a fixed example |
 | `frog add`, `install`, `publish`… | packages: see [`Docs/PACKAGES.md`](../Docs/PACKAGES.md) |
 
+The native C backend's runtime has a code name, **CCMEL** — "CCMEL's Chocolate Milk Execution Layer", a recursive
+acronym in the spirit of GNU, and a nod to a classic Belgian chocolate milk, because frogs love chocolate. `frog
+--version` names it; the option stays `--native`.
+
 `frog fmt` is not available yet: Froglet has no formatter, and `frog` will reuse the language server's once it
 exists rather than ship a second set of rules. During development, `dotnet run --project Tools/FrogCli -- <command>`
 runs the same tool from the sources. `Tools/FrogletCli` is a deprecated alias of `frog run` kept for existing scripts:

@@ -200,9 +200,14 @@ internal sealed partial class Cli
 
     private RunTier SelectTier()
     {
-        RunTier[] chosen = new (string Flag, RunTier Tier)[] { ("vm", RunTier.Vm), ("il", RunTier.Il), ("native", RunTier.Native) }
+        // `--ccmel` is a hidden alias of `--native`, after the native runtime's code name (Cli.NativeRuntimeName).
+        RunTier[] chosen = new (string Flag, RunTier Tier)[]
+            {
+                ("vm", RunTier.Vm), ("il", RunTier.Il), ("native", RunTier.Native), ("ccmel", RunTier.Native),
+            }
             .Where(option => _args.Flag(option.Flag))
             .Select(option => option.Tier)
+            .Distinct()
             .ToArray();
         if (chosen.Length > 1)
             throw new CliUsageException("choose a single execution tier: --vm, --il or --native.");

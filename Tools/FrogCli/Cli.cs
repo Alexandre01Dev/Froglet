@@ -28,6 +28,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         if (_args.Flag("version") && _args.Command is null)
         {
             _out.Line($"frog {FrogVersion.Text} · Froglet {FletLanguageVersion.Current.ToString(2)}");
+            _out.Line(_out.Dim($"native runtime: {NativeRuntimeName}"));
             return 0;
         }
 
@@ -59,6 +60,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
+
+    /// <summary>
+    /// The code name of the native C backend's runtime (Froglet/Native/froglet-rt.h): a recursive acronym in the
+    /// spirit of GNU, and a nod to a classic Belgian chocolate milk, because frogs love chocolate. The options and
+    /// the documentation keep calling it "native"; `--ccmel` is a hidden alias of `--native`.
+    /// </summary>
+    internal const string NativeRuntimeName = "CCMEL (CCMEL's Chocolate Milk Execution Layer)";
 
     private static readonly string[] Commands =
     [
