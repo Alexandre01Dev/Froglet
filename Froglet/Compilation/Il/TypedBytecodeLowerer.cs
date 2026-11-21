@@ -851,6 +851,7 @@ internal sealed class TypedBytecodeLowerer(
                     FletValueKind.PersistentMap => FletTypeFacts.PersistentMap,
                     FletValueKind.SortedSet => FletTypeFacts.SortedSet,
                     FletValueKind.SortedMap => FletTypeFacts.SortedMap,
+                    FletValueKind.SlotMap => FletTypeFacts.SlotMap,
                     _ => null
                 };
                 if (instruction.Operand2 == 1 && collectionName is not null &&

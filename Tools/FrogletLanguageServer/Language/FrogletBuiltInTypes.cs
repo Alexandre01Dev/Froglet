@@ -58,6 +58,9 @@ public static class FrogletBuiltInTypes
         [FletTypeFacts.SortedMap] = new("SortedMap<K, V>",
             "A mutable map ordered by key, such as `SortedMap<Int, String>()`: iterates keys in order and answers " +
             "`floor`, `ceiling` and `range(from, to)` in O(log n). Keys are all numbers or all Strings."),
+        [FletTypeFacts.SlotMap] = new("SlotMap<T>",
+            "A mutable slot map, such as `SlotMap<Enemy>()`: `insert` returns an Int handle, and `get`, `set` and " +
+            "`remove` by handle are O(1). A removed value's handle stays stale instead of reaching a newer value."),
         [FletTypeFacts.PersistentMap] = new("PersistentMap<K, V>",
             "An immutable map value, such as `PersistentMap<String, Int>({hp: 3})`. Updates return a new map: " +
             "`map = map.set(key, value)`. Iterates in hash order, the same in every run."),

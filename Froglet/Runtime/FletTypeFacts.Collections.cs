@@ -16,6 +16,7 @@ public static partial class FletTypeFacts
     public const string PersistentMap = "PersistentMap";
     public const string SortedSet = "SortedSet";
     public const string SortedMap = "SortedMap";
+    public const string SlotMap = "SlotMap";
 
     /// <summary>The bare names of the element collections, in declaration order.</summary>
     public static IReadOnlyList<string> ElementCollectionTypeNames => ElementCollectionNames;

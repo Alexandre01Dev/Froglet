@@ -55,6 +55,7 @@ public sealed class StandardFletModule : IFletModule
         RegisterPersistentMapMembers(module);
         RegisterSortedSetMembers(module);
         RegisterSortedMapMembers(module);
+        RegisterSlotMapMembers(module);
         RegisterErrorMembers(module);
     }
 
@@ -325,6 +326,34 @@ public sealed class StandardFletModule : IFletModule
                 Parameter("to", FletTypeFacts.Any, "Upper bound, exclusive.")));
         module.NativeMethod(FletTypeFacts.SortedMap, "clear", 0, 0, SortedMapClear, false, false,
             Method("Removes every entry from this SortedMap.", FletTypeFacts.Void));
+    }
+
+    private static void RegisterSlotMapMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.SlotMap, "length", SlotMapLength, true, false,
+            Property("Returns the number of live values in this SlotMap.", FletTypeFacts.Int));
+        module.NativeMethod(FletTypeFacts.SlotMap, "insert", 1, 1, SlotMapInsert, false, true,
+            Method("Adds value and returns its handle, an Int that is never 0.", FletTypeFacts.Int,
+                Parameter("value", FletTypeFacts.Any, "Value to add.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "get", 1, 1, SlotMapGet, true, false,
+            Method("Returns the value a handle names, or null when the handle is stale.", FletTypeFacts.Any,
+                Parameter("handle", FletTypeFacts.Int, "Handle returned by insert.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "contains", 1, 1, SlotMapContains, true, false,
+            Method("Returns whether a handle still names a live value.", FletTypeFacts.Bool,
+                Parameter("handle", FletTypeFacts.Int, "Handle returned by insert.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "set", 2, 2, SlotMapSet, true, false,
+            Method("Replaces the value a handle names; returns false, changing nothing, when the handle is stale.",
+                FletTypeFacts.Bool,
+                Parameter("handle", FletTypeFacts.Int, "Handle returned by insert."),
+                Parameter("value", FletTypeFacts.Any, "Replacement value.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "remove", 1, 1, SlotMapRemove, true, false,
+            Method("Removes the value a handle names, in O(1), and returns whether it was live.", FletTypeFacts.Bool,
+                Parameter("handle", FletTypeFacts.Int, "Handle returned by insert.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "handleAt", 1, 1, SlotMapHandleAt, true, false,
+            Method("Returns the handle of the value at a position in iteration order.", FletTypeFacts.Int,
+                Parameter("index", FletTypeFacts.Int, "Zero-based position.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "clear", 0, 0, SlotMapClear, false, false,
+            Method("Removes every value; every handle given out so far becomes stale.", FletTypeFacts.Void));
     }
 
     private static void RegisterErrorMembers(FletModuleBuilder module)
@@ -785,6 +814,44 @@ public sealed class StandardFletModule : IFletModule
                 $"A {collectionName} range needs two bounds of its own key kind, all numbers or all Strings.");
         }
         return FletCallResult.Success(FletValue.FromPersistentList(FletPersistentList.Create(table.Range(from, to))));
+    }
+
+    private static FletCallResult SlotMapLength(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsSlotMap().Count));
+
+    private static FletCallResult SlotMapInsert(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsSlotMap().Insert(arguments[1])));
+
+    private static FletCallResult SlotMapGet(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(arguments[1].Kind == FletValueKind.Integer &&
+            arguments[0].AsSlotMap().TryGet(arguments[1].AsInteger(), out FletValue value)
+                ? value
+                : FletValue.Null);
+
+    private static FletCallResult SlotMapContains(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[1].Kind == FletValueKind.Integer &&
+            arguments[0].AsSlotMap().Contains(arguments[1].AsInteger())));
+
+    private static FletCallResult SlotMapSet(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[1].Kind == FletValueKind.Integer &&
+            arguments[0].AsSlotMap().Set(arguments[1].AsInteger(), arguments[2])));
+
+    private static FletCallResult SlotMapRemove(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[1].Kind == FletValueKind.Integer &&
+            arguments[0].AsSlotMap().Remove(arguments[1].AsInteger())));
+
+    private static FletCallResult SlotMapHandleAt(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletSlotMap slots = arguments[0].AsSlotMap();
+        if (arguments[1].Kind != FletValueKind.Integer || (ulong)arguments[1].AsInteger() >= (ulong)slots.Count)
+            return FletCallResult.Failure("FLET2501", "handleAt index must be an Int within the SlotMap's length.");
+        return FletCallResult.Success(FletValue.FromInteger(slots.HandleAt((int)arguments[1].AsInteger())));
+    }
+
+    private static FletCallResult SlotMapClear(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsSlotMap().Clear();
+        return FletCallResult.Success(FletValue.Null);
     }
 
     /// <summary>FLET2508: a key a sorted collection cannot order with the keys it already holds.</summary>

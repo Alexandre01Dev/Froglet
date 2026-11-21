@@ -222,7 +222,8 @@ test("generated completion metadata contains exact types, members, globals, and 
     [
       "Any", "Null", "Bool", "Int", "Int8", "Int16", "Int32", "Int64", "Byte", "UInt8", "UInt16",
       "UInt32", "UInt64", "Float", "Float32", "Float64", "Number", "String", "Error", "Disposable", "List", "Map",
-      "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "Optional", "Void",
+      "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap",
+      "Optional", "Void",
       "Sprite"
     ]);
   assert.deepEqual(stringMembers, [
@@ -249,6 +250,8 @@ test("generated completion metadata contains exact types, members, globals, and 
     ["length", "first", "last", "add", "remove", "contains", "floor", "ceiling", "range", "clear"]);
   assert.deepEqual(membersOf("SortedMap"),
     ["length", "first", "last", "containsKey", "get", "set", "remove", "floor", "ceiling", "range", "clear"]);
+  assert.deepEqual(membersOf("SlotMap"),
+    ["length", "insert", "get", "contains", "set", "remove", "handleAt", "clear"]);
   assert.equal(language.typeMembers.find((member) => member.type === "PriorityQueue" && member.name === "push")
     .signature, "push(item: T, priority: Number): Void");
   assert.equal(language.typeMembers.find((member) => member.type === "Deque" && member.name === "front").returnType,
@@ -319,7 +322,8 @@ test("generated completion metadata contains exact types, members, globals, and 
   assert.equal(language.interfaces.extension, ".fleti");
   assert.equal(language.collections.iteration, true);
   assert.deepEqual(language.collections.genericTypes,
-    ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap"]);
+    ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap",
+      "SlotMap"]);
   assert.equal(language.collections.slices, true);
   assert.equal(language.collections.negativeIndexes, true);
   assert.equal(language.collections.rangeIteration, true);

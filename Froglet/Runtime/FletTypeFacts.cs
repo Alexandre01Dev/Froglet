@@ -82,7 +82,8 @@ public static partial class FletTypeFacts
 
     // The collections of one type argument beside List (see FletTypeFacts.Collections.cs). Declared in this file, ahead
     // of BuiltInTypeNames, because static initializers run in textual order only within one file of a partial class.
-    private static readonly string[] ElementCollectionNames = [Set, Deque, PriorityQueue, PersistentList, SortedSet];
+    private static readonly string[] ElementCollectionNames =
+        [Set, Deque, PriorityQueue, PersistentList, SortedSet, SlotMap];
 
     // The collections of a key and a value beside Map, under the same rule.
     private static readonly string[] KeyedCollectionNames = [PersistentMap, SortedMap];
@@ -113,7 +114,7 @@ public static partial class FletTypeFacts
     /// </summary>
     public static int GetTypeArgumentCount(string baseTypeName) => baseTypeName switch
     {
-        List or Optional or Set or Deque or PriorityQueue or PersistentList or SortedSet or ReadList => 1,
+        List or Optional or Set or Deque or PriorityQueue or PersistentList or SortedSet or SlotMap or ReadList => 1,
         Map or Result or PersistentMap or SortedMap or ReadMap => 2,
         _ => 0
     };
@@ -372,6 +373,7 @@ public static partial class FletTypeFacts
         FletValueKind.PersistentMap => PersistentMap,
         FletValueKind.SortedSet => SortedSet,
         FletValueKind.SortedMap => SortedMap,
+        FletValueKind.SlotMap => SlotMap,
         _ => throw new InvalidOperationException($"Unknown Froglet value kind: {value.Kind}.")
     };
 

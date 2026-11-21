@@ -25,5 +25,6 @@ public enum FletValueKind : byte
     PersistentList,
     PersistentMap,
     SortedSet,
-    SortedMap
+    SortedMap,
+    SlotMap
 }

@@ -812,12 +812,12 @@
       "properties": {
         "listType": { "const": "List" },
         "mapType": { "const": "Map" },
-        "genericTypes": { "const": ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap"] },
+        "genericTypes": { "const": ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap"] },
         "genericArity": {
           "type": "object",
           "additionalProperties": false,
           "required": ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet",
-            "SortedMap"],
+            "SortedMap", "SlotMap"],
           "properties": {
             "List": { "const": 1 },
             "Map": { "const": 2 },
@@ -827,7 +827,8 @@
             "PersistentList": { "const": 1 },
             "PersistentMap": { "const": 2 },
             "SortedSet": { "const": 1 },
-            "SortedMap": { "const": 2 }
+            "SortedMap": { "const": 2 },
+            "SlotMap": { "const": 1 }
           }
         },
         "mutableVariance": { "const": "invariant" },
@@ -852,7 +853,7 @@
         "iterationItemType": { "const": "Any" },
         "iterationVariableScope": { "const": "body" },
         "supportedIterationTypes": {
-          "const": ["List", "Map", "Set", "Deque", "PersistentList", "PersistentMap", "SortedSet", "SortedMap"]
+          "const": ["List", "Map", "Set", "Deque", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap"]
         },
         "listIterationValue": { "const": "value" },
         "mapIterationValue": { "const": "key" },

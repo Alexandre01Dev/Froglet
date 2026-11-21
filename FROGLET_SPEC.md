@@ -518,6 +518,7 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `PersistentMap<K, V>` | immutable map value with structural sharing | `PersistentMap<String, Int>({hp: 3})` |
 | `SortedSet<T>` | mutable set kept in order (B+tree) | `SortedSet<Int>()` |
 | `SortedMap<K, V>` | mutable map ordered by key (B+tree) | `SortedMap<Int, String>()` |
+| `SlotMap<T>` | mutable slot map with generational handles | `SlotMap<Enemy>()` |
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
@@ -794,6 +795,16 @@ or all Strings: numbers compare exactly (an Int and a Float by value, so `2^53 +
 ordinally. A key type that cannot be ordered is `FLET1249` (a type parameter, a newtype or `Any` is checked when a key
 arrives); at run time a NaN, a non-number non-String, or a key of the other kind is `FLET2508`. `first` and `last` on
 an empty collection are `FLET2507`. Both are identity values and invariant in their type arguments, like Map.
+
+`SlotMap<T>` is the game-engine standard for things that are created and destroyed while other code holds on to them.
+`insert(value)` returns a **handle**, an `Int` that is never `0`; `get(handle)` (`T?`), `contains`, `set(handle,
+value)` and `remove(handle)` are O(1), and `slots[handle]` reads or writes like a Map key. Removing a value bumps its
+slot's generation, so every handle to it is from then on **stale**: `get` returns `null`, `contains`, `set` and
+`remove` return `false`, and `slots[handle]` is `FLET2509`, instead of silently reaching whatever value reuses the slot.
+A slot whose generation would wrap is retired, so a stale handle never comes back. Values live in one dense array:
+`for (value in slots)` walks it with no holes, and `handleAt(i)` is the handle of the i-th value. Removal moves the
+last value into the hole, so iteration order is insertion order only until the first removal. `insert` and `clear`
+are forbidden in real-time callbacks; every other member, removal included, is allowed.
 
 They are not the planned `ReadList<T>` / `ReadMap<K, V>`: those are read-only *views* of a mutable List or Map, which
 the owner can still change underneath, and which compare by identity. A persistent collection is a value that

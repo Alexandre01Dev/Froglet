@@ -262,6 +262,49 @@ native type Set {
     native fun remove(value: Any): Bool;
 }
 
+native type SlotMap {
+
+    /// Removes every value; every handle given out so far becomes stale.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether a handle still names a live value.
+    /// @param handle Handle returned by insert.
+    /// Real-time: safe. Allocation: none.
+    native fun contains(handle: Int): Bool;
+
+    /// Returns the value a handle names, or null when the handle is stale.
+    /// @param handle Handle returned by insert.
+    /// Real-time: safe. Allocation: none.
+    native fun get(handle: Int): Any;
+
+    /// Returns the handle of the value at a position in iteration order.
+    /// @param index Zero-based position.
+    /// Real-time: safe. Allocation: none.
+    native fun handleAt(index: Int): Int;
+
+    /// Adds value and returns its handle, an Int that is never 0.
+    /// @param value Value to add.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun insert(value: Any): Int;
+
+    /// Returns the number of live values in this SlotMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Removes the value a handle names, in O(1), and returns whether it was live.
+    /// @param handle Handle returned by insert.
+    /// Real-time: safe. Allocation: none.
+    native fun remove(handle: Int): Bool;
+
+    /// Replaces the value a handle names; returns false, changing nothing, when the handle is stale.
+    /// @param handle Handle returned by insert.
+    /// @param value Replacement value.
+    /// Real-time: safe. Allocation: none.
+    native fun set(handle: Int, value: Any): Bool;
+}
+
 native type SortedMap {
 
     /// Returns the smallest key not below key, or null.

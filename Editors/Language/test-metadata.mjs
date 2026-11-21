@@ -550,7 +550,7 @@ assert.deepEqual(
 );
 for (const member of metadata.typeMembers) {
   const moduleName = member.type === "Sprite" ? "core" : "std";
-  const interfaceSignature = ["List", "Set", "Deque", "PriorityQueue", "PersistentList", "SortedSet"]
+  const interfaceSignature = ["List", "Set", "Deque", "PriorityQueue", "PersistentList", "SortedSet", "SlotMap"]
     .includes(member.type)
     ? member.signature.replace(/\bT\b/gu, "Any")
     : member.signature;
@@ -612,7 +612,7 @@ const registeredSpriteMembers = [...coreModule.matchAll(
 assert.deepEqual(editorSpriteMembers, registeredSpriteMembers, "Sprite member metadata drifted from CoreFletModule.");
 
 for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap",
-  "SortedSet", "SortedMap"]) {
+  "SortedSet", "SortedMap", "SlotMap"]) {
   const editorMembers = metadata.typeMembers
     .filter((member) => member.type === typeName)
     .map((member) => member.name)
@@ -624,9 +624,11 @@ for (const typeName of ["Error", "List", "Map", "Set", "Deque", "PriorityQueue",
   assert.deepEqual(editorMembers, registeredMembers, `${typeName} member metadata drifted from the standard library.`);
 }
 assert.deepEqual(metadata.collections.genericTypes,
-  ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap"]);
+  ["List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap", "SortedSet", "SortedMap",
+    "SlotMap"]);
 assert.deepEqual(metadata.collections.genericArity, {
-  List: 1, Map: 2, Set: 1, Deque: 1, PriorityQueue: 1, PersistentList: 1, PersistentMap: 2, SortedSet: 1, SortedMap: 2
+  List: 1, Map: 2, Set: 1, Deque: 1, PriorityQueue: 1, PersistentList: 1, PersistentMap: 2, SortedSet: 1, SortedMap: 2,
+  SlotMap: 1
 });
 assert.equal(metadata.collections.mutableVariance, "invariant");
 assert.equal(metadata.collections.rawTypes, "gradual");
@@ -650,7 +652,7 @@ assert.equal(metadata.collections.iterationSyntax, "for (item in collection)");
 assert.equal(metadata.collections.iterationItemType, "Any");
 assert.equal(metadata.collections.iterationVariableScope, "body");
 assert.deepEqual(metadata.collections.supportedIterationTypes,
-  ["List", "Map", "Set", "Deque", "PersistentList", "PersistentMap", "SortedSet", "SortedMap"]);
+  ["List", "Map", "Set", "Deque", "PersistentList", "PersistentMap", "SortedSet", "SortedMap", "SlotMap"]);
 assert.equal(metadata.collections.listIterationValue, "value");
 assert.equal(metadata.collections.mapIterationValue, "key");
 assert.equal(metadata.collections.evaluateCollectionOnce, true);

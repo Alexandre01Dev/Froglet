@@ -682,6 +682,14 @@
       "expected": "expected/collections-sorted.out",
       "source": "lf/collections: SortedMap floor, ceiling and range, SortedSet order",
       "il": "match"
+    },
+    {
+      "id": "collections-slot-map",
+      "path": "programs/collections-slot-map.flet",
+      "entry": "script",
+      "expected": "expected/collections-slot-map.out",
+      "source": "lf/collections: SlotMap handles, stale detection, dense iteration",
+      "il": "match"
     }
   ]
 }

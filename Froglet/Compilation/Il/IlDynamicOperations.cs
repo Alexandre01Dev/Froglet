@@ -470,6 +470,13 @@ public static class IlDynamicOperations
                 : throw new InvalidOperationException(
                     $"FLET2502: PersistentMap does not contain key '{index.ToDisplayString()}'.");
         }
+        if (receiver.Kind == FletValueKind.SlotMap)
+        {
+            return index.Kind == FletValueKind.Integer &&
+                   receiver.AsSlotMap().TryGet(index.AsInteger(), out FletValue slotValue)
+                ? slotValue
+                : throw new InvalidOperationException($"FLET2509: "+$"SlotMap has no live value for handle '{index.ToDisplayString()}': it was removed, or never issued.");
+        }
         if (receiver.Kind == FletValueKind.SortedMap)
         {
             return receiver.AsSortedMap().TryGetValue(index, out FletValue sortedValue)
@@ -503,6 +510,12 @@ public static class IlDynamicOperations
             receiver.AsMap().Set(index, value);
             return value;
         }
+        if (receiver.Kind == FletValueKind.SlotMap)
+        {
+            if (index.Kind != FletValueKind.Integer || !receiver.AsSlotMap().Set(index.AsInteger(), value))
+                throw new InvalidOperationException($"FLET2509: "+$"SlotMap has no live value for handle '{index.ToDisplayString()}': it was removed, or never issued.");
+            return value;
+        }
         if (receiver.Kind == FletValueKind.SortedMap)
         {
             FletSortedMap sorted = receiver.AsSortedMap();
@@ -528,7 +541,7 @@ public static class IlDynamicOperations
     public static FletValue CreateIndexReference(FletValue receiver, FletValue index)
     {
         if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque and
-            not FletValueKind.SortedMap)
+            not FletValueKind.SortedMap and not FletValueKind.SlotMap)
             throw NotIndexable(receiver, "indexed assignment");
         return FletValue.FromIndexReference(receiver, index);
     }
@@ -602,6 +615,7 @@ public static class IlDynamicOperations
             FletValueKind.PersistentMap => collection.AsPersistentMap().GetKeyAt(normalized),
             FletValueKind.SortedSet => collection.AsSortedSet().GetKeyAt(normalized),
             FletValueKind.SortedMap => collection.AsSortedMap().GetKeyAt(normalized),
+            FletValueKind.SlotMap => collection.AsSlotMap()[normalized],
             _ => collection.AsDeque()[normalized]
         };
     }
@@ -809,6 +823,12 @@ public static class IlDynamicOperations
         {
             count = collection.AsSortedMap().Count;
             version = collection.AsSortedMap().Version;
+            return;
+        }
+        if (collection.Kind == FletValueKind.SlotMap)
+        {
+            count = collection.AsSlotMap().Count;
+            version = collection.AsSlotMap().Version;
             return;
         }
         throw new InvalidOperationException(

@@ -1730,6 +1730,15 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             }
             return null;
         }
+        if (receiver.Kind == FletValueKind.SlotMap)
+        {
+            if (index.Kind != FletValueKind.Integer || !receiver.AsSlotMap().TryGet(index.AsInteger(), out value))
+            {
+                value = FletValue.Null;
+                return Error("FLET2509", $"SlotMap has no live value for handle '{index.ToDisplayString()}': it was removed, or never issued.", span);
+            }
+            return null;
+        }
         if (receiver.Kind == FletValueKind.SortedMap)
         {
             if (!receiver.AsSortedMap().TryGetValue(index, out value))
@@ -1800,6 +1809,12 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (receiver.Kind == FletValueKind.Map)
         {
             receiver.AsMap().Set(index, value);
+            return null;
+        }
+        if (receiver.Kind == FletValueKind.SlotMap)
+        {
+            if (index.Kind != FletValueKind.Integer || !receiver.AsSlotMap().Set(index.AsInteger(), value))
+                return Error("FLET2509", $"SlotMap has no live value for handle '{index.ToDisplayString()}': it was removed, or never issued.", span);
             return null;
         }
         if (receiver.Kind == FletValueKind.SortedMap)
@@ -1933,6 +1948,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             FletValueKind.PersistentMap => collection.AsPersistentMap().GetKeyAt(index),
             FletValueKind.SortedSet => collection.AsSortedSet().GetKeyAt(index),
             FletValueKind.SortedMap => collection.AsSortedMap().GetKeyAt(index),
+            FletValueKind.SlotMap => collection.AsSlotMap()[index],
             _ => collection.AsDeque()[index]
         };
         Push(item);
@@ -2021,6 +2037,12 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         {
             count = collection.AsSortedMap().Count;
             version = collection.AsSortedMap().Version;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.SlotMap)
+        {
+            count = collection.AsSlotMap().Count;
+            version = collection.AsSlotMap().Version;
             return true;
         }
 
@@ -2235,7 +2257,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         FletValue index = Pop();
         FletValue receiver = Pop();
         if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque and
-            not FletValueKind.SortedMap)
+            not FletValueKind.SortedMap and not FletValueKind.SlotMap)
         {
             return Error(
                 "FLET2503",

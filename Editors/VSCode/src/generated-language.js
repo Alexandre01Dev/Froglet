@@ -386,7 +386,8 @@ module.exports = {
       "PersistentList",
       "PersistentMap",
       "SortedSet",
-      "SortedMap"
+      "SortedMap",
+      "SlotMap"
     ],
     "genericArity": {
       "List": 1,
@@ -397,7 +398,8 @@ module.exports = {
       "PersistentList": 1,
       "PersistentMap": 2,
       "SortedSet": 1,
-      "SortedMap": 2
+      "SortedMap": 2,
+      "SlotMap": 1
     },
     "mutableVariance": "invariant",
     "rawTypes": "gradual",
@@ -433,7 +435,8 @@ module.exports = {
       "PersistentList",
       "PersistentMap",
       "SortedSet",
-      "SortedMap"
+      "SortedMap",
+      "SlotMap"
     ],
     "listIterationValue": "value",
     "mapIterationValue": "key",
@@ -1275,6 +1278,11 @@ module.exports = {
       "name": "SortedMap",
       "kind": "builtin",
       "documentation": "Mutable identity-based map ordered by key (B+tree): floor, ceiling and range queries; numbers or Strings."
+    },
+    {
+      "name": "SlotMap",
+      "kind": "builtin",
+      "documentation": "Mutable identity-based slot map: insert returns a generational Int handle; get, set and remove by handle are O(1)."
     },
     {
       "name": "Optional",
@@ -3091,6 +3099,181 @@ module.exports = {
       "module": "std",
       "interfaceFileName": "std.fleti",
       "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "length",
+      "kind": "property",
+      "signature": "length: Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the number of live values in this SlotMap.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "insert",
+      "kind": "method",
+      "signature": "insert(value: T): Int",
+      "returnType": "Int",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Adds value and returns its handle, an Int that is never 0.",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Value to add."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "get",
+      "kind": "method",
+      "signature": "get(handle: Int): T",
+      "returnType": "T",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the value a handle names, or null when the handle is stale.",
+      "parameters": [
+        {
+          "name": "handle",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Handle returned by insert."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "contains",
+      "kind": "method",
+      "signature": "contains(handle: Int): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns whether a handle still names a live value.",
+      "parameters": [
+        {
+          "name": "handle",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Handle returned by insert."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "set",
+      "kind": "method",
+      "signature": "set(handle: Int, value: T): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Replaces the value a handle names; returns false, changing nothing, when the handle is stale.",
+      "parameters": [
+        {
+          "name": "handle",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Handle returned by insert."
+        },
+        {
+          "name": "value",
+          "type": "T",
+          "optional": false,
+          "variadic": false,
+          "description": "Replacement value."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "remove",
+      "kind": "method",
+      "signature": "remove(handle: Int): Bool",
+      "returnType": "Bool",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Removes the value a handle names, in O(1), and returns whether it was live.",
+      "parameters": [
+        {
+          "name": "handle",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Handle returned by insert."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "handleAt",
+      "kind": "method",
+      "signature": "handleAt(index: Int): Int",
+      "returnType": "Int",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the handle of the value at a position in iteration order.",
+      "parameters": [
+        {
+          "name": "index",
+          "type": "Int",
+          "optional": false,
+          "variadic": false,
+          "description": "Zero-based position."
+        }
+      ],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "SlotMap",
+      "name": "clear",
+      "kind": "method",
+      "signature": "clear(): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": false,
+      "documentation": "Removes every value; every handle given out so far becomes stale.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
     }
   ],
   "diagnostics": [
@@ -3569,6 +3752,10 @@ module.exports = {
     {
       "code": "FLET2506",
       "summary": "Dynamic List slice step is zero."
+    },
+    {
+      "code": "FLET2509",
+      "summary": "A SlotMap was indexed with a stale handle: its value was removed, or it was never issued."
     },
     {
       "code": "FLET2508",

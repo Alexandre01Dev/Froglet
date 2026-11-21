@@ -77,6 +77,7 @@ delivered phase, because this corpus is also the acceptance suite for the native
 | `collections-priority-queue` | `PriorityQueue` order, ties in push order | `match` |
 | `collections-persistent` | `PersistentList`/`PersistentMap` in records, an undo history | `match` |
 | `collections-sorted` | `SortedMap` floor, ceiling and range; `SortedSet` order | `match` |
+| `collections-slot-map` | `SlotMap` handles, a stale handle, dense iteration | `match` |
 
 Read as a measurement, that table is the distance between the language and a backend that consumes the
 typed IR. **All ten are lowered**, and the corpus caught every transition on its own, which is what it is

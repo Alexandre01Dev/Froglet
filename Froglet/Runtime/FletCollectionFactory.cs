@@ -17,6 +17,7 @@ internal static class FletCollectionFactory
             FletValueKind.PriorityQueue => FletValue.FromPriorityQueue(new FletPriorityQueue(identity)),
             FletValueKind.SortedSet => FletValue.FromSortedSet(new FletSortedSet(identity)),
             FletValueKind.SortedMap => FletValue.FromSortedMap(new FletSortedMap(identity)),
+            FletValueKind.SlotMap => FletValue.FromSlotMap(new FletSlotMap(identity)),
             // The empty persistent collections are shared: nothing can change them.
             FletValueKind.PersistentList => FletValue.FromPersistentList(FletPersistentList.Empty),
             FletValueKind.PersistentMap => FletValue.FromPersistentMap(FletPersistentMap.Empty),

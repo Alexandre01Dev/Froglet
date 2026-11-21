@@ -203,6 +203,9 @@ internal sealed partial class BytecodeCompiler
             case FletTypeFacts.SortedMap:
                 kind = FletFieldDefaultKind.EmptySortedMap;
                 return true;
+            case FletTypeFacts.SlotMap:
+                kind = FletFieldDefaultKind.EmptySlotMap;
+                return true;
             case FletTypeFacts.PersistentList:
                 value = FletValue.FromPersistentList(FletPersistentList.Empty);
                 return true;
@@ -232,6 +235,7 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.PersistentMap => FletValueKind.PersistentMap,
             FletTypeFacts.SortedSet => FletValueKind.SortedSet,
             FletTypeFacts.SortedMap => FletValueKind.SortedMap,
+            FletTypeFacts.SlotMap => FletValueKind.SlotMap,
             _ => FletValueKind.Null
         };
         return kind != FletValueKind.Null;
@@ -306,7 +310,7 @@ internal sealed partial class BytecodeCompiler
     {
         if (FletTypeFacts.TryGetElementCollectionType(collectionType, out string collectionName, out itemType) &&
             collectionName is FletTypeFacts.Set or FletTypeFacts.Deque or FletTypeFacts.PersistentList or
-                FletTypeFacts.SortedSet)
+                FletTypeFacts.SortedSet or FletTypeFacts.SlotMap)
         {
             return true;
         }
@@ -354,6 +358,15 @@ internal sealed partial class BytecodeCompiler
                 FletTypeFacts.TryGetCollectionEntryTypes(receiver, FletTypeFacts.PersistentMap, out _, out _))
         {
             type = TypeAnalysisFacts.MakeSafeResultType(receiver, memberAccess.IsSafe);
+            return true;
+        }
+        if (member == "get" &&
+            FletTypeFacts.TryGetCollectionElementType(receiver, FletTypeFacts.SlotMap, out string slotValue) &&
+            slotValue != FletTypeFacts.Any)
+        {
+            type = TypeAnalysisFacts.MakeSafeResultType(
+                TypeAnalysisFacts.MakeSafeResultType(slotValue, true),
+                memberAccess.IsSafe);
             return true;
         }
         if (member == "get" &&
@@ -480,6 +493,8 @@ internal sealed partial class BytecodeCompiler
             (FletTypeFacts.PriorityQueue, "push") => 0,
             (FletTypeFacts.PersistentList, "add") => 0,
             (FletTypeFacts.PersistentList, "set") => 1,
+            (FletTypeFacts.SlotMap, "insert") => 0,
+            (FletTypeFacts.SlotMap, "set") => 1,
             _ => -1
         };
         if (elementArgument >= 0 && elementArgument < call.Arguments.Count)
@@ -495,11 +510,14 @@ internal sealed partial class BytecodeCompiler
         string receiverType = InferExpressionType(receiver);
         if (IsPersistentCollectionType(receiverType))
             return true;
-        if (!FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.Deque, out string elementType))
+        if (!FletTypeFacts.TryGetElementCollectionType(receiverType, out string collectionName, out string elementType) ||
+            collectionName is not (FletTypeFacts.Deque or FletTypeFacts.SlotMap))
+        {
             return false;
+        }
 
         if (elementType != FletTypeFacts.Any)
-            ValidateCollectionElement(FletTypeFacts.Deque, elementType, value);
+            ValidateCollectionElement(collectionName, elementType, value);
         return true;
     }
 
@@ -567,14 +585,17 @@ internal sealed partial class BytecodeCompiler
             return true;
         }
         if (!FletTypeFacts.TryGetElementCollectionType(receiverType, out string collectionName, out _) ||
-            collectionName is not (FletTypeFacts.Deque or FletTypeFacts.PersistentList))
+            collectionName is not (FletTypeFacts.Deque or FletTypeFacts.PersistentList or FletTypeFacts.SlotMap))
         {
             return false;
         }
 
         string indexType = InferExpressionType(index);
         if (indexType != FletTypeFacts.Any && !FletTypeFacts.IsIntegerType(indexType))
-            Report("FLET1227", $"{collectionName} index expects 'Int', but received '{indexType}'.", index.Span);
+        {
+            string what = collectionName == FletTypeFacts.SlotMap ? "handle" : "index";
+            Report("FLET1227", $"{collectionName} {what} expects 'Int', but received '{indexType}'.", index.Span);
+        }
         return true;
     }
 
@@ -584,7 +605,8 @@ internal sealed partial class BytecodeCompiler
         if (FletTypeFacts.TryGetKeyedCollectionType(receiverType, out _, out _, out elementType))
             return true;
         return FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.Deque, out elementType) ||
-            FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.PersistentList, out elementType);
+            FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.PersistentList, out elementType) ||
+            FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.SlotMap, out elementType);
     }
 
     /// <summary>

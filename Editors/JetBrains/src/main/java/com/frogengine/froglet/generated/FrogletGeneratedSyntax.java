@@ -152,6 +152,7 @@ public final class FrogletGeneratedSyntax {
         "PersistentMap",
         "SortedSet",
         "SortedMap",
+        "SlotMap",
         "Optional",
         "Void",
         "Sprite"
@@ -347,7 +348,8 @@ public final class FrogletGeneratedSyntax {
         "PersistentList",
         "PersistentMap",
         "SortedSet",
-        "SortedMap"
+        "SortedMap",
+        "SlotMap"
     ),
         true,
         true,
@@ -376,7 +378,8 @@ public final class FrogletGeneratedSyntax {
         "PersistentList",
         "PersistentMap",
         "SortedSet",
-        "SortedMap"
+        "SortedMap",
+        "SlotMap"
     ),
         "value",
         "key",
@@ -448,6 +451,7 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("PersistentMap", "builtin", "Immutable map value with structural sharing (CHAMP trie): updates return a new map; iterates in hash order."),
         new TypeInfo("SortedSet", "builtin", "Mutable identity-based set kept in order (B+tree): floor, ceiling and range queries; numbers or Strings."),
         new TypeInfo("SortedMap", "builtin", "Mutable identity-based map ordered by key (B+tree): floor, ceiling and range queries; numbers or Strings."),
+        new TypeInfo("SlotMap", "builtin", "Mutable identity-based slot map: insert returns a generational Int handle; get, set and remove by handle are O(1)."),
         new TypeInfo("Optional", "builtin", "Allocation-free explicit view of T? with hasValue, value, and orElse presence operations."),
         new TypeInfo("Void", "builtin", "Function returns null and has no useful result."),
         new TypeInfo("Sprite", "native", "Opaque FrogEngine Sprite engine object.")
@@ -2273,6 +2277,139 @@ public final class FrogletGeneratedSyntax {
             false,
             false,
             "Removes every entry from this SortedMap."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the number of live values in this SlotMap."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "insert",
+            "method",
+            "insert(value: T): Int",
+            "Int",
+            List.of(
+                new NativeParameter("value", "T", false, "Value to add.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Adds value and returns its handle, an Int that is never 0."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "get",
+            "method",
+            "get(handle: Int): T",
+            "T",
+            List.of(
+                new NativeParameter("handle", "Int", false, "Handle returned by insert.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the value a handle names, or null when the handle is stale."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "contains",
+            "method",
+            "contains(handle: Int): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("handle", "Int", false, "Handle returned by insert.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns whether a handle still names a live value."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "set",
+            "method",
+            "set(handle: Int, value: T): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("handle", "Int", false, "Handle returned by insert."),
+                new NativeParameter("value", "T", false, "Replacement value.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Replaces the value a handle names; returns false, changing nothing, when the handle is stale."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "remove",
+            "method",
+            "remove(handle: Int): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("handle", "Int", false, "Handle returned by insert.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Removes the value a handle names, in O(1), and returns whether it was live."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "handleAt",
+            "method",
+            "handleAt(index: Int): Int",
+            "Int",
+            List.of(
+                new NativeParameter("index", "Int", false, "Zero-based position.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the handle of the value at a position in iteration order."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "clear",
+            "method",
+            "clear(): Void",
+            "Void",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Removes every value; every handle given out so far becomes stale."
         )
     );
 
@@ -2402,6 +2539,10 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET2504", "Collection mutation was detected during iteration."),
         new DiagnosticInfo("FLET2505", "Dynamic range step is zero."),
         new DiagnosticInfo("FLET2506", "Dynamic List slice step is zero."),
+        new DiagnosticInfo(
+            "FLET2509",
+            "A SlotMap was indexed with a stale handle: its value was removed, or it was never issued."
+        ),
         new DiagnosticInfo(
             "FLET2508",
             "A SortedSet or SortedMap was given a key it cannot order: not a number or String, NaN, or the other kind."
