@@ -72,6 +72,12 @@ public sealed class FletHost
     /// </summary>
     public IFletScheduler? Scheduler { get; internal set; }
 
+    /// <summary>
+    /// The clock behind <c>now()</c> and <c>sleep(duration)</c>, given to <see cref="FletHostBuilder.UseClock"/>;
+    /// real time unless the host chose a <see cref="FletTestClock"/>.
+    /// </summary>
+    public FletClock Clock { get; internal set; } = FletClock.System;
+
     /// <summary>Whether Froglet code on this host may declare and call <c>extern</c> functions.</summary>
     public bool AllowsNativeLibraries => NativeLibraries is not null;
 

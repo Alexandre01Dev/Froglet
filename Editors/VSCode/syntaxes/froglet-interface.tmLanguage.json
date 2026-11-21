@@ -41,7 +41,7 @@
     },
     {
       "name": "support.type.froglet.interface",
-      "match": "\\b(?:PersistentList|PersistentMap|PriorityQueue|Disposable|SortedMap|SortedSet|Optional|Float32|Float64|SlotMap|Future|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b"
+      "match": "\\b(?:PersistentList|PersistentMap|PriorityQueue|Disposable|SortedMap|SortedSet|Duration|Optional|Float32|Float64|SlotMap|Future|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b"
     },
     {
       "name": "keyword.declaration.froglet.interface",
@@ -87,7 +87,7 @@
         },
         {
           "name": "support.type.froglet.interface",
-          "match": "\\b(?:PersistentList|PersistentMap|PriorityQueue|Disposable|SortedMap|SortedSet|Optional|Float32|Float64|SlotMap|Future|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b"
+          "match": "\\b(?:PersistentList|PersistentMap|PriorityQueue|Disposable|SortedMap|SortedSet|Duration|Optional|Float32|Float64|SlotMap|Future|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b"
         },
         {
           "name": "entity.name.type.froglet.interface",
@@ -207,7 +207,7 @@
       }
     },
     "knownTypeReference": {
-      "match": "(:)(\\s*)(PersistentList|PersistentMap|PriorityQueue|Disposable|SortedMap|SortedSet|Optional|Float32|Float64|SlotMap|Future|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b",
+      "match": "(:)(\\s*)(PersistentList|PersistentMap|PriorityQueue|Disposable|SortedMap|SortedSet|Duration|Optional|Float32|Float64|SlotMap|Future|Number|Sprite|String|UInt16|UInt32|UInt64|Deque|Error|Float|Int16|Int32|Int64|UInt8|Bool|Byte|Int8|List|Null|Void|Any|Int|Map|Set)\\b",
       "captures": {
         "1": {
           "name": "punctuation.separator.type.froglet.interface"

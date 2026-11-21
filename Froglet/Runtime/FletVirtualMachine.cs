@@ -855,6 +855,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         _isDisposed = true;
         _isInitialized = false;
         _objectHandleGeneration++;
+        DisposeTimers();
         ResetExecutionState(clearGlobals: true);
     }
 

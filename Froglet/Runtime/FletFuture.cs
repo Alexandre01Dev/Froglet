@@ -131,6 +131,26 @@ public sealed class FletFuture
         }
     }
 
+    /// <summary>
+    /// What stops the host operation behind this future, so that it never completes: set by the runtime that made a
+    /// timer for <c>sleep</c>, null for every other future.
+    /// </summary>
+    internal Func<bool>? Canceller { get; set; }
+
+    /// <summary>
+    /// Stops the host operation behind this pending future, which then never completes. Only <c>sleep</c> timers can
+    /// be stopped today; any other future, or one already complete, is left as it is.
+    /// </summary>
+    /// <returns>Whether an operation was stopped.</returns>
+    internal bool TryCancel()
+    {
+        Func<bool>? canceller = Canceller;
+        if (canceller is null || IsCompleted)
+            return false;
+        Canceller = null;
+        return canceller();
+    }
+
     private void Post(Action<FletValue> continuation, FletValue result) =>
         _scheduler.Post(() => continuation(result));
 }

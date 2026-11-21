@@ -46,6 +46,7 @@ public sealed class StandardFletModule : IFletModule
                 [Parameter("value", FletTypeFacts.Any, "Value to convert.")]));
 
         RegisterGlobalFunctions(module);
+        RegisterClockFunctions(module);
         RegisterStringMembers(module);
         RegisterListMembers(module);
         RegisterMapMembers(module);
@@ -76,6 +77,59 @@ public sealed class StandardFletModule : IFletModule
             Method(
                 "Lets this Future run without awaiting it. Its failure is still reported as an unhandled error.",
                 FletTypeFacts.Void));
+        module.NativeMethod(FletTypeFacts.Future, "cancel", 0, 0, FutureCancel, true, false,
+            Method(
+                "Stops the host operation behind this pending Future, which then never completes; only a sleep can " +
+                "be stopped today. Returns whether one was stopped.",
+                FletTypeFacts.Bool));
+    }
+
+    private static FletCallResult FutureCancel(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsFuture().TryCancel()));
+
+    /// <summary>
+    /// The host clock (FROGLET_SPEC.md §10.3): <c>now</c> reads it and <c>sleep</c> waits on it. The clock is the
+    /// host's choice (<see cref="FletHostBuilder.UseClock"/>), real time by default; the timers belong to the
+    /// virtual machine that runs the program, which fires them on its scheduler.
+    /// </summary>
+    private static void RegisterClockFunctions(FletModuleBuilder module)
+    {
+        module.NativeFunction("now", 0, 0,
+            (ref FletCallContext context, ReadOnlySpan<FletValue> _) =>
+                FletCallResult.Success(FletValue.FromFloat(context.Host.Clock.Now.TotalSeconds)),
+            realTimeSafe: true, mayAllocate: false,
+            new FletNativeFunctionInterface(
+                "Returns the host clock's monotonic time: real time, or the virtual time of a test clock.",
+                FletTypeFacts.Duration,
+                []));
+
+        module.NativeFunction("sleep", 1, 1,
+            Sleep,
+            realTimeSafe: false, mayAllocate: true,
+            new FletNativeFunctionInterface(
+                "Returns a Future that completes once duration has passed on the host clock; cancel() stops it.",
+                FletTypeFacts.MakeFutureType(FletTypeFacts.Void),
+                [Parameter("duration", FletTypeFacts.Duration, "How long to wait; zero or less waits for the next timer.")]));
+    }
+
+    private static FletCallResult Sleep(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletValue duration = arguments[0];
+        if (duration.Kind is not (FletValueKind.Float or FletValueKind.Integer))
+            return FletCallResult.Failure("FLET3002", "sleep needs a Duration such as 250ms.");
+        double seconds = duration.AsFloat();
+        if (double.IsNaN(seconds) || double.IsInfinity(seconds) || seconds > TimeSpan.MaxValue.TotalSeconds / 2)
+            return FletCallResult.Failure("FLET3002", "sleep needs a finite Duration.");
+        if (context.Runtime is not FletVirtualMachine runtime)
+        {
+            return FletCallResult.Failure("FLET2028",
+                "sleep runs on the Froglet virtual machine; typed IL has no scheduler for async code.");
+        }
+
+        TimeSpan delay = seconds <= 0 ? TimeSpan.Zero : TimeSpan.FromSeconds(seconds);
+        return FletCallResult.Success(FletValue.FromFuture(runtime.StartTimer(delay)));
     }
 
     private static FletCallResult FutureThen(

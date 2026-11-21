@@ -142,6 +142,7 @@ public final class FrogletGeneratedSyntax {
         "Number",
         "String",
         "Error",
+        "Duration",
         "Future",
         "Disposable",
         "List",
@@ -171,6 +172,8 @@ public final class FrogletGeneratedSyntax {
         "std.max",
         "std.clamp",
         "std.panic",
+        "std.now",
+        "std.sleep",
         "std.assert",
         "core.windowWidth",
         "core.windowHeight",
@@ -453,6 +456,7 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("Number", "builtin", "Gradual numeric value accepting every concrete integer and floating-point type."),
         new TypeInfo("String", "builtin", "Immutable UTF-16 String value."),
         new TypeInfo("Error", "builtin", "Extensible Froglet error base type exposed to catch blocks and runtime.error handlers. User classes may extend Error."),
+        new TypeInfo("Duration", "builtin", "A length of time, written 250ms, 2s or 1min and stored in seconds: what now() returns and sleep(duration) waits for."),
         new TypeInfo("Future", "builtin", "A value that is not ready yet, such as what an async function returns: await it for its T, or then(fun(result)) for its Result<T, Error>. Made by Future.resolved, Future.failed and Future.from."),
         new TypeInfo("Disposable", "builtin", "Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks."),
         new TypeInfo("List", "builtin", "Mutable identity-based ordered collection."),
@@ -632,6 +636,30 @@ public final class FrogletGeneratedSyntax {
             true,
             true,
             "Stops the program with runtime error FLET2010 carrying message."
+        ),
+        new NativeSymbol(
+            "now",
+            "std",
+            "now(): Duration",
+            "Duration",
+            List.of(),
+            false,
+            true,
+            false,
+            "Returns the host clock's monotonic time: real time, or the virtual time of a test clock."
+        ),
+        new NativeSymbol(
+            "sleep",
+            "std",
+            "sleep(duration: Duration): Future<Void>",
+            "Future<Void>",
+            List.of(
+                new NativeParameter("duration", "Duration", false, "How long to wait; zero or less waits for the next timer.")
+            ),
+            false,
+            false,
+            true,
+            "Returns a Future that completes once duration has passed on the host clock; cancel() stops it."
         ),
         new NativeSymbol(
             "assert",
@@ -1070,6 +1098,21 @@ public final class FrogletGeneratedSyntax {
             false,
             false,
             "Source file path associated with the error."
+        ),
+        new TypeMember(
+            "Future",
+            "cancel",
+            "method",
+            "cancel(): Bool",
+            "Bool",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Stops the host operation behind this pending Future, which then never completes; only a sleep can be stopped today. Returns whether one was stopped."
         ),
         new TypeMember(
             "Future",

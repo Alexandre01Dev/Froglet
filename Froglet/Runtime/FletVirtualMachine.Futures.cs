@@ -25,7 +25,8 @@ public sealed partial class FletVirtualMachine
 
     /// <summary>
     /// Runs the module's top-level code, then, when this VM owns its scheduler, every continuation that code queued
-    /// and every continuation those queue in turn, until none is left. The instruction budget covers the whole run.
+    /// and every continuation those queue in turn, until none is left, waiting for pending <c>sleep</c> timers (a
+    /// <see cref="FletTestClock"/> jumps to them). The instruction budget covers the whole run.
     /// </summary>
     /// <remarks>
     /// A continuation that fails, or a future that fails while nothing ever observed it, makes the run fail with
@@ -97,8 +98,14 @@ public sealed partial class FletVirtualMachine
         _continuationInstructions = 0;
         try
         {
-            while (_ownedScheduler.PendingCount > 0)
-                _ownedScheduler.RunPending();
+            // Run what is runnable; then, while no continuation has failed, wait for the next timer (a test clock
+            // jumps to it) and run what it woke, until neither work nor timers are left.
+            do
+            {
+                while (_ownedScheduler.PendingCount > 0)
+                    _ownedScheduler.RunPending();
+            }
+            while (_continuationFailures.Count == 0 && AwaitNextTimer());
         }
         finally
         {

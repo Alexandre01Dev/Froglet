@@ -196,8 +196,10 @@ public static class IlNativeCallOperations
             object number = numericType!.IsFloatingPoint ? value.AsFloat() : value.AsInteger();
             return Convert.ChangeType(number, numericType.ClrType, CultureInfo.InvariantCulture);
         }
-        if (returnTypeName == FletTypeFacts.Any || FletTypeFacts.IsListType(returnTypeName) ||
-            returnTypeName == FletTypeFacts.Map || value.Kind is FletValueKind.Object or FletValueKind.NativeObject)
+        // Duration and Angle are erased to a Float but typed IL carries them as dynamic values, like Any.
+        if (returnTypeName is FletTypeFacts.Any or FletTypeFacts.Duration or FletTypeFacts.Angle ||
+            FletTypeFacts.IsListType(returnTypeName) || returnTypeName == FletTypeFacts.Map ||
+            value.Kind is FletValueKind.Object or FletValueKind.NativeObject)
         {
             return value;
         }

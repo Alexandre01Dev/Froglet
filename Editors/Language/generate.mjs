@@ -399,7 +399,7 @@ function validateMetadata(value) {
   assert.deepEqual(
     typeNames.filter((name) => name !== "Sprite").sort(),
     [
-      "Any", "Bool", "Byte", "Deque", "Disposable", "Error", "Float", "Float32", "Float64", "Future", "Int", "Int16",
+      "Any", "Bool", "Byte", "Deque", "Disposable", "Duration", "Error", "Float", "Float32", "Float64", "Future", "Int", "Int16",
       "Int32", "Int64",
       "Int8", "List", "Map", "Null", "Number", "Optional", "PersistentList", "PersistentMap", "PriorityQueue", "Set",
       "SlotMap", "SortedMap", "SortedSet", "String", "UInt16", "UInt32", "UInt64", "UInt8", "Void"
