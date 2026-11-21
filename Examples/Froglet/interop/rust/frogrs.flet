@@ -1,0 +1,72 @@
+// The Froglet facade over the frogrs crate (src/lib.rs). Rust owns what it allocates — the shouted string, the
+// counter — and takes it back through its own free functions: `free "frs_string_free"` for a string, `dispose`
+// for the counter. A panic inside Rust is caught there and arrives here as an error code.
+//
+// frs_shout takes a pointer and a length: the String goes in as its UTF-8 copy, and libc's strlen measures it,
+// since Froglet's standard library has no UTF-8 length yet.
+
+extern "frogrs" fun frs_checked_add(a: Int, b: Int, ref sum: Int): Bool
+extern "frogrs" fun frs_mean(values: List<Float>): Float
+extern "frogrs" fun frs_shout(text: String, length: Int): String? free "frs_string_free"
+extern "frogrs" fun frs_divide(a: Int, b: Int, ref quotient: Int): Int32
+extern "frogrs" fun frs_counter_new(start: Int): Pointer
+extern "frogrs" fun frs_counter_add(counter: Pointer, by: Int): Int32
+extern "frogrs" fun frs_counter_value(counter: Pointer): Int
+extern "frogrs" fun frs_counter_describe(counter: Pointer): String free "frs_string_free"
+extern "frogrs" fun frs_counter_free(counter: Pointer)
+extern "c" fun strlen(text: String): Int
+
+export fun checkedAdd(a: Int, b: Int): Result<Int, String> {
+    Int sum = 0;
+    if (!frs_checked_add(a, b, ref sum)) {
+        return Err("the sum overflows Int");
+    }
+    return Ok(sum);
+}
+
+export fun mean(values: List<Float>): Float {
+    return frs_mean(values);
+}
+
+export fun shout(text: String): String {
+    return frs_shout(text, strlen(text)) ?? "";
+}
+
+/// Rust's `/` panics on a zero divisor; the crate catches the panic and says so.
+export fun divide(a: Int, b: Int): Result<Int, String> {
+    Int quotient = 0;
+    if (frs_divide(a, b, ref quotient) != 0) {
+        return Err("the division panicked in Rust");
+    }
+    return Ok(quotient);
+}
+
+export class Counter : Disposable {
+    var handle: Pointer? = null;
+
+    init(start: Int) {
+        this.handle = frs_counter_new(start);
+    }
+
+    fun live(): Pointer {
+        return this.handle ?? throw Error("FROGRS_CLOSED", "The counter is disposed.");
+    }
+
+    fun add(by: Int): Result<Int, String> {
+        if (frs_counter_add(this.live(), by) != 0) {
+            return Err("the counter would overflow");
+        }
+        return Ok(frs_counter_value(this.live()));
+    }
+
+    fun describe(): String {
+        return frs_counter_describe(this.live());
+    }
+
+    fun dispose() {
+        if (this.handle != null) {
+            frs_counter_free(this.live());
+            this.handle = null;
+        }
+    }
+}

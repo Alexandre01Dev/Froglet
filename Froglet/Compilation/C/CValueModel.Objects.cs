@@ -46,9 +46,17 @@ internal static partial class CValueModel
         IlValueType element = type.ElementType;
         if (element.IsReference || element.IsVoid)
             return null;
-        string? cType = TryGetCType(module, element);
+        string? cType = TryGetReferencedCType(module, element);
         return cType is null ? null : cType + " *";
     }
+
+    /// <summary>
+    /// The C type of the storage a reference points to. The typed lowering keeps no name for a reference to a
+    /// dynamic slot — `ref end: Pointer?`, `ref x: Int?` — and a dynamic slot of no particular contract is a
+    /// FrogletValue, so the reference is a pointer to one.
+    /// </summary>
+    internal static string? TryGetReferencedCType(BytecodeModule module, IlValueType element) =>
+        element.IsDynamic && element.DynamicTypeName is null ? "FrogletValue" : TryGetCType(module, element);
 
     /// <summary>A list whose elements are counted references: objects, functions, nested lists, Any.</summary>
     private static ListElement? TryGetReferenceListElement(BytecodeModule module, string element)

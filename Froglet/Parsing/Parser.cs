@@ -874,8 +874,9 @@ internal sealed partial class Parser
         Peek(1).Kind == SyntaxKind.StringToken;
 
     /// <summary>
-    /// Parses <c>extern "library" fun name(parameters): Return as "symbol"</c>. The signature is parsed exactly
-    /// as a function's; an extern has no body, and one written anyway is kept so the compiler can say so.
+    /// Parses <c>extern "library" fun name(parameters): Return as "symbol" free "release"</c>. The signature is
+    /// parsed exactly as a function's; an extern has no body, and one written anyway is kept so the compiler can
+    /// say so. <c>free</c> is contextual, like <c>extern</c>: only a string literal after it makes it the clause.
     /// </summary>
     private FunctionDeclarationSyntax ParseExternFunctionDeclaration()
     {
@@ -912,6 +913,15 @@ internal sealed partial class Parser
             symbol = MatchToken(SyntaxKind.StringToken);
         }
 
+        SyntaxToken? freeKeyword = null;
+        SyntaxToken? freeSymbol = null;
+        if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "free" &&
+            Peek(1).Kind == SyntaxKind.StringToken)
+        {
+            freeKeyword = NextToken();
+            freeSymbol = NextToken();
+        }
+
         BlockStatementSyntax? body = Current.Kind == SyntaxKind.OpenBraceToken ? ParseBlockStatement() : null;
         return new FunctionDeclarationSyntax(
             overrideKeyword: null,
@@ -928,7 +938,9 @@ internal sealed partial class Parser
             externKeyword,
             library,
             asKeyword,
-            symbol);
+            symbol,
+            externFreeKeyword: freeKeyword,
+            externFreeSymbol: freeSymbol);
     }
 
     private bool IsFunctionDeclarationStart() =>

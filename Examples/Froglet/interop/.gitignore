@@ -1,0 +1,5 @@
+# What building the C++ and Rust examples leaves next to their sources.
+*.dylib
+*.so
+*.dll
+rust/target/

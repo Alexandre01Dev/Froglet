@@ -1556,8 +1556,9 @@ strict `if` expression.
 `FLET1850`–`FLET1856` report `extern` declarations (§14.6): the host does not allow native libraries (`FLET1850`),
 the project manifest does not list the library (`FLET1851`), a type with no C representation (`FLET1852`), a
 missing library name or a symbol that is not a C identifier (`FLET1853`), a body or a declaration outside module
-scope (`FLET1854`), a `ref` parameter (`FLET1855`), and one symbol declared with two signatures (`FLET1856`). Their
-runtime counterparts are `FLET3101`–`FLET3104`.
+scope (`FLET1854`), a `ref` parameter of a type no pointer can stand for (`FLET1855`), one symbol declared with two
+signatures (`FLET1856`), and a `free` clause on a result that is not a String (`FLET1857`). Their runtime
+counterparts are `FLET3101`–`FLET3105`.
 
 ### Host analyzers and allow annotations (FLET27xx)
 
@@ -1966,6 +1967,34 @@ externDecl = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")", [":", 
 | `Void` (result only) | `void` | the call's value is `null` |
 | `List<T>` of any type above but `Void` (parameter only) | `T *` at its C width, followed by `size_t` | one Froglet parameter is two C parameters: the elements and their count — `List<Float32>` is `float *, size_t`, `List<UInt8>` is `uint8_t *, size_t` |
 | a `record` whose fields are all of the scalar types above | a `struct` of those fields, in declaration order | passed and returned by value |
+| `String` | `const char *` | NUL-terminated UTF-8; going in a copy valid for the call, coming back decoded at once |
+| `String?` | `const char *` | `null` is `NULL`, both ways |
+| `Pointer` | `void *` | an opaque address only a native function produces; a `NULL` result is `FLET3105` |
+| `Pointer?` | `void *` | `null` is `NULL`, both ways |
+| `ref x: T`, `T` a number type, `Bool` or `Pointer[?]` (parameter only) | `T *` | an out or in-out parameter: `ref n: Int` is `int64_t *`, `ref p: Pointer?` is `void **` |
+| `ref xs: List<T>` (parameter only) | `T *` | the elements **without** their count, for a function that takes the count elsewhere |
+
+**Strings.** A `String` argument is a fresh UTF-8 copy ending in a zero byte, freed when the call returns; a lone
+surrogate is encoded as U+FFFD. A String holding U+0000 is `FLET2005` — a C string would end there — so bytes that
+may be zero cross as a `List<UInt8>`. A `String` result is decoded into a new Froglet String before the call
+returns, ill-formed UTF-8 becoming one U+FFFD per maximal subpart (.NET's rule, which the native runtime's decoder
+follows), so a library's buffer is never held past the call; the library keeps it. A result the caller owns names
+its release function: `extern "c" fun strdup(text: String): String free "free"` copies the string, then passes the
+pointer to `void free(void *)` from the same library, exactly once, and never a `NULL`. `free` is contextual, like
+`extern`; only a String or `String?` result takes it (`FLET1857`), the release function is resolved with the extern
+(`FLET3103` when missing), and an extern declaring the same symbol must be `void (Pointer)` (`FLET1856`).
+
+**Pointers.** `Pointer` is a built-in type for a C handle — `sqlite3 *`, a C++ object, a Rust `Box`. Nothing but a
+`Pointer` is assignable to one and it has no literal, constructor, member or arithmetic (`Pointer p = 5`,
+`Int a = p` and `p + 1` are compile errors); it is compared, stored and handed back. At runtime it is erased to its
+address as an `Int`, as a newtype is to its underlying type, so `str` shows the address. A facade wraps each handle
+in a `Disposable` class whose `dispose` releases it with the library's own function.
+
+**Out-parameters.** A `ref` parameter is one C pointer to the argument's storage, written back when the call returns:
+natively the variable's own address, on the VM and in IL a cell holding its value, stored back through the
+reference with the target's contract. A `UInt64` written back above `Int64.MaxValue` is `FLET2003`, a `NULL` left in a
+`ref Pointer` is `FLET3105`. `ref` String (`char **`) and `ref` records are `FLET1855`. Who allocates and frees each
+kind of value is summed up in `Docs/froglet/ffi-ownership.md`.
 
 A record crosses as the C struct a library would declare for it: `record Vec2 { x: Float, y: Float }` is
 `struct { double x; double y; }`, `record Item { id: Int, weight: Float, active: Bool }` is
@@ -1979,8 +2008,9 @@ order and types do. A record with any other field type, a nested record, or no f
 field keeps its contract: `Color(r: 300, ...)` is `FLET2005` on every backend before any struct is built.
 
 An argument is converted to its C type exactly as an exact-width parameter contract converts it: out of range is the
-contract error (`FLET2005` on every backend), never a truncated value. Strings, maps, nullable types, objects
-and `ref` parameters have no C representation yet (`FLET1852`, `FLET1855`).
+contract error (`FLET2005` on every backend), never a truncated value. Maps, objects, nullable types other than
+`String?` and `Pointer?`, lists of strings or pointers, and records with a `String` or `Pointer` field have no C
+representation yet (`FLET1852`).
 
 A list is passed as a pointer to its elements, valid for the duration of the call only, and its element count. The
 library may read and write the elements; what it writes is what the list holds afterwards, on every backend. Writing
@@ -2058,6 +2088,7 @@ declaration, never a crash, and the next call tries again:
 | `FLET3102` | the library could not be loaded; the message lists every file tried |
 | `FLET3103` | the library does not export the symbol |
 | `FLET3104` | the runtime cannot generate the native call stub (no dynamic code, e.g. NativeAOT) |
+| `FLET3105` | the library returned `NULL`, or left it in a `ref Pointer`, where the declaration promises a String or a Pointer |
 
 Libraries are never unloaded: a function pointer held by generated code has no owner that could know its last
 call has returned.
@@ -2076,10 +2107,13 @@ in typed IL and as a native binary, including more integer arguments than any AB
   its fields, so the JIT applies the platform's struct convention.
 - **Typed IL.** A signature of scalars is called directly: each argument converted to its exact C type and the
   address passed to `calli unmanaged cdecl`, the address held in a static field of the generated module once
-  resolved. A signature with a list or a record goes through the VM's marshalling, so the two cannot disagree on
-  what either looks like natively.
-- **Native C.** The unit declares each extern's prototype as the library's own header would
-  (`double cos(double);`) and calls it directly; clang inlines the extern's Froglet function away. A record is the
+  resolved. A signature with a list, a record, a String, a Pointer, a `ref` or a `free` goes through the VM's
+  marshalling, so the two cannot disagree on what any of them looks like natively.
+- **Native C.** The unit declares each extern's prototype in Froglet's terms under a name of its own bound to the
+  library's symbol by an assembler label — `double flet_extern_cos(double) FROGLET_EXTERN_SYMBOL(cos);` — and calls
+  it directly; clang inlines the extern's Froglet function away. The alias is what lets a program bind libc, whose
+  headers the unit includes: `strlen(text: String): Int` and `getenv(name: String): String?` would otherwise be
+  conflicting redeclarations of `size_t strlen(const char *)` and `char *getenv(const char *)`. A record is the
   unit's own value struct for it, and a record taken apart into its fields is passed and received without ever
   being allocated.
   `FletCCompilationResult.Externs` and `NativeLibraries` say what the unit calls, and
@@ -2130,9 +2164,10 @@ platform. Those names carry function ids and change when the module does; `frog 
 
 #### 14.6.8 Not yet
 
-Records with nested fields, pointers and opaque handles, strings (`const char *`), callbacks
-(a Froglet function as a C function pointer), variadic functions such as `printf`, and calling conventions other
-than the platform's C one. Extern calls are not checked by the real-time validator: an extern called from a
+Records with nested fields, structs passed by pointer and records holding a `String` or a `Pointer`, callbacks
+(a Froglet function as a C function pointer), variadic functions such as `printf` or `curl_easy_setopt`, strings
+written back through `char **`, C types whose width depends on the platform (`long`), and calling conventions other
+than the platform's C one. `Docs/froglet/ffi-ownership.md` says what each of these needs. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
 
 ## 15. Source Modules and Classes
