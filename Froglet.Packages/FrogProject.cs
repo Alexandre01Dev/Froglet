@@ -44,8 +44,8 @@ public sealed class FrogProject
     public static FrogProject Load(string directory)
     {
         string root = FindRoot(directory) ?? throw new FrogPackageException(
-            $"Aucun projet Froglet ici : pas de {FletProjectManifest.DefaultFileName} dans « {Path.GetFullPath(directory)} » " +
-            "ni au-dessus.", "Créez-en un avec : frog init");
+            $"No Froglet project here: no {FletProjectManifest.DefaultFileName} in '{Path.GetFullPath(directory)}' " +
+            "or above.", "Create one with: frog init");
         return LoadExact(root);
     }
 
@@ -61,7 +61,7 @@ public sealed class FrogProject
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
         {
-            throw new FrogPackageException($"Impossible de lire {path} : {exception.Message}", exception);
+            throw new FrogPackageException($"Cannot read {path}: {exception.Message}", exception);
         }
 
         // Tolerant: the CLI does not know the directive keywords a host such as the Studio claims.
@@ -70,7 +70,7 @@ public sealed class FrogProject
         {
             string details = string.Join("\n", result.Diagnostics.Select(diagnostic =>
                 $"  {Path.GetFileName(diagnostic.FilePath)}:{diagnostic.Position.Line} {diagnostic.Message}"));
-            throw new FrogPackageException($"Le manifeste {FletProjectManifest.DefaultFileName} est invalide :\n{details}");
+            throw new FrogPackageException($"The {FletProjectManifest.DefaultFileName} manifest is invalid:\n{details}");
         }
         return new FrogProject(root, text, result.Manifest!);
     }
@@ -82,8 +82,8 @@ public sealed class FrogProject
             return null;
         FletDependencyLock? packageLock = FletDependencyLock.Read(File.ReadAllBytes(LockPath), out string? error);
         return packageLock ?? throw new FrogPackageException(
-            $"{FletPackageLayout.LockFileName} est illisible : {error}.",
-            $"Supprimez {FletPackageLayout.LockFileName} puis relancez : frog install");
+            $"{FletPackageLayout.LockFileName} is unreadable: {error}.",
+            $"Delete {FletPackageLayout.LockFileName}, then run: frog install");
     }
 
     /// <summary>Rewrites the manifest with <paramref name="text"/> and returns the reloaded project.</summary>
@@ -92,7 +92,7 @@ public sealed class FrogProject
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text, ManifestPath);
         if (!result.IsSuccess)
         {
-            throw new FrogPackageException("La modification rendrait le manifeste invalide : " +
+            throw new FrogPackageException("The change would make the manifest invalid: " +
                 string.Join(" ; ", result.Diagnostics.Select(diagnostic => diagnostic.Message)));
         }
         File.WriteAllText(ManifestPath, text, new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));

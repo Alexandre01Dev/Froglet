@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Runs the package-manager sample end to end on this machine:
 #   1. starts a self-hosted registry (frog registry serve) on a free port,
-#   2. publishes the `texte` library, then `json` (which depends on texte),
-#   3. installs and runs the `meteo` application, which imports json.
+#   2. publishes the `text` library, then `json` (which depends on text),
+#   3. installs and runs the `weather` application, which imports json.
 # Everything happens in a temporary folder: the sources here and ~/.frog stay untouched.
 #
 #   Examples/FrogPackages/run-sample.sh            # run once and stop the registry
@@ -23,7 +23,7 @@ export FROG_HOME="$WORK/home"
 export FROG_REGISTRY="http://localhost:$PORT"
 export FROG_TOKEN="sample-token"
 
-cp -R "$HERE/libraries" "$HERE/meteo" "$WORK/"
+cp -R "$HERE/libraries" "$HERE/weather" "$WORK/"
 
 "$FROG" registry serve --root "$WORK/registry" --port "$PORT" --token "$FROG_TOKEN" --plain &
 SERVER=$!
@@ -41,10 +41,10 @@ for _ in $(seq 1 50); do
     sleep 0.1
 done
 
-(cd "$WORK/libraries/texte" && "$FROG" publish)
+(cd "$WORK/libraries/text" && "$FROG" publish)
 (cd "$WORK/libraries/json" && "$FROG" install && "$FROG" publish)
 "$FROG" search json
-(cd "$WORK/meteo" && "$FROG" install && "$FROG" list && "$FROG" run)
+(cd "$WORK/weather" && "$FROG" install && "$FROG" list && "$FROG" run)
 
 if [[ "${KEEP:-0}" == "1" ]]; then
     echo

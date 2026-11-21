@@ -1,0 +1,6 @@
+<linker>
+  <!-- See the csproj: SyntaxNodeChildren reads syntax node properties by reflection. -->
+  <assembly fullname="Froglet">
+    <namespace fullname="Froglet.Syntax" />
+  </assembly>
+</linker>

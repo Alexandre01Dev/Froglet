@@ -88,7 +88,7 @@ fun echo(request: HttpRequest, response: HttpResponse): Void {
     String contentType = str(request.header("Content-Type") ?? "none");
     String body = "<h1>The server received</h1>";
     body += "<p>Request <code>${request.method} ${escapeHtml(request.path)}</code>, ";
-    body += "type <code>${escapeHtml(contentType)}</code>.</p>";
+    body += "type <code>${escapeHtml(contentType)}</code>, ${request.body.length} characters.</p>";
     body += "<dl>${fields}</dl><p><a href=\"/\">Back to the home page</a></p>";
     response.html(layout("Echo", body));
 }

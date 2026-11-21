@@ -35,6 +35,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         string name = syntax.Identifier.Text;
+        RejectTypeParameterList(syntax.TypeParameters, $"Local function '{name}'");
         if (_scopes[^1].ContainsKey(name))
         {
             Report("FLET1201", $"Variable '{name}' is already declared.", syntax.Identifier.Span);
@@ -160,6 +161,14 @@ internal sealed partial class BytecodeCompiler
         result = FletTypeFacts.Any;
         if (call.Target is NameExpressionSyntax name && !TryLookupVariable(name.IdentifierToken.Text, out _))
             return false;
+        if (call.Target is MemberAccessExpressionSyntax member &&
+            TryGetQualifiedModuleMemberName(member, out string? qualifiedName) &&
+            TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null &&
+            IsGenericFunction(function))
+        {
+            result = InferFletCallReturnType(call, function);
+            return true;
+        }
         return FletTypeFacts.TryGetFunctionType(InferExpressionType(call.Target), out _, out result);
     }
 
