@@ -38,7 +38,14 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
         byte[] body = await Read(response, cancellationToken);
-        return FrogJson.ReadIndex(body);
+        try
+        {
+            return FrogJson.ReadIndex(body);
+        }
+        catch (System.Text.Json.JsonException exception)
+        {
+            throw new FrogPackageException($"{Location} sent an unreadable index for '{name}'.", exception);
+        }
     }
 
     public async Task<byte[]> DownloadAsync(string name, string version, CancellationToken cancellationToken = default)
@@ -95,7 +102,13 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         string? hint = response.StatusCode == HttpStatusCode.Unauthorized
             ? "Pass the registry token with --token or the FROG_TOKEN variable."
             : null;
-        throw new FrogPackageException($"{Location}: {message}", hint);
+        // The refusals keep their meaning across the wire, so frog explains them as the folder registry would.
+        throw response.StatusCode switch
+        {
+            HttpStatusCode.Forbidden => new FrogPublishForbiddenException($"{Location}: {message}", hint),
+            HttpStatusCode.Conflict => new FrogPublishConflictException($"{Location}: {message}", hint),
+            _ => new FrogPackageException($"{Location}: {message}", hint)
+        };
     }
 
     public void Dispose() => _client.Dispose();

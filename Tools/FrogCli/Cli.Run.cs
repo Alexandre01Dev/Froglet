@@ -225,12 +225,26 @@ internal sealed partial class Cli
                 Project = project,
                 Registry = scope.Registry,
                 Cache = new FrogCache(FrogPaths.Cache),
-                Progress = new InstallProgress(loader)
+                Progress = new InstallProgress(loader),
+                // The same rules as frog install: young versions wait, new capabilities are asked about.
+                Cooldown = _args.Flag("allow-new") ? TimeSpan.Zero : FrogCooldown.For(scope.Registry),
+                AllowedCapabilities = AllowedCapabilities(),
+                ConfirmCapabilities = CanAsk
+                    ? requests =>
+                    {
+                        loader.Complete(success: false);
+                        return AskCapabilities(requests);
+                    }
+                    : null
             });
             loader.Complete(success: true);
         }
         _out.Error(_out.Dim($"  {FrogFormat.Count(report.Lock.Packages.Count, "dependency installed", "dependencies installed")}" +
             $" in {FrogFormat.Duration(report.Elapsed)}"));
+        foreach (FrogCapabilityGrant grant in report.Granted)
+            _out.Error(_out.Dim($"  granted: {grant.Name} {grant.Version} may use {string.Join(", ", grant.Added)}"));
+        foreach (string notice in report.Notices)
+            _out.Error("  " + _out.Yellow(_out.Interactive ? "⚠ " : "warning: ") + notice);
     }
 
     private static bool NeedsInstall(FrogProject project)

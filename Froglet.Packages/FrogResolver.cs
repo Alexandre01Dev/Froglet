@@ -18,7 +18,10 @@ public enum FrogConflictKind
     NoMatchingVersion,
 
     /// <summary>Matching versions exist, but each needs a newer Froglet.</summary>
-    LanguageTooOld
+    LanguageTooOld,
+
+    /// <summary>Matching versions exist, but each was published inside the cooldown.</summary>
+    TooNew
 }
 
 /// <summary>The most informative dead end the search met: a package and the requirements that clash.</summary>
@@ -27,7 +30,8 @@ public sealed record FrogConflict(
     string Package,
     IReadOnlyList<FrogRequirement> Requirements,
     IReadOnlyList<string> Available,
-    string? RequiredFroglet = null)
+    string? RequiredFroglet = null,
+    IReadOnlyList<FrogHeldBackVersion>? TooNew = null)
 {
     /// <summary>An explanation over several lines, ready to print.</summary>
     public string Explain()
@@ -41,6 +45,11 @@ public sealed record FrogConflict(
             FrogConflictKind.LanguageTooOld =>
                 $"The versions of '{Package}' that fit require Froglet {RequiredFroglet}, " +
                 $"but this compiler implements Froglet {FletLanguageVersion.Current.ToString(2)}.\n{requirements}",
+            FrogConflictKind.TooNew =>
+                $"Every version of '{Package}' that fits was published less than {FrogFormat.Age(FrogCooldown.Default)} ago: " +
+                string.Join(", ", (TooNew ?? []).Select(held => $"{held.Version} ({FrogFormat.Age(held.Age)} ago)")) + ".\n" +
+                "frog waits before using a new version, so that one published from a hijacked account can be caught and " +
+                $"yanked first.\n{requirements}",
             _ => (Requirements.Count > 1
                     ? $"No version of '{Package}' satisfies all of these at once:\n"
                     : $"No version of '{Package}' satisfies this requirement:\n") +
@@ -59,6 +68,58 @@ public sealed class FrogResolutionException(string message, FrogConflict? confli
     public FrogConflict? Conflict { get; } = conflict;
 }
 
+/// <summary>A version resolution did not take because it is younger than the cooldown.</summary>
+/// <param name="Name">The package.</param>
+/// <param name="Version">The young version.</param>
+/// <param name="Age">How long ago it was published.</param>
+/// <param name="Remaining">How long until the cooldown lets it through.</param>
+public sealed record FrogHeldBackVersion(string Name, string Version, TimeSpan Age, TimeSpan Remaining);
+
+/// <summary>
+/// The new-version cooldown: a version younger than <see cref="Default"/> is not picked by a range, so that a
+/// version published from a taken-over maintainer account has a day to be noticed and yanked before projects
+/// pick it up. Naming the exact version, a version already locked, and <c>--allow-new</c> are exempt. It applies to
+/// registries reached over HTTP; a folder registry holds files someone with access to this disk put there — on the
+/// default one, your own <c>frog publish</c> — so it is not held back.
+/// </summary>
+public static class FrogCooldown
+{
+    public static TimeSpan Default { get; } = TimeSpan.FromHours(24);
+
+    /// <summary>The cooldown for versions coming from <paramref name="registry"/>.</summary>
+    public static TimeSpan For(IFrogRegistry registry) =>
+        registry is FrogFolderRegistry ? TimeSpan.Zero : Default;
+
+    /// <summary>Whether <paramref name="version"/> is still inside <paramref name="cooldown"/> at <paramref name="now"/>.</summary>
+    public static bool IsTooNew(FrogPublishedVersion version, TimeSpan cooldown, DateTimeOffset now) =>
+        cooldown > TimeSpan.Zero && version.PublishedAt is { } published && now - published < cooldown;
+
+    /// <summary>
+    /// The newest release a new dependency should start from (<c>frog add json</c>): the newest non-yanked release
+    /// outside the cooldown, and the newer ones it holds back.
+    /// </summary>
+    public static (FrogPublishedVersion? Usable, IReadOnlyList<FrogHeldBackVersion> HeldBack) Latest(
+        FrogPackageIndex index, TimeSpan cooldown, DateTimeOffset now)
+    {
+        List<FrogHeldBackVersion> held = [];
+        foreach (FrogPublishedVersion version in index.Versions
+                     .Where(version => !version.Yanked && !version.Version.Contains('-'))
+                     .OrderByDescending(version => version.SemanticVersion))
+        {
+            if (!IsTooNew(version, cooldown, now))
+                return (version, held);
+            held.Add(Hold(index.Name, version, cooldown, now));
+        }
+        return (null, held);
+    }
+
+    internal static FrogHeldBackVersion Hold(string name, FrogPublishedVersion version, TimeSpan cooldown, DateTimeOffset now)
+    {
+        TimeSpan age = now - version.PublishedAt!.Value;
+        return new FrogHeldBackVersion(name, version.Version, age, cooldown - age);
+    }
+}
+
 /// <summary>One package chosen by resolution.</summary>
 public sealed record FrogResolvedPackage(
     string Name,
@@ -71,13 +132,24 @@ public sealed record FrogResolvedPackage(
 /// <summary>The outcome of a successful resolution: one version per package, ordered by name.</summary>
 public sealed class FrogResolution
 {
-    internal FrogResolution(IReadOnlyList<FrogResolvedPackage> packages, IReadOnlyDictionary<string, string> roots)
+    private readonly IReadOnlyDictionary<string, FrogPackageIndex?> _indexes;
+
+    internal FrogResolution(IReadOnlyList<FrogResolvedPackage> packages, IReadOnlyDictionary<string, string> roots,
+        IReadOnlyList<FrogHeldBackVersion>? heldBack = null, IReadOnlyDictionary<string, FrogPackageIndex?>? indexes = null)
     {
         Packages = packages;
         Roots = roots;
+        HeldBack = heldBack ?? [];
+        _indexes = indexes ?? new Dictionary<string, FrogPackageIndex?>();
     }
 
+    /// <summary>The registry index resolution read for <paramref name="name"/>, if it read one.</summary>
+    public FrogPackageIndex? Index(string name) => _indexes.GetValueOrDefault(name);
+
     public IReadOnlyList<FrogResolvedPackage> Packages { get; }
+
+    /// <summary>Newer versions that would have fitted but are younger than the cooldown, newest first per package.</summary>
+    public IReadOnlyList<FrogHeldBackVersion> HeldBack { get; }
 
     /// <summary>The root ranges, by name.</summary>
     public IReadOnlyDictionary<string, string> Roots { get; }
@@ -113,6 +185,29 @@ public sealed class FrogResolveOptions
 
     /// <summary>Called after each index is read: (indexes read, packages known so far, package name).</summary>
     public Action<int, int, string>? IndexRead { get; init; }
+
+    /// <summary>
+    /// Versions published less than this long before <see cref="Now"/> are not candidates (see <see cref="FrogCooldown"/>),
+    /// except a preferred (locked) version and a version named exactly — by <see cref="Exact"/> or by a root range
+    /// that is an exact version. Zero, the default, turns the cooldown off.
+    /// </summary>
+    public TimeSpan Cooldown { get; init; } = TimeSpan.Zero;
+
+    /// <summary>The clock the cooldown is measured against.</summary>
+    public DateTimeOffset Now { get; init; } = DateTimeOffset.UtcNow;
+
+    /// <summary>
+    /// The versions the current lock pins, by package: exempt from the cooldown even while being updated (when they
+    /// are no longer <see cref="Preferred"/>), so an update never fails, or moves back, because of a version the
+    /// project already uses.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Locked { get; init; } = new Dictionary<string, string>();
+
+    /// <summary>
+    /// Exact versions the user named for this run (<c>frog update json@1.4.0</c>): the only candidate for that
+    /// package, exempt from the cooldown, and still required to fit every range.
+    /// </summary>
+    public IReadOnlyDictionary<string, string> Exact { get; init; } = new Dictionary<string, string>();
 }
 
 /// <summary>
@@ -144,6 +239,14 @@ public static class FrogResolver
             requirements[root.Name] = [(root.Range, new FrogRequirement(root.Range.Text, options.RootLabel))];
         }
 
+        // A root range written as an exact version names that version on purpose: the cooldown does not apply to it.
+        Dictionary<string, string> exempt = new(options.Exact, StringComparer.Ordinal);
+        foreach (FletProjectDependency root in roots)
+        {
+            if (root.Range.ExactVersion is { } exact)
+                exempt.TryAdd(root.Name, exact);
+        }
+
         int steps = 0;
         (int Depth, FrogConflict Conflict)? deepest = null;
         Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)>? chosen =
@@ -161,6 +264,9 @@ public static class FrogResolver
                 FrogConflictKind.NotFound => "Check the name, or search for it: frog search " + conflict.Package,
                 FrogConflictKind.NoMatchingVersion => "Relax one of the ranges in froglet.fletproj, or update the package that imposes it.",
                 FrogConflictKind.LanguageTooOld => "Update Froglet, or ask for an older version of the package.",
+                FrogConflictKind.TooNew =>
+                    $"Wait, name the exact version to take it now (frog add {conflict.Package}@{conflict.TooNew![0].Version}), " +
+                    "or pass --allow-new.",
                 _ => null
             };
             throw new FrogResolutionException(message, conflict, hint);
@@ -175,7 +281,39 @@ public static class FrogResolver
             packages.Add(new FrogResolvedPackage(name, version, dependencies));
         }
         return new FrogResolution(packages,
-            roots.ToDictionary(root => root.Name, root => root.Range.Text, StringComparer.Ordinal));
+            roots.ToDictionary(root => root.Name, root => root.Range.Text, StringComparer.Ordinal),
+            HeldBack(chosen), indexes);
+
+        // Young versions newer than the chosen one that every final requirement on the package would accept.
+        List<FrogHeldBackVersion> HeldBack(Dictionary<string, (FrogPublishedVersion Version, FletSemanticVersion Semantic)> picked)
+        {
+            List<FrogHeldBackVersion> held = [];
+            if (options.Cooldown <= TimeSpan.Zero)
+                return held;
+            foreach ((string name, (FrogPublishedVersion version, FletSemanticVersion semantic)) in
+                     picked.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+            {
+                if (exempt.ContainsKey(name) || !indexes.TryGetValue(name, out FrogPackageIndex? index) || index is null)
+                    continue;
+                List<FletVersionRange> ranges = [];
+                foreach (FletProjectDependency root in roots.Where(root => root.Name == name))
+                    ranges.Add(root.Range);
+                foreach ((FrogPublishedVersion requirer, _) in picked.Values)
+                {
+                    if (requirer.Dependencies.TryGetValue(name, out string? text) && FletVersionRange.TryParse(text, out FletVersionRange? range))
+                        ranges.Add(range!);
+                }
+                foreach (FrogPublishedVersion candidate in index.Versions
+                             .Where(candidate => !candidate.Yanked && FrogCooldown.IsTooNew(candidate, options.Cooldown, options.Now))
+                             .OrderByDescending(candidate => candidate.SemanticVersion))
+                {
+                    if (candidate.SemanticVersion.CompareTo(semantic) > 0 &&
+                        ranges.All(range => range.IsSatisfiedBy(candidate.SemanticVersion)))
+                        held.Add(FrogCooldown.Hold(name, candidate, options.Cooldown, options.Now));
+                }
+            }
+            return held;
+        }
 
         async Task<Dictionary<string, (FrogPublishedVersion, FletSemanticVersion)>?> Search(
             Dictionary<string, List<(FletVersionRange Range, FrogRequirement Origin)>> needed,
@@ -202,7 +340,8 @@ public static class FrogResolver
 
             bool matched = false;
             string? requiredFroglet = null;
-            foreach ((FrogPublishedVersion candidate, FletSemanticVersion semantic) in Candidates(index, next))
+            List<FrogHeldBackVersion> tooNew = [];
+            foreach ((FrogPublishedVersion candidate, FletSemanticVersion semantic, bool young) in Candidates(index, next))
             {
                 if (++steps > options.MaxSteps)
                 {
@@ -212,6 +351,11 @@ public static class FrogResolver
                 }
                 if (!constraints.All(constraint => constraint.Range.IsSatisfiedBy(semantic)))
                     continue;
+                if (young)
+                {
+                    tooNew.Add(FrogCooldown.Hold(next, candidate, options.Cooldown, options.Now));
+                    continue;
+                }
                 matched = true;
                 if (candidate.Froglet is not null &&
                     (!FletPackageMetadata.TryParseLanguageVersion(candidate.Froglet, out Version required) ||
@@ -259,7 +403,10 @@ public static class FrogResolver
                     return result;
             }
 
-            if (!matched)
+            if (!matched && tooNew.Count > 0)
+                Record(depth, new FrogConflict(FrogConflictKind.TooNew, next, Origins(constraints), Available(index),
+                    TooNew: tooNew));
+            else if (!matched)
                 Record(depth, new FrogConflict(FrogConflictKind.NoMatchingVersion, next, Origins(constraints), Available(index)));
             else if (requiredFroglet is not null)
                 Record(depth, new FrogConflict(FrogConflictKind.LanguageTooOld, next, Origins(constraints), Available(index),
@@ -267,24 +414,34 @@ public static class FrogResolver
             return null;
         }
 
-        IEnumerable<(FrogPublishedVersion, FletSemanticVersion)> Candidates(FrogPackageIndex index, string name)
+        // Newest first, the preferred (locked) version before all; a young version is listed but flagged, so the
+        // search skips it while the explanation can still name it.
+        IEnumerable<(FrogPublishedVersion, FletSemanticVersion, bool Young)> Candidates(FrogPackageIndex index, string name)
         {
             options.Preferred.TryGetValue(name, out string? preferred);
-            List<(FrogPublishedVersion Version, FletSemanticVersion Semantic)> ordered = [];
+            exempt.TryGetValue(name, out string? named);
+            options.Exact.TryGetValue(name, out string? only);
+            options.Locked.TryGetValue(name, out string? locked);
+            List<(FrogPublishedVersion Version, FletSemanticVersion Semantic, bool Young)> ordered = [];
             foreach (FrogPublishedVersion version in index.Versions)
             {
                 if (!FletSemanticVersion.TryParse(version.Version, out FletSemanticVersion semantic))
                     continue;
-                bool isPreferred = string.Equals(version.Version, preferred, StringComparison.Ordinal);
-                if (version.Yanked && !isPreferred)
+                if (only is not null && !string.Equals(version.Version, only, StringComparison.Ordinal))
                     continue;
-                ordered.Add((version, semantic));
+                bool isPreferred = string.Equals(version.Version, preferred, StringComparison.Ordinal);
+                bool isNamed = string.Equals(version.Version, named, StringComparison.Ordinal);
+                if (version.Yanked && !isPreferred && !isNamed)
+                    continue;
+                bool isLocked = string.Equals(version.Version, locked, StringComparison.Ordinal);
+                bool young = !isPreferred && !isNamed && !isLocked && FrogCooldown.IsTooNew(version, options.Cooldown, options.Now);
+                ordered.Add((version, semantic, young));
             }
             ordered.Sort((left, right) => right.Semantic.CompareTo(left.Semantic));
             int preferredIndex = ordered.FindIndex(entry => string.Equals(entry.Version.Version, preferred, StringComparison.Ordinal));
             if (preferredIndex > 0)
             {
-                (FrogPublishedVersion, FletSemanticVersion) first = ordered[preferredIndex];
+                (FrogPublishedVersion, FletSemanticVersion, bool) first = ordered[preferredIndex];
                 ordered.RemoveAt(preferredIndex);
                 ordered.Insert(0, first);
             }

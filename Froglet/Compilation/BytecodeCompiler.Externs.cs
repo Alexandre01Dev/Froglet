@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -20,8 +21,9 @@ namespace Froglet.Compilation;
 /// <para>
 /// Native code is opt-in twice. The host has to allow it (<c>FletHostBuilder.AllowNativeLibraries</c>), because
 /// the host is the process the library is loaded into; and a project governed by <c>froglet.fletproj</c> has to
-/// list each library with <c>native &lt;name&gt;</c>, so that a dependency cannot start loading native code
-/// without the project saying so.
+/// list each library with <c>native &lt;name&gt;</c>. A library package lists the libraries its own externs bind in
+/// its own manifest, and the project consents by granting it the <c>ffi</c> capability (<c>frog.lock</c>), so a
+/// dependency cannot start loading native code without the project saying so.
 /// </para>
 /// </remarks>
 internal sealed partial class BytecodeCompiler
@@ -99,12 +101,19 @@ internal sealed partial class BytecodeCompiler
             valid = false;
         }
 
-        if (library is not null && _sourceGraph.ProjectSettings.Manifest is { } manifest &&
-            !manifest.NativeLibraries.Contains(library, StringComparer.Ordinal))
+        // A package names the libraries its own externs bind, in its own manifest; the project consents by granting
+        // it the ffi capability (frog.lock, checked with the other capabilities). The project's own code is
+        // authorized by the project's manifest.
+        FletProjectManifest? governing = _currentModule.Source.Package?.Manifest ?? _sourceGraph.ProjectSettings.Manifest;
+        if (library is not null && governing is not null &&
+            !governing.NativeLibraries.Contains(library, StringComparer.Ordinal))
         {
             Report("FLET1851",
-                $"Native library '{library}' is not authorized by {Path.GetFileName(manifest.FilePath)}; " +
-                $"add the line 'native {library}' to allow it.",
+                _currentModule.Source.Package is { } package
+                    ? $"Package '{package.Name}' binds native library '{library}' without declaring it; its " +
+                      $"{Path.GetFileName(governing.FilePath)} needs the line 'native {library}'."
+                    : $"Native library '{library}' is not authorized by {Path.GetFileName(governing.FilePath)}; " +
+                      $"add the line 'native {library}' to allow it.",
                 function.ExternLibrary.Span);
             valid = false;
         }

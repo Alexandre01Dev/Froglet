@@ -20,8 +20,12 @@ Everything happens in a temporary folder with a private `FROG_HOME`, so neither 
 touched. `KEEP=1 ./run-sample.sh` leaves the registry running so you can use it from your own projects:
 
 ```bash
-frog add json --registry http://localhost:4873
+frog add json --registry http://localhost:4873 --allow-new
 ```
+
+`--allow-new` is there because these versions were just published: from an HTTP registry, frog waits a day before
+a range picks a new version, unless the version is named (`frog add json@1.0.0`). See "Supply-chain defences" in
+the package guide.
 
 The same flow works offline without a server: drop `FROG_REGISTRY`, and `frog publish` / `frog add` use the local
 folder registry `~/.frog/registry`. See [Docs/PACKAGES.md](../../Docs/PACKAGES.md) for the manifest, lockfile,

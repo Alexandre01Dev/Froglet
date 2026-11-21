@@ -34,6 +34,21 @@ public sealed class FletVersionRange
 
     public override string ToString() => Text;
 
+    /// <summary>
+    /// The one version this range names, when it is written as an exact version (<c>1.2.3</c> or <c>=1.2.3</c>):
+    /// that is how a user names a version on purpose, which lets it skip the new-version cooldown.
+    /// </summary>
+    public string? ExactVersion
+    {
+        get
+        {
+            string text = Text.StartsWith('=') ? Text[1..].TrimStart() : Text;
+            return FletPackageMetadataBuilder.IsFullSemanticVersion(text, out FletSemanticVersion version)
+                ? version.ToString()
+                : null;
+        }
+    }
+
     public static FletVersionRange Parse(string text) =>
         TryParse(text, out FletVersionRange? range, out string? error)
             ? range!
