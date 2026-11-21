@@ -55,6 +55,12 @@ public static class FrogletBuiltInTypes
         [FletTypeFacts.PersistentMap] = new("PersistentMap<K, V>",
             "An immutable map value, such as `PersistentMap<String, Int>({hp: 3})`. Updates return a new map: " +
             "`map = map.set(key, value)`. Iterates in hash order, the same in every run."),
+        [FletTypeFacts.ReadList] = new("ReadList<T>",
+            "A read-only view of a `List<T>`: reads, indexing, slicing and iteration, but no `add`, `pop` or index " +
+            "write. A `List<Int>` is a `ReadList<Int>` and a `ReadList<Number>`."),
+        [FletTypeFacts.ReadMap] = new("ReadMap<K, V>",
+            "A read-only view of a `Map<K, V>`: `get`, `containsKey`, indexing and iteration, but no `set` or " +
+            "`remove`. Covariant in `V`, exact in `K`."),
         [FletTypeFacts.Optional] = new("Optional<T>",
             "An explicit, allocation-free view of `T?`: `hasValue`, `value` and `orElse(fallback)`."),
         [FletTypeFacts.Result] = new("Result<T, E>",

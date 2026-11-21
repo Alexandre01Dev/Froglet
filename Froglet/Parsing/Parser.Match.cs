@@ -44,6 +44,9 @@ internal sealed partial class Parser
 
     private bool IsPatternFollowedByArrow(int offset)
     {
+        int recordPatternLength = GetRecordPatternTokenLength(offset);
+        if (recordPatternLength > 0)
+            return Peek(offset + recordPatternLength).Kind == SyntaxKind.ArrowToken;
         if (Peek(offset).Kind == SyntaxKind.DotToken)
         {
             offset += 2;
@@ -121,6 +124,8 @@ internal sealed partial class Parser
             if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "_" &&
                 !_extensions.TryGetSyntaxes("_", out _) && !_extensions.TryGetInactiveKeywordFeature("_", out _))
                 wildcard = NextToken();
+            else if (IsRecordPatternStart())
+                variantPattern = ParseRecordPattern();
             else if (Current.Kind == SyntaxKind.DotToken ||
                      Current.Kind == SyntaxKind.IdentifierToken &&
                      (Peek(1).Kind is SyntaxKind.DotToken or SyntaxKind.OpenParenthesisToken or SyntaxKind.ArrowToken))
@@ -133,8 +138,8 @@ internal sealed partial class Parser
                 pattern = new UnaryExpressionSyntax(NextToken(), new LiteralExpressionSyntax(NextToken()));
             else
             {
-                Diagnostics.Report("FLET1111", "A match pattern must be a literal, enum variant, or '_'.", _source,
-                    Current.Span);
+                Diagnostics.Report("FLET1111", "A match pattern must be a literal, enum variant, record pattern, or '_'.",
+                    _source, Current.Span);
                 pattern = new LiteralExpressionSyntax(NextToken());
             }
             SyntaxToken arrow = MatchToken(SyntaxKind.ArrowToken);
@@ -211,6 +216,8 @@ internal sealed partial class Parser
     {
         if (Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "_")
             return new MatchWildcardPatternSyntax(NextToken());
+        if (IsRecordPatternStart())
+            return ParseRecordPattern();
         if (Current.Kind == SyntaxKind.DotToken ||
             Current.Kind == SyntaxKind.IdentifierToken &&
             (Peek(1).Kind is SyntaxKind.DotToken or SyntaxKind.OpenParenthesisToken))
@@ -223,8 +230,8 @@ internal sealed partial class Parser
                 new LiteralExpressionSyntax(NextToken())));
         if (Current.Kind == SyntaxKind.IdentifierToken)
             return new MatchBindingPatternSyntax(NextToken());
-        Diagnostics.Report("FLET1111", "Expected an enum payload binding, literal, or nested variant pattern.",
-            _source, Current.Span);
+        Diagnostics.Report("FLET1111",
+            "Expected a binding, literal, nested variant pattern, or record pattern.", _source, Current.Span);
         return new MatchWildcardPatternSyntax(NextToken());
     }
 }

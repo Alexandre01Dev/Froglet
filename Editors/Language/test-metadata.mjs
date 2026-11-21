@@ -28,6 +28,10 @@ const coreModule = await readFile(
   path.join(repositoryRoot, "Core/Scripting/FrogletBindings/CoreFletModule.cs"),
   "utf8"
 );
+const httpModule = await readFile(
+  path.join(repositoryRoot, "Froglet/StandardLibrary/Http/HttpFletModule.cs"),
+  "utf8"
+);
 // The compiler is one partial class across several files; its diagnostics live in all of them.
 const compilationDirectory = path.join(repositoryRoot, "Froglet/Compilation");
 const compiler = (await Promise.all((await readdir(compilationDirectory))
@@ -502,7 +506,7 @@ assert.ok(interfaceGrammar.repository.typeReference);
 assert.equal(metadata.interfaces.extension, ".fleti");
 assert.equal(metadata.interfaces.readOnlyDeclarations, true);
 for (const entry of metadata.interfaces.modules) {
-  const canonical = entry.name === "std" ? standardInterface : coreInterface;
+  const canonical = await readFile(path.join(repositoryRoot, entry.sourcePath), "utf8");
   const vscodeCopy = await readFile(
     path.join(repositoryRoot, "Editors/VSCode/interfaces", entry.fileName),
     "utf8"
@@ -511,8 +515,8 @@ for (const entry of metadata.interfaces.modules) {
     path.join(repositoryRoot, "Editors/JetBrains/src/main/resources/froglet-interfaces", entry.fileName),
     "utf8"
   );
-  // std carries writable metadata itself; core still receives it during packaging.
-  const expected = entry.name === "std" ? (source) => source : stripWritableDocumentation;
+  // std and http carry writable metadata themselves; core still receives it during packaging.
+  const expected = canonical.includes("/// Writable:") ? (source) => source : stripWritableDocumentation;
   assert.equal(expected(vscodeCopy), canonical,
     `${entry.fileName} VS Code fallback drifted from its canonical interface.`);
   assert.equal(expected(jetBrainsCopy), canonical,
@@ -690,7 +694,7 @@ assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(
   "Event completion metadata drifted from CoreFletEventNames.cs.");
 
 const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +
-  standardLibrary + coreModule + nativeGenerator + sdkTargets;
+  standardLibrary + coreModule + httpModule + nativeGenerator + sdkTargets;
 const handoffDiagnostics = new Set(["FROGGEN106"]);
 for (const diagnostic of metadata.diagnostics) {
   assert.ok(

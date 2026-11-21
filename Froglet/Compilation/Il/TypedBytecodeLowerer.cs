@@ -955,7 +955,7 @@ internal sealed class TypedBytecodeLowerer(
                 }
                 break;
             case OpCode.GetNativeProperty:
-                if (!TryPopDynamic(function, instruction, state, out IlValueType propertyReceiver, out failureReason))
+                if (!TryPopNativeReceiver(function, instruction, state, out IlValueType propertyReceiver, out failureReason))
                     return false;
                 state.Stack.Add(GetNativeMemberType(instruction, propertyReceiver, NativeMemberKind.Property));
                 break;
@@ -970,7 +970,7 @@ internal sealed class TypedBytecodeLowerer(
                     return false;
                 }
                 state.Stack.RemoveRange(state.Stack.Count - instruction.Operand2, instruction.Operand2);
-                if (!TryPopDynamic(function, instruction, state, out IlValueType methodReceiver, out failureReason))
+                if (!TryPopNativeReceiver(function, instruction, state, out IlValueType methodReceiver, out failureReason))
                     return false;
                 state.Stack.Add(GetNativeMemberType(instruction, methodReceiver, NativeMemberKind.Method));
                 break;
@@ -1803,6 +1803,46 @@ internal sealed class TypedBytecodeLowerer(
             return false;
         if (type.IsDynamic)
             return true;
+        failureReason = Fallback(
+            FletIlFallbackCode.DynamicReceiverExpected,
+            $"Opcode '{instruction.OpCode}' requires a dynamic Froglet value, found '{type.DisplayName}' " +
+            $"inside function '{function.Name}'.",
+            function,
+            instruction);
+        return false;
+    }
+
+    /// <summary>
+    /// Pops the receiver of a native property or method. A native member takes a Froglet value, so a typed String,
+    /// Bool or number is accepted too: the emitter boxes it on the way in, and it is reported here as a dynamic value
+    /// of its own runtime type, which is what selects the member — <c>text.length</c> on a <c>String</c> parameter
+    /// resolves to String.length, not to every member called <c>length</c>.
+    /// </summary>
+    private bool TryPopNativeReceiver(
+        FletFunction function,
+        Instruction instruction,
+        FlowState state,
+        out IlValueType type,
+        out FletIlFallbackReason? failureReason)
+    {
+        if (!TryPop(function, instruction, state, out type, out failureReason))
+            return false;
+        if (type.IsDynamic)
+            return true;
+
+        string? runtimeTypeName = type switch
+        {
+            { IsString: true } => FletTypeFacts.String,
+            { IsBoolean: true } => FletTypeFacts.Bool,
+            { IsNumeric: true } => type.NumericType!.CanonicalName,
+            _ => null
+        };
+        if (runtimeTypeName is not null)
+        {
+            type = IlValueType.FromDynamic(runtimeTypeName);
+            return true;
+        }
+
         failureReason = Fallback(
             FletIlFallbackCode.DynamicReceiverExpected,
             $"Opcode '{instruction.OpCode}' requires a dynamic Froglet value, found '{type.DisplayName}' " +

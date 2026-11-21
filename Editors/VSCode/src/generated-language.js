@@ -253,6 +253,11 @@ module.exports = {
         "name": "core",
         "fileName": "core.fleti",
         "sourcePath": "Core/Scripting/FrogletBindings/Interfaces/core.fleti"
+      },
+      {
+        "name": "http",
+        "fileName": "http.fleti",
+        "sourcePath": "Froglet/Interfaces/http.fleti"
       }
     ]
   },
@@ -3113,6 +3118,14 @@ module.exports = {
     {
       "code": "FLET3004",
       "summary": "Receiver type does not expose the requested property or method."
+    },
+    {
+      "code": "FLET3201",
+      "summary": "An http server could not listen on the requested address and port."
+    },
+    {
+      "code": "FLET3202",
+      "summary": "An HttpRequest or HttpResponse was used after its handler returned."
     },
     {
       "code": "FLET4005",

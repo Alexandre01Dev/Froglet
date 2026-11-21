@@ -92,7 +92,8 @@ public static partial class FletTypeFacts
     // cannot disagree about which names exist. IsBuiltIn scans it linearly: fifteen ordinal comparisons, most
     // rejected on length, cost less than building any set.
     private static readonly string[] NamedBuiltInTypes =
-        [Any, Null, Bool, Number, String, List, Map, Optional, Void, Error, Disposable, Duration, Angle, Length, LengthUnit];
+        [Any, Null, Bool, Number, String, List, Map, Optional, Void, Error, Disposable, Duration, Angle, Length, LengthUnit,
+            ReadList, ReadMap];
 
     /// <summary>
     /// Gets every built-in type name a source file can write in a type position without declaring it.
@@ -112,8 +113,8 @@ public static partial class FletTypeFacts
     /// </summary>
     public static int GetTypeArgumentCount(string baseTypeName) => baseTypeName switch
     {
-        List or Optional or Set or Deque or PriorityQueue or PersistentList => 1,
-        Map or Result or PersistentMap => 2,
+        List or Optional or Set or Deque or PriorityQueue or PersistentList or ReadList => 1,
+        Map or Result or PersistentMap or ReadMap => 2,
         _ => 0
     };
 
@@ -231,16 +232,24 @@ public static partial class FletTypeFacts
     public static bool IsListType(string typeName) =>
         GetNonNullableTypeName(typeName) == List || TryGetListElementType(typeName, out _);
 
-    /// <summary>Reads the element type from a canonical List type name.</summary>
+    /// <summary>Reads the element type from a canonical List or ReadList type name.</summary>
     public static bool TryGetListElementType(string typeName, out string elementTypeName)
     {
         const string prefix = "List<";
+        const string viewPrefix = "ReadList<";
         string nonNullableTypeName = GetNonNullableTypeName(typeName);
         if (nonNullableTypeName.StartsWith(prefix, StringComparison.Ordinal) &&
             nonNullableTypeName.EndsWith('>') &&
             nonNullableTypeName.Length > prefix.Length + 1)
         {
             elementTypeName = nonNullableTypeName[prefix.Length..^1].Trim();
+            return elementTypeName.Length > 0;
+        }
+        if (nonNullableTypeName.StartsWith(viewPrefix, StringComparison.Ordinal) &&
+            nonNullableTypeName.EndsWith('>') &&
+            nonNullableTypeName.Length > viewPrefix.Length + 1)
+        {
+            elementTypeName = nonNullableTypeName[viewPrefix.Length..^1].Trim();
             return elementTypeName.Length > 0;
         }
 
@@ -260,10 +269,11 @@ public static partial class FletTypeFacts
     public static bool IsMapType(string typeName) =>
         GetNonNullableTypeName(typeName) == Map || TryGetMapTypes(typeName, out _, out _);
 
-    /// <summary>Reads the key and value types from a canonical Map type name.</summary>
+    /// <summary>Reads the key and value types from a canonical Map or ReadMap type name.</summary>
     public static bool TryGetMapTypes(string typeName, out string keyTypeName, out string valueTypeName)
     {
-        if (TryGetGenericArguments(typeName, Map, 2, out string[] arguments))
+        if (TryGetGenericArguments(typeName, Map, 2, out string[] arguments) ||
+            TryGetGenericArguments(typeName, ReadMap, 2, out arguments))
         {
             keyTypeName = arguments[0];
             valueTypeName = arguments[1];
@@ -440,6 +450,8 @@ public static partial class FletTypeFacts
             return IsTypeAssignableTo(sourceSuccessType, targetSuccessType) &&
                 IsTypeAssignableTo(sourceErrorType, targetErrorType);
         }
+        if (TryGetReadOnlyViewAssignability(sourceTypeName, targetTypeName, IsTypeAssignableTo, out bool viewAssignable))
+            return viewAssignable;
         if (IsListType(sourceTypeName) && targetTypeName == List)
             return true;
         if (sourceTypeName == List && IsListType(targetTypeName))

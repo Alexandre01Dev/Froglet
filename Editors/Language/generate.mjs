@@ -227,6 +227,9 @@ function validateMetadata(value) {
   assert.ok(value.interfaces.modules.some((entry) =>
     entry.name === "core" && entry.fileName === "core.fleti" &&
     entry.sourcePath === "Core/Scripting/FrogletBindings/Interfaces/core.fleti"));
+  assert.ok(value.interfaces.modules.some((entry) =>
+    entry.name === "http" && entry.fileName === "http.fleti" &&
+    entry.sourcePath === "Froglet/Interfaces/http.fleti"));
 
   assert.equal(value.variables.supportsNameFirst, true);
   assert.equal(value.variables.supportsTypeFirst, true);
@@ -430,6 +433,7 @@ function validateMetadata(value) {
     "FLET1601", "FLET1602", "FLET1603", "FLET1604", "FLET1605", "FLET1606",
     "FLET2005", "FLET2006", "FLET2007", "FLET2008", "FLET2401", "FLET2402", "FLET2403",
     "FLET2501", "FLET2502", "FLET2503", "FLET2504", "FLET2505", "FLET2506", "FLET3003", "FLET3004",
+    "FLET3201", "FLET3202",
     "FLET4005", "FLET4006", "FLET4007",
     "FROGGEN101", "FROGGEN102", "FROGGEN103", "FROGGEN104", "FROGGEN105", "FROGGEN106",
     "FROGGEN107", "FROGGEN108", "FROGGEN109", "FROGGEN110", "FROGGEN111", "FROGGEN112",
@@ -471,7 +475,7 @@ function enrichNativeMemberMetadata(value, sources) {
         documentation = [];
         continue;
       }
-      const functionMatch = /^native fun ([A-Za-z_][A-Za-z0-9_]*\([^;]*\): ([A-Za-z_][A-Za-z0-9_]*));$/u
+      const functionMatch = /^native fun ([A-Za-z_][A-Za-z0-9_]*\([^;]*\): ([A-Za-z_][A-Za-z0-9_]*\??));$/u
         .exec(line);
       const propertyMatch = /^native property ([A-Za-z_][A-Za-z0-9_]*): ([A-Za-z_][A-Za-z0-9_]*);$/u.exec(line);
       if (currentType && (functionMatch || propertyMatch)) {
@@ -534,8 +538,10 @@ function parseInterfaceParameters(signature, documentation) {
     .map((entry) => /^@param ([A-Za-z_][A-Za-z0-9_]*) (.+)$/u.exec(entry))
     .filter(Boolean)
     .map((match) => [match[1], match[2]]));
-  return source.split(",").map((entry) => {
-    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?: ([A-Za-z_][A-Za-z0-9_]*)(\.\.\.)?$/u.exec(entry.trim());
+  return splitTopLevelParameters(source).map((entry) => {
+    // A parameter type is a name, or a function type such as fun(HttpRequest, HttpResponse): Void.
+    const match = /^([A-Za-z_][A-Za-z0-9_]*)(\?)?: ([A-Za-z_][A-Za-z0-9_]*|fun\(.*\): [A-Za-z_][A-Za-z0-9_]*\??)(\.\.\.)?$/u
+      .exec(entry.trim());
     assert.ok(match, `Unsupported .fleti parameter: ${entry.trim()}.`);
     return {
       name: match[1],
@@ -545,6 +551,24 @@ function parseInterfaceParameters(signature, documentation) {
       description: descriptions.get(match[1]) ?? ""
     };
   });
+}
+
+// Splits a parameter list on the commas that separate parameters, not on those inside a function type.
+function splitTopLevelParameters(source) {
+  const parts = [];
+  let depth = 0;
+  let start = 0;
+  for (let index = 0; index < source.length; index++) {
+    const character = source[index];
+    if (character === "(" || character === "<") depth++;
+    else if (character === ")" || character === ">") depth--;
+    else if (character === "," && depth === 0) {
+      parts.push(source.slice(start, index));
+      start = index + 1;
+    }
+  }
+  parts.push(source.slice(start));
+  return parts;
 }
 
 function parseInterfaceSafety(documentation) {

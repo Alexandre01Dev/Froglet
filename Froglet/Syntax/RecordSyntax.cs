@@ -15,17 +15,20 @@ public sealed class RecordFieldSyntax(
     public override TextSpan Span => TextSpan.FromBounds(Identifier.Span.Start, Type.Span.End);
 }
 
-/// <summary>A nongeneric immutable record declaration.</summary>
+/// <summary>An immutable record declaration, optionally generic.</summary>
 public sealed class RecordDeclarationSyntax(
     SyntaxToken recordKeyword,
     SyntaxToken identifier,
     SyntaxToken openBrace,
     IReadOnlyList<RecordFieldSyntax> fields,
-    SyntaxToken closeBrace) : StatementSyntax
+    SyntaxToken closeBrace,
+    TypeParameterListSyntax? typeParameters = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.RecordDeclaration;
     public SyntaxToken RecordKeyword { get; } = recordKeyword;
     public SyntaxToken Identifier { get; } = identifier;
+    /// <summary>The <c>&lt;A, B&gt;</c> list of a generic record, or null.</summary>
+    public TypeParameterListSyntax? TypeParameters { get; } = typeParameters;
     public SyntaxToken OpenBrace { get; } = openBrace;
     public IReadOnlyList<RecordFieldSyntax> Fields { get; } = fields;
     public SyntaxToken CloseBrace { get; } = closeBrace;

@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">140</span>
+          <span class="stat-value">142</span>
           <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 30 types et 140 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 30 types et 142 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -3375,6 +3375,16 @@ fun hashCode(): Int {
               data-search="flet3004 receiver type does not expose the requested property or method.">
             <td><code><a class="anchor" href="#diag-flet3004">FLET3004</a></code></td>
             <td>Receiver type does not expose the requested property or method.</td>
+          </tr>
+          <tr id="diag-flet3201"
+              data-search="flet3201 an http server could not listen on the requested address and port.">
+            <td><code><a class="anchor" href="#diag-flet3201">FLET3201</a></code></td>
+            <td>An http server could not listen on the requested address and port.</td>
+          </tr>
+          <tr id="diag-flet3202"
+              data-search="flet3202 an httprequest or httpresponse was used after its handler returned.">
+            <td><code><a class="anchor" href="#diag-flet3202">FLET3202</a></code></td>
+            <td>An HttpRequest or HttpResponse was used after its handler returned.</td>
           </tr>
           <tr id="diag-flet4005"
               data-search="flet4005 c# used an invalid or stale froglet object handle.">

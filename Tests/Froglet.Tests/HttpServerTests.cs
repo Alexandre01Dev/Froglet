@@ -90,7 +90,7 @@ public sealed class HttpServerTests
             Assert.Equal(HttpStatusCode.OK, echo.StatusCode);
             string echoHtml = await echo.Content.ReadAsStringAsync();
             Assert.Contains("<code>POST /echo</code>", echoHtml);
-            Assert.Contains("<code>application/x-www-form-urlencoded</code>", echoHtml);
+            Assert.Matches(@"type <code>application/x-www-form-urlencoded</code>, [1-9][0-9]* characters\.", echoHtml);
             Assert.Contains("<dt>name</dt><dd>Ada</dd>", echoHtml);
             Assert.Contains("<dt>message</dt><dd>&lt;b&gt;Croak&lt;/b&gt; &amp; hello</dd>", echoHtml);
             Assert.DoesNotContain("<b>Croak", echoHtml);
@@ -243,7 +243,7 @@ public sealed class HttpServerTests
 
         Assert.Contains("Handler for GET /boom failed", server.Log);
         Assert.Contains("FLET3002", server.Log);
-        Assert.Contains("FLET3102", server.Log);
+        Assert.Contains("FLET3202", server.Log);
     }
 
     [Fact]
@@ -283,7 +283,7 @@ public sealed class HttpServerTests
         FletExecutionResult execution = new FletVirtualMachine(compilation.Module!, host).Execute();
 
         Assert.False(execution.IsSuccess);
-        Assert.Equal("FLET3101", execution.Error?.Code);
+        Assert.Equal("FLET3201", execution.Error?.Code);
         Assert.False(http.IsServing);
     }
 

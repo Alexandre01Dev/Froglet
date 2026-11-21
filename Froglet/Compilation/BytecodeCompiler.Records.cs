@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Compilation.Semantics;
 using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -16,13 +17,18 @@ internal sealed partial class BytecodeCompiler
                 declaration.Identifier.Span);
             return;
         }
-        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name) ||
-            _currentModule.Records.ContainsKey(name))
+        if (IsDeclaredUserTypeName(_currentModule, name))
         {
             Report("FLET1270", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;
         }
-        RecordBuilder builder = new(_recordBuilders.Count, name, declaration, _currentModule, isExported);
+        RecordBuilder builder = new(_recordBuilders.Count, name, declaration, _currentModule, isExported)
+        {
+            // Validated once every type is declared (ValidateRecordDeclaration); the names are needed earlier,
+            // when another declaration's signature mentions this record.
+            TypeParameters = declaration.TypeParameters?.Names.Where(parameter => parameter.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToArray() ?? []
+        };
         _currentModule.Records.Add(name, builder);
         _currentModule.LocalRecords.Add(name, builder);
         _recordBuilders.Add(builder);
@@ -35,6 +41,8 @@ internal sealed partial class BytecodeCompiler
             !ReferenceEquals(builder.Declaration, declaration))
             return;
 
+        builder.TypeParameters = ValidateTypeParameterList(declaration.TypeParameters, $"record '{builder.Name}'");
+        EnterTypeParameterScope(builder.TypeParameters);
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (RecordFieldSyntax field in declaration.Fields)
         {
@@ -48,10 +56,13 @@ internal sealed partial class BytecodeCompiler
             builder.Fields.Add(new RecordFieldBuilder(field.Identifier.Text,
                 ResolveVisibleTypeName(_currentModule, field.Type.Name), field.Span));
         }
+        LeaveTypeParameterScope();
     }
 
     private bool TryResolveRecord(string name, out RecordBuilder? builder) =>
-        _currentModule.Records.TryGetValue(name, out builder);
+        _currentModule.Records.TryGetValue(
+            !FletTypeFacts.IsNullableType(name) && name.EndsWith('>') ? GenericTypeNames.GetBaseName(name) : name,
+            out builder);
 
     private bool TryResolveReceiverRecord(ExpressionSyntax receiver, out RecordBuilder? builder)
     {
@@ -75,12 +86,18 @@ internal sealed partial class BytecodeCompiler
         return index >= 0;
     }
 
-    private void CompileRecordConstruction(CallExpressionSyntax call, RecordBuilder builder)
+    private void CompileRecordConstruction(CallExpressionSyntax call, RecordBuilder builder,
+        string? expectedType = null, IReadOnlyDictionary<string, string>? explicitTypeArguments = null)
     {
+        IReadOnlyDictionary<string, string> typeArguments =
+            explicitTypeArguments ?? GetRecordTypeArguments(call, builder, expectedType);
         VariableSymbol[] fieldValues = new VariableSymbol[builder.Fields.Count];
         bool[] assigned = new bool[builder.Fields.Count];
         for (int index = 0; index < builder.Fields.Count; index++)
-            fieldValues[index] = AllocateTemporary("record-field", builder.Fields[index].TypeName);
+        {
+            fieldValues[index] = AllocateTemporary("record-field",
+                SubstituteParameterType(builder.Fields[index].TypeName, typeArguments));
+        }
 
         foreach (ExpressionSyntax argument in call.Arguments)
         {
@@ -108,7 +125,8 @@ internal sealed partial class BytecodeCompiler
             }
 
             assigned[fieldIndex] = true;
-            string fieldType = ResolveVisibleTypeName(builder.Module, builder.Fields[fieldIndex].TypeName);
+            string fieldType = SubstituteParameterType(
+                ResolveVisibleTypeName(builder.Module, builder.Fields[fieldIndex].TypeName), typeArguments);
             CompileExpression(named.Expression, fieldType);
             ValidateRecordFieldType(InferExpressionType(named.Expression), fieldType, named.Name,
                 named.Expression.Span);
@@ -155,7 +173,9 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        VariableSymbol current = AllocateTemporary("record-with", builder.Name);
+        VariableSymbol current = AllocateTemporary("record-with", builder.TypeParameters.Count == 0
+            ? builder.Name
+            : FletTypeFacts.GetNonNullableTypeName(receiverType));
         CompileExpression(withExpression.Receiver);
         EmitStore(current, withExpression.Receiver.Span);
         if (withExpression.Updates.Count == 0)
@@ -182,7 +202,7 @@ internal sealed partial class BytecodeCompiler
                 continue;
             }
 
-            string fieldType = ResolveVisibleTypeName(builder.Module, builder.Fields[fieldIndex].TypeName);
+            string fieldType = GetRecordFieldType(builder, fieldIndex, receiverType);
             EmitLoad(current, update.Span);
             CompileExpression(update.Expression, fieldType);
             ValidateRecordFieldType(InferExpressionType(update.Expression), fieldType, update.Name,
@@ -210,6 +230,7 @@ internal sealed partial class BytecodeCompiler
         public RecordDeclarationSyntax Declaration { get; } = declaration;
         public ModuleState Module { get; } = module;
         public bool IsExported { get; } = isExported;
+        public IReadOnlyList<string> TypeParameters { get; set; } = [];
         public List<RecordFieldBuilder> Fields { get; } = [];
         public string RuntimeTypeKey =>
             FletRecordDefinition.CreateRuntimeTypeKey(Module.Source.SourceIndex, Id);
