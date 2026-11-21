@@ -520,7 +520,7 @@ internal sealed partial class TypedBytecodeLowerer(
                         instruction);
                     return false;
                 }
-                state.Stack.Add(loadedReference.ElementType);
+                state.Stack.Add(ContractTypedReferenceLoad(loadedReference) ?? loadedReference.ElementType);
                 break;
             case OpCode.StoreReference:
             case OpCode.StoreReferenceDiscard:
@@ -1427,6 +1427,26 @@ internal sealed partial class TypedBytecodeLowerer(
         if (!typedMaps || Refined || field.TypeName != (field.RuntimeTypeName ?? field.TypeName))
             return null;
         return field.TypeName switch
+        {
+            FletTypeFacts.Int => IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)),
+            FletTypeFacts.Bool => IlValueType.Boolean,
+            FletTypeFacts.String => IlValueType.String,
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// With <c>typedMaps</c> (the C backend), the value read through a dynamic reference whose element contract is
+    /// exactly <c>Int</c>, <c>Bool</c> or <c>String</c> — `m[k]` of a <c>Map&lt;String, String&gt;</c> in `m[k] += "!"`,
+    /// a typed list's element, a field — typed by that contract, as a record field's read is
+    /// (<see cref="ContractTypedFieldRead"/>): every store into such an element meets the contract first, so the
+    /// compound assignment is typed arithmetic or concatenation rather than a dynamic sum.
+    /// </summary>
+    private IlValueType? ContractTypedReferenceLoad(IlValueType reference)
+    {
+        if (!typedMaps || Refined || !reference.IsDynamicReference)
+            return null;
+        return reference.DynamicTypeName switch
         {
             FletTypeFacts.Int => IlValueType.FromNumeric(GetRequiredNumericType(FletTypeFacts.Int)),
             FletTypeFacts.Bool => IlValueType.Boolean,

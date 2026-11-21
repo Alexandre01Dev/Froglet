@@ -152,6 +152,41 @@ public sealed partial class CBackendTests
         print(counts);
         """);
 
+    // ───────────── compound assignment through an index: m[k] += v ─────────────
+
+    [Fact]
+    public void CompoundAssignmentIntoMapsListsAndFieldsGivesTheSameValuesOnEveryTier()
+    {
+        const string source = """
+            Map<String, String> names = {a: "x", b: "y"};
+            names["a"] += "!";
+            names["b"] += names["a"];
+            Map<Int, String> byId = {1: "one"};
+            byId[1] += "?";
+            Map gradual = {k: "v"};
+            gradual["k"] += "!";
+            SortedMap<Int, String> sorted = SortedMap<Int, String>();
+            sorted[3] = "c";
+            sorted[3] += "++";
+            Map<String, Int> counts = {a: 1};
+            counts["a"] += 5;
+            counts["a"] *= 3;
+            List<String> words = ["frog", "toad"];
+            words[1] += "s";
+            class Label {
+                String text;
+                init(text: String) { this.text = text; }
+                fun shout(): Void { this.text += "!"; }
+            }
+            var label = Label("hi");
+            label.shout();
+            print(names, byId, gradual, sorted, counts, words, label.text);
+            try { names["missing"] += "?"; } catch (e: Error) { print(e.code); }
+            """;
+        AssertTiersAgree(source);
+        Assert.True(new FletCCompiler(CompileProgram(source), Host).CompileProgram().IsSuccess);
+    }
+
     // ───────────── Float keys in sorted collections ─────────────
 
     [Fact]
