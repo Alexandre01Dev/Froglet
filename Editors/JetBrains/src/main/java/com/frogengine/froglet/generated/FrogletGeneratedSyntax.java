@@ -142,6 +142,7 @@ public final class FrogletGeneratedSyntax {
         "Number",
         "String",
         "Error",
+        "Future",
         "Disposable",
         "List",
         "Map",
@@ -452,6 +453,7 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("Number", "builtin", "Gradual numeric value accepting every concrete integer and floating-point type."),
         new TypeInfo("String", "builtin", "Immutable UTF-16 String value."),
         new TypeInfo("Error", "builtin", "Extensible Froglet error base type exposed to catch blocks and runtime.error handlers. User classes may extend Error."),
+        new TypeInfo("Future", "builtin", "A value that is not ready yet, such as what an async function returns: await it for its T, or then(fun(result)) for its Result<T, Error>. Made by Future.resolved, Future.failed and Future.from."),
         new TypeInfo("Disposable", "builtin", "Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks."),
         new TypeInfo("List", "builtin", "Mutable identity-based ordered collection."),
         new TypeInfo("Map", "builtin", "Mutable identity-based insertion-ordered map."),
@@ -1068,6 +1070,38 @@ public final class FrogletGeneratedSyntax {
             false,
             false,
             "Source file path associated with the error."
+        ),
+        new TypeMember(
+            "Future",
+            "detach",
+            "method",
+            "detach(): Void",
+            "Void",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Lets this Future run without awaiting it. Its failure is still reported as an unhandled error."
+        ),
+        new TypeMember(
+            "Future",
+            "then",
+            "method",
+            "then(callback: Any): Void",
+            "Void",
+            List.of(
+                new NativeParameter("callback", "Any", false, "A fun(Result<T, Error>): Void.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Calls callback with this Future's Result<T, Error> once it completes. The callback is always queued on the host scheduler, never run inline, even when the Future is already complete."
         ),
         new TypeMember(
             "String",

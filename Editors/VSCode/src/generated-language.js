@@ -1478,6 +1478,11 @@ module.exports = {
       "documentation": "Extensible Froglet error base type exposed to catch blocks and runtime.error handlers. User classes may extend Error."
     },
     {
+      "name": "Future",
+      "kind": "builtin",
+      "documentation": "A value that is not ready yet, such as what an async function returns: await it for its T, or then(fun(result)) for its Result<T, Error>. Made by Future.resolved, Future.failed and Future.from."
+    },
+    {
       "name": "Disposable",
       "kind": "builtin",
       "documentation": "Resource cleanup contract. Implementing classes must define dispose() with no parameters and may be used by using blocks."
@@ -1589,6 +1594,44 @@ module.exports = {
       "mayAllocate": false,
       "documentation": "Source file path associated with the error.",
       "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Future",
+      "name": "detach",
+      "kind": "method",
+      "signature": "detach(): Void",
+      "returnType": "Void",
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Lets this Future run without awaiting it. Its failure is still reported as an unhandled error.",
+      "parameters": [],
+      "isVariadic": false,
+      "module": "std",
+      "interfaceFileName": "std.fleti",
+      "isWritable": false
+    },
+    {
+      "type": "Future",
+      "name": "then",
+      "kind": "method",
+      "signature": "then(callback: Any): Void",
+      "returnType": "Void",
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Calls callback with this Future's Result<T, Error> once it completes. The callback is always queued on the host scheduler, never run inline, even when the Future is already complete.",
+      "parameters": [
+        {
+          "name": "callback",
+          "type": "Any",
+          "optional": false,
+          "variadic": false,
+          "description": "A fun(Result<T, Error>): Void."
+        }
+      ],
       "isVariadic": false,
       "module": "std",
       "interfaceFileName": "std.fleti",

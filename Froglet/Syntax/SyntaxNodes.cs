@@ -412,9 +412,16 @@ public sealed class ForStatementSyntax(
     SyntaxToken inKeyword,
     ExpressionSyntax collection,
     SyntaxToken closeParenthesisToken,
-    BlockStatementSyntax body) : StatementSyntax
+    BlockStatementSyntax body,
+    SyntaxToken? awaitKeyword = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.ForStatement;
+
+    /// <summary>
+    /// The contextual <c>await</c> of <c>for await (item in source)</c>, which awaits each item of an asynchronous
+    /// source such as a std.sync Channel (A8).
+    /// </summary>
+    public SyntaxToken? AwaitKeyword { get; } = awaitKeyword;
 
     public SyntaxToken ForKeyword { get; } = forKeyword;
 
@@ -707,9 +714,16 @@ public sealed class FunctionDeclarationSyntax(
     SyntaxToken? externLibrary = null,
     SyntaxToken? externAsKeyword = null,
     SyntaxToken? externSymbol = null,
-    TypeParameterListSyntax? typeParameters = null) : StatementSyntax
+    TypeParameterListSyntax? typeParameters = null,
+    SyntaxToken? asyncKeyword = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.FunctionDeclaration;
+
+    /// <summary>The contextual <c>async</c> modifier. A function that awaits is async without it (A8).</summary>
+    public SyntaxToken? AsyncKeyword { get; } = asyncKeyword;
+
+    /// <summary>Whether the declaration is marked <c>async</c>.</summary>
+    public bool IsAsync => AsyncKeyword is not null;
 
     /// <summary>The contextual <c>extern</c> keyword of <c>extern "lib" fun name(...): T</c>.</summary>
     public SyntaxToken? ExternKeyword { get; } = externKeyword;
@@ -766,8 +780,9 @@ public sealed class FunctionDeclarationSyntax(
     public bool HasBody => Body is not null;
 
     public override TextSpan Span => TextSpan.FromBounds(
-        ExternKeyword?.Span.Start ?? OverrideKeyword?.Span.Start ?? AbstractKeyword?.Span.Start ??
-            StaticKeyword?.Span.Start ?? FunKeyword.Span.Start,
+        Math.Min(AsyncKeyword?.Span.Start ?? int.MaxValue,
+            ExternKeyword?.Span.Start ?? OverrideKeyword?.Span.Start ?? AbstractKeyword?.Span.Start ??
+            StaticKeyword?.Span.Start ?? FunKeyword.Span.Start),
         Body?.Span.End ?? ExternSymbol?.Span.End ?? ReturnType?.Span.End ?? CloseParenthesisToken.Span.End);
 }
 
@@ -812,9 +827,16 @@ public sealed class EventDeclarationSyntax(
     SyntaxToken onKeyword,
     IReadOnlyList<SyntaxToken> pathSegments,
     IReadOnlyList<ParameterSyntax> parameters,
-    BlockStatementSyntax body) : StatementSyntax
+    BlockStatementSyntax body,
+    SyntaxToken? asyncKeyword = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.EventDeclaration;
+
+    /// <summary>The contextual <c>async</c> written before the body; a handler that awaits requires it (A8).</summary>
+    public SyntaxToken? AsyncKeyword { get; } = asyncKeyword;
+
+    /// <summary>Whether the handler is declared <c>async</c>.</summary>
+    public bool IsAsync => AsyncKeyword is not null;
 
     public SyntaxToken OnKeyword { get; } = onKeyword;
 

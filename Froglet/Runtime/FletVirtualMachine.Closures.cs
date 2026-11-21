@@ -6,19 +6,11 @@ namespace Froglet.Runtime;
 
 public sealed partial class FletVirtualMachine : IFletCallbackInvoker
 {
-    /// <summary>
-    /// Calls a function value this virtual machine built — a callback a native module was handed — once module
-    /// initialization has completed. A value built by another runtime is refused with the code a Froglet call
-    /// uses for the same mistake.
-    /// </summary>
-    /// <remarks>
-    /// Call it from the thread that drains the host scheduler, between executions: a native function running
-    /// inside this VM must not call back into it.
-    /// </remarks>
-    public FletExecutionResult InvokeFunctionValue(
+    // The public InvokeFunctionValue (FletVirtualMachine.Futures.cs) runs this, then the continuations it queued.
+    private FletExecutionResult InvokeFunctionValueBody(
         FletValue function,
         ReadOnlySpan<FletValue> arguments,
-        FletExecutionOptions? options = null)
+        FletExecutionOptions? options)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         FletExecutionOptions executionOptions = ValidateOptions(options);

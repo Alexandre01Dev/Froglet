@@ -60,7 +60,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
 
     public bool IsInitialized => _isInitialized;
 
-    public FletExecutionResult Execute(FletExecutionOptions? options = null)
+    // The public Execute (FletVirtualMachine.Futures.cs) runs this, then the continuations it queued.
+    private FletExecutionResult ExecuteModuleBody(FletExecutionOptions? options)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         FletExecutionOptions executionOptions = ValidateOptions(options);
@@ -83,10 +84,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         }
     }
 
-    public FletExecutionResult InvokeEvent(
+    // The public InvokeEvent (FletVirtualMachine.Futures.cs) runs this, then the continuations it queued.
+    private FletExecutionResult InvokeEventBody(
         string eventName,
         ReadOnlySpan<FletValue> arguments,
-        FletExecutionOptions? options = null)
+        FletExecutionOptions? options)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(eventName);
@@ -157,11 +159,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         FletExecutionOptions? options = null) =>
         InvokeEvent(eventName, ReadOnlySpan<FletValue>.Empty, options);
 
-    /// <summary>Invokes a named Froglet function after module initialization.</summary>
-    public FletExecutionResult InvokeFunction(
+    // The public InvokeFunction (FletVirtualMachine.Futures.cs) runs this, then the continuations it queued.
+    private FletExecutionResult InvokeFunctionBody(
         string functionName,
         ReadOnlySpan<FletValue> arguments,
-        FletExecutionOptions? options = null)
+        FletExecutionOptions? options)
     {
         ObjectDisposedException.ThrowIf(_isDisposed, this);
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
@@ -529,6 +531,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         break;
                     case OpCode.CreateCollection:
                         error = ExecuteCreateCollection(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
+                        break;
+                    case OpCode.CreateFuture or OpCode.CompleteFuture or OpCode.CompletedFuture or OpCode.FutureThen:
+                        error = ExecuteFutureInstruction(instruction);
                         if (error is not null)
                             throw new FletVmErrorException(error);
                         break;

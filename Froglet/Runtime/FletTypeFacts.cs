@@ -102,11 +102,13 @@ public static partial class FletTypeFacts
     /// <remarks>
     /// The named built-ins, every name and alias of the numeric table (<c>Int</c>, <c>Byte</c> and <c>Float</c>
     /// included), and <see cref="Result"/>, which the compiler resolves through its prelude enum rather than through
-    /// <see cref="IsBuiltIn"/> but which a user writes exactly like any other built-in. <c>Future</c> and
-    /// <c>Never</c> are absent on purpose: the checker produces them, a source file cannot name them.
+    /// <see cref="IsBuiltIn"/> but which a user writes exactly like any other built-in, and <see cref="Future"/>,
+    /// which A8 made writable so a signature, a field or a <c>Future.from</c> executor can name it. <c>Never</c> is
+    /// absent on purpose: the checker produces it, a source file cannot name it.
     /// </remarks>
     public static IReadOnlyList<string> BuiltInTypeNames { get; } =
-        [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result, .. ElementCollectionNames, .. KeyedCollectionNames];
+        [.. NamedBuiltInTypes, .. NumericTypesByName.Keys, Result, Future, .. ElementCollectionNames,
+            .. KeyedCollectionNames];
 
     /// <summary>
     /// Gets how many type arguments a built-in generic takes when written with them, or zero for a type that
@@ -114,7 +116,8 @@ public static partial class FletTypeFacts
     /// </summary>
     public static int GetTypeArgumentCount(string baseTypeName) => baseTypeName switch
     {
-        List or Optional or Set or Deque or PriorityQueue or PersistentList or SortedSet or SlotMap or ReadList => 1,
+        List or Optional or Set or Deque or PriorityQueue or PersistentList or SortedSet or SlotMap or ReadList or
+            Future => 1,
         Map or Result or PersistentMap or SortedMap or ReadMap => 2,
         _ => 0
     };
@@ -137,7 +140,8 @@ public static partial class FletTypeFacts
             TryGetMapTypes(nonNullableTypeName, out _, out _) ||
             TryGetResultTypes(nonNullableTypeName, out _, out _) ||
             IsElementCollectionType(nonNullableTypeName) ||
-            TryGetKeyedCollectionType(nonNullableTypeName, out _, out _, out _);
+            TryGetKeyedCollectionType(nonNullableTypeName, out _, out _, out _) ||
+            IsFutureTypeName(nonNullableTypeName);
     }
 
     /// <summary>Returns whether a type explicitly permits the absence of a value.</summary>
@@ -320,6 +324,8 @@ public static partial class FletTypeFacts
             return collectionName;
         if (TryGetKeyedCollectionType(nonNullableTypeName, out string keyedName, out _, out _))
             return keyedName;
+        if (IsFutureTypeName(nonNullableTypeName))
+            return Future;
         return nonNullableTypeName;
     }
 
@@ -425,6 +431,8 @@ public static partial class FletTypeFacts
             return value.AsObject().ClassDefinition.IsAssignableTo(targetTypeName);
         if (value.Kind == FletValueKind.Record)
             return false; // Record identity needs the compiled module's definition table.
+        if (IsFutureTypeName(targetTypeName))
+            return value.Kind == FletValueKind.Future; // What it will carry is checked when it completes.
 
         return IsTypeAssignableTo(GetTypeName(value), targetTypeName);
     }
@@ -476,6 +484,8 @@ public static partial class FletTypeFacts
         }
         if (TryGetElementCollectionAssignability(sourceTypeName, targetTypeName, out bool collectionAssignable))
             return collectionAssignable;
+        if (TryGetFutureAssignability(sourceTypeName, targetTypeName, out bool futureAssignable))
+            return futureAssignable;
         if (targetTypeName == Number)
             return IsNumericType(sourceTypeName);
         if (TryGetNumericType(sourceTypeName, out FletNumericType? sourceNumericType) &&

@@ -1,0 +1,202 @@
+// std.sync: coordination between async functions that share one thread (FROGLET_SPEC.md §10.2).
+//
+// Nothing here blocks and nothing here locks. A task that has to wait suspends on a Future, and whoever frees
+// what it waits for completes that Future; the continuation then runs on the scheduler, never inline. Waiters
+// are served first in, first out.
+
+/// One step of an asynchronous source: a value, or the end. `for await (item in source)` reads `done` and
+/// `value` from what `source.next()` yields.
+export record Received { value: Any?, done: Bool }
+
+/// The right to proceed that a Semaphore hands out. Releasing it twice releases it once; `using` releases it
+/// on every way out of the block, awaits included.
+export class Permit : Disposable {
+    var owner: Semaphore? = null;
+
+    init(owner: Semaphore) {
+        this.owner = owner;
+    }
+
+    /// Gives the permit back to its Semaphore, which hands it to the longest waiter if there is one.
+    fun release() {
+        Semaphore? semaphore = this.owner;
+        if (semaphore != null) {
+            this.owner = null;
+            semaphore.release();
+        }
+    }
+
+    fun dispose() {
+        this.release();
+    }
+}
+
+/// A counter of permits and a queue of the tasks waiting for one: at most `permits` tasks hold one at a time.
+///
+///     var gate = Semaphore(2);
+///     using var permit = await gate.acquire() { ... }
+export class Semaphore {
+    var available: Int = 0;
+    var waiters: Deque;
+
+    init(permits: Int) {
+        if (permits < 0) {
+            throw Error("SyncError", "A Semaphore starts with zero or more permits.");
+        }
+        this.available = permits;
+        this.waiters = Deque();
+    }
+
+    /// A Permit now if one is free, otherwise once a holder releases one.
+    fun acquire(): Future<Permit> {
+        if (this.available > 0) {
+            this.available = this.available - 1;
+            return Future.resolved(Permit(this));
+        }
+        var waiters = this.waiters;
+        return Future.from(fun(complete) { waiters.pushBack(complete); });
+    }
+
+    /// A Permit if one is free right now, else null; never waits.
+    fun tryAcquire(): Permit? {
+        if (this.available == 0) {
+            return null;
+        }
+        this.available = this.available - 1;
+        return Permit(this);
+    }
+
+    /// Hands a permit to the longest waiter, or makes it free. Permit.release and dispose call it.
+    fun release() {
+        if (this.waiters.length > 0) {
+            var next = this.waiters.popFront();
+            next(Ok(Permit(this)));
+            return;
+        }
+        this.available = this.available + 1;
+    }
+
+    /// How many permits are free.
+    fun permits(): Int {
+        return this.available;
+    }
+
+    /// How many tasks wait for a permit.
+    fun waiting(): Int {
+        return this.waiters.length;
+    }
+}
+
+/// A queue between tasks: `send` puts a value in, `receive` takes one out in order and waits while it is empty.
+/// `Channel()` is unbounded; `Channel(capacity: n)` holds at most n values and makes `send` wait while full.
+/// After `close()`, sending fails and receiving drains what is left, then ends.
+///
+///     for await (message in channel) { ... }
+export class Channel {
+    var capacity: Int = 0;
+    var items: Deque;
+    var receivers: Deque;
+    var senders: Deque;
+    var closed: Bool = false;
+
+    init(capacity: Int = 0) {
+        if (capacity < 0) {
+            throw Error("SyncError", "A Channel's capacity is 0, for unbounded, or more.");
+        }
+        this.capacity = capacity;
+        this.items = Deque();
+        this.receivers = Deque();
+        this.senders = Deque();
+    }
+
+    /// Puts a value in. Completes at once while there is room or a receiver waiting, otherwise once a receiver
+    /// makes room; fails with ChannelClosed if the Channel is closed, or closes while the value waits.
+    fun send(value): Future<Void> {
+        if (this.closed) {
+            return Future.failed(Error("ChannelClosed", "This Channel is closed."));
+        }
+        if (this.receivers.length > 0) {
+            var receiver = this.receivers.popFront();
+            receiver(Ok(Received(value: value, done: false)));
+            return Future.resolved(null);
+        }
+        if (this.capacity == 0 || this.items.length < this.capacity) {
+            this.items.pushBack(value);
+            return Future.resolved(null);
+        }
+        var senders = this.senders;
+        return Future.from(fun(complete) { senders.pushBack([value, complete]); });
+    }
+
+    /// Puts a value in if there is room or a receiver waiting right now; never waits.
+    fun trySend(value): Bool {
+        if (this.closed) {
+            return false;
+        }
+        if (this.receivers.length > 0 || this.capacity == 0 || this.items.length < this.capacity) {
+            var ignored = this.send(value);
+            return true;
+        }
+        return false;
+    }
+
+    /// The next value, or the end once the Channel is closed and empty: what `for await` reads.
+    fun next(): Future<Received> {
+        if (this.items.length > 0) {
+            var item = this.items.popFront();
+            this.admitWaitingSender();
+            return Future.resolved(Received(value: item, done: false));
+        }
+        if (this.closed) {
+            return Future.resolved(Received(value: null, done: true));
+        }
+        var receivers = this.receivers;
+        return Future.from(fun(complete) { receivers.pushBack(complete); });
+    }
+
+    /// The next value; fails with ChannelClosed once the Channel is closed and empty. Left unannotated so a
+    /// value of any type, null included, comes back as it was sent.
+    fun receive() {
+        var step = await this.next();
+        if (step.done) {
+            throw Error("ChannelClosed", "This Channel is closed and empty.");
+        }
+        return step.value;
+    }
+
+    /// Ends the Channel: waiting receivers see the end, waiting senders fail, buffered values stay readable.
+    fun close() {
+        if (this.closed) {
+            return;
+        }
+        this.closed = true;
+        while (this.receivers.length > 0) {
+            var receiver = this.receivers.popFront();
+            receiver(Ok(Received(value: null, done: true)));
+        }
+        while (this.senders.length > 0) {
+            var waiting = this.senders.popFront();
+            var complete = waiting[1];
+            complete(Err(Error("ChannelClosed", "This Channel was closed before the value could be sent.")));
+        }
+    }
+
+    /// How many values are buffered.
+    fun size(): Int {
+        return this.items.length;
+    }
+
+    fun isClosed(): Bool {
+        return this.closed;
+    }
+
+    fun admitWaitingSender() {
+        if (this.senders.length == 0) {
+            return;
+        }
+        var waiting = this.senders.popFront();
+        this.items.pushBack(waiting[0]);
+        var complete = waiting[1];
+        complete(Ok(null));
+    }
+}

@@ -133,6 +133,18 @@ native type Error {
     native property message: String;
 }
 
+native type Future {
+
+    /// Lets this Future run without awaiting it. Its failure is still reported as an unhandled error.
+    /// Real-time: safe. Allocation: none.
+    native fun detach(): Void;
+
+    /// Calls callback with this Future's Result<T, Error> once it completes. The callback is always queued on the host scheduler, never run inline, even when the Future is already complete.
+    /// @param callback A fun(Result<T, Error>): Void.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun then(callback: Any): Void;
+}
+
 native type List {
 
     /// Appends a value to this List.

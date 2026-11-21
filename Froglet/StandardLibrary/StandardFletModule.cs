@@ -58,7 +58,45 @@ public sealed class StandardFletModule : IFletModule
         RegisterSortedMapMembers(module);
         RegisterSlotMapMembers(module);
         RegisterErrorMembers(module);
+        RegisterFutureMembers(module);
     }
+
+    // Future.resolved, Future.failed and Future.from are compiler built-ins (a type offers no statics through the
+    // module builder); then and detach are members, so a receiver typed Any reaches them at runtime too. A
+    // receiver statically typed Future<T> has its then compiled directly to the FutureThen opcode.
+    private static void RegisterFutureMembers(FletModuleBuilder module)
+    {
+        module.NativeMethod(FletTypeFacts.Future, "then", 1, 1, FutureThen, false, true,
+            Method(
+                "Calls callback with this Future's Result<T, Error> once it completes. The callback is always queued " +
+                "on the host scheduler, never run inline, even when the Future is already complete.",
+                FletTypeFacts.Void,
+                Parameter("callback", FletTypeFacts.Any, "A fun(Result<T, Error>): Void.")));
+        module.NativeMethod(FletTypeFacts.Future, "detach", 0, 0, FutureDetach, true, false,
+            Method(
+                "Lets this Future run without awaiting it. Its failure is still reported as an unhandled error.",
+                FletTypeFacts.Void));
+    }
+
+    private static FletCallResult FutureThen(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletValue callback = arguments[1];
+        if (callback.Kind != FletValueKind.Function || callback.AsClosure().Owner is not { } runtime)
+        {
+            return FletCallResult.Failure("FLET2028",
+                "then needs a function built by the Froglet virtual machine; async code does not run on typed IL.");
+        }
+
+        runtime.AttachContinuation(arguments[0].AsFuture(), callback);
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult FutureDetach(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.Null);
 
     /// <summary>
     /// The globals of FROGLET_SPEC.md §13 beyond print and str. Their rules live in

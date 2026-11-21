@@ -46,6 +46,10 @@ public static class FrogletBuiltInTypes
         [FletTypeFacts.Deque] = new("Deque<T>",
             "A mutable double-ended queue, such as `Deque<Int>()`: push and pop at both ends in O(1). It is also the " +
             "queue: `pushBack` then `popFront`."),
+        [FletTypeFacts.Future] = new("Future<T>",
+            "A value that is not ready yet, such as what an async function returns: `await` it for its `T`, or " +
+            "`then(fun(result) { ... })` for its `Result<T, Error>`. Make one with `Future.resolved`, " +
+            "`Future.failed` or `Future.from`."),
         [FletTypeFacts.PriorityQueue] = new("PriorityQueue<T>",
             "A mutable min-heap, such as `PriorityQueue<Job>()`: `push(item, priority)`, and `pop()` returns the " +
             "lowest priority first, ties in push order."),

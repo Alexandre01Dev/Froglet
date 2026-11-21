@@ -51,7 +51,7 @@ internal sealed partial class Parser
             functionReturnType: returnType);
     }
 
-    private AnonymousFunctionExpressionSyntax ParseAnonymousFunction()
+    private AnonymousFunctionExpressionSyntax ParseAnonymousFunction(SyntaxToken? asyncKeyword = null)
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken open = MatchToken(SyntaxKind.OpenParenthesisToken);
@@ -75,10 +75,10 @@ internal sealed partial class Parser
         {
             SyntaxToken arrow = NextToken();
             return new AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, returnType,
-                null, arrow, ParseExpression());
+                null, arrow, ParseExpression(), asyncKeyword);
         }
         BlockStatementSyntax body = ParseBlockStatement();
         return new AnonymousFunctionExpressionSyntax(keyword, open, parameters, close, colon, returnType,
-            body, null, null);
+            body, null, null, asyncKeyword);
     }
 }

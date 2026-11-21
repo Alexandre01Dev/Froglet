@@ -159,7 +159,7 @@ internal sealed partial class BytecodeCompiler
         AnalyzeReferenceAliasLifetimes();
 
         if (_diagnostics.Count > 0)
-            return new FletCompilationResult(null, _diagnostics.ToArray(), _sourceGraph.Features);
+            return new FletCompilationResult(null, [.. _diagnostics, .. _warnings], _sourceGraph.Features);
 
         FletFunction[] functions = _functionBuilders
             .Select(function => function.ToFunction(CreateErasingNormalizer(GetTypeParameterScope(function))))
@@ -179,7 +179,7 @@ internal sealed partial class BytecodeCompiler
             _eventBuilders.Select(function => function.ToEventHandler()).ToArray(),
             _externs.ToArray(),
             BuildDebugInfo(functions));
-        return new FletCompilationResult(module, Array.Empty<Diagnostic>(), _sourceGraph.Features);
+        return new FletCompilationResult(module, _warnings.ToArray(), _sourceGraph.Features);
     }
 
     private void LinkTypeImports()
@@ -470,6 +470,8 @@ internal sealed partial class BytecodeCompiler
                 CompileExpressionStatement(expressionStatement);
                 break;
             default:
+                if (TryCompileLoweredAsyncStatement(statement))
+                    break;
                 Report("FLET9001", $"Unsupported statement node '{statement.Kind}'.", statement.Span);
                 break;
         }
@@ -483,6 +485,7 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         ValidateDiscardedPersistentUpdate(statement);
+        ReportIgnoredFuture(statement.Expression);
         if (statement.Expression is AssignmentExpressionSyntax assignment)
         {
             CompileAssignmentExpression(assignment, valueRequired: false);
@@ -550,7 +553,8 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.IsMapType(inferredExpressionType) ||
             FletTypeFacts.IsElementCollectionType(inferredExpressionType) ||
             FletTypeFacts.TryGetKeyedCollectionType(inferredExpressionType, out _, out _, out _) ||
-            FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _);
+            FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _) ||
+            FletTypeFacts.IsFutureTypeName(inferredExpressionType);
         string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.LengthUnit
                 ? inferredExpressionType
@@ -945,13 +949,15 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        (TypeReferenceSyntax? effectiveReturnType, BlockStatementSyntax? effectiveBody) = PrepareFunctionSignature(
+            function.IsAsync, function.ReturnType, function.Body, name, function.Span);
         FunctionBuilder builder = new(
             _functionBuilders.Count,
             function.Identifier.Text,
             function.Parameters,
-            function.Body!,
+            effectiveBody!,
             _currentModule,
-            function.ReturnType);
+            effectiveReturnType);
         IReadOnlyList<string> typeParameters =
             ValidateTypeParameterList(function.TypeParameters, $"function '{name}'");
         if (typeParameters.Count > 0)
@@ -1627,6 +1633,8 @@ internal sealed partial class BytecodeCompiler
         if (method.IsStatic && (method.IsAbstract || method.IsOverride || classBuilder.IsInterface))
             Report("FLET1437", $"Static method '{classBuilder.Name}.{name}' cannot be abstract or override.", method.Span);
 
+        (TypeReferenceSyntax? methodReturnType, BlockStatementSyntax? methodBody) = PrepareFunctionSignature(
+            method.IsAsync, method.ReturnType, method.Body, $"{classBuilder.Name}.{name}", method.Span);
         FunctionBuilder? implementation = null;
         if (method.HasBody)
         {
@@ -1634,9 +1642,9 @@ internal sealed partial class BytecodeCompiler
                 _functionBuilders.Count,
                 $"{classBuilder.Name}.{name}",
                 method.Parameters,
-                method.Body!,
+                methodBody!,
                 classBuilder.Module,
-                method.ReturnType,
+                methodReturnType,
                 declaringClass: classBuilder,
                 isStatic: method.IsStatic);
             _functionBuilders.Add(implementation);
@@ -1645,7 +1653,7 @@ internal sealed partial class BytecodeCompiler
             (method.IsStatic ? classBuilder.DeclaredStaticMethods : classBuilder.DeclaredMethods).Add(name, new MethodBuilder(
                 name,
                 method.Parameters,
-                method.ReturnType,
+                methodReturnType,
                 implementation,
                 classBuilder.IsInterface || method.IsAbstract,
                 method.IsOverride,
@@ -1784,12 +1792,22 @@ internal sealed partial class BytecodeCompiler
         }
 
         IReadOnlyList<string> parameterTypes = ResolveEventHandlerParameterTypes(eventDeclaration, contract);
+        if (eventDeclaration.IsAsync && contract?.IsRealTime == true)
+        {
+            Report("FLET1967",
+                $"Event '{eventName}' runs in real time, so its handler cannot be async: a real-time handler " +
+                "finishes within its frame.", eventDeclaration.AsyncKeyword!.Span);
+        }
+        (TypeReferenceSyntax? handlerReturnType, BlockStatementSyntax? handlerBody) = PrepareFunctionSignature(
+            eventDeclaration.IsAsync, null, eventDeclaration.Body, $"<event {eventName}>", eventDeclaration.Span,
+            isEventHandler: true);
         FunctionBuilder builder = new(
             _functionBuilders.Count,
             $"<event {eventName}>",
             eventDeclaration.Parameters,
-            eventDeclaration.Body,
+            handlerBody!,
             _currentModule,
+            handlerReturnType,
             eventName: eventName,
             eventSpan: eventDeclaration.Span,
             isRealTime: contract?.IsRealTime ?? false,
@@ -2163,6 +2181,7 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileDeferStatement(DeferStatementSyntax deferStatement)
     {
+        ReportIgnoredFuture(deferStatement.Expression);
         _deferredScopes[^1].Add(deferStatement.Expression);
     }
 
@@ -2572,6 +2591,11 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileForStatement(ForStatementSyntax forStatement)
     {
+        if (forStatement.AwaitKeyword is not null)
+        {
+            ReportMisplacedAwait(forStatement.AwaitKeyword);
+            return;
+        }
         if (forStatement.Collection is RangeExpressionSyntax range)
         {
             CompileRangeForStatement(forStatement, range);
@@ -2866,6 +2890,8 @@ internal sealed partial class BytecodeCompiler
                 CompileMapExpression(map);
                 break;
             default:
+                if (TryCompileLoweredAsyncExpression(expression))
+                    break;
                 Report("FLET9002", $"Unsupported expression node '{expression.Kind}'.", expression.Span);
                 Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), expression.Span);
                 break;
@@ -3581,6 +3607,8 @@ internal sealed partial class BytecodeCompiler
     private void CompileCallExpression(CallExpressionSyntax call, string? expectedType = null)
     {
         if (TryCompileInferredCollectionConstruction(call))
+            return;
+        if (TryCompileFutureCall(call, expectedType))
             return;
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
@@ -5317,7 +5345,7 @@ internal sealed partial class BytecodeCompiler
             symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
         NameExpressionSyntax name when TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) &&
             function is not null => InferFunctionType(function.Parameters, function.ReturnType, function.Module),
-        AnonymousFunctionExpressionSyntax anonymous => InferFunctionType(anonymous.Parameters, anonymous.ReturnType),
+        AnonymousFunctionExpressionSyntax anonymous => InferLambdaType(anonymous),
         AssignmentExpressionSyntax assignment
             when TryLookupVariable(assignment.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? InferExpressionType(assignment.Expression),
@@ -5346,6 +5374,7 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call when TryGetInferredCollectionConstruction(call, out string inferredCollection) =>
             inferredCollection,
         CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),
+        CallExpressionSyntax call when TryInferFutureCallType(call, out string futureCallType) => futureCallType,
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: NameExpressionSyntax name } call
             when TryResolveRecord(name.IdentifierToken.Text, out RecordBuilder? recordBuilder) &&
@@ -5379,7 +5408,7 @@ internal sealed partial class BytecodeCompiler
         MapExpressionSyntax map => InferMapExpressionType(map),
         CallExpressionSyntax { Target: MemberAccessExpressionSyntax memberAccess } call =>
             InferMethodCallType(call, memberAccess),
-        _ => FletTypeFacts.Any
+        _ => InferLoweredAsyncExpressionType(expression)
     };
 
     private string InferMemberAccessType(MemberAccessExpressionSyntax memberAccess)
@@ -6239,7 +6268,8 @@ internal sealed partial class BytecodeCompiler
         public BlockStatementSyntax Body { get; } = body;
 
         public bool MayCreateClosures { get; } = body.DescendantsAndSelf().Any(node =>
-            node is AnonymousFunctionExpressionSyntax or FunctionDeclarationSyntax);
+            node is AnonymousFunctionExpressionSyntax or FunctionDeclarationSyntax or IFletClosureCreatingSyntax ||
+            IsFutureFromCall(node));
 
         public ModuleState Module { get; } = module;
 

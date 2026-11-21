@@ -865,7 +865,8 @@ public sealed class FletExtensionLowerer
                         function.ExternLibrary,
                         function.ExternAsKeyword,
                         function.ExternSymbol,
-                        function.TypeParameters);
+                        function.TypeParameters,
+                        function.AsyncKeyword);
             }
             case ConstructorDeclarationSyntax constructor:
             {
@@ -888,7 +889,8 @@ public sealed class FletExtensionLowerer
                         eventDeclaration.OnKeyword,
                         eventDeclaration.PathSegments,
                         eventDeclaration.Parameters,
-                        body);
+                        body,
+                        eventDeclaration.AsyncKeyword);
             }
             case VariableDeclarationSyntax variable when variable.Initializer is not null:
             {
@@ -945,7 +947,8 @@ public sealed class FletExtensionLowerer
                             forStatement.InKeyword,
                             collection,
                             forStatement.CloseParenthesisToken,
-                            body);
+                            body,
+                            forStatement.AwaitKeyword);
             }
             case UsingStatementSyntax usingStatement:
             {
@@ -1059,7 +1062,7 @@ public sealed class FletExtensionLowerer
                     ? anonymous
                     : new AnonymousFunctionExpressionSyntax(anonymous.FunKeyword, anonymous.OpenParenthesisToken,
                         anonymous.Parameters, anonymous.CloseParenthesisToken, anonymous.ReturnTypeColonToken,
-                        anonymous.ReturnType, body, anonymous.ArrowToken, value);
+                        anonymous.ReturnType, body, anonymous.ArrowToken, value, anonymous.AsyncKeyword);
             }
             case ExtensionExpressionSyntax extension:
             {
@@ -1119,6 +1122,13 @@ public sealed class FletExtensionLowerer
                 return ReferenceEquals(operand, propagation.Expression)
                     ? propagation
                     : new ResultPropagationExpressionSyntax(operand, propagation.QuestionToken);
+            }
+            case AwaitExpressionSyntax awaitExpression:
+            {
+                ExpressionSyntax operand = RewriteExpression(awaitExpression.Operand, depth);
+                return ReferenceEquals(operand, awaitExpression.Operand)
+                    ? awaitExpression
+                    : new AwaitExpressionSyntax(awaitExpression.AwaitKeyword, operand);
             }
             case UnaryExpressionSyntax unary:
             {

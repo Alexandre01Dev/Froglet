@@ -171,5 +171,8 @@ public enum SyntaxKind
     TypeKeyword,
     NewtypeDeclaration,
     RecordPattern,
-    RecordFieldPattern
+    RecordFieldPattern,
+    AwaitExpression,
+    /// <summary>A node the compiler builds while lowering async code; never produced by the parser.</summary>
+    LoweredAsyncNode
 }
