@@ -110,11 +110,8 @@ it, through a closure, or through a second variable holding the same object. Eve
 
 `Tests/Froglet.Tests/ReferenceSafetyTests.cs`: 48 tests, a rejecting and an accepting case for every rule and code,
 the mechanical `FLET1211` fixes applied and re-run, and the accepted programs executed on the VM. With
-`-p:SkipNativeEngineBuild=true`: the Froglet project builds with no warning; on `lillyframe/main` at `4abfb94d` plus
-this branch, all 2150 Froglet tests passed. After merging `lillyframe/main` at `e351b56d`, 2291 tests pass outside the
-debugger classes and the failures are all pre-existing — they reproduce on a clean copy of `e351b56d` without this
-branch: persistent-collection equality (`PersistentCollectionTests` ×3, `CollectionGenericsTests` ×2,
-`CorpusTests` `collections-persistent` ×2, `MemoryModelTests.StructuralTraversal_…`), every `DebuggerTests` and
-`DebugAdapterTests` case (one leaves a program running and hangs the test host), and the language server's
-`The_very_first_analysis_of_a_session_is_already_under_budget` (95–101 ms against 50 ms on both trees). The other 172
-language-server tests pass; the VS Code editor tests (149) and `Editors/Language` metadata checks pass.
+`-p:SkipNativeEngineBuild=true`, on this branch merged with `lillyframe/main` at `8bbdd6a3`: the Froglet project builds
+with no warning, all 2319 Froglet tests pass, the VS Code editor tests (149) and the `Editors/Language` metadata checks
+pass, and 172 of the 173 language-server tests pass. The one that does not,
+`The_very_first_analysis_of_a_session_is_already_under_budget`, measures 95–104 ms against its 50 ms budget on a clean
+copy of `lillyframe/main` too, without this branch, on a loaded machine.
