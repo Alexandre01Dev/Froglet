@@ -199,6 +199,13 @@ internal static class KernelCatalog
             [C("map-string.c", "C by hand, hash table", CStyle.Idiomatic, "FNV-1a open addressing; the key formatted on the stack, copied only when inserted.")],
             150_000),
 
+        Kernel(
+            "ecs", CollectionsAspect,
+            "core.ecs, the pure-Froglet entity-component-system: 256 particles with a position, a velocity and a lifetime, topped up by a spawner, moved by a two-component query and despawned while their query iterates, for `iterations` frames.",
+            "The same ECS: `List`s of `sealed record`s per component, a sparse set per component, an interface per system.",
+            [C("ecs.c", "C by hand", CStyle.Idiomatic, "The same ECS: arrays of structs, sparse sets of `int64_t`, systems through a table of function pointers.")],
+            40),
+
         // Classes, interfaces and structs.
         Kernel(
             "methods", ObjectsAspect,
@@ -336,6 +343,7 @@ internal static class KernelCatalog
         "strings" => CSharpCounterparts.Strings.Run,
         "string-build" => CSharpCounterparts.StringBuild.Run,
         "text" => CSharpCounterparts.Text.Run,
+        "ecs" => CSharpCounterparts.Ecs.Run,
         _ => throw new InvalidOperationException($"Kernel '{name}' has no C# counterpart.")
     };
 

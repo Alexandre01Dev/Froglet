@@ -733,4 +733,251 @@ internal static class CSharpCounterparts
             return ticks * 1000 + turns;
         }
     }
+
+    internal static class Ecs
+    {
+        private sealed record Position(double X, double Y);
+
+        private sealed record Velocity(double Dx, double Dy);
+
+        private sealed record Lifetime(long Frames);
+
+        private sealed class Column
+        {
+            internal readonly List<long> Members = [];
+            internal readonly List<long> Positions = [];
+
+            internal bool Holds(long index) => index < Positions.Count && Positions[(int)index] != 0;
+
+            internal void Insert(long index)
+            {
+                while (Positions.Count <= index)
+                    Positions.Add(0);
+                if (Positions[(int)index] != 0)
+                    return;
+                Members.Add(index);
+                Positions[(int)index] = Members.Count;
+            }
+
+            internal void Erase(long index)
+            {
+                if (!Holds(index))
+                    return;
+                int at = (int)Positions[(int)index] - 1;
+                long moved = Members[^1];
+                Members.RemoveAt(Members.Count - 1);
+                if (moved != index)
+                {
+                    Members[at] = moved;
+                    Positions[(int)moved] = at + 1;
+                }
+                Positions[(int)index] = 0;
+            }
+        }
+
+        private sealed class Swarm
+        {
+            internal readonly List<long> Generations = [];
+            internal readonly List<bool> Living = [];
+            internal readonly List<long> Vacant = [];
+            internal readonly List<Position> Positions = [];
+            internal readonly List<Velocity> Velocities = [];
+            internal readonly List<Lifetime> Lifetimes = [];
+            internal readonly Column Placed = new(), Moving = new(), Mortal = new();
+            internal readonly Column[] Columns;
+            internal long Capacity, Population, Seed = 2026, Spawned, Expired;
+
+            internal Swarm() => Columns = [Placed, Moving, Mortal];
+
+            private bool IsAlive(long index, long generation) =>
+                index >= 0 && index < Capacity && Living[(int)index] && Generations[(int)index] == generation;
+
+            private long Spawn()
+            {
+                long index;
+                if (Vacant.Count > 0)
+                {
+                    index = Vacant[^1];
+                    Vacant.RemoveAt(Vacant.Count - 1);
+                    Living[(int)index] = true;
+                }
+                else
+                {
+                    index = Capacity++;
+                    Generations.Add(1);
+                    Living.Add(true);
+                    while (Positions.Count < Capacity)
+                    {
+                        Positions.Add(new Position(0, 0));
+                        Velocities.Add(new Velocity(0, 0));
+                        Lifetimes.Add(new Lifetime(0));
+                    }
+                }
+                Population++;
+                return index;
+            }
+
+            internal void Despawn(long index, long generation)
+            {
+                if (!IsAlive(index, generation))
+                    return;
+                foreach (Column column in Columns)
+                    column.Erase(index);
+                Generations[(int)index]++;
+                Living[(int)index] = false;
+                Vacant.Add(index);
+                Population--;
+            }
+
+            private long Random(long bound)
+            {
+                Seed = (Seed * 1103515245 + 12345) % 2147483648;
+                return Seed / 65536 % bound;
+            }
+
+            internal void Launch()
+            {
+                long row = Spawn();
+                long generation = Generations[(int)row];
+                Positions[(int)row] = new Position(Random(1024), Random(1024));
+                Velocities[(int)row] = new Velocity(Random(129) - 64, Random(129) - 64);
+                Lifetimes[(int)row] = new Lifetime(8 + Random(48));
+                foreach (Column column in Columns)
+                {
+                    if (IsAlive(row, generation))
+                        column.Insert(row);
+                }
+                Spawned++;
+            }
+        }
+
+        private sealed class Query(Column[] columns)
+        {
+            private readonly List<long> _rows = [];
+
+            internal List<long> Begin()
+            {
+                _rows.Clear();
+                Column walked = columns[0];
+                foreach (Column column in columns)
+                {
+                    if (column.Members.Count < walked.Members.Count)
+                        walked = column;
+                }
+                foreach (long index in walked.Members)
+                {
+                    if (Matches(walked, index))
+                        _rows.Add(index);
+                }
+                return _rows;
+            }
+
+            private bool Matches(Column walked, long index)
+            {
+                foreach (Column column in columns)
+                {
+                    if (column != walked && !column.Holds(index))
+                        return false;
+                }
+                return true;
+            }
+        }
+
+        private interface ISystem
+        {
+            void Run();
+        }
+
+        private sealed class Spawner(Swarm swarm, long size) : ISystem
+        {
+            public void Run()
+            {
+                while (swarm.Population < size)
+                    swarm.Launch();
+            }
+        }
+
+        private sealed class Movement(Swarm swarm) : ISystem
+        {
+            private readonly Query _moving = new([swarm.Placed, swarm.Moving]);
+
+            public void Run()
+            {
+                const double step = 0.015625;
+                foreach (long index in _moving.Begin())
+                {
+                    int row = (int)index;
+                    Position p = swarm.Positions[row];
+                    Velocity v = swarm.Velocities[row];
+                    double x = p.X + v.Dx * step, y = p.Y + v.Dy * step, dx = v.Dx, dy = v.Dy;
+                    if (x < 0)
+                    {
+                        x = -x;
+                        dx = -dx;
+                    }
+                    else if (x >= 1024)
+                    {
+                        x = 2047 - x;
+                        dx = -dx;
+                    }
+                    if (y < 0)
+                    {
+                        y = -y;
+                        dy = -dy;
+                    }
+                    else if (y >= 1024)
+                    {
+                        y = 2047 - y;
+                        dy = -dy;
+                    }
+                    swarm.Positions[row] = new Position(x, y);
+                    if (dx != v.Dx || dy != v.Dy)
+                        swarm.Velocities[row] = new Velocity(dx, dy);
+                }
+            }
+        }
+
+        private sealed class Aging(Swarm swarm) : ISystem
+        {
+            private readonly Query _aging = new([swarm.Mortal]);
+
+            public void Run()
+            {
+                foreach (long index in _aging.Begin())
+                {
+                    int row = (int)index;
+                    long left = swarm.Lifetimes[row].Frames - 1;
+                    if (left <= 0)
+                    {
+                        swarm.Despawn(row, swarm.Generations[row]);
+                        swarm.Expired++;
+                    }
+                    else
+                    {
+                        swarm.Lifetimes[row] = new Lifetime(left);
+                    }
+                }
+            }
+        }
+
+        internal static long Run(int iterations)
+        {
+            Swarm swarm = new();
+            List<ISystem> schedule = [new Spawner(swarm, 256), new Movement(swarm), new Aging(swarm)];
+            for (int frame = 0; frame < iterations; frame++)
+            {
+                foreach (ISystem system in schedule)
+                    system.Run();
+            }
+
+            long quadrant = 0;
+            foreach (long index in swarm.Placed.Members)
+            {
+                Position p = swarm.Positions[(int)index];
+                if (p.X < 512 && p.Y < 512)
+                    quadrant++;
+            }
+            return swarm.Spawned * 1000000 + swarm.Expired * 1000 + quadrant;
+        }
+    }
 }
