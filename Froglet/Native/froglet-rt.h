@@ -929,7 +929,10 @@ FROGLET_MAYBE_UNUSED static void froglet_release_list(FrogletList *list) {
 }
 
 /* Stores a value the caller keeps: the slot takes its own count. */
-static inline void froglet_assign(FrogletValue *slot, FrogletValue value) {
+/* Always inlined, like release: once strings and maps joined the reference kinds, clang stopped inlining it,
+ * and every store of a dynamic value became a call that took a local's address — the optional kernel went
+ * from 0.47 ms to 0.96 ms. */
+static inline FROGLET_ALWAYS_INLINE void froglet_assign(FrogletValue *slot, FrogletValue value) {
     FrogletValue retained = froglet_retain(value);
     froglet_release(slot);
     *slot = retained;
@@ -1296,7 +1299,8 @@ static inline void froglet_list_clear(FrogletList *list) {
 }
 
 /* Answers a resolved field contract. The resolution itself was done by the compiler, once, per name. */
-static inline bool froglet_check_accepts(const FrogletFieldCheck *check, FrogletValue value) {
+/* Always inlined: the check is a static table, and inlined it folds to one kind test. */
+static inline FROGLET_ALWAYS_INLINE bool froglet_check_accepts(const FrogletFieldCheck *check, FrogletValue value) {
     if (value.kind == FROGLET_NULL)
         return check->nullable;
 
