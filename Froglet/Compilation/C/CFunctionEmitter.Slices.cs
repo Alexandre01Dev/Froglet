@@ -80,13 +80,19 @@ internal sealed partial class CFunctionEmitter
             TrySlicePart(index, state, depth - 1, 2, out reason) is not { } step)
             return false;
 
-        if (TryPlanSliceView(index, element!) is { } plan)
+        // The source can be read through its local only when the receiver is a loan of it: a local read for
+        // the last time was taken, and holds nothing any more.
+        int? lender = IsBorrowed(receiver) && _loanRoots.TryGetValue(receiver, out int root) && root == OriginOf(receiver)
+            ? root
+            : null;
+        if (TryPlanSliceView(index, element!, lender) is { } plan)
         {
-            string source = $"x{index}_source";
+            string source = plan.LentBy is { } keeper ? CTypeNames.LocalName(keeper) : $"x{index}_source";
             string first = $"x{index}_first";
             string count = $"x{index}_count";
             string stride = $"x{index}_step";
-            Declare(source, "FrogletValue", owned: true);
+            if (plan.LentBy is null)
+                Declare(source, "FrogletValue", owned: true);
             Declare(first, "int64_t", owned: false);
             Declare(count, "int64_t", owned: false);
             Declare(stride, "int64_t", owned: false);
@@ -99,9 +105,12 @@ internal sealed partial class CFunctionEmitter
                 .AppendLine(" : 1;");
             // A view only measured never reads where it starts or how it steps.
             _body.Append("    (void)").Append(first).Append("; (void)").Append(stride).AppendLine(";");
-            // The view holds a count of the source, so the source's local may go on to anything; what it may
-            // not do is change, which the plan made sure of.
-            _body.Append("    froglet_assign(&").Append(source).Append(", ").Append(list).AppendLine(");");
+            // The view reads the source through the local it came from when that local keeps it until the
+            // view's last read; otherwise it holds a count of its own. Either way the source may not change,
+            // which the plan made sure of. Counting it every pass cost a third of the slices kernel: the
+            // writes through the cell kept clang from holding the status in a register.
+            if (plan.LentBy is null)
+                _body.Append("    froglet_assign(&").Append(source).Append(", ").Append(list).AppendLine(");");
 
             if (!TryDeclareLocal(plan.Local, typed.LocalTypes[plan.Local] ?? Effective(state, receiver), out reason))
                 return false;
@@ -119,7 +128,7 @@ internal sealed partial class CFunctionEmitter
     }
 
     /// <summary>The local a slice can be a view in, and the instructions its storing takes, or null.</summary>
-    private sealed record SliceViewPlan(int Local, int[] Fused);
+    private sealed record SliceViewPlan(int Local, int[] Fused, int? LentBy);
 
     /// <summary>
     /// Whether the slice made at <paramref name="index"/> can be a view: stored straight into a local — the
@@ -127,7 +136,7 @@ internal sealed partial class CFunctionEmitter
     /// dead, is the receiver of an index or of <c>length</c>, in straight-line code that changes no list and
     /// calls nothing that could.
     /// </summary>
-    private SliceViewPlan? TryPlanSliceView(int index, CValueModel.ListElement element)
+    private SliceViewPlan? TryPlanSliceView(int index, CValueModel.ListElement element, int? sourceLocal)
     {
         List<int> fused = [];
         int cursor = index + 1;
@@ -167,14 +176,17 @@ internal sealed partial class CFunctionEmitter
         if (_liveness.IsLiveOut(lastUse, local))
             return null;
         // And everything up to that last read was scanned and found safe.
+        bool sourceKept = sourceLocal is { } lender && lender != local;
         for (int scan = cursor + 1; scan <= lastUse; scan++)
         {
             if (_labels.Contains(scan) || StateAt(scan) is not { } state ||
                 !IsViewSafe(module.Instructions[scan], state) ||
                 (module.Instructions[scan] is { OpCode: OpCode.StoreLocal } redefinition && redefinition.Operand == local))
                 return null;
+            if (module.Instructions[scan] is { OpCode: OpCode.StoreLocal } overwrite && overwrite.Operand == sourceLocal)
+                sourceKept = false;
         }
-        return new SliceViewPlan(local, fused.ToArray());
+        return new SliceViewPlan(local, fused.ToArray(), sourceKept ? sourceLocal : null);
     }
 
     private FlowState? StateAt(int index) =>
