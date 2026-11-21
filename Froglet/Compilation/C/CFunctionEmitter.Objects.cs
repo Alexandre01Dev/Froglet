@@ -233,12 +233,6 @@ internal sealed partial class CFunctionEmitter
                                         FieldListElement(listField) is { } fieldElement:
                 return TryEmitEmptyListIntoField(index, depth, listField, fieldElement, out reason);
 
-            case OpCode.CreateMap when HasObjectHooks && CreatesMapWithDynamicKeys(index, state):
-                // The runtime hashes and compares a key of any kind by identity; an `equals` or a `hashCode`
-                // hook would have the virtual machine call it.
-                reason = ObjectsUnsupported("a map with keys of any kind in a unit with an `equals` or `hashCode` hook");
-                return false;
-
             default:
                 return null;
         }

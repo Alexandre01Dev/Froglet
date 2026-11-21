@@ -306,6 +306,9 @@ internal static partial class CValueModel
     /// </summary>
     internal static ListElement? TryGetListElement(BytecodeModule module, string? typeName)
     {
+        // native-strings-maps: the gradual List, of elements of any kind (CValueModel.Strings.cs).
+        if (IsGradualList(typeName))
+            return BareListElement;
         if (string.IsNullOrEmpty(typeName) || typeName.EndsWith('?') ||
             !FletTypeFacts.TryGetListElementType(typeName, out string element))
         {

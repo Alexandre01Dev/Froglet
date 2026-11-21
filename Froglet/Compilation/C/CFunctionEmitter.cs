@@ -1468,7 +1468,10 @@ internal sealed partial class CFunctionEmitter(
             module.Constants[check.Operand].Kind == FletValueKind.String &&
             CValueModel.TryGetListElement(module, module.Constants[check.Operand].AsString()) is { } checkedElement &&
             (element is null || element.CType == checkedElement.CType ||
-             (!element.IsRecord && CValueModel.IsExactWidth(checkedElement.CType))))
+             (!element.IsRecord && CValueModel.IsExactWidth(checkedElement.CType)) ||
+             // native-strings-maps: a literal checked against the gradual List is built in its layout, and one
+             // born `List<Any>` — the empty literal — in the layout of whatever check follows it.
+             CValueModel.IsBareList(checkedElement) || CValueModel.IsBareList(element)))
         {
             element = checkedElement;
             fusesCheck = true;
@@ -2116,7 +2119,10 @@ internal sealed partial class CFunctionEmitter(
         if (CValueModel.TryGetListElement(module, expectedName) is { } expectedList)
         {
             if (CValueModel.TryGetListElement(module, sourceType.DynamicTypeName) is { } sourceList &&
-                sourceList.CType == expectedList.CType)
+                sourceList.CType == expectedList.CType &&
+                // native-strings-maps: the gradual List and a typed list of references are both lists of
+                // FrogletValue, but one list must not be read as both (CValueModel.BareListElement).
+                CValueModel.IsBareList(sourceList) == CValueModel.IsBareList(expectedList))
             {
                 return true;
             }

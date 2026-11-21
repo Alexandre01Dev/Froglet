@@ -51,11 +51,14 @@ internal sealed partial class CFunctionEmitter
     private static string Entries(string map, CValueModel.MapLayout layout) =>
         $"(({layout.EntryName} *)froglet_as_map({map})->entries)";
 
-    private static string FindCall(string map, CValueModel.MapLayout layout, string key) =>
-        $"froglet_map_find_{layout.KeySuffix}({MapOf(map)}, &{layout.DefinitionName}, {key})";
+    /// <summary>A lookup's call; under hooks it can fail, and EmitFind checks the status after it.</summary>
+    private string FindCall(string map, CValueModel.MapLayout layout, string key) => HooksKeys(layout)
+        ? $"froglet_map_find_any_hooked({MapOf(map)}, &{layout.DefinitionName}, {key}, status)"
+        : $"froglet_map_find_{layout.KeySuffix}({MapOf(map)}, &{layout.DefinitionName}, {key})";
 
-    private static string StoreSlotCall(string map, CValueModel.MapLayout layout, string key) =>
-        $"froglet_map_store_slot_{layout.KeySuffix}({MapOf(map)}, &{layout.DefinitionName}, {key}, status)";
+    private string StoreSlotCall(string map, CValueModel.MapLayout layout, string key) =>
+        $"froglet_map_store_slot_{(HooksKeys(layout) ? "any_hooked" : layout.KeySuffix)}({MapOf(map)}, " +
+        $"&{layout.DefinitionName}, {key}, status)";
 
     /// <summary>
     /// A key in the map's own representation, or null with a reason: an Int for an Int key, a String for a
@@ -71,6 +74,11 @@ internal sealed partial class CFunctionEmitter
         string? cType = CValueModel.TryGetCType(module, type);
         if (layout.AnyKeys)
         {
+            if (HooksKeys(layout) && RefuseHookedKey(type) is { } hooked)
+            {
+                reason = hooked;
+                return null;
+            }
             // A key of any kind, as a dynamic value: FletValue's equality decides, 1 and 1.0 included.
             if (!store || !CanReachMap(type))
                 return TryConvert(key!, type, IlValueType.Dynamic, out string? boxed, out reason) ? boxed : null;
@@ -185,6 +193,8 @@ internal sealed partial class CFunctionEmitter
         string slot = $"g{index}";
         Declare(slot, "int64_t", owned: false);
         _body.Append("    ").Append(slot).Append(" = ").Append(FindCall(map, layout, key)).AppendLine(";");
+        if (HooksKeys(layout))
+            EmitStatusCheck();
         return slot;
     }
 
@@ -538,6 +548,14 @@ internal sealed partial class CFunctionEmitter
 
             case ("remove", 1):
             {
+                if (HooksKeys(layout))
+                {
+                    // After a removal, FletOrderedTable and this map reuse freed slots differently, so they would
+                    // visit keys with one hash — and run their `equals` hooks — in different orders.
+                    reason = HookedKeyRefusal("for a removal: after one, the virtual machine's table and the " +
+                        "native one would run the hooks of keys with one hash in different orders");
+                    return false;
+                }
                 if (TryMapKey(state, depth - 1, layout, out reason) is not { } key)
                     return false;
                 _mapLookups.Clear();
