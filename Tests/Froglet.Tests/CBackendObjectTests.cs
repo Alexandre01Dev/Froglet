@@ -171,8 +171,54 @@ public sealed class CBackendObjectTests
             return total;
         }
         """, 12)]
+    // Events: `emit` calls every handler in declaration order, and a handler sees the object it is given.
+    [InlineData("""
+        class Tally { var count: Int = 0; var weighted: Int = 0; }
+        event scored(target: Tally, points: Int);
+        on scored(target, points) { target.count += 1; }
+        on scored(target, points) { target.weighted += points * target.count; }
+        fun kernel(iterations: Int): Int {
+            Tally tally = Tally();
+            Int index = 0;
+            while (index < iterations) {
+                emit scored(tally, index);
+                index += 1;
+            }
+            return tally.count * 100000 + tally.weighted;
+        }
+        """, 25)]
     public void ObjectSemanticsAgreeWithTheVirtualMachine(string source, long argument) =>
         AssertAgrees(source, argument);
+
+    [Fact]
+    public void AnEventHandlerIsCompiledByItsFunctionId()
+    {
+        // Every handler of one event has the same name, so a handler is named by id; by name it is ambiguous.
+        BytecodeModule module = Compile("""
+            class Tally { var count: Int = 0; }
+            fun tally(amount: Int): Int { Tally t = Tally(); t.count += amount; return t.count; }
+            event bumped(amount: Int);
+            on bumped(amount) { tally(amount); }
+            on bumped(amount) { tally(amount * 10); }
+            fun kernel(iterations: Int): Int { return iterations; }
+            """);
+        FletCompilerAssert.Ambiguous(new FletCCompiler(module, Host).CompileFunction("<event bumped>"));
+        foreach (FletEventHandler handler in module.EventHandlers)
+        {
+            FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileFunction(handler.FunctionId);
+            Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+            Assert.Contains($"_{handler.FunctionId}(", emitted.Source);
+        }
+    }
+
+    private static class FletCompilerAssert
+    {
+        internal static void Ambiguous(FletCCompilationResult result)
+        {
+            Assert.False(result.IsSuccess);
+            Assert.Equal("FLETC1506", result.FailureReason!.Code);
+        }
+    }
 
     [Fact]
     public void ATwoObjectCycleIsReclaimed()

@@ -108,6 +108,22 @@ public sealed class FletCCompiler
                 "FLETC1507", $"Froglet function '{functionName}' was not found."));
         }
 
+        return CompileFunction(rootFunctionId);
+    }
+
+    /// <summary>
+    /// Emits a translation unit for the function with this id and everything it calls. Names are not unique:
+    /// every handler of one event is called <c>&lt;event name&gt;</c>, so a host emitting one handler — the
+    /// module's <see cref="BytecodeModule.EventHandlers"/> give each one's function id — names it by id.
+    /// </summary>
+    public FletCCompilationResult CompileFunction(int rootFunctionId)
+    {
+        if ((uint)rootFunctionId >= (uint)_module.Functions.Count)
+        {
+            return FletCCompilationResult.Unsupported(new FletCFallbackReason(
+                "FLETC1507", $"Froglet function id {rootFunctionId} is outside the module."));
+        }
+
         HashSet<int> reachable = _loweredModule.CollectReachableFunctionIds(rootFunctionId);
         TypedBytecodeLowerer lowerer = new(_loweredModule, _host);
         Dictionary<int, TypedFunction> typedFunctions = [];
