@@ -415,9 +415,31 @@ internal sealed partial class Parser
         SkipSeparators();
         while (Current.Kind is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
         {
+            // A keyword cannot name a field. Saying so and stepping over it keeps the loop moving: matching an
+            // identifier, a colon and a type all failed without consuming anything, so `record R { on: Int }`
+            // used to spin forever on the same token.
+            if (Current.Kind != SyntaxKind.IdentifierToken &&
+                Current.Kind.ToString().EndsWith("Keyword", StringComparison.Ordinal))
+            {
+                Diagnostics.Report("FLET1101", $"'{Current.Text}' is a keyword and cannot name a record field.",
+                    _source, Current.Span);
+                NextToken();
+                SkipToRecordFieldEnd();
+                continue;
+            }
+
+            int start = _position;
             SyntaxToken name = MatchToken(SyntaxKind.IdentifierToken);
             SyntaxToken colon = MatchToken(SyntaxKind.ColonToken);
             TypeReferenceSyntax type = ParseTypeReference();
+            if (_position == start)
+            {
+                // Nothing here could start a field: report it once and skip it, rather than loop.
+                Diagnostics.Report("FLET1101", $"Expected a record field, found {Current.Kind}.", _source, Current.Span);
+                NextToken();
+                SkipToRecordFieldEnd();
+                continue;
+            }
             fields.Add(new RecordFieldSyntax(name, colon, type));
             if (Current.Kind == SyntaxKind.CommaToken)
                 NextToken();
@@ -431,6 +453,16 @@ internal sealed partial class Parser
         return new RecordDeclarationSyntax(keyword, identifier, openBrace, fields, closeBrace, typeParameters);
     }
 
+    /// <summary>Skips what is left of a malformed record field, up to the next separator or the closing brace.</summary>
+    private void SkipToRecordFieldEnd()
+    {
+        while (Current.Kind is not (SyntaxKind.CommaToken or SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken or
+               SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+            NextToken();
+        if (Current.Kind == SyntaxKind.CommaToken)
+            NextToken();
+    }
+
     private EnumDeclarationSyntax ParseEnumDeclaration()
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.EnumKeyword);
@@ -441,6 +473,7 @@ internal sealed partial class Parser
         SkipSeparators();
         while (Current.Kind is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
         {
+            int start = _position;
             SyntaxToken name = MatchToken(SyntaxKind.IdentifierToken);
             List<TypeReferenceSyntax> payload = [];
             if (Current.Kind == SyntaxKind.OpenParenthesisToken)
@@ -467,6 +500,14 @@ internal sealed partial class Parser
                 Diagnostics.Report("FLET1101", "Expected a comma, ';', or a line break between enum variants.",
                     _source, Current.Span);
             SkipSeparators();
+
+            // A token that can start nothing here — a keyword where a variant's name belongs — is stepped
+            // over once it has been reported, so the loop always moves: it used to spin on it forever.
+            if (_position == start)
+            {
+                Diagnostics.Report("FLET1101", $"Expected an enum variant, found '{Current.Text}'.", _source, Current.Span);
+                NextToken();
+            }
         }
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
         return new EnumDeclarationSyntax(keyword, identifier, openBrace, variants, closeBrace, typeParameters);
