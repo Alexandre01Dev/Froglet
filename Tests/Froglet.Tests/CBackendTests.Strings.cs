@@ -271,6 +271,35 @@ public sealed partial class CBackendTests
             return checksum + iterations;
         }
         """, 1)]
+    // Truthiness, FletValue.IsTruthy's: an empty string and an empty map are false, a non-empty one true,
+    // whether the slot is typed or the value arrives in an Any.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            String empty = "";
+            String full = "x" + str(iterations);
+            Map<Int, Int> none = Map<Int, Int>();
+            Map<Int, Int> some = { 1: iterations };
+            if ("") { checksum += 1; }
+            if (empty) { checksum += 2; }
+            if (full) { checksum += 4; }
+            if (!none) { checksum += 8; }
+            if (!some) { checksum += 16; }
+            if (some && full) { checksum += 32; }
+            Any boxed = empty;
+            Any boxedMap = some;
+            if (boxed) { checksum += 64; }
+            if (boxedMap) { checksum += 128; }
+            if (!boxed || none) { checksum += 256; }
+            // -0.0 is false, as FletValue.IsTruthy compares the double with zero.
+            Float zero = -0.0 * iterations;
+            Any boxedZero = zero;
+            if (zero) { checksum += 512; }
+            if (boxedZero) { checksum += 1024; }
+            if (!zero && !boxedZero) { checksum += 2048; }
+            return checksum;
+        }
+        """, 3)]
     public void StringsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 
