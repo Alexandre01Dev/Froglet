@@ -1,15 +1,48 @@
-# Several constructors: overloads (A) or named constructors (B)
+# Several constructors: named constructors and disjoint overloads
 
-Status: decision pending. Nothing is implemented. Today a second `init` is `FLET1402` and a second function of
-the same name is `FLET1207`. This note puts the two candidate designs side by side, with what each costs in this
-code base as of `lillyframe/main` 7c37dd65.
+Status: decided by the user on 2026-11-22 ("both: named + disjoint"). The normative rules are in
+`FROGLET_SPEC.md` §10, "Named constructors and disjoint overloads". This note records why, and the alternatives
+that were weighed and rejected.
 
-## The two designs
+## The decision
+
+- **Named constructors in the Dart style** (option B below): one unnamed `init(...)` plus named
+  `init polar(...)`, called `Point.polar(...)`, each a full constructor, with `super(...)` and `super.name(...)`
+  as its first statement, and usable as a function value.
+- **Disjoint overloads**, for functions, methods, static methods and constructors. This replaces A's ranking.
+  Two declarations of a name may coexist only if no call fits both: `Any` overlaps everything, numbers overlap
+  each other, and nullable types overlap through `null`. A call with known argument types picks its overload
+  statically. With a gradual argument, it makes a run-time choice that disjointness keeps unambiguous.
+
+Why disjoint rather than ranked: with no ranking there is nothing to be ambiguous. Adding an overload can never
+change which declaration an existing call reaches, because a new overload that could accept an old call is refused
+at declaration. And a gradual argument no longer forces an error or a cast, since at most one overload can fit
+its value. What it costs over plain named constructors: the overlap check, the run-time choice (bytecode
+`TypeIs` and direct calls, so the three backends need nothing new), readable names for C and JavaScript, and the
+language server's active-overload logic.
+
+## Rejected: ranked overloads (option A)
+
+The first proposal resolved calls by ranking. Overloads that could not bind the call were dropped, then each
+argument's conversion was ranked: exact, then numeric widening, then reference (class to base or interface, `T`
+to `T?`, anything to `Any`). One overload was better than another when no argument converted worse and at least
+one converted better, with the most specific type breaking ties between reference conversions. It needed:
+`FLET1441` (no overload binds), `FLET1442` (an ambiguous call), `FLET1443` (a gradual argument leaves several
+candidates, so a cast is required), and `FLET1444` (defaults make two overloads accept the same call, at
+declaration). A method without `override` and with new parameters became a new overload, Java style.
+Referencing an overloaded name as a value needed an expected function type. A dynamic call on an untyped
+receiver to an overloaded name failed at run time.
+
+It was rejected because it cannot express two constructors with the same parameter types. Its ambiguity errors
+and its "cast this argument" errors make gradual code worse. A mistyped override silently becomes an overload.
+And adding an overload can change which declaration an existing call reaches.
+
+## The comparison that informed the decision
 
 **A. Full overloads.** Functions, methods, static methods and `init` may share a name when their parameter lists
 differ. Calls are resolved statically: arity, then exact over numeric widening over reference conversions, then
 the most specific. Ambiguous calls, and calls where a gradual argument leaves several candidates, are errors.
-The full rules are in `FROGLET_SPEC.md` §10, "Overloads".
+Its rules are summarized above, under "Rejected".
 
 ```flet
 class Point {
@@ -79,7 +112,7 @@ B does not close the door on A. Named constructors stay valid if overloads are a
 `init` could then gain overloads under A's rules. A first and B later would leave two ways to write the same
 thing. Either way, `super(...)` is new work that both designs need.
 
-## Recommendation
+## Recommendation at the time
 
 B. It answers the question that was asked ("several constructors with different parameters") with names that
 document intent. It handles the case A cannot (two constructors with the same parameter types). It costs no
