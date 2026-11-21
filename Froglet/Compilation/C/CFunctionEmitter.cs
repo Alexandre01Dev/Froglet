@@ -2750,6 +2750,12 @@ internal sealed partial class CFunctionEmitter(
             return false;
         if (string.Equals(from, to, StringComparison.Ordinal))
             return true;
+        // Enums and Results as value structs: CFunctionEmitter.SumTypes.cs.
+        if (TryConvertSumType(expression, from, to, out string? sum, out reason) is { } handled)
+        {
+            converted = sum;
+            return handled;
+        }
 
         if (to == "FrogletValue")
         {

@@ -44,12 +44,24 @@ internal sealed partial class CFunctionEmitter
     /// <summary>The landing pads of each handler, written where the handler starts.</summary>
     private readonly Dictionary<int, StringBuilder> _handlerPads = [];
 
+    /// <summary>Enums whose boxed cells this function makes or tests, by definition.</summary>
+    private readonly SortedSet<int> _boxedEnums = [];
+
+    /// <summary>Records an enum's variant table as used, with the records its payload contracts name.</summary>
+    private void UseBoxedEnum(int enumId)
+    {
+        if (_boxedEnums.Add(enumId))
+            _usedRecords.UnionWith(CValueModel.RecordsOfEnum(module, enumId));
+    }
+
     /// <summary>Every sum struct this function's code names, so the unit can declare it.</summary>
     internal IReadOnlyCollection<string> UsedSumTypes
     {
         get
         {
             HashSet<string> used = new(_declarations.Values.Where(CValueModel.IsSumCType), StringComparer.Ordinal);
+            used.UnionWith(_boxedEnums.Select(CValueModel.VariantTableUse));
+            used.UnionWith(_sumConversions);
             IEnumerable<IlValueType> boundary = typed.ParameterTypes.Append(typed.ReturnType);
             foreach (IlValueType type in boundary)
             {
@@ -172,6 +184,9 @@ internal sealed partial class CFunctionEmitter
             case OpCode.CheckType when IsNullableRecordContract(module.Constants[instruction.Operand].AsString()) &&
                                        !_virtualSlots.ContainsKey(depth - 1):
                 return TryEmitNullableRecordCheck(index, instruction, state, depth, out reason);
+
+            case OpCode.CheckType when IsEnumContract(module.Constants[instruction.Operand].AsString()):
+                return TryEmitEnumContractCheck(index, instruction, state, depth, out reason);
 
             // The contract checks the shared code leaves out between two dynamic values, then the shared case.
             case OpCode.Return when !typed.ReturnType.IsVoid:
@@ -317,6 +332,18 @@ internal sealed partial class CFunctionEmitter
                 !NeedsDynamicContract(state.Stack[slot], Effective(state, slot), parameters[argument]))
                 continue;
             FletParameterInfo parameter = callee.Parameters[argument];
+            // A dynamic value into a struct parameter: the unbox is the contract, and it has to fail before the
+            // call as the virtual machine's parameter check does, not inside an argument list.
+            if (IsDynamicValue(Effective(state, slot)) &&
+                CValueModel.IsSumCType(CValueModel.TryGetCType(module, parameters[argument])))
+            {
+                if (!TryPeek(state, slot, out string? boxed, out reason) ||
+                    !TryConvert(boxed!, Effective(state, slot), parameters[argument], out string? unboxed, out reason))
+                    return false;
+                _body.Append("    (void)").Append(unboxed).AppendLine(";");
+                EmitStatusCheck();
+                continue;
+            }
             if ((parameter.RuntimeTypeName ?? parameter.TypeName) is not { } contract)
                 continue;
             if (!TryPeek(state, slot, out string? value, out reason) ||
@@ -340,6 +367,195 @@ internal sealed partial class CFunctionEmitter
             !TypedBytecodeLowerer.TryMapType(module.Constants[instruction.Operand].AsString(), out IlValueType expected))
             return false;
         return returned == expected && Effective(state, depth - 1) == expected && IsDynamicValue(expected);
+    }
+
+    /// <summary>A contract naming an enum or a Result, nullable or not.</summary>
+    private bool IsEnumContract(string contract) =>
+        CValueModel.TryGetBoxedEnum(module, contract) >= 0 ||
+        CValueModel.TryGetSumLayout(module, contract.EndsWith('?') ? contract[..^1] : contract) is not null;
+
+    /// <summary>
+    /// A C test of a dynamic value against an enum contract, as FletTypeFacts.IsValueAssignableTo answers it: an
+    /// enum is any of its variants; a Result instantiation is Ok or Err with a payload its type argument accepts.
+    /// </summary>
+    private bool TryRenderEnumTest(string value, string contract, out string? test, out FletCFallbackReason? reason)
+    {
+        test = null;
+        reason = null;
+        bool nullable = contract.EndsWith('?');
+        string name = nullable ? contract[..^1] : contract;
+        int enumId = FletTypeFacts.TryGetResultTypes(name, out string success, out string error)
+            ? CValueModel.IndexOfEnum(module, FletTypeFacts.Result)
+            : CValueModel.IndexOfEnum(module, name);
+        if (enumId < 0 || CValueModel.TryGetBoxedEnum(module, module.Enums[enumId].Name) < 0)
+        {
+            reason = UnsupportedEnum($"a runtime check against '{contract}'");
+            return false;
+        }
+
+        UseBoxedEnum(enumId);
+        string table = CValueModel.VariantTableName(enumId);
+        string inner;
+        if (name != FletTypeFacts.Result && module.Enums[enumId].Name == FletTypeFacts.Result)
+        {
+            List<string> variants = [];
+            foreach ((int variant, string argument) in new[] { (0, success), (1, error) })
+            {
+                if (argument == FletTypeFacts.Never)
+                    continue;
+                if (checkTable(argument) is not { } payloadTable)
+                {
+                    reason = FletCFallbackReason.UnsupportedType(argument, "a Result payload check");
+                    return false;
+                }
+                variants.Add($"(froglet_is_variant({value}, &{table}[{variant}]) && " +
+                    $"froglet_check_accepts(&{payloadTable}, froglet_enum_payload({value}, 0)))");
+            }
+            inner = variants.Count == 0 ? "false" : $"({string.Join(" || ", variants)})";
+        }
+        else
+        {
+            inner = $"(froglet_variant_index({value}, {table}, {module.Enums[enumId].Variants.Count}) >= 0)";
+        }
+
+        test = nullable ? $"({value}.kind == FROGLET_NULL || {inner})" : inner;
+        return true;
+    }
+
+    /// <summary>
+    /// CHECK_TYPE against an enum. A dynamic value is tested as the virtual machine tests it, with FLET2005; into
+    /// a value struct, the unbox is that test. A value struct of the same enum is already one by construction.
+    /// </summary>
+    private bool? TryEmitEnumContractCheck(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        string contract = module.Constants[instruction.Operand].AsString();
+        IlValueType source = Effective(state, depth - 1);
+        if (!IsDynamicValue(source))
+            return null;
+        if (!TryGetPushedType(index, out IlValueType pushed, out reason) ||
+            !TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        if (!IsDynamicValue(pushed))
+            return TryStore(index, depth - 1, value!, source, owned: false, out reason);
+
+        if (!state.Stack[depth - 1].IsNull || !contract.EndsWith('?'))
+        {
+            if (!TryRenderEnumTest(value!, contract, out string? test, out reason))
+                return false;
+            _body.Append("    if (!").Append(test).AppendLine(") {");
+            _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
+                .Append(module.GetDisplayTypeName(contract).Replace("\"", "\\\"", StringComparison.Ordinal))
+                .AppendLine("'.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
+        return TryStore(index, depth - 1, value!, source, owned: false, out reason);
+    }
+
+    private readonly HashSet<string> _sumConversions = new(StringComparer.Ordinal);
+
+    private int _boxes;
+
+    /// <summary>
+    /// The conversions sum types add to the shared ones: a value struct boxed into a cell where a dynamic value
+    /// is needed, a dynamic value unboxed into a struct (which tests it), and one struct of an enum into another
+    /// of the same enum — `Result&lt;Int, Never&gt;` into the declared `Result&lt;Int, String&gt;` — field by field.
+    /// Null when the conversion is not one of these.
+    /// </summary>
+    private bool? TryConvertSumType(string expression, string? from, string? to, out string? converted,
+        out FletCFallbackReason? reason)
+    {
+        converted = null;
+        reason = null;
+        bool fromSum = CValueModel.IsSumCType(from);
+        bool toSum = CValueModel.IsSumCType(to);
+        if (!fromSum && !toSum)
+            return null;
+
+        if (fromSum && to == "FrogletValue")
+        {
+            CValueModel.SumLayout layout = CValueModel.TryGetSumLayoutByCName(module, from!)!;
+            UseBoxedEnum(layout.EnumId);
+            _sumConversions.Add(from!);
+            // A box is a new cell with a count of one, and a converted expression is read as borrowed: the
+            // count goes to a slot of its own, released when it is next written or at the epilogue.
+            string box = $"flet_box{_boxes++}";
+            Declare(box, "FrogletValue", owned: true);
+            _body.Append("    froglet_move(&").Append(box).Append(", ").Append(from).Append("_box(").Append(expression)
+                .AppendLine(", status));");
+            EmitStatusCheck();
+            converted = box;
+            return true;
+        }
+        if (from == "FrogletValue" && toSum)
+        {
+            CValueModel.SumLayout layout = CValueModel.TryGetSumLayoutByCName(module, to!)!;
+            UseBoxedEnum(layout.EnumId);
+            _sumConversions.Add(to!);
+            converted = $"{to}_unbox({expression}, status)";
+            return true;
+        }
+        if (fromSum && toSum &&
+            CValueModel.TryGetSumLayoutByCName(module, from!) is { } source &&
+            CValueModel.TryGetSumLayoutByCName(module, to!) is { } target && source.EnumId == target.EnumId)
+        {
+            return TryConvertBetweenLayouts(expression, source, target, out converted, out reason);
+        }
+
+        reason = UnsupportedEnum($"the conversion from '{from}' to '{to}'");
+        return false;
+    }
+
+    private bool TryConvertBetweenLayouts(string expression, CValueModel.SumLayout source,
+        CValueModel.SumLayout target, out string? converted, out FletCFallbackReason? reason)
+    {
+        converted = null;
+        reason = null;
+        List<string> initialisers = [$".tag = {expression}.tag"];
+        for (int variant = 0; variant < source.Variants.Length; variant++)
+        {
+            // A variant the target cannot hold would be a conversion that can fail; the lowering never asks
+            // for one, since it only ever widens a Result's type arguments.
+            if (source.Variants[variant].Present && !target.Variants[variant].Present)
+            {
+                reason = UnsupportedEnum($"narrowing '{source.TypeName}' to '{target.TypeName}'");
+                return false;
+            }
+        }
+        foreach (CValueModel.SumField field in target.Fields)
+        {
+            List<(int Variant, CValueModel.SumField Source)> sources = [];
+            for (int variant = 0; variant < source.Variants.Length; variant++)
+            {
+                if (!source.Variants[variant].Present)
+                    continue;
+                for (int payload = 0; payload < source.Variants[variant].Payload.Length; payload++)
+                {
+                    if (target.Variants[variant].Payload[payload] != field)
+                        continue;
+                    if (source.Variants[variant].Payload[payload].CType != field.CType)
+                    {
+                        reason = UnsupportedEnum($"converting '{source.TypeName}' to '{target.TypeName}'");
+                        return false;
+                    }
+                    sources.Add((variant, source.Variants[variant].Payload[payload]));
+                }
+            }
+            if (sources.Count == 0)
+                continue;
+            string value = $"{expression}.{sources[^1].Source.Name}";
+            for (int item = sources.Count - 2; item >= 0; item--)
+            {
+                value = $"({expression}.tag == {sources[item].Variant}u ? {expression}.{sources[item].Source.Name} : {value})";
+            }
+            initialisers.Add($".{field.Name} = {value}");
+        }
+
+        _sumConversions.Add(target.CName);
+        converted = $"({target.CName}){{ {string.Join(", ", initialisers)} }}";
+        return true;
     }
 
     /// <summary>A contract that is a record or null: `Vec?`, in either of its spellings.</summary>
@@ -449,9 +665,14 @@ internal sealed partial class CFunctionEmitter
         FletEnumDefinition definition = module.Enums[instruction.Operand];
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
+        if (TryGetPreciseResult(instruction, state, depth, out IlValueType precise))
+            return TryEmitPreciseResult(index, instruction, state, depth, precise, out reason);
         if (CValueModel.TryGetSumLayout(module, pushed.DynamicTypeName) is not { } layout ||
             layout.EnumId != instruction.Operand)
         {
+            if (CValueModel.TryGetCType(module, pushed) == "FrogletValue" &&
+                CValueModel.TryGetBoxedEnum(module, pushed.DynamicTypeName) == instruction.Operand)
+                return TryEmitBoxedEnum(index, instruction, state, depth, out reason);
             reason = UnsupportedEnum($"'{pushed.DisplayName}'");
             return false;
         }
@@ -491,12 +712,129 @@ internal sealed partial class CFunctionEmitter
             owned: false, out reason);
     }
 
+    /// <summary>
+    /// A Result built from scalars: the built-in definition's payloads are `Any?`, so the lowering types it
+    /// `Result`, which is a cell; its payload says what it really is — `Ok(Int)` is a `Result&lt;Int, Never&gt;` —
+    /// and that is a value struct, converted where it meets the declared `Result&lt;Int, String&gt;` or boxed where
+    /// only a dynamic value will do.
+    /// </summary>
+    private bool TryGetPreciseResult(Instruction instruction, FlowState state, int depth, out IlValueType precise)
+    {
+        precise = default;
+        FletEnumDefinition definition = module.Enums[instruction.Operand];
+        if (definition.Name != FletTypeFacts.Result || definition.Variants[instruction.Operand2].PayloadTypes.Count != 1 ||
+            depth < 1 || CValueModel.TryGetCType(module, Effective(state, depth - 1)) is not { } cType ||
+            CValueModel.ScalarSuffix(cType) is null || Effective(state, depth - 1).IsDynamic &&
+            CValueModel.TryGetDynamicScalarType(module, Effective(state, depth - 1).DynamicTypeName) is null)
+            return false;
+
+        string argument = Effective(state, depth - 1) is { IsDynamic: true, DynamicTypeName: { } name }
+            ? name
+            : Effective(state, depth - 1).DisplayName;
+        string type = definition.Variants[instruction.Operand2].Name == "Ok"
+            ? FletTypeFacts.MakeResultType(argument, FletTypeFacts.Never)
+            : FletTypeFacts.MakeResultType(FletTypeFacts.Never, argument);
+        precise = IlValueType.FromDynamic(type);
+        return CValueModel.TryGetSumLayout(module, type) is not null;
+    }
+
+    private bool TryEmitPreciseResult(int index, Instruction instruction, FlowState state, int depth,
+        IlValueType precise, out FletCFallbackReason? reason)
+    {
+        CValueModel.SumLayout layout = CValueModel.TryGetSumLayout(module, precise.DynamicTypeName)!;
+        CValueModel.SumVariant variant = layout.Variants[instruction.Operand2];
+        if (!TryPeek(state, depth - 1, out string? value, out reason) ||
+            !TryConvert(value!, Effective(state, depth - 1), IlValueType.FromDynamic(variant.PayloadTypes[0]),
+                out string? converted, out reason))
+            return false;
+
+        string slot = CTypeNames.StackName(depth - 1, layout.CName, owned: true);
+        ForgetSlot(depth - 1);
+        Declare(slot, layout.CName, owned: false);
+        _body.Append("    ").Append(slot).Append(" = (").Append(layout.CName).Append("){ .tag = ")
+            .Append(instruction.Operand2).Append("u, .").Append(variant.Payload[0].Name).Append(" = ")
+            .Append(converted).AppendLine(" };");
+        // The lowering's type for the slot is `Result`; this is what it holds.
+        _scalarSlots[depth - 1] = precise;
+        return true;
+    }
+
+    /// <summary>
+    /// An enum built as a cell: its variant's definition, and each payload written through the definition's
+    /// contract, as MAKE_ENUM checks it, with the virtual machine's FLET2005.
+    /// </summary>
+    private bool TryEmitBoxedEnum(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        int count = module.Enums[instruction.Operand].Variants[instruction.Operand2].PayloadTypes.Count;
+        int resultDepth = depth - count;
+        string[] payloads = new string[count];
+        for (int payload = 0; payload < count; payload++)
+        {
+            int slot = resultDepth + payload;
+            if (!TryPeek(state, slot, out string? value, out reason) ||
+                !TryConvert(value!, Effective(state, slot), IlValueType.Dynamic, out payloads[payload]!, out reason))
+                return false;
+        }
+
+        UseBoxedEnum(instruction.Operand);
+        string scratch = Scratch(resultDepth);
+        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_enum_new(&")
+            .Append(CValueModel.VariantTableName(instruction.Operand)).Append('[').Append(instruction.Operand2)
+            .AppendLine("], status));");
+        EmitStatusCheck();
+        for (int payload = 0; payload < count; payload++)
+        {
+            _body.Append("    if (!froglet_record_init_field(").Append(scratch).Append(", ").Append(payload)
+                .Append(", ").Append(payloads[payload]).Append(", status)) goto ").Append(EpilogueLabel).AppendLine(";");
+        }
+        return TryStoreOwnedFromScratch(index, resultDepth, scratch, out reason);
+    }
+
+    /// <summary>A dynamic value's variant: a cell of that variant's definition, which no other value is.</summary>
+    private bool TryEmitBoxedVariantTest(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        if (!TryPeek(state, depth - 1, out string? subject, out reason))
+            return false;
+        ForgetSlot(depth - 1);
+        // An enum the runtime cannot box never exists natively, so no value is a variant of it.
+        if (CValueModel.TryGetBoxedEnum(module, module.Enums[instruction.Operand].Name) < 0)
+            return TryStore(index, depth - 1, "false", IlValueType.Boolean, owned: false, out reason);
+        UseBoxedEnum(instruction.Operand);
+        return TryStore(index, depth - 1,
+            $"froglet_is_variant({subject}, &{CValueModel.VariantTableName(instruction.Operand)}[{instruction.Operand2}])",
+            IlValueType.Boolean, owned: false, out reason);
+    }
+
+    /// <summary>A boxed enum's payload, with a count of its own: the cell it is read from is the slot it replaces.</summary>
+    private bool TryEmitBoxedPayload(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        if (!TryPeek(state, depth - 1, out string? subject, out reason))
+            return false;
+        _body.Append("    if (!froglet_enum_has_payload(").Append(subject).Append(", ").Append(instruction.Operand)
+            .AppendLine(")) {");
+        _body.AppendLine(
+            "        froglet_fail(status, FROGLET_ENUM_PAYLOAD, \"Enum payload access does not match the selected variant.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+        string scratch = Scratch(depth - 1);
+        _body.Append("    froglet_assign(&").Append(scratch).Append(", froglet_enum_payload(").Append(subject)
+            .Append(", ").Append(instruction.Operand).AppendLine("));");
+        ForgetSlot(depth - 1);
+        return TryStoreOwnedFromScratch(index, depth - 1, scratch, out reason);
+    }
+
     private bool TryEmitIsEnumVariant(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
         reason = null;
         if (SumLayoutAt(state, depth - 1) is not { } layout)
         {
+            if (IsDynamicValue(Effective(state, depth - 1)))
+                return TryEmitBoxedVariantTest(index, instruction, state, depth, out reason);
             reason = UnsupportedEnum($"a variant test on '{Effective(state, depth - 1).DisplayName}'");
             return false;
         }
@@ -522,6 +860,8 @@ internal sealed partial class CFunctionEmitter
         reason = null;
         if (SumLayoutAt(state, depth - 1) is not { } layout)
         {
+            if (IsDynamicValue(Effective(state, depth - 1)))
+                return TryEmitBoxedPayload(index, instruction, state, depth, out reason);
             reason = UnsupportedEnum($"a payload read from '{Effective(state, depth - 1).DisplayName}'");
             return false;
         }
@@ -602,6 +942,18 @@ internal sealed partial class CFunctionEmitter
         {
             test = "false";
         }
+        // A struct against a dynamic value: the struct is boxed, and the runtime's equality decides, as
+        // FletValue.Equals would — a different enum, a null or a number is simply not equal.
+        else if ((SumLayoutAt(state, left) is not null) != (SumLayoutAt(state, right) is not null) &&
+                 IsDynamicValue(Effective(state, SumLayoutAt(state, left) is null ? left : right)))
+        {
+            if (!TryPeek(state, left, out string? leftValue, out reason) ||
+                !TryPeek(state, right, out string? rightValue, out reason) ||
+                !TryConvert(leftValue!, Effective(state, left), IlValueType.Dynamic, out string? leftBoxed, out reason) ||
+                !TryConvert(rightValue!, Effective(state, right), IlValueType.Dynamic, out string? rightBoxed, out reason))
+                return false;
+            test = $"froglet_equals({leftBoxed}, {rightBoxed})";
+        }
         else if (SumLayoutAt(state, left) is { } leftLayout && SumLayoutAt(state, right) is { } rightLayout)
         {
             if (leftLayout.CName != rightLayout.CName)
@@ -657,7 +1009,16 @@ internal sealed partial class CFunctionEmitter
             : SumLayoutAt(state, depth - 1) is { } layout &&
               CValueModel.TryGetSumLayout(module, typeName)?.CName == layout.CName;
         if (!known)
-            return null;
+        {
+            // A dynamic value against an enum: the same test CHECK_TYPE makes, as a Bool.
+            if (!IsDynamicValue(Effective(state, depth - 1)) || !IsEnumContract(typeName))
+                return null;
+            if (!TryPeek(state, depth - 1, out string? subject, out reason) ||
+                !TryRenderEnumTest(subject!, typeName, out string? test, out reason))
+                return false;
+            ForgetSlot(depth - 1);
+            return TryStore(index, depth - 1, test!, IlValueType.Boolean, owned: false, out reason);
+        }
 
         // A value of the struct's own type always is one: an Error natively is never anything else.
         ForgetSlot(depth - 1);

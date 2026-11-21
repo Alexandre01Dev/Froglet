@@ -81,8 +81,190 @@ internal static partial class CValueModel
             return null;
         if (name == FletTypeFacts.Error)
             return ErrorCType;
-        return TryGetSumLayout(module, name)?.CName;
+        if (TryGetSumLayout(module, name)?.CName is { } layout)
+            return layout;
+        // Every other enum the runtime can check the payloads of is a boxed cell, a dynamic value like a record.
+        return TryGetBoxedEnum(module, name) >= 0 ? "FrogletValue" : null;
     }
+
+    private const string VariantsSuffix = "_variants";
+
+    /// <summary>The static table of an enum's variant definitions, the identity of a boxed enum's cell.</summary>
+    internal static string VariantTableName(int enumId) => $"{EnumPrefix}{enumId}{VariantsSuffix}";
+
+    /// <summary>The pseudo type a function reports so its unit renders an enum's variant table.</summary>
+    internal static string VariantTableUse(int enumId) => VariantTableName(enumId);
+
+    /// <summary>
+    /// The enum a type is when it is held boxed — an enum or a Result, nullable or not — or -1. An enum can be
+    /// boxed when the runtime can check every payload contract its variants declare, since a cell's payloads are
+    /// checked as they are written, exactly as MAKE_ENUM checks them.
+    /// </summary>
+    internal static int TryGetBoxedEnum(BytecodeModule module, string? typeName)
+    {
+        if (string.IsNullOrEmpty(typeName))
+            return -1;
+        string name = typeName.EndsWith('?') ? typeName[..^1] : typeName;
+        int enumId = FletTypeFacts.TryGetResultTypes(name, out _, out _)
+            ? IndexOfEnum(module, FletTypeFacts.Result)
+            : IndexOfEnum(module, name);
+        return enumId >= 0 && TryRenderVariantChecks(module, enumId, _ => { }) is not null ? enumId : -1;
+    }
+
+    /// <summary>The payload contracts a variant of a definition declares.</summary>
+    internal static string[] PayloadContracts(FletEnumVariantDefinition variant) =>
+        Enumerable.Range(0, variant.PayloadTypes.Count)
+            .Select(index => variant.RuntimePayloadTypes?[index] ?? variant.PayloadTypes[index])
+            .ToArray();
+
+    /// <summary>Each variant's payload checks as C initialisers, or null when one cannot be rendered.</summary>
+    private static string[][]? TryRenderVariantChecks(BytecodeModule module, int enumId, Action<int> useRecord)
+    {
+        FletEnumDefinition definition = module.Enums[enumId];
+        if (definition.Variants.Count is 0 or > 255)
+            return null;
+        string[][] checks = new string[definition.Variants.Count][];
+        for (int variant = 0; variant < checks.Length; variant++)
+        {
+            string[] contracts = PayloadContracts(definition.Variants[variant]);
+            checks[variant] = new string[contracts.Length];
+            for (int payload = 0; payload < contracts.Length; payload++)
+            {
+                if (!TryRenderCheck(module, contracts[payload], useRecord, out string? rendered))
+                    return null;
+                checks[variant][payload] = rendered!;
+            }
+        }
+
+        return checks;
+    }
+
+    /// <summary>The records an enum's payload contracts name, which the unit has to declare before it.</summary>
+    internal static IEnumerable<int> RecordsOfEnum(BytecodeModule module, int enumId)
+    {
+        List<int> records = [];
+        TryRenderVariantChecks(module, enumId, records.Add);
+        return records;
+    }
+
+    private static void RenderVariantTable(BytecodeModule module, int enumId, StringBuilder builder)
+    {
+        FletEnumDefinition definition = module.Enums[enumId];
+        string[][] checks = TryRenderVariantChecks(module, enumId, _ => { })!;
+        string table = VariantTableName(enumId);
+        for (int variant = 0; variant < checks.Length; variant++)
+        {
+            builder.Append("static const FrogletFieldCheck ").Append(table).Append(variant).AppendLine("_checks[] = {");
+            foreach (string check in checks[variant])
+                builder.Append("    ").Append(check).AppendLine(",");
+            // C has no zero-length array, and a variant without payloads is common.
+            if (checks[variant].Length == 0)
+                builder.AppendLine("    { FROGLET_CHECK_ANY, 0, true, NULL },");
+            builder.AppendLine("};");
+        }
+
+        builder.Append("FROGLET_MAYBE_UNUSED static const FrogletRecordDef ").Append(table).Append('[')
+            .Append(checks.Length).AppendLine("] = {");
+        for (int variant = 0; variant < checks.Length; variant++)
+        {
+            builder.Append("    { \"").Append(definition.Name).Append('.').Append(definition.Variants[variant].Name)
+                .Append("\", ").Append(checks[variant].Length).Append(", ").Append(table).Append(variant)
+                .AppendLine("_checks, 0, NULL },");
+        }
+        builder.AppendLine("};");
+        builder.AppendLine();
+    }
+
+    /// <summary>
+    /// The box and unbox of a struct layout: the cell a value struct becomes where something needs a dynamic
+    /// value, and the struct a dynamic value is read back as. Unboxing tests the value against the layout's
+    /// own type — the enum, the variant, and each payload's contract — and fails as CHECK_TYPE does.
+    /// </summary>
+    private static void RenderBoxing(BytecodeModule module, SumLayout layout, StringBuilder builder)
+    {
+        string table = VariantTableName(layout.EnumId);
+        string cName = layout.CName;
+        builder.Append("FROGLET_MAYBE_UNUSED static inline FrogletValue ").Append(cName).Append("_box(")
+            .Append(cName).AppendLine(" value, FrogletStatus *status) {");
+        builder.Append("    FrogletValue boxed = froglet_enum_new(&").Append(table).AppendLine("[value.tag], status);");
+        builder.AppendLine("    if (boxed.kind != FROGLET_ENUM)");
+        builder.AppendLine("        return boxed;");
+        builder.AppendLine("    FrogletRecord *cell = froglet_as_record(boxed);");
+        builder.AppendLine("    (void)cell;");
+        builder.AppendLine("    switch (value.tag) {");
+        for (int variant = 0; variant < layout.Variants.Length; variant++)
+        {
+            SumVariant item = layout.Variants[variant];
+            if (!item.Present || item.Payload.Length == 0)
+                continue;
+            builder.Append("    case ").Append(variant).AppendLine("u:");
+            for (int payload = 0; payload < item.Payload.Length; payload++)
+            {
+                builder.Append("        cell->fields[").Append(payload).Append("] = ")
+                    .Append(BoxScalar(item.Payload[payload].CType, $"value.{item.Payload[payload].Name}"))
+                    .AppendLine(";");
+            }
+            builder.AppendLine("        break;");
+        }
+        builder.AppendLine("    default:");
+        builder.AppendLine("        break;");
+        builder.AppendLine("    }");
+        builder.AppendLine("    return boxed;");
+        builder.AppendLine("}");
+
+        builder.Append("FROGLET_MAYBE_UNUSED static inline ").Append(cName).Append(' ').Append(cName)
+            .AppendLine("_unbox(FrogletValue value, FrogletStatus *status) {");
+        builder.Append("    ").Append(cName).AppendLine(" result = {0};");
+        builder.Append("    switch (froglet_variant_index(value, ").Append(table).Append(", ")
+            .Append(layout.Variants.Length).AppendLine(")) {");
+        for (int variant = 0; variant < layout.Variants.Length; variant++)
+        {
+            SumVariant item = layout.Variants[variant];
+            if (!item.Present)
+                continue;
+            builder.Append("    case ").Append(variant).AppendLine(":");
+            for (int payload = 0; payload < item.Payload.Length; payload++)
+            {
+                // The payload's contract, then a read at its width: a value that passed cannot fail the read.
+                TryRenderCheck(module, item.PayloadTypes[payload], _ => { }, out string? check);
+                builder.Append("        if (!froglet_check_accepts(&(const FrogletFieldCheck)").Append(check)
+                    .Append(", froglet_enum_payload(value, ").Append(payload).AppendLine(")))");
+                builder.AppendLine("            break;");
+            }
+            builder.Append("        result.tag = ").Append(variant).AppendLine("u;");
+            for (int payload = 0; payload < item.Payload.Length; payload++)
+            {
+                builder.Append("        result.").Append(item.Payload[payload].Name).Append(" = ")
+                    .Append(ReadScalar(item.Payload[payload].CType, $"froglet_enum_payload(value, {payload})"))
+                    .AppendLine(";");
+            }
+            builder.AppendLine("        return result;");
+        }
+        builder.AppendLine("    default:");
+        builder.AppendLine("        break;");
+        builder.AppendLine("    }");
+        builder.Append("    froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
+            .Append(layout.TypeName).AppendLine("'.\");");
+        builder.AppendLine("    return result;");
+        builder.AppendLine("}");
+        builder.AppendLine();
+    }
+
+    private static string BoxScalar(string cType, string expression) => cType switch
+    {
+        "bool" => $"froglet_from_bool({expression})",
+        "double" => $"froglet_from_f64({expression})",
+        "float" => $"froglet_from_f64((double)({expression}))",
+        _ => $"froglet_from_i64((int64_t)({expression}))"
+    };
+
+    private static string ReadScalar(string cType, string expression) => cType switch
+    {
+        "bool" => $"froglet_as_bool({expression})",
+        "double" => $"froglet_as_f64({expression})",
+        "float" => $"(float)froglet_as_f64({expression})",
+        _ => $"({cType})froglet_as_i64({expression})"
+    };
 
     /// <summary>Whether a C type is one of the sum structs this file declares.</summary>
     internal static bool IsSumCType(string? cType) =>
@@ -253,10 +435,31 @@ internal static partial class CValueModel
     internal static string RenderSumTypes(BytecodeModule module, IEnumerable<string> cNames)
     {
         StringBuilder builder = new();
-        foreach (string cName in cNames.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal))
+        string[] names = cNames.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        SumLayout[] layouts = names.Select(name => TryGetSumLayoutByCName(module, name))
+            .OfType<SumLayout>().ToArray();
+
+        // Variant tables first: a boxed enum needs its own, and every struct layout boxes through its enum's.
+        SortedSet<int> tables = [];
+        foreach (string name in names)
         {
-            if (TryGetSumLayoutByCName(module, cName) is not { } layout)
-                continue;
+            if (name.StartsWith(EnumPrefix, StringComparison.Ordinal) &&
+                name.EndsWith(VariantsSuffix, StringComparison.Ordinal) &&
+                int.TryParse(name[EnumPrefix.Length..^VariantsSuffix.Length], NumberStyles.None,
+                    CultureInfo.InvariantCulture, out int enumId) && enumId < module.Enums.Count)
+                tables.Add(enumId);
+        }
+        foreach (SumLayout used in layouts)
+            tables.Add(used.EnumId);
+        foreach (int enumId in tables)
+        {
+            if (TryRenderVariantChecks(module, enumId, _ => { }) is not null)
+                RenderVariantTable(module, enumId, builder);
+        }
+
+        foreach (SumLayout layout in layouts)
+        {
+            string cName = layout.CName;
 
             builder.Append("/* ").Append(layout.TypeName).Append(": ")
                 .Append(string.Join(" | ", layout.Variants.Where(variant => variant.Present).Select(variant =>
@@ -290,6 +493,8 @@ internal static partial class CValueModel
             builder.AppendLine("    }");
             builder.AppendLine("}");
             builder.AppendLine();
+            if (tables.Contains(layout.EnumId) && TryRenderVariantChecks(module, layout.EnumId, _ => { }) is not null)
+                RenderBoxing(module, layout, builder);
         }
 
         return builder.ToString();

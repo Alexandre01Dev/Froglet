@@ -152,6 +152,121 @@ public sealed class CBackendSumTypeTests
         AssertNativeAgrees(source, argument);
 
     [Theory]
+    // Result with `?`: each Ok and Err is a precise value struct, converted to the declared Result<Int, Int>.
+    [InlineData("""
+        fun parse(value: Int): Result<Int, Int> {
+            if (value % 10 == 0) { return Err(value); }
+            return Ok(value * 2);
+        }
+        fun combine(a: Int, b: Int): Result<Int, Int> {
+            var left = parse(a)?;
+            var right = parse(b)?;
+            return Ok(left + right);
+        }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                match (combine(index % 97, index % 89)) {
+                    Ok(value) => { checksum += value; },
+                    Err(code) => { checksum += code * 3; }
+                }
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 300)]
+    // A Result made by a match: the arms join as the built-in Result, which is a cell.
+    [InlineData("""
+        fun classify(value: Int): Result<Int, Int> {
+            return match (value % 3) {
+                0 => Ok(value),
+                1 => Err(value),
+                _ => Ok(-value)
+            };
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                match (classify(index)) {
+                    Ok(value) => { total += value; },
+                    Err(code) => { total += code * 100; }
+                }
+                index += 1;
+            }
+            return total;
+        }
+        """, 60)]
+    // A nullable enum, compared with null and with a value struct of its enum.
+    [InlineData("""
+        enum Shape { Circle(Int), Empty }
+        fun find(value: Int): Shape? {
+            if (value % 2 == 0) { return null; }
+            if (value % 3 == 0) { return Shape.Empty; }
+            return Shape.Circle(value % 5);
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Shape? found = find(index);
+                if (found != null) { total += 1; }
+                if (found == Shape.Circle(3)) { total += 100; }
+                if (found == Shape.Empty) { total += 10000; }
+                index += 1;
+            }
+            return total;
+        }
+        """, 60)]
+    // An enum whose payload is a record: a cell holding a cell, released together.
+    [InlineData("""
+        record Point { x: Int, y: Int }
+        enum Signal { Move(Point), Stop }
+        fun weigh(signal: Signal): Int {
+            return match (signal) {
+                Signal.Move(point) => point.x + point.y * 10,
+                Signal.Stop => -1
+            };
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Signal signal = match (index % 2) {
+                    0 => Signal.Move(Point(x: index, y: 1)),
+                    _ => Signal.Stop
+                };
+                total += weigh(signal);
+                if (signal == Signal.Stop) { total += 1000; }
+                index += 1;
+            }
+            return total;
+        }
+        """, 40)]
+    // An enum stored as Any, compared, and read back by a match.
+    [InlineData("""
+        enum Shape { Circle(Int), Empty }
+        fun size(value: Any): Int {
+            if (value == Shape.Circle(2)) { return 2; }
+            if (value == Shape.Empty) { return 0; }
+            return 1;
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Any boxed = Shape.Circle(index % 3);
+                total += size(boxed) + size(Shape.Empty);
+                index += 1;
+            }
+            return total;
+        }
+        """, 30)]
+    public void AResultOrABoxedEnumGivesTheVirtualMachinesAnswer(string source, long argument) =>
+        AssertNativeAgrees(source, argument);
+
+    [Theory]
     // The optional kernel's shape: `Int?` returned, `??`, and a null test.
     [InlineData("""
         fun lookup(index: Int): Int? {
