@@ -675,6 +675,169 @@ public sealed class CBackendTests
             return values.length;
         }
         """, 3)]
+    // Range loops with a step: positive, negative, a step that does not divide the range, a break and a
+    // continue, and a step computed at runtime that is zero (FLET2505). kernel(1) runs at initialisation.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            for (i in 0..iterations) {
+                if (i % 11 == 0) {
+                    continue;
+                }
+                Int bucket = match (i % 4) { 0 => 3, 1 => 5, 2 => 7, _ => 11 };
+                checksum += if (i % 2 == 0) bucket else 0 - bucket;
+                for (j in 0..10 step 3) {
+                    if (j > 6) {
+                        break;
+                    }
+                    checksum += j;
+                }
+            }
+            return checksum;
+        }
+        """, 500)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            for (i in 20..0 step -3) {
+                total = total * 3 + i;
+            }
+            for (k in 0..iterations step 4) {
+                total += k;
+            }
+            return total;
+        }
+        """, 17)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            for (i in 0..10 step iterations - 3) {
+                total += i;
+            }
+            return total;
+        }
+        """, 3)]
+    // Records holding records, held inline as structs: the suite's nested kernel, equality through nested
+    // fields (NaN equal to NaN, as the interpreter has it), three levels with narrow fields, a list of them,
+    // and an Any rejected by an inline field's contract. (A null literal is still refused natively.)
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Body { position: Vec, velocity: Vec, mass: Int }
+
+        fun advance(body: Body): Body {
+            var position = body.position;
+            return body with { position: Vec(x: position.x + body.velocity.x, y: position.y + body.velocity.y) };
+        }
+
+        fun kernel(iterations: Int): Int {
+            var body = Body(position: Vec(x: 0, y: 0), velocity: Vec(x: 3, y: -2), mass: 5);
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                body = advance(body);
+                if (body.position.x > 1000) {
+                    body = body with { velocity: Vec(x: -3, y: body.velocity.y) };
+                }
+                if (body.position.x < 0) {
+                    body = body with { velocity: Vec(x: 3, y: body.velocity.y) };
+                }
+                if (body.position.y < -1000) {
+                    body = body with { velocity: Vec(x: body.velocity.x, y: 2) };
+                }
+                if (body.position.y > 0) {
+                    body = body with { velocity: Vec(x: body.velocity.x, y: -2) };
+                }
+                checksum += body.position.x + body.mass;
+                index += 1;
+            }
+            return checksum + body.position.y;
+        }
+        """, 2000)]
+    [InlineData("""
+        record Vec { x: Float, y: Float }
+        record Pair { a: Vec, b: Vec }
+        fun kernel(iterations: Int): Int {
+            Float nan = 0.0 / 0.0;
+            var p = Pair(a: Vec(x: nan, y: 1.0), b: Vec(x: 2.0, y: 0.0 - 0.0));
+            var q = Pair(a: Vec(x: nan, y: 1.0), b: Vec(x: 2.0, y: 0.0));
+            Int total = 0;
+            if (p == q) { total += 1; }
+            if (p.a == q.a) { total += 10; }
+            if (p != Pair(a: Vec(x: 1.0, y: 1.0), b: p.b)) { total += 100; }
+            return total + iterations;
+        }
+        """, 3)]
+    [InlineData("""
+        record Flags { active: Bool, weight: Float }
+        record Inner { flags: Flags, count: Int }
+        record Outer { inner: Inner, label: Int, other: Inner }
+        fun bump(o: Outer): Outer {
+            return o with { inner: o.inner with { count: o.inner.count + o.label, flags: Flags(active: !o.inner.flags.active, weight: o.inner.flags.weight * 2.0) } };
+        }
+        fun kernel(iterations: Int): Int {
+            var o = Outer(inner: Inner(flags: Flags(active: true, weight: 0.5), count: 1), label: 3, other: Inner(flags: Flags(active: false, weight: 1.0), count: 7));
+            Int index = 0;
+            while (index < iterations) {
+                o = bump(o);
+                index += 1;
+            }
+            Int lit = if (o.inner.flags.active) 1 else 0;
+            return o.inner.count * 1000 + lit * 100 + o.other.count + (if (o.inner.flags.weight > 100.0) 10 else 0);
+        }
+        """, 9)]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Body { position: Vec, velocity: Vec }
+        fun kernel(iterations: Int): Int {
+            List<Body> bodies = [];
+            Int index = 0;
+            while (index < 20) {
+                bodies.add(Body(position: Vec(x: index, y: 0), velocity: Vec(x: index % 3 - 1, y: 1)));
+                index += 1;
+            }
+            Int step = 0;
+            while (step < iterations) {
+                Int i = 0;
+                while (i < bodies.length) {
+                    var b = bodies[i];
+                    bodies[i] = b with { position: Vec(x: b.position.x + b.velocity.x, y: b.position.y + b.velocity.y) };
+                    i += 1;
+                }
+                step += 1;
+            }
+            Int checksum = 0;
+            for (b in bodies) { checksum += b.position.x * 100 + b.position.y; }
+            return checksum;
+        }
+        """, 6)]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Body { position: Vec, mass: Int }
+        fun kernel(iterations: Int): Int {
+            Any wrong = Vec(x: 1, y: 2);
+            if (iterations > 1) {
+                wrong = 7;
+            }
+            var body = Body(position: wrong, mass: 3);
+            return body.mass + body.position.x;
+        }
+        """, 2)]
+    // Equality through exact-width fields, flat and inline: an Int32 or a Float32 field compares as the
+    // interpreter compares it.
+    [InlineData("""
+        record Small { a: Int32, b: Float32, c: UInt8 }
+        record Holder { small: Small, tag: Int }
+        fun kernel(iterations: Int): Int {
+            var x = Holder(small: Small(a: 7, b: 1.5, c: 200), tag: iterations);
+            var y = Holder(small: Small(a: 7, b: 1.5, c: 200), tag: iterations);
+            var z = Holder(small: Small(a: 8, b: 1.5, c: 200), tag: iterations);
+            Int total = 0;
+            if (x == y) { total += 1; }
+            if (x != z) { total += 10; }
+            if (x.small == y.small) { total += 100; }
+            return total + x.small.c;
+        }
+        """, 3)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)
