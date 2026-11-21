@@ -374,7 +374,8 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
         }
         catch (Exception exception)
         {
-            FletRuntimeError error = IlDynamicOperations.GetExceptionValue(Unwrap(exception)).AsError();
+            // Froglet may throw any value, a String most often; it is not necessarily an Error yet.
+            FletRuntimeError error = ToRuntimeError(IlDynamicOperations.GetExceptionValue(Unwrap(exception)));
             return FletExecutionResult.Failure(error, function.ExecutedInstructionCount);
         }
         finally

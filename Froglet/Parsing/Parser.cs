@@ -110,6 +110,9 @@ internal sealed partial class Parser
         if (IsRecordDeclarationStart())
             return ParseRecordDeclaration();
 
+        if (IsNewtypeDeclarationStart())
+            return ParseNewtypeDeclaration();
+
         if (Current.Kind == SyntaxKind.InitKeyword)
         {
             return ParseConstructorDeclaration();
@@ -397,7 +400,8 @@ internal sealed partial class Parser
 
     private bool IsRecordDeclarationStart() =>
         Current.Kind == SyntaxKind.IdentifierToken && Current.Text == "record" &&
-        Peek(1).Kind == SyntaxKind.IdentifierToken && Peek(2).Kind == SyntaxKind.OpenBraceToken;
+        Peek(1).Kind == SyntaxKind.IdentifierToken &&
+        Peek(2 + GetTypeParameterListTokenLength(2)).Kind == SyntaxKind.OpenBraceToken;
 
     private RecordDeclarationSyntax ParseRecordDeclaration()
     {
@@ -405,14 +409,37 @@ internal sealed partial class Parser
         SyntaxToken keyword = new(
             SyntaxKind.RecordKeyword, sourceKeyword.Position, sourceKeyword.Text, sourceKeyword.Value);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        TypeParameterListSyntax? typeParameters = ParseOptionalTypeParameterList();
         SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
         List<RecordFieldSyntax> fields = [];
         SkipSeparators();
         while (Current.Kind is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
         {
+            // A keyword cannot name a field. Saying so and stepping over it keeps the loop moving: matching an
+            // identifier, a colon and a type all failed without consuming anything, so `record R { on: Int }`
+            // used to spin forever on the same token.
+            if (Current.Kind != SyntaxKind.IdentifierToken &&
+                Current.Kind.ToString().EndsWith("Keyword", StringComparison.Ordinal))
+            {
+                Diagnostics.Report("FLET1101", $"'{Current.Text}' is a keyword and cannot name a record field.",
+                    _source, Current.Span);
+                NextToken();
+                SkipToRecordFieldEnd();
+                continue;
+            }
+
+            int start = _position;
             SyntaxToken name = MatchToken(SyntaxKind.IdentifierToken);
             SyntaxToken colon = MatchToken(SyntaxKind.ColonToken);
             TypeReferenceSyntax type = ParseTypeReference();
+            if (_position == start)
+            {
+                // Nothing here could start a field: report it once and skip it, rather than loop.
+                Diagnostics.Report("FLET1101", $"Expected a record field, found {Current.Kind}.", _source, Current.Span);
+                NextToken();
+                SkipToRecordFieldEnd();
+                continue;
+            }
             fields.Add(new RecordFieldSyntax(name, colon, type));
             if (Current.Kind == SyntaxKind.CommaToken)
                 NextToken();
@@ -423,18 +450,30 @@ internal sealed partial class Parser
             SkipSeparators();
         }
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
-        return new RecordDeclarationSyntax(keyword, identifier, openBrace, fields, closeBrace);
+        return new RecordDeclarationSyntax(keyword, identifier, openBrace, fields, closeBrace, typeParameters);
+    }
+
+    /// <summary>Skips what is left of a malformed record field, up to the next separator or the closing brace.</summary>
+    private void SkipToRecordFieldEnd()
+    {
+        while (Current.Kind is not (SyntaxKind.CommaToken or SyntaxKind.NewLineToken or SyntaxKind.SemicolonToken or
+               SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
+            NextToken();
+        if (Current.Kind == SyntaxKind.CommaToken)
+            NextToken();
     }
 
     private EnumDeclarationSyntax ParseEnumDeclaration()
     {
         SyntaxToken keyword = MatchToken(SyntaxKind.EnumKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        TypeParameterListSyntax? typeParameters = ParseOptionalTypeParameterList();
         SyntaxToken openBrace = MatchToken(SyntaxKind.OpenBraceToken);
         List<EnumVariantSyntax> variants = [];
         SkipSeparators();
         while (Current.Kind is not (SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken))
         {
+            int start = _position;
             SyntaxToken name = MatchToken(SyntaxKind.IdentifierToken);
             List<TypeReferenceSyntax> payload = [];
             if (Current.Kind == SyntaxKind.OpenParenthesisToken)
@@ -461,9 +500,17 @@ internal sealed partial class Parser
                 Diagnostics.Report("FLET1101", "Expected a comma, ';', or a line break between enum variants.",
                     _source, Current.Span);
             SkipSeparators();
+
+            // A token that can start nothing here — a keyword where a variant's name belongs — is stepped
+            // over once it has been reported, so the loop always moves: it used to spin on it forever.
+            if (_position == start)
+            {
+                Diagnostics.Report("FLET1101", $"Expected an enum variant, found '{Current.Text}'.", _source, Current.Span);
+                NextToken();
+            }
         }
         SyntaxToken closeBrace = MatchToken(SyntaxKind.CloseBraceToken);
-        return new EnumDeclarationSyntax(keyword, identifier, openBrace, variants, closeBrace);
+        return new EnumDeclarationSyntax(keyword, identifier, openBrace, variants, closeBrace, typeParameters);
     }
 
     private InterfaceDeclarationSyntax ParseInterfaceDeclaration()
@@ -752,6 +799,7 @@ internal sealed partial class Parser
         }
         SyntaxToken funKeyword = MatchToken(SyntaxKind.FunKeyword);
         SyntaxToken identifier = MatchToken(SyntaxKind.IdentifierToken);
+        TypeParameterListSyntax? typeParameters = ParseOptionalTypeParameterList();
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
         List<ParameterSyntax> parameters = [];
 
@@ -806,7 +854,8 @@ internal sealed partial class Parser
             closeParenthesis,
             returnTypeColon,
             returnType,
-            body);
+            body,
+            typeParameters: typeParameters);
     }
 
     /// <summary>
@@ -970,15 +1019,7 @@ internal sealed partial class Parser
         }
 
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
-        List<ExpressionSyntax> arguments = [];
-        while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-        {
-            arguments.Add(ParseCallArgument());
-            if (Current.Kind != SyntaxKind.CommaToken)
-                break;
-            NextToken();
-        }
-
+        List<ExpressionSyntax> arguments = ParseCallArgumentList();
         SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
         return new EmitStatementSyntax(
             emitKeyword,
@@ -1318,7 +1359,7 @@ internal sealed partial class Parser
                 break;
 
             SyntaxToken operatorToken = NextToken();
-            SkipIfExpressionContinuation();
+            SkipLineBreaksAfterBinaryOperator();
             ExpressionSyntax right = ParseBinaryExpression(precedence);
             left = new BinaryExpressionSyntax(left, operatorToken, right);
         }
@@ -1424,16 +1465,7 @@ internal sealed partial class Parser
             }
 
             SyntaxToken openParenthesis = NextToken();
-            List<ExpressionSyntax> arguments = [];
-
-            while (Current.Kind is not SyntaxKind.CloseParenthesisToken and not SyntaxKind.EndOfFileToken)
-            {
-                arguments.Add(ParseCallArgument());
-                if (Current.Kind != SyntaxKind.CommaToken)
-                    break;
-                NextToken();
-            }
-
+            List<ExpressionSyntax> arguments = ParseCallArgumentList();
             SyntaxToken closeParenthesis = MatchToken(SyntaxKind.CloseParenthesisToken);
             expression = ParseTrailingChildBlock(
                 new CallExpressionSyntax(expression, openParenthesis, arguments, closeParenthesis));

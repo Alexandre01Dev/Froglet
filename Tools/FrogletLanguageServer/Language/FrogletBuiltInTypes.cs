@@ -41,6 +41,12 @@ public static class FrogletBuiltInTypes
             "leaves it open."),
         [FletTypeFacts.Map] = new("Map<K, V>",
             "An ordered, mutable map, such as `{name: \"Kat\"}`. `Map<K, V>` fixes the key and value types."),
+        [FletTypeFacts.ReadList] = new("ReadList<T>",
+            "A read-only view of a `List<T>`: reads, indexing, slicing and iteration, but no `add`, `pop` or index " +
+            "write. A `List<Int>` is a `ReadList<Int>` and a `ReadList<Number>`."),
+        [FletTypeFacts.ReadMap] = new("ReadMap<K, V>",
+            "A read-only view of a `Map<K, V>`: `get`, `containsKey`, indexing and iteration, but no `set` or " +
+            "`remove`. Covariant in `V`, exact in `K`."),
         [FletTypeFacts.Optional] = new("Optional<T>",
             "An explicit, allocation-free view of `T?`: `hasValue`, `value` and `orElse(fallback)`."),
         [FletTypeFacts.Result] = new("Result<T, E>",

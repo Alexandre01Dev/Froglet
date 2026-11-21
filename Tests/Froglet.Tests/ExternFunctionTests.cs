@@ -192,6 +192,112 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             }
             """, 7
         },
+        // A List<Float32> is a float array natively, the shape a vertex buffer has: written by the library,
+        // then iterated, indexed and assigned in Froglet. The values are exact in float, so the virtual
+        // machine (which keeps a Float32 as a double) and the float-storing backends agree bit for bit.
+        {
+            """
+            extern "frogtest" fun ft_fill_ramp_f32(values: List<Float32>, step: Float32)
+            extern "frogtest" fun ft_sum_f32(values: List<Float32>): Float
+            fun kernel(iterations: Int): Float {
+                List<Float32> values = [0.0, 0.0];
+                Int index = 0;
+                while (index < iterations) { values.add(0.5); index += 1; }
+                ft_fill_ramp_f32(values, 0.25);
+                Float total = 0.0;
+                for (value in values) { total = total + value; }
+                Float32 third = values[3];
+                values[0] = third;
+                if (values[1] < 0.3) { total = total + 1000.0; }
+                return total * 100.0 + ft_sum_f32(values) + values[0];
+            }
+            """, 6
+        },
+        // A List<UInt8> is a byte buffer: a literal, appends in a loop, the library rewriting every byte, and
+        // the bytes read back, compared and searched at their own width.
+        {
+            """
+            extern "frogtest" fun ft_invert_u8(bytes: List<UInt8>)
+            extern "frogtest" fun ft_sum_u8(bytes: List<UInt8>): Int
+            fun kernel(iterations: Int): Int {
+                List<UInt8> bytes = [0, 1, 254, 255];
+                Int index = 0;
+                while (index < iterations) { bytes.add(200); index += 1; }
+                ft_invert_u8(bytes);
+                UInt8 first = bytes[0];
+                Int total = 0;
+                for (value in bytes) { total += value; }
+                if (bytes[0] > 254) {
+                    if (bytes.contains(55)) { total += 1000000; }
+                }
+                return ft_sum_u8(bytes) * 10000 + total + first + bytes.indexOf(55) * 7;
+            }
+            """, 5
+        },
+        // The other integer widths as arrays: int16_t and int32_t elements, negative ones among them.
+        {
+            """
+            extern "frogtest" fun ft_sum_i32(values: List<Int32>): Int
+            extern "frogtest" fun ft_negate_i16(values: List<Int16>)
+            fun kernel(iterations: Int): Int {
+                List<Int32> wide = [-2147483648, 2147483647, -7];
+                List<Int16> narrow = [-32768, 300, 1];
+                Int16 step = -2;
+                Int index = 0;
+                while (index < iterations) { narrow.add(step); index += 1; }
+                ft_negate_i16(narrow);
+                Int total = 0;
+                for (value in narrow) { total += value; }
+                Int16 last = narrow[narrow.length - 1];
+                return ft_sum_i32(wide) + total * 1000 + last;
+            }
+            """, 4
+        },
+        // Records of exact-width fields are the C structs a renderer passes: four bytes of colour, three
+        // floats of a vector, passed and returned by value and read as numbers afterwards.
+        {
+            """
+            record Color { r: UInt8, g: UInt8, b: UInt8, a: UInt8 }
+            record Vec3f { x: Float32, y: Float32, z: Float32 }
+            extern "frogtest" fun ft_color_mix(a: Color, b: Color): Color
+            extern "frogtest" fun ft_color_pack(color: Color): UInt32
+            extern "frogtest" fun ft_vec3f_cross(a: Vec3f, b: Vec3f): Vec3f
+            extern "frogtest" fun ft_vec3f_dot(a: Vec3f, b: Vec3f): Float32
+            fun kernel(iterations: Int): Int {
+                var mixed = ft_color_mix(Color(r: 255, g: 0, b: iterations, a: 128), Color(r: 1, g: 255, b: 20, a: 64));
+                var axis = ft_vec3f_cross(Vec3f(x: 1.0, y: 0.0, z: 0.0), Vec3f(x: 0.0, y: 2.0, z: 0.5));
+                Int packed = ft_color_pack(mixed);
+                Int bonus = 0;
+                if (axis.z > 1.5) {
+                    if (mixed.a == 96) { bonus = 7; }
+                }
+                Float32 dot = ft_vec3f_dot(axis, Vec3f(x: 4.0, y: 1.0, z: 1.0));
+                Int scaled = 0;
+                if (dot < 0.0) { scaled = 1; }
+                return packed + mixed.r * 1000 + mixed.b + bonus + scaled;
+            }
+            """, 10
+        },
+        // A list of exact-width records is an array of the C structs, element by element.
+        {
+            """
+            record Color { r: UInt8, g: UInt8, b: UInt8, a: UInt8 }
+            extern "frogtest" fun ft_color_pack(color: Color): UInt32
+            fun brighten(color: Color): Color { return color with { r: 255 }; }
+            fun kernel(iterations: Int): Int {
+                List<Color> palette = [];
+                Int index = 0;
+                while (index < iterations) {
+                    UInt8 shade = index * 10;
+                    palette.add(Color(r: shade, g: shade, b: 3, a: 255));
+                    index += 1;
+                }
+                Int total = 0;
+                for (color in palette) { total += ft_color_pack(brighten(color)) % 1000003; }
+                return total + palette[2].g;
+            }
+            """, 8
+        },
         // An empty list: the length is zero and the library must not touch the pointer.
         {
             """
@@ -302,9 +408,8 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
     public void AnArgumentOutsideItsCTypeIsTheContractErrorNotAWrappedValue(long argument, string expected)
     {
         // An Int handed to an int32_t parameter is range-checked, never truncated: the virtual machine fails
-        // the parameter contract with FLET2005, and the native binary checks the narrowing before the call
-        // and fails with the same code. (The IL tier's checked conversion reports FLET2003 for every
-        // exact-width contract, extern or not, so it is left out of the error case here.)
+        // the parameter contract with FLET2005, and the typed IL tier and the native binary check the
+        // narrowing before the call and fail with the same code.
         if (library.LibraryPath is null)
             return;
 
@@ -315,10 +420,106 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
             """, host);
 
         Assert.Equal(expected, RunOnVirtualMachine(module, host, argument));
-        if (expected.StartsWith("ok", StringComparison.Ordinal))
-            Assert.Equal(expected, RunOnIl(module, host, argument));
+        Assert.Equal(expected, RunOnIl(module, host, argument));
         if (library.Compiler is not null)
             Assert.Equal(expected, RunNatively(module, host, argument));
+    }
+
+    [Theory]
+    [InlineData(10L, "ok")]
+    [InlineData(300L, "error FLET2005")]
+    public void AnExactWidthFieldOutOfRangeIsTheContractErrorNatively(long argument, string expected)
+    {
+        // A UInt8 field is a uint8_t natively, so 300 must fail the field's contract with the virtual
+        // machine's FLET2005 before the struct is built, never wrap to 44 on its way to the library.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            record Color { r: UInt8, g: UInt8, b: UInt8, a: UInt8 }
+            extern "frogtest" fun ft_color_pack(color: Color): UInt32
+            fun kernel(iterations: Int): Int { return ft_color_pack(Color(r: iterations, g: 1, b: 2, a: 3)); }
+            """, host);
+
+        string vm = RunOnVirtualMachine(module, host, argument);
+        Assert.StartsWith(expected, vm);
+        if (library.Compiler is not null)
+            Assert.Equal(vm, RunNatively(module, host, argument));
+    }
+
+    [Fact]
+    public void AUInt64TheVirtualMachineCannotHoldIsAnOverflowOnEveryBackend()
+    {
+        // The library writes UINT64_MAX into a List<UInt64>. A Froglet integer is 64 signed bits, so the
+        // virtual machine reports FLET2003 when the list is copied back, and the native binary checks the
+        // same elements after the call rather than carry a value no other backend could.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_fill_u64(values: List<UInt64>, value: Int)
+            fun kernel(iterations: Int): Int {
+                List<UInt64> values = [1, 2, 3];
+                ft_fill_u64(values, iterations);
+                return values.length;
+            }
+            """, host);
+
+        Assert.Equal("ok 3", RunOnVirtualMachine(module, host, 5));
+        Assert.Equal("ok 3", RunOnIl(module, host, 5));
+        Assert.Equal("error FLET2003", RunOnVirtualMachine(module, host, -1));
+        Assert.Equal("error FLET2003", RunOnIl(module, host, -1));
+        if (library.Compiler is null)
+            return;
+        Assert.Equal("ok 3", RunNatively(module, host, 5));
+        Assert.Equal("error FLET2003", RunNatively(module, host, -1));
+    }
+
+    [Theory]
+    [InlineData(200L, "ok 201")]
+    [InlineData(300L, "error FLET2005")]
+    public void AListElementOutsideItsCTypeIsTheContractErrorNotAWrappedByte(long argument, string expected)
+    {
+        // `add` stores 300 in a List<UInt8> on the virtual machine, and the list's contract does not look at
+        // element widths, so the width is checked where each element becomes a uint8_t: FLET2005, as for a
+        // scalar argument, rather than the 44 a cast would hand the library.
+        if (library.LibraryPath is null)
+            return;
+
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            extern "frogtest" fun ft_sum_u8(bytes: List<UInt8>): Int
+            fun kernel(iterations: Int): Int {
+                List<UInt8> bytes = [1];
+                bytes.add(iterations);
+                return ft_sum_u8(bytes);
+            }
+            """, host);
+
+        Assert.Equal(expected, RunOnVirtualMachine(module, host, argument));
+        Assert.Equal(expected, RunOnIl(module, host, argument));
+    }
+
+    [Fact]
+    public void AnAppendTheVirtualMachineLeavesUncheckedIsRefusedNatively()
+    {
+        // `add` stores what it is given on the virtual machine, so a List<UInt8> there can hold 300. A
+        // uint8_t array cannot, and a range check would fail where the interpreter succeeds, so the C
+        // backend refuses the function rather than disagree; a constant that fits is accepted.
+        FletHost host = library.CreateHost();
+        BytecodeModule module = Compile("""
+            fun widen(value: Int): Int { List<UInt8> bytes = [1]; bytes.add(value); return bytes.length; }
+            fun constant(value: Int): Int { List<UInt8> bytes = [1]; bytes.add(255); return bytes.length + value; }
+            fun kernel(iterations: Int): Int { return widen(iterations) + constant(iterations); }
+            """, host);
+
+        Assert.Equal("ok 304", RunOnVirtualMachine(module, host, 300));
+        FletCCompilationResult refused = new FletCCompiler(module, host).CompileFunction("widen");
+        Assert.False(refused.IsSuccess);
+        Assert.Equal("FLETC1510", refused.FailureReason!.Code);
+        Assert.True(new FletCCompiler(module, host).CompileFunction("constant").IsSuccess);
     }
 
     [Fact]
@@ -393,7 +594,7 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
     [InlineData("extern \"m\" fun f(x: Float): String", "FLET1852")]
     [InlineData("extern \"m\" fun f(x: Float?): Float", "FLET1852")]
     [InlineData("extern \"m\" fun f(x): Float", "FLET1852")]
-    [InlineData("extern \"m\" fun f(x: List<Int32>): Float", "FLET1852")]
+    [InlineData("extern \"m\" fun f(x: List<String>): Float", "FLET1852")]
     [InlineData("extern \"m\" fun f(x: Float): List<Float>", "FLET1852")]
     [InlineData("extern \"m\" fun f(ref x: Float): Float", "FLET1855")]
     [InlineData("record Named { name: String }\nextern \"m\" fun f(x: Named): Float", "FLET1852")]
@@ -754,6 +955,53 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
                 return item;
             }
             FT_EXPORT int64_t ft_item_score(ft_item item) { return item.id * 10 + (item.active ? 1 : 0); }
+
+            FT_EXPORT void ft_fill_ramp_f32(float *values, size_t count, float step) {
+                for (size_t index = 0; index < count; index++) values[index] = step * (float)index;
+            }
+            FT_EXPORT double ft_sum_f32(const float *values, size_t count) {
+                double total = 0.0;
+                for (size_t index = 0; index < count; index++) total += values[index];
+                return total;
+            }
+            FT_EXPORT void ft_invert_u8(uint8_t *bytes, size_t count) {
+                for (size_t index = 0; index < count; index++) bytes[index] = (uint8_t)(255u - bytes[index]);
+            }
+            FT_EXPORT int64_t ft_sum_u8(const uint8_t *bytes, size_t count) {
+                int64_t total = 0;
+                for (size_t index = 0; index < count; index++) total += bytes[index];
+                return total;
+            }
+            FT_EXPORT int64_t ft_sum_i32(const int32_t *values, size_t count) {
+                int64_t total = 0;
+                for (size_t index = 0; index < count; index++) total += values[index];
+                return total;
+            }
+            FT_EXPORT void ft_negate_i16(int16_t *values, size_t count) {
+                for (size_t index = 0; index < count; index++) values[index] = (int16_t)-values[index];
+            }
+            FT_EXPORT void ft_fill_u64(uint64_t *values, size_t count, int64_t value) {
+                for (size_t index = 0; index < count; index++) values[index] = (uint64_t)value;
+            }
+
+            typedef struct { uint8_t r; uint8_t g; uint8_t b; uint8_t a; } ft_color;
+            FT_EXPORT ft_color ft_color_mix(ft_color x, ft_color y) {
+                ft_color mixed = {
+                    (uint8_t)((x.r + y.r) / 2), (uint8_t)((x.g + y.g) / 2),
+                    (uint8_t)((x.b + y.b) / 2), (uint8_t)((x.a + y.a) / 2)
+                };
+                return mixed;
+            }
+            FT_EXPORT uint32_t ft_color_pack(ft_color color) {
+                return ((uint32_t)color.r << 24) | ((uint32_t)color.g << 16) | ((uint32_t)color.b << 8) | color.a;
+            }
+
+            typedef struct { float x; float y; float z; } ft_vec3f;
+            FT_EXPORT ft_vec3f ft_vec3f_cross(ft_vec3f a, ft_vec3f b) {
+                ft_vec3f cross = { a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x };
+                return cross;
+            }
+            FT_EXPORT float ft_vec3f_dot(ft_vec3f a, ft_vec3f b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
             """;
 
         private readonly string _directory;

@@ -255,6 +255,27 @@ typedef enum FrogletKind {
 } FrogletKind;
 
 /*
+ * What one slot of a typed cell or one element of a list stores. Bool, Int and Float are their runtime kinds.
+ * The exact-width scalars — a `Color { r: UInt8, ... }`, a `List<Float32>` of vertices — are stored at their
+ * own width, which is the width the C struct or array a library declares has, and read and written as the
+ * Integer or Float the virtual machine holds: it keeps every integer in 64 bits and checks the width as a
+ * range on writes, so a narrower store loses nothing the contract allows.
+ */
+typedef enum FrogletSlotKind {
+    FROGLET_SLOT_BOOL = FROGLET_BOOL,
+    FROGLET_SLOT_INT64 = FROGLET_INTEGER,
+    FROGLET_SLOT_FLOAT64 = FROGLET_FLOAT,
+    FROGLET_SLOT_INT8 = 16,
+    FROGLET_SLOT_INT16,
+    FROGLET_SLOT_INT32,
+    FROGLET_SLOT_UINT8,
+    FROGLET_SLOT_UINT16,
+    FROGLET_SLOT_UINT32,
+    FROGLET_SLOT_UINT64,
+    FROGLET_SLOT_FLOAT32
+} FrogletSlotKind;
+
+/*
  * A value is 16 bytes: eight of payload, a kind, and one spare byte that the Length unit will use. The
  * payload is a union because a value is either a scalar or a reference and never both — which is the one
  * place this layout differs from .NET's, where the two live in separate fields and cost 24 bytes together.
@@ -273,7 +294,9 @@ typedef enum FrogletCheckShape {
     FROGLET_CHECK_ANY = 0,
     FROGLET_CHECK_EXACT_KIND,
     FROGLET_CHECK_NUMBER,
-    FROGLET_CHECK_RECORD
+    FROGLET_CHECK_RECORD,
+    /* An exact-width numeric contract: `kind` is the FrogletSlotKind of the width, whose range is tested. */
+    FROGLET_CHECK_WIDTH
 } FrogletCheckShape;
 
 typedef struct FrogletRecordDef FrogletRecordDef;
@@ -291,9 +314,9 @@ typedef struct FrogletFieldCheck {
  * virtual machine compares definitions by reference, and so does this.
  */
 /*
- * Where one field lives in a typed cell, and what is stored there. A typed layout holds an Int as an
- * int64_t rather than as a 16-byte uniform value, which halves a record's size and removes the box on every
- * write and the unbox on every read.
+ * Where one field lives in a typed cell, and what is stored there — a FrogletSlotKind. A typed layout holds
+ * an Int as an int64_t rather than as a 16-byte uniform value, which halves a record's size and removes the
+ * box on every write and the unbox on every read; an exact-width field is held at its own width.
  */
 typedef struct FrogletFieldSlot {
     uint16_t offset;
@@ -366,6 +389,8 @@ static inline size_t froglet_cell_size(const FrogletRecordDef *definition) {
  */
 typedef struct FrogletListDef {
     const char *name;
+    /* A FrogletSlotKind for a list of scalars — FROGLET_SLOT_FLOAT32 for a List<Float32>, whose items are
+     * floats a native function can be handed as they are — or FROGLET_RECORD. */
     uint8_t element_kind;
     uint16_t element_size;
     const FrogletRecordDef *record;
@@ -794,8 +819,7 @@ static inline FrogletValue froglet_inline_record_read(const FrogletRecordDef *de
     return cell;
 }
 
-static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const FrogletFieldSlot *slot) {
-    const char *base = (const char *)record + slot->offset;
+static inline FrogletValue froglet_slot_read_at(const char *base, const FrogletFieldSlot *slot) {
     switch (slot->kind) {
         case FROGLET_INTEGER: {
             int64_t value;
@@ -812,11 +836,31 @@ static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const 
             memcpy(&value, base, sizeof value);
             return froglet_from_bool(value);
         }
+#define FROGLET_SLOT_READ_WIDTH(KIND, TYPE, BOX, WIDEN) \
+        case KIND: {                                     \
+            TYPE value;                                  \
+            memcpy(&value, base, sizeof value);          \
+            return BOX((WIDEN)value);                    \
+        }
+        FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_INT8, int8_t, froglet_from_i64, int64_t)
+        FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_INT16, int16_t, froglet_from_i64, int64_t)
+        FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_INT32, int32_t, froglet_from_i64, int64_t)
+        FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_UINT8, uint8_t, froglet_from_i64, int64_t)
+        FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_UINT16, uint16_t, froglet_from_i64, int64_t)
+        FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_UINT32, uint32_t, froglet_from_i64, int64_t)
+        /* A UInt64 slot only ever holds what the VM can: native results above INT64_MAX fail FLET2003. */
+        FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_UINT64, uint64_t, froglet_from_i64, int64_t)
+        FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_FLOAT32, float, froglet_from_f64, double)
+#undef FROGLET_SLOT_READ_WIDTH
         case FROGLET_RECORD:
             return froglet_inline_record_read(slot->record, base);
         default:
             return froglet_null();
     }
+}
+
+static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const FrogletFieldSlot *slot) {
+    return froglet_slot_read_at((const char *)record + slot->offset, slot);
 }
 
 static inline void froglet_slot_write(
@@ -838,6 +882,22 @@ static inline void froglet_slot_write(
             memcpy(base, &written, sizeof written);
             break;
         }
+        /* Every caller has passed the field's FROGLET_CHECK_WIDTH contract, so the cast cannot wrap. */
+#define FROGLET_SLOT_WRITE_WIDTH(KIND, TYPE, READ) \
+        case KIND: {                                \
+            TYPE written = (TYPE)READ(value);       \
+            memcpy(base, &written, sizeof written); \
+            break;                                  \
+        }
+        FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_INT8, int8_t, froglet_as_i64)
+        FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_INT16, int16_t, froglet_as_i64)
+        FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_INT32, int32_t, froglet_as_i64)
+        FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_UINT8, uint8_t, froglet_as_i64)
+        FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_UINT16, uint16_t, froglet_as_i64)
+        FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_UINT32, uint32_t, froglet_as_i64)
+        FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_UINT64, uint64_t, froglet_as_i64)
+        FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_FLOAT32, float, froglet_as_f64)
+#undef FROGLET_SLOT_WRITE_WIDTH
         case FROGLET_RECORD:
             /* The field's contract was checked before this: the value is a cell of exactly this record. */
             memcpy(base, (const char *)froglet_as_record(value) + sizeof(FrogletRecordHeader),
@@ -996,6 +1056,29 @@ static inline bool froglet_check_accepts(const FrogletFieldCheck *check, Froglet
         case FROGLET_CHECK_RECORD:
             return value.kind == FROGLET_RECORD &&
                 froglet_as_record(value)->header.definition == check->record;
+        case FROGLET_CHECK_WIDTH: {
+            /* FletNumericType.Contains: an integer width takes an Integer in its range, Float32 a Float in
+             * float's range or not finite. */
+            if (check->kind == FROGLET_SLOT_FLOAT32) {
+                if (value.kind != FROGLET_FLOAT)
+                    return false;
+                double number = froglet_as_f64(value);
+                return !isfinite(number) || (number <= FLT_MAX && number >= -FLT_MAX);
+            }
+            if (value.kind != FROGLET_INTEGER)
+                return false;
+            int64_t integer = froglet_as_i64(value);
+            switch (check->kind) {
+                case FROGLET_SLOT_INT8: return integer >= INT8_MIN && integer <= INT8_MAX;
+                case FROGLET_SLOT_INT16: return integer >= INT16_MIN && integer <= INT16_MAX;
+                case FROGLET_SLOT_INT32: return integer >= INT32_MIN && integer <= INT32_MAX;
+                case FROGLET_SLOT_UINT8: return integer >= 0 && integer <= UINT8_MAX;
+                case FROGLET_SLOT_UINT16: return integer >= 0 && integer <= UINT16_MAX;
+                case FROGLET_SLOT_UINT32: return integer >= 0 && integer <= (int64_t)UINT32_MAX;
+                case FROGLET_SLOT_UINT64: return integer >= 0;
+                default: return false;
+            }
+        }
         default:
             return false;
     }
@@ -1113,6 +1196,8 @@ static inline double froglet_to_f64(FrogletValue value) {
     return value.kind == FROGLET_INTEGER ? (double)froglet_as_i64(value) : froglet_as_f64(value);
 }
 
+static inline bool froglet_equals(FrogletValue left, FrogletValue right);
+
 /*
  * Two typed payloads of the same record, compared slot by slot where they lie: an inline record is walked in
  * place rather than read out into a cell. The Float rule is the interpreter's — NaN equals NaN, and the two
@@ -1123,38 +1208,15 @@ FROGLET_MAYBE_UNUSED static bool froglet_typed_payload_equals(
     for (int32_t index = 0; index < definition->field_count; index++) {
         const FrogletFieldSlot *slot = &definition->slots[index];
         size_t at = slot->offset - sizeof(FrogletRecordHeader);
-        switch (slot->kind) {
-            case FROGLET_INTEGER: {
-                int64_t x, y;
-                memcpy(&x, a + at, sizeof x);
-                memcpy(&y, b + at, sizeof y);
-                if (x != y)
-                    return false;
-                break;
-            }
-            case FROGLET_FLOAT: {
-                double x, y;
-                memcpy(&x, a + at, sizeof x);
-                memcpy(&y, b + at, sizeof y);
-                if (!froglet_eq_f64(x, y))
-                    return false;
-                break;
-            }
-            case FROGLET_BOOL: {
-                bool x, y;
-                memcpy(&x, a + at, sizeof x);
-                memcpy(&y, b + at, sizeof y);
-                if (x != y)
-                    return false;
-                break;
-            }
-            case FROGLET_RECORD:
-                if (!froglet_typed_payload_equals(slot->record, a + at, b + at))
-                    return false;
-                break;
-            default:
+        if (slot->kind == FROGLET_RECORD) {
+            if (!froglet_typed_payload_equals(slot->record, a + at, b + at))
                 return false;
+            continue;
         }
+        /* Every scalar slot, whatever its width, is read out as the uniform value the interpreter would
+         * compare: an Int32 widened to an Int, a Float32 to a Float. */
+        if (!froglet_equals(froglet_slot_read_at(a + at, slot), froglet_slot_read_at(b + at, slot)))
+            return false;
     }
     return true;
 }
@@ -1341,6 +1403,53 @@ static inline int64_t froglet_list_index_of_bool(const FrogletList *list, bool v
         if (items[index] == value)
             return index;
     return -1;
+}
+
+/* The exact-width lists. The value searched for has already been converted to the element's own type. */
+#define FROGLET_DEFINE_INDEX_OF(SUFFIX, TYPE, EQUALS)                                               \
+    static inline int64_t froglet_list_index_of_##SUFFIX(const FrogletList *list, TYPE value) {    \
+        const TYPE *items = (const TYPE *)list->items;                                              \
+        for (int64_t index = 0; index < list->count; index++)                                       \
+            if (EQUALS(items[index], value))                                                        \
+                return index;                                                                       \
+        return -1;                                                                                  \
+    }
+#define FROGLET_SAME_BITS(LEFT, RIGHT) ((LEFT) == (RIGHT))
+FROGLET_DEFINE_INDEX_OF(i8, int8_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(i16, int16_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(i32, int32_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(u8, uint8_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(u16, uint16_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(u32, uint32_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(u64, uint64_t, FROGLET_SAME_BITS)
+FROGLET_DEFINE_INDEX_OF(f32, float, froglet_eq_f32)
+#undef FROGLET_SAME_BITS
+#undef FROGLET_DEFINE_INDEX_OF
+
+/*
+ * What native code hands back as a uint64_t. The virtual machine holds an integer in 64 signed bits, so a
+ * UInt64 above INT64_MAX — returned, written into a List<UInt64>, or a struct field — is its FLET2003 rather
+ * than a value it cannot represent. Checking here keeps every uint64_t the emitted code holds within int64_t,
+ * which is what lets it be widened to one with a cast.
+ */
+#define FROGLET_NATIVE_U64_MESSAGE "A native function returned a UInt64 above Int64.MaxValue."
+
+static inline uint64_t froglet_native_u64(uint64_t value, FrogletStatus *status) {
+    if (value > (uint64_t)INT64_MAX) {
+        froglet_fail(status, FROGLET_OVERFLOW, FROGLET_NATIVE_U64_MESSAGE);
+        return 0;
+    }
+    return value;
+}
+
+static inline void froglet_native_list_u64(const FrogletList *list, FrogletStatus *status) {
+    const uint64_t *items = (const uint64_t *)list->items;
+    for (int64_t index = 0; index < list->count; index++) {
+        if (items[index] > (uint64_t)INT64_MAX) {
+            froglet_fail(status, FROGLET_OVERFLOW, FROGLET_NATIVE_U64_MESSAGE);
+            return;
+        }
+    }
 }
 
 #endif /* FROGLET_RT_H */

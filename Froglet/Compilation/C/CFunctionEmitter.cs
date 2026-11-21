@@ -1200,8 +1200,8 @@ internal sealed partial class CFunctionEmitter(
 
     private static FletCFallbackReason UnsupportedList(string where) => new(
         "FLETC1510",
-        $"The C backend does not emit {where} yet: its lists hold Int, Float, Bool or a record of scalars, " +
-        "stored by type.");
+        $"The C backend does not emit {where} yet: its lists hold Bool, numbers of any width or a record of " +
+        "them, stored by type.");
 
     private void ForgetSlot(int depth)
     {
@@ -1216,8 +1216,16 @@ internal sealed partial class CFunctionEmitter(
     /// kind-checked read to get there is refused: the virtual machine stores whatever a list is given, and a
     /// typed array that failed where it succeeds would be a divergence rather than a check.
     /// </summary>
+    /// <remarks>
+    /// The same holds for a narrowing into an exact-width list. `add` and a list literal store what they are
+    /// given unchecked on the virtual machine, so a <c>List&lt;UInt8&gt;</c> there can hold 300, which a
+    /// <c>uint8_t</c> array cannot: a range check would fail where the interpreter succeeds. Only a value that
+    /// cannot be out of range is accepted — one already of a width that fits, or a constant that does. An
+    /// indexed assignment arrives already checked, because the compiler checks its value against the element
+    /// type first, with the VM's FLET2005.
+    /// </remarks>
     private bool TryElementValue(FlowState state, int depth, CValueModel.ListElement element, out string? value,
-        out FletCFallbackReason? reason)
+        out FletCFallbackReason? reason, int consumer = -1, int above = 0)
     {
         if (element.IsRecord)
             return TryEmitByValue(state, depth, element.RecordId, out value, out reason);
@@ -1231,7 +1239,90 @@ internal sealed partial class CFunctionEmitter(
         }
         if (!TryPeek(state, depth, out string? raw, out reason))
             return false;
+
+        string? from = CValueModel.TryGetCType(module, source);
+        string? to = CValueModel.TryGetCType(module, element.ElementType);
+        if (IsCheckedNarrowing(from, to))
+        {
+            if (TryGetConstantOperand(consumer, above) is not { } constant || !FitsExactly(constant, to!))
+            {
+                reason = UnsupportedList(
+                    $"storing a '{source.DisplayName}' into a 'List<{element.ElementType.DisplayName}>' with add or " +
+                    "a literal, which the virtual machine stores unchecked");
+                return false;
+            }
+            value = $"(({to})({raw}))";
+            return true;
+        }
         return TryConvert(raw!, source, element.ElementType, out value, out reason);
+    }
+
+    /// <summary>
+    /// The constant a write is given, when the value <paramref name="above"/> positions below the top of the
+    /// stack at <paramref name="consumer"/> was pushed by a constant — a <c>LoadConstant</c>, or one and a
+    /// <c>Negate</c>, which is how a negative literal compiles — and only constants were pushed after it, with
+    /// no label anywhere a jump could bring another value in.
+    /// </summary>
+    private FletValue? TryGetConstantOperand(int consumer, int above)
+    {
+        if (consumer < 0)
+            return null;
+        int cursor = consumer;
+        FletValue constant = default;
+        for (int value = 0; value <= above; value++)
+        {
+            if (!TryReadConstantBefore(ref cursor, out constant))
+                return null;
+        }
+        return constant;
+    }
+
+    /// <summary>Reads the constant that ends just before <paramref name="cursor"/>, moving it to its start.</summary>
+    private bool TryReadConstantBefore(ref int cursor, out FletValue constant)
+    {
+        constant = default;
+        int last = cursor - 1;
+        if (last < _function.EntryPoint || _labels.Contains(cursor))
+            return false;
+        bool negated = module.Instructions[last].OpCode == OpCode.Negate;
+        int load = negated ? last - 1 : last;
+        if (load < _function.EntryPoint || module.Instructions[load].OpCode != OpCode.LoadConstant ||
+            (negated && _labels.Contains(last)))
+            return false;
+
+        constant = module.Constants[module.Instructions[load].Operand];
+        if (negated)
+        {
+            if (constant.Kind == FletValueKind.Integer && constant.AsInteger() != long.MinValue)
+                constant = FletValue.FromInteger(-constant.AsInteger());
+            else if (constant.Kind == FletValueKind.Float)
+                constant = FletValue.FromFloat(-constant.AsFloat());
+            else
+                return false;
+        }
+        cursor = load;
+        return true;
+    }
+
+    /// <summary>Whether a constant is within an exact-width C type's range, as its contract would test.</summary>
+    private static bool FitsExactly(FletValue constant, string cType)
+    {
+        if (NumericShape(cType) is not { } shape)
+            return false;
+        if (!shape.Integer)
+        {
+            if (constant.Kind != FletValueKind.Float)
+                return false;
+            double number = constant.AsFloat();
+            return !double.IsFinite(number) || Math.Abs(number) <= float.MaxValue;
+        }
+        if (constant.Kind != FletValueKind.Integer)
+            return false;
+        long integer = constant.AsInteger();
+        if (!shape.Signed)
+            return integer >= 0 && (shape.Bits == 64 || integer <= (long)((1UL << shape.Bits) - 1));
+        long limit = shape.Bits == 64 ? long.MaxValue : (1L << (shape.Bits - 1)) - 1;
+        return integer >= -limit - 1 && integer <= limit;
     }
 
     /// <summary>Checks an index against a list and leaves the element position in a variable.</summary>
@@ -1303,7 +1394,8 @@ internal sealed partial class CFunctionEmitter(
             module.Instructions[index + 1] is { OpCode: OpCode.CheckType } check &&
             module.Constants[check.Operand].Kind == FletValueKind.String &&
             CValueModel.TryGetListElement(module, module.Constants[check.Operand].AsString()) is { } checkedElement &&
-            (element is null || element.CType == checkedElement.CType))
+            (element is null || element.CType == checkedElement.CType ||
+             (!element.IsRecord && CValueModel.IsExactWidth(checkedElement.CType))))
         {
             element = checkedElement;
             fusesCheck = true;
@@ -1317,9 +1409,12 @@ internal sealed partial class CFunctionEmitter(
 
         int resultDepth = depth - count;
         string[] values = new string[count];
+        // The check a literal is fused with tests the list, not each element's width, so an element of an
+        // exact-width list follows the rule `add` does: a width that fits, or a constant in range.
         for (int item = 0; item < count; item++)
         {
-            if (!TryElementValue(state, resultDepth + item, element, out values[item]!, out reason))
+            if (!TryElementValue(state, resultDepth + item, element, out values[item]!, out reason,
+                    consumer: index, above: count - 1 - item))
                 return false;
         }
 
@@ -1663,7 +1758,7 @@ internal sealed partial class CFunctionEmitter(
         {
             case ("add", 1):
             {
-                if (!TryElementValue(state, depth - 1, element!, out string? value, out reason))
+                if (!TryElementValue(state, depth - 1, element!, out string? value, out reason, consumer: index))
                     return false;
 
                 // In an append loop, onto the registers: one compare against the capacity, one store, and the
@@ -1721,14 +1816,9 @@ internal sealed partial class CFunctionEmitter(
 
             case ("contains" or "indexOf", 1) when !element!.IsRecord:
             {
-                if (!TryElementValue(state, depth - 1, element, out string? value, out reason))
+                if (!TryElementValue(state, depth - 1, element, out string? value, out reason, consumer: index))
                     return false;
-                string suffix = element.CType.Replace("_t", string.Empty, StringComparison.Ordinal) switch
-                {
-                    "int64" => "i64",
-                    "double" => "f64",
-                    _ => "bool"
-                };
+                string suffix = CValueModel.ScalarSuffix(element.CType)!;
                 string search = $"froglet_list_index_of_{suffix}({ListOf(list!)}, {value})";
                 ForgetSlot(receiverDepth);
                 return name == "contains"
@@ -2072,6 +2162,17 @@ internal sealed partial class CFunctionEmitter(
         return true;
     }
 
+    private static readonly IlValueType FloatType = IlValueType.FromDynamic(FletTypeFacts.Float);
+
+    /// <summary>Widens an exact-width scalar to the runtime's <c>int64_t</c> or <c>double</c>, in place.</summary>
+    private void WidenExactWidth(ref string? expression, ref IlValueType type)
+    {
+        if (CValueModel.WidenedCType(CValueModel.TryGetCType(module, type)) is not { } wide)
+            return;
+        expression = $"(({wide})({expression}))";
+        type = wide == "double" ? FloatType : IntegerType;
+    }
+
     private bool TryEmitNegate(int index, FlowState state, int depth, out FletCFallbackReason? reason)
     {
         reason = null;
@@ -2123,6 +2224,12 @@ internal sealed partial class CFunctionEmitter(
         if (!TryPeek(state, depth - 2, out string? left, out reason) ||
             !TryPeek(state, depth - 1, out string? right, out reason))
             return false;
+
+        // An exact-width operand is compared as the Integer or Float the virtual machine holds it as.
+        // Converting the other operand to its width instead would range-check a value the comparison only
+        // reads — `color.r < 300` would fail where the interpreter answers true.
+        WidenExactWidth(ref left, ref leftType);
+        WidenExactWidth(ref right, ref rightType);
 
         // Two dynamic values compare structurally, which for records means definition by reference then
         // field by field — the virtual machine's own rule, rendered in C rather than restated.
@@ -2301,6 +2408,9 @@ internal sealed partial class CFunctionEmitter(
         FletExternFunction declaration = module.Externs[instruction.Operand];
         int argumentCount = declaration.Parameters.Count;
         StringBuilder call = new(declaration.Symbol);
+        // What native code wrote that the virtual machine could not hold — a UInt64 above INT64_MAX — is its
+        // FLET2003 there, so the same values are checked here once the call has returned.
+        List<string> afterCall = [];
         call.Append('(');
         for (int argument = 0; argument < argumentCount; argument++)
         {
@@ -2329,6 +2439,8 @@ internal sealed partial class CFunctionEmitter(
                 if (!TryPeek(state, slot, out string? list, out reason))
                     return false;
                 call.Append(Items(list!, element)).Append(", (size_t)").Append(ListOf(list!)).Append("->count");
+                if (parameter.Scalar == FletExternScalar.UInt64)
+                    afterCall.Add($"froglet_native_list_u64({ListOf(list!)}, status);");
                 continue;
             }
 
@@ -2353,6 +2465,13 @@ internal sealed partial class CFunctionEmitter(
             string received = $"c{index}";
             Declare(received, CValueModel.RecordValueName(recordId), owned: false);
             _body.Append("    ").Append(received).Append(" = ").Append(call).AppendLine(";");
+            IReadOnlyList<FletExternScalar> fields = declaration.ReturnType.RecordFields;
+            for (int field = 0; field < fields.Count; field++)
+            {
+                if (fields[field] == FletExternScalar.UInt64)
+                    afterCall.Add($"(void)froglet_native_u64({received}.{CValueModel.RecordFieldName(field)}, status);");
+            }
+            EmitAfterExternCall(afterCall);
             SetVirtualSlot(resultDepth, new VirtualRecord(
                 recordId, ByValueFields(recordId, received), DeclaredFieldTypes(recordId)));
             _usedRecords.Add(recordId);
@@ -2361,11 +2480,36 @@ internal sealed partial class CFunctionEmitter(
         if (declaration.ReturnType.Scalar == FletExternScalar.Void)
         {
             _body.Append("    ").Append(call).AppendLine(";");
+            EmitAfterExternCall(afterCall);
             return true;
         }
 
-        return TryStore(index, resultDepth, call.ToString(),
+        string result = call.ToString();
+        if (declaration.ReturnType.Scalar == FletExternScalar.UInt64)
+            result = $"froglet_native_u64({result}, status)";
+        if (afterCall.Count > 0 || declaration.ReturnType.Scalar == FletExternScalar.UInt64)
+        {
+            // Into its own variable first, so the checks run after the call and before anything reads it.
+            string received = $"c{index}";
+            Declare(received, declaration.ReturnType.CScalarName, owned: false);
+            _body.Append("    ").Append(received).Append(" = ").Append(result).AppendLine(";");
+            if (afterCall.Count == 0)
+                EmitStatusCheck();
+            EmitAfterExternCall(afterCall);
+            result = received;
+        }
+
+        return TryStore(index, resultDepth, result,
             TypedBytecodeLowerer.MapExternResult(declaration.ReturnType), owned: false, out reason);
+    }
+
+    private void EmitAfterExternCall(List<string> checks)
+    {
+        if (checks.Count == 0)
+            return;
+        foreach (string check in checks)
+            _body.Append("    ").AppendLine(check);
+        EmitStatusCheck();
     }
 
     /// <summary>Whether an extern's record has the typed layout its C struct is: one C scalar per field.</summary>
@@ -2614,6 +2758,9 @@ internal sealed partial class CFunctionEmitter(
                 "bool" => $"froglet_from_bool({expression})",
                 "int64_t" => $"froglet_from_i64({expression})",
                 "double" => $"froglet_from_f64({expression})",
+                // An exact-width value boxes as the Integer or Float the virtual machine holds it as.
+                "float" => $"froglet_from_f64((double)({expression}))",
+                _ when CValueModel.WidenedCType(from) == "int64_t" => $"froglet_from_i64((int64_t)({expression}))",
                 _ => null
             };
             if (converted is null)
@@ -2632,6 +2779,11 @@ internal sealed partial class CFunctionEmitter(
                 "bool" => $"froglet_unbox_bool({expression}, status)",
                 "int64_t" => $"froglet_unbox_i64({expression}, status)",
                 "double" => $"froglet_unbox_f64({expression}, status)",
+                // Read at the runtime's width, then narrowed with the range check the contract is: a value
+                // already checked cannot fail it, and one that was not fails with the VM's FLET2005.
+                "float" => $"froglet_narrow_f32(froglet_unbox_f64({expression}, status), status)",
+                _ when CValueModel.IsExactWidth(to) =>
+                    $"froglet_narrow_{CValueModel.ScalarSuffix(to)}(froglet_unbox_i64({expression}, status), status)",
                 _ => null
             };
             if (converted is null)
@@ -2678,6 +2830,25 @@ internal sealed partial class CFunctionEmitter(
     /// status check here, so a failing value never reaches the expression that uses it — a call, a store, a
     /// native function's argument. A float becoming an integer is not implicit in Froglet and is refused.
     /// </summary>
+    private static bool IsLosslessInteger((bool Integer, bool Signed, int Bits) source,
+        (bool Integer, bool Signed, int Bits) destination) =>
+        source.Signed == destination.Signed
+            ? destination.Bits >= source.Bits
+            : !source.Signed && destination.Signed && destination.Bits > source.Bits;
+
+    /// <summary>
+    /// Whether converting between two C numeric types is a narrowing, which <see cref="TryConvertNumeric"/>
+    /// emits as a range check (or refuses): a double into a float, or an integer into a narrower range.
+    /// </summary>
+    private static bool IsCheckedNarrowing(string? from, string? to)
+    {
+        if (NumericShape(from) is not { } source || NumericShape(to) is not { } destination)
+            return false;
+        if (!destination.Integer)
+            return !source.Integer && source.Bits == 64 && destination.Bits == 32;
+        return !source.Integer || !IsLosslessInteger(source, destination);
+    }
+
     private bool TryConvertNumeric(string expression, string from, string to, out string? converted)
     {
         converted = null;
@@ -2696,10 +2867,7 @@ internal sealed partial class CFunctionEmitter(
         {
             if (!source.Integer)
                 return false;
-            bool lossless = source.Signed == destination.Signed
-                ? destination.Bits >= source.Bits
-                : !source.Signed && destination.Signed && destination.Bits > source.Bits;
-            if (lossless)
+            if (IsLosslessInteger(source, destination))
                 converted = $"(({to})({expression}))";
             else if (!source.Signed && source.Bits == 64)
                 return false;

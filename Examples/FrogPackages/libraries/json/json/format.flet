@@ -1,4 +1,4 @@
 // json.format: assemble fields into an object.
-export fun objet(premier: String, second: String): String {
-    return "{ " + premier + ", " + second + " }";
+export fun object(first: String, second: String): String {
+    return "{ " + first + ", " + second + " }";
 }

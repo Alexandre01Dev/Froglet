@@ -95,11 +95,11 @@ public sealed class FrogPackageResolverTests
     {
         MemoryRegistry registry = new MemoryRegistry()
             .Add("json", "1.0.0").Add("json", "1.4.2").Add("json", "2.0.0")
-            .Add("texte", "0.3.0").Add("texte", "0.3.7").Add("texte", "0.4.0");
+            .Add("text", "0.3.0").Add("text", "0.3.7").Add("text", "0.4.0");
 
-        FrogResolution resolution = await FrogResolver.ResolveAsync(Roots(("json", "^1.0.0"), ("texte", "~0.3.1")), registry);
+        FrogResolution resolution = await FrogResolver.ResolveAsync(Roots(("json", "^1.0.0"), ("text", "~0.3.1")), registry);
 
-        Assert.Equal(["json 1.4.2", "texte 0.3.7"], Describe(resolution));
+        Assert.Equal(["json 1.4.2", "text 0.3.7"], Describe(resolution));
     }
 
     [Fact]
@@ -135,8 +135,8 @@ public sealed class FrogPackageResolverTests
         Assert.Contains(conflict.Requirements, r => r.Range == "^1.0.0" && r.RequiredBy == "a 1.0.0");
         Assert.Contains(conflict.Requirements, r => r.Range == "^2.0.0" && r.RequiredBy == "b 1.0.0");
         Assert.Equal(["1.5.0", "2.1.0"], conflict.Available);
-        Assert.Contains("demandé par a 1.0.0", failure.Message);
-        Assert.Contains("demandé par b 1.0.0", failure.Message);
+        Assert.Contains("required by a 1.0.0", failure.Message);
+        Assert.Contains("required by b 1.0.0", failure.Message);
         Assert.NotNull(failure.Hint);
     }
 
@@ -152,7 +152,7 @@ public sealed class FrogPackageResolverTests
 
         FrogConflict conflict = failure.Conflict!;
         Assert.Equal("json", conflict.Package);
-        Assert.Contains(conflict.Requirements, r => r.RequiredBy == "votre projet" && r.Range == "^2.0.0");
+        Assert.Contains(conflict.Requirements, r => r.RequiredBy == "your project" && r.Range == "^2.0.0");
         Assert.Contains(conflict.Requirements, r => r.RequiredBy == "http 0.3.1" && r.Range == "^1.0.0");
     }
 
@@ -174,23 +174,23 @@ public sealed class FrogPackageResolverTests
     public async Task UnknownPackageIsReportedAsNotFound()
     {
         FrogResolutionException failure = await Assert.ThrowsAsync<FrogResolutionException>(() =>
-            FrogResolver.ResolveAsync(Roots(("fantome", "^1")), new MemoryRegistry()));
+            FrogResolver.ResolveAsync(Roots(("ghost", "^1")), new MemoryRegistry()));
         Assert.Equal(FrogConflictKind.NotFound, failure.Conflict!.Kind);
-        Assert.Contains("frog search fantome", failure.Hint);
+        Assert.Contains("frog search ghost", failure.Hint);
     }
 
     [Fact]
     public async Task VersionsNeedingANewerFrogletAreSkippedAndExplained()
     {
         MemoryRegistry registry = new MemoryRegistry()
-            .Add("moderne", "1.0.0", froglet: "0.1")
-            .Add("moderne", "2.0.0", froglet: "9.0");
+            .Add("modern", "1.0.0", froglet: "0.1")
+            .Add("modern", "2.0.0", froglet: "9.0");
 
-        FrogResolution resolution = await FrogResolver.ResolveAsync(Roots(("moderne", "*")), registry);
-        Assert.Equal(["moderne 1.0.0"], Describe(resolution));
+        FrogResolution resolution = await FrogResolver.ResolveAsync(Roots(("modern", "*")), registry);
+        Assert.Equal(["modern 1.0.0"], Describe(resolution));
 
         FrogResolutionException failure = await Assert.ThrowsAsync<FrogResolutionException>(() =>
-            FrogResolver.ResolveAsync(Roots(("moderne", "^2")), registry));
+            FrogResolver.ResolveAsync(Roots(("modern", "^2")), registry));
         Assert.Equal(FrogConflictKind.LanguageTooOld, failure.Conflict!.Kind);
         Assert.Equal("9.0", failure.Conflict.RequiredFroglet);
     }
@@ -228,12 +228,12 @@ public sealed class FrogPackageResolverTests
     public async Task DependencyCyclesResolveToOneVersionEach()
     {
         MemoryRegistry registry = new MemoryRegistry()
-            .Add("oeuf", "1.0.0", ("poule", "^1"))
-            .Add("poule", "1.0.0", ("oeuf", "^1"));
+            .Add("egg", "1.0.0", ("chicken", "^1"))
+            .Add("chicken", "1.0.0", ("egg", "^1"));
 
-        FrogResolution resolution = await FrogResolver.ResolveAsync(Roots(("oeuf", "^1")), registry);
+        FrogResolution resolution = await FrogResolver.ResolveAsync(Roots(("egg", "^1")), registry);
 
-        Assert.Equal(["oeuf 1.0.0", "poule 1.0.0"], Describe(resolution));
+        Assert.Equal(["chicken 1.0.0", "egg 1.0.0"], Describe(resolution));
     }
 
     // ───────────────────────────── lockfile ─────────────────────────────
@@ -301,15 +301,15 @@ public sealed class FrogPackageResolverTests
     {
         FletProjectManifestResult result = FletProjectManifest.Parse("""
             # A library.
-            name        meteo
+            name        weather
             version     1.2.0-beta.1
             froglet     0.1
-            description Prévisions météo pour vos jeux
+            description Weather forecasts for your games
             license     MIT
             author      Ada
             author      Grace
-            repository  https://example.org/meteo
-            keywords    meteo jeu meteo
+            repository  https://example.org/weather
+            keywords    weather game weather
             registry    http://localhost:4873
 
             include std
@@ -321,12 +321,12 @@ public sealed class FrogPackageResolverTests
 
         Assert.True(result.IsSuccess, string.Join("\n", result.Diagnostics));
         FletPackageMetadata package = result.Manifest!.Package;
-        Assert.Equal("meteo", package.Name);
+        Assert.Equal("weather", package.Name);
         Assert.Equal("1.2.0-beta.1", package.Version!.ToString());
         Assert.Equal(new Version(0, 1), package.FrogletVersion);
-        Assert.Equal("Prévisions météo pour vos jeux", package.Description);
+        Assert.Equal("Weather forecasts for your games", package.Description);
         Assert.Equal(["Ada", "Grace"], package.Authors);
-        Assert.Equal(["meteo", "jeu"], package.Keywords);
+        Assert.Equal(["weather", "game"], package.Keywords);
         Assert.Equal("http://localhost:4873", package.Registry);
         Assert.Equal(["json", "http"], result.Manifest.Dependencies.Select(d => d.Name));
         Assert.Equal(">=0.3.0 <0.5.0", result.Manifest.Dependencies[1].Range.Text);
@@ -394,9 +394,9 @@ public sealed class FrogPackageResolverTests
     {
         const string original = "name app\r\nversion 0.1.0\r\n\r\ninclude std  # natives\r\ndependency json ^1.0.0  # parser\r\n";
 
-        string added = FrogManifestEditor.SetDependency(original, "texte", "^0.3.1");
+        string added = FrogManifestEditor.SetDependency(original, "text", "^0.3.1");
         Assert.Equal("name app\r\nversion 0.1.0\r\n\r\ninclude std  # natives\r\ndependency json ^1.0.0  # parser\r\n" +
-                     "dependency texte ^0.3.1\r\n", added);
+                     "dependency text ^0.3.1\r\n", added);
 
         string replaced = FrogManifestEditor.SetDependency(added, "json", "^2.0.0");
         Assert.Contains("dependency json ^2.0.0  # parser\r\n", replaced);
@@ -404,7 +404,7 @@ public sealed class FrogPackageResolverTests
 
         string removed = FrogManifestEditor.RemoveDependency(replaced, "json", out bool found);
         Assert.True(found);
-        Assert.Equal("name app\r\nversion 0.1.0\r\n\r\ninclude std  # natives\r\ndependency texte ^0.3.1\r\n", removed);
+        Assert.Equal("name app\r\nversion 0.1.0\r\n\r\ninclude std  # natives\r\ndependency text ^0.3.1\r\n", removed);
         FrogManifestEditor.RemoveDependency(removed, "absent", out bool missing);
         Assert.False(missing);
     }
@@ -413,8 +413,8 @@ public sealed class FrogPackageResolverTests
     public void FirstDependencyGoesUnderAClosingCommentOrAfterABlankLine()
     {
         Assert.Equal("name app\n\ndependency json ^1\n", FrogManifestEditor.SetDependency("name app\n", "json", "^1"));
-        Assert.Equal("include std\n# Dépendances :\ndependency json ^1\n",
-            FrogManifestEditor.SetDependency("include std\n# Dépendances :\n\n", "json", "^1"));
+        Assert.Equal("include std\n# Dependencies:\ndependency json ^1\n",
+            FrogManifestEditor.SetDependency("include std\n# Dependencies:\n\n", "json", "^1"));
     }
 
     [Theory]

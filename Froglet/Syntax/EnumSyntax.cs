@@ -18,11 +18,14 @@ public sealed class EnumDeclarationSyntax(
     SyntaxToken identifier,
     SyntaxToken openBrace,
     IReadOnlyList<EnumVariantSyntax> variants,
-    SyntaxToken closeBrace) : StatementSyntax
+    SyntaxToken closeBrace,
+    TypeParameterListSyntax? typeParameters = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.EnumDeclaration;
     public SyntaxToken EnumKeyword { get; } = enumKeyword;
     public SyntaxToken Identifier { get; } = identifier;
+    /// <summary>The <c>&lt;T&gt;</c> list of a generic enum, or null.</summary>
+    public TypeParameterListSyntax? TypeParameters { get; } = typeParameters;
     public SyntaxToken OpenBrace { get; } = openBrace;
     public IReadOnlyList<EnumVariantSyntax> Variants { get; } = variants;
     public SyntaxToken CloseBrace { get; } = closeBrace;
