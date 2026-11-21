@@ -1039,6 +1039,138 @@ public sealed class CBackendTests
         Assert.Equal(expected, BuildAndRun(compiler, emitted, argument));
     }
 
+    // Whole programs: top-level code, globals read and written by functions, a global that holds a list and
+    // one that holds a record, a function reading a global before its initialiser has run (null, as in the
+    // virtual machine), and a failure in top-level code.
+    [Theory]
+    [InlineData("""
+        Int scale = 3;
+        Int counter = 0;
+        fun bump(by: Int): Int {
+            counter = counter + by * scale;
+            return counter;
+        }
+        Int first = bump(2);
+        Int result = bump(first) + counter;
+        """, "result")]
+    [InlineData("""
+        List<Int> values = [1, 2, 3];
+        fun grow(count: Int): Int {
+            Int index = 0;
+            while (index < count) {
+                values.add(index * index);
+                index += 1;
+            }
+            return values.length;
+        }
+        Int grown = grow(5);
+        Int result = grown * 100 + values[7];
+        """, "result")]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        Vec origin = Vec(x: 4, y: 5);
+        fun shifted(by: Int): Vec {
+            return origin with { x: origin.x + by };
+        }
+        Vec moved = shifted(10);
+        Int result = moved.x * 100 + moved.y;
+        """, "result")]
+    [InlineData("""
+        Int total = 0;
+        Int index = 0;
+        while (index < 1000) {
+            total = total + index % 7;
+            index = index + 1;
+        }
+        Int result = total;
+        """, "result")]
+    [InlineData("""
+        Int big = 9223372036854775807;
+        Int result = big + 1;
+        """, "result")]
+    [InlineData("""
+        fun early(): Int {
+            return late + 1;
+        }
+        Int first = early();
+        Int late = 5;
+        Int result = first;
+        """, "result")]
+    public void ANativeProgramGivesTheSameGlobalsAsTheVirtualMachine(string source, string global)
+    {
+        if (FindCCompiler() is not { } compiler)
+            return;
+
+        FletCompilationResult compilation = FletCompilation.Create(source, "program.flet").Compile(Host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        BytecodeModule module = compilation.Module!;
+
+        FletVirtualMachine machine = new(module, Host);
+        FletExecutionResult execution = machine.Execute();
+        string expected = !execution.IsSuccess
+            ? $"error {execution.Error?.Code}"
+            : machine.TryGetGlobal(global, out FletValue value) ? $"ok {value.AsInteger()}" : "missing";
+
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        int globalIndex = module.GlobalNames.ToList().IndexOf(global);
+        Assert.True(globalIndex >= 0);
+        string actual = BuildAndRunProgram(compiler, emitted, globalIndex);
+        Assert.Equal(expected, actual);
+    }
+
+    private static string BuildAndRunProgram(string compiler, FletCCompilationResult emitted, int globalIndex)
+    {
+        string work = Directory.CreateTempSubdirectory("froglet-c-program").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+            File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+            File.WriteAllText(Path.Combine(work, "program.c"), emitted.Source!);
+            File.WriteAllText(Path.Combine(work, "main.c"), $$"""
+                #include "froglet-rt.h"
+                #include <stdio.h>
+                void {{emitted.EntryPointName}}(FrogletStatus *);
+                FrogletValue flet_program_global(int32_t);
+                void flet_program_release(void);
+                int main(void) {
+                    FrogletStatus status = FROGLET_OK;
+                    {{emitted.EntryPointName}}(&status);
+                    char text[64];
+                    if (status.code != NULL)
+                        snprintf(text, sizeof text, "error %s", status.code);
+                    else
+                        snprintf(text, sizeof text, "ok %lld", (long long)froglet_as_i64(flet_program_global({{globalIndex}})));
+                    flet_program_release();
+                    if (froglet_live_cells != 0) {
+                        printf("leaked %llu", (unsigned long long)froglet_live_cells);
+                        return 0;
+                    }
+                    froglet_pool_drain();
+                    printf("%s", text);
+                    return 0;
+                }
+                """);
+            string binary = Path.Combine(work, "program");
+            (int exitCode, string output, string error) build = Execute(
+                compiler,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
+                    "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                    Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
+                    Path.Combine(work, "main.c"), "-o", binary, "-lm"],
+                work);
+            Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");
+            (int exitCode, string output, string error) run = Execute(binary, [], work);
+            Assert.True(run.exitCode == 0, $"The native binary failed:{Environment.NewLine}{run.error}");
+            return run.output.Trim();
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (IOException) { }
+        }
+    }
+
     [Fact]
     public void TheEmitterItselfNeedsNoCCompiler()
     {
