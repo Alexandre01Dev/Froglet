@@ -488,6 +488,22 @@ internal sealed partial class CFunctionEmitter
         return returned == expected && Effective(state, depth - 1) == expected && IsDynamicValue(expected);
     }
 
+    /// <summary>
+    /// The display string of an enum held as its value struct, for `str`, `print` and interpolation: boxed into
+    /// its cell — the variant's definition and the payloads — and displayed by the runtime function every boxed
+    /// enum goes through, so `Circle(3)` reads the same whichever way the value was held. The box is released
+    /// with the other temporaries.
+    /// </summary>
+    private bool TryDisplaySumType(IlValueType type, string value, bool print, out string? display,
+        out FletCFallbackReason? reason)
+    {
+        display = null;
+        if (!TryConvert(value, type, IlValueType.Dynamic, out string? boxed, out reason))
+            return false;
+        display = print ? $"froglet_print_value({boxed}, status)" : $"froglet_text_display_value({boxed}, status)";
+        return true;
+    }
+
     /// <summary>A contract naming an enum or a Result, nullable or not.</summary>
     private bool IsEnumContract(string contract) =>
         CValueModel.TryGetBoxedEnum(module, contract) >= 0 ||

@@ -378,6 +378,9 @@ internal sealed partial class CFunctionEmitter
                 : $"froglet_text_display_record(&{definition}, &{members}, status)";
             return true;
         }
+        // An enum or a Result held as its value struct: CFunctionEmitter.SumTypes.cs.
+        if (CValueModel.IsSumCType(cType))
+            return TryDisplaySumType(type, value, print, out display, out reason);
         reason = UnsupportedText($"the display of a '{type.DisplayName}' natively");
         return false;
     }
