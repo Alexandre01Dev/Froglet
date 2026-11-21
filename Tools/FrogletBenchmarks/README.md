@@ -33,6 +33,26 @@ The C# side of the allocation kernel allocates on purpose — a record, its copy
 Writing it with structs and no allocation would measure a different program and flatter C# for a choice
 Froglet cannot make today.
 
+## Serialization: Binary against Json
+
+```bash
+dotnet run -c Release --project Tools/FrogletBenchmarks -- serialization \
+  --report Tools/FrogletBenchmarks/Reports/serialization-$(date +%F).md
+```
+
+Measures the Binary codec (Apache Fory XLang, `Froglet.Fory`) against the Json codec for one record, a list of
+1000 records and a list of 100 000 floats. The values are built by a Froglet program on the VM. The codecs run on
+them in this process, so the table shows the codecs' cost and not a tier's. Bytes allocated are exact. Times are
+medians of nine batches of about 100 ms each.
+
+The run of 2026-11-21 is in `Reports/serialization-2026-11-21.md`, with the analysis in `Froglet.Fory/README.md`.
+It found two costs, both fixed and both visible in the bytes column:
+
+- Encoding a list copied its elements out first. That was 24 bytes per element per encode: 24.3 kB for 1000
+  records, down to 288 B.
+- Named types re-decoded the same meta strings in every message. A cache cut a named record's decode from about
+  1000 ns to about 265 ns, and from 792 B to 544 B.
+
 ## The suite: the whole language, every tier
 
 ```bash

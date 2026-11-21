@@ -1601,6 +1601,12 @@ import noise.perlin2d;
 var value = perlin2d(10.0, 20.0);
 ```
 
+A registered module also qualifies its own functions: `noise.perlin2d(10.0, 20.0)` needs no import, unless a
+variable, class or record named `noise` is in scope, which then wins. Under a project manifest that enforces
+auto-includes (§15.1), a module is reachable only once the source brought it in (`include noise;`, an import, or
+a manifest `include`), and is then reachable qualified as well. Two modules that both export `encode` can
+therefore be used side by side as `fory.encode` and another module's `encode`.
+
 ### 14.2 Low-Level API
 
 ```csharp
@@ -1958,6 +1964,40 @@ Records with nested fields, pointers and opaque handles, strings (`const char *`
 (a Froglet function as a C function pointer), variadic functions such as `printf`, and calling conventions other
 than the platform's C one. Extern calls are not checked by the real-time validator: an extern called from a
 real-time callback is trusted to be real-time safe.
+
+### 14.7 Native Functions with Type Parameters
+
+Froglet generics are erased (§16.4). That is right for Froglet code. It is wrong for a native that must build a value
+of a type it only knows statically: a decoder asked for a `List<Point>` has to know it is building Points. Such a
+native declares **reified type parameters**:
+
+```csharp
+module.NativeFunction("decode", 2, 2, Decode, functionInterface: new FletNativeFunctionInterface(
+    "Decodes a message into a T.", "Result<T, Error>",
+    [new FletNativeParameterInfo("bytes", "List<UInt8>")], typeParameters: ["T"]));
+```
+
+```flet
+native fun decode<T>(bytes: List<UInt8>): Result<T, Error>;   // the .fleti form
+
+var point = fory.decode<Point>(bytes);                // written out
+List<UInt8> again = fory.encode(point);              // inferred from the argument: T = Point
+Result<Point, Error> inferred = fory.decode(bytes);   // inferred from the expected type
+```
+
+At each call the compiler resolves the type arguments the way it resolves a generic Froglet call's. In order, it
+takes the explicit `<…>`, then unification with the arguments' static types, then the expected type, then `Any`. It
+substitutes them into the declared parameter and return types for checking. It passes each type argument as a
+**hidden leading String argument**: the type's runtime contract name, the same text a `CheckType` instruction
+carries, with records named by their nominal key. The implementation therefore sees `arguments[0]` as the first type
+argument, and the registered minimum and maximum argument counts include the hidden ones. The call remains an
+ordinary `CallNative`, so the virtual machine, typed IL and the C backend treat it like any other native call. Typed
+IL hands natives its runtime (`FletCallContext.Runtime`), as the virtual machine does, so a native can build the
+program's records and enums on either tier. A reified native cannot be variadic or take `ref` parameters. An explicit
+type argument count that does not match is FLET1278.
+
+The `fory` and `codec` modules (`Froglet.Fory`, an optional host assembly, not part of the core) are the first users.
+`Froglet.Fory/README.md` documents them.
 
 ## 15. Source Modules and Classes
 

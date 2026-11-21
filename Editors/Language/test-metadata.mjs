@@ -37,6 +37,9 @@ const httpModule = await readFile(
   path.join(repositoryRoot, "Froglet/StandardLibrary/Http/HttpFletModule.cs"),
   "utf8"
 );
+// The fory and codec modules (Froglet.Fory), an optional host assembly beside the core.
+const foryModules = (await Promise.all(["ForyFletModule.cs", "Codecs/CodecFletModule.cs"].map((fileName) =>
+  readFile(path.join(repositoryRoot, "Froglet.Fory", fileName), "utf8")))).join("\n");
 // The compiler is one partial class across several files; its diagnostics live in all of them.
 const compilationDirectory = path.join(repositoryRoot, "Froglet/Compilation");
 const compiler = (await Promise.all((await readdir(compilationDirectory))
@@ -704,7 +707,7 @@ assert.deepEqual(editorEventNames, [...runtimeEventNames, "runtime.error"].sort(
   "Event completion metadata drifted from CoreFletEventNames.cs.");
 
 const diagnosticSources = parser + compiler + sourceModuleGraph + projectManifestLoader + virtualMachine +
-  standardLibrary + standardFunctions + coreModule + httpModule + nativeGenerator + sdkTargets;
+  standardLibrary + standardFunctions + coreModule + httpModule + foryModules + nativeGenerator + sdkTargets;
 const handoffDiagnostics = new Set(["FROGGEN106"]);
 for (const diagnostic of metadata.diagnostics) {
   assert.ok(

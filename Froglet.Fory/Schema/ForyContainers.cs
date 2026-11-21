@@ -27,39 +27,46 @@ internal sealed class ForyList(ForySlot element, bool isSet) : ForyType
             int index = 0;
             foreach (FletValue item in set.Values)
                 items[index++] = item;
-            WriteElements(encoder, items, declared);
+            WriteElements(encoder, new Elements(null, items), declared);
             return;
         }
-        FletList list = value.AsList();
-        FletValue[] values = new FletValue[list.Count];
-        for (int index = 0; index < values.Length; index++)
-            values[index] = list.GetUnchecked(index);
-        WriteElements(encoder, values, declared);
+        // A List is read in place: copying its elements out first cost 24 bytes per element per encode.
+        WriteElements(encoder, new Elements(value.AsList(), null), declared);
     }
 
-    private void WriteElements(ForyEncoder encoder, ReadOnlySpan<FletValue> items, bool declared)
+    /// <summary>The elements being written: a List read in place, or a Set's members copied once.</summary>
+    private readonly struct Elements(FletList? list, FletValue[]? items)
+    {
+        public int Count => list?.Count ?? items!.Length;
+
+        public FletValue this[int index] => list is not null ? list.GetUnchecked(index) : items![index];
+    }
+
+    private void WriteElements(ForyEncoder encoder, Elements items, bool declared)
     {
         ForyWriter writer = encoder.Writer;
-        writer.WriteVarUInt32((uint)items.Length);
+        int count = items.Count;
+        writer.WriteVarUInt32((uint)count);
         bool hasNull = false;
-        foreach (FletValue item in items)
-            hasNull |= item.Kind == FletValueKind.Null;
+        for (int index = 0; index < count; index++)
+            hasNull |= items[index].Kind == FletValueKind.Null;
 
         bool dynamic = Element.Type is ForyAny;
         if (declared && !dynamic)
         {
             writer.WriteByte((byte)(ForyWire.ElementsDeclaredType | ForyWire.ElementsSameType |
                 (hasNull ? ForyWire.ElementsHasNull : 0)));
-            foreach (FletValue item in items)
-                WriteElement(encoder, Element.Type, item, hasNull, declared: true);
+            for (int index = 0; index < count; index++)
+                WriteElement(encoder, Element.Type, items[index], hasNull, declared: true);
             return;
         }
 
         // Not declared to the peer: the element type goes on the wire, once when every element shares it.
         ForyType? same = null;
         bool allSame = true;
-        foreach (FletValue item in items)
+        for (int index = 0; index < count; index++)
         {
+            FletValue item = items[index];
             if (item.Kind == FletValueKind.Null)
                 continue;
             ForyType type = dynamic ? encoder.Schema.TypeOfValue(item) : Element.Type;
@@ -73,14 +80,15 @@ internal sealed class ForyList(ForySlot element, bool isSet) : ForyType
         {
             writer.WriteByte((byte)(ForyWire.ElementsSameType | (hasNull ? ForyWire.ElementsHasNull : 0)));
             same.WriteTypeInfo(encoder);
-            foreach (FletValue item in items)
-                WriteElement(encoder, same, item, hasNull, declared: false);
+            for (int index = 0; index < count; index++)
+                WriteElement(encoder, same, items[index], hasNull, declared: false);
             return;
         }
 
         writer.WriteByte(hasNull ? ForyWire.ElementsHasNull : (byte)0);
-        foreach (FletValue item in items)
+        for (int index = 0; index < count; index++)
         {
+            FletValue item = items[index];
             if (hasNull)
             {
                 if (item.Kind == FletValueKind.Null)

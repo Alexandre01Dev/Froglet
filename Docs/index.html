@@ -162,7 +162,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
           <span class="stat-label">Événements indexés</span>
         </a>
         <a class="stat" href="#diagnostics">
-          <span class="stat-value">152</span>
+          <span class="stat-value">155</span>
           <span class="stat-label">Diagnostics listés ici</span>
         </a></div>
       <div class="callout">
@@ -171,7 +171,7 @@ footer { margin-top: 60px; padding-top: 18px; border-top: 1px solid var(--line);
         interfaces <code>.fleti</code> sélectionnées. <code>node Editors/Language/generate.mjs --check</code>
         vérifie seulement que les fichiers générés correspondent à ces entrées ; il ne teste pas la
         conformité sémantique du compilateur ni l'exhaustivité de l'inventaire.</p>
-        <p class="note">Les 34 types et 152 diagnostics affichés sont les entrées de ces métadonnées,
+        <p class="note">Les 34 types et 155 diagnostics affichés sont les entrées de ces métadonnées,
         pas le total livré : des types d'unités et les diagnostics <code>FLET27xx</code> et
         <code>FLET1801</code> n'y figurent pas. Version d'index :
         <code>0.14-implemented</code> · schéma
@@ -4277,6 +4277,21 @@ fun hashCode(): Int {
               data-search="flet3202 an httprequest or httpresponse was used after its handler returned.">
             <td><code><a class="anchor" href="#diag-flet3202">FLET3202</a></code></td>
             <td>An HttpRequest or HttpResponse was used after its handler returned.</td>
+          </tr>
+          <tr id="diag-flet3301"
+              data-search="flet3301 a value has no apache fory xlang form, or a fory registration was refused.">
+            <td><code><a class="anchor" href="#diag-flet3301">FLET3301</a></code></td>
+            <td>A value has no Apache Fory XLang form, or a fory registration was refused.</td>
+          </tr>
+          <tr id="diag-flet3302"
+              data-search="flet3302 bytes are not a valid message of the requested type (returned as err by fory.decode and codec.frombytes).">
+            <td><code><a class="anchor" href="#diag-flet3302">FLET3302</a></code></td>
+            <td>Bytes are not a valid message of the requested type (returned as Err by fory.decode and codec.fromBytes).</td>
+          </tr>
+          <tr id="diag-flet3303"
+              data-search="flet3303 unknown codec name; the codecs are json, binary and raw.">
+            <td><code><a class="anchor" href="#diag-flet3303">FLET3303</a></code></td>
+            <td>Unknown codec name; the codecs are Json, Binary and Raw.</td>
           </tr>
           <tr id="diag-flet4005"
               data-search="flet4005 c# used an invalid or stale froglet object handle.">

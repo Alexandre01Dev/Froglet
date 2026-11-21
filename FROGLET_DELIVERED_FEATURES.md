@@ -408,6 +408,30 @@ Primary evidence: `Froglet/Compilation/BytecodeCompiler.Externs.cs`, `Froglet/Ru
 Primary evidence: `Froglet/StandardLibrary/Http`, `Froglet/Hosting/FletEventLoop.cs`,
 `Examples/Froglet/web_server`, and `Tests/Froglet.Tests/HttpServerTests.cs`.
 
+## Binary Serialization: Apache Fory XLang and Codecs
+
+- [x] Reified type parameters on native functions: the compiler passes each type argument (explicit, inferred
+  from the arguments or from the expected type) as a hidden leading String; `.fleti` renders `native fun f<T>(…)`;
+  typed IL hands natives its runtime as the VM does
+- [x] A registered native module qualifies its own functions (`fory.encode`), shadowed by any variable or type of
+  that name; under a project manifest an included module is reachable qualified too
+- [x] `Froglet.Fory`, an optional host assembly (`AddForyModules()`), registered by `froglet` and `frog run`:
+  the XLang wire format from the open specification — varints, tagged integers, strings, meta strings in all five
+  encodings with dedup, primitive arrays in bulk, LIST/SET/MAP, STRUCT/NAMED_STRUCT in the specification's field
+  order, ENUM/NAMED_ENUM, enums with payloads as unions, DURATION, MurmurHash3
+- [x] `fory.encode`, `fory.decode<T>` (Result, never a crash), `fory.schemaHash<T>`, `fory.register<T>`,
+  `fory.registerId<T>`; plans built once per type from the compiler's record and enum definitions
+- [x] Fail-closed decoder: bounded lengths, an element budget, bounded nesting, refused reserved bits, unknown ids,
+  dangling references and trailing bytes; a seeded random-input test in the normal suite
+- [x] `IFletCodec` with `Json` (the HTTP module's JSON and a typed decoder), `Binary` and `Raw`, and the `codec`
+  module (`toBytes`, `fromBytes<T>`, `contentType`)
+- [x] Size and speed against JSON recorded (`Tools/FrogletBenchmarks/Reports/serialization-2026-11-21.md`)
+- [ ] Native C: functions calling fory are refused with FLETC15xx; the C encoder is designed, not written
+- [ ] Interoperability run against pyfory or the Java library (`Tools/ForyInterop/interop.sh`, once installed)
+
+Primary evidence: `Froglet.Fory`, `Froglet/Compilation/BytecodeCompiler.ReifiedNatives.cs`,
+`Examples/Froglet/fory`, and `Tests/Froglet.Tests/Fory*Tests.cs`, `CodecTests.cs`, `ReifiedNativeTests.cs`.
+
 ## C# Source Generation
 
 - [x] Build-time C# proxy generation for exported Froglet globals, classes, and structs
