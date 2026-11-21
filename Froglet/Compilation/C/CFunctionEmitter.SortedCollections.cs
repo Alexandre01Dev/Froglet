@@ -308,6 +308,8 @@ internal sealed partial class CFunctionEmitter
         CValueModel.MapLayout keys = reference.Layout.Keys!;
         if (TryMapValue(state, depth - 1, keys, out reason) is not { } value)
             return false;
+        // `map[key] = value` arrives here as a reference store, with no lookup before it.
+        EmitStorableKeyCheck(reference.Key, reference.Layout);
         string stored = EmitSortedStore(index, CellOf(reference.List, reference.Layout),
             "&" + reference.Layout.DefinitionName, reference.Key, value, keys);
         _virtualReferences.Remove(depth - 2);

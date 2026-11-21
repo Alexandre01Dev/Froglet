@@ -2398,7 +2398,16 @@ static inline bool froglet_message_is_exact(const char *code, const char *messag
     return (strcmp(code, FROGLET_DIVIDE_BY_ZERO) == 0 && strcmp(message, "Division by zero.") == 0) ||
         (strcmp(code, FROGLET_OVERFLOW) == 0 && strcmp(message, "Integer arithmetic overflow.") == 0) ||
         (strcmp(code, FROGLET_ENUM_PAYLOAD) == 0 &&
-            strcmp(message, "Enum payload access does not match the selected variant.") == 0);
+            strcmp(message, "Enum payload access does not match the selected variant.") == 0) ||
+        /* A NaN key or range bound for a Float-keyed sorted collection (CFunctionEmitter.SortedCollections.cs):
+           the only value such a key can be refused for, so the interpreter's text is constant. */
+        (strcmp(code, "FLET2508") == 0 &&
+            (strcmp(message, "A SortedMap orders numbers or Strings, one kind per collection, and cannot hold "
+                "'Float' NaN here.") == 0 ||
+             strcmp(message, "A SortedSet orders numbers or Strings, one kind per collection, and cannot hold "
+                "'Float' NaN here.") == 0 ||
+             strcmp(message, "A SortedMap range needs two bounds of its own key kind, all numbers or all Strings.") == 0 ||
+             strcmp(message, "A SortedSet range needs two bounds of its own key kind, all numbers or all Strings.") == 0));
 }
 
 /*
