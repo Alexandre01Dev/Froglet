@@ -261,23 +261,65 @@ internal static class CValueModel
     /// reads this to touch a field directly: going through the runtime's generic accessor costs a test of
     /// the layout and a switch on the kind, which measured as much as the layout saved.
     /// </summary>
-    internal static string[]? TryGetTypedFieldCTypes(BytecodeModule module, FletRecordDefinition definition)
+    internal static string[]? TryGetTypedFieldCTypes(BytecodeModule module, FletRecordDefinition definition) =>
+        TryGetTypedFieldCTypes(module, definition, []);
+
+    /// <remarks>
+    /// A field may itself be a non-nullable record with a typed layout: it is then held inline, as that
+    /// record's value struct. A record of records was the one record shape the backend still built as cells
+    /// — the suite's <c>nested</c> kernel, a body holding a position and a velocity, ran at 3.25x C# and 31x
+    /// the hand-written C that passes nested structs by value. A record cannot contain itself without a
+    /// nullable field, which is never inline, but the walk keeps the records it is inside anyway.
+    /// </remarks>
+    private static string[]? TryGetTypedFieldCTypes(
+        BytecodeModule module, FletRecordDefinition definition, HashSet<FletRecordDefinition> enclosing)
     {
-        if (definition.Fields.Count == 0)
+        if (definition.Fields.Count == 0 || !enclosing.Add(definition))
             return null;
-
-        string[] types = new string[definition.Fields.Count];
-        for (int index = 0; index < definition.Fields.Count; index++)
+        try
         {
-            FletRecordFieldDefinition field = definition.Fields[index];
-            string contract = field.RuntimeTypeName ?? field.TypeName;
-            if (TryGetDynamicScalarType(module, contract) is not { } cType)
-                return null;
-            types[index] = cType;
-        }
+            string[] types = new string[definition.Fields.Count];
+            for (int index = 0; index < definition.Fields.Count; index++)
+            {
+                FletRecordFieldDefinition field = definition.Fields[index];
+                string contract = field.RuntimeTypeName ?? field.TypeName;
+                if (TryGetDynamicScalarType(module, contract) is { } cType)
+                {
+                    types[index] = cType;
+                    continue;
+                }
+                if (TryGetInlineRecord(module, contract) is not { } inner ||
+                    TryGetTypedFieldCTypes(module, module.Records[inner], enclosing) is null)
+                    return null;
+                types[index] = RecordValueName(inner);
+            }
 
-        return types;
+            return types;
+        }
+        finally
+        {
+            enclosing.Remove(definition);
+        }
     }
+
+    /// <summary>The record a field contract names when it can be held inline: non-nullable, and a record.</summary>
+    private static int? TryGetInlineRecord(BytecodeModule module, string contract)
+    {
+        if (contract.EndsWith('?'))
+            return null;
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(contract);
+        if (resolved.Nullable)
+            return null;
+        return TryResolveRecordId(module, contract, out int recordId) ? recordId : null;
+    }
+
+    /// <summary>The inline record a typed field C type names, or -1 for a scalar.</summary>
+    internal static int InlineRecordOf(string cType) =>
+        cType.StartsWith("flet_record_", StringComparison.Ordinal) && cType.EndsWith("_value", StringComparison.Ordinal) &&
+        int.TryParse(cType.AsSpan("flet_record_".Length, cType.Length - "flet_record_".Length - "_value".Length),
+            out int recordId)
+            ? recordId
+            : -1;
 
     /// <summary>
     /// The static contract tables a unit needs for its runtime type checks, beyond the per-field ones. A
@@ -367,7 +409,7 @@ internal static class CValueModel
             builder.Append("static const FrogletRecordDef ").Append(RecordDefinitionName(recordId)).AppendLine(";");
         builder.AppendLine();
 
-        foreach (int recordId in recordIds.Order())
+        foreach (int recordId in InlineDependencyOrder(module, recordIds))
         {
             FletRecordDefinition definition = module.Records[recordId];
             builder.Append("static const FrogletFieldCheck ").Append(RecordDefinitionName(recordId))
@@ -392,21 +434,34 @@ internal static class CValueModel
                 builder.AppendLine("    { FROGLET_CHECK_ANY, 0, true, NULL },");
             builder.AppendLine("};");
 
-            // A typed layout, where every field is a scalar the cell can hold directly. It halves the
-            // cell — a two-field record is 32 bytes rather than 48 — and, because nothing in such a cell
-            // holds a reference, releasing one has nothing to walk.
-            string[]? slotKinds = TryGetScalarSlotKinds(module, definition);
-            if (slotKinds is not null)
+            // A typed layout, where every field is a scalar or a typed record the cell holds directly. It
+            // halves the cell — a two-field record is 32 bytes rather than 48 — and, because nothing in such
+            // a cell holds a reference, releasing one has nothing to walk.
+            if (TryGetTypedFieldCTypes(module, definition) is { } fieldTypes)
             {
+                // The cell, then the same members without the header: the record as it crosses a call by
+                // value, and as it sits inline inside another record. The two share their members exactly —
+                // a narrow scalar is widened through the same union in both — so the runtime can copy one
+                // into the other as bytes. Offsets are C's own, through offsetof, so nothing here assumes a
+                // layout.
+                string members = RenderTypedMembers(fieldTypes);
+                builder.Append("typedef struct ").Append(RecordCellName(recordId)).AppendLine(" {");
+                builder.AppendLine("    FrogletRecordHeader header;");
+                builder.Append(members);
+                builder.Append("} ").Append(RecordCellName(recordId)).AppendLine(";");
+                builder.Append("typedef struct ").Append(RecordValueName(recordId)).AppendLine(" {");
+                builder.Append(members);
+                builder.Append("} ").Append(RecordValueName(recordId)).AppendLine(";");
+
                 builder.Append("static const FrogletFieldSlot ").Append(RecordDefinitionName(recordId))
                     .AppendLine("_slots[] = {");
-                for (int field = 0; field < slotKinds.Length; field++)
+                for (int field = 0; field < fieldTypes.Length; field++)
                 {
-                    // The offsets are computed by C from the header's own size, so no layout is written
-                    // down here: if the header ever changes, the generated table follows it.
-                    builder.Append("    { (uint16_t)(sizeof(FrogletRecordHeader) + ")
-                        .Append(field * ScalarSlotSize).Append("), ").Append(slotKinds[field])
-                        .AppendLine(" },");
+                    int inner = InlineRecordOf(fieldTypes[field]);
+                    builder.Append("    { (uint16_t)offsetof(").Append(RecordCellName(recordId)).Append(", ")
+                        .Append(RecordFieldName(field)).Append("), ")
+                        .Append(inner >= 0 ? "FROGLET_RECORD" : ScalarSlotKind(fieldTypes[field])).Append(", ")
+                        .Append(inner >= 0 ? "&" + RecordDefinitionName(inner) : "NULL").AppendLine(" },");
                 }
                 builder.AppendLine("};");
 
@@ -414,41 +469,8 @@ internal static class CValueModel
                     .Append(" = { \"").Append(definition.Name).Append("\", ")
                     .Append(definition.Fields.Count).Append(", ")
                     .Append(RecordDefinitionName(recordId)).Append("_fields, ")
-                    .Append("(uint16_t)(sizeof(FrogletRecordHeader) + ")
-                    .Append(slotKinds.Length * ScalarSlotSize).Append("), ")
+                    .Append("(uint16_t)sizeof(").Append(RecordCellName(recordId)).Append("), ")
                     .Append(RecordDefinitionName(recordId)).AppendLine("_slots };");
-
-                // The same layout as a struct, so the emitted code reaches a field by name rather than by
-                // an offset it computed. Each field is padded to eight bytes to match the slot table, and
-                // the header is the shared struct so the two cannot drift apart.
-                string[] fieldTypes = TryGetTypedFieldCTypes(module, definition)!;
-                builder.Append("typedef struct ").Append(RecordCellName(recordId)).AppendLine(" {");
-                builder.AppendLine("    FrogletRecordHeader header;");
-                for (int field = 0; field < fieldTypes.Length; field++)
-                {
-                    // A type that is already eight bytes needs no padding; a narrower one is widened
-                    // through a union so its offset still matches the slot table.
-                    if (fieldTypes[field] is "int64_t" or "double")
-                    {
-                        builder.Append("    ").Append(fieldTypes[field]).Append(' ')
-                            .Append(RecordFieldName(field)).AppendLine(";");
-                        continue;
-                    }
-
-                    builder.Append("    union { ").Append(fieldTypes[field]).Append(' ')
-                        .Append(RecordFieldName(field)).Append("; uint64_t padding")
-                        .Append(field).AppendLine("; };");
-                }
-                builder.Append("} ").Append(RecordCellName(recordId)).AppendLine(";");
-
-                // The same fields without the header: the record as it crosses a call by value.
-                builder.Append("typedef struct ").Append(RecordValueName(recordId)).AppendLine(" {");
-                for (int field = 0; field < fieldTypes.Length; field++)
-                {
-                    builder.Append("    ").Append(fieldTypes[field]).Append(' ')
-                        .Append(RecordFieldName(field)).AppendLine(";");
-                }
-                builder.Append("} ").Append(RecordValueName(recordId)).AppendLine(";");
                 builder.AppendLine();
                 continue;
             }
@@ -541,39 +563,66 @@ internal static class CValueModel
     /// without the emitter reasoning about padding. A record of booleans is rare, and getting alignment
     /// subtly wrong would be a misaligned load — undefined behaviour rather than a slow program.
     /// </remarks>
-    private const int ScalarSlotSize = 8;
+    /// <summary>The members of a typed cell and of its value struct, which must be the same.</summary>
+    private static string RenderTypedMembers(string[] fieldTypes)
+    {
+        StringBuilder members = new();
+        for (int field = 0; field < fieldTypes.Length; field++)
+        {
+            // Eight-byte scalars and inline records stand as they are; a narrower scalar is widened through
+            // a union, as it always was in the cell, so both structs keep one layout.
+            if (fieldTypes[field] is "int64_t" or "double" || InlineRecordOf(fieldTypes[field]) >= 0)
+            {
+                members.Append("    ").Append(fieldTypes[field]).Append(' ').Append(RecordFieldName(field)).AppendLine(";");
+                continue;
+            }
+            members.Append("    union { ").Append(fieldTypes[field]).Append(' ').Append(RecordFieldName(field))
+                .Append("; uint64_t padding").Append(field).AppendLine("; };");
+        }
+        return members.ToString();
+    }
+
+    private static string ScalarSlotKind(string cType) => cType switch
+    {
+        "bool" => "FROGLET_BOOL",
+        "int64_t" => "FROGLET_INTEGER",
+        "double" => "FROGLET_FLOAT",
+        _ => throw new InvalidOperationException($"No slot kind for the C type '{cType}'.")
+    };
+
+    /// <summary>
+    /// The records in an order where every record held inline by another comes first: C needs a struct's
+    /// definition before a struct that contains it. Ties keep the records' own order, so output is stable.
+    /// </summary>
+    private static List<int> InlineDependencyOrder(BytecodeModule module, IReadOnlySet<int> recordIds)
+    {
+        List<int> ordered = [];
+        HashSet<int> placed = [];
+        void Place(int recordId)
+        {
+            if (!placed.Add(recordId))
+                return;
+            if (TryGetTypedFieldCTypes(module, module.Records[recordId]) is { } fieldTypes)
+            {
+                foreach (string fieldType in fieldTypes)
+                {
+                    int inner = InlineRecordOf(fieldType);
+                    if (inner >= 0 && recordIds.Contains(inner))
+                        Place(inner);
+                }
+            }
+            ordered.Add(recordId);
+        }
+        foreach (int recordId in recordIds.Order())
+            Place(recordId);
+        return ordered;
+    }
 
     /// <summary>
     /// The runtime kind of each field, when every one of them is a non-nullable scalar — the condition for
     /// a typed layout. One nullable or reference-holding field and the whole record stays uniform, because
     /// a half-typed cell would need the release path to walk a mixture.
     /// </summary>
-    private static string[]? TryGetScalarSlotKinds(BytecodeModule module, FletRecordDefinition definition)
-    {
-        if (definition.Fields.Count == 0)
-            return null;
-
-        string[] kinds = new string[definition.Fields.Count];
-        for (int index = 0; index < definition.Fields.Count; index++)
-        {
-            FletRecordFieldDefinition field = definition.Fields[index];
-            string contract = field.RuntimeTypeName ?? field.TypeName;
-            if (TryGetDynamicScalarType(module, contract) is not { } cType)
-                return null;
-
-            kinds[index] = cType switch
-            {
-                "bool" => "FROGLET_BOOL",
-                "int64_t" => "FROGLET_INTEGER",
-                "double" => "FROGLET_FLOAT",
-                _ => string.Empty
-            };
-            if (kinds[index].Length == 0)
-                return null;
-        }
-
-        return kinds;
-    }
 
     private static string? TryRenderKind(FletValueKind kind) => kind switch
     {

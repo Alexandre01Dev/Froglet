@@ -282,7 +282,7 @@ internal sealed partial class CFunctionEmitter(
         }
 
         _usedRecords.Add(recordId);
-        value = $"({CValueModel.RecordValueName(recordId)}){{ {string.Join(", ", fields)} }}";
+        value = ByValueLiteral(recordId, fields);
         return true;
     }
 
@@ -715,14 +715,9 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.Not:
             {
-                if (!TryPeek(state, depth - 1, out string? source, out reason))
+                if (!TryReadBool(index, state, depth - 1, "negation", out string? condition, out reason))
                     return false;
-                if (!Effective(state, depth - 1).IsBoolean)
-                {
-                    reason = FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "negation");
-                    return false;
-                }
-                return TryStore(index, depth - 1, $"!{source}", IlValueType.Boolean, owned: false, out reason);
+                return TryStore(index, depth - 1, $"!{condition}", IlValueType.Boolean, owned: false, out reason);
             }
 
             case OpCode.Equal or OpCode.NotEqual or OpCode.Less or OpCode.LessOrEqual
@@ -741,14 +736,8 @@ internal sealed partial class CFunctionEmitter(
             {
                 if (!TryNormaliseAtBoundary(state, instruction.Operand, out reason, survivingDepth: depth - 1))
                     return false;
-                if (!TryPeek(state, depth - 1, out string? condition, out reason))
+                if (!TryReadBool(index, state, depth - 1, "branch condition", out string? condition, out reason))
                     return false;
-                if (!Effective(state, depth - 1).IsBoolean)
-                {
-                    reason = FletCFallbackReason.UnsupportedType(
-                        Effective(state, depth - 1).DisplayName, "branch condition");
-                    return false;
-                }
                 // The join variables of the target are written only on the path that goes there, and so is
                 // what a loop this jump leaves had deferred.
                 string copies = EmitCarriedCopies(instruction.Operand) + LoopExitCode(index, instruction.Operand, "        ");
@@ -958,6 +947,11 @@ internal sealed partial class CFunctionEmitter(
             virtualReceiver.RecordId == instruction.Operand2)
         {
             _virtualSlots.Remove(depth - 1);
+            if (InlineFieldRecord(instruction.Operand2, fieldIndex) is { } inlineRecord)
+            {
+                PushInlineRecord(index, depth - 1, inlineRecord, virtualReceiver.FieldVariables[fieldIndex]);
+                return true;
+            }
             return TryStore(index, depth - 1, virtualReceiver.FieldVariables[fieldIndex],
                 virtualReceiver.FieldTypes[fieldIndex], owned: false, out reason);
         }
@@ -972,6 +966,11 @@ internal sealed partial class CFunctionEmitter(
         if (TryGetTypedFieldAccess(instruction.Operand2, fieldIndex, receiver!, out IlValueType declared)
             is { } access)
         {
+            if (InlineFieldRecord(instruction.Operand2, fieldIndex) is { } inlineRecord)
+            {
+                PushInlineRecord(index, depth - 1, inlineRecord, access);
+                return true;
+            }
             return TryStore(index, depth - 1, access, declared, owned: false, out reason);
         }
 
@@ -1778,6 +1777,8 @@ internal sealed partial class CFunctionEmitter(
         int valueDepth, IlValueType declared, out FletCFallbackReason? reason)
     {
         IlValueType valueType = Effective(state, valueDepth);
+        if (InlineFieldRecord(recordId, fieldIndex) is { } inlineRecord)
+            return TryEmitInlineFieldWrite(recordId, fieldIndex, inlineRecord, target, state, valueDepth, out reason);
         if (!TryPeek(state, valueDepth, out string? value, out reason))
             return false;
 

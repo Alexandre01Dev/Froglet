@@ -1,3 +1,4 @@
+using Froglet.Runtime;
 using Froglet.Compilation.Il;
 
 namespace Froglet.Compilation.C;
@@ -40,6 +41,44 @@ internal sealed partial class CFunctionEmitter
         _body.AppendLine("        froglet_fail(status, \"FLET2505\", \"A range step cannot be zero.\");");
         _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
         _body.AppendLine("    }");
+        return true;
+    }
+
+    /// <summary>
+    /// The value at <paramref name="depth"/> as a C bool. A Bool the lowering typed dynamically — a field read
+    /// from a record of records — is unboxed, with the status checked. Anything not statically a Bool is
+    /// refused: a condition or a `!` on another value follows the interpreter's truthiness, which a bool
+    /// conversion would not reproduce.
+    /// </summary>
+    private bool TryReadBool(int index, FlowState state, int depth, string where, out string? condition,
+        out FletCFallbackReason? reason)
+    {
+        condition = null;
+        if (!TryPeek(state, depth, out string? source, out reason))
+            return false;
+        IlValueType operand = Effective(state, depth);
+        if (operand.IsBoolean)
+        {
+            condition = source;
+            return true;
+        }
+        if (!(operand.IsDynamic && string.Equals(operand.DynamicTypeName, FletTypeFacts.Bool, StringComparison.Ordinal)))
+        {
+            reason = FletCFallbackReason.UnsupportedType(operand.DisplayName, where);
+            return false;
+        }
+        if (!TryConvert(source!, operand, IlValueType.Boolean, out string? converted, out reason))
+            return false;
+        if (!ConversionCanFail(operand, IlValueType.Boolean))
+        {
+            condition = converted;
+            return true;
+        }
+        string scratch = $"n{index}";
+        Declare(scratch, "bool", owned: false);
+        _body.Append("    ").Append(scratch).Append(" = ").Append(converted).AppendLine(";");
+        EmitStatusCheck();
+        condition = scratch;
         return true;
     }
 }
