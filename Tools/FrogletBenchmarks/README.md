@@ -805,6 +805,29 @@ The native timings of `result` are bimodal across processes on this machine (0.1
 0.475 ms for a whole run, while the hand-written C stays at 0.127 ms); the figure is the steady one, which
 every run of the suite above reproduced.
 
+**Later the same day, on lillyframe/main after the strings, VM-speed and Error work** (medians over three
+runs, the machine in a slower state than above, so read the ratios):
+
+| Kernel | C# | Native C | C by hand | vs hand C |
+|---|---|---|---|---|
+| `enums` | 1.004 | **0.154** | 0.196 | **0.79** |
+| `optional` | 0.534 | **0.578** | 0.493 | **1.17** |
+| `result` | 1.055 | **0.203** | 0.158 | **1.28** |
+| `exceptions` | 32.65 | **0.768** | 0.611 (error codes) | **1.26** |
+| `sort` | 1.366 | **1.420** | 1.132 | **1.25** |
+
+- `sort` came under 1.3x without proving a single index in range. A swap checks `j` three times and `i` twice
+  with nothing in between that could change either: a check that passed is now reused within straight-line
+  code, for a steady list in a calm loop indexed by a local (`CFunctionEmitter.ListChecks.cs`). The remaining
+  checks test the in-bounds index inline, hinted likely, before the runtime's helper. Neither alone sufficed
+  (1.32x, 1.35x); together 1.47x became 1.25x.
+- `enums` at 1.58x in the merged suite report was the machine, not the code: across twenty processes each, the
+  native binary and the hand-written C alike land in a mode about 2.4x slower in a few of them — 4 of 20 and
+  6 of 20 here — and that report's native column met it in two runs of three while its hand-C column met it in
+  none. In the same mode the native kernel is 0.79x hand C, as before the merges.
+- Boxing an Error and reading its message cost the exceptions kernel 1.26x → 1.53x for bookkeeping only those
+  two features read; a unit now keeps it only when one of its functions reads a message or boxes an Error.
+
 Found along the way, and fixed with a test each: a `Jump` into a label whose top slot the lowering widened
 to `Any` did not box the value it carried (a `match` with an `Int` arm and an `Any` arm read the wrong
 slot); a nullable record contract (`Vec?`) refused null; return and parameter contracts between two dynamic

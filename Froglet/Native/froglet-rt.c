@@ -130,6 +130,7 @@ static uint8_t *froglet_state_of(void *cell, uint8_t type) {
     switch (type) {
         case FROGLET_RECORD:
         case FROGLET_ENUM:
+        case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
             return &((FrogletRecord *)cell)->header.collector;
         case FROGLET_LIST:
             return &((FrogletList *)cell)->collector;
@@ -169,7 +170,8 @@ static void froglet_visit_children(
         void *cell, uint8_t type, bool cyclic_only, FrogletVisit visit, void *context) {
     switch (type) {
         case FROGLET_RECORD:
-        case FROGLET_ENUM: {
+        case FROGLET_ENUM:
+        case FROGLET_ERROR: /* a boxed Error is a record-layout cell */ {
             FrogletRecord *record = (FrogletRecord *)cell;
             if (record->header.definition->slots != NULL)
                 return;
@@ -236,6 +238,7 @@ static void froglet_free_cell(void *cell, uint8_t type) {
     switch (type) {
         case FROGLET_RECORD:
         case FROGLET_ENUM:
+        case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
             froglet_cell_give_back(cell, froglet_cell_size(((FrogletRecord *)cell)->header.definition));
             return;
         case FROGLET_LIST: {
@@ -338,6 +341,7 @@ void froglet_release_dead(FrogletValue value) {
             return;
         case FROGLET_RECORD:
         case FROGLET_ENUM:
+        case FROGLET_ERROR: /* a boxed Error is a record-layout cell */
             froglet_release_cell(froglet_as_record(value));
             return;
         case FROGLET_STRING:

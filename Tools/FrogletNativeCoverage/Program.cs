@@ -10,7 +10,10 @@ using Froglet.Hosting;
 //   dotnet run --project Tools/FrogletNativeCoverage -p:SkipNativeEngineBuild=true -- \
 //       Tests/Froglet.Corpus/programs Examples/Froglet Tools/FrogletBenchmarks/Suite/Kernels
 //
-// Each program reports only its first refusal, so fixing one reason can uncover the next.
+// Each program reports only its first refusal, so fixing one reason can uncover the next. `--all` lists every
+// program under each reason instead of two examples.
+bool listAll = args.Contains("--all");
+args = args.Where(argument => argument != "--all").ToArray();
 Dictionary<string, (int Count, List<string> Where)> reasons = new();
 int programs = 0, compiled = 0, functions = 0, native = 0, fullyNative = 0;
 foreach (string root in args)
@@ -45,7 +48,7 @@ Console.WriteLine($"programs {programs}, compile for the VM {compiled}, fully na
 Console.WriteLine($"native programs {native} of {compiled} ({100.0 * native / Math.Max(1, compiled):F1}%)");
 Console.WriteLine();
 foreach (var (reason, (count, where)) in reasons.OrderByDescending(pair => pair.Value.Count))
-    Console.WriteLine($"{count,5}  {reason}\n         e.g. {string.Join("; ", where.Take(2))}");
+    Console.WriteLine($"{count,5}  {reason}\n         e.g. {string.Join("; ", listAll ? where : where.Take(2))}");
 
 void Note(string reason, string where)
 {

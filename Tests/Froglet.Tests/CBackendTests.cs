@@ -1096,6 +1096,25 @@ public sealed partial class CBackendTests
         Int late = 5;
         Int result = first;
         """, "result")]
+    // A boxed Error held where the native objects lot and the sum types lot meet: in a record field and in a
+    // global, replaced and dropped, so its cell is released through every merged path.
+    [InlineData("""
+        record Report { failure: Any, tag: Int }
+        Int result = 0;
+        Any last = 0;
+        Int index = 0;
+        while (index < 5) {
+            try { throw Error("E" + str(index), "failure number " + str(index)); }
+            catch (error: Error) {
+                var report = Report(failure: error, tag: index);
+                last = report.failure;
+                result = result + report.tag;
+            }
+            index = index + 1;
+        }
+        last = 7;
+        result = result * 100 + 1;
+        """, "result")]
     public void ANativeProgramGivesTheSameGlobalsAsTheVirtualMachine(string source, string global)
     {
         if (FindCCompiler() is not { } compiler)

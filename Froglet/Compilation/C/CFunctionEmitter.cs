@@ -464,7 +464,7 @@ internal sealed partial class CFunctionEmitter(
             // append loop's add.
             // An Error local too: a finally keeps the pending error in one and rethrows from the caught-error
             // stack instead, so nothing reads it back.
-            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' && char.IsAsciiDigit(name[1])) ||
+            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' or 'x' && char.IsAsciiDigit(name[1])) ||
                 name.StartsWith("flet_count", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
                 // A virtual list's elements are written once each, and the program may read only some.
                 name.StartsWith("vl", StringComparison.Ordinal);
@@ -1388,25 +1388,34 @@ internal sealed partial class CFunctionEmitter(
 
     /// <summary>Checks an index against a list and leaves the element position in a variable.</summary>
     private string EmitListSlot(int index, string list, string indexValue, string code, string message,
-        int? loanRoot = null)
+        int? loanRoot = null, int? indexRoot = null)
     {
+        // The same steady list at the same index local, already checked in this block: see CFunctionEmitter.ListChecks.cs.
+        if (TryReuseCheckedSlot(index, loanRoot, indexRoot) is { } passed)
+            return passed;
+
         string slot = $"g{index}";
         Declare(slot, "int64_t", owned: false);
         // A steady list in a calm loop has its count in a variable: the check compares against that register
         // rather than reloading the header, which every element store may alias as far as C can tell. On the
         // particles kernel, 0.19 ms -> 0.146 ms, against 0.127 ms for the hand-written struct array.
-        if (loanRoot is { } local && _loops.CountHolder(index, local) is { } loop)
-        {
-            _body.Append("    ").Append(slot).Append(" = froglet_list_slot_counted(").Append(HoistedCountName(loop, local))
-                .Append(", ").Append(indexValue).Append(", ").Append(code).Append(", \"").Append(message)
-                .AppendLine("\", status);");
-        }
-        else
-        {
-            _body.Append("    ").Append(slot).Append(" = froglet_list_slot(").Append(ListOf(list)).Append(", ")
-                .Append(indexValue).Append(", ").Append(code).Append(", \"").Append(message).AppendLine("\", status);");
-        }
+        // The in-bounds index is tested inline first, hinted as the likely case, and the runtime's helper —
+        // negative indices from the end, the failure — is the other branch: on the sort kernel, with the reuse,
+        // 1.50 ms -> 1.43 ms against 1.14 ms for the hand-written C.
+        string count = loanRoot is { } local && _loops.CountHolder(index, local) is { } loop
+            ? HoistedCountName(loop, local)
+            : $"{ListOf(list)}->count";
+        string helper = count.StartsWith("flet_count", StringComparison.Ordinal)
+            ? $"froglet_list_slot_counted({count}, {indexValue}, {code}, \"{message}\", status)"
+            : $"froglet_list_slot({ListOf(list)}, {indexValue}, {code}, \"{message}\", status)";
+        _body.Append("    if (__builtin_expect((uint64_t)(").Append(indexValue).Append(") < (uint64_t)(").Append(count)
+            .Append("), 1)) ").Append(slot).Append(" = ").Append(indexValue).AppendLine(";");
+        _body.AppendLine("    else {");
+        _body.Append("        ").Append(slot).Append(" = ").Append(helper).AppendLine(";");
+        _body.Append("    ");
         EmitStatusCheck();
+        _body.AppendLine("    }");
+        RememberCheckedSlot(index, loanRoot, indexRoot, slot);
         return slot;
     }
 
@@ -1519,7 +1528,7 @@ internal sealed partial class CFunctionEmitter(
         int? loanRoot = IsBorrowed(depth - 2) && _loanRoots.TryGetValue(depth - 2, out int root) ? root : null;
 
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
-            loanRoot);
+            loanRoot, LoanRootAt(depth - 1));
         return TryPushElement(index, depth - 2, list!, slot, element!, out reason);
     }
 
@@ -1539,7 +1548,7 @@ internal sealed partial class CFunctionEmitter(
         int? loanRoot = IsBorrowed(depth - 3) && _loanRoots.TryGetValue(depth - 3, out int root) ? root : null;
 
         string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_INDEX", "List index must be an Int within bounds.",
-            loanRoot);
+            loanRoot, LoanRootAt(depth - 2));
         _body.Append(ElementStore(Items(list!, element!), list!, slot, element!, value!));
         EmitTouch(index, list!, loanRoot);
         // SetIndex leaves the assigned value on the stack.
@@ -1578,6 +1587,7 @@ internal sealed partial class CFunctionEmitter(
         else
             _body.Append("    froglet_move(&").Append(listVariable).Append(", froglet_take(&").Append(list).AppendLine("));");
         _body.Append("    ").Append(indexVariable).Append(" = ").Append(position).AppendLine(";");
+        RememberIndexRoot(indexVariable, LoanRootAt(depth - 1));
 
         ForgetSlot(depth - 2);
         _virtualReferences[depth - 2] = new IndexReference(listVariable, indexVariable, element!, loanRoot);
@@ -1593,7 +1603,7 @@ internal sealed partial class CFunctionEmitter(
             return false;
         }
         string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
-            "List index must be an Int within bounds.", reference.LoanRoot);
+            "List index must be an Int within bounds.", reference.LoanRoot, IndexRootOf(reference.Index));
         _virtualReferences.Remove(depth - 1);
         return TryPushElement(index, depth - 1, reference.List, slot, reference.Element, out reason);
     }
@@ -1611,7 +1621,7 @@ internal sealed partial class CFunctionEmitter(
             return false;
 
         string slot = EmitListSlot(index, reference.List, reference.Index, "FROGLET_LIST_INDEX",
-            "List index must be an Int within bounds.", reference.LoanRoot);
+            "List index must be an Int within bounds.", reference.LoanRoot, IndexRootOf(reference.Index));
         _body.Append(ElementStore(Items(reference.List, reference.Element), reference.List, slot, reference.Element, value!));
         EmitTouch(index, reference.List, reference.LoanRoot);
         _virtualReferences.Remove(depth - 2);

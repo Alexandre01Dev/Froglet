@@ -115,6 +115,7 @@ internal sealed partial class CFunctionEmitter
         if (TryRegions.IsHandlerStart(index) && !TryEnterHandler(index, state, out reason))
             return false;
         TrackKnownVariantsBefore(index, instruction, state);
+        ForgetCheckedSlots(index, instruction, state);
 
         int handler = TryRegions.HandlerOf(index);
         Dictionary<int, VirtualRecord>? virtualLocals = handler >= 0 ? new(_virtualLocals) : null;
@@ -267,6 +268,12 @@ internal sealed partial class CFunctionEmitter
                 _staticStrings[depth] = duplicated;
                 return true;
 
+            // Before the string cases: a literal checked against Optional<String> is that, not a String check.
+            case OpCode.CheckType when FletTypeFacts.TryGetOptionalValueType(
+                                           module.Constants[instruction.Operand].AsString(), out string optionalOf) &&
+                                       !module.Constants[instruction.Operand].AsString().EndsWith('?'):
+                return TryEmitOptionalCheck(index, state, depth, optionalOf, out reason);
+
             case OpCode.CheckType when _literalPayloads.Contains(depth - 1) &&
                                        module.Constants[instruction.Operand].AsString() == FletTypeFacts.String:
                 return true;
@@ -292,6 +299,10 @@ internal sealed partial class CFunctionEmitter
                                        !_virtualSlots.ContainsKey(depth - 1):
                 return TryEmitNullableRecordCheck(index, instruction, state, depth, out reason);
 
+            case OpCode.CheckType when module.Constants[instruction.Operand].AsString() is FletTypeFacts.Error or "Error?" &&
+                                       IsDynamicValue(Effective(state, depth - 1)):
+                return TryEmitErrorCheck(index, instruction, state, depth, out reason);
+
             case OpCode.CheckType when IsEnumContract(module.Constants[instruction.Operand].AsString()):
                 return TryEmitEnumContractCheck(index, instruction, state, depth, out reason);
 
@@ -311,7 +322,7 @@ internal sealed partial class CFunctionEmitter
                 string test = CTypeNames.StackName(depth - 1, "bool", owned: true);
                 ForgetSlot(depth - 1);
                 Declare(test, "bool", owned: false);
-                _body.Append("    ").Append(test).Append(" = froglet_is_truthy(").Append(condition).AppendLine(");");
+                _body.Append("    ").Append(test).Append(" = froglet_truthy(").Append(condition).AppendLine(");");
                 _scalarSlots[depth - 1] = IlValueType.Boolean;
                 return null;
             }
@@ -351,6 +362,7 @@ internal sealed partial class CFunctionEmitter
                 return true;
 
             case OpCode.Throw:
+                _throwIndex = index;
                 return TryEmitThrow(instruction, state, depth, out reason);
 
             default:
@@ -504,6 +516,51 @@ internal sealed partial class CFunctionEmitter
         return true;
     }
 
+    /// <summary>
+    /// CHECK_TYPE against `Optional&lt;T&gt;`, the spelled-out `T?`: FletTypeFacts answers it as null or a `T`, and
+    /// so does this, through `T?`'s contract. A value already statically a `T`, or the null constant, needs no test.
+    /// </summary>
+    private bool TryEmitOptionalCheck(int index, FlowState state, int depth, string valueType,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        string nullable = valueType + "?";
+        IlValueType source = Effective(state, depth - 1);
+        IlValueType declared = state.Stack[depth - 1];
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        bool proven = declared.IsNull ||
+            (source.IsString || declared.IsString) && valueType == FletTypeFacts.String ||
+            declared.DynamicTypeName is { } sourceName && FletTypeFacts.IsTypeAssignableTo(sourceName, nullable) ||
+            !IsDynamicValue(source);
+        if (!proven && !TryEmitContract(value!, nullable, "FLET2005",
+                $"Expected a value of type '{module.GetDisplayTypeName(nullable)}'.", out reason))
+            return false;
+        return TryStore(index, depth - 1, value!, source, owned: false, out reason);
+    }
+
+    /// <summary>CHECK_TYPE against Error on a dynamic value: an Error cell, or null where the contract allows it.</summary>
+    private bool TryEmitErrorCheck(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        string contract = module.Constants[instruction.Operand].AsString();
+        IlValueType source = Effective(state, depth - 1);
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        if (!state.Stack[depth - 1].IsNull || !contract.EndsWith('?'))
+        {
+            string test = contract.EndsWith('?')
+                ? $"({value}.kind == FROGLET_ERROR || {value}.kind == FROGLET_NULL)"
+                : $"({value}.kind == FROGLET_ERROR)";
+            _body.Append("    if (!").Append(test).AppendLine(") {");
+            _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
+                .Append(contract).AppendLine("'.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
+        return TryStore(index, depth - 1, value!, source, owned: false, out reason);
+    }
+
     /// <summary>A contract naming an enum or a Result, nullable or not.</summary>
     private bool IsEnumContract(string contract) =>
         CValueModel.TryGetBoxedEnum(module, contract) >= 0 ||
@@ -604,6 +661,25 @@ internal sealed partial class CFunctionEmitter
     {
         converted = null;
         reason = null;
+        // An Error reaching a dynamic slot is boxed into its cell, and read back out of it.
+        if (from == CValueModel.ErrorCType && to == "FrogletValue")
+        {
+            // A boxed Error can be compared with another, which reads its site.
+            _sumConversions.Add(CValueModel.ErrorDetailsUse);
+            string errorBox = $"flet_box{_boxes++}";
+            Declare(errorBox, "FrogletValue", owned: true);
+            _body.Append("    froglet_move(&").Append(errorBox).Append(", froglet_error_box(").Append(expression)
+                .AppendLine(", status));");
+            EmitStatusCheck();
+            converted = errorBox;
+            return true;
+        }
+        if (from == "FrogletValue" && to == CValueModel.ErrorCType)
+        {
+            converted = $"froglet_error_unbox({expression}, status)";
+            return true;
+        }
+
         bool fromSum = CValueModel.IsSumCType(from);
         bool toSum = CValueModel.IsSumCType(to);
         if (!fromSum && !toSum)
@@ -1184,6 +1260,15 @@ internal sealed partial class CFunctionEmitter
             ? typeName == FletTypeFacts.Error
             : SumLayoutAt(state, depth - 1) is { } layout &&
               CValueModel.TryGetSumLayout(module, typeName)?.CName == layout.CName;
+        if (!known && typeName == FletTypeFacts.Error && IsDynamicValue(Effective(state, depth - 1)))
+        {
+            // Natively the only Error values are Error cells: an Error class is not emitted.
+            if (!TryPeek(state, depth - 1, out string? boxed, out reason))
+                return false;
+            ForgetSlot(depth - 1);
+            return TryStore(index, depth - 1, $"({boxed}.kind == FROGLET_ERROR)", IlValueType.Boolean, owned: false,
+                out reason);
+        }
         if (!known)
         {
             // A dynamic value against an enum: the same test CHECK_TYPE makes, as a Bool.
@@ -1251,8 +1336,7 @@ internal sealed partial class CFunctionEmitter
             _staticStrings.Remove(slot);
             ForgetSlot(slot);
         }
-        return TryStore(index, depth - arguments, $"({CValueModel.ErrorCType}){{ {code}, {message} }}", ErrorType,
-            owned: false, out reason);
+        return TryStore(index, depth - arguments, ErrorValue(index, code, message), ErrorType, owned: false, out reason);
     }
 
     private bool? _moduleRethrows;
@@ -1298,7 +1382,7 @@ internal sealed partial class CFunctionEmitter
     }
 
     private static bool IsReservedCode(string literal) =>
-        literal is "\"FLET9025\"" or "\"FLET9026\"" or "\"FLET9030\"" or "\"FLET9031\"";
+        literal is "\"FLET9025\"" or "\"FLET9026\"" or "\"FLET9030\"" or "\"FLET9031\"" or "\"FLET9032\"";
 
     /// <summary>`error.code`, as a static string. The message is refused: see the remarks on catching.</summary>
     private bool TryEmitErrorProperty(int index, Instruction instruction, FlowState state, int depth,
@@ -1306,26 +1390,54 @@ internal sealed partial class CFunctionEmitter
     {
         reason = null;
         string name = module.Constants[instruction.Operand].AsString();
-        if (name != "code")
+        if (name is not ("code" or "message"))
         {
-            // A caught runtime failure carries the native runtime's message, which is not the interpreter's
-            // text, so reading one would be the first place the two disagree.
             reason = new FletCFallbackReason(
                 "FLETC1514",
-                $"The C backend does not read Error.{name}: a caught runtime failure's message is not the " +
-                "interpreter's text, and the backend has no String to hold it in yet.");
+                $"The C backend does not read Error.{name}: the native runtime does not know an error's source file.");
             return false;
         }
         if (!TryPeek(state, depth - 1, out string? receiver, out reason))
             return false;
+
+        // A message is the interpreter's text only for some errors, which the runtime knows and checks.
+        if (name == "message")
+        {
+            _sumConversions.Add(CValueModel.ErrorDetailsUse);
+            ForgetSlot(depth - 1);
+            return TryStoreOwnedCall(index, depth - 1, $"froglet_error_message({receiver}, status)", out reason);
+        }
 
         string variable = $"r{index}_code";
         Declare(variable, "const char *", owned: false);
         _body.Append("    ").Append(variable).Append(" = ").Append(receiver).AppendLine(".code;");
         ForgetSlot(depth - 1);
         _staticStrings[depth - 1] = variable;
+        // Compared with a literal, which is what a catch clause mostly does, the code stays a C string: no
+        // String is built. Anything else gets the native String beside it.
+        bool compared = index + 2 < typed.EndPoint &&
+            module.Instructions[index + 1] is { OpCode: OpCode.LoadConstant } constant &&
+            module.Constants[constant.Operand].Kind == FletValueKind.String &&
+            module.Instructions[index + 2].OpCode is OpCode.Equal or OpCode.NotEqual &&
+            !_labels.Contains(index + 1) && !_labels.Contains(index + 2);
+        if (compared)
+            return true;
+        if (!TryStoreOwnedCall(index, depth - 1, $"froglet_text_from_cstr({variable}, status)", out reason))
+            return false;
+        _staticStrings[depth - 1] = variable;
+        BackText(depth - 1, variable);
         return true;
     }
+
+    /// <summary>The C initialiser of an Error made by the instruction at <paramref name="index"/>, whose message is exact.</summary>
+    private string ErrorValue(int index, string code, string message)
+    {
+        Instruction instruction = module.Instructions[index];
+        return $"({CValueModel.ErrorCType}){{ {code}, {message}, {instruction.Span.Start}, {instruction.Span.Length}, " +
+            $"{instruction.SourceIndex}, true }}";
+    }
+
+    private int _throwIndex;
 
     private bool TryEmitThrow(Instruction instruction, FlowState state, int depth, out FletCFallbackReason? reason)
     {
@@ -1341,14 +1453,14 @@ internal sealed partial class CFunctionEmitter
         // which for a String is the string.
         if (_staticStrings.TryGetValue(depth - 1, out string? text))
         {
-            _body.Append("    froglet_fail(status, FROGLET_THROWN_VALUE, ").Append(text).AppendLine(");");
+            _body.Append("    FLET_THROW(status, ").Append(ErrorValue(_throwIndex, "FROGLET_THROWN_VALUE", text))
+                .AppendLine(");");
         }
         else if (IsErrorSlot(state, depth - 1))
         {
             if (!TryPeek(state, depth - 1, out string? error, out reason))
                 return false;
-            _body.Append("    froglet_fail(status, ").Append(error).Append(".code, ").Append(error)
-                .AppendLine(".message);");
+            _body.Append("    FLET_THROW(status, ").Append(error).AppendLine(");");
         }
         else
         {
@@ -1424,7 +1536,7 @@ internal sealed partial class CFunctionEmitter
         // and would otherwise read the failure being caught as its own.
         string errorSlot = CTypeNames.StackName(0, CValueModel.ErrorCType, owned: true);
         Declare(errorSlot, CValueModel.ErrorCType, owned: false);
-        _body.Append("    ").Append(errorSlot).AppendLine(" = froglet_catch(status);");
+        _body.Append("    ").Append(errorSlot).AppendLine(" = FLET_CATCH(status);");
         _body.Append(LoopExitCode(index, handler, "    "));
         foreach ((int local, VirtualRecord virtualRecord) in virtualLocals.OrderBy(entry => entry.Key))
         {
