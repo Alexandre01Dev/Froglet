@@ -744,18 +744,19 @@ dotnet run -c Release --project Tools/FrogletBenchmarks -- --kernel enums,option
 ```
 
 All five kernels were refused natively before this work: `FLETC1501` on `Shape`, on `Null` (twice), on
-`Result<Int, String>` and on a `String` constant. Medians over three runs, in ms:
+`Result<Int, String>` and on a `String` constant. Medians over three runs, in ms, after the native strings
+landed (lillyframe/main 164e3739):
 
 | Kernel | C# | Native C | C by hand | vs hand C | vs C# |
 |---|---|---|---|---|---|
-| `enums` | 0.894 | **0.125** | 0.159 | **0.79** | 0.14 |
-| `optional` | 0.420 | **0.466** | 0.399 | **1.17** | 1.11 |
-| `exceptions` | 26.83 | **0.622** | 0.501 (error codes) | **1.24** | 0.023 |
-| `sort` | 1.11–1.62 | **1.37–1.65** | 0.913 | 1.50 | ≈1.2 |
-| `result` | 0.989 | refused (`String`) | 0.131 | — | — |
+| `enums` | 0.800 | **0.123** | 0.158 | **0.78** | 0.15 |
+| `optional` | 0.419 | **0.464** | 0.396 | **1.17** | 1.11 |
+| `result` | 0.869 | **0.163** | 0.127 | **1.28** | 0.19 |
+| `exceptions` | 25.56 | **0.616** | 0.483 (error codes) | **1.28** | 0.024 |
+| `sort` | 1.093 | **1.351** | 0.906 | 1.49 | 1.24 |
 
-Zero bytes allocated per iteration on the first three; C# allocates 2.1 MB on `enums` and 1.6 MB on
-`exceptions`. The `setjmp`/`longjmp` version of the exceptions kernel, by hand, is 126 ms: 200 times the
+Zero bytes allocated per iteration on the first four; C# allocates 2.1 MB on `enums`, 3.9 MB on `result` and
+1.6 MB on `exceptions`. The `setjmp`/`longjmp` version of the exceptions kernel, by hand, is 126 ms: 200 times the
 native figure.
 
 How, each step written by hand in C first and timed against the hand-written kernel:
@@ -785,9 +786,24 @@ make. Without them the same emitted C measures 1.07 ms, 1.17x. They are not prov
 `partition` reads `values[high]` but never `values[low]`, so a negative `low` must fail inside the loop as it
 does in the interpreter — and removing them is loop versioning in `CLoopFacts`, not a change of representation.
 
-`result` waits for the native `String` (the strings session's branch): its payload is a string and its
-match reads `message.length`. Its Result shape itself — `?` propagation, Ok and Err matched — is covered
-by the differential tests with `Result<Int, Int>`.
+`result` came last, once the native `String` existed, and in three steps from 2.38 ms:
+
+1. **A String payload held by value, where it is a literal.** As cells, every `Result<Int, String>` was an
+   allocation — three an iteration, 2.38 ms. A string literal is a static cell that is never freed, so a
+   value struct can hold one with no count, as the hand-written C holds its `const char *`. The module is
+   tested on its bytecode: if every String it ever puts into an enum payload is a literal or a payload taken
+   out of another enum, every String in every enum payload is a literal, and those enums are value structs.
+   A module that builds one at runtime (`Err("bad " + str(n))`) keeps them as counted cells. 0.40 ms.
+2. **`froglet_assign` inlined again.** With strings and maps among the reference kinds, clang stopped
+   inlining it, so every store of a dynamic value was a call taking a local's address. That had quietly
+   doubled `optional` too (0.47 to 0.96 ms) when the strings merged. Marked always-inline, with
+   `froglet_check_accepts`: 0.19 ms, and `optional` back where it was.
+3. **The payload read after a variant test names its field**, and a String payload is lent rather than
+   counted, so the `?` rewrap checks nothing it already knows. 0.163 ms.
+
+The native timings of `result` are bimodal across processes on this machine (0.163 ms, or occasionally
+0.475 ms for a whole run, while the hand-written C stays at 0.127 ms); the figure is the steady one, which
+every run of the suite above reproduced.
 
 Found along the way, and fixed with a test each: a `Jump` into a label whose top slot the lowering widened
 to `Any` did not box the value it carried (a `match` with an `Int` arm and an `Any` arm read the wrong

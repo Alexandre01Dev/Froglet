@@ -252,6 +252,8 @@ internal static partial class CValueModel
 
     private static string BoxScalar(string cType, string expression) => cType switch
     {
+        // The cell owns a count; the struct's literal had none to give it.
+        TextFieldCType => $"froglet_retain({expression})",
         "bool" => $"froglet_from_bool({expression})",
         "double" => $"froglet_from_f64({expression})",
         "float" => $"froglet_from_f64((double)({expression}))",
@@ -260,6 +262,8 @@ internal static partial class CValueModel
 
     private static string ReadScalar(string cType, string expression) => cType switch
     {
+        // Borrowed without a count: by the module's own test the string is a literal, which is never freed.
+        TextFieldCType => expression,
         "bool" => $"froglet_as_bool({expression})",
         "double" => $"froglet_as_f64({expression})",
         "float" => $"(float)froglet_as_f64({expression})",
@@ -359,7 +363,7 @@ internal static partial class CValueModel
             string[] scalars = new string[declared.Length];
             for (int index = 0; index < declared.Length; index++)
             {
-                if (TryGetDynamicScalarType(module, declared[index]) is not { } scalar)
+                if (TryGetPayloadCType(module, declared[index]) is not { } scalar)
                     return null;
                 scalars[index] = scalar;
             }
@@ -400,19 +404,129 @@ internal static partial class CValueModel
         return new SumLayout(cName, enumId, typeName, variants, ordered.ToArray());
     }
 
-    private static string HelperSuffixOf(string cType) => ScalarSuffix(cType) ?? cType;
+    private static string HelperSuffixOf(string cType) => cType == TextFieldCType ? "str" : ScalarSuffix(cType) ?? cType;
+
+    /// <summary>The C type of a String payload held in a value struct: a borrowed static literal.</summary>
+    internal const string TextFieldCType = "FrogletValue";
+
+    /// <summary>
+    /// The C type a payload has inside a value struct: a scalar, or — where the module only ever puts string
+    /// literals into enum payloads (see <see cref="HasOnlyStaticEnumStrings"/>) — a String, held as the literal's
+    /// FrogletValue without a count, since a literal is immortal.
+    /// </summary>
+    internal static string? TryGetPayloadCType(BytecodeModule module, string contract) =>
+        contract == FletTypeFacts.String
+            ? HasOnlyStaticEnumStrings(module) ? TextFieldCType : null
+            : TryGetDynamicScalarType(module, contract);
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<BytecodeModule, object> StaticEnumStrings = new();
+
+    /// <summary>
+    /// Whether every String the module puts into an enum payload is a string literal or a payload taken out of
+    /// another enum, which by induction makes every String in every enum payload a literal.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A literal is a static cell that is never freed, so a value struct can hold one with no count: copying
+    /// the struct is copying a pointer to something that outlives the program, exactly as the hand-written C
+    /// holds its <c>const char *</c>. A string built at runtime would need the struct to own a count, and the
+    /// emitter copies structs freely, so a module that builds one keeps its enums with String payloads as cells.
+    /// </para>
+    /// <para>
+    /// The test is on the bytecode, over the whole module rather than the unit, which can only keep cells where
+    /// they were not needed. The compiler checks every payload against its declared type right before MAKE_ENUM,
+    /// so a payload is a String exactly when that check is `String` — or when there is no check and the payload
+    /// could be anything. Values only enter a native unit through its own code: the entry point takes scalars.
+    /// </para>
+    /// </remarks>
+    internal static bool HasOnlyStaticEnumStrings(BytecodeModule module) =>
+        (bool)StaticEnumStrings.GetValue(module, ComputeStaticEnumStrings);
+
+    private static object ComputeStaticEnumStrings(BytecodeModule module)
+    {
+        IReadOnlyList<Instruction> code = module.Instructions;
+        // A payload produced where another path joins could come from that path instead.
+        HashSet<int> joins = [];
+        foreach (Instruction instruction in code)
+        {
+            if (instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse or OpCode.EnterTry)
+                joins.Add(instruction.Operand);
+        }
+        for (int index = 0; index < code.Count; index++)
+        {
+            if (code[index].OpCode != OpCode.MakeEnum)
+                continue;
+            if ((uint)code[index].Operand >= (uint)module.Enums.Count ||
+                (uint)code[index].Operand2 >= (uint)module.Enums[code[index].Operand].Variants.Count)
+                return false;
+            int payloads = module.Enums[code[index].Operand].Variants[code[index].Operand2].PayloadTypes.Count;
+            if (payloads == 0)
+                continue;
+            // Several payloads would need the stack walked back through arbitrary expressions; one is all a
+            // Result has. Anything else could be a string built at runtime.
+            if (payloads != 1)
+            {
+                if (VariantMayHoldString(module, code[index].Operand, code[index].Operand2))
+                    return false;
+                continue;
+            }
+
+            int producer = index - 1;
+            string? checkedAs = null;
+            if (producer >= 0 && code[producer].OpCode == OpCode.CheckType)
+            {
+                checkedAs = module.Constants[code[producer].Operand].Kind == FletValueKind.String
+                    ? module.Constants[code[producer].Operand].AsString()
+                    : null;
+                producer--;
+            }
+            // Checked against a contract no String satisfies — a number, a record, an enum: not a String.
+            if (checkedAs is not null && !ContractMayHoldString(module, checkedAs))
+                continue;
+            if (producer < 0 || joins.Contains(producer + 1) || joins.Contains(index))
+                return false;
+            bool literal = code[producer] is { OpCode: OpCode.LoadConstant } constant &&
+                module.Constants[constant.Operand].Kind is FletValueKind.String or FletValueKind.Integer or
+                    FletValueKind.Float or FletValueKind.Bool or FletValueKind.Null;
+            bool forwarded = code[producer].OpCode == OpCode.GetEnumPayload;
+            if (!literal && !forwarded)
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool VariantMayHoldString(BytecodeModule module, int enumId, int variant) =>
+        PayloadContracts(module.Enums[enumId].Variants[variant]).Any(contract => ContractMayHoldString(module, contract));
+
+    /// <summary>
+    /// Whether a value satisfying a contract can itself be a String. An enum or a record holding one does not
+    /// count: it was built by a MAKE_ENUM or a record construction of its own, which is tested on its own terms.
+    /// </summary>
+    private static bool ContractMayHoldString(BytecodeModule module, string contract)
+    {
+        string name = contract.EndsWith('?') ? contract[..^1] : contract;
+        if (name == FletTypeFacts.String || name == FletTypeFacts.Any)
+            return true;
+        if (TryGetDynamicScalarType(module, name) is not null || TryResolveRecordId(module, name, out _) ||
+            FletTypeFacts.TryGetResultTypes(name, out _, out _) || IndexOfEnum(module, name) >= 0 ||
+            name == FletTypeFacts.Error || TryGetListElement(module, name) is not null)
+            return false;
+        return true;
+    }
 
     /// <summary>The name part a Result type argument contributes to its struct, or null without a layout.</summary>
     private static string? ResultArgumentSuffix(BytecodeModule module, string argument)
     {
         if (argument == FletTypeFacts.Never)
             return "none";
-        return TryGetDynamicScalarType(module, argument) is { } scalar ? HelperSuffixOf(scalar) : null;
+        return TryGetPayloadCType(module, argument) is { } scalar ? HelperSuffixOf(scalar) : null;
     }
 
     private static string? ResultArgumentFromSuffix(string suffix) => suffix switch
     {
         "none" => FletTypeFacts.Never,
+        "str" => FletTypeFacts.String,
         "bool" => FletTypeFacts.Bool,
         "i64" => FletTypeFacts.Int,
         "f64" => FletTypeFacts.Float,
@@ -486,7 +600,9 @@ internal static partial class CValueModel
                 builder.Append("    case ").Append(variant).Append("u: return ")
                     .Append(string.Join(" && ", item.Payload.Select(field => field.CType is "double" or "float"
                         ? $"froglet_eq_{ScalarSuffix(field.CType)}(left.{field.Name}, right.{field.Name})"
-                        : $"left.{field.Name} == right.{field.Name}")))
+                        : field.CType == TextFieldCType
+                            ? $"froglet_equals(left.{field.Name}, right.{field.Name})"
+                            : $"left.{field.Name} == right.{field.Name}")))
                     .AppendLine(";");
             }
             builder.AppendLine("    default: return true;");

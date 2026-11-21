@@ -179,7 +179,7 @@ public sealed partial class FletVirtualMachine
     }
 
     private static FletValue MakeResult(bool isError, FletValue payload) =>
-        FletValue.FromEnumValue(new FletEnumValue(FletTypeFacts.Result, isError ? "Err" : "Ok", [payload]));
+        FletValue.FromEnumOwning(FletTypeFacts.Result, isError ? "Err" : "Ok", [payload]);
 
     private FletRuntimeError? ExecuteFutureInstruction(Instruction instruction)
     {

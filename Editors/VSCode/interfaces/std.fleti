@@ -3,15 +3,77 @@ module std;
 /// Library version: 0.1.0
 /// Froglet API: V1
 
+/// Converts a number to Float.
+/// @param value Number to convert.
+/// Real-time: safe. Allocation: none.
+native fun Float(value: Number): Float;
+
+/// Converts a number to Int, truncating toward zero; NaN, infinities and out-of-range values fail.
+/// @param value Number to convert.
+/// Real-time: safe. Allocation: none.
+native fun Int(value: Number): Int;
+
+/// Converts a value to its Froglet display String, exactly as str does.
+/// @param value Value to convert.
+/// Real-time: unsafe. Allocation: possible.
+native fun String(value: Any): String;
+
+/// Fails with runtime error FLET2011 when condition is false; the message is evaluated only then.
+/// @param condition What must hold.
+/// @param message Error message, Assertion failed by default.
+/// Real-time: safe. Allocation: possible.
+native fun assert(condition: Bool, message?: String): Void;
+
+/// Returns min(max(value, minimum), maximum); bounds out of order or NaN fail.
+/// @param value Number to clamp.
+/// @param minimum Lower bound, included.
+/// @param maximum Upper bound, included.
+/// Real-time: safe. Allocation: none.
+native fun clamp(value: Number, minimum: Number, maximum: Number): Number;
+
+/// Returns the length of a String or the number of elements in a collection; len(x) is x.length.
+/// @param value A String, List, Map, Set, Deque or PriorityQueue.
+/// Real-time: safe. Allocation: none.
+native fun len(value: Any): Int;
+
+/// Returns the larger of two numbers, or the largest number in a List, Set or Deque.
+/// @param a A number, or a collection of numbers when b is omitted.
+/// @param b The other number.
+/// Real-time: safe. Allocation: none.
+native fun max(a: Any, b?: Number): Number;
+
+/// Returns the smaller of two numbers, or the smallest number in a List, Set or Deque.
+/// @param a A number, or a collection of numbers when b is omitted.
+/// @param b The other number.
+/// Real-time: safe. Allocation: none.
+native fun min(a: Any, b?: Number): Number;
+
+/// Stops the program with runtime error FLET2010 carrying message.
+/// @param message What went wrong.
+/// Real-time: safe. Allocation: possible.
+native fun panic(message: String): Never;
+
 /// Writes values to the host output separated by spaces.
 /// @param values Values to display.
 /// Real-time: safe. Allocation: possible.
 native fun print(values?: Any...): Void;
 
+/// Returns a new List of the Ints that for (i in start..end step step) visits.
+/// @param start First value, included.
+/// @param end Bound, excluded.
+/// @param step Increment, 1 by default; negative counts down.
+/// Real-time: unsafe. Allocation: possible.
+native fun range(start: Int, end: Int, step?: Int): List<Int>;
+
 /// Converts a value to its Froglet display String.
 /// @param value Value to convert.
 /// Real-time: unsafe. Allocation: possible.
 native fun str(value: Any): String;
+
+/// Returns the name of the value's runtime type, such as Int, Float, String, List or a class name.
+/// @param value Value to inspect; null is Null.
+/// Real-time: safe. Allocation: none.
+native fun typeOf(value: Any?): String;
 
 native type Deque {
 

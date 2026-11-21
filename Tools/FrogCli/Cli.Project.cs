@@ -56,6 +56,7 @@ internal sealed partial class Cli
             ("publish [--dry-run]", "publish this project as a library"),
             ("registry serve", "host an HTTP registry on this machine"),
         ]);
+        Section("AI agents", AiHelpRows);
         Section("Options",
         [
             ("--registry <url|folder>", "the registry to use"),

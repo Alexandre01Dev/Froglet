@@ -17,6 +17,7 @@
          so the C backend emits against exactly the header that ships rather than against a copy of it. -->
     <EmbeddedResource Include="Native/froglet-rt.h" LogicalName="Froglet.Native.froglet-rt.h" />
     <EmbeddedResource Include="Native/froglet-rt.c" LogicalName="Froglet.Native.froglet-rt.c" />
+    <EmbeddedResource Include="Native/froglet-rt-text.h" LogicalName="Froglet.Native.froglet-rt-text.h" />
   </ItemGroup>
   <ItemGroup>
     <Content Include="Interfaces/*.fleti">

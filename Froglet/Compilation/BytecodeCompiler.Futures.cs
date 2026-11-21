@@ -121,9 +121,6 @@ internal sealed partial class BytecodeCompiler
             ? awaited
             : null;
 
-    private static ExpressionSyntax UnwrapNamedArgument(ExpressionSyntax argument) =>
-        argument is NamedArgumentSyntax named ? named.Expression : argument;
-
     // Future.from(fun(complete: fun(Result<T, Error>): Void) { ... }) names T through its completer's type.
     private string? InferCompleterAwaitedType(CallExpressionSyntax call)
     {

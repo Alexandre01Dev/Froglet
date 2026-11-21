@@ -41,6 +41,26 @@ internal sealed partial class CFunctionEmitter
     /// <summary>String slots, as C expressions of static strings: see the remarks.</summary>
     private readonly Dictionary<int, string> _staticStrings = [];
 
+    /// <summary>
+    /// Value structs whose variant the code just tested, by depth: after `Duplicate; IsEnumVariant v;
+    /// JumpIfFalse L` the fall-through has the subject as `v`, and a label only that jump reaches has it as the
+    /// other variant when there are two. A payload read then names its field instead of selecting by tag.
+    /// Kept only across the instructions of a match arm's head; anything else forgets it.
+    /// </summary>
+    private readonly Dictionary<int, int> _knownVariants = [];
+
+    /// <summary>
+    /// Slots holding a String payload just read out of a value struct: a literal, by the module's test, so a
+    /// CHECK_TYPE against String that follows the read cannot fail and is no code.
+    /// </summary>
+    private readonly HashSet<int> _literalPayloads = [];
+
+    /// <summary>A variant test about to be branched on: the jump, the subject's depth, the variant.</summary>
+    private (int Jump, int Depth, int Variant, int EnumId)? _variantTest;
+
+    /// <summary>What a label reached by a single variant test learns, installed when the label is emitted.</summary>
+    private readonly Dictionary<int, (int Depth, int Excluded, int EnumId)> _labelNarrowing = [];
+
     /// <summary>The landing pads of each handler, written where the handler starts.</summary>
     private readonly Dictionary<int, StringBuilder> _handlerPads = [];
 
@@ -94,6 +114,7 @@ internal sealed partial class CFunctionEmitter
 
         if (TryRegions.IsHandlerStart(index) && !TryEnterHandler(index, state, out reason))
             return false;
+        TrackKnownVariantsBefore(index, instruction, state);
 
         int handler = TryRegions.HandlerOf(index);
         Dictionary<int, VirtualRecord>? virtualLocals = handler >= 0 ? new(_virtualLocals) : null;
@@ -110,8 +131,79 @@ internal sealed partial class CFunctionEmitter
 
         if (handler >= 0 && instruction.OpCode != OpCode.Return)
             RouteFailuresToHandler(index, start, handler, virtualLocals!);
+        TrackKnownVariantsAfter(index, instruction, state);
         if (instruction.OpCode == OpCode.Throw)
             _reachable = false;
+        return true;
+    }
+
+    private void TrackKnownVariantsBefore(int index, Instruction instruction, FlowState state)
+    {
+        if (_labels.Contains(index))
+        {
+            _knownVariants.Clear();
+            if (_labelNarrowing.Remove(index, out (int Depth, int Excluded, int EnumId) narrowing) &&
+                SumLayoutAt(state, narrowing.Depth) is { } layout && layout.EnumId == narrowing.EnumId)
+            {
+                int[] others = Enumerable.Range(0, layout.Variants.Length)
+                    .Where(variant => variant != narrowing.Excluded && layout.Variants[variant].Present).ToArray();
+                if (others.Length == 1)
+                    _knownVariants[narrowing.Depth] = others[0];
+            }
+        }
+
+        if (instruction.OpCode != OpCode.CheckType || _labels.Contains(index))
+            _literalPayloads.Clear();
+        // Only the instructions of an arm's head keep what is known; any other may write the slot.
+        if (instruction.OpCode is not (OpCode.Duplicate or OpCode.GetEnumPayload or OpCode.IsEnumVariant or
+                OpCode.JumpIfFalse or OpCode.Pop or OpCode.CheckType))
+            _knownVariants.Clear();
+        foreach (int dead in _knownVariants.Keys.Where(depth => depth >= state.Stack.Count).ToList())
+            _knownVariants.Remove(dead);
+    }
+
+    private void TrackKnownVariantsAfter(int index, Instruction instruction, FlowState state)
+    {
+        int depth = state.Stack.Count;
+        switch (instruction.OpCode)
+        {
+            case OpCode.Duplicate when _knownVariants.TryGetValue(depth - 1, out int variant):
+                _knownVariants[depth] = variant;
+                break;
+            // The subject is consumed; the slot now holds the payload.
+            case OpCode.GetEnumPayload:
+                _knownVariants.Remove(depth - 1);
+                break;
+            case OpCode.IsEnumVariant:
+                _knownVariants.Remove(depth - 1);
+                if (index + 1 < typed.EndPoint && module.Instructions[index + 1].OpCode == OpCode.JumpIfFalse &&
+                    index > _function.EntryPoint && module.Instructions[index - 1].OpCode == OpCode.Duplicate &&
+                    SumLayoutAt(state, depth - 2) is { } layout && layout.EnumId == instruction.Operand)
+                    _variantTest = (index + 1, depth - 2, instruction.Operand2, instruction.Operand);
+                break;
+            case OpCode.JumpIfFalse when _variantTest is { } test && test.Jump == index:
+                _variantTest = null;
+                _knownVariants[test.Depth] = test.Variant;
+                if (IsReachedOnlyBy(instruction.Operand, index))
+                    _labelNarrowing[instruction.Operand] = (test.Depth, test.Variant, test.EnumId);
+                break;
+        }
+        if (instruction.OpCode != OpCode.IsEnumVariant && _variantTest is { } pending && pending.Jump != index + 1)
+            _variantTest = null;
+    }
+
+    /// <summary>Whether the only way into <paramref name="label"/> is the jump at <paramref name="source"/>.</summary>
+    private bool IsReachedOnlyBy(int label, int source)
+    {
+        if (label <= _function.EntryPoint || module.Instructions[label - 1].OpCode is not
+                (OpCode.Jump or OpCode.Return or OpCode.Throw))
+            return false;
+        for (int index = _function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            if (index != source && module.Instructions[index] is { OpCode: OpCode.Jump or OpCode.JumpIfFalse or OpCode.EnterTry } jump &&
+                jump.Operand == label && typed.States[index - _function.EntryPoint] is not null)
+                return false;
+        }
         return true;
     }
 
@@ -163,14 +255,29 @@ internal sealed partial class CFunctionEmitter
                 return TryEmitSumConstant(index, instruction, depth, out reason);
 
             case OpCode.Duplicate when _staticStrings.TryGetValue(depth - 1, out string? duplicated):
+                // Merge of the strings branch: a literal the native String backs is copied by the general
+                // Duplicate too, so the copy's slot holds the String as well as the C literal.
+                if (IsBackedText(depth - 1))
+                {
+                    _staticStrings[depth] = duplicated;
+                    BackText(depth, duplicated);
+                    return null;
+                }
                 ForgetSlot(depth);
                 _staticStrings[depth] = duplicated;
+                return true;
+
+            case OpCode.CheckType when _literalPayloads.Contains(depth - 1) &&
+                                       module.Constants[instruction.Operand].AsString() == FletTypeFacts.String:
                 return true;
 
             // Checking a string against String: a static string is one by construction.
             case OpCode.CheckType when _staticStrings.ContainsKey(depth - 1):
                 if (module.Constants[instruction.Operand].AsString() == FletTypeFacts.String)
                     return true;
+                // Merge of the strings branch: a literal the native String backs is checked like any String.
+                if (IsBackedText(depth - 1))
+                    return null;
                 reason = FletCFallbackReason.UnsupportedType(
                     module.Constants[instruction.Operand].AsString(), "a type check of a String");
                 return false;
@@ -281,12 +388,24 @@ internal sealed partial class CFunctionEmitter
         out FletCFallbackReason? reason)
     {
         reason = null;
-        if (checkTable(contract) is not { } table)
+        string test;
+        // An enum or a Result is tested as CHECK_TYPE tests it; the runtime's contract tables do not name one.
+        if (IsEnumContract(contract))
+        {
+            if (!TryRenderEnumTest(value, contract, out string? enumTest, out reason))
+                return false;
+            test = enumTest!;
+        }
+        else if (checkTable(contract) is { } table)
+        {
+            test = $"froglet_check_accepts(&{table}, {value})";
+        }
+        else
         {
             reason = FletCFallbackReason.UnsupportedType(contract, "a runtime contract");
             return false;
         }
-        _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value).AppendLine(")) {");
+        _body.Append("    if (!").Append(test).AppendLine(") {");
         _body.Append("        froglet_fail(status, \"").Append(code).Append("\", \"")
             .Append(message.Replace("\\", "\\\\", StringComparison.Ordinal)
                 .Replace("\"", "\\\"", StringComparison.Ordinal))
@@ -367,6 +486,22 @@ internal sealed partial class CFunctionEmitter
             !TypedBytecodeLowerer.TryMapType(module.Constants[instruction.Operand].AsString(), out IlValueType expected))
             return false;
         return returned == expected && Effective(state, depth - 1) == expected && IsDynamicValue(expected);
+    }
+
+    /// <summary>
+    /// The display string of an enum held as its value struct, for `str`, `print` and interpolation: boxed into
+    /// its cell — the variant's definition and the payloads — and displayed by the runtime function every boxed
+    /// enum goes through, so `Circle(3)` reads the same whichever way the value was held. The box is released
+    /// with the other temporaries.
+    /// </summary>
+    private bool TryDisplaySumType(IlValueType type, string value, bool print, out string? display,
+        out FletCFallbackReason? reason)
+    {
+        display = null;
+        if (!TryConvert(value, type, IlValueType.Dynamic, out string? boxed, out reason))
+            return false;
+        display = print ? $"froglet_print_value({boxed}, status)" : $"froglet_text_display_value({boxed}, status)";
+        return true;
     }
 
     /// <summary>A contract naming an enum or a Result, nullable or not.</summary>
@@ -613,15 +748,14 @@ internal sealed partial class CFunctionEmitter
 
         if (constant.Kind == FletValueKind.String && pushed.IsString)
         {
-            if (CValueModel.TryRenderCString(constant.AsString()) is not { } literal)
-            {
-                reason = FletCFallbackReason.UnsupportedType(
-                    FletTypeFacts.String, "a string constant holding NUL or an unpaired surrogate");
-                return false;
-            }
+            // Merge of the strings branch: the slot holds the native String (CFunctionEmitter.Strings.cs) for
+            // every String consumer, and the C literal is kept beside it for the ones here that take one —
+            // Error(code, message), `error.code == "..."`, `throw "text"`. A constant with no C literal form
+            // is only refused by those.
             ForgetSlot(depth);
-            _staticStrings[depth] = literal;
-            return true;
+            if (CValueModel.TryRenderCString(constant.AsString()) is { } literal)
+                _staticStrings[depth] = literal;
+            return TryEmitTextLiteral(index, instruction, depth, out reason);
         }
 
         return null;
@@ -640,6 +774,13 @@ internal sealed partial class CFunctionEmitter
     private bool IsErrorSlot(FlowState state, int depth) =>
         depth >= 0 && depth < state.Stack.Count &&
         CValueModel.TryGetCType(module, Effective(state, depth)) == CValueModel.ErrorCType;
+
+    /// <summary>
+    /// The typed slot a payload contract stands for. A String is the native String's own type: as a dynamic
+    /// contract it has no C type of its own.
+    /// </summary>
+    private static IlValueType PayloadType(string contract) =>
+        contract == FletTypeFacts.String ? IlValueType.String : IlValueType.FromDynamic(contract);
 
     private static FletCFallbackReason UnsupportedEnum(string where) => new(
         "FLETC1512",
@@ -688,8 +829,8 @@ internal sealed partial class CFunctionEmitter
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
 
-            IlValueType declared = IlValueType.FromDynamic(variant.PayloadTypes[payload]);
-            if (IsDynamicValue(source))
+            IlValueType declared = PayloadType(variant.PayloadTypes[payload]);
+            if (IsDynamicValue(source) && !(source.IsString && declared.IsString))
             {
                 if (checkTable(variant.PayloadTypes[payload]) is not { } table)
                 {
@@ -723,14 +864,27 @@ internal sealed partial class CFunctionEmitter
         precise = default;
         FletEnumDefinition definition = module.Enums[instruction.Operand];
         if (definition.Name != FletTypeFacts.Result || definition.Variants[instruction.Operand2].PayloadTypes.Count != 1 ||
-            depth < 1 || CValueModel.TryGetCType(module, Effective(state, depth - 1)) is not { } cType ||
-            CValueModel.ScalarSuffix(cType) is null || Effective(state, depth - 1).IsDynamic &&
-            CValueModel.TryGetDynamicScalarType(module, Effective(state, depth - 1).DynamicTypeName) is null)
+            depth < 1)
             return false;
-
-        string argument = Effective(state, depth - 1) is { IsDynamic: true, DynamicTypeName: { } name }
-            ? name
-            : Effective(state, depth - 1).DisplayName;
+        IlValueType payloadSource = Effective(state, depth - 1);
+        string argument;
+        if (payloadSource.IsString)
+        {
+            // A String payload is a literal wherever the module only ever puts literals into enums.
+            if (CValueModel.TryGetPayloadCType(module, FletTypeFacts.String) is null)
+                return false;
+            argument = FletTypeFacts.String;
+        }
+        else
+        {
+            if (CValueModel.TryGetCType(module, payloadSource) is not { } cType ||
+                CValueModel.ScalarSuffix(cType) is null || payloadSource.IsDynamic &&
+                CValueModel.TryGetDynamicScalarType(module, payloadSource.DynamicTypeName) is null)
+                return false;
+            argument = payloadSource is { IsDynamic: true, DynamicTypeName: { } name }
+                ? name
+                : payloadSource.DisplayName;
+        }
         string type = definition.Variants[instruction.Operand2].Name == "Ok"
             ? FletTypeFacts.MakeResultType(argument, FletTypeFacts.Never)
             : FletTypeFacts.MakeResultType(FletTypeFacts.Never, argument);
@@ -744,7 +898,7 @@ internal sealed partial class CFunctionEmitter
         CValueModel.SumLayout layout = CValueModel.TryGetSumLayout(module, precise.DynamicTypeName)!;
         CValueModel.SumVariant variant = layout.Variants[instruction.Operand2];
         if (!TryPeek(state, depth - 1, out string? value, out reason) ||
-            !TryConvert(value!, Effective(state, depth - 1), IlValueType.FromDynamic(variant.PayloadTypes[0]),
+            !TryConvert(value!, Effective(state, depth - 1), PayloadType(variant.PayloadTypes[0]),
                 out string? converted, out reason))
             return false;
 
@@ -868,6 +1022,16 @@ internal sealed partial class CFunctionEmitter
 
         int payload = instruction.Operand;
         int[] carriers = layout.VariantsWithPayload(payload).ToArray();
+        // A variant the match has just tested: its own field, and no tag test at all.
+        if (_knownVariants.TryGetValue(depth - 1, out int known))
+        {
+            if (!carriers.Contains(known))
+            {
+                reason = UnsupportedEnum("a payload read the tested variant does not have");
+                return false;
+            }
+            carriers = [known];
+        }
         CValueModel.SumField[] fields = carriers.Select(variant => layout.Variants[variant].Payload[payload])
             .Distinct().ToArray();
         if (fields.Length == 0)
@@ -879,7 +1043,7 @@ internal sealed partial class CFunctionEmitter
             return false;
 
         int present = layout.Variants.Count(variant => variant.Present);
-        if (carriers.Length != present)
+        if (carriers.Length != present && !_knownVariants.ContainsKey(depth - 1))
         {
             _body.Append("    if (!(").Append(string.Join(" || ", carriers.Select(variant =>
                     $"{subject}.tag == {variant}u")))
@@ -892,8 +1056,14 @@ internal sealed partial class CFunctionEmitter
 
         if (fields.Length == 1)
         {
-            IlValueType payloadType = IlValueType.FromDynamic(layout.Variants[carriers[0]].PayloadTypes[payload]);
+            IlValueType payloadType = PayloadType(layout.Variants[carriers[0]].PayloadTypes[payload]);
             ForgetSlot(depth - 1);
+            // A String field is a literal, which outlives every slot: it is lent rather than counted.
+            if (fields[0].CType == CValueModel.TextFieldCType && payloadType.IsString)
+            {
+                _literalPayloads.Add(depth - 1);
+                return TryBorrow(index, depth - 1, $"{subject}.{fields[0].Name}", payloadType, out reason);
+            }
             return TryStore(index, depth - 1, $"{subject}.{fields[0].Name}", payloadType, owned: false, out reason);
         }
 
@@ -903,7 +1073,7 @@ internal sealed partial class CFunctionEmitter
         foreach (CValueModel.SumField field in fields.Reverse())
         {
             int[] users = carriers.Where(variant => layout.Variants[variant].Payload[payload] == field).ToArray();
-            IlValueType fieldType = IlValueType.FromDynamic(layout.Variants[users[0]].PayloadTypes[payload]);
+            IlValueType fieldType = PayloadType(layout.Variants[users[0]].PayloadTypes[payload]);
             if (!TryConvert($"{subject}.{field.Name}", fieldType, IlValueType.Dynamic, out string? boxed, out reason))
                 return false;
             selected = selected is null
@@ -966,7 +1136,10 @@ internal sealed partial class CFunctionEmitter
                 return false;
             test = $"{leftLayout.CName}_equals({leftValue}, {rightValue})";
         }
-        else if (_staticStrings.ContainsKey(left) || _staticStrings.ContainsKey(right))
+        // Merge of the strings branch: only a C string with no native String behind it is refused here; a
+        // literal the String backs is compared by the general path, as a String.
+        else if ((_staticStrings.ContainsKey(left) && !IsBackedText(left)) ||
+                 (_staticStrings.ContainsKey(right) && !IsBackedText(right)))
         {
             reason = FletCFallbackReason.UnsupportedType(FletTypeFacts.String, "a comparison");
             return false;

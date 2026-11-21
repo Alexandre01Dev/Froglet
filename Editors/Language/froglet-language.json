@@ -545,6 +545,243 @@
       "documentation": "Converts a value to its Froglet display String."
     },
     {
+      "name": "typeOf",
+      "kind": "function",
+      "module": "std",
+      "signature": "typeOf(value: Any?): String",
+      "returnType": "String",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any?",
+          "description": "Value to inspect; null is Null."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the name of the value's runtime type, such as Int, Float, String, List or a class name."
+    },
+    {
+      "name": "len",
+      "kind": "function",
+      "module": "std",
+      "signature": "len(value: Any): Int",
+      "returnType": "Int",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "description": "A String, List, Map, Set, Deque or PriorityQueue."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the length of a String or the number of elements in a collection; len(x) is x.length."
+    },
+    {
+      "name": "Int",
+      "kind": "function",
+      "module": "std",
+      "signature": "Int(value: Number): Int",
+      "returnType": "Int",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Number",
+          "description": "Number to convert."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Converts a number to Int, truncating toward zero; NaN, infinities and out-of-range values fail."
+    },
+    {
+      "name": "Float",
+      "kind": "function",
+      "module": "std",
+      "signature": "Float(value: Number): Float",
+      "returnType": "Float",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Number",
+          "description": "Number to convert."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Converts a number to Float."
+    },
+    {
+      "name": "String",
+      "kind": "function",
+      "module": "std",
+      "signature": "String(value: Any): String",
+      "returnType": "String",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Any",
+          "description": "Value to convert."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Converts a value to its Froglet display String, exactly as str does."
+    },
+    {
+      "name": "range",
+      "kind": "function",
+      "module": "std",
+      "signature": "range(start: Int, end: Int, step?: Int): List<Int>",
+      "returnType": "List<Int>",
+      "parameters": [
+        {
+          "name": "start",
+          "type": "Int",
+          "description": "First value, included."
+        },
+        {
+          "name": "end",
+          "type": "Int",
+          "description": "Bound, excluded."
+        },
+        {
+          "name": "step",
+          "type": "Int",
+          "optional": true,
+          "description": "Increment, 1 by default; negative counts down."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": false,
+      "mayAllocate": true,
+      "documentation": "Returns a new List of the Ints that for (i in start..end step step) visits."
+    },
+    {
+      "name": "min",
+      "kind": "function",
+      "module": "std",
+      "signature": "min(a: Any, b?: Number): Number",
+      "returnType": "Number",
+      "parameters": [
+        {
+          "name": "a",
+          "type": "Any",
+          "description": "A number, or a collection of numbers when b is omitted."
+        },
+        {
+          "name": "b",
+          "type": "Number",
+          "optional": true,
+          "description": "The other number."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the smaller of two numbers, or the smallest number in a List, Set or Deque."
+    },
+    {
+      "name": "max",
+      "kind": "function",
+      "module": "std",
+      "signature": "max(a: Any, b?: Number): Number",
+      "returnType": "Number",
+      "parameters": [
+        {
+          "name": "a",
+          "type": "Any",
+          "description": "A number, or a collection of numbers when b is omitted."
+        },
+        {
+          "name": "b",
+          "type": "Number",
+          "optional": true,
+          "description": "The other number."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns the larger of two numbers, or the largest number in a List, Set or Deque."
+    },
+    {
+      "name": "clamp",
+      "kind": "function",
+      "module": "std",
+      "signature": "clamp(value: Number, minimum: Number, maximum: Number): Number",
+      "returnType": "Number",
+      "parameters": [
+        {
+          "name": "value",
+          "type": "Number",
+          "description": "Number to clamp."
+        },
+        {
+          "name": "minimum",
+          "type": "Number",
+          "description": "Lower bound, included."
+        },
+        {
+          "name": "maximum",
+          "type": "Number",
+          "description": "Upper bound, included."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": false,
+      "documentation": "Returns min(max(value, minimum), maximum); bounds out of order or NaN fail."
+    },
+    {
+      "name": "panic",
+      "kind": "function",
+      "module": "std",
+      "signature": "panic(message: String): Never",
+      "returnType": "Never",
+      "parameters": [
+        {
+          "name": "message",
+          "type": "String",
+          "description": "What went wrong."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": true,
+      "documentation": "Stops the program with runtime error FLET2010 carrying message."
+    },
+    {
+      "name": "assert",
+      "kind": "function",
+      "module": "std",
+      "signature": "assert(condition: Bool, message?: String): Void",
+      "returnType": "Void",
+      "parameters": [
+        {
+          "name": "condition",
+          "type": "Bool",
+          "description": "What must hold."
+        },
+        {
+          "name": "message",
+          "type": "String",
+          "optional": true,
+          "description": "Error message, Assertion failed by default."
+        }
+      ],
+      "isVariadic": false,
+      "realTimeSafe": true,
+      "mayAllocate": true,
+      "documentation": "Fails with runtime error FLET2011 when condition is false; the message is evaluated only then."
+    },
+    {
       "name": "windowWidth",
       "kind": "function",
       "module": "core",
@@ -2145,6 +2382,10 @@
       "summary": "Assignment to a constant."
     },
     {
+      "code": "FLET1211",
+      "summary": "A ref cannot be returned or stored in a variable, field, global, or collection."
+    },
+    {
       "code": "FLET1214",
       "summary": "Unknown annotation type."
     },
@@ -2217,6 +2458,10 @@
       "summary": "Invalid, constant, or read-only ref target."
     },
     {
+      "code": "FLET1232",
+      "summary": "A call cannot receive two references that may alias."
+    },
+    {
       "code": "FLET1233",
       "summary": "Missing or unexpected ref argument modifier."
     },
@@ -2237,8 +2482,16 @@
       "summary": "A catch parameter must have type Error or an Error subclass."
     },
     {
+      "code": "FLET1239",
+      "summary": "A call cannot receive a reference into a container together with the container."
+    },
+    {
       "code": "FLET1240",
       "summary": "Bare throw is allowed only inside a catch block."
+    },
+    {
+      "code": "FLET1241",
+      "summary": "A ref alias is used after its container was resized or replaced."
     },
     {
       "code": "FLET1242",
@@ -2551,6 +2804,18 @@
     {
       "code": "FLET2008",
       "summary": "Runtime reference target is stale."
+    },
+    {
+      "code": "FLET2009",
+      "summary": "A number has no Int value: Int() of NaN, an infinity or a value outside the Int range."
+    },
+    {
+      "code": "FLET2010",
+      "summary": "The program called panic(message)."
+    },
+    {
+      "code": "FLET2011",
+      "summary": "An assert(condition, message) condition was false."
     },
     {
       "code": "FLET2401",

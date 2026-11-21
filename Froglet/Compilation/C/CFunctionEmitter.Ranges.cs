@@ -79,6 +79,17 @@ internal sealed partial class CFunctionEmitter
             condition = $"froglet_f64_truthy((double){source})";
             return true;
         }
+        // A String or a map the slot is typed as: true unless empty, read inline (strings: Strings.cs).
+        if (operand.IsString)
+        {
+            condition = $"(froglet_text_length({source}) != 0)";
+            return true;
+        }
+        if (CValueModel.TryGetMapLayout(module, operand.DynamicTypeName) is not null)
+        {
+            condition = $"(froglet_as_map({source})->count != 0)";
+            return true;
+        }
         if (cType == "FrogletValue")
         {
             condition = $"froglet_truthy({source})";

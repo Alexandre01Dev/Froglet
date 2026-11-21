@@ -1,0 +1,7 @@
+// An uncaught conversion failure ends the program with FLET2009 on every backend.
+var big = 1000000000000000000000000000000.0
+var infinity = big * big * big * big * big * big * big * big * big * big * big
+var notANumber = infinity - infinity
+print("converting", notANumber)
+Int value = Int(notANumber)
+print("never printed", value)

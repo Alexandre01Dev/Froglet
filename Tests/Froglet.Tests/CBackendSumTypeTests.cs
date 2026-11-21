@@ -263,6 +263,124 @@ public sealed class CBackendSumTypeTests
             return total;
         }
         """, 30)]
+    // The result kernel: an Err carrying a String, re-wrapped by `?`, and its length read from the payload.
+    [InlineData("""
+        fun parse(value: Int): Result<Int, String> {
+            if (value % 10 == 0) { return Err("multiple of ten"); }
+            return Ok(value * 2);
+        }
+        fun combine(a: Int, b: Int): Result<Int, String> {
+            var left = parse(a)?;
+            var right = parse(b)?;
+            return Ok(left + right);
+        }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                match (combine(index % 97, index % 89)) {
+                    Ok(value) => { checksum += value; },
+                    Err(message) => { checksum += message.length; }
+                }
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 1000)]
+    // An Err whose message is built at runtime: no longer only literals, so the module keeps String payloads
+    // in counted cells, and every one is released.
+    [InlineData("""
+        fun parse(value: Int): Result<Int, String> {
+            if (value % 10 == 0) { return Err("bad " + str(value)); }
+            return Ok(value);
+        }
+        fun forward(value: Int): Result<Int, String> {
+            var parsed = parse(value)?;
+            return Ok(parsed + 1);
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                match (forward(index)) {
+                    Ok(value) => { total += value; },
+                    Err(message) => { total += message.length * 1000; }
+                }
+                index += 1;
+            }
+            return total;
+        }
+        """, 120)]
+    // A user enum with String payloads that are all literals: value structs, compared payload and all.
+    [InlineData("""
+        enum Token { Word(String), Number(Int), End }
+        fun pick(value: Int): Token {
+            return match (value % 4) {
+                0 => Token.Word("alpha"),
+                1 => Token.Word("beta"),
+                2 => Token.Number(value),
+                _ => Token.End
+            };
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Token token = pick(index);
+                if (token == Token.Word("beta")) { total += 7; }
+                match (token) {
+                    Token.Word(text) => { total += text.length; },
+                    Token.Number(number) => { total += number; },
+                    Token.End => { total -= 1; }
+                }
+                index += 1;
+            }
+            return total;
+        }
+        """, 90)]
+    // An enum's display string, held as a value struct, through `str` and interpolation: the variant, then
+    // its payloads, as FletValue.ToDisplayString writes them.
+    [InlineData("""
+        enum Shape { Circle(Int), Rect(Int, Float), Empty }
+        enum Token { Word(String), End }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Shape shape = match (index % 3) {
+                    0 => Shape.Circle(index),
+                    1 => Shape.Rect(index, 1.5),
+                    _ => Shape.Empty
+                };
+                String shown = str(shape);
+                String line = "shape ${shape} and ${Token.Word("frog")}";
+                total += shown.length * 100 + line.length;
+                if (shown == "Circle(3)") { total += 100000; }
+                if (str(Token.End) == "End") { total += 1; }
+                index += 1;
+            }
+            return total;
+        }
+        """, 30)]
+    // A Result's display, precise struct and declared type alike.
+    [InlineData("""
+        fun parse(value: Int): Result<Int, String> {
+            if (value % 4 == 0) { return Err("four"); }
+            return Ok(value * 2);
+        }
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Int index = 0;
+            while (index < iterations) {
+                String shown = "${parse(index)}";
+                total += shown.length;
+                if (shown == "Ok(6)") { total += 1000; }
+                if (str(parse(4)) == "Err(four)") { total += 1; }
+                index += 1;
+            }
+            return total;
+        }
+        """, 20)]
     public void AResultOrABoxedEnumGivesTheVirtualMachinesAnswer(string source, long argument) =>
         AssertNativeAgrees(source, argument);
 

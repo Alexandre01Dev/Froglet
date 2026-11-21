@@ -88,7 +88,7 @@ public sealed class AsyncSchedulerTests
                 {
                     Thread.Sleep(20);
                     completingThread = Environment.CurrentManagedThreadId;
-                    future.Complete(FletValue.FromEnumValue(new FletEnumValue(FletTypeFacts.Result, "Ok", [value])));
+                    future.Complete(FletValue.FromEnum(FletTypeFacts.Result, "Ok", [value]));
                 });
                 return FletCallResult.Success(FletValue.FromFuture(future));
             }, realTimeSafe: false, mayAllocate: true,
