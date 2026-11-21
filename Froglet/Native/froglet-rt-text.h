@@ -2365,6 +2365,33 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             froglet_display_leave(display);
             return;
         }
+        case FROGLET_OBJECT: {
+            /* native-objects: FormatObject — the instance enters the rendering, then its `toString` hook's
+             * result is displayed one level deeper. Without a hook the virtual machine writes the class name
+             * and an identity number, which the native runtime does not keep: the program stops instead. */
+            const FrogletObject *object = froglet_as_object(value);
+            /* An instance whose hook is running — `str(this)` inside its own `toString` — is a cycle too, though
+             * the inner display is another rendering: the interpreter's hook guard answers it with the marker. */
+            if ((object->hooks & 2u) || !froglet_display_enter(display, object)) {
+                froglet_display_append(display, "<cycle>", 7);
+                return;
+            }
+            if (object->klass->to_string == NULL) {
+                froglet_fail(display->status, "FLET9032",
+                    "The native runtime does not keep the identity number an instance displays with.");
+                display->limited = true;
+                froglet_display_leave(display);
+                return;
+            }
+            FrogletValue text = object->klass->to_string(value, display->status);
+            if (froglet_failed(display->status))
+                display->limited = true;
+            else
+                froglet_display_value(display, text, depth + 1);
+            froglet_release(&text);
+            froglet_display_leave(display);
+            return;
+        }
         case FROGLET_FUNCTION:
             /* native-objects: FletValue.ToDisplayString of any function value. */
             froglet_display_append(display, "<function>", 10);
