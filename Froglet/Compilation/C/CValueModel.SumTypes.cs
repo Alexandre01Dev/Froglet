@@ -546,10 +546,26 @@ internal static partial class CValueModel
     /// tag and then the fields of that variant only, by the virtual machine's rules — a Float payload equal to
     /// itself when it is NaN.
     /// </summary>
+    /// <summary>
+    /// The pseudo type a function reports when it reads an Error's message or boxes one: the unit then keeps
+    /// what an error carries beyond its code and message, which only those two can observe.
+    /// </summary>
+    internal const string ErrorDetailsUse = "flet_error_details";
+
     internal static string RenderSumTypes(BytecodeModule module, IEnumerable<string> cNames)
     {
         StringBuilder builder = new();
         string[] names = cNames.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal).ToArray();
+        // How this unit throws and catches: with an error's exactness and site where something reads them.
+        bool details = names.Contains(ErrorDetailsUse, StringComparer.Ordinal);
+        // Variadic, because the error is often a compound literal whose commas would split the arguments.
+        builder.AppendLine(details
+            ? "#define FLET_THROW(status, ...) froglet_throw((status), (__VA_ARGS__))"
+            : "#define FLET_THROW(status, ...) froglet_fail((status), (__VA_ARGS__).code, (__VA_ARGS__).message)");
+        builder.AppendLine(details
+            ? "#define FLET_CATCH(status) froglet_catch(status)"
+            : "#define FLET_CATCH(status) froglet_catch_plain(status)");
+        builder.AppendLine();
         SumLayout[] layouts = names.Select(name => TryGetSumLayoutByCName(module, name))
             .OfType<SumLayout>().ToArray();
 

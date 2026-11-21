@@ -664,6 +664,8 @@ internal sealed partial class CFunctionEmitter
         // An Error reaching a dynamic slot is boxed into its cell, and read back out of it.
         if (from == CValueModel.ErrorCType && to == "FrogletValue")
         {
+            // A boxed Error can be compared with another, which reads its site.
+            _sumConversions.Add(CValueModel.ErrorDetailsUse);
             string errorBox = $"flet_box{_boxes++}";
             Declare(errorBox, "FrogletValue", owned: true);
             _body.Append("    froglet_move(&").Append(errorBox).Append(", froglet_error_box(").Append(expression)
@@ -1398,6 +1400,7 @@ internal sealed partial class CFunctionEmitter
         // A message is the interpreter's text only for some errors, which the runtime knows and checks.
         if (name == "message")
         {
+            _sumConversions.Add(CValueModel.ErrorDetailsUse);
             ForgetSlot(depth - 1);
             return TryStoreOwnedCall(index, depth - 1, $"froglet_error_message({receiver}, status)", out reason);
         }
@@ -1447,14 +1450,14 @@ internal sealed partial class CFunctionEmitter
         // which for a String is the string.
         if (_staticStrings.TryGetValue(depth - 1, out string? text))
         {
-            _body.Append("    froglet_throw(status, ").Append(ErrorValue(_throwIndex, "FROGLET_THROWN_VALUE", text))
+            _body.Append("    FLET_THROW(status, ").Append(ErrorValue(_throwIndex, "FROGLET_THROWN_VALUE", text))
                 .AppendLine(");");
         }
         else if (IsErrorSlot(state, depth - 1))
         {
             if (!TryPeek(state, depth - 1, out string? error, out reason))
                 return false;
-            _body.Append("    froglet_throw(status, ").Append(error).AppendLine(");");
+            _body.Append("    FLET_THROW(status, ").Append(error).AppendLine(");");
         }
         else
         {
@@ -1530,7 +1533,7 @@ internal sealed partial class CFunctionEmitter
         // and would otherwise read the failure being caught as its own.
         string errorSlot = CTypeNames.StackName(0, CValueModel.ErrorCType, owned: true);
         Declare(errorSlot, CValueModel.ErrorCType, owned: false);
-        _body.Append("    ").Append(errorSlot).AppendLine(" = froglet_catch(status);");
+        _body.Append("    ").Append(errorSlot).AppendLine(" = FLET_CATCH(status);");
         _body.Append(LoopExitCode(index, handler, "    "));
         foreach ((int local, VirtualRecord virtualRecord) in virtualLocals.OrderBy(entry => entry.Key))
         {
