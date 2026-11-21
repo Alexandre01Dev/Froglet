@@ -19,6 +19,16 @@ namespace Froglet.Compilation.C;
 /// </remarks>
 public sealed record FletCFallbackReason(string Code, string Message)
 {
+    /// <summary>
+    /// Where the emitter stopped — the function, the instruction and its opcode, and the source offset — when
+    /// the refusal came from emitting one instruction. Not part of <see cref="ToString"/>, so reasons that differ
+    /// only by place still read (and group) as one.
+    /// </summary>
+    public string? Where { get; init; }
+
+    /// <summary>The source offset of the instruction the emitter stopped at, or -1.</summary>
+    public int SourceOffset { get; init; } = -1;
+
     /// <summary>A value whose type the C backend has no representation for yet.</summary>
     internal static FletCFallbackReason UnsupportedType(string displayName, string where) => new(
         "FLETC1501",

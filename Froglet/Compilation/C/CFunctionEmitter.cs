@@ -467,7 +467,9 @@ internal sealed partial class CFunctionEmitter(
             bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' or 'x' && char.IsAsciiDigit(name[1])) ||
                 name.StartsWith("flet_count", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
                 // A virtual list's elements are written once each, and the program may read only some.
-                name.StartsWith("vl", StringComparison.Ordinal);
+                name.StartsWith("vl", StringComparison.Ordinal) ||
+                // A local the Froglet code writes and never reads.
+                IsNeverReadLocal(name);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
                 .AppendLine(cType == "FrogletValue" ? " = froglet_null();" :
@@ -602,7 +604,18 @@ internal sealed partial class CFunctionEmitter(
             if (_fused.Contains(index))
                 continue;
             if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
+            {
+                if (reason is { Where: null })
+                {
+                    Instruction failed = module.Instructions[index];
+                    reason = reason with
+                    {
+                        Where = $"'{_function.Name}', instruction {index} ({failed.OpCode})",
+                        SourceOffset = failed.Span.Start
+                    };
+                }
                 return false;
+            }
             if (module.Instructions[index].OpCode is OpCode.Jump or OpCode.Return)
                 _reachable = false;
         }
@@ -2887,6 +2900,41 @@ internal sealed partial class CFunctionEmitter(
         Declare(CTypeNames.LocalName(slot), cType!, owned: cType == "FrogletValue" && !IsUncountedLocal(slot));
         return true;
     }
+
+    /// <summary>
+    /// The locals some instruction of this function reads — a load, a reference to it, or a closure's capture.
+    /// A Froglet local written and never read (`for (row in rows) { seen += 1; }`, or `Int unused = f();`) is a
+    /// correct program, and its C variable is then set and never read.
+    /// </summary>
+    private HashSet<int> ReadLocals => _readLocals ??= ComputeReadLocals();
+
+    private HashSet<int>? _readLocals;
+
+    private HashSet<int> ComputeReadLocals()
+    {
+        HashSet<int> read = [.. _function.CapturedLocals];
+        for (int index = _function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode is OpCode.LoadLocal or OpCode.CreateLocalReference)
+                read.Add(instruction.Operand);
+            else if (instruction.OpCode == OpCode.MakeClosure &&
+                     instruction.Operand >= 0 && instruction.Operand < module.Functions.Count)
+            {
+                foreach (FletCapture capture in module.Functions[instruction.Operand].Captures)
+                {
+                    if (capture.Source == FletCaptureSource.Local)
+                        read.Add(capture.Slot);
+                }
+            }
+        }
+        return read;
+    }
+
+    /// <summary>Whether <paramref name="name"/> is the C variable of a local no instruction reads.</summary>
+    private bool IsNeverReadLocal(string name) =>
+        name.Length > 1 && name[0] == 'v' && int.TryParse(name.AsSpan(1), out int local) &&
+        CTypeNames.LocalName(local) == name && !ReadLocals.Contains(local);
 
     private void Declare(string name, string cType, bool owned)
     {

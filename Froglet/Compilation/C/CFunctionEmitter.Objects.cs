@@ -1539,6 +1539,18 @@ internal sealed partial class CFunctionEmitter
             return !voidResult || TryStoreVoidResult(index, resultDepth, out reason);
         }
 
+        // A Bool or a number nobody reads — `this.attach(e, c);` as a statement — is not stored at all: the
+        // Pop that follows emits nothing, so a store would leave its slot set and never read, which -Werror
+        // rejects (and which is a dead store anyway). A counted result still goes through its slot, whose
+        // epilogue release is the read that drops it.
+        if (IsDroppedResult(index) && returned is { IsBoolean: true } or { IsNumeric: true } &&
+            !IsStructType(returned))
+        {
+            _body.Append("    (void)").Append(call).AppendLine(";");
+            EmitStatusCheck();
+            return true;
+        }
+
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
             return false;
         if (returned is { } resultType && CValueModel.TryGetCType(module, resultType) == "FrogletValue")
