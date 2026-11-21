@@ -1,0 +1,8 @@
+shortest path: 8 steps, explored 13 cells
+########
+#S**#..#
+#.#*#.##
+#.#****#
+#.####E#
+########
+last three readings: Deque[16, 23, 42] oldest 16 newest 42

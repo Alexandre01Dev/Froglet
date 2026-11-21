@@ -1,0 +1,59 @@
+// PriorityQueue<T> always hands back the item with the lowest priority: push and pop are O(log n),
+// peek is O(1), and equal priorities come out in the order they went in.
+// Dijkstra's shortest paths and a timer scheduler are its two classic jobs.
+
+record Road { to: String, minutes: Int }
+
+Map<String, List<Road>> roads = {
+    home: [Road(to: "bakery", minutes: 4), Road(to: "park", minutes: 2)],
+    park: [Road(to: "bakery", minutes: 1), Road(to: "school", minutes: 7)],
+    bakery: [Road(to: "school", minutes: 3), Road(to: "pond", minutes: 6)],
+    school: [Road(to: "pond", minutes: 1)],
+};
+
+// Dijkstra: take the closest place not settled yet, then relax the roads out of it.
+Map<String, Int> best = {home: 0};
+Map<String, String> cameFrom = {};
+Set<String> settled = Set<String>();
+PriorityQueue<String> frontier = PriorityQueue<String>();
+frontier.push("home", 0);
+while (frontier.length > 0) {
+    var place = frontier.pop();
+    if (!settled.add(place)) {
+        continue; // an older, longer entry for a place already settled
+    }
+    if (!roads.containsKey(place)) {
+        continue; // the pond is a dead end
+    }
+    for (road in roads[place]) {
+        var arrival = best[place] + road.minutes;
+        if (!best.containsKey(road.to) || arrival < best[road.to]) {
+            best[road.to] = arrival;
+            cameFrom[road.to] = place;
+            frontier.push(road.to, arrival);
+        }
+    }
+}
+
+for (place in ["bakery", "park", "school", "pond"]) {
+    var route = place;
+    var at = place;
+    while (at != "home") {
+        at = cameFrom[at];
+        route = "${at} > ${route}";
+    }
+    print(place, best[place], "min:", route);
+}
+
+// A scheduler: timers fire in time order whatever order they were set in.
+record Timer { name: String, at: Float }
+PriorityQueue<Timer> timers = PriorityQueue<Timer>();
+for (timer in [Timer(name: "autosave", at: 30.0), Timer(name: "spawn wave", at: 12.5),
+               Timer(name: "day ends", at: 60.0), Timer(name: "music fades", at: 12.5)]) {
+    timers.push(timer, timer.at);
+}
+print("next timer:", timers.peek().name, "of", timers.length);
+while (timers.length > 0) {
+    var timer = timers.pop();
+    print("  t =", timer.at, timer.name);
+}

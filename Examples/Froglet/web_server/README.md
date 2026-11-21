@@ -15,17 +15,20 @@
 From the repository root:
 
 ```bash
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/web_server/server.flet
+frog run Examples/Froglet/web_server/server.flet
 ```
 
-It listens on `http://127.0.0.1:8080` until Ctrl+C. Two options of the CLI matter here:
+It listens on `http://127.0.0.1:8080` until Ctrl+C. Two options of `frog run` matter here:
 
 - `--port <n>` imposes another port, whatever the script asks for (`--port 0` picks a free one);
 - `--il` runs the same file on the typed IL tier instead of the bytecode VM.
 
 ```bash
-dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- --il --port 8081 Examples/Froglet/web_server/server.flet
+frog run --il --port 8081 Examples/Froglet/web_server/server.flet
 ```
+
+To start a site of your own rather than read this one, `frog new site --template web` creates a project with a server,
+its pages kept apart from the routes, and their tests.
 
 ## Try every route
 
@@ -67,6 +70,6 @@ Each answered request is logged on the server's console, as `GET /api/frogs -> 2
   `path`, `query`, `headers`, `header(name)`, `params`, `body` and `form`; a response has `status(code)`,
   `header(name, value)`, `text(body)`, `html(body)` and `json(value)`, which encodes a `Map`, a `List` or a record.
 - Sockets are served on thread-pool threads, but Froglet code runs on one thread only: each request is posted to the
-  host's scheduler and its handler runs where the host drains it — here, the CLI's main thread.
+  host's scheduler and its handler runs where the host drains it — here, `frog`'s main thread.
 - The server binds `127.0.0.1` unless `listen` is given another address, refuses malformed or oversized requests
   itself (400, 413, 431, 501, 505), and refuses response headers that would split the response.

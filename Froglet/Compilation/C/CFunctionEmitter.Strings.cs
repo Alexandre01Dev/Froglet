@@ -616,8 +616,43 @@ internal sealed partial class CFunctionEmitter
     }
 
     /// <summary>Whether a conversion reads a String out of a dynamic slot, which checks the kind and can fail.</summary>
+    /// <summary>
+    /// A conversion into or out of the gradual <c>List</c>, or null when neither side is one. A dynamic value
+    /// read as a <c>List</c> — a whole program's global — is checked for the kind and the layout, as a map is:
+    /// every list of another layout reaches a <c>List</c> slot only through a check or a conversion this
+    /// refuses, so the test fails only on a compiler bug (FLET9031). Between this layout and another, a
+    /// conversion would make one list two, so it is refused; a literal is built in the layout instead.
+    /// </summary>
+    private bool? TryConvertBareList(string expression, IlValueType source, IlValueType target,
+        out string? converted, out FletCFallbackReason? reason)
+    {
+        converted = expression;
+        reason = null;
+        CValueModel.ListElement? to = CValueModel.TryGetListElement(module, target.DynamicTypeName);
+        CValueModel.ListElement? from = CValueModel.TryGetListElement(module, source.DynamicTypeName);
+        if (!CValueModel.IsBareList(to) && !CValueModel.IsBareList(from))
+            return null;
+        if (CValueModel.IsBareList(to) && CValueModel.IsBareList(from))
+            return true;
+        if (CValueModel.IsBareList(to) && from is null && !source.IsNull &&
+            CValueModel.TryGetCType(module, source) == "FrogletValue")
+        {
+            UseList(CValueModel.BareListElement);
+            converted = $"froglet_expect_list({expression}, &{CValueModel.BareListElement.DefinitionName}, status)";
+            return true;
+        }
+        if (CValueModel.IsBareList(from) && to is null)
+            return null;
+        reason = UnsupportedList($"a conversion from '{source.DisplayName}' to '{target.DisplayName}', which would " +
+            "read one list as two layouts");
+        return false;
+    }
+
     private bool IsCheckedTextConversion(IlValueType source, IlValueType target) =>
         (target.IsString && !source.IsString && !source.IsNull &&
+         CValueModel.TryGetCType(module, source) == "FrogletValue") ||
+        (CValueModel.IsBareList(CValueModel.TryGetListElement(module, target.DynamicTypeName)) &&
+         CValueModel.TryGetListElement(module, source.DynamicTypeName) is null && !source.IsNull &&
          CValueModel.TryGetCType(module, source) == "FrogletValue") ||
         (CValueModel.TryGetMapLayout(module, target.DynamicTypeName) is not null &&
          CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is null && !source.IsNull &&
@@ -634,6 +669,8 @@ internal sealed partial class CFunctionEmitter
     {
         converted = expression;
         reason = null;
+        if (TryConvertBareList(expression, source, target, out converted, out reason) is { } list)
+            return list;
         if (target.IsString)
         {
             if (source.IsString)

@@ -1,0 +1,53 @@
+// List<T> is Froglet's array AND its stack: add() pushes, pop() pops, last peeks, all O(1).
+// Here two Lists give a drawing editor its undo and redo.
+//   list[i], add, pop, last, length: O(1)    contains, indexOf: O(n)    removeAt(i): O(n - i)
+
+record Stroke { tool: String, x: Int, y: Int }
+
+fun draw(canvas: List<Stroke>, redo: List<Stroke>, stroke: Stroke) {
+    canvas.add(stroke);
+    redo.clear(); // a new stroke forgets what was undone, as every editor does
+}
+
+fun undo(canvas: List<Stroke>, redo: List<Stroke>) {
+    if (canvas.length > 0) {
+        redo.add(canvas.pop());
+    }
+}
+
+fun redoLast(canvas: List<Stroke>, redo: List<Stroke>) {
+    if (redo.length > 0) {
+        canvas.add(redo.pop());
+    }
+}
+
+fun show(label: String, canvas: List<Stroke>) {
+    var tools = "";
+    for (stroke in canvas) {
+        tools = "${tools}${stroke.tool}@${stroke.x},${stroke.y} ";
+    }
+    print(label, "->", canvas.length, "strokes:", tools);
+}
+
+List<Stroke> canvas = [];
+List<Stroke> redo = [];
+
+draw(canvas, redo, Stroke(tool: "pen", x: 1, y: 1));
+draw(canvas, redo, Stroke(tool: "pen", x: 2, y: 1));
+draw(canvas, redo, Stroke(tool: "fill", x: 5, y: 5));
+show("drawn", canvas);
+
+undo(canvas, redo);
+undo(canvas, redo);
+show("undo twice", canvas);
+print("top of redo stack:", redo.last.tool);
+
+redoLast(canvas, redo);
+show("redo once", canvas);
+
+draw(canvas, redo, Stroke(tool: "eraser", x: 2, y: 1));
+show("new stroke", canvas);
+print("redo stack after a new stroke:", redo.length);
+
+// The same List, used as an array: O(1) access by position, negative indexes from the end.
+print("first", canvas[0].tool, "last", canvas[-1].tool);

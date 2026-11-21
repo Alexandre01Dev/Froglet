@@ -651,20 +651,8 @@ public sealed class CBackendObjectTests
             return str(box).length + iterations;
         }
         """)]
-    // A key of any kind is hashed and compared by identity natively; the VM would call the hooks.
-    [InlineData("""
-        class Point {
-            var x: Int = 0;
-            fun equals(other: Point): Bool { return this.x == other.x; }
-            fun hashCode(): Int { return this.x; }
-        }
-        fun kernel(iterations: Int): Int {
-            Map<Point, Int> seen = Map<Point, Int>();
-            Point p = Point();
-            seen[p] = iterations;
-            return seen.length;
-        }
-        """)]
+    // native-strings-maps: a map of keys of any kind under `equals` and `hashCode` hooks is now emitted and
+    // runs the hooks as the virtual machine does; this case is a differential test in CBackendTests.Hooks.cs.
     public void WhatTheRuntimeCannotDoExactlyIsRefused(string source)
     {
         FletCCompilationResult emitted = new FletCCompiler(Compile(source), Host).CompileFunction("kernel");

@@ -1,5 +1,6 @@
 /*
- * froglet-rt.h — the Froglet native runtime.
+ * froglet-rt.h — the Froglet native runtime, code name CCMEL: "CCMEL's Chocolate Milk Execution Layer", a
+ * recursive acronym in the spirit of GNU, and a nod to a classic Belgian chocolate milk — frogs love chocolate.
  *
  * This is the C half of the native port. The Froglet compiler stays in C#; it emits C that includes this
  * header, and clang or gcc produces the binary. Nothing here depends on .NET.
@@ -11,8 +12,9 @@
  * which NaN equals NaN — which C's `==` does not — so that is reproduced too. Each of these is a place where
  * "obvious" C would silently disagree with the virtual machine.
  *
- * Scope today: scalars and records. Enums, lists and strings join the same reference-counted partition
- * later; this header is deliberately the subset the native backend emits, not a sketch of all of it.
+ * Scope: what the native backend emits — scalars of every width, records, enums and sum types, Result and
+ * Optional, exceptions, strings, lists, maps, classes, closures and whole programs — on one reference-counted
+ * partition with a cycle collector. It is deliberately the subset the backend emits, not a sketch of more.
  */
 
 #ifndef FROGLET_RT_H
@@ -486,7 +488,7 @@ typedef void (*FrogletMethod)(void);
 
 /*
  * A class: its name, the size of its cells, where its counted fields are, its methods by the unit's selector
- * numbers, and its `equals` hook. Identity is the address, as for records.
+ * numbers, and its `equals`, `hashCode` and `toString` hooks. Identity is the address, as for records.
  */
 struct FrogletClassDef {
     const char *name;
@@ -503,6 +505,8 @@ struct FrogletClassDef {
      * class (a field never starts at offset 0, where the header is). */
     uint16_t error_code;
     uint16_t error_message;
+    /* native-strings-maps: the `hashCode` hook, which a map of keys of any kind runs (froglet-rt-text.h). */
+    int64_t (*hash_code)(FrogletValue self, FrogletStatus *status);
 };
 
 /*
@@ -528,8 +532,8 @@ typedef struct FrogletErrorObject {
 typedef struct FrogletObject {
     int32_t references;
     uint8_t collector;
-    /* Set while this object's `equals` hook runs: a hook comparing its own receiver again is refused, as the
-     * virtual machine refuses it (FLET2601). */
+    /* Set while this object's `equals` hook runs (bit 0), its `toString` (bit 1) or its `hashCode` (bit 2): a
+     * hook running on its own receiver again is refused, as the virtual machine refuses it (FLET2601). */
     uint8_t hooks;
     uint16_t reserved;
     const FrogletClassDef *klass;

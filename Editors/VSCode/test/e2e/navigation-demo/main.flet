@@ -1,0 +1,4 @@
+// Ctrl/Cmd-click a native name below: it opens its declaration in the .fleti contract.
+List<Int> numbers = [1, 2, 3]
+numbers.add(4)
+print("count:", numbers.length)

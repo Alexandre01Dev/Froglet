@@ -1,0 +1,77 @@
+// Deque<T> is the queue: pushBack() then popFront(), both O(1) (a ring buffer).
+// Breadth-first search with a Deque finds the shortest path through a maze.
+// A List would pay O(n) to remove from its front; a Deque never does.
+//   pushFront, pushBack, popFront, popBack, front, back, deque[i]: O(1)
+
+var width = 8;
+var height = 6;
+// 1 is a wall, 0 is floor. S is cell 9 (x 1, y 1), the exit is cell 38 (x 6, y 4).
+List<Int> walls = [
+    1, 1, 1, 1, 1, 1, 1, 1,
+    1, 0, 0, 0, 1, 0, 0, 1,
+    1, 0, 1, 0, 1, 0, 1, 1,
+    1, 0, 1, 0, 0, 0, 0, 1,
+    1, 0, 1, 1, 1, 1, 0, 1,
+    1, 1, 1, 1, 1, 1, 1, 1,
+];
+var start = 9;
+var exit = 38;
+
+List<Int> previous = [];
+for (cell in 0..walls.length) {
+    previous.add(-1);
+}
+previous[start] = start;
+
+Deque<Int> frontier = Deque<Int>();
+frontier.pushBack(start);
+var explored = 0;
+while (frontier.length > 0) {
+    var cell = frontier.popFront();
+    explored = explored + 1;
+    if (cell == exit) {
+        break;
+    }
+    // The four neighbours: right, left, down, up.
+    for (step in [1, -1, width, -width]) {
+        var next = cell + step;
+        if (walls[next] == 0 && previous[next] == -1) {
+            previous[next] = cell;
+            frontier.pushBack(next);
+        }
+    }
+}
+
+// Walk back from the exit to the start, marking the path.
+List<Int> path = [];
+var at = exit;
+while (at != start) {
+    path.add(at);
+    at = previous[at];
+}
+path.add(start);
+print("shortest path:", path.length - 1, "steps, explored", explored, "cells");
+
+Set<Int> onPath = Set<Int>();
+for (cell in path) {
+    onPath.add(cell);
+}
+for (y in 0..height) {
+    var line = "";
+    for (x in 0..width) {
+        var cell = y * width + x;
+        var mark = if (walls[cell] == 1) "#" else if (cell == start) "S" else if (cell == exit) "E" else if (onPath.contains(cell)) "*" else ".";
+        line = "${line}${mark}";
+    }
+    print(line);
+}
+
+// A Deque works from both ends: a sliding window of the last three readings.
+Deque<Int> window = Deque<Int>();
+for (reading in [4, 8, 15, 16, 23, 42]) {
+    window.pushBack(reading);
+    if (window.length > 3) {
+        window.popFront();
+    }
+}
+print("last three readings:", window, "oldest", window.front, "newest", window.back);

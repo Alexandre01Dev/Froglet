@@ -2,9 +2,10 @@
 
 // Locating the debug adapter, without depending on `vscode`, so the logic is testable with `node --test`.
 //
-// The adapter is `froglet debug`: the Froglet CLI speaking the Debug Adapter Protocol on stdin/stdout. The search
-// order matches the language server's (froglet-lsp-resolve.js): an explicit setting, then an environment variable,
-// then the PATH, and a repository build last, so a development build never silently hides an installed one.
+// The adapter is `frog debug`: the Froglet CLI speaking the Debug Adapter Protocol on stdin/stdout (`froglet debug`
+// and `FrogletCli debug`, the older names, still work). The search order matches the language server's
+// (froglet-lsp-resolve.js): an explicit setting, then an environment variable, then the PATH, and a repository build
+// last, so a development build never silently hides an installed one.
 
 const fs = require("fs");
 const path = require("path");
@@ -30,10 +31,11 @@ function findRepositoryCli(startPath) {
   while (directory && directory !== path.dirname(directory)) {
     if (fs.existsSync(path.join(directory, "FrogEngine.sln"))) {
       for (const configuration of ["Debug", "Release"]) {
-        const candidate = path.join(
-          directory, "Tools", "FrogletCli", "bin", configuration, "net10.0", "FrogletCli.dll");
-        if (fs.existsSync(candidate)) {
-          return candidate;
+        for (const [project, assembly] of [["FrogCli", "frog.dll"], ["FrogletCli", "FrogletCli.dll"]]) {
+          const candidate = path.join(directory, "Tools", project, "bin", configuration, "net10.0", assembly);
+          if (fs.existsSync(candidate)) {
+            return candidate;
+          }
         }
       }
       return null;
@@ -57,8 +59,9 @@ function resolveAdapter(workspacePath, configuredPath, environment, loginPath = 
   if (environment.FROGLET_DAP) {
     return { ...adapterCommandFor(environment.FROGLET_DAP), origin: "$FROGLET_DAP" };
   }
-  const onPath = findOnPath("froglet", environment)
-    ?? (loginPath ? findOnPath("froglet", { PATH: loginPath }) : null);
+  const onPath = ["frog", "froglet"]
+    .map((name) => findOnPath(name, environment) ?? (loginPath ? findOnPath(name, { PATH: loginPath }) : null))
+    .find((found) => found);
   if (onPath) {
     return { command: onPath, args: ["debug"], origin: "PATH" };
   }

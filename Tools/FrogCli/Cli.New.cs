@@ -1,0 +1,191 @@
+using System.Text;
+using Froglet.Packages;
+using Froglet.ProjectSystem;
+
+namespace Froglet.Cli;
+
+internal sealed partial class Cli
+{
+    // ───────────────────────────── new / init ─────────────────────────────
+
+    /// <summary>
+    /// <c>frog new &lt;name&gt; [--template app|lib|game|web]</c>: a new folder holding a project that runs
+    /// with <c>frog run</c> and passes <c>frog test</c> as created.
+    /// </summary>
+    private int New()
+    {
+        string requested = _args.Positionals.FirstOrDefault() ??
+            throw new CliUsageException("give the project a name: frog new hello  (or frog new hello --template web)");
+        if (_args.Positionals.Count > 1)
+            throw new CliUsageException($"one project at a time: frog new {requested}");
+        FrogTemplateKind kind = SelectTemplate();
+        string directory = Path.GetFullPath(requested);
+        if (File.Exists(directory))
+            throw new FrogPackageException($"'{DisplayPath(directory)}' is a file, not a folder.", "Pick another name.");
+        if (Directory.Exists(directory) && Directory.EnumerateFileSystemEntries(directory).Any())
+        {
+            throw new FrogPackageException($"The folder '{DisplayPath(directory)}' already exists and is not empty.",
+                File.Exists(Path.Combine(directory, FletProjectManifest.DefaultFileName))
+                    ? $"It already holds a Froglet project: cd {requested} && frog run"
+                    : $"Pick another name, or turn that folder into a project: cd {requested} && frog init");
+        }
+
+        string name = PackageNameFrom(Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar)));
+        Directory.CreateDirectory(directory);
+        List<string> created = [];
+        foreach (FrogTemplateFile file in FrogTemplates.Files(kind, name))
+            Write(directory, file, created);
+
+        Announce(kind, name, directory, created, requested);
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>frog init [folder] [--template …]</c>: makes a project of an existing folder. A folder that already
+    /// holds Froglet code only gains a manifest and a .gitignore; an empty one gets the whole template.
+    /// </summary>
+    private int Init()
+    {
+        string directory = Environment.CurrentDirectory;
+        string? requested = _args.Positionals.FirstOrDefault();
+        if (requested is not null)
+            directory = Path.GetFullPath(requested);
+        FrogTemplateKind kind = SelectTemplate();
+        string name = PackageNameFrom(Path.GetFileName(directory.TrimEnd(Path.DirectorySeparatorChar)));
+
+        if (File.Exists(Path.Combine(directory, FletProjectManifest.DefaultFileName)))
+        {
+            throw new FrogPackageException($"There is already a Froglet project in '{DisplayPath(directory)}'.",
+                "Add dependencies to it with frog add <package>.");
+        }
+
+        Directory.CreateDirectory(directory);
+        bool adopting = Directory.EnumerateFiles(directory, "*.flet", SearchOption.TopDirectoryOnly).Any();
+        List<string> created = [];
+        if (adopting)
+        {
+            Write(directory, FrogTemplates.Manifest(kind, name, startup: File.Exists(Path.Combine(directory, "main.flet"))),
+                created);
+        }
+        else
+        {
+            foreach (FrogTemplateFile file in FrogTemplates.Files(kind, name).Where(file => file.Path != ".gitignore"))
+                Write(directory, file, created);
+        }
+        EnsureGitIgnore(directory, created);
+
+        Announce(kind, name, directory, created, requested);
+        return 0;
+    }
+
+    /// <summary><c>--template &lt;name&gt;</c>, or <c>--lib</c> for a library; an application by default.</summary>
+    private FrogTemplateKind SelectTemplate()
+    {
+        string? requested = _args.Value("template");
+        if (requested is null)
+            return _args.Flag("lib") ? FrogTemplateKind.Lib : FrogTemplateKind.App;
+        if (!FrogTemplates.TryParse(requested, out FrogTemplateKind kind))
+        {
+            throw new CliUsageException(
+                $"unknown template '{requested}'. Templates: {string.Join(", ", FrogTemplates.Names)}.");
+        }
+        if (_args.Flag("lib") && kind != FrogTemplateKind.Lib)
+            throw new CliUsageException($"--lib and --template {requested} disagree: pick one.");
+        return kind;
+    }
+
+    private void Write(string directory, FrogTemplateFile file, List<string> created)
+    {
+        string path = Path.Combine(directory, file.Path);
+        if (File.Exists(path))
+        {
+            created.Add(Terminal.PadVisible(_out.Dim(file.Path), 20) + "  " + _out.Dim("already there, kept"));
+            return;
+        }
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllText(path, file.Content, new UTF8Encoding(false));
+        created.Add(Terminal.PadVisible(_out.Green(file.Path), 20) + "  " + file.Description);
+    }
+
+    /// <summary>The banner, the files written, and the commands to type next.</summary>
+    private void Announce(FrogTemplateKind kind, string name, string directory, List<string> created, string? requested)
+    {
+        string title = kind == FrogTemplateKind.Lib ? $"Library '{name}' created" : $"Project '{name}' created";
+        string where = $"{DisplayPath(directory)} · template {FrogTemplates.NameOf(kind)}";
+        if (_out.Interactive)
+        {
+            _out.Line();
+            foreach (string line in Frogs.Banner(_out, title, where))
+                _out.Line(line);
+            _out.Line();
+        }
+        else
+        {
+            _out.Line($"{title} in {directory} (template {FrogTemplates.NameOf(kind)})");
+        }
+        foreach (string line in created)
+            _out.Line("  " + line);
+        _out.Line();
+
+        bool hasTests = FrogTestRunner.Discover(directory).Count > 0;
+        List<(string Command, string Text)> next = [];
+        if (requested is not null && Path.GetFullPath(requested) != Environment.CurrentDirectory)
+            next.Add(("cd " + requested, "enter the project"));
+        // A folder adopted by frog init may have no main.flet: then frog run needs a file.
+        string run = File.Exists(Path.Combine(directory, "main.flet"))
+            ? "frog run"
+            : "frog run " + (Directory.EnumerateFiles(directory, "*.flet").Select(Path.GetFileName).Order(StringComparer.Ordinal)
+                .FirstOrDefault(file => !FrogTestRunner.IsTestFile(file!)) ?? "<file.flet>");
+        next.Add((run, kind switch
+        {
+            FrogTemplateKind.Lib => "run the try-out",
+            FrogTemplateKind.Game => "watch the frog cross the pond",
+            FrogTemplateKind.Web => "serve the site on http://127.0.0.1:8080",
+            _ => "run it"
+        }));
+        if (hasTests)
+            next.Add(("frog test", "run its tests"));
+        next.Add(kind == FrogTemplateKind.Lib
+            ? ("frog publish --dry-run", "see what publishing would send")
+            : ("frog add <package>", "add a dependency"));
+
+        _out.Line(_out.Bold("Next"));
+        foreach ((string command, string text) in next)
+            _out.Line("  " + Terminal.PadVisible(Code(command), 24) + "  " + text);
+        _out.Line();
+    }
+
+    private void EnsureGitIgnore(string directory, List<string> created)
+    {
+        string path = Path.Combine(directory, ".gitignore");
+        if (!File.Exists(path))
+        {
+            File.WriteAllText(path, FrogTemplates.GitIgnoreText, new UTF8Encoding(false));
+            created.Add(Terminal.PadVisible(_out.Green(".gitignore"), 20) + "  ignores .frog/ (installed packages)");
+            return;
+        }
+        string text = File.ReadAllText(path);
+        if (text.Split('\n').Any(line => line.Trim() is ".frog" or ".frog/" or "/.frog/"))
+            return;
+        File.AppendAllText(path, (text.EndsWith('\n') || text.Length == 0 ? "" : "\n") + ".frog/\n");
+        created.Add(Terminal.PadVisible(_out.Green(".gitignore"), 20) + "  now ignores .frog/");
+    }
+
+    /// <summary>A folder name turned into a valid package name: "My Game-2" → my_game_2.</summary>
+    internal static string PackageNameFrom(string folder)
+    {
+        StringBuilder builder = new();
+        foreach (char character in FrogText.Fold(folder))
+            builder.Append(char.IsAsciiLetterOrDigit(character) ? char.ToLowerInvariant(character) : '_');
+        string name = builder.ToString().Trim('_');
+        while (name.Contains("__", StringComparison.Ordinal))
+            name = name.Replace("__", "_", StringComparison.Ordinal);
+        if (name.Length == 0 || !char.IsAsciiLetter(name[0]))
+            name = "project_" + name;
+        if (name.Length > FletPackageMetadataMaxName)
+            name = name[..FletPackageMetadataMaxName].TrimEnd('_');
+        return FletPackageMetadata.IsValidName(name) ? name : name + "_project";
+    }
+
+    private const int FletPackageMetadataMaxName = 64;
+}

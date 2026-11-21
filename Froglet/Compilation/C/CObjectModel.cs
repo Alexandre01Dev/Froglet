@@ -1010,12 +1010,15 @@ internal sealed partial class CObjectModel
                 builder.AppendLine("}");
             }
 
+            // native-strings-maps: the `hashCode` hook, which a map of keys of any kind runs.
+            string hashHook = RenderHashCodeHook(definition, name, functionName, builder);
+
             builder.Append("static const FrogletClassDef ").Append(name).Append(" = { \"")
                 .Append(definition.Name).Append("\", (uint16_t)sizeof(").Append(ClassCellName(classId)).Append("), ")
                 .Append(references.Count).Append(", ").Append(IsCyclicClass(classId) ? "true" : "false").Append(", ")
                 .Append(name).Append("_references, ").Append(name).Append("_methods, ").Append(hook).Append(", ")
                 .Append(display).Append(", ").Append(ErrorFieldOffset(definition, "code")).Append(", ")
-                .Append(ErrorFieldOffset(definition, "message")).AppendLine(" };");
+                .Append(ErrorFieldOffset(definition, "message")).Append(", ").Append(hashHook).AppendLine(" };");
         }
 
         foreach (int lambda in _usedLambdas.Order())

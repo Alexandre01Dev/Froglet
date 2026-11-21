@@ -1,0 +1,54 @@
+// SlotMap<T> stores things that come and go while other code keeps references to them (entities,
+// bullets, particles). insert() gives a handle; get, set and remove by handle are all O(1); iteration
+// has no holes. A removed thing's handle becomes stale and is DETECTED, instead of silently reaching
+// whatever reuses its slot, which is the classic bug of keeping a plain index into a List.
+
+record Enemy { name: String, health: Int }
+
+SlotMap<Enemy> enemies = SlotMap();
+var slime = enemies.insert(Enemy(name: "slime", health: 3));
+var bat = enemies.insert(Enemy(name: "bat", health: 1));
+var golem = enemies.insert(Enemy(name: "golem", health: 9));
+print("spawned", enemies.length, "enemies");
+
+// A turret locks onto the bat and keeps only its handle.
+var turretTarget = bat;
+
+// One hit on every enemy: iterate by position, update by handle.
+for (index in 0..enemies.length) {
+    var handle = enemies.handleAt(index);
+    var enemy = enemies[handle];
+    enemies[handle] = enemy with { health: enemy.health - 1 };
+}
+
+// Remove the dead ones. Collect first: removing while iterating would be FLET2504.
+List<Int> dead = [];
+for (index in 0..enemies.length) {
+    var handle = enemies.handleAt(index);
+    if (enemies[handle].health <= 0) {
+        dead.add(handle);
+    }
+}
+for (handle in dead) {
+    print(enemies[handle].name, "dies");
+    enemies.remove(handle);
+}
+
+// A new enemy reuses the bat's slot...
+var spider = enemies.insert(Enemy(name: "spider", health: 2));
+
+// ...but the turret's old handle does not reach it: the slot's generation changed.
+if (enemies.contains(turretTarget)) {
+    print("turret fires at", enemies[turretTarget].name);
+} else {
+    print("turret: target gone, picking a new one");
+    turretTarget = enemies.handleAt(0);
+}
+print("turret now targets", enemies[turretTarget].name);
+print("old bat handle:", enemies.get(bat) == null, "- spider handle is new:", spider != bat);
+
+var total = 0;
+for (enemy in enemies) {
+    total = total + enemy.health;
+}
+print("alive:", enemies.length, "total health:", total);

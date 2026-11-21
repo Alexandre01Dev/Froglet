@@ -31,5 +31,7 @@
     <ProjectReference Include="../../Froglet.Packages/Froglet.Packages.csproj" />
     <!-- frog mcp / frog ai skills (Cli.Ai.cs): the MCP server on the language server's engine. -->
     <ProjectReference Include="../FrogletMcp/FrogletMcp.csproj" />
+    <!-- frog debug (Cli.Debug.cs): the Debug Adapter Protocol server on the VM. -->
+    <ProjectReference Include="../../Froglet.DebugAdapter/Froglet.DebugAdapter.csproj" />
   </ItemGroup>
 </Project>

@@ -56,9 +56,44 @@ public sealed class RequestContext
         return true;
     }
 
+    /// <summary>
+    /// The open <c>.fleti</c> contract at <paramref name="uri"/>, without parsing it as Froglet — which it is
+    /// not. False for a Froglet document or one the server does not hold.
+    /// </summary>
+    public bool TryResolveContract(DocumentUri uri, Position? position, out TextDocumentState document, out int offset)
+    {
+        document = null!;
+        offset = 0;
+
+        TextDocumentState? state = _documents.TryGet(uri.ToString());
+        if (state is null || !InterfaceFileReader.IsInterfacePath(state.FilePath))
+            return false;
+
+        document = state;
+        offset = position is null ? 0 : state.Coordinates.ToOffset(position.Line, position.Character);
+        return true;
+    }
+
     /// <summary>The native surface available to a document, engine interfaces included.</summary>
     public StandardLibraryIndex LibraryFor(TextDocumentState document) =>
         _analyzer.LibraryFor(document.FilePath);
+
+    /// <summary>The native surface a file is analysed with.</summary>
+    public StandardLibraryIndex LibraryFor(string filePath) => _analyzer.LibraryFor(filePath);
+
+    /// <summary>The host a file is analysed with — what a contract no file declares is rendered from.</summary>
+    public Froglet.Hosting.FletHost HostFor(string filePath) => _analyzer.HostFor(filePath);
+
+    /// <summary>A file's text, its open buffer first.</summary>
+    public string? ReadText(string filePath) => _documents.ReadText(filePath);
+
+    /// <summary>Converts a span of any text — a file that is not open — with the session's encoding.</summary>
+    public LspRange ToRange(SourceText text, TextSpan span)
+    {
+        ((int Line, int Character) start, (int Line, int Character) end) =
+            new TextCoordinates(text, _documents.Encoding).ToRange(span);
+        return new LspRange(new Position(start.Line, start.Character), new Position(end.Line, end.Character));
+    }
 
     /// <summary>Converts a workspace hit's span using the coordinates of the file it lives in.</summary>
     public static LspRange ToRange(WorkspaceHit hit)
@@ -91,6 +126,10 @@ public sealed class CompletionRequestHandler(
 
     public Task<CompletionList> Handle(CompletionParams request, CancellationToken cancellationToken)
     {
+        // Contracts are read-only; Froglet completion inside one would offer statements it cannot hold.
+        if (context.TryResolveContract(request.TextDocument.Uri, request.Position, out _, out _))
+            return Task.FromResult(new CompletionList());
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))
         {
@@ -155,6 +194,10 @@ public sealed class HoverRequestHandler(RequestContext context, LanguageFeatures
 
     public Task<Hover?> Handle(HoverParams request, CancellationToken cancellationToken)
     {
+        // A contract is not Froglet source; its own doc comments are already on screen.
+        if (context.TryResolveContract(request.TextDocument.Uri, request.Position, out _, out _))
+            return Task.FromResult<Hover?>(null);
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))
         {
@@ -183,9 +226,8 @@ public sealed class HoverRequestHandler(RequestContext context, LanguageFeatures
     }
 }
 
-/// <summary>Answers <c>textDocument/definition</c>.</summary>
-public sealed class DefinitionRequestHandler(
-    RequestContext context, LanguageFeatures features, WorkspaceIndex workspace)
+/// <summary>Answers <c>textDocument/definition</c> — which is also what peek definition asks.</summary>
+public sealed class DefinitionRequestHandler(RequestContext context, NativeNavigator navigator)
     : IDefinitionHandler
 {
     public DefinitionRegistrationOptions GetRegistrationOptions(
@@ -194,6 +236,12 @@ public sealed class DefinitionRequestHandler(
 
     public Task<LocationOrLocationLinks?> Handle(DefinitionParams request, CancellationToken cancellationToken)
     {
+        if (context.TryResolveContract(request.TextDocument.Uri, request.Position, out TextDocumentState contract, out int at))
+        {
+            return Task.FromResult<LocationOrLocationLinks?>(
+                TypeDefinitionRequestHandler.Links(navigator.ContractDefinition(contract, at)));
+        }
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))
         {
@@ -202,32 +250,8 @@ public sealed class DefinitionRequestHandler(
 
         cancellationToken.ThrowIfCancellationRequested();
 
-        // The open file first: a local shadowing an exported name is the user's intent, and
-        // jumping into another file would be confidently wrong.
-        TextSpan? span = features.Definition(tree, offset);
-        if (span is not null)
-        {
-            return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks(new Location
-            {
-                Uri = request.TextDocument.Uri,
-                Range = RequestContext.ToRange(document, span.Value),
-            }));
-        }
-
-        SyntaxToken? identifier = SyntaxNavigator.IdentifierAt(tree.Root, offset);
-        if (identifier is null)
-            return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks());
-
-        List<LocationOrLocationLink> elsewhere = workspace
-            .FindDeclarations(document.FilePath, identifier.Text)
-            .Select(hit => new LocationOrLocationLink(new Location
-            {
-                Uri = DocumentUri.Parse(hit.Uri),
-                Range = RequestContext.ToRange(hit),
-            }))
-            .ToList();
-
-        return Task.FromResult<LocationOrLocationLinks?>(new LocationOrLocationLinks(elsewhere));
+        return Task.FromResult<LocationOrLocationLinks?>(
+            TypeDefinitionRequestHandler.Links(navigator.Definition(document, tree, offset)));
     }
 }
 
@@ -242,6 +266,12 @@ public sealed class DocumentSymbolRequestHandler(RequestContext context, Languag
     public Task<SymbolInformationOrDocumentSymbolContainer?> Handle(
         DocumentSymbolParams request, CancellationToken cancellationToken)
     {
+        if (context.TryResolveContract(request.TextDocument.Uri, position: null, out TextDocumentState contract, out _))
+        {
+            return Task.FromResult<SymbolInformationOrDocumentSymbolContainer?>(new SymbolInformationOrDocumentSymbolContainer(
+                ContractOutline.Build(contract).Select(symbol => new SymbolInformationOrDocumentSymbol(symbol))));
+        }
+
         if (!context.TryResolve(request.TextDocument.Uri, position: null,
                 out TextDocumentState document, out SyntaxTree tree, out _))
         {

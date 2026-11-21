@@ -1,13 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Deprecated alias of `frog run`, kept so existing scripts keep working (see Program.cs). -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <TargetFramework>net10.0</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <InvariantGlobalization>true</InvariantGlobalization>
   </PropertyGroup>
 
   <ItemGroup>
-    <ProjectReference Include="../../Froglet/Froglet.csproj" />
-    <ProjectReference Include="../../Froglet.DebugAdapter/Froglet.DebugAdapter.csproj" />
+    <ProjectReference Include="../FrogCli/FrogCli.csproj" />
   </ItemGroup>
 </Project>
