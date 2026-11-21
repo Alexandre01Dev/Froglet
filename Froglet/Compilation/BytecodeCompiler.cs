@@ -156,6 +156,7 @@ internal sealed partial class BytecodeCompiler
 
         PatchCapturedLoopCells();
         ValidateRealTimeClosureBytecode();
+        AnalyzeReferenceAliasLifetimes();
 
         if (_diagnostics.Count > 0)
             return new FletCompilationResult(null, _diagnostics.ToArray(), _sourceGraph.Features);
@@ -738,16 +739,19 @@ internal sealed partial class BytecodeCompiler
                 variable.Initializer.Span);
         }
 
+        RefPath? aliasTarget = ResolveReferenceAliasTarget(variable.Initializer);
         CompileReferenceTarget(variable.Initializer);
         int localSlot = _currentFunction.NextLocalSlot++;
         string? typeName = declaredType ?? (targetType == FletTypeFacts.Any ? null : targetType);
-        currentScope.Add(name, new VariableSymbol(
+        VariableSymbol alias = new(
             localSlot,
             false,
             VariableStorage.Local,
             typeName,
             typeName,
-            true));
+            true);
+        currentScope.Add(name, alias);
+        RegisterReferenceAlias(alias, aliasTarget);
         Emit(OpCode.StoreLocal, localSlot, variable.Span);
     }
 
@@ -2785,10 +2789,7 @@ internal sealed partial class BytecodeCompiler
                 CompileChildBlock(childBlock);
                 break;
             case ReferenceExpressionSyntax reference:
-                Report(
-                    "FLET1233",
-                    "The 'ref' modifier is only valid for a ref function argument.",
-                    reference.RefKeyword.Span);
+                ReportMisplacedReference(reference);
                 CompileExpression(reference.Target);
                 break;
             case AssignmentExpressionSyntax assignment:
@@ -3691,6 +3692,9 @@ internal sealed partial class BytecodeCompiler
                 call.Span);
         }
 
+        if (TryCompileStandardFunctionCall(call, function))
+            return;
+
         CompileNativeArguments(call, function.Interface);
 
         ValidateNativeFunctionArguments(call, function);
@@ -3748,6 +3752,9 @@ internal sealed partial class BytecodeCompiler
                 $"Function '{functionName}' expects {expected} argument(s), but received {nativeArgumentCount}.",
                 call.Span);
         }
+
+        if (TryCompileStandardFunctionCall(call, function))
+            return;
 
         CompileNativeArguments(call, function.Interface);
         ValidateNativeFunctionArguments(call, function);
@@ -5030,6 +5037,7 @@ internal sealed partial class BytecodeCompiler
         ModuleState? declaringModule = null,
         IReadOnlyDictionary<string, string>? typeArguments = null)
     {
+        ValidateReferenceArgumentAliasing(call);
         if (_argumentEvaluationOrders.Remove(call, out int[]? order) &&
             !order.SequenceEqual(Enumerable.Range(0, call.Arguments.Count)))
         {
@@ -5147,6 +5155,8 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call,
         NativeFunctionDescriptor function)
     {
+        if (TryValidateStandardFunctionArguments(call, function))
+            return;
         FletNativeFunctionInterface? functionInterface = function.Interface;
         if (functionInterface is null)
             return;
@@ -5358,10 +5368,10 @@ internal sealed partial class BytecodeCompiler
             when TryResolveClass(name.IdentifierToken.Text, out ClassBuilder? classBuilder) &&
                  classBuilder is not null =>
             classBuilder.Name,
-        CallExpressionSyntax { Target: NameExpressionSyntax name }
+        CallExpressionSyntax { Target: NameExpressionSyntax name } nativeCall
             when TryResolveNativeFunction(name.IdentifierToken.Text, out NativeFunctionDescriptor? function) &&
                  function is not null =>
-            function.ReturnTypeName ?? FletTypeFacts.Any,
+            InferNativeCallType(nativeCall, function),
         MemberAccessExpressionSyntax memberAccess => InferMemberAccessType(memberAccess),
         IndexExpressionSyntax index => InferIndexExpressionType(index),
         SliceExpressionSyntax slice => InferSliceExpressionType(slice),
@@ -5537,6 +5547,14 @@ internal sealed partial class BytecodeCompiler
             IsGenericFunction(genericFunction))
         {
             return InferFletCallReturnType(call, genericFunction);
+        }
+        if (TryGetQualifiedModuleMemberName(memberAccess, out string? nativeName) &&
+            !TryResolveFunction(nativeName, out _) &&
+            !TryResolveClass(nativeName, out _) &&
+            TryResolveNativeFunction(nativeName, out NativeFunctionDescriptor? qualifiedNative) &&
+            qualifiedNative is not null)
+        {
+            return InferNativeCallType(call, qualifiedNative);
         }
         string receiverType = InferExpressionType(memberAccess.Receiver);
         if (memberAccess.NameToken.Text == "get" && call.Arguments.Count > 1 &&

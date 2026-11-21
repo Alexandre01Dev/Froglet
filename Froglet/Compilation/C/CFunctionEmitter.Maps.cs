@@ -29,8 +29,8 @@ internal sealed partial class CFunctionEmitter
 
     private static FletCFallbackReason UnsupportedMap(string where) => new(
         "FLETC1512",
-        $"The C backend does not emit {where}: its maps hold Int or String keys and Int, Float, Bool or String " +
-        "values, stored by type.");
+        $"The C backend does not emit {where}: its maps store keys and values by their declared type, so a map " +
+        "of one type cannot be read as a map of another.");
 
     private bool TryGetMapAt(FlowState state, int depth, out CValueModel.MapLayout? layout)
     {
@@ -52,22 +52,32 @@ internal sealed partial class CFunctionEmitter
         $"(({layout.EntryName} *)froglet_as_map({map})->entries)";
 
     private static string FindCall(string map, CValueModel.MapLayout layout, string key) =>
-        $"froglet_map_find_{(layout.TextKeys ? "text" : "i64")}({MapOf(map)}, &{layout.DefinitionName}, {key})";
+        $"froglet_map_find_{layout.KeySuffix}({MapOf(map)}, &{layout.DefinitionName}, {key})";
 
     private static string StoreSlotCall(string map, CValueModel.MapLayout layout, string key) =>
-        $"froglet_map_store_slot_{(layout.TextKeys ? "text" : "i64")}({MapOf(map)}, &{layout.DefinitionName}, {key}, status)";
+        $"froglet_map_store_slot_{layout.KeySuffix}({MapOf(map)}, &{layout.DefinitionName}, {key}, status)";
 
     /// <summary>
     /// A key in the map's own representation, or null with a reason: an Int for an Int key, a String for a
     /// String one. A key of any other static type is refused — an Any key, or a Float looked up in a map of
     /// Ints, would need the virtual machine's cross-kind numeric equality at runtime.
     /// </summary>
-    private string? TryMapKey(FlowState state, int depth, CValueModel.MapLayout layout, out FletCFallbackReason? reason)
+    private string? TryMapKey(FlowState state, int depth, CValueModel.MapLayout layout, out FletCFallbackReason? reason,
+        bool store = false)
     {
         if (!TryPeek(state, depth, out string? key, out reason))
             return null;
         IlValueType type = Effective(state, depth);
         string? cType = CValueModel.TryGetCType(module, type);
+        if (layout.AnyKeys)
+        {
+            // A key of any kind, as a dynamic value: FletValue's equality decides, 1 and 1.0 included.
+            if (!store || !CanReachMap(type))
+                return TryConvert(key!, type, IlValueType.Dynamic, out string? boxed, out reason) ? boxed : null;
+            reason = UnsupportedMap($"a '{type.DisplayName}' key stored in a map: one that could hold a map would " +
+                "let a map reach itself, which the native counts cannot free");
+            return null;
+        }
         if (layout.TextKeys && type.IsString)
             return key;
         if (!layout.TextKeys && cType == "int64_t")
@@ -78,11 +88,57 @@ internal sealed partial class CFunctionEmitter
         return null;
     }
 
+    /// <summary>
+    /// Whether a value of this static type could, at runtime, be or hold a map. A map's count is exact only
+    /// because no map can reach itself, and a map of dynamic keys or values is the one place a map could be
+    /// stored where it reaches itself — directly, or through an Any field of a record — so a store of such a
+    /// value is refused. Strings, scalars, lists (whose elements are scalars or records of them) and records
+    /// whose fields all reach no map cannot.
+    /// </summary>
+    private bool CanReachMap(IlValueType type, int depth = 0)
+    {
+        if (depth > 8)
+            return true;
+        if (type.IsString || type.IsBoolean || type.IsNumeric || type.IsNull)
+            return false;
+        string? cType = CValueModel.TryGetCType(module, type);
+        if (cType is not null && cType != "FrogletValue" && !CValueModel.IsSumCType(cType))
+            return false;
+        string? name = type.DynamicTypeName;
+        if (name is null)
+            return true;
+        if (CValueModel.TryGetListElement(module, name) is not null)
+            return false;
+        if (CValueModel.TryResolveRecordId(module, name.TrimEnd('?'), out int record))
+        {
+            foreach (FletRecordFieldDefinition field in module.Records[record].Fields)
+            {
+                if (CanReachMap(IlValueType.FromDynamic(field.RuntimeTypeName ?? field.TypeName), depth + 1))
+                    return true;
+            }
+            return false;
+        }
+        FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(name);
+        return resolved.Shape switch
+        {
+            FletRuntimeTypeCheck.Kind.Number or FletRuntimeTypeCheck.Kind.Numeric => false,
+            FletRuntimeTypeCheck.Kind.ExactKind => resolved.ValueKind is not
+                (FletValueKind.Bool or FletValueKind.Integer or FletValueKind.Float or FletValueKind.String),
+            _ => true
+        };
+    }
+
     /// <summary>A value in the map's representation, or null: only a conversion that cannot fail is accepted.</summary>
     private string? TryMapValue(FlowState state, int depth, CValueModel.MapLayout layout, out FletCFallbackReason? reason)
     {
         reason = null;
         IlValueType source = Effective(state, depth);
+        if (layout.AnyValues && CanReachMap(source))
+        {
+            reason = UnsupportedMap($"a '{source.DisplayName}' stored in a map: a value that could hold a map would let " +
+                "a map reach itself, which the native counts cannot free");
+            return null;
+        }
         if (ConversionCanFail(source, layout.ValueType))
         {
             reason = UnsupportedMap($"storing a '{source.DisplayName}' into a '{layout.DisplayName}'");
@@ -97,7 +153,7 @@ internal sealed partial class CFunctionEmitter
     private void EmitMapValueWrite(string map, CValueModel.MapLayout layout, string slot, string value)
     {
         string target = $"{Entries(map, layout)}[{slot}].value";
-        if (layout.TextValues)
+        if (layout.CountedValues)
             _body.Append("    froglet_assign(&").Append(target).Append(", ").Append(value).AppendLine(");");
         else
             _body.Append("    ").Append(target).Append(" = ").Append(value).AppendLine(";");
@@ -186,7 +242,7 @@ internal sealed partial class CFunctionEmitter
             case OpCode.SetIndex when TryGetMapAt(state, depth - 3, out CValueModel.MapLayout? layout):
             {
                 if (!TryPeek(state, depth - 3, out string? map, out reason) ||
-                    TryMapKey(state, depth - 2, layout!, out reason) is not { } key ||
+                    TryMapKey(state, depth - 2, layout!, out reason, store: true) is not { } key ||
                     TryMapValue(state, depth - 1, layout!, out reason) is not { } value)
                     return false;
                 string slot = EmitStoreSlot(index, map!, layout!, key, OriginOf(depth - 3), OriginOf(depth - 2));
@@ -276,7 +332,8 @@ internal sealed partial class CFunctionEmitter
             module.Instructions[index + 1] is { OpCode: OpCode.CheckType } check &&
             module.Constants[check.Operand].Kind == FletValueKind.String &&
             CValueModel.TryGetMapLayout(module, module.Constants[check.Operand].AsString()) is { } checkedLayout &&
-            (layout is null || layout.DefinitionName == checkedLayout.DefinitionName))
+            (layout is null || pushed.DynamicTypeName == FletTypeFacts.Map ||
+             layout.DefinitionName == checkedLayout.DefinitionName))
         {
             layout = checkedLayout;
             fusesCheck = true;
@@ -293,7 +350,7 @@ internal sealed partial class CFunctionEmitter
         string[] values = new string[entries];
         for (int entry = 0; entry < entries; entry++)
         {
-            if (TryMapKey(state, resultDepth + entry * 2, layout, out reason) is not { } key ||
+            if (TryMapKey(state, resultDepth + entry * 2, layout, out reason, store: true) is not { } key ||
                 TryMapValue(state, resultDepth + entry * 2 + 1, layout, out reason) is not { } value)
                 return false;
             keys[entry] = key;
@@ -327,7 +384,7 @@ internal sealed partial class CFunctionEmitter
         out FletCFallbackReason? reason)
     {
         if (!TryPeek(state, depth - 2, out string? map, out reason) ||
-            TryMapKey(state, depth - 1, layout, out reason) is not { } key)
+            TryMapKey(state, depth - 1, layout, out reason, store: true) is not { } key)
             return false;
 
         string mapVariable = $"x{index}_list";
@@ -340,8 +397,8 @@ internal sealed partial class CFunctionEmitter
         else
             _body.Append("    froglet_move(&").Append(mapVariable).Append(", froglet_take(&").Append(map).AppendLine("));");
 
-        Declare(keyVariable, layout.KeyCType, owned: layout.TextKeys);
-        if (layout.TextKeys)
+        Declare(keyVariable, layout.KeyCType, owned: layout.KeyCType == "FrogletValue");
+        if (layout.KeyCType == "FrogletValue")
             _body.Append("    froglet_assign(&").Append(keyVariable).Append(", ").Append(key).AppendLine(");");
         else
             _body.Append("    ").Append(keyVariable).Append(" = ").Append(key).AppendLine(";");
@@ -461,7 +518,7 @@ internal sealed partial class CFunctionEmitter
 
             case ("set", 2):
             {
-                if (TryMapKey(state, receiver + 1, layout, out reason) is not { } key ||
+                if (TryMapKey(state, receiver + 1, layout, out reason, store: true) is not { } key ||
                     TryMapValue(state, receiver + 2, layout, out reason) is not { } value)
                     return false;
                 string slot = EmitStoreSlot(index, map!, layout, key, OriginOf(receiver), OriginOf(receiver + 1));
@@ -478,9 +535,17 @@ internal sealed partial class CFunctionEmitter
                     return false;
                 _mapLookups.Clear();
                 ForgetSlot(receiver);
-                return TryStore(index, receiver,
-                    $"froglet_map_remove({MapOf(map!)}, {FindCall(map!, layout, key)})", BooleanType, owned: false,
-                    out reason);
+                string remove = $"froglet_map_remove({MapOf(map!)}, {FindCall(map!, layout, key)})";
+                // A remove whose answer is dropped — `values.remove(key);` — is a statement: a Bool slot set and
+                // never read is what -Werror rejects. The Pop that follows reads nothing, so the slot is left as
+                // it is: still holding the receiver, owned or lent exactly as before, for the epilogue.
+                if (index + 1 < typed.EndPoint && !_labels.Contains(index + 1) &&
+                    module.Instructions[index + 1].OpCode == OpCode.Pop)
+                {
+                    _body.Append("    (void)").Append(remove).AppendLine(";");
+                    return true;
+                }
+                return TryStore(index, receiver, remove, BooleanType, owned: false, out reason);
             }
 
             case ("clear", 0):

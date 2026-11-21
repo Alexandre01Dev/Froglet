@@ -257,8 +257,10 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                  instructionPointer++)
             {
                 // The fast path (FletVirtualMachine.Fast.cs) runs what it can prove will succeed and stops at
-                // the first instruction it leaves to this loop, uncounted.
-                if (_fastPathEnabled)
+                // the first instruction it leaves to this loop, uncounted. It never consults the instruction
+                // trap, so with a debugger attached — which traps on every instruction — it must not run at all:
+                // a breakpoint inside code the fast path took would simply be stepped over.
+                if (_fastPathEnabled && _debugger is null)
                 {
                     if (RunFast(ref instructionPointer, ref executedInstructionCount, out FletExecutionResult fastResult))
                         return fastResult;
@@ -1048,6 +1050,9 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     FletValue IFletObjectRuntime.CreateDefaultMap() =>
         FletValue.FromMap(new FletMap(_nextObjectIdentity++, []));
 
+    FletValue IFletObjectRuntime.AdoptList(FletValue[] ownedItems) =>
+        FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, ownedItems));
+
     FletValue IFletObjectRuntime.CreateEmptyCollection(FletValueKind kind) =>
         TryCreateEmptyCollection(kind, out FletValue created)
             ? created
@@ -1429,7 +1434,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (bridgeError is not null)
             return bridgeError;
         ReadOnlySpan<FletValue> invocationArguments = bridgedArguments is null ? arguments : bridgedArguments;
-        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span);
+        FletCallContext context = new(_host, CurrentSource.FilePath, instruction.Span, this);
         FletCallResult callResult;
 
         try
@@ -1504,7 +1509,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             return Error("FLET2401", $"Interface '{classDefinition.Name}' cannot be instantiated.", instruction.Span);
         if (classDefinition.IsAbstract)
             return Error("FLET2401", $"Abstract class '{classDefinition.Name}' cannot be instantiated.", instruction.Span);
-        Push(FletValue.FromObject(new FletObject(this, classDefinition, _nextObjectIdentity++)));
+        Push(FletValue.FromObject(FletObject.Create(this, classDefinition, _nextObjectIdentity++)));
         return null;
     }
 

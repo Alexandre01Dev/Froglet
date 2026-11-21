@@ -82,7 +82,8 @@ internal static partial class CValueModel
             units.Append('0');
 
         return $"FROGLET_MAYBE_UNUSED static struct {{ FrogletString header; {(wide ? "uint16_t" : "uint8_t")} " +
-            $"units[{size}]; }} {name} = {{ {{ FROGLET_TEXT_IMMORTAL, 0, {text.Length}, {size}, {(wide ? 1 : 0)}, 0, 0 }}, " +
+            $"units[{size}]; }} {name} = {{ {{ FROGLET_TEXT_IMMORTAL, 0, {text.Length}, {name}.units, {size}, " +
+            $"{(wide ? 1 : 0)}, 0, 1, 0 }}, " +
             $"{{ {units} }} }};";
     }
 
@@ -96,17 +97,24 @@ internal static partial class CValueModel
         IlValueType KeyType,
         IlValueType ValueType,
         string DefinitionName,
-        string DisplayName)
+        string DisplayName,
+        bool AnyKeys = false,
+        bool AnyValues = false)
     {
-        internal bool TextKeys => KeyCType == "FrogletValue";
+        /// <summary>String keys, held as counted values and compared ordinally.</summary>
+        internal bool TextKeys => KeyCType == "FrogletValue" && !AnyKeys;
 
-        internal bool TextValues => ValueCType == "FrogletValue";
+        /// <summary>Whether values hold a count: Strings, and values of any kind.</summary>
+        internal bool CountedValues => ValueCType == "FrogletValue";
+
+        /// <summary>The runtime's suffix for this layout's find and store: i64, text or any.</summary>
+        internal string KeySuffix => AnyKeys ? "any" : TextKeys ? "text" : "i64";
 
         internal string EntryName => DefinitionName + "_entry";
 
-        internal string KeyKind => TextKeys ? "FROGLET_STRING" : "FROGLET_INTEGER";
+        internal string KeyKind => AnyKeys ? "FROGLET_MAP_ANY" : TextKeys ? "FROGLET_STRING" : "FROGLET_INTEGER";
 
-        internal string ValueKind => ValueCType switch
+        internal string ValueKind => AnyValues ? "FROGLET_MAP_ANY" : ValueCType switch
         {
             "int64_t" => "FROGLET_INTEGER",
             "double" => "FROGLET_FLOAT",
@@ -121,32 +129,55 @@ internal static partial class CValueModel
     /// </summary>
     internal static MapLayout? TryGetMapLayout(BytecodeModule module, string? typeName)
     {
-        if (string.IsNullOrEmpty(typeName) || typeName.EndsWith('?') ||
-            !FletTypeFacts.TryGetMapTypes(typeName, out string key, out string value))
+        if (string.IsNullOrEmpty(typeName) || typeName.EndsWith('?'))
             return null;
+        string key;
+        string value;
+        if (typeName == FletTypeFacts.Map)
+        {
+            // The gradual Map: keys and values of any kind.
+            key = FletTypeFacts.Any;
+            value = FletTypeFacts.Any;
+        }
+        else if (!FletTypeFacts.TryGetMapTypes(typeName, out key, out value))
+        {
+            return null;
+        }
 
-        string? keyCType = key == FletTypeFacts.String
-            ? "FrogletValue"
-            : TryGetDynamicScalarType(module, key) == "int64_t" ? "int64_t" : null;
+        // An Int key is an int64_t and a String key a counted string; any other key is a dynamic value,
+        // compared and hashed as FletValue compares and hashes it. The same for values: Int, Float and Bool
+        // are their scalars, a String a counted string, anything else a dynamic value.
+        bool anyKeys = key != FletTypeFacts.String && TryGetDynamicScalarType(module, key) != "int64_t";
+        string keyCType = anyKeys || key == FletTypeFacts.String ? "FrogletValue" : "int64_t";
         string? scalar = TryGetDynamicScalarType(module, value);
-        string? valueCType = value == FletTypeFacts.String
-            ? "FrogletValue"
-            : scalar is "int64_t" or "double" or "bool" ? scalar : null;
-        if (keyCType is null || valueCType is null)
+        bool anyValues = value != FletTypeFacts.String && scalar is not ("int64_t" or "double" or "bool");
+        string valueCType = anyValues || value == FletTypeFacts.String ? "FrogletValue" : scalar!;
+
+        // A dynamic key or value is read back as the type the map declares, and only a type held as a dynamic
+        // value itself reads one back unchecked: a Float key may be an Int the program stored, which the
+        // virtual machine keeps as an Integer, so reading it as a double would fail where it does not.
+        if ((anyKeys && !HeldDynamically(module, key)) || (anyValues && !HeldDynamically(module, value)))
             return null;
 
-        string Code(string cType) => cType switch
+        string Code(string cType, bool any) => any ? "any" : cType switch
         {
             "int64_t" => "i64",
             "double" => "f64",
             "bool" => "bool",
             _ => "text"
         };
-        IlValueType Type(string name) =>
-            TypedBytecodeLowerer.TryMapType(name, out IlValueType mapped) ? mapped : IlValueType.FromDynamic(name);
-        return new MapLayout(keyCType, valueCType, Type(key), Type(value),
-            $"flet_map_{Code(keyCType)}_{Code(valueCType)}", $"Map<{key}, {value}>");
+        IlValueType Type(string name, bool any) => any
+            ? IlValueType.Dynamic
+            : TypedBytecodeLowerer.TryMapType(name, out IlValueType mapped) ? mapped : IlValueType.FromDynamic(name);
+        return new MapLayout(keyCType, valueCType, Type(key, anyKeys), Type(value, anyValues),
+            $"flet_map_{Code(keyCType, anyKeys)}_{Code(valueCType, anyValues)}", $"Map<{key}, {value}>",
+            anyKeys, anyValues);
     }
+
+    private static bool HeldDynamically(BytecodeModule module, string typeName) =>
+        typeName == FletTypeFacts.Any ||
+        (TypedBytecodeLowerer.TryMapType(typeName, out IlValueType type) && !type.IsString &&
+         TryGetCType(module, type) == "FrogletValue");
 
     /// <summary>A map type's entry struct and static definition, as C.</summary>
     internal static string RenderMapDefinition(MapLayout layout) =>

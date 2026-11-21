@@ -161,7 +161,26 @@ fun describe(result: Result&lt;Int, String&gt;): String {
 
 print(describe(forward(true)));
 print(describe(forward(false)));</code></pre>
-        <p><code>ref</code> exige une cible modifiable et se répète au paramètre et à l’appel. L’alias reste local, ne s’échappe pas ; les types sont invariants. Ce n’est pas une fermeture.</p>
+        <p lang="en"><code>ref</code> lends a mutable target — a variable, a field, an element — and is written both at the parameter and at the call. Ref types are invariant. A reference never outlives what lent it: it cannot be returned or stored (<code>FLET1211</code>), captured by a closure (<code>FLET1287</code>), or declared outside a function. One call never receives two references that may alias (<code>FLET1232</code>): <code>swap(ref list[0], ref list[2])</code> is accepted because the indices are distinct constants, <code>swap(ref list[i], ref list[j])</code> is not. A reference into a container cannot travel with the container itself (<code>FLET1239</code>), and a <code>ref var</code> alias into a list cannot be used after the list is resized or replaced (<code>FLET1241</code>). This is what lets Froglet keep references safe without a garbage collector and without lifetime annotations.</p>
+        <pre><code class="language-flet" data-froglet-test="ref-safety" data-expected="[3, 2, 1]&#10;[11, 2, 3, 4]&#10;">fun swap(ref a: Int, ref b: Int): Void {
+    Int t = a;
+    a = b;
+    b = t;
+}
+
+fun bumpFirst(items: List&lt;Int&gt;): Void {
+    ref var first = items[0];
+    first += 10;      // the last use of the alias
+    items.add(4);     // resizing afterwards is fine
+}
+
+List&lt;Int&gt; values = [1, 2, 3];
+swap(ref values[0], ref values[2]);
+print(values);
+
+List&lt;Int&gt; more = [1, 2, 3];
+bumpFirst(more);
+print(more);</code></pre>
       </section>
 
       <section class="chapter" id="expressions" data-chapter>

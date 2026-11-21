@@ -44,12 +44,14 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "run" => await RunProject(),
             "registry" => await RegistryCommand(),
             "showcase" => Showcase(),
+            "mcp" => await Mcp(),
+            "ai" => Ai(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
 
     private static readonly string[] Commands =
-        ["init", "add", "remove", "install", "update", "publish", "search", "list", "run", "registry", "help"];
+        ["init", "add", "remove", "install", "update", "publish", "search", "list", "run", "registry", "mcp", "ai", "help"];
 
     private static string SuggestCommand(string command)
     {

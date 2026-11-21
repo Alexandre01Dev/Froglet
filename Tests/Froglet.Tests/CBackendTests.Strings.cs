@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Compilation;
 using Froglet.Compilation.C;
 using Froglet.Hosting;
 using Froglet.Runtime;
@@ -271,6 +272,54 @@ public sealed partial class CBackendTests
             return checksum + iterations;
         }
         """, 1)]
+    // Truthiness, FletValue.IsTruthy's: an empty string and an empty map are false, a non-empty one true,
+    // whether the slot is typed or the value arrives in an Any.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            String empty = "";
+            String full = "x" + str(iterations);
+            Map<Int, Int> none = Map<Int, Int>();
+            Map<Int, Int> some = { 1: iterations };
+            if ("") { checksum += 1; }
+            if (empty) { checksum += 2; }
+            if (full) { checksum += 4; }
+            if (!none) { checksum += 8; }
+            if (!some) { checksum += 16; }
+            if (some && full) { checksum += 32; }
+            Any boxed = empty;
+            Any boxedMap = some;
+            if (boxed) { checksum += 64; }
+            if (boxedMap) { checksum += 128; }
+            if (!boxed || none) { checksum += 256; }
+            // -0.0 is false, as FletValue.IsTruthy compares the double with zero.
+            Float zero = -0.0 * iterations;
+            Any boxedZero = zero;
+            if (zero) { checksum += 512; }
+            if (boxedZero) { checksum += 1024; }
+            if (!zero && !boxedZero) { checksum += 2048; }
+            return checksum;
+        }
+        """, 3)]
+    // Ranges of a literal that stay in the frame are views of its units: here one is a needle ending at the
+    // literal's last unit (read as one word only when eight bytes follow it), one is a view of a view, and one
+    // is a range of a two-byte literal holding only one-byte units, which must be narrowed, not viewed.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            String eight = "abcdefgh";
+            String tail = eight.substring(6);
+            Int checksum = "xxgh".indexOf(tail) * 10 + tail.length;
+            String inner = eight.substring(1, 6).substring(2, 3);
+            if (inner == "def") { checksum += 100; }
+            String wide = "Āabc";
+            String narrow = wide.substring(1);
+            if (narrow == "abc") { checksum += 1000; }
+            if (wide.substring(0, 1) == "Ā") { checksum += 2000; }
+            String spaced = "   padded   ".trim();
+            if (spaced.startsWith("pad") && spaced.endsWith("ded")) { checksum += 4000; }
+            return checksum + iterations;
+        }
+        """, 1)]
     public void StringsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 
@@ -436,6 +485,16 @@ public sealed partial class CBackendTests
             return checksum + m.length;
         }
         """, 2)]
+    // A remove whose answer is dropped, and the only Bool of its function.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Map<String, Int> m = { "a": 1, "b": 2 };
+            m.remove("a");
+            Map loose = { a: 1 };
+            loose.remove("a");
+            return m.length * 10 + loose.length + iterations;
+        }
+        """, 3)]
     public void MapsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 
@@ -531,6 +590,240 @@ public sealed partial class CBackendTests
         AssertNativeMatchesVirtualMachine("Int iterationCount = 3;" + Environment.NewLine + File.ReadAllText(path), 2500);
     }
 
+    [Theory]
+    // Floats as .NET's "G" writes them: shortest round-trip digits, fixed up to 17 places, scientific past.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Float third = 1.0 / 3.0;
+            print(0.1, 0.1 + 0.2, third, -1.5, 100.0, 2.5, -0.0 * iterations);
+            print(1000000000000000.0, 10000000000000000.0, 100000000000000000.0, 123456789012345680000.0);
+            print(0.0001, 0.00001, 0.00000015);
+            Float big = 1.0;
+            Float small = 1.0;
+            Int power = 0;
+            while (power < 300) { big = big * 10.0; small = small / 7.0; power += 1; }
+            print(big, small, big * 1.7, small * small);
+            print(str(2.0 / 7.0) + "|" + "${third * 3.0}" + "|" + str(iterations * 0.25));
+            return iterations;
+        }
+        """, 3)]
+    // Lists, records, maps, null and Any, as FletValue.ToDisplayString renders them.
+    [InlineData("""
+        record Point { x: Int, y: Int }
+        record Segment { from: Point, to: Point }
+        record Named { label: String, weight: Float }
+        fun kernel(iterations: Int): Int {
+            List<Int> ints = [1, 2, iterations];
+            List<Float> floats = [1.5, 2.0, 0.1];
+            List<Bool> flags = [true, false];
+            List<Int> none = [];
+            print(ints, floats, flags, none);
+            Point p = Point(x: iterations, y: -2);
+            Segment s = Segment(from: p, to: Point(x: 3, y: 4));
+            Named n = Named(label: "frog", weight: 0.25);
+            print(p, s, n);
+            List<Point> points = [p, Point(x: 5, y: 6)];
+            print(points);
+            Map<Int, String> names = { 1: "one", 2: "two" };
+            Map<String, Float> weights = { "a": 1.5, "b": 100000000000000000000.0 };
+            print(names, weights);
+            Any boxedList = ints;
+            Any boxedPoint = p;
+            Any boxedMap = names;
+            Any boxedFloat = 2.5;
+            print(boxedList, boxedPoint, boxedMap, boxedFloat);
+            print("p is ${p}, ints are ${ints}, n is ${n}");
+            return str(s).length + str(points).length;
+        }
+        """, 7)]
+    // One rendering writes at most 16 384 characters and visits at most 4 096 values, then the marker.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> many = [];
+            Int index = 0;
+            while (index < 5000) { many.add(index * iterations); index += 1; }
+            String shown = str(many);
+            print(shown.length, shown.endsWith("<output-limit>"));
+            List<Int> wide = [];
+            index = 0;
+            while (index < 3000) { wide.add(1000000 + index); index += 1; }
+            print(str(wide).length, str(wide).substring(16370));
+            print(many);
+            return shown.length;
+        }
+        """, 3)]
+    // Maps of dynamic keys and values: the bare Map, numbers that are one key whatever their kind, records
+    // compared by value, lists by identity, list values, removal, iteration and display.
+    [InlineData("""
+        record Point { x: Int, y: Int }
+        fun kernel(iterations: Int): Int {
+            Map values = { frog: 1 };
+            values["frog"] = 2;
+            values["toad"] = "green";
+            values[3] = 1.5;
+            values[3.0] = "three";
+            values[true] = iterations;
+            print(values, values.length, values[3], values.get(99, "none"));
+            Map<Point, Int> grid = Map<Point, Int>();
+            grid[Point(x: 1, y: 2)] = 10;
+            grid[Point(x: 1, y: 2)] = grid[Point(x: 1, y: 2)] + iterations;
+            grid[Point(x: 2, y: 1)] = 5;
+            print(grid, grid.containsKey(Point(x: 2, y: 1)), grid.containsKey(Point(x: 9, y: 9)));
+            List<Int> a = [1, 2];
+            List<Int> b = [1, 2];
+            Map<List<Int>, String> byList = Map<List<Int>, String>();
+            byList[a] = "a";
+            byList[b] = "b";
+            print(byList.length, byList[a], byList[b], byList.containsKey([1, 2]));
+            Map<Int, List<Int>> lists = { 1: [1], 2: [2, 2] };
+            lists[3] = [3, 3, 3];
+            lists.remove(1);
+            Int total = 0;
+            for (key in lists) { total += key * lists[key].length; }
+            print(lists, total);
+            values.remove("toad");
+            Int keys = 0;
+            for (key in values) { keys += 1; }
+            return keys * 100 + total;
+        }
+        """, 4)]
+    public void DisplayIsWhatTheVirtualMachineWrites(string source, long argument)
+    {
+        if (FindCCompiler() is not { } compiler)
+            return;
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        BytecodeModule module = Compile(source);
+        FletVirtualMachine machine = new(module, host);
+        Assert.True(machine.Execute().IsSuccess);
+        output.GetStringBuilder().Clear();
+        FletExecutionResult call = machine.InvokeFunction("kernel", [FletValue.FromInteger(argument)]);
+        Assert.True(call.IsSuccess, call.Error?.ToString());
+
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        string native = BuildAndRun(compiler, emitted, argument);
+        Assert.Equal(output.ToString().ReplaceLineEndings("\n") + $"ok {call.Value.AsInteger()}",
+            native.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void FloatsDisplayAsDotNetWritesThem()
+    {
+        if (FindCCompiler() is not { } compiler)
+            return;
+        // Every power of two, and random doubles: the runtime's formatter against double.ToString("G").
+        Random random = new(20261121);
+        List<double> values = [];
+        for (int exponent = -1074; exponent <= 1023; exponent++)
+        {
+            values.Add(Math.ScaleB(1.0, exponent));
+            values.Add(-Math.ScaleB(1.0, exponent));
+        }
+        for (int sample = 0; sample < 20000; sample++)
+            values.Add(BitConverter.Int64BitsToDouble(random.NextInt64()));
+        values.AddRange([0.0, -0.0, double.NaN, double.PositiveInfinity, double.NegativeInfinity, double.Epsilon,
+            double.MaxValue, 1e15, 1e16, 1e17, 0.0001, 0.00001, 56210138090652800.0]);
+
+        string expected = string.Join("\n", values.Select(value =>
+            value.ToString("G", System.Globalization.CultureInfo.InvariantCulture)));
+        string program = """
+            #include "froglet-rt.h"
+            #include <stdio.h>
+            int main(void) {
+                static const uint64_t bits[] = { BITS };
+                for (size_t index = 0; index < sizeof bits / sizeof bits[0]; index++) {
+                    double value;
+                    memcpy(&value, &bits[index], sizeof value);
+                    char text[32];
+                    int length = froglet_format_f64(value, text);
+                    if (index > 0) fputc('\n', stdout);
+                    fwrite(text, 1, (size_t)length, stdout);
+                }
+                return 0;
+            }
+            """.Replace("BITS", string.Join(", ", values.Select(value =>
+                $"0x{BitConverter.DoubleToInt64Bits(value):x16}ull")), StringComparison.Ordinal);
+        Assert.Equal(expected, RunRuntimeProgram(compiler, program));
+    }
+
+    /// <summary>A host module whose two functions have C implementations declared in CNativeFunctions.</summary>
+    private sealed class TableNativesModule : IFletModule
+    {
+        public FletModuleInfo Info { get; } = new("tablenatives", new Version(1, 0, 0), FletApiVersion.V1);
+
+        public void Register(FletModuleBuilder module)
+        {
+            module.NativeFunction("halve", 1, 1, Halve, realTimeSafe: true, mayAllocate: false,
+                functionInterface: new FletNativeFunctionInterface("Halves an even Int.", "Int",
+                    [new FletNativeParameterInfo("value", "Int", false, "An even Int.")]));
+            module.NativeFunction("shout", 1, 1, Shout, realTimeSafe: false, mayAllocate: true,
+                functionInterface: new FletNativeFunctionInterface("Adds an exclamation mark.", "String",
+                    [new FletNativeParameterInfo("text", "String", false, "Text.")]));
+        }
+
+        private static FletCallResult Halve(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+            arguments[0].AsInteger() % 2 != 0
+                ? FletCallResult.Failure("FLET3002", "halve expects an even Int.")
+                : FletCallResult.Success(FletValue.FromInteger(arguments[0].AsInteger() / 2));
+
+        private static FletCallResult Shout(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+            FletCallResult.Success(FletValue.FromString(arguments[0].AsString() + "!"));
+    }
+
+    [Theory]
+    [InlineData(6)]
+    [InlineData(7)]
+    public void AHostFunctionWithACImplementationInTheTableIsCalledDirectly(long argument)
+    {
+        if (FindCCompiler() is not { } compiler)
+            return;
+        CNativeFunctions.Register("tablenatives.halve", 1, new CNativeFunctions.Native(
+            [Froglet.Compilation.Il.IlValueType.FromDynamic("Int")],
+            Froglet.Compilation.Il.IlValueType.FromDynamic("Int"), "flet_test_halve", TakesStatus: true,
+            Definition: """
+                static inline int64_t flet_test_halve(int64_t value, FrogletStatus *status) {
+                    if (value % 2 != 0) {
+                        froglet_fail(status, "FLET3002", "halve expects an even Int.");
+                        return 0;
+                    }
+                    return value / 2;
+                }
+                """));
+        CNativeFunctions.Register("tablenatives.shout", 1, new CNativeFunctions.Native(
+            [Froglet.Compilation.Il.IlValueType.String], Froglet.Compilation.Il.IlValueType.String,
+            "flet_test_shout", TakesStatus: true, Definition: """
+                static inline FrogletValue flet_test_shout(FrogletValue text, FrogletStatus *status) {
+                    static struct { FrogletString header; uint8_t units[8]; } mark =
+                        { { FROGLET_TEXT_IMMORTAL, 0, 1, mark.units, 8, 0, 0, 1, 0 }, { '!' } };
+                    return froglet_text_concat(text, froglet_from_text(&mark.header), NULL, status);
+                }
+                """));
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AddModule(new TableNativesModule(), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            fun kernel(iterations: Int): Int {
+                String loud = shout("frog" + str(iterations));
+                return halve(iterations * 2) * 100 + loud.length * 10 + halve(iterations) * 1000;
+            }
+            var unused = kernel(2);
+            """, "natives.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        BytecodeModule module = compilation.Module!;
+        FletVirtualMachine machine = new(module, host);
+        Assert.True(machine.Execute().IsSuccess);
+        FletExecutionResult call = machine.InvokeFunction("kernel", [FletValue.FromInteger(argument)]);
+        string expected = call.IsSuccess ? $"ok {call.Value.AsInteger()}" : $"error {call.Error?.Code}";
+
+        FletCCompilationResult emitted = new FletCCompiler(module, host).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        Assert.Equal(expected, BuildAndRun(compiler, emitted, argument));
+    }
+
     [Fact]
     public void PrintWritesWhatTheVirtualMachineWrites()
     {
@@ -566,16 +859,83 @@ public sealed partial class CBackendTests
     }
 
     [Theory]
-    // str of a Float: .NET's shortest round-trip digits are not reproduced, so it is refused, not guessed.
+    // A bare Map held by a global: a whole program keeps its globals as dynamic values, and reads it back as
+    // the Map it was declared.
     [InlineData("""
-        fun kernel(iterations: Int): Int { return str(1.5).length; }
-        """, "kernel", "FLETC1511")]
-    // A map key the runtime does not hold.
+        Map values = { frog: 1 };
+        print(values);
+        values["toad"] = "green";
+        values[3] = 4.5;
+        print(values, values["frog"]);
+        fun grow(): Int {
+            values[true] = "yes";
+            return values.length;
+        }
+        Int result = grow() * 10 + values.length;
+        print(values);
+        """)]
+    [InlineData("""
+        Map values = { frog: 1 };
+        values.remove("frog");
+        Int result = values.length;
+        print(values);
+        """)]
+    public void AProgramsGlobalBareMapGivesTheVirtualMachinesAnswer(string source)
+    {
+        if (FindCCompiler() is not { } compiler)
+            return;
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(source, "program.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        BytecodeModule module = compilation.Module!;
+        FletVirtualMachine machine = new(module, host);
+        FletExecutionResult execution = machine.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(machine.TryGetGlobal("result", out FletValue result));
+
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        string native = BuildAndRunProgram(compiler, emitted, module.GlobalNames.ToList().IndexOf("result"));
+        Assert.Equal(output.ToString().ReplaceLineEndings("\n") + $"ok {result.AsInteger()}",
+            native.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void ATypedMapReadAsABareMapIsRefused()
+    {
+        // The virtual machine accepts any map as a Map; natively a Map<Int, Int> stores its entries as scalars,
+        // so reading it as a map of dynamic values would be wrong, and the program is refused.
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Map<Int, Int> typed = {1: 2};
+            Map values = typed;
+            Int result = values.length;
+            """, "program.flet").Compile(Host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletCCompilationResult emitted = new FletCCompiler(compilation.Module!, Host).CompileProgram();
+        Assert.False(emitted.IsSuccess);
+        Assert.Equal("FLETC1512", emitted.FailureReason!.Code);
+    }
+
+    [Theory]
+    // A map key the runtime does not hold: a Float key may be an Int the program stored, which the virtual
+    // machine keeps as an Integer and a typed read would fail on.
     [InlineData("""
         fun kernel(iterations: Int): Int {
             Map<Float, Int> m = Map<Float, Int>();
             m[1.5] = iterations;
             return m.length;
+        }
+        """, "kernel", "FLETC1501")]
+    // A map stored in a map of dynamic values: the one way a map could reach itself, which counts cannot free.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Map m = { a: 1 };
+            Map inner = { b: 2 };
+            m["inner"] = inner;
+            return m.length + iterations;
         }
         """, "kernel", "FLETC1512")]
     // A String crossing the entry point: the host passes and receives C scalars there.

@@ -226,9 +226,69 @@ internal sealed partial class CFunctionEmitter
             case "std.print":
                 return TryEmitPrint(index, state, depth, arguments, out reason);
             default:
-                reason = FletCFallbackReason.UnsupportedOpCode(OpCode.CallNative);
+                if (name is not null && CNativeFunctions.TryGet(name, arguments, out CNativeFunctions.Native? native))
+                    return TryEmitTableNative(index, state, depth, arguments, native!, out reason);
+                reason = new FletCFallbackReason(
+                    "FLETC1502",
+                    $"The C backend has no C implementation of the host function '{name ?? "(unknown)"}' with " +
+                    $"{arguments} argument(s); one is declared in CNativeFunctions.");
                 return false;
         }
+    }
+
+    /// <summary>A host function with a C implementation in <see cref="CNativeFunctions"/>: a direct call.</summary>
+    private bool TryEmitTableNative(int index, FlowState state, int depth, int arguments,
+        CNativeFunctions.Native native, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        int first = depth - arguments;
+        if (native.Parameters.Length != arguments)
+        {
+            reason = FletCFallbackReason.UnexpectedStack($"'{native.CFunction}' takes {native.Parameters.Length} argument(s)");
+            return false;
+        }
+        if (native.Definition is { } definition)
+            _unitDefinitions.TryAdd(native.CFunction, definition);
+
+        List<string> values = [];
+        for (int argument = 0; argument < arguments; argument++)
+        {
+            IlValueType source = Effective(state, first + argument);
+            IlValueType target = native.Parameters[argument];
+            if (ConversionCanFail(source, target))
+            {
+                reason = UnsupportedText($"'{native.CFunction}' given a '{source.DisplayName}' it would have to check");
+                return false;
+            }
+            if (!TryPeek(state, first + argument, out string? raw, out reason) ||
+                !TryConvert(raw!, source, target, out string? converted, out reason))
+                return false;
+            values.Add(converted!);
+        }
+        if (native.TakesStatus)
+            values.Add("status");
+        string call = $"{native.CFunction}({string.Join(", ", values)})";
+
+        if (!TryGetPushedType(index, out IlValueType pushed, out reason))
+            return false;
+        if (native.Result.IsNull || native.Result.IsVoid)
+        {
+            _body.Append("    ").Append(call).AppendLine(";");
+            if (native.TakesStatus)
+                EmitStatusCheck();
+            return TryStore(index, first, "froglet_null()", pushed, owned: false, out reason);
+        }
+        if (CValueModel.TryGetCType(module, native.Result) == "FrogletValue")
+            return TryStoreOwnedCall(index, first, call, out reason);
+        string result = $"g{index}";
+        if (!TryGetCType(native.Result, "a host function's result", out string? resultCType, out reason))
+            return false;
+        Declare(result, resultCType!, owned: false);
+        _body.Append("    ").Append(result).Append(" = ").Append(call).AppendLine(";");
+        if (native.TakesStatus)
+            EmitStatusCheck();
+        ForgetSlot(first);
+        return TryStore(index, first, result, native.Result, owned: false, out reason);
     }
 
     /// <summary>
@@ -277,7 +337,48 @@ internal sealed partial class CFunctionEmitter
                 $"froglet_text_from_i64({number}, {TextTarget(index, argument)}, status)", out reason);
         }
 
-        reason = UnsupportedText($"str of a '{type.DisplayName}' natively");
+        if (TryDisplayExpression(index, type, cType, value!, print: false, out string? display, out reason) is not true)
+            return false;
+        return TryStoreOwnedCall(index, argument, display!, out reason);
+    }
+
+    /// <summary>
+    /// The display of a value no fast path covers, as FletValue.ToDisplayString renders it (froglet-rt-text.h,
+    /// "Display strings"): an expression giving the display string for <c>str</c>, or a statement writing it
+    /// for <c>print</c>. A Float has its own formatter; any value held as a dynamic value — a record cell, a
+    /// list, a map, a boxed enum, null, an Any — goes through the one function that reads what to write from
+    /// the definitions the cells carry; a typed record held as its value struct is displayed from its
+    /// members. A sum type held as its value struct is refused: its layout is the sum types' to display.
+    /// </summary>
+    private bool? TryDisplayExpression(int index, IlValueType type, string? cType, string value, bool print,
+        out string? display, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        display = null;
+        if (cType is "double" or "float")
+        {
+            display = print ? $"froglet_print_f64((double)({value}))" : $"froglet_text_from_f64((double)({value}), status)";
+            return true;
+        }
+        if (cType == "FrogletValue")
+        {
+            display = print ? $"froglet_print_value({value}, status)" : $"froglet_text_display_value({value}, status)";
+            return true;
+        }
+        if (cType is not null && !CValueModel.IsSumCType(cType) && CValueModel.TryGetByValueRecord(module, type) is var record &&
+            record >= 0 && cType == CValueModel.RecordValueName(record))
+        {
+            string members = $"x{index}_shown";
+            Declare(members, cType, owned: false);
+            _body.Append("    ").Append(members).Append(" = ").Append(value).AppendLine(";");
+            _usedRecords.Add(record);
+            string definition = CValueModel.RecordDefinitionName(record);
+            display = print
+                ? $"froglet_print_record(&{definition}, &{members}, status)"
+                : $"froglet_text_display_record(&{definition}, &{members}, status)";
+            return true;
+        }
+        reason = UnsupportedText($"the display of a '{type.DisplayName}' natively");
         return false;
     }
 
@@ -306,11 +407,14 @@ internal sealed partial class CFunctionEmitter
                 _body.Append("    froglet_print_bool(").Append(value).AppendLine(");");
             else if (cType == "int64_t" || CValueModel.WidenedCType(cType) == "int64_t")
                 _body.Append("    froglet_print_i64((int64_t)(").Append(value).AppendLine("));");
-            else
+            else if (TryDisplayExpression(index * 64 + argument, type, cType, value!, print: true, out string? display,
+                         out reason) is true)
             {
-                reason = UnsupportedText($"print of a '{type.DisplayName}' natively");
-                return false;
+                _body.Append("    ").Append(display).AppendLine(";");
+                EmitStatusCheck();
             }
+            else
+                return false;
         }
         _body.AppendLine("    froglet_print_end();");
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
@@ -510,8 +614,11 @@ internal sealed partial class CFunctionEmitter
 
     /// <summary>Whether a conversion reads a String out of a dynamic slot, which checks the kind and can fail.</summary>
     private bool IsCheckedTextConversion(IlValueType source, IlValueType target) =>
-        target.IsString && !source.IsString && !source.IsNull &&
-        CValueModel.TryGetCType(module, source) == "FrogletValue";
+        (target.IsString && !source.IsString && !source.IsNull &&
+         CValueModel.TryGetCType(module, source) == "FrogletValue") ||
+        (CValueModel.TryGetMapLayout(module, target.DynamicTypeName) is not null &&
+         CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is null && !source.IsNull &&
+         CValueModel.TryGetCType(module, source) == "FrogletValue");
 
     /// <summary>
     /// A conversion into a String or a map, or null when neither is involved. Both are dynamic values
@@ -539,9 +646,22 @@ internal sealed partial class CFunctionEmitter
 
         if (CValueModel.TryGetMapLayout(module, target.DynamicTypeName) is { } targetMap)
         {
-            if (CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is { } sourceMap &&
-                sourceMap.DefinitionName == targetMap.DefinitionName)
+            if (CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is { } sourceMap)
+            {
+                if (sourceMap.DefinitionName == targetMap.DefinitionName)
+                    return true;
+                reason = UnsupportedMap($"a conversion from '{source.DisplayName}' to '{target.DisplayName}'");
+                return false;
+            }
+            // A dynamic value read as a map — a global, which a whole program holds as a dynamic value. Every
+            // store of a map of another layout into a slot of this type was refused where it was made, so the
+            // check, like reading an Int out of a dynamic value, only fails on a compiler bug: FLET9031.
+            if (CValueModel.TryGetCType(module, source) == "FrogletValue" && !source.IsNull && !source.IsString)
+            {
+                UseMap(targetMap);
+                converted = $"froglet_expect_map({expression}, &{targetMap.DefinitionName}, status)";
                 return true;
+            }
             reason = UnsupportedMap($"a conversion from '{source.DisplayName}' to '{target.DisplayName}'");
             return false;
         }

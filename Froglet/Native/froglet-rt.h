@@ -1229,14 +1229,14 @@ static inline double froglet_to_f64(FrogletValue value) {
 
 /*
  * The interpreter's truthiness (FletValue.IsTruthy), for `if`, `while`, `!`, `&&` and `||`: null is false, a
- * Bool is itself, an Integer is true unless zero, a Float unless its bits are zero — so -0.0 and NaN are true —
- * and a list unless empty. Every other kind the native runtime holds is true. A kind added to the runtime that
- * the interpreter treats otherwise (a String, a Map) must be added here with it.
+ * Bool is itself, an Integer is true unless zero, a Float unless it compares equal to zero — so -0.0 is false and
+ * NaN true — and a list, a string or a map unless empty. Every other kind the native runtime holds is true. A
+ * kind added to the runtime that the interpreter treats otherwise must be added here with it.
  */
 static inline bool froglet_f64_truthy(double value) {
-    uint64_t bits;
-    memcpy(&bits, &value, sizeof bits);
-    return bits != 0;
+    /* FletValue.IsTruthy tests `FloatBits != 0`, and FloatBits is the double: -0.0 compares equal to zero and
+     * is false there, NaN compares unequal and is true. A bit test made -0.0 true natively. */
+    return value != 0;
 }
 
 /* A string's code units or a map's entries; froglet-rt-text.h. */
@@ -1581,20 +1581,8 @@ static inline bool froglet_catchable(const FrogletStatus *status) {
  * truthy when it is not empty; neither is emitted yet, and this must learn their counts when they are.
  */
 static inline bool froglet_is_truthy(FrogletValue value) {
-    switch (value.kind) {
-        case FROGLET_NULL:
-            return false;
-        case FROGLET_BOOL:
-            return froglet_as_bool(value);
-        case FROGLET_INTEGER:
-            return froglet_as_i64(value) != 0;
-        case FROGLET_FLOAT:
-            return froglet_as_f64(value) != 0;
-        case FROGLET_LIST:
-            return froglet_as_list(value)->count != 0;
-        default:
-            return true;
-    }
+    /* Merge of the strings branch: the shared rule, which knows strings and maps (an empty one is false). */
+    return froglet_truthy(value);
 }
 
 /*

@@ -1,3 +1,5 @@
+using Froglet.StandardLibrary;
+
 namespace Froglet.Hosting;
 
 public sealed class NativeFunctionDescriptor
@@ -13,7 +15,8 @@ public sealed class NativeFunctionDescriptor
         bool mayAllocate,
         FletNativeFunctionInterface? functionInterface,
         FletNativeFunction implementation,
-        string? declaringTypeName = null)
+        string? declaringTypeName = null,
+        FletStandardFunction standardFunction = FletStandardFunction.None)
     {
         Id = id;
         ModuleName = moduleName;
@@ -26,6 +29,7 @@ public sealed class NativeFunctionDescriptor
         Interface = functionInterface;
         Implementation = implementation;
         DeclaringTypeName = declaringTypeName;
+        StandardFunction = standardFunction;
     }
 
     public int Id { get; }
@@ -61,4 +65,11 @@ public sealed class NativeFunctionDescriptor
     public string Signature => Interface?.FormatSignature(Name) ?? $"{Name}(...)";
 
     internal FletNativeFunction Implementation { get; }
+
+    /// <summary>
+    /// Which standard-library global this is, or <see cref="FletStandardFunction.None"/>. Only the standard
+    /// module can set it, so a host module that registers its own <c>min</c> or <c>Int</c> is never mistaken
+    /// for one: the compiler types these calls and typed IL lowers them by this tag, not by name.
+    /// </summary>
+    internal FletStandardFunction StandardFunction { get; }
 }

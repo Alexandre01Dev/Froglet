@@ -5,11 +5,12 @@ namespace Froglet.Hosting;
 
 public struct FletCallContext
 {
-    internal FletCallContext(FletHost host, string filePath, TextSpan span)
+    internal FletCallContext(FletHost host, string filePath, TextSpan span, IFletObjectRuntime? runtime = null)
     {
         Host = host;
         FilePath = filePath;
         Span = span;
+        Runtime = runtime;
     }
 
     public FletHost Host { get; }
@@ -17,6 +18,12 @@ public struct FletCallContext
     public string FilePath { get; }
 
     public TextSpan Span { get; }
+
+    /// <summary>
+    /// The backend running the call, when it lent itself: the virtual machine or a typed IL module. A native
+    /// that builds a collection needs it, because a collection's identity comes from the runtime that owns it.
+    /// </summary>
+    internal IFletObjectRuntime? Runtime { get; }
 
     /// <summary>Registers a CLR object instance and returns its opaque Froglet native-object value.</summary>
     public FletValue RegisterNativeObject<T>(string typeName, T value) where T : class =>
