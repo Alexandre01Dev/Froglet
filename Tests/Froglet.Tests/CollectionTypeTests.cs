@@ -530,17 +530,20 @@ public sealed partial class CollectionTypeTests
     }
 
     [Fact]
-    public void NativeCBackend_RefusesEveryNewCollectionWithAReason()
+    public void NativeCBackend_EmitsTheTypedCollectionsAndRefusesTheirBareForms()
     {
-        string[] kernels =
+        // The typed collections are native now: CBackendTests.Collections compares them with the virtual
+        // machine. The bare gradual forms hold elements of any kind, which a native collection, stored by its
+        // element type, has no layout for, so they are refused with a reason.
+        (string Kernel, bool Native)[] kernels =
         [
-            "fun kernel(n: Int): Int { Set<Int> s = Set<Int>(); s.add(n); return s.length; }",
-            "fun kernel(n: Int): Int { Deque<Int> d = Deque<Int>(); d.pushBack(n); return d.popFront(); }",
-            "fun kernel(n: Int): Int { PriorityQueue<Int> q = PriorityQueue<Int>(); q.push(n, n); return q.pop(); }"
-            // List.pop() and List.last are native now: CBackendObjectTests compares them with the virtual
-            // machine, FLET2507 on an empty list included.
+            ("fun kernel(n: Int): Int { Set<Int> s = Set<Int>(); s.add(n); return s.length; }", true),
+            ("fun kernel(n: Int): Int { Deque<Int> d = Deque<Int>(); d.pushBack(n); return d.popFront(); }", true),
+            ("fun kernel(n: Int): Int { PriorityQueue<Int> q = PriorityQueue<Int>(); q.push(n, n); return q.pop(); }", true),
+            ("fun kernel(n: Int): Int { var s = Set(); s.add(n); return s.length; }", false),
+            ("fun kernel(n: Int): Int { var d = Deque(); d.pushBack(n); return d.length; }", false)
         ];
-        foreach (string kernel in kernels)
+        foreach ((string kernel, bool native) in kernels)
         {
             FletCompilationResult compilation = FletCompilation
                 .Create($"{kernel}\nvar unused = kernel(1);", "backend.flet")
@@ -548,8 +551,9 @@ public sealed partial class CollectionTypeTests
             Assert.True(compilation.IsSuccess, FormatDiagnostics(compilation));
 
             FletCCompilationResult emitted = new FletCCompiler(compilation.Module!).CompileFunction("kernel");
-            Assert.False(emitted.IsSuccess, kernel);
-            Assert.StartsWith("FLETC15", emitted.FailureReason!.Code);
+            Assert.True(emitted.IsSuccess == native, $"{kernel}: {emitted.FailureReason}");
+            if (!native)
+                Assert.StartsWith("FLETC15", emitted.FailureReason!.Code);
         }
     }
 

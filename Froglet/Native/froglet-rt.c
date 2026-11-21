@@ -139,7 +139,23 @@ static uint8_t *froglet_state_of(void *cell, uint8_t type) {
         case FROGLET_FUNCTION:
             return &((FrogletClosure *)cell)->collector;
         case FROGLET_MAP:
+        case FROGLET_SET: /* a set is a map cell without values */
             return &((FrogletMap *)cell)->collector;
+        case FROGLET_DEQUE:
+            return &((FrogletDeque *)cell)->collector;
+        case FROGLET_PRIORITY_QUEUE:
+            return &((FrogletPriorityQueue *)cell)->collector;
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP:
+            return &((FrogletSortedTree *)cell)->collector;
+        /* Never on a cycle — the backend refuses a persistent collection whose type could be — but a cell all the
+         * same, with a colour byte of its own. */
+        case FROGLET_SLOT_MAP:
+            return &((FrogletSlotMap *)cell)->collector;
+        case FROGLET_PERSISTENT_LIST:
+            return &((FrogletPersistentList *)cell)->collector;
+        case FROGLET_PERSISTENT_MAP:
+            return &((FrogletPersistentMap *)cell)->collector;
         default:
             return &((FrogletCell *)cell)->collector;
     }
@@ -164,6 +180,48 @@ static void froglet_visit_value(FrogletValue value, bool cyclic_only, FrogletVis
     bool cyclic = (value.auxiliary & FROGLET_AUX_CYCLIC) != 0;
     if (cyclic == cyclic_only)
         visit(context, value.payload.reference, value.kind);
+}
+
+/*
+ * A sorted collection's counted keys, values and separators, node by node. A separator counts the String it
+ * copies, so a dead tree's separators are released with its keys; a key or a separator is never on a cycle —
+ * an Int or a String — and only a value of any kind can be.
+ */
+static void froglet_visit_sorted(FrogletSortedNode *node, const FrogletSortedDef *definition, bool cyclic_only,
+        FrogletVisit visit, void *context) {
+    bool keys = froglet_sorted_counted_keys(definition);
+    if (node->leaf) {
+        bool values = froglet_sorted_counted_values(definition);
+        for (int32_t index = 0; index < node->count; index++) {
+            FrogletValue part;
+            if (keys) {
+                memcpy(&part, froglet_sorted_key(node, definition, index), sizeof part);
+                froglet_visit_value(part, cyclic_only, visit, context);
+            }
+            if (values) {
+                memcpy(&part, froglet_sorted_value(node, definition, index), sizeof part);
+                froglet_visit_value(part, cyclic_only, visit, context);
+            }
+        }
+        return;
+    }
+    for (int32_t index = 0; index < node->count; index++) {
+        if (keys && index + 1 < node->count) {
+            FrogletValue separator;
+            memcpy(&separator, froglet_sorted_key(node, definition, index), sizeof separator);
+            froglet_visit_value(separator, cyclic_only, visit, context);
+        }
+        froglet_visit_sorted(froglet_sorted_children(node, definition)[index], definition, cyclic_only, visit, context);
+    }
+}
+
+/* A sorted collection's nodes given back, nothing more: their counts have been dealt with. */
+static void froglet_free_sorted_nodes(FrogletSortedNode *node, const FrogletSortedDef *definition) {
+    if (!node->leaf) {
+        for (int32_t index = 0; index < node->count; index++)
+            froglet_free_sorted_nodes(froglet_sorted_children(node, definition)[index], definition);
+    }
+    free(node);
 }
 
 static void froglet_visit_children(
@@ -206,6 +264,49 @@ static void froglet_visit_children(
             }
             return;
         }
+        case FROGLET_DEQUE: {
+            FrogletDeque *deque = (FrogletDeque *)cell;
+            if (!deque->definition->holds_references)
+                return;
+            for (int64_t position = 0; position < deque->count; position++) {
+                FrogletValue item;
+                memcpy(&item, froglet_deque_at(deque, deque->definition, position), sizeof item);
+                froglet_visit_value(item, cyclic_only, visit, context);
+            }
+            return;
+        }
+        case FROGLET_SLOT_MAP: {
+            FrogletSlotMap *slots = (FrogletSlotMap *)cell;
+            if (!slots->definition->holds_references)
+                return;
+            for (int64_t position = 0; position < slots->count; position++) {
+                FrogletValue item;
+                memcpy(&item, froglet_slots_at(slots, slots->definition, position), sizeof item);
+                froglet_visit_value(item, cyclic_only, visit, context);
+            }
+            return;
+        }
+        case FROGLET_PRIORITY_QUEUE: {
+            FrogletPriorityQueue *queue = (FrogletPriorityQueue *)cell;
+            const FrogletQueueDef *definition = queue->definition;
+            if (!definition->item->holds_references)
+                return;
+            for (int64_t index = 0; index < queue->count; index++) {
+                FrogletValue item;
+                memcpy(&item, froglet_queue_entry(queue->entries, definition, index) + definition->item_offset,
+                    sizeof item);
+                froglet_visit_value(item, cyclic_only, visit, context);
+            }
+            return;
+        }
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP: {
+            FrogletSortedTree *tree = (FrogletSortedTree *)cell;
+            if (tree->root != NULL)
+                froglet_visit_sorted(tree->root, tree->definition, cyclic_only, visit, context);
+            return;
+        }
+        case FROGLET_SET: /* a set is a map cell without values: its keys are visited below */
         case FROGLET_MAP: {
             /* A live entry's key and value, when the layout counts them: Strings and values of any kind. */
             FrogletMap *map = (FrogletMap *)cell;
@@ -256,9 +357,39 @@ static void froglet_free_cell(void *cell, uint8_t type) {
                 froglet_closure_size(((FrogletClosure *)cell)->definition->capture_count));
             return;
         case FROGLET_MAP:
+        case FROGLET_SET:
             /* NULL already when the map's count reached zero while it was listed; froglet_release_map. */
             free(((FrogletMap *)cell)->entries);
             froglet_cell_give_back(cell, sizeof(FrogletMap));
+            return;
+        /* The same for the other collections: their storage is NULL already if they died while listed. */
+        case FROGLET_DEQUE:
+            free(((FrogletDeque *)cell)->items);
+            froglet_cell_give_back(cell, sizeof(FrogletDeque));
+            return;
+        case FROGLET_PRIORITY_QUEUE:
+            free(((FrogletPriorityQueue *)cell)->entries);
+            froglet_cell_give_back(cell, sizeof(FrogletPriorityQueue));
+            return;
+        case FROGLET_SORTED_SET:
+        case FROGLET_SORTED_MAP: {
+            FrogletSortedTree *tree = (FrogletSortedTree *)cell;
+            if (tree->root != NULL)
+                froglet_free_sorted_nodes(tree->root, tree->definition);
+            froglet_cell_give_back(cell, sizeof(FrogletSortedTree));
+            return;
+        }
+        case FROGLET_SLOT_MAP:
+            froglet_slots_free_storage((FrogletSlotMap *)cell);
+            froglet_cell_give_back(cell, sizeof(FrogletSlotMap));
+            return;
+        /* A persistent collection only ever reaches here having died while listed: its nodes are gone already. */
+        case FROGLET_PERSISTENT_LIST:
+            froglet_cell_give_back(cell, sizeof(FrogletPersistentList));
+            return;
+        case FROGLET_PERSISTENT_MAP:
+            free(((FrogletPersistentMap *)cell)->flattened);
+            froglet_cell_give_back(cell, sizeof(FrogletPersistentMap));
             return;
         default:
             froglet_cell_give_back(cell, sizeof(FrogletCell));
@@ -349,6 +480,8 @@ void froglet_release_dead(FrogletValue value) {
             froglet_release_text_or_map(value);
             return;
         default:
+            if (FROGLET_IS_COLLECTION_KIND(value.kind))
+                froglet_release_collection(value);
             return;
     }
 }

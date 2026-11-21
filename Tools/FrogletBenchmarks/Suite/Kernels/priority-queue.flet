@@ -1,0 +1,24 @@
+// A `PriorityQueue<Int>` kept at 128 items: each step pushes an item whose priority comes from a linear
+// congruential generator, often tying with an earlier one, and pops the lowest once full. Then drained.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    PriorityQueue<Int> queue = PriorityQueue<Int>();
+    Int checksum = 0;
+    Int seed = 12345;
+    Int index = 0;
+    while (index < iterations) {
+        seed = (seed * 1103515245 + 12345) % 2147483648;
+        queue.push(index, seed % 1000);
+        if (queue.length > 128) {
+            checksum += queue.pop();
+        }
+        index += 1;
+    }
+    while (queue.length > 0) {
+        checksum += queue.pop() % 1000;
+    }
+    return checksum;
+}
+
+Int checksum = kernel(iterationCount);

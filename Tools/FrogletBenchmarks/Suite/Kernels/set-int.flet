@@ -1,0 +1,28 @@
+// A `Set<Int>` of up to 4 096 values: each step adds a value, tests another, and every fifth step removes one,
+// so the table keeps finding tombstones and compacting. Then iterated.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    Set<Int> seen = Set<Int>();
+    Int checksum = 0;
+    Int index = 0;
+    while (index < iterations) {
+        Int value = (index * 7919) % 4096;
+        if (seen.add(value)) {
+            checksum += value;
+        }
+        if (seen.contains(value / 2)) {
+            checksum += 1;
+        }
+        if (index % 5 == 0) {
+            seen.remove((index * 31) % 4096);
+        }
+        index += 1;
+    }
+    for (value in seen) {
+        checksum += value;
+    }
+    return checksum + seen.length;
+}
+
+Int checksum = kernel(iterationCount);

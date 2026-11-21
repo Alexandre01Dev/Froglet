@@ -101,6 +101,9 @@ internal static partial class CValueModel
         bool AnyKeys = false,
         bool AnyValues = false)
     {
+        /// <summary>A Set's table: entries with a key and no value.</summary>
+        internal bool NoValues { get; init; }
+
         /// <summary>String keys, held as counted values and compared ordinally.</summary>
         internal bool TextKeys => KeyCType == "FrogletValue" && !AnyKeys;
 
@@ -201,9 +204,13 @@ internal static partial class CValueModel
     internal static bool IsBareList(ListElement? element) =>
         element is not null && element.DefinitionName == BareListElement.DefinitionName;
 
-    /// <summary>A map type's entry struct and static definition, as C.</summary>
-    internal static string RenderMapDefinition(MapLayout layout) =>
-        $"typedef struct {layout.EntryName} {{ uint32_t hash; {layout.KeyCType} key; {layout.ValueCType} value; }} " +
+    /// <summary>A map type's entry struct and static definition, as C; a Set's has no value.</summary>
+    internal static string RenderMapDefinition(MapLayout layout) => layout.NoValues
+        ? $"typedef struct {layout.EntryName} {{ uint32_t hash; {layout.KeyCType} key; }} {layout.EntryName};\n" +
+          $"FROGLET_MAYBE_UNUSED static const FrogletMapDef {layout.DefinitionName} = {{ \"{layout.DisplayName}\", " +
+          $"{layout.KeyKind}, FROGLET_NULL, (uint16_t)sizeof({layout.EntryName}), " +
+          $"(uint16_t)offsetof({layout.EntryName}, key), 0 }};"
+        : $"typedef struct {layout.EntryName} {{ uint32_t hash; {layout.KeyCType} key; {layout.ValueCType} value; }} " +
         $"{layout.EntryName};\n" +
         $"FROGLET_MAYBE_UNUSED static const FrogletMapDef {layout.DefinitionName} = {{ \"{layout.DisplayName}\", " +
         $"{layout.KeyKind}, {layout.ValueKind}, (uint16_t)sizeof({layout.EntryName}), " +

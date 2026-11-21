@@ -372,6 +372,298 @@ internal static class CSharpCounterparts
         }
     }
 
+    internal static class DequeBothEnds
+    {
+        // .NET has no double-ended queue, so this is the ring buffer a C# programmer would write for one.
+        private sealed class Ring
+        {
+            private long[] _items = new long[4];
+            private int _head;
+
+            public int Count { get; private set; }
+
+            public void PushBack(long value)
+            {
+                Grow();
+                _items[(_head + Count) & (_items.Length - 1)] = value;
+                Count++;
+            }
+
+            public void PushFront(long value)
+            {
+                Grow();
+                _head = (_head - 1) & (_items.Length - 1);
+                _items[_head] = value;
+                Count++;
+            }
+
+            public long PopFront()
+            {
+                long value = _items[_head];
+                _head = (_head + 1) & (_items.Length - 1);
+                Count--;
+                return value;
+            }
+
+            public long PopBack()
+            {
+                Count--;
+                return _items[(_head + Count) & (_items.Length - 1)];
+            }
+
+            private void Grow()
+            {
+                if (Count < _items.Length)
+                    return;
+                long[] grown = new long[_items.Length * 2];
+                for (int index = 0; index < Count; index++)
+                    grown[index] = _items[(_head + index) & (_items.Length - 1)];
+                _items = grown;
+                _head = 0;
+            }
+        }
+
+        internal static long Run(int iterations)
+        {
+            Ring queue = new();
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                queue.PushBack(index);
+                if (index % 3 == 0)
+                    queue.PushFront(index * 2);
+                if (queue.Count > 64)
+                    checksum += queue.PopFront() - queue.PopBack() % 7;
+            }
+            while (queue.Count > 0)
+                checksum += queue.PopFront();
+            return checksum;
+        }
+    }
+
+    internal static class PriorityQueueTies
+    {
+        internal static long Run(int iterations)
+        {
+            // Ties pop first in first out in Froglet, so the priority carries a sequence number here too.
+            PriorityQueue<long, (double Priority, long Sequence)> queue = new();
+            long sequence = 0;
+            long checksum = 0;
+            long seed = 12345;
+            for (long index = 0; index < iterations; index++)
+            {
+                seed = (seed * 1103515245 + 12345) % 2147483648;
+                queue.Enqueue(index, (seed % 1000, sequence++));
+                if (queue.Count > 128)
+                    checksum += queue.Dequeue();
+            }
+            while (queue.Count > 0)
+                checksum += queue.Dequeue() % 1000;
+            return checksum;
+        }
+    }
+
+    internal static class SetInt
+    {
+        internal static long Run(int iterations)
+        {
+            HashSet<long> seen = [];
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                long value = index * 7919 % 4096;
+                if (seen.Add(value))
+                    checksum += value;
+                if (seen.Contains(value / 2))
+                    checksum += 1;
+                if (index % 5 == 0)
+                    seen.Remove(index * 31 % 4096);
+            }
+            foreach (long value in seen)
+                checksum += value;
+            return checksum + seen.Count;
+        }
+    }
+
+    internal static class SortedMapInt
+    {
+        internal static long Run(int iterations)
+        {
+            // .NET's ordered map is a red-black tree; its floor is GetViewBetween's Max, an O(log n) view.
+            SortedDictionary<long, long> scores = [];
+            SortedSet<long> keys = [];
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                long key = index * 7919 % 4096;
+                scores[key] = index;
+                keys.Add(key);
+                checksum += scores.TryGetValue(index * 31 % 4096, out long read) ? read : 0;
+                long probe = index * 13 % 4096;
+                checksum += keys.Count > 0 && keys.Min <= probe ? keys.GetViewBetween(keys.Min, probe).Max : -1;
+                if (index % 3 == 0)
+                {
+                    long removed = index * 17 % 4096;
+                    scores.Remove(removed);
+                    keys.Remove(removed);
+                }
+            }
+            foreach ((long key, long value) in scores)
+                checksum += key * value;
+            return checksum;
+        }
+    }
+
+    internal static class PersistentListInt
+    {
+        internal static long Run(int iterations)
+        {
+            System.Collections.Immutable.ImmutableList<long> current = System.Collections.Immutable.ImmutableList<long>.Empty;
+            for (long index = 0; index < 4096; index++)
+                current = current.Add(index);
+            System.Collections.Immutable.ImmutableList<long> saved = current;
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                int position = (int)(index * 7919 % 4096);
+                current = current.SetItem(position, index);
+                checksum += current[(int)(index * 31 % 4096)] + saved[position];
+                if (index % 64 == 0)
+                    saved = current;
+            }
+            return checksum + current.Count;
+        }
+    }
+
+    internal static class PersistentMapInt
+    {
+        internal static long Run(int iterations)
+        {
+            System.Collections.Immutable.ImmutableDictionary<long, long> current =
+                System.Collections.Immutable.ImmutableDictionary<long, long>.Empty;
+            System.Collections.Immutable.ImmutableDictionary<long, long> saved = current;
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                long key = index * 7919 % 2048;
+                current = current.SetItem(key, index);
+                checksum += current.TryGetValue(index * 31 % 2048, out long read) ? read : 0;
+                checksum += saved.TryGetValue(key, out long old) ? old : 0;
+                if (index % 4 == 0)
+                    current = current.Remove(index * 13 % 2048);
+                if (index % 64 == 0)
+                    saved = current;
+            }
+            return checksum + current.Count;
+        }
+    }
+
+    internal static class SlotMapInt
+    {
+        // .NET has no slot map; this is the one a C# programmer writes for entities.
+        private sealed class Slots
+        {
+            private long[] _values = new long[4];
+            private int[] _slotOfValue = new int[4];
+            private uint[] _generations = new uint[4];
+            private int[] _dense = new int[4];
+            private int[] _nextFree = new int[4];
+            private int _slotCount;
+            private int _freeHead = -1;
+
+            public int Count { get; private set; }
+
+            public long Insert(long value)
+            {
+                if (Count == _values.Length)
+                {
+                    Array.Resize(ref _values, _values.Length * 2);
+                    Array.Resize(ref _slotOfValue, _slotOfValue.Length * 2);
+                }
+                int slot;
+                if (_freeHead >= 0)
+                {
+                    slot = _freeHead;
+                    _freeHead = _nextFree[slot];
+                }
+                else
+                {
+                    if (_slotCount == _generations.Length)
+                    {
+                        Array.Resize(ref _generations, _generations.Length * 2);
+                        Array.Resize(ref _dense, _dense.Length * 2);
+                        Array.Resize(ref _nextFree, _nextFree.Length * 2);
+                    }
+                    slot = _slotCount++;
+                    _generations[slot] = 1;
+                }
+                _values[Count] = value;
+                _slotOfValue[Count] = slot;
+                _dense[slot] = Count;
+                Count++;
+                return (long)((ulong)_generations[slot] << 32 | (uint)slot);
+            }
+
+            public bool TryGet(long handle, out long value)
+            {
+                int slot = (int)(handle & 0xFFFFFFFF);
+                value = 0;
+                if (handle <= 0 || (uint)slot >= (uint)_slotCount || _generations[slot] != (uint)((ulong)handle >> 32) ||
+                    _dense[slot] < 0)
+                    return false;
+                value = _values[_dense[slot]];
+                return true;
+            }
+
+            public void Remove(long handle)
+            {
+                int slot = (int)(handle & 0xFFFFFFFF);
+                if (handle <= 0 || (uint)slot >= (uint)_slotCount || _generations[slot] != (uint)((ulong)handle >> 32) ||
+                    _dense[slot] < 0)
+                    return;
+                int position = _dense[slot];
+                int last = --Count;
+                if (position != last)
+                {
+                    _values[position] = _values[last];
+                    int moved = _slotOfValue[last];
+                    _slotOfValue[position] = moved;
+                    _dense[moved] = position;
+                }
+                _generations[slot]++;
+                _dense[slot] = -1;
+                _nextFree[slot] = _freeHead;
+                _freeHead = slot;
+            }
+
+            public long Sum()
+            {
+                long sum = 0;
+                for (int position = 0; position < Count; position++)
+                    sum += _values[position];
+                return sum;
+            }
+        }
+
+        internal static long Run(int iterations)
+        {
+            Slots slots = new();
+            List<long> handles = [];
+            int oldest = 0;
+            long checksum = 0;
+            for (long index = 0; index < iterations; index++)
+            {
+                handles.Add(slots.Insert(index));
+                long probe = handles[(int)(index * 7 % handles.Count)];
+                if (slots.TryGet(probe, out long value))
+                    checksum += value;
+                if (slots.Count > 1024)
+                    slots.Remove(handles[oldest++]);
+            }
+            return checksum + slots.Sum() + slots.Count;
+        }
+    }
+
     internal static class FloatMath
     {
         internal static double Run(int iterations)

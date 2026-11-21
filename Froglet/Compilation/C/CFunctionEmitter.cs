@@ -470,7 +470,8 @@ internal sealed partial class CFunctionEmitter(
                 name.StartsWith("vl", StringComparison.Ordinal);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
-                .AppendLine(cType == "FrogletValue" ? " = froglet_null();" : IsStructType(cType) ? " = {0};" : " = 0;");
+                .AppendLine(cType == "FrogletValue" ? " = froglet_null();" :
+                    IsStructType(cType) || cType.EndsWith("_entry", StringComparison.Ordinal) ? " = {0};" : " = 0;");
         }
 
         if (ByValueReturn >= 0)

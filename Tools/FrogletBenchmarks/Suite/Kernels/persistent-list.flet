@@ -1,0 +1,28 @@
+// A `PersistentList<Int>` grown to 4 096 elements by `add`; then each step replaces an element of the newest
+// version with `set`, reads one back from it and one from a version saved earlier, and every 64 steps saves the
+// newest. Every version shares all but one path of nodes with the one it was made from.
+// A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+fun kernel(iterations: Int): Int {
+    PersistentList<Int> current = PersistentList<Int>();
+    Int index = 0;
+    while (index < 4096) {
+        current = current.add(index);
+        index += 1;
+    }
+    PersistentList<Int> saved = current;
+    Int checksum = 0;
+    index = 0;
+    while (index < iterations) {
+        Int position = (index * 7919) % 4096;
+        current = current.set(position, index);
+        checksum += current[(index * 31) % 4096] + saved[position];
+        if (index % 64 == 0) {
+            saved = current;
+        }
+        index += 1;
+    }
+    return checksum + current.length;
+}
+
+Int checksum = kernel(iterationCount);

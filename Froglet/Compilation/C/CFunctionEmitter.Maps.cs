@@ -88,6 +88,18 @@ internal sealed partial class CFunctionEmitter
         }
         if (layout.TextKeys && type.IsString)
             return key;
+        // A String a contract typed — a record's String field, read as a dynamic value — is read out with its kind
+        // checked, which only fails on a compiler bug, into a variable so the check is honoured before the probe.
+        if (layout.TextKeys && type.DynamicTypeName == FletTypeFacts.String && cType == "FrogletValue")
+        {
+            if (!TryConvert(key!, type, IlValueType.String, out string? text, out reason))
+                return null;
+            string variable = $"flet_key{_keyConversions++}";
+            Declare(variable, "FrogletValue", owned: false);
+            _body.Append("    ").Append(variable).Append(" = ").Append(text).AppendLine(";");
+            EmitStatusCheck();
+            return variable;
+        }
         if (!layout.TextKeys && cType == "int64_t")
             return key;
         if (!layout.TextKeys && CValueModel.WidenedCType(cType) == "int64_t")
@@ -103,6 +115,11 @@ internal sealed partial class CFunctionEmitter
     /// value is refused. Strings, scalars, lists (whose elements are scalars or records of them) and records
     /// whose fields all reach no map cannot.
     /// </summary>
+    private int _keyConversions;
+
+    /// <summary>The C name of the slot at a depth, which an earlier peek of it already declared.</summary>
+    private string PeekName(FlowState state, int depth) => TryPeek(state, depth, out string? name, out _) ? name! : "0";
+
     private bool CanReachMap(IlValueType type, int depth = 0)
     {
         // native-objects: with the object model, a map that can be on a cycle is marked and traced by the cycle
@@ -527,6 +544,18 @@ internal sealed partial class CFunctionEmitter
                 }
                 string slot = RememberedLookupAt(receiver, receiver + 1) ?? EmitFind(index, map!, layout, key);
                 RememberLookupAt(receiver, receiver + 1, slot);
+                // A fallback of exactly the value type keeps the result that type, as the lowering typed it: the
+                // count `counts[word] = counts.get(word, 0) + 1` adds to is an int64_t, not a box.
+                if (arguments == 2 && TryGetPushedType(index, out IlValueType pushed, out _) && pushed == layout.ValueType &&
+                    !IsDynamicValue(pushed) &&
+                    TryConvert(PeekName(state, receiver + 2), Effective(state, receiver + 2), layout.ValueType,
+                        out string? typedFallback, out _))
+                {
+                    ForgetSlot(receiver);
+                    return TryStore(index, receiver,
+                        $"({slot} >= 0 ? {Entries(map!, layout)}[{slot}].value : {typedFallback})", layout.ValueType,
+                        owned: false, out reason);
+                }
                 string found = BoxedMapValue($"{Entries(map!, layout)}[{slot}].value", layout);
                 ForgetSlot(receiver);
                 return TryStore(index, receiver, $"({slot} >= 0 ? {found} : {fallback})", IlValueType.Dynamic,
