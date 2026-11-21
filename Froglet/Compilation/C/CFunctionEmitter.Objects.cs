@@ -183,6 +183,10 @@ internal sealed partial class CFunctionEmitter
             case OpCode.CopyValue when IsStructType(Effective(state, depth - 1)):
                 return TryEmitStructCopy(index, state, depth, out reason);
 
+            case OpCode.CheckType when module.Constants[instruction.Operand] is { Kind: FletValueKind.String } voidName &&
+                                       voidName.AsString() == FletTypeFacts.Void:
+                return TryEmitVoidCheck(state, depth, out reason);
+
             case OpCode.CheckType:
                 return TryEmitObjectTypeCheck(index, instruction, state, depth, out reason);
 
@@ -214,28 +218,108 @@ internal sealed partial class CFunctionEmitter
                 return TryEmitHookedEquality(index, instruction, state, depth, out reason);
 
             case OpCode.CallNative when nativeFunctionName?.Invoke(instruction.Operand) is "std.str" or "std.print" &&
-                                        DisplaysAnObject(state, depth, instruction.Operand2) &&
-                                        !objects!.EveryInstanceHasToString:
-                // The virtual machine displays a class instance as its name and identity number, or through its
-                // `toString` hook: the number counts every list and map the program made, which C does not keep.
-                // native-strings-maps: when every class has the hook, the runtime displays through it.
-                reason = ObjectsUnsupported("the display of a value that can be a class instance");
+                                        DisplaysAnObject(state, depth, instruction.Operand2):
+                // The virtual machine displays a class instance through its `toString` hook, which the native
+                // display runs too, or else as its name and identity number: the number counts every list and
+                // map the program made, which C does not keep. A value that is always such an instance is
+                // refused here; one that may be stops the program with FLET9032 when it is.
+                reason = ObjectsUnsupported("the display of a class instance without a `toString` hook");
                 return false;
+
+            case OpCode.CreateList when instruction.Operand == 0 && index + 1 < typed.EndPoint &&
+                                        !_labels.Contains(index + 1) &&
+                                        module.Instructions[index + 1].OpCode == OpCode.StoreReferenceDiscard &&
+                                        _fieldReferences.TryGetValue(depth - 1, out FieldReference? listField) &&
+                                        FieldListElement(listField) is { } fieldElement:
+                return TryEmitEmptyListIntoField(index, depth, listField, fieldElement, out reason);
 
             default:
                 return null;
         }
     }
 
+    /// <summary>
+    /// An argument whose conversion to its parameter can fail, evaluated into a variable of its own and
+    /// checked before the call: the virtual machine fails at the call site, so the callee must not run with
+    /// the failure pending — it would run on a value the conversion could not make, and print, or crash.
+    /// </summary>
+    private string HoistFallibleArgument(string converted, IlValueType parameter, string site)
+    {
+        string name = $"a{_hoistedArguments++}_{site}";
+        Declare(name, CValueModel.TryGetCType(module, parameter)!, owned: false);
+        _body.Append("    ").Append(name).Append(" = ").Append(converted).AppendLine(";");
+        EmitStatusCheck();
+        return name;
+    }
+
+    private int _hoistedArguments;
+
+    /// <summary>
+    /// An instance of a class extending Error where an Error value is expected: the native Error is a code, a
+    /// message and a site, with nowhere to keep the object an `is` or a field read would need again, so the
+    /// conversion is refused rather than failing at run time where the virtual machine succeeds.
+    /// </summary>
+    private bool? TryConvertErrorObject(string expression, IlValueType source, IlValueType target, out string? converted,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        converted = null;
+        if (CValueModel.TryGetCType(module, target) != CValueModel.ErrorCType ||
+            CObjectModel.TryResolveClass(module, source.DynamicTypeName) is not { IsStruct: false } definition)
+            return null;
+        if (!CObjectModel.IsErrorClass(definition) || source.DynamicTypeName!.EndsWith('?'))
+        {
+            reason = ObjectsUnsupported($"an instance of '{definition.Name}' where an Error value is expected");
+            return false;
+        }
+        // The instance is kept with the Error made from it (froglet_error_of_object), which every catch and
+        // throw of this unit must then carry whole.
+        _sumConversions.Add(CValueModel.ErrorDetailsUse);
+        converted = $"froglet_error_of_object({expression}, -1, 0, 0, status)";
+        return true;
+    }
+
+    /// <summary>
+    /// `throw` of an instance of a class extending Error: the interpreter throws the instance, with the code and
+    /// message its fields give, or its class name; a catch receives the instance again.
+    /// </summary>
+    private bool? TryEmitThrowErrorObject(FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        IlValueType thrown = Effective(state, depth - 1);
+        if (objects is null || thrown.DynamicTypeName is not { } name || name.EndsWith('?') ||
+            CObjectModel.TryResolveClass(module, name) is not { } definition || !CObjectModel.IsErrorClass(definition))
+            return null;
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        _sumConversions.Add(CValueModel.ErrorDetailsUse);
+        _body.Append("    FLET_THROW(status, froglet_error_of_object(").Append(value).AppendLine(", -1, 0, 0, status));");
+        _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
+        return true;
+    }
+
+    /// <summary>
+    /// A receiver as a dynamic value. A variable held as anything else — an Error value narrowed by `is` to an
+    /// error class, a C scalar — is never an instance at run time, so the receiver check that follows fails, as
+    /// the virtual machine's does, on null instead of on a value of another C type.
+    /// </summary>
+    private string ObjectReceiver(string receiver) =>
+        !_declarations.TryGetValue(receiver, out string? cType) || cType == "FrogletValue" ? receiver
+        : cType == CValueModel.ErrorCType ? $"froglet_error_object_value({receiver})"
+        : "froglet_null()";
+
     private bool DisplaysAnObject(FlowState state, int depth, int arguments)
     {
         for (int argument = depth - arguments; argument < depth; argument++)
         {
-            if (objects!.CanHoldObject(Effective(state, argument).DynamicTypeName))
+            if (objects!.DisplayAlwaysNeedsIdentity(Effective(state, argument).DynamicTypeName))
                 return true;
         }
         return false;
     }
+
+    /// <summary>Whether the module declares a class extending Error, so an Error value may be an instance.</summary>
+    private bool HasErrorClasses => objects is not null && module.Classes.Any(CObjectModel.IsErrorClass);
 
     private bool HasObjectHooks => module.Classes.Any(definition =>
         definition.FindMethod("equals") is not null || definition.FindMethod("hashCode") is not null);
@@ -472,6 +556,38 @@ internal sealed partial class CFunctionEmitter
     }
 
     /// <summary>The lvalue of a field reference's field.</summary>
+    /// <summary>The element of the list a field holds, by its contract: `var items: List&lt;Int&gt;`.</summary>
+    private CValueModel.ListElement? FieldListElement(FieldReference field)
+    {
+        if (field.IsStruct || field.CType != "FrogletValue" || field.Contract is not { } contract)
+            return null;
+        return CValueModel.TryGetListElement(module, contract.EndsWith('?') ? contract[..^1] : contract);
+    }
+
+    /// <summary>
+    /// `this.items = List&lt;Int&gt;()`: an empty list, born `List&lt;Any&gt;`, stored straight into a field
+    /// whose contract is a list type. No check comes between them to type it, as one does after a local's
+    /// `List&lt;Int&gt; values = []`, so the field's contract does: the list is made with the field's element
+    /// type and stored there in one step, the store fused.
+    /// </summary>
+    private bool TryEmitEmptyListIntoField(int index, int depth, FieldReference field, CValueModel.ListElement element,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        UseList(element);
+        string scratch = Scratch(depth);
+        _body.Append("    froglet_move(&").Append(scratch).Append(", froglet_list_new(&").Append(element.DefinitionName)
+            .AppendLine(", 0, status));");
+        EmitStatusCheck();
+        _body.Append("    froglet_move(&").Append(FieldLvalue(field)).Append(", froglet_take(&").Append(scratch)
+            .AppendLine("));");
+        _fieldReferences.Remove(depth - 1);
+        ForgetSlot(depth - 1);
+        ForgetObjectSlot(depth - 1);
+        _fused.Add(index + 1);
+        return true;
+    }
+
     private static string FieldLvalue(FieldReference field) => field.IsStruct
         ? $"{field.Target}.{CObjectModel.FieldName(field.FieldIndex)}"
         : $"FROGLET_FIELD({field.Target}, {field.CType}, {CObjectModel.ClassCellName(field.ClassId)}, " +
@@ -627,6 +743,10 @@ internal sealed partial class CFunctionEmitter
                 continue;
             _body.Append("    ").Append(ObjectFieldLvalue(scratch, definition.Id, field, cType)).Append(" = ")
                 .Append(value).AppendLine(";");
+            // An empty collection is allocated, which can fail; the object in the scratch slot is released
+            // at the epilogue with what it already holds.
+            if (definition.Fields[field].DefaultKind != FletFieldDefaultKind.Value)
+                EmitStatusCheck();
         }
         return TryStoreOwnedFromScratch(index, depth, scratch, out reason);
     }
@@ -643,6 +763,24 @@ internal sealed partial class CFunctionEmitter
         FletField field = definition.Fields[fieldIndex];
         if (field.DefaultKind != FletFieldDefaultKind.Value)
         {
+            // A field declared without a value gets an empty collection of its own type, as the virtual
+            // machine's CreateEmptyCollection makes one per instance.
+            string contract = field.RuntimeTypeName ?? field.TypeName ?? string.Empty;
+            contract = contract.EndsWith('?') ? contract[..^1] : contract;
+            if (field.DefaultKind == FletFieldDefaultKind.EmptyList && cType == "FrogletValue" &&
+                CValueModel.TryGetListElement(module, contract) is { } element)
+            {
+                UseList(element);
+                value = $"froglet_list_new(&{element.DefinitionName}, 0, status)";
+                return true;
+            }
+            if (field.DefaultKind == FletFieldDefaultKind.EmptyMap && cType == "FrogletValue" &&
+                CValueModel.TryGetMapLayout(module, contract) is { } layout)
+            {
+                UseMap(layout);
+                value = $"froglet_map_new(&{layout.DefinitionName}, status)";
+                return true;
+            }
             reason = ObjectsUnsupported($"the empty-collection default of '{definition.Name}.{field.Name}'");
             return false;
         }
@@ -743,6 +881,7 @@ internal sealed partial class CFunctionEmitter
 
         if (!TryPeek(state, depth - 1, out string? receiver, out reason))
             return false;
+        receiver = ObjectReceiver(receiver!);
         EmitObjectReceiverCheck(receiver!, definition.Id);
         string cType = CObjectModel.TryGetClassFieldCType(module, field)!;
         string access = ObjectFieldLvalue(receiver!, definition.Id, fieldIndex, cType);
@@ -826,6 +965,16 @@ internal sealed partial class CFunctionEmitter
     /// <summary>Moves the value at <paramref name="from"/> down to <paramref name="to"/>, as a store leaves it.</summary>
     private bool TryPushStoredValue(int index, FlowState state, int from, int to, out FletCFallbackReason? reason)
     {
+        // Popped right away, as a field initialisation's value is: nothing to keep, and a variable written
+        // and never read would not compile.
+        if (index + 1 < typed.EndPoint && !_labels.Contains(index + 1) &&
+            module.Instructions[index + 1].OpCode == OpCode.Pop)
+        {
+            reason = null;
+            ForgetSlot(to);
+            ForgetObjectSlot(to);
+            return true;
+        }
         IlValueType valueType = Effective(state, from);
         if (!TryPeek(state, from, out string? value, out reason))
             return false;
@@ -866,6 +1015,7 @@ internal sealed partial class CFunctionEmitter
 
         if (!TryPeek(state, receiverDepth, out string? receiver, out reason))
             return null;
+        receiver = ObjectReceiver(receiver!);
         EmitObjectReceiverCheck(receiver!, definition.Id);
         string cType = CObjectModel.TryGetClassFieldCType(module, field)!;
         if (cType.StartsWith("flet_struct_", StringComparison.Ordinal))
@@ -997,6 +1147,46 @@ internal sealed partial class CFunctionEmitter
         return sourceClass.IsAssignableTo(target);
     }
 
+    /// <summary>
+    /// The null a Void call leaves, written into its slot when the next instruction reads it rather than
+    /// discarding it — a `Void` check after `missing?.action()`. Otherwise the slot would still hold whatever
+    /// it held before the call, an argument's value.
+    /// </summary>
+    private bool TryStoreVoidResult(int index, int resultDepth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        ForgetSlot(resultDepth);
+        ForgetObjectSlot(resultDepth);
+        if (index + 1 >= typed.EndPoint || module.Instructions[index + 1].OpCode == OpCode.Pop ||
+            !TryGetPushedType(index, out IlValueType pushed, out _) || !IsDynamicValue(pushed))
+            return true;
+        return TryStore(index, resultDepth, "froglet_null()", IlValueType.Null, owned: false, out reason);
+    }
+
+    /// <summary>
+    /// A check against `Void`, which a Void call's result gets — `missing?.action()` — and which accepts only
+    /// null: FLET2005 for anything else, as IsTypeAssignableTo has it. The slot keeps its value.
+    /// </summary>
+    private bool TryEmitVoidCheck(FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        IlValueType source = Effective(state, depth - 1);
+        if (source.IsNull || source.IsVoid)
+            return true;
+        if (!IsDynamicValue(source))
+        {
+            reason = ObjectsUnsupported($"a Void check of a '{source.DisplayName}'");
+            return false;
+        }
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        _body.Append("    if (").Append(value).AppendLine(".kind != FROGLET_NULL) {");
+        _body.AppendLine("        froglet_fail(status, \"FLET2005\", \"A value of another type reached a Void check.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+        return true;
+    }
+
     private bool? TryEmitObjectTypeCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -1057,8 +1247,29 @@ internal sealed partial class CFunctionEmitter
             ForgetObjectSlot(depth - 1);
             return TryStore(index, depth - 1, same ? "true" : "false", IlValueType.Boolean, owned: false, out reason);
         }
+        if (CValueModel.TryGetCType(module, source) == CValueModel.ErrorCType && definition is { IsStruct: false } &&
+            CObjectModel.IsErrorClass(definition))
+        {
+            // An Error is an instance of this class only when one was thrown or passed as it.
+            if (!TryPeek(state, depth - 1, out string? error, out reason) || checkTable(expected) is not { } errorTable)
+            {
+                reason ??= FletCFallbackReason.UnsupportedType(expected, "runtime type test");
+                return false;
+            }
+            ForgetObjectSlot(depth - 1);
+            return TryStore(index, depth - 1,
+                objects!.AcceptsExpression(expected, errorTable, $"froglet_error_object_value({error})"),
+                IlValueType.Boolean, owned: false, out reason);
+        }
         if (!IsDynamicValue(source))
         {
+            // A value held as a C scalar, an enum or a record by value, or an Error value is never a class
+            // instance nor a function, whatever the static type says it could be.
+            if (CValueModel.TryGetCType(module, source) is not null && definition is not { IsStruct: true })
+            {
+                ForgetObjectSlot(depth - 1);
+                return TryStore(index, depth - 1, "false", IlValueType.Boolean, owned: false, out reason);
+            }
             reason = ObjectsUnsupported($"a type test of a '{source.DisplayName}' against '{expected}'");
             return false;
         }
@@ -1202,7 +1413,7 @@ internal sealed partial class CFunctionEmitter
             if (!TryConvert(value!, argumentType, parameters[argument], out string? converted, out reason))
                 return false;
             if (ConversionCanFail(argumentType, parameters[argument]))
-                EmitStatusCheck();
+                converted = HoistFallibleArgument(converted!, parameters[argument], $"{first}_{argument}");
             rendered.Append(converted).Append(", ");
         }
         arguments = rendered.ToString();
@@ -1257,13 +1468,14 @@ internal sealed partial class CFunctionEmitter
         }
 
         bool returnsValue = typed.States[index + 1 - _function.EntryPoint] is { } next && next.Stack.Count > resultDepth;
-        if (returnsValue && returned is { IsVoid: true })
+        bool voidResult = returnsValue && returned is { IsVoid: true };
+        if (voidResult)
             returnsValue = false;
         if (!returnsValue)
         {
             _body.Append("    (void)").Append(call).AppendLine(";");
             EmitStatusCheck();
-            return true;
+            return !voidResult || TryStoreVoidResult(index, resultDepth, out reason);
         }
 
         if (!TryGetPushedType(index, out IlValueType pushed, out reason))
@@ -1396,6 +1608,7 @@ internal sealed partial class CFunctionEmitter
 
         if (!TryPeek(state, receiverDepth, out string? receiver, out reason))
             return false;
+        receiver = ObjectReceiver(receiver!);
         if (!TryRenderArguments(representative, state, receiverDepth, 1, out string? rest, out reason))
             return false;
 

@@ -1913,22 +1913,8 @@ static inline int64_t froglet_map_store_slot_any(FrogletMap *map, const FrogletM
  * an instance with a hook.
  */
 
+/* The guard for `hashCode`, on bit 2 (bit 0 is `equals`, bit 1 `toString`; froglet-rt.h). */
 static inline bool froglet_enter_hash_code(FrogletValue self, const char *message, FrogletStatus *status) {
-    FrogletObject *object = froglet_as_object(self);
-    if (object->hooks & 2u) {
-        froglet_fail(status, FROGLET_HOOK_RECURSION, message);
-        return false;
-    }
-    object->hooks |= 2u;
-    return true;
-}
-
-static inline void froglet_leave_hash_code(FrogletValue self) {
-    froglet_as_object(self)->hooks &= (uint8_t)~2u;
-}
-
-/* The same guard for `toString`, which displaying an instance runs. */
-static inline bool froglet_enter_to_string(FrogletValue self, const char *message, FrogletStatus *status) {
     FrogletObject *object = froglet_as_object(self);
     if (object->hooks & 4u) {
         froglet_fail(status, FROGLET_HOOK_RECURSION, message);
@@ -1938,7 +1924,7 @@ static inline bool froglet_enter_to_string(FrogletValue self, const char *messag
     return true;
 }
 
-static inline void froglet_leave_to_string(FrogletValue self) {
+static inline void froglet_leave_hash_code(FrogletValue self) {
     froglet_as_object(self)->hooks &= (uint8_t)~4u;
 }
 
@@ -2513,35 +2499,37 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             froglet_display_leave(display);
             return;
         }
+        case FROGLET_OBJECT: {
+            /* native-objects: FormatObject — the instance enters the rendering, then its `toString` hook's
+             * result is displayed one level deeper. Without a hook the virtual machine writes the class name
+             * and an identity number, which the native runtime does not keep: the program stops instead. */
+            const FrogletObject *object = froglet_as_object(value);
+            /* An instance whose hook is running — `str(this)` inside its own `toString` — is a cycle too, though
+             * the inner display is another rendering: the interpreter's hook guard answers it with the marker. */
+            if ((object->hooks & 2u) || !froglet_display_enter(display, object)) {
+                froglet_display_append(display, "<cycle>", 7);
+                return;
+            }
+            if (object->klass->to_string == NULL) {
+                froglet_fail(display->status, "FLET9032",
+                    "The native runtime does not keep the identity number an instance displays with.");
+                display->limited = true;
+                froglet_display_leave(display);
+                return;
+            }
+            FrogletValue text = object->klass->to_string(value, display->status);
+            if (froglet_failed(display->status))
+                display->limited = true;
+            else
+                froglet_display_value(display, text, depth + 1);
+            froglet_release(&text);
+            froglet_display_leave(display);
+            return;
+        }
         case FROGLET_FUNCTION:
             /* native-objects: FletValue.ToDisplayString of any function value. */
             froglet_display_append(display, "<function>", 10);
             return;
-        case FROGLET_OBJECT: {
-            /* native-strings-maps: FormatObject, then GetObjectDisplayString through the class's `toString`:
-             * the instance is a composite of its own for the cycle check, and the hook's answer is displayed
-             * one level deeper in the same rendering. An instance without the hook shows its identity number,
-             * which the native runtime does not keep; the C backend refuses to display one. A hook that fails
-             * ends the rendering at once, as its exception ends FletValue.ToDisplayString. */
-            const FrogletObject *object = froglet_as_object(value);
-            if (object->klass->to_string == NULL) {
-                froglet_fail(display->status, FROGLET_DISPLAY_FAILED, "The native runtime cannot display this value.");
-                display->limited = true;
-                return;
-            }
-            if (!froglet_display_enter(display, object)) {
-                froglet_display_append(display, "<cycle>", 7);
-                return;
-            }
-            FrogletValue shown = object->klass->to_string(value, display->status);
-            if (froglet_failed(display->status))
-                display->limited = true;
-            else
-                froglet_display_value(display, shown, depth + 1);
-            froglet_release(&shown);
-            froglet_display_leave(display);
-            return;
-        }
         default:
             /* A kind this file does not know how the virtual machine displays: never silently wrong. A class
              * instance shows its identity number, which the native runtime does not keep; the C backend

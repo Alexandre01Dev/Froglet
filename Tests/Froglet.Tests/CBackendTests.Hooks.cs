@@ -124,6 +124,25 @@ public sealed partial class CBackendTests
         print(text, str(a));
         Int result = text.length;
         """)]
+    // A `toString` that prints writes between print's separator and its own text; one that displays its own
+    // receiver meets the cycle marker, as the interpreter's hook guard answers it.
+    [InlineData("""
+        class Noisy {
+            var id: Int = 0;
+            init(id: Int) { this.id = id; }
+            fun toString(): String { print("showing", this.id); return "Noisy"; }
+        }
+        print("pair", Noisy(1), Noisy(2));
+        Int result = 1;
+        """)]
+    [InlineData("""
+        class Mirror {
+            fun toString(): String { return "<" + str(this) + ">"; }
+        }
+        print("start");
+        print(Mirror());
+        Int result = 1;
+        """)]
     public void HooksRunAsTheVirtualMachineRunsThem(string source) => AssertProgramMatchesVirtualMachine(source);
 
     /// <summary>
@@ -202,24 +221,6 @@ public sealed partial class CBackendTests
         Map values = {};
         values[Key(1)] = 1;
         Int result = values.length;
-        """)]
-    // A `toString` that displays: the virtual machine's display context is re-entrant, so the hook's own `str`
-    // or `print` would share the outer display's budget and cycle set.
-    [InlineData("""
-        class Noisy {
-            var id: Int = 0;
-            init(id: Int) { this.id = id; }
-            fun toString(): String { print("showing"); return "Noisy"; }
-        }
-        print(Noisy(1));
-        Int result = 1;
-        """)]
-    [InlineData("""
-        class Mirror {
-            fun toString(): String { return "<" + str(this) + ">"; }
-        }
-        print(Mirror());
-        Int result = 1;
         """)]
     // An instance without `toString` shows its identity number.
     [InlineData("""

@@ -661,6 +661,91 @@ public sealed class CBackendObjectTests
         Assert.Equal("FLETC1511", emitted.FailureReason?.Code);
     }
 
+    [Theory]
+    // Corpus programs the error classes, `Void` checks, `toString` hooks, list fields and type tests free, run
+    // whole: every line they print and the way they end, with no cell left alive.
+    [InlineData("compilation-l500.flet")]
+    [InlineData("compilation-l631.flet")]
+    [InlineData("compilation-l665.flet")]
+    [InlineData("compilation-l695.flet")]
+    [InlineData("compilation-l723.flet")]
+    [InlineData("compilation-l759.flet")]
+    [InlineData("example-error-handling.flet")]
+    [InlineData("example-nullability-defaults.flet")]
+    [InlineData("example-source-events.flet")]
+    [InlineData("il-compilation-l265.flet")]
+    [InlineData("il-compilation-l631.flet")]
+    [InlineData("type-annotation-l80.flet")]
+    [InlineData("value-realtime-policy-l49.flet")]
+    public void ACorpusProgramOfThisPartGivesTheVirtualMachinesOutputNatively(string program)
+    {
+        string source = File.ReadAllText(Path.Combine(RepositoryRoot(), "Tests", "Froglet.Corpus", "programs", program));
+        CBackendSumTypeTests.AssertProgramAgrees(source, program);
+    }
+
+    [Theory]
+    // A `toString` hook that displays its own receiver again: the inner display shows the cycle marker.
+    [InlineData("""
+        class Loop {
+            fun toString(): String { return "loop " + str(this); }
+        }
+        try {
+            print(Loop());
+        }
+        catch (failure: Error) {
+            print("caught", failure.code);
+        }
+        """)]
+    // An instance without a hook, displayed through an Any: the virtual machine prints its identity number,
+    // which the native runtime does not keep, so the program stops there with FLET9032 instead of differing.
+    [InlineData("""
+        class Box { var value: Int = 1; }
+        Any held = Box();
+        print("before");
+        print(held);
+        print("after");
+        """)]
+    // A `runtime.error` handler receives the thrown instance itself.
+    [InlineData("""
+        class QuotaError extends Error {
+            Int limit;
+        }
+        on runtime.error(failure: Error) {
+            print("handler", failure is QuotaError, failure.code);
+        }
+        print("start");
+        throw QuotaError(3);
+        """)]
+    // An error-class instance passed where an Error is expected, rethrown, and caught by its class.
+    [InlineData("""
+        class SaveError extends Error {
+            String savePath;
+        }
+        fun fail(error: Error): Void {
+            throw error;
+        }
+        try {
+            fail(SaveError("slot.json"));
+        }
+        catch (error: SaveError) {
+            print("save", error.savePath, error.code, error.message);
+        }
+        try {
+            try {
+                throw SaveError("inner.json");
+            }
+            catch (error: Error) {
+                print("rethrowing", error.code);
+                throw;
+            }
+        }
+        catch (error: SaveError) {
+            print("outer", error.savePath);
+        }
+        """)]
+    public void ErrorClassesAndDisplayHooksGiveTheVirtualMachinesOutput(string source) =>
+        CBackendSumTypeTests.AssertProgramAgrees(source, "program.flet");
+
     [Fact]
     public void ATwoObjectCycleIsReclaimed()
     {

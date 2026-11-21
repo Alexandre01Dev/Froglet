@@ -2472,6 +2472,9 @@ internal sealed partial class CFunctionEmitter(
                 return false;
             if (!TryConvert(value!, Effective(state, slot), parameters[argument], out string? converted, out reason))
                 return false;
+            // native-objects: a conversion that can fail is checked before the callee runs.
+            if (ConversionCanFail(Effective(state, slot), parameters[argument]))
+                converted = HoistFallibleArgument(converted!, parameters[argument], $"{index}_{argument}");
             call.Append(converted).Append(", ");
         }
         call.Append("status)");
@@ -2499,13 +2502,15 @@ internal sealed partial class CFunctionEmitter(
             next.Stack.Count > resultDepth;
         // A Void callee leaves the null every Froglet call has a value of, and null has no C representation;
         // the statement that discards it needs none. A use of it would fail to peek and be refused there.
-        if (returnsValue && calleeReturn?.Invoke(instruction.Operand) is { IsVoid: true })
+        bool voidResult = returnsValue && calleeReturn?.Invoke(instruction.Operand) is { IsVoid: true };
+        if (voidResult)
             returnsValue = false;
         if (!returnsValue)
         {
             _body.Append("    (void)").Append(call).AppendLine(";");
             EmitStatusCheck();
-            return true;
+            // native-objects: the null, where the next instruction reads it.
+            return !voidResult || TryStoreVoidResult(index, resultDepth, out reason);
         }
 
         // A callee hands back a count it no longer holds, so the result is stored as owned. The scratch slot
@@ -2902,6 +2907,11 @@ internal sealed partial class CFunctionEmitter(
         reason = null;
         if (source == target)
             return true;
+        if (TryConvertErrorObject(expression, source, target, out string? fromObject, out reason) is { } errorObject) // native-objects
+        {
+            converted = fromObject;
+            return errorObject;
+        }
         if (TryConvertTextOrMap(expression, source, target, out converted, out reason) is { } textOrMap)
             return textOrMap;
         if (!TryGetCType(source, "conversion source", out string? from, out reason))

@@ -5,9 +5,8 @@ using Froglet.Compilation.Il;
 namespace Froglet.Compilation.C;
 
 /// <summary>
-/// The `hashCode` and `toString` hooks in a class's table: a map of keys of any kind runs the first to hash an
-/// instance as the virtual machine's GetObjectHashCode does (CFunctionEmitter.MapHooks.cs), and displaying an
-/// instance runs the second as GetObjectDisplayString does (froglet-rt-text.h).
+/// The `hashCode` hook in a class's table, which a map of keys of any kind runs to hash an instance as the
+/// virtual machine's GetObjectHashCode does (CFunctionEmitter.MapHooks.cs, froglet-rt-text.h).
 /// </summary>
 internal sealed partial class CObjectModel
 {
@@ -25,33 +24,6 @@ internal sealed partial class CObjectModel
             return null;
         return method;
     }
-
-    /// <summary>
-    /// The `toString` method an instance is displayed through, found the same way, when it takes nothing but
-    /// its receiver, returns a value the runtime holds as a dynamic value and is emitted, or null.
-    /// </summary>
-    internal FletMethod? TryGetToStringHook(FletClass definition)
-    {
-        if (definition.FindMethod("toString") is not { FunctionId: >= 0, IsAbstract: false } method ||
-            !_functions.TryGetValue(method.FunctionId, out TypedFunction? typed) ||
-            typed.ParameterTypes.Length != 1 ||
-            CValueModel.TryGetCType(_module, typed.ParameterTypes[0]) != "FrogletValue" ||
-            CValueModel.TryGetCType(_module, typed.ReturnType) != "FrogletValue")
-            return null;
-        return method;
-    }
-
-    /// <summary>
-    /// Whether every instance the unit can make is displayed through a pure `toString` hook. Purity is what
-    /// keeps a display exact: the virtual machine's display context is per thread and re-entrant, so a `str` or
-    /// `print` a hook ran during a display would share the outer one's budget and cycle set — which the
-    /// native runtime's own `str` and `print` do not do.
-    /// </summary>
-    internal bool EveryInstanceHasToString => _everyInstanceHasToString ??= _module.Classes
-        .Where(definition => !definition.IsStruct && !definition.IsInterface && !definition.IsAbstract)
-        .All(definition => TryGetToStringHook(definition) is { } method && IsPureHook(_module, method));
-
-    private bool? _everyInstanceHasToString;
 
     /// <summary>
     /// Whether a hook is pure: its body reads locals and fields and computes, and calls nothing, displays
@@ -91,12 +63,6 @@ internal sealed partial class CObjectModel
         StringBuilder builder) =>
         RenderHook(TryGetHashCodeHook(definition), definition, name, "hash_code", "hashCode", "int64_t", "0",
             functionName, builder);
-
-    /// <summary>The same for the `toString` hook.</summary>
-    private string RenderToStringHook(FletClass definition, string name, Func<int, string?> functionName,
-        StringBuilder builder) =>
-        RenderHook(TryGetToStringHook(definition), definition, name, "to_string", "toString", "FrogletValue",
-            "froglet_null()", functionName, builder);
 
     private static string RenderHook(FletMethod? method, FletClass definition, string name, string hookName,
         string methodName, string resultType, string failed, Func<int, string?> functionName, StringBuilder builder)

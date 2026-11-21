@@ -494,6 +494,34 @@ internal sealed partial class CObjectModel
     /// Whether a value of this written type can be, or lead through fields, elements and captures to, an
     /// instance of a class — Any can, once the module declares one.
     /// </summary>
+    /// <summary>Whether a class extends Error: its instances can be thrown, and caught as Errors.</summary>
+    internal static bool IsErrorClass(FletClass definition) =>
+        !definition.IsStruct && !definition.IsInterface && definition.IsAssignableTo(FletTypeFacts.Error);
+
+    /// <summary>Where an error class keeps its `code` or `message` field, as a C offset; 0 for any other class.</summary>
+    private string ErrorFieldOffset(FletClass definition, string fieldName)
+    {
+        if (!IsErrorClass(definition))
+            return "0";
+        for (int field = 0; field < definition.Fields.Count; field++)
+        {
+            if (definition.Fields[field].Name == fieldName &&
+                TryGetClassFieldCType(_module, definition.Fields[field]) == "FrogletValue")
+                return $"(uint16_t)offsetof({ClassCellName(definition.Id)}, {FieldName(field)})";
+        }
+        return "0";
+    }
+
+    /// <summary>
+    /// Whether displaying a value statically of this type always reaches an instance without a `toString`
+    /// hook: a non-nullable class none of whose concrete classes has one.
+    /// </summary>
+    internal bool DisplayAlwaysNeedsIdentity(string? typeName) =>
+        typeName is not null && !typeName.EndsWith('?') &&
+        TryResolveClass(_module, typeName) is { IsStruct: false } definition &&
+        ConcreteClassesOf(definition).All(member =>
+            member.FindMethod("toString") is not { FunctionId: >= 0, IsAbstract: false });
+
     internal bool CanHoldObject(string? typeName)
     {
         if (typeName is null || !_module.Classes.Any(definition => !definition.IsStruct && !definition.IsInterface))
@@ -956,16 +984,41 @@ internal sealed partial class CObjectModel
                 builder.AppendLine("}");
             }
 
-            // native-strings-maps: the `hashCode` hook, which a map of keys of any kind runs, and the
-            // `toString` hook, which displaying an instance runs.
+            // The `toString` hook, which displaying an instance runs, found the same way.
+            string display = "NULL";
+            if (definition.FindMethod("toString") is { FunctionId: >= 0, IsAbstract: false } toString)
+            {
+                if (functionName(toString.FunctionId) is not { } toStringName ||
+                    !_functions.TryGetValue(toString.FunctionId, out TypedFunction? toStringTyped) ||
+                    toStringTyped.ParameterTypes.Length != 1 ||
+                    CValueModel.TryGetCType(_module, toStringTyped.ParameterTypes[0]) != "FrogletValue" ||
+                    CValueModel.TryGetCType(_module, toStringTyped.ReturnType) != "FrogletValue")
+                {
+                    reason = new FletCFallbackReason("FLETC1511",
+                        $"The `toString` hook of '{definition.Name}' is not `fun toString(): String`.");
+                    return false;
+                }
+                display = $"{name}_to_string";
+                builder.Append("static FrogletValue ").Append(display)
+                    .AppendLine("(FrogletValue self, FrogletStatus *status) {");
+                builder.Append("    if (!froglet_enter_to_string(self, \"Value method '").Append(definition.Name)
+                    .AppendLine(".toString' called itself recursively.\", status))");
+                builder.AppendLine("        return froglet_null();");
+                builder.Append("    FrogletValue result = ").Append(toStringName).AppendLine("(self, status);");
+                builder.AppendLine("    froglet_leave_to_string(self);");
+                builder.AppendLine("    return result;");
+                builder.AppendLine("}");
+            }
+
+            // native-strings-maps: the `hashCode` hook, which a map of keys of any kind runs.
             string hashHook = RenderHashCodeHook(definition, name, functionName, builder);
-            string toStringHook = RenderToStringHook(definition, name, functionName, builder);
 
             builder.Append("static const FrogletClassDef ").Append(name).Append(" = { \"")
                 .Append(definition.Name).Append("\", (uint16_t)sizeof(").Append(ClassCellName(classId)).Append("), ")
                 .Append(references.Count).Append(", ").Append(IsCyclicClass(classId) ? "true" : "false").Append(", ")
                 .Append(name).Append("_references, ").Append(name).Append("_methods, ").Append(hook).Append(", ")
-                .Append(hashHook).Append(", ").Append(toStringHook).AppendLine(" };");
+                .Append(display).Append(", ").Append(ErrorFieldOffset(definition, "code")).Append(", ")
+                .Append(ErrorFieldOffset(definition, "message")).Append(", ").Append(hashHook).AppendLine(" };");
         }
 
         foreach (int lambda in _usedLambdas.Order())

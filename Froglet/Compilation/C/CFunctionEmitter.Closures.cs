@@ -122,8 +122,62 @@ internal sealed partial class CFunctionEmitter
         // The program a unit is, natively, is its entry point: when it returns, whatever cycles are left in
         // the root buffer are collected, so a host sees no cell outlive the call. Acyclic code never fills the
         // buffer, and pays this one load.
+        if (IsEntryPoint && programGlobals)
+            builder.Append(RuntimeErrorDispatch());
         if (IsEntryPoint)
+        {
+            // Error-class instances kept for the Errors made from them go back first: they may close cycles.
+            if (HasErrorClasses)
+                builder.AppendLine("    if (froglet_error_objects != NULL) froglet_error_objects_release();");
             builder.AppendLine("    if (froglet_cycle_root_count != 0) froglet_collect_cycles();");
+        }
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// What the virtual machine's DispatchUnhandledError does when a program ends on a failure: each
+    /// one-parameter `runtime.error` handler runs, in order, on a reset caught-error stack, with the error — the
+    /// thrown instance, for one — until a handler fails itself; the program still ends on the first failure.
+    /// FLET9032 and FLET9033 are the native runtime's own stops, which the virtual machine never reaches, so no
+    /// handler runs for them.
+    /// </summary>
+    private string RuntimeErrorDispatch()
+    {
+        List<Bytecode.FletEventHandler> handlers = module.EventHandlers
+            .Where(handler => handler.EventName == FletCCompiler.RuntimeErrorEvent && handler.ParameterCount == 1)
+            .ToList();
+        if (handlers.Count == 0)
+            return string.Empty;
+        StringBuilder builder = new();
+        builder.AppendLine("    if (status->code != NULL && strcmp(status->code, \"FLET9032\") != 0 &&");
+        builder.AppendLine("            strcmp(status->code, \"FLET9033\") != 0) {");
+        builder.AppendLine("        FrogletStatus failure = *status;");
+        builder.AppendLine("        froglet_error_value raised = FLET_CATCH(&failure);");
+        builder.AppendLine("        FrogletStatus inner = FROGLET_OK;");
+        foreach (Bytecode.FletEventHandler handler in handlers)
+        {
+            string? name = calleeName(handler.FunctionId);
+            string? parameter = calleeParameters(handler.FunctionId) is { Length: 1 } parameters
+                ? CValueModel.TryGetCType(module, parameters[0])
+                : null;
+            if (name is null || parameter is null)
+                continue;
+            builder.AppendLine("        if (inner.code == NULL) {");
+            builder.AppendLine("            froglet_caught_count = 0;");
+            if (parameter == CValueModel.ErrorCType)
+            {
+                builder.Append("            (void)").Append(name).AppendLine("(raised, &inner);");
+            }
+            else
+            {
+                builder.AppendLine("            FrogletValue boxed = froglet_error_box(raised, &inner);");
+                builder.Append("            if (inner.code == NULL) (void)").Append(name).AppendLine("(boxed, &inner);");
+                builder.AppendLine("            froglet_release(&boxed);");
+            }
+            builder.AppendLine("        }");
+        }
+        builder.AppendLine("        (void)inner;");
+        builder.AppendLine("    }");
         return builder.ToString();
     }
 
