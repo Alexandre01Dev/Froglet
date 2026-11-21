@@ -1,7 +1,9 @@
 using System.Diagnostics;
+using System.Reflection;
 using Froglet.Bytecode;
 using Froglet.Compilation;
 using Froglet.Compilation.C;
+using Froglet.Compilation.Il;
 using Froglet.Hosting;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
@@ -688,6 +690,90 @@ public sealed class CBackendTests
         Assert.Equal(expected, actual);
     }
 
+    // An exact width is a contract, not an arithmetic type: the virtual machine holds every integer in 64 bits
+    // and every float in 64, so a value outside Int32 or Float32 is only ever found out where it meets the
+    // declared type, and fails that contract. Each backend must say so with the contract's code — FLET2005, or
+    // FLET2006 for a return — and keep FLET2003 for arithmetic overflow; a checked CLR conversion would
+    // report FLET2003 for all of them. The last column says whether the native backend emits the program.
+    [Theory]
+    // An Int argument too large for an Int32 parameter, and one that fits.
+    [InlineData("""
+        fun take(value: Int32): Int { return value; }
+        fun kernel(iterations: Int): Int { return take(iterations); }
+        """, 3000000000L, "error FLET2005", true)]
+    [InlineData("""
+        fun take(value: Int32): Int { return value; }
+        fun kernel(iterations: Int): Int { return take(iterations); }
+        """, -2147483648L, "ok -2147483648", true)]
+    // A Float beyond Float32's range handed to a Float32 parameter. Only the second call overflows float.
+    [InlineData("""
+        fun take(value: Float32): Int { return 1; }
+        fun kernel(iterations: Int): Int {
+            Float big = 100000000000000000000.0;
+            Float value = big;
+            if (iterations > 1) { value = big * big; }
+            return take(value);
+        }
+        """, 2L, "error FLET2005", true)]
+    // A typed Int8 local, declared and then assigned.
+    [InlineData("""
+        fun kernel(iterations: Int): Int { Int8 small = iterations; return small; }
+        """, 300L, "error FLET2005", true)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int { Int8 small = 0; small = iterations; return small; }
+        """, -129L, "error FLET2005", true)]
+    // A negative Int into an unsigned parameter, and an unsigned value too large for a signed one.
+    [InlineData("""
+        fun take(value: UInt8): Int { return value; }
+        fun kernel(iterations: Int): Int { return take(iterations); }
+        """, -1L, "error FLET2005", true)]
+    [InlineData("""
+        fun take(value: Int32): Int { return value; }
+        fun kernel(iterations: Int): Int {
+            UInt32 word = 4294967295;
+            if (iterations > 1) { return take(word); }
+            return 0;
+        }
+        """, 2L, "error FLET2005", true)]
+    // The same contracts on a dynamic value, which the native backend does not hold as a typed one.
+    [InlineData("""
+        fun take(value: Int32): Int { return value; }
+        fun kernel(iterations: Int): Int { Any boxed = iterations; return take(boxed); }
+        """, 3000000000L, "error FLET2005", false)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int { Any boxed = iterations; Int8 small = boxed; return small; }
+        """, 300L, "error FLET2005", false)]
+    // A return value is checked once the frame is gone: FLET2006, which the function's own handler cannot
+    // catch. (The native backend reports a return narrowing as FLET2005 for now, and emits no try at all.)
+    [InlineData("""
+        fun narrow(value: Int): Int32 { return value; }
+        fun kernel(iterations: Int): Int { return narrow(iterations); }
+        """, 3000000000L, "error FLET2006", false)]
+    [InlineData("""
+        fun narrow(value: Int): Int32 {
+            try { return value; }
+            catch (error: Error) { return 7; }
+        }
+        fun kernel(iterations: Int): Int { return narrow(iterations); }
+        """, 3000000000L, "error FLET2006", false)]
+    // Arithmetic overflow keeps its own code.
+    [InlineData("""
+        fun kernel(iterations: Int): Int { Int value = 9223372036854775807; return value + iterations; }
+        """, 1L, "error FLET2003", true)]
+    public void AValueOutsideAnExactWidthFailsTheSameContractOnEveryBackend(
+        string source, long argument, string expected, bool native)
+    {
+        BytecodeModule module = Compile(source);
+        Assert.Equal(expected, RunOnVirtualMachine(module, argument));
+        Assert.Equal(expected, RunOnIl(module, argument));
+
+        if (!native || FindCCompiler() is not { } compiler)
+            return;
+        FletCCompilationResult emitted = new FletCCompiler(module).CompileFunction("kernel");
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        Assert.Equal(expected, BuildAndRun(compiler, emitted, argument));
+    }
+
     [Fact]
     public void TheEmitterItselfNeedsNoCCompiler()
     {
@@ -980,6 +1066,21 @@ public sealed class CBackendTests
 
         FletExecutionResult call = machine.InvokeFunction("kernel", new[] { FletValue.FromInteger(argument) });
         return call.IsSuccess ? $"ok {call.Value.AsInteger()}" : $"error {call.Error?.Code}";
+    }
+
+    /// <summary>Runs <c>kernel</c> as typed IL, rendered in the virtual machine's two shapes.</summary>
+    private static string RunOnIl(BytecodeModule module, long argument)
+    {
+        FletIlCompilationResult compiled = new FletIlCompiler(module, Host).CompileFunction("kernel");
+        Assert.True(compiled.IsSuccess, compiled.FailureReason);
+        try
+        {
+            return $"ok {compiled.Function!.Invoke(argument)}";
+        }
+        catch (TargetInvocationException exception) when (exception.InnerException is not null)
+        {
+            return $"error {IlDynamicOperations.GetExceptionValue(exception.InnerException).AsError().Code}";
+        }
     }
 
     private static string BuildAndRun(string compiler, FletCCompilationResult emitted, long argument)

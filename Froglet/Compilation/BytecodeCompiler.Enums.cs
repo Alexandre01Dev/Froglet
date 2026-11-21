@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Compilation.Semantics;
 using Froglet.Runtime;
 using Froglet.Syntax;
 using Froglet.Text;
@@ -16,23 +17,31 @@ internal sealed partial class BytecodeCompiler
                 declaration.Identifier.Span);
             return;
         }
-        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name) ||
-            _currentModule.Records.ContainsKey(name))
+        if (IsDeclaredUserTypeName(_currentModule, name))
         {
             Report("FLET1252", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;
         }
-        EnumBuilder builder = new(_enumBuilders.Count, name, declaration, _currentModule, isExported);
+        EnumBuilder builder = new(_enumBuilders.Count, name, declaration, _currentModule, isExported)
+        {
+            // Validated with the variants; the names are needed earlier, when a signature mentions this enum.
+            TypeParameters = declaration.TypeParameters?.Names.Where(parameter => parameter.Length > 0)
+                .Distinct(StringComparer.Ordinal).ToArray() ?? []
+        };
         _currentModule.Enums.Add(name, builder);
+        _currentModule.LocalEnums.Add(name, builder);
         _enumBuilders.Add(builder);
     }
 
     private void ValidateEnumDeclaration(EnumDeclarationSyntax declaration)
     {
-        if (!_currentModule.Enums.TryGetValue(declaration.Identifier.Text, out EnumBuilder? builder))
+        if (!_currentModule.LocalEnums.TryGetValue(declaration.Identifier.Text, out EnumBuilder? builder) ||
+            !ReferenceEquals(builder.Declaration, declaration))
             return;
         if (declaration.Variants.Count == 0)
             Report("FLET1252", $"Enum '{builder.Name}' must declare at least one variant.", declaration.Span);
+        builder.TypeParameters = ValidateTypeParameterList(declaration.TypeParameters, $"enum '{builder.Name}'");
+        EnterTypeParameterScope(builder.TypeParameters);
         HashSet<string> variants = new(StringComparer.Ordinal);
         foreach (EnumVariantSyntax variant in declaration.Variants)
         {
@@ -45,15 +54,13 @@ internal sealed partial class BytecodeCompiler
                 ValidateTypeReference(type);
             builder.AddVariant(variant);
         }
+        LeaveTypeParameterScope();
     }
 
     private bool TryResolveEnum(string name, out EnumBuilder? builder)
     {
-        if (!FletTypeFacts.IsNullableType(name) &&
-            FletTypeFacts.TryGetResultTypes(name, out _, out _))
-        {
-            name = FletTypeFacts.Result;
-        }
+        if (!FletTypeFacts.IsNullableType(name) && name.EndsWith('>'))
+            name = GenericTypeNames.GetBaseName(name);
         return _currentModule.Enums.TryGetValue(name, out builder);
     }
 
@@ -73,6 +80,13 @@ internal sealed partial class BytecodeCompiler
     {
         enumBuilder = null;
         variantIndex = -1;
+        if (member.Receiver is MemberAccessExpressionSyntax qualified &&
+            TryGetQualifiedModuleMemberName(qualified, out string? qualifiedEnumName))
+        {
+            // `models.Direction.North`: an enum reached through an include alias.
+            return TryResolveEnumVariant(qualifiedEnumName, member.NameToken.Text, out enumBuilder,
+                out variantIndex);
+        }
         return member.Receiver is NameExpressionSyntax enumName &&
             TryResolveEnumVariant(enumName.IdentifierToken.Text, member.NameToken.Text, out enumBuilder,
                 out variantIndex);
@@ -91,7 +105,8 @@ internal sealed partial class BytecodeCompiler
         EmitEnumInstruction(OpCode.MakeEnum, enumBuilder.Id, variantIndex, member.Span);
     }
 
-    private bool CompileEnumConstructor(CallExpressionSyntax call, MemberAccessExpressionSyntax member)
+    private bool CompileEnumConstructor(CallExpressionSyntax call, MemberAccessExpressionSyntax member,
+        string? expectedType = null)
     {
         if (!TryGetEnumVariant(member, out EnumBuilder? enumBuilder, out int variantIndex) || enumBuilder is null)
             return false;
@@ -107,6 +122,8 @@ internal sealed partial class BytecodeCompiler
             return true;
         }
         FletEnumVariantDefinition variant = enumBuilder.Variants[variantIndex];
+        IReadOnlyDictionary<string, string> typeArguments =
+            GetEnumTypeArguments(call, enumBuilder, variant, call.Arguments, expectedType);
         call = RejectNamedArguments(call, "enum variant constructors take positional arguments only.");
         if (call.Arguments.Count != variant.PayloadTypes.Count)
         {
@@ -117,11 +134,12 @@ internal sealed partial class BytecodeCompiler
         for (int index = 0; index < count; index++)
         {
             ExpressionSyntax argument = call.Arguments[index];
-            string expectedType = variant.PayloadTypes[index];
-            CompileExpression(argument, expectedType);
-            ValidateTypeCompatibility(InferExpressionType(argument), expectedType, "enum payload",
+            string payloadType = SubstituteParameterType(
+                GetEnumPayloadDeclaredType(enumBuilder, variant, index), typeArguments);
+            CompileExpression(argument, payloadType);
+            ValidateTypeCompatibility(InferExpressionType(argument), payloadType, "enum payload",
                 $"{enumBuilder.Name}.{variant.Name}", argument.Span);
-            EmitTypeCheck(expectedType, argument.Span);
+            EmitTypeCheck(payloadType, argument.Span);
         }
         for (int index = count; index < call.Arguments.Count; index++)
         {
@@ -162,6 +180,72 @@ internal sealed partial class BytecodeCompiler
         Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), member.Span);
     }
 
+    /// <summary>Links an imported enum under its local (or alias-qualified) name.</summary>
+    /// <remarks>
+    /// An enum value carries its declared name at runtime, so two different enums sharing a declared name cannot
+    /// both be visible in one module (`FLET1310`), whatever names they are imported under.
+    /// </remarks>
+    private void LinkEnumImport(ModuleState module, ResolvedModuleImport import, EnumBuilder imported)
+    {
+        if (module.Enums.TryGetValue(import.LocalName, out EnumBuilder? existing))
+        {
+            if (!ReferenceEquals(existing, imported))
+                Report("FLET1308", $"Import name '{import.LocalName}' conflicts with another symbol.", import.Span);
+            return;
+        }
+        if (module.Classes.ContainsKey(import.LocalName) || module.Records.ContainsKey(import.LocalName) ||
+            module.Newtypes.ContainsKey(import.LocalName))
+        {
+            Report("FLET1308", $"Import name '{import.LocalName}' conflicts with another symbol.", import.Span);
+            return;
+        }
+        if (module.Enums.Values.Any(candidate => !ReferenceEquals(candidate, imported) &&
+                string.Equals(candidate.Name, imported.Name, StringComparison.Ordinal)))
+        {
+            Report("FLET1310",
+                $"Enum '{imported.Name}' conflicts with another enum of the same name visible in this module.",
+                import.Span);
+            return;
+        }
+        module.Enums.Add(import.LocalName, imported);
+    }
+
+    /// <summary>The name the current module gives an enum: an unqualified import first, then an alias form.</summary>
+    private string GetVisibleEnumName(EnumBuilder builder) => _currentModule.Enums
+        .Where(pair => ReferenceEquals(pair.Value, builder))
+        .Select(pair => pair.Key)
+        .OrderBy(name => name.Contains('.') ? 1 : 0)
+        .ThenBy(name => name, StringComparer.Ordinal)
+        .FirstOrDefault() ?? builder.Name;
+
+    /// <summary>Maps an enum named in its declaring module to its name as the current module sees it.</summary>
+    private bool TryResolveVisibleEnumName(ModuleState declaringModule, string typeName, out string visibleName)
+    {
+        visibleName = typeName;
+        if (typeName == FletTypeFacts.Result || !declaringModule.Enums.TryGetValue(typeName, out EnumBuilder? builder))
+            return false;
+        visibleName = GetVisibleEnumName(builder);
+        return true;
+    }
+
+    /// <summary>Two spellings of one enum (an import and an alias) are the same type; two enums never are.</summary>
+    private bool TryGetEnumAssignability(string sourceTypeName, string targetTypeName, out bool assignable)
+    {
+        assignable = false;
+        string sourceValue = FletTypeFacts.GetNonNullableTypeName(sourceTypeName);
+        string targetValue = FletTypeFacts.GetNonNullableTypeName(targetTypeName);
+        if (sourceValue.IndexOf('<') >= 0 || targetValue.IndexOf('<') >= 0 ||
+            !_currentModule.Enums.TryGetValue(sourceValue, out EnumBuilder? source) ||
+            !_currentModule.Enums.TryGetValue(targetValue, out EnumBuilder? target) ||
+            source.IsBuiltInResult || target.IsBuiltInResult)
+        {
+            return false;
+        }
+        assignable = ReferenceEquals(source, target) &&
+            (!FletTypeFacts.IsNullableType(sourceTypeName) || FletTypeFacts.IsNullableType(targetTypeName));
+        return true;
+    }
+
     private void EmitEnumInstruction(OpCode opCode, int enumId, int variantIndex, TextSpan span) =>
         _instructions.Add(new Instruction(opCode, enumId, variantIndex, span, _currentModule.Source.SourceIndex));
 
@@ -174,6 +258,7 @@ internal sealed partial class BytecodeCompiler
         public ModuleState Module { get; } = module;
         public bool IsExported { get; } = isExported;
         public bool IsBuiltInResult { get; } = isBuiltInResult;
+        public IReadOnlyList<string> TypeParameters { get; set; } = [];
         public List<FletEnumVariantDefinition> Variants { get; } = [];
 
         public static EnumBuilder CreateResult(int id, ModuleState module)

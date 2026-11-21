@@ -695,6 +695,13 @@ Globals remain alive between callbacks, while the value stack, call frames, and 
 each invocation. Multiple handlers share the callback budget and run in declaration order. Missing handlers are
 ignored, which lets the engine broadcast optional events without branching.
 
+A host can also call back a function value it was handed. `IFletCallbackInvoker.InvokeFunctionValue(function,
+arguments)` is implemented by both `FletVirtualMachine` and `FletIlCompiledModule`; a value built by another runtime
+is refused with `FLET2028` and a wrong argument count with `FLET2029`. A native call does not carry its runtime, so
+the layer that owns the runtime hands it to the module that stores callbacks. Work may complete on any thread, but
+Froglet code runs only where the host drains its `IFletScheduler`; `FletEventLoop` is a scheduler a host thread can
+block on until something is posted.
+
 ### Typed IL Tier
 
 `FletIlCompiler` provides an opt-in performance tier for code whose complete reachable bytecode can be proved
@@ -739,6 +746,37 @@ serialization, and richer engine object APIs. These are execution-host features 
 opcodes. See
 [`FROGLET_SPEC.md`](../FROGLET_SPEC.md) for the complete Froglet design target.
 
+## HTTP Server Module
+
+The `http` native module (`Froglet/StandardLibrary/Http`, contract `Interfaces/http.fleti`) serves HTTP/1.1 with
+routes that are Froglet functions. A source file opts in with `include http;`:
+
+```flet
+include http;
+
+fun hello(request: HttpRequest, response: HttpResponse): Void {
+    response.html("<h1>Hello, ${escapeHtml(str(request.params.get("name", "")))}</h1>");
+}
+
+HttpServer server = HttpServer();
+server.get("/hello/{name}", hello);
+server.listen(8080);
+```
+
+| Type | Members |
+|---|---|
+| `HttpServer` | `get`, `post`, `route(method, …)`, `notFound`, `listen(port, address?)`, `stop`, `port`, `url`, `listening` |
+| `HttpRequest` | `method`, `path`, `query`, `headers`, `header(name)`, `params`, `body`, `form` |
+| `HttpResponse` | `status(code)`, `header(name, value)`, `text`, `html`, `json(value)` |
+
+`json` encodes a `Map`, a `List`, a record or a scalar; `escapeHtml` escapes text a visitor sent. Sockets are served
+on thread-pool threads and each request is posted to the host scheduler, so handlers run one at a time on the
+Froglet thread. The server binds `127.0.0.1` unless given another address and refuses malformed or oversized
+requests itself (400, 413, 417, 431, 501, 505). A handler failure answers 500. `FLET3201` reports a server that
+cannot listen and `FLET3202` a request or response used after its handler returned. A host registers
+`HttpFletModule` with its scheduler, attaches the runtime with `AttachRuntime`, and keeps draining while
+`IsServing` holds. `Examples/Froglet/web_server` is a complete site with its commands.
+
 ## Running Froglet Files
 
 The standalone CLI compiles and executes a `.flet` file without loading `Core` or Python:
@@ -749,6 +787,14 @@ dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/cont
 dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/functions.flet
 dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/modules/main.flet
 dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- Examples/Froglet/classes.flet
+```
+
+The CLI hosts the `http` module and keeps running while a server listens, until Ctrl+C or SIGTERM. `--il` runs the
+file on the typed IL tier instead of the VM, and `--port <n>` imposes the port every server listens on (`0` picks a
+free one):
+
+```bash
+dotnet run --project Tools/FrogletCli/FrogletCli.csproj -- --il --port 8081 Examples/Froglet/web_server/server.flet
 ```
 
 ### FrogEngine Standalone Runner
@@ -995,6 +1041,13 @@ instance properties. Generated adapters register each instance in its `FletHost`
 calls, preserve identity when it is returned again, and support object parameters, returns, nullability, and refs.
 The manual equivalent is `NativeObjectType<T>` plus `FletCallContext.RegisterNativeObject` and
 `ResolveNativeObject<T>`.
+
+A registration keeps its CLR object alive, because a Froglet value holds only the handle. A host that creates
+objects as it runs — per frame, per request — drops each one it is done with: `FletCallContext.ReleaseNativeObject`
+from a native call such as `destroy(value)`, or `FletHost.ReleaseNativeObject(clrObject)` from host code.
+`FletHost.NativeObjectCount` reports what is still registered. A released handle is never issued again, so a stale
+Froglet value fails to resolve instead of reaching another object; registering the same object again gives it a new
+handle. Releasing does not dispose the object, which stays the host's.
 
 The generated interface contains `native init(...)` inside `native type Counter`. The marker method for
 `[FletEvent]` is never invoked; it supplies the host-owned event signature and policy. Generated functions and methods

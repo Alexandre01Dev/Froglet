@@ -67,6 +67,9 @@ internal sealed partial class BytecodeCompiler
                     case RecordDeclarationSyntax recordDeclaration:
                         PredeclareRecord(recordDeclaration, statement is ExportDeclarationSyntax);
                         break;
+                    case NewtypeDeclarationSyntax newtypeDeclaration:
+                        PredeclareNewtype(newtypeDeclaration, statement is ExportDeclarationSyntax);
+                        break;
                 }
             }
         }
@@ -106,6 +109,9 @@ internal sealed partial class BytecodeCompiler
                         break;
                     case RecordDeclarationSyntax recordDeclaration:
                         ValidateRecordDeclaration(recordDeclaration);
+                        break;
+                    case NewtypeDeclarationSyntax newtypeDeclaration:
+                        ValidateNewtypeDeclaration(newtypeDeclaration);
                         break;
                 }
             }
@@ -160,10 +166,13 @@ internal sealed partial class BytecodeCompiler
             _instructions.ToArray(),
             _globalNames.ToArray(),
             BuildExportedGlobals(),
-            _functionBuilders.Select(function => function.ToFunction(EncodeRuntimeTypeName)).ToArray(),
+            _functionBuilders.Select(function =>
+                function.ToFunction(CreateErasingNormalizer(GetTypeParameterScope(function)))).ToArray(),
             _classBuilders.Select(classBuilder => classBuilder.ToClass(EncodeRuntimeTypeName)).ToArray(),
-            _enumBuilders.Select(enumBuilder => enumBuilder.ToDefinition(EncodeRuntimeTypeName)).ToArray(),
-            _recordBuilders.Select(recordBuilder => recordBuilder.ToDefinition(EncodeRuntimeTypeName)).ToArray(),
+            _enumBuilders.Select(enumBuilder =>
+                enumBuilder.ToDefinition(CreateErasingNormalizer(enumBuilder.TypeParameters))).ToArray(),
+            _recordBuilders.Select(recordBuilder =>
+                recordBuilder.ToDefinition(CreateErasingNormalizer(recordBuilder.TypeParameters))).ToArray(),
             _eventBuilders.Select(function => function.ToEventHandler()).ToArray(),
             _externs.ToArray());
         return new FletCompilationResult(module, Array.Empty<Diagnostic>(), _sourceGraph.Features);
@@ -178,6 +187,16 @@ internal sealed partial class BytecodeCompiler
             foreach (ResolvedModuleImport import in sourceModule.Imports.Where(import => import.SourceModule is not null))
             {
                 ModuleState target = _modules[import.SourceModule!];
+                if (target.LocalNewtypes.TryGetValue(import.SourceSymbolName!, out NewtypeBuilder? importedNewtype))
+                {
+                    LinkNewtypeImport(module, import, importedNewtype);
+                    continue;
+                }
+                if (target.LocalEnums.TryGetValue(import.SourceSymbolName!, out EnumBuilder? importedEnum))
+                {
+                    LinkEnumImport(module, import, importedEnum);
+                    continue;
+                }
                 if (target.LocalRecords.TryGetValue(import.SourceSymbolName!, out RecordBuilder? importedRecord))
                 {
                     if (module.Classes.ContainsKey(import.LocalName) || module.Enums.ContainsKey(import.LocalName))
@@ -257,6 +276,9 @@ internal sealed partial class BytecodeCompiler
                 if (import.SourceModule is not null)
                 {
                     ModuleState sourceTarget = _modules[import.SourceModule];
+                    if (sourceTarget.LocalNewtypes.ContainsKey(import.SourceSymbolName!) ||
+                        sourceTarget.LocalEnums.ContainsKey(import.SourceSymbolName!))
+                        continue;
                     if (sourceTarget.LocalRecords.TryGetValue(
                             import.SourceSymbolName!, out RecordBuilder? importedRecord))
                     {
@@ -378,6 +400,10 @@ internal sealed partial class BytecodeCompiler
             case RecordDeclarationSyntax recordDeclaration:
                 if (_currentFunction is not null || _scopes.Count != 1)
                     Report("FLET1270", "Record declarations are only allowed at module scope.", recordDeclaration.Span);
+                break;
+            case NewtypeDeclarationSyntax newtypeDeclaration:
+                if (_currentFunction is not null || _scopes.Count != 1)
+                    Report("FLET1288", "Newtype declarations are only allowed at module scope.", newtypeDeclaration.Span);
                 break;
             case EventContractDeclarationSyntax eventContract:
                 CompileEventContractDeclaration(eventContract);
@@ -505,8 +531,10 @@ internal sealed partial class BytecodeCompiler
         if (typeName == FletTypeFacts.List && FletTypeFacts.IsListType(inferredExpressionType))
             typeName = inferredExpressionType;
         bool isKnownReferenceType = _currentModule.Classes.ContainsKey(inferredExpressionType) ||
-            _currentModule.Records.ContainsKey(inferredExpressionType) ||
+            TryResolveRecord(inferredExpressionType, out _) ||
             TryResolveEnum(inferredExpressionType, out _) ||
+            IsTypeParameterInScope(inferredExpressionType) ||
+            TryResolveNewtype(inferredExpressionType, out _) ||
             _host.IsKnownType(inferredExpressionType) && !FletTypeFacts.IsBuiltIn(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.String ||
             FletTypeFacts.IsFunctionType(inferredExpressionType) ||
@@ -756,6 +784,11 @@ internal sealed partial class BytecodeCompiler
                 return;
             }
             ValidateNonNullableReceiver(memberAccess);
+            if (TryRejectNewtypeMemberAssignment(memberAccess))
+            {
+                Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
+                return;
+            }
             if (TryResolveReceiverRecord(memberAccess.Receiver, out RecordBuilder? recordBuilder) &&
                 recordBuilder is not null)
             {
@@ -856,6 +889,7 @@ internal sealed partial class BytecodeCompiler
 
         if (target is IndexExpressionSyntax index)
         {
+            ValidateReadOnlyIndexWrite(index.Receiver, index.Span);
             ValidateIndexType(index.Receiver, index.Index);
             CompileExpression(index.Receiver);
             CompileExpression(index.Index);
@@ -873,8 +907,7 @@ internal sealed partial class BytecodeCompiler
     private void DeclareFunction(FunctionDeclarationSyntax function)
     {
         string name = function.Identifier.Text;
-        if (_currentModule.LocalFunctions.ContainsKey(name) || _currentModule.Classes.ContainsKey(name) ||
-            _currentModule.Records.ContainsKey(name) || _currentModule.Enums.ContainsKey(name))
+        if (_currentModule.LocalFunctions.ContainsKey(name) || IsDeclaredUserTypeName(_currentModule, name))
         {
             Report("FLET1207", $"Function '{name}' conflicts with an existing function or type.",
                 function.Identifier.Span);
@@ -907,9 +940,15 @@ internal sealed partial class BytecodeCompiler
             function.Body!,
             _currentModule,
             function.ReturnType);
+        IReadOnlyList<string> typeParameters =
+            ValidateTypeParameterList(function.TypeParameters, $"function '{name}'");
+        if (typeParameters.Count > 0)
+            _functionTypeParameters[builder] = typeParameters;
+        EnterTypeParameterScope(typeParameters);
         ValidateParameters(function.Parameters);
         ValidateParameterDefaults(function.Parameters, allowDefaults: true);
         ValidateTypeReference(function.ReturnType);
+        LeaveTypeParameterScope();
         _currentModule.LocalFunctions.Add(name, builder);
         _currentModule.Functions.Add(name, builder);
         _functionBuilders.Add(builder);
@@ -924,8 +963,7 @@ internal sealed partial class BytecodeCompiler
                 declaration.Identifier.Span);
             return;
         }
-        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name) ||
-            _currentModule.Records.ContainsKey(name))
+        if (IsDeclaredUserTypeName(_currentModule, name))
         {
             Report("FLET1402", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;
@@ -956,8 +994,7 @@ internal sealed partial class BytecodeCompiler
                 declaration.Identifier.Span);
             return;
         }
-        if (_currentModule.Classes.ContainsKey(name) || _currentModule.Enums.ContainsKey(name) ||
-            _currentModule.Records.ContainsKey(name))
+        if (IsDeclaredUserTypeName(_currentModule, name))
         {
             Report("FLET1402", $"Type '{name}' is already declared.", declaration.Identifier.Span);
             return;
@@ -1555,6 +1592,7 @@ internal sealed partial class BytecodeCompiler
             Report("FLET1402", $"Class member '{name}' is already declared.", method.Identifier.Span);
             return;
         }
+        RejectTypeParameterList(method.TypeParameters, $"Method '{classBuilder.Name}.{name}'");
         ValidateParameters(method.Parameters);
         ValidateParameterDefaults(method.Parameters, allowDefaults: true);
         ValidateTypeReference(method.ReturnType);
@@ -1960,6 +1998,7 @@ internal sealed partial class BytecodeCompiler
         int parameterOffset = function.DeclaringClass is null || function.IsStatic ? 0 : 1;
         function.NextLocalSlot = function.Parameters.Count + parameterOffset;
         _currentFunction = function;
+        EnterTypeParameterScope(GetTypeParameterScope(function));
         Dictionary<string, VariableSymbol> functionScope = new(StringComparer.Ordinal);
         _scopes.Add(functionScope);
         _deferredScopes.Add([]);
@@ -2015,6 +2054,7 @@ internal sealed partial class BytecodeCompiler
         _scopes.RemoveAt(_scopes.Count - 1);
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
         _currentFunction = null;
+        LeaveTypeParameterScope();
     }
 
     private void CompileReturnStatement(ReturnStatementSyntax returnStatement)
@@ -2065,6 +2105,7 @@ internal sealed partial class BytecodeCompiler
         }
         else
         {
+            NoteExpectedType(returnStatement.Expression, _currentFunction.ReturnType?.Name);
             string expressionType = InferExpressionType(returnStatement.Expression);
             ValidateReturnType(expressionType, returnStatement.Expression.Span);
             _currentFunction.ObserveReturnType(expressionType);
@@ -2459,6 +2500,7 @@ internal sealed partial class BytecodeCompiler
         if (condition is IsExpressionSyntax { BindingIdentifier: not null } typeTest)
         {
             ValidateTypeReference(typeTest.Type);
+            ValidateRuntimeTypeTest(typeTest.Type);
             VariableSymbol binding = AllocateTemporary("type-binding", typeTest.Type.Name);
             CompileExpression(typeTest.Expression);
             ReserveFreshLoopCell(binding, typeTest.BindingIdentifier.Span, includeGlobal: true);
@@ -2710,6 +2752,7 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileExpression(ExpressionSyntax expression, string? expectedType = null)
     {
+        NoteExpectedType(expression, expectedType);
         switch (expression)
         {
             case LiteralExpressionSyntax literal:
@@ -2785,6 +2828,7 @@ internal sealed partial class BytecodeCompiler
                 break;
             case IsExpressionSyntax isExpression:
                 ValidateTypeReference(isExpression.Type);
+                ValidateRuntimeTypeTest(isExpression.Type);
                 if (isExpression.BindingIdentifier is not null)
                 {
                     Report(
@@ -2831,6 +2875,7 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) && function is not null)
         {
+            RejectGenericFunctionValue(function, name.Span);
             Emit(OpCode.MakeClosure, function.Id, name.Span);
             return;
         }
@@ -3004,6 +3049,13 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         ValidateNonNullableReceiver(target);
+        if (TryRejectNewtypeMemberAssignment(target))
+        {
+            CompileExpression(assignment.Expression);
+            if (!valueRequired)
+                Emit(OpCode.Pop, assignment.Span);
+            return;
+        }
         if (TryResolveReceiverRecord(target.Receiver, out RecordBuilder? recordBuilder) && recordBuilder is not null)
         {
             if (!TryGetRecordField(recordBuilder, target.NameToken.Text, out _))
@@ -3109,6 +3161,7 @@ internal sealed partial class BytecodeCompiler
         IndexAssignmentExpressionSyntax assignment,
         bool valueRequired = true)
     {
+        ValidateReadOnlyIndexWrite(assignment.Target.Receiver, assignment.Target.Span);
         if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
         {
             ValidateListElementAssignment(assignment.Target.Receiver, assignment.Expression);
@@ -3263,6 +3316,8 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileGenericConstructionExpression(GenericConstructionExpressionSyntax construction)
     {
+        if (TryCompileExplicitGenericConstruction(construction))
+            return;
         ValidateTypeReference(construction.Type);
         if (TryCompileElementCollectionConstruction(construction))
             return;
@@ -3514,7 +3569,7 @@ internal sealed partial class BytecodeCompiler
     {
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
-            if (CompileEnumConstructor(call, memberAccess))
+            if (CompileEnumConstructor(call, memberAccess, expectedType))
                 return;
             if (ReportConstantMemberMisuse(memberAccess, "called"))
             {
@@ -3528,7 +3583,7 @@ internal sealed partial class BytecodeCompiler
             }
             if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName))
             {
-                CompileQualifiedModuleCall(call, qualifiedName, memberAccess.Span);
+                CompileQualifiedModuleCall(call, qualifiedName, memberAccess.Span, expectedType);
                 return;
             }
             if (FletTypeFacts.IsFunctionType(InferMemberAccessType(memberAccess)))
@@ -3574,6 +3629,11 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        if (TryResolveNewtype(functionName, out NewtypeBuilder? newtypeBuilder) && newtypeBuilder is not null)
+        {
+            CompileNewtypeConstruction(call, newtypeBuilder);
+            return;
+        }
         if (TryGetResultConstructorVariant(call, out int resultVariantIndex))
         {
             CompileResultConstructor(call, resultVariantIndex, expectedType);
@@ -3582,7 +3642,7 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveRecord(functionName, out RecordBuilder? recordBuilder) && recordBuilder is not null)
         {
-            CompileRecordConstruction(call, recordBuilder);
+            CompileRecordConstruction(call, recordBuilder, expectedType);
             return;
         }
         if (TryResolveClass(functionName, out ClassBuilder? classBuilder) && classBuilder is not null)
@@ -3593,26 +3653,8 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
         {
-            call = BindCallArguments(call, fletFunction.Parameters, $"Function '{functionName}'", out bool missing);
-            int fletArgumentCount = call.Arguments.Count;
-            if (!missing && !IsArityValid(call, fletFunction.Parameters))
-            {
-                Report("FLET1205",
-                    $"Function '{functionName}' expects {DescribeExpectedArguments(fletFunction.Parameters)} " +
-                    $"argument(s), but received {fletArgumentCount}.",
-                    call.Span);
-            }
-
-            CompileFunctionArguments(call, fletFunction);
-
-            ValidateFunctionArguments(call, fletFunction);
-
-            _instructions.Add(new Instruction(
-                OpCode.CallFlet,
-                fletFunction.Id,
-                fletArgumentCount,
-                call.Span,
-                _currentModule.Source.SourceIndex));
+            CompileFletFunctionCall(call, fletFunction, functionName,
+                GetFunctionTypeArguments(call, fletFunction, expectedType));
             return;
         }
 
@@ -3647,11 +3689,17 @@ internal sealed partial class BytecodeCompiler
             _currentModule.Source.SourceIndex));
     }
 
-    private void CompileQualifiedModuleCall(CallExpressionSyntax call, string functionName, TextSpan nameSpan)
+    private void CompileQualifiedModuleCall(CallExpressionSyntax call, string functionName, TextSpan nameSpan,
+        string? expectedType = null)
     {
+        if (TryResolveNewtype(functionName, out NewtypeBuilder? newtypeBuilder) && newtypeBuilder is not null)
+        {
+            CompileNewtypeConstruction(call, newtypeBuilder);
+            return;
+        }
         if (TryResolveRecord(functionName, out RecordBuilder? recordBuilder) && recordBuilder is not null)
         {
-            CompileRecordConstruction(call, recordBuilder);
+            CompileRecordConstruction(call, recordBuilder, expectedType);
             return;
         }
         if (TryResolveClass(functionName, out ClassBuilder? classBuilder) && classBuilder is not null)
@@ -3662,25 +3710,8 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
         {
-            call = BindCallArguments(call, fletFunction.Parameters, $"Function '{functionName}'", out bool missing);
-            int argumentCount = call.Arguments.Count;
-            if (!missing && !IsArityValid(call, fletFunction.Parameters))
-            {
-                Report(
-                    "FLET1205",
-                    $"Function '{functionName}' expects {DescribeExpectedArguments(fletFunction.Parameters)} " +
-                    $"argument(s), but received {argumentCount}.",
-                    call.Span);
-            }
-
-            CompileFunctionArguments(call, fletFunction);
-            ValidateFunctionArguments(call, fletFunction);
-            _instructions.Add(new Instruction(
-                OpCode.CallFlet,
-                fletFunction.Id,
-                argumentCount,
-                call.Span,
-                _currentModule.Source.SourceIndex));
+            CompileFletFunctionCall(call, fletFunction, functionName,
+                GetFunctionTypeArguments(call, fletFunction, expectedType));
             return;
         }
 
@@ -3830,6 +3861,7 @@ internal sealed partial class BytecodeCompiler
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
         {
+            RejectGenericFunctionValue(function, memberAccess.Span);
             Emit(OpCode.MakeClosure, function.Id, memberAccess.Span);
             return;
         }
@@ -3843,6 +3875,8 @@ internal sealed partial class BytecodeCompiler
         if (CompileOptionalMemberAccess(memberAccess))
             return;
         ValidateNonNullableReceiver(memberAccess);
+        if (TryCompileNewtypeMember(memberAccess))
+            return;
 
         if (InferExpressionType(memberAccess.Receiver) == FletTypeFacts.Length)
         {
@@ -3942,6 +3976,7 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileMemberMethodCall(CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess)
     {
+        ValidateReadOnlyMethodCall(memberAccess);
         if (memberAccess.IsSafe)
         {
             CompileSafeMemberMethodCall(call, memberAccess);
@@ -4673,11 +4708,14 @@ internal sealed partial class BytecodeCompiler
             ValidateTypeReference(type.FunctionReturnType);
             return;
         }
+        if (TryValidateGenericTypeReference(type))
+            return;
 
         if (type.BaseName.Length > 0 &&
             !_host.IsKnownType(type.BaseName) &&
             !_currentModule.Classes.ContainsKey(type.BaseName) &&
             !_currentModule.Records.ContainsKey(type.BaseName) &&
+            !_currentModule.Newtypes.ContainsKey(type.BaseName) &&
             !TryResolveEnum(type.BaseName, out _))
         {
             Report("FLET1214", $"Unknown type '{type.BaseName}'.", type.NameToken.Span);
@@ -4696,6 +4734,13 @@ internal sealed partial class BytecodeCompiler
 
         int expectedTypeArguments = FletTypeFacts.GetTypeArgumentCount(type.BaseName);
         bool hasValidGenericArity = expectedTypeArguments > 0 && type.TypeArguments.Count == expectedTypeArguments;
+        if (type.LessToken is null && type.BaseName is FletTypeFacts.ReadList or FletTypeFacts.ReadMap)
+        {
+            Report("FLET1225",
+                $"The read-only view '{type.BaseName}' needs its type arguments: " +
+                (type.BaseName == FletTypeFacts.ReadList ? "ReadList<T>." : "ReadMap<K, V>."),
+                type.Span);
+        }
         if (type.BaseName == FletTypeFacts.Result &&
             (type.LessToken is null || !hasValidGenericArity))
         {
@@ -4727,6 +4772,14 @@ internal sealed partial class BytecodeCompiler
     {
         if (FletTypeFacts.IsTypeAssignableTo(sourceTypeName, targetTypeName))
             return true;
+        if (TryGetGenericAssignability(sourceTypeName, targetTypeName, out bool genericAssignable))
+            return genericAssignable;
+        if (TryGetNewtypeAssignability(sourceTypeName, targetTypeName, out bool newtypeAssignable))
+            return newtypeAssignable;
+        if (TryGetReadOnlyViewAssignability(sourceTypeName, targetTypeName, out bool viewAssignable))
+            return viewAssignable;
+        if (TryGetEnumAssignability(sourceTypeName, targetTypeName, out bool enumAssignable))
+            return enumAssignable;
         bool isSourceRecord = _currentModule.Records.TryGetValue(
             FletTypeFacts.GetNonNullableTypeName(sourceTypeName), out RecordBuilder? sourceRecord);
         bool isTargetRecord = _currentModule.Records.TryGetValue(
@@ -4901,7 +4954,8 @@ internal sealed partial class BytecodeCompiler
     private void ValidateFunctionArguments(
         CallExpressionSyntax call,
         IReadOnlyList<ParameterSyntax> parameters,
-        ModuleState? declaringModule = null)
+        ModuleState? declaringModule = null,
+        IReadOnlyDictionary<string, string>? typeArguments = null)
     {
         int count = Math.Min(call.Arguments.Count, parameters.Count);
         for (int index = 0; index < count; index++)
@@ -4915,9 +4969,12 @@ internal sealed partial class BytecodeCompiler
                 continue;
 
             string argumentType = InferExpressionType(valueExpression);
-            string parameterType = ResolveVisibleTypeName(
+            string parameterType = SubstituteParameterType(ResolveVisibleTypeName(
                 declaringModule ?? _currentModule,
-                parameter.Type.Name);
+                parameter.Type.Name), typeArguments);
+            string declaredParameterType = typeArguments is null || typeArguments.Count == 0
+                ? parameter.Type.Name
+                : parameterType;
             bool isCompatible = parameter.IsReference
                 ? argumentType == FletTypeFacts.Any ||
                   parameterType == FletTypeFacts.Any ||
@@ -4929,9 +4986,9 @@ internal sealed partial class BytecodeCompiler
             Report(
                 parameter.IsReference ? "FLET1230" : "FLET1216",
                 parameter.IsReference
-                    ? $"Ref parameter '{parameter.Identifier.Text}' expects exactly '{parameter.Type.Name}', " +
+                    ? $"Ref parameter '{parameter.Identifier.Text}' expects exactly '{declaredParameterType}', " +
                       $"but received '{argumentType}'."
-                    : $"Argument for parameter '{parameter.Identifier.Text}' expects '{parameter.Type.Name}', " +
+                    : $"Argument for parameter '{parameter.Identifier.Text}' expects '{declaredParameterType}', " +
                       $"but received '{argumentType}'.",
                 argument.Span);
         }
@@ -4943,7 +5000,8 @@ internal sealed partial class BytecodeCompiler
     private void CompileFunctionArguments(
         CallExpressionSyntax call,
         IReadOnlyList<ParameterSyntax> parameters,
-        ModuleState? declaringModule = null)
+        ModuleState? declaringModule = null,
+        IReadOnlyDictionary<string, string>? typeArguments = null)
     {
         if (_argumentEvaluationOrders.Remove(call, out int[]? order) &&
             !order.SequenceEqual(Enumerable.Range(0, call.Arguments.Count)))
@@ -4952,7 +5010,7 @@ internal sealed partial class BytecodeCompiler
             foreach (int index in order)
             {
                 ExpressionSyntax argument = call.Arguments[index];
-                CompileFunctionArgument(argument, index, parameters, declaringModule);
+                CompileFunctionArgument(argument, index, parameters, declaringModule, typeArguments);
                 temporaries[index] = AllocateTemporary("call-argument", InferExpressionType(argument));
                 EmitStore(temporaries[index], argument.Span);
             }
@@ -4961,11 +5019,12 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         for (int index = 0; index < call.Arguments.Count; index++)
-            CompileFunctionArgument(call.Arguments[index], index, parameters, declaringModule);
+            CompileFunctionArgument(call.Arguments[index], index, parameters, declaringModule, typeArguments);
     }
 
     private void CompileFunctionArgument(
-        ExpressionSyntax argument, int index, IReadOnlyList<ParameterSyntax> parameters, ModuleState? declaringModule)
+        ExpressionSyntax argument, int index, IReadOnlyList<ParameterSyntax> parameters, ModuleState? declaringModule,
+        IReadOnlyDictionary<string, string>? typeArguments = null)
     {
         bool expectsReference = index < parameters.Count && parameters[index].IsReference;
         if (expectsReference)
@@ -4983,7 +5042,10 @@ internal sealed partial class BytecodeCompiler
 
         string? targetType = index < parameters.Count ? parameters[index].Type?.Name : null;
         if (targetType is not null)
-            targetType = ResolveVisibleTypeName(declaringModule ?? _currentModule, targetType);
+        {
+            targetType = SubstituteParameterType(
+                ResolveVisibleTypeName(declaringModule ?? _currentModule, targetType), typeArguments);
+        }
         CompileValueArgument(argument, targetType);
     }
 
@@ -5234,27 +5296,35 @@ internal sealed partial class BytecodeCompiler
         BinaryExpressionSyntax binary => InferBinaryType(binary),
         ThrowExpressionSyntax => FletTypeFacts.Never,
         IsExpressionSyntax => FletTypeFacts.Bool,
+        GenericConstructionExpressionSyntax construction
+            when TryInferExplicitGenericConstructionType(construction, out string explicitType) => explicitType,
         GenericConstructionExpressionSyntax construction => construction.Type.Name,
+        CallExpressionSyntax { Target: NameExpressionSyntax newtypeName }
+            when TryResolveNewtype(newtypeName.IdentifierToken.Text, out NewtypeBuilder? newtype) &&
+                 newtype is not null => GetVisibleNewtypeName(newtype),
+        CallExpressionSyntax { Target: MemberAccessExpressionSyntax newtypeMember }
+            when TryGetQualifiedModuleMemberName(newtypeMember, out string? qualifiedNewtypeName) &&
+                 TryResolveNewtype(qualifiedNewtypeName, out NewtypeBuilder? qualifiedNewtype) &&
+                 qualifiedNewtype is not null => GetVisibleNewtypeName(qualifiedNewtype),
         CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: NameExpressionSyntax name } call
             when TryResolveRecord(name.IdentifierToken.Text, out RecordBuilder? recordBuilder) &&
-                 recordBuilder is not null => GetVisibleRecordTypeName(recordBuilder),
-        CallExpressionSyntax { Target: MemberAccessExpressionSyntax recordMember }
+                 recordBuilder is not null => InferRecordConstructionType(call, recordBuilder),
+        CallExpressionSyntax { Target: MemberAccessExpressionSyntax recordMember } call
             when TryGetQualifiedModuleMemberName(recordMember, out string? recordName) &&
                  TryResolveRecord(recordName, out RecordBuilder? qualifiedRecord) && qualifiedRecord is not null =>
-            GetVisibleRecordTypeName(qualifiedRecord),
-        CallExpressionSyntax { Target: MemberAccessExpressionSyntax enumMember }
-            when TryGetEnumVariant(enumMember, out EnumBuilder? enumBuilder, out _) && enumBuilder is not null =>
-            enumBuilder.Name,
+            InferRecordConstructionType(call, qualifiedRecord),
+        CallExpressionSyntax { Target: MemberAccessExpressionSyntax enumMember } call
+            when TryGetEnumVariant(enumMember, out EnumBuilder? enumBuilder, out int enumVariantIndex) &&
+                 enumBuilder is not null =>
+            InferEnumConstructionType(call, enumBuilder, enumVariantIndex),
         CallExpressionSyntax { Target: NameExpressionSyntax name }
             when name.IdentifierToken.Text == FletTypeFacts.Error => FletTypeFacts.Error,
-        CallExpressionSyntax { Target: NameExpressionSyntax name }
+        CallExpressionSyntax { Target: NameExpressionSyntax name } call
             when TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) &&
                  function is not null =>
-            function.ReturnType is null
-                ? FletTypeFacts.Any
-                : ResolveVisibleTypeName(function.Module, function.ReturnType.Name),
+            InferFletCallReturnType(call, function),
         CallExpressionSyntax { Target: NameExpressionSyntax name }
             when TryResolveClass(name.IdentifierToken.Text, out ClassBuilder? classBuilder) &&
                  classBuilder is not null =>
@@ -5275,8 +5345,11 @@ internal sealed partial class BytecodeCompiler
 
     private string InferMemberAccessType(MemberAccessExpressionSyntax memberAccess)
     {
-        if (TryGetEnumVariant(memberAccess, out EnumBuilder? enumBuilder, out _) && enumBuilder is not null)
-            return enumBuilder.Name;
+        if (TryGetEnumVariant(memberAccess, out EnumBuilder? enumBuilder, out int enumVariantIndex) &&
+            enumBuilder is not null)
+            return InferEnumMemberType(memberAccess, enumBuilder, enumVariantIndex);
+        if (TryInferNewtypeMemberType(memberAccess, out string newtypeMemberType))
+            return newtypeMemberType;
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
             return InferFunctionType(function.Parameters, function.ReturnType, function.Module);
@@ -5299,7 +5372,7 @@ internal sealed partial class BytecodeCompiler
                 out int recordFieldIndex))
         {
             return TypeAnalysisFacts.MakeSafeResultType(
-                ResolveVisibleTypeName(recordBuilder.Module, recordBuilder.Fields[recordFieldIndex].TypeName),
+                GetRecordFieldType(recordBuilder, recordFieldIndex, InferExpressionType(memberAccess.Receiver)),
                 memberAccess.IsSafe);
         }
         if (TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) &&
@@ -5430,6 +5503,12 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call,
         MemberAccessExpressionSyntax memberAccess)
     {
+        if (TryGetQualifiedModuleMemberName(memberAccess, out string? genericName) &&
+            TryResolveFunction(genericName, out FunctionBuilder? genericFunction) && genericFunction is not null &&
+            IsGenericFunction(genericFunction))
+        {
+            return InferFletCallReturnType(call, genericFunction);
+        }
         string receiverType = InferExpressionType(memberAccess.Receiver);
         if (memberAccess.NameToken.Text == "get" && call.Arguments.Count > 1 &&
             FletTypeFacts.TryGetMapTypes(receiverType, out _, out string mapValueType))
@@ -5535,7 +5614,7 @@ internal sealed partial class BytecodeCompiler
     private string InferSliceExpressionType(SliceExpressionSyntax slice)
     {
         string receiverType = InferExpressionType(slice.Receiver);
-        return FletTypeFacts.IsListType(receiverType) ? receiverType : FletTypeFacts.Any;
+        return FletTypeFacts.IsListType(receiverType) ? GetSliceResultType(receiverType) : FletTypeFacts.Any;
     }
 
     private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index)
@@ -5607,6 +5686,7 @@ internal sealed partial class BytecodeCompiler
 
     private string EncodeRuntimeTypeName(ModuleState module, string typeName)
     {
+        typeName = EraseGenericTypeName(module, typeName, _typeParameterScope);
         StringBuilder result = new(typeName.Length);
         int index = 0;
         while (index < typeName.Length)
@@ -5898,11 +5978,16 @@ internal sealed partial class BytecodeCompiler
             string genericName = concreteType[..genericStart];
             string contents = concreteType[(genericStart + 1)..^1];
             string[] arguments = TypeAnalysisFacts.SplitTypeArguments(contents);
-            string resolved = $"{genericName}<" + string.Join(", ", arguments.Select(argument =>
+            string resolved = $"{ResolveVisibleTypeName(declaringModule, genericName)}<" +
+                string.Join(", ", arguments.Select(argument =>
                 ResolveVisibleTypeName(declaringModule, argument))) + ">";
             return isNullable ? resolved + "?" : resolved;
         }
 
+        if (TryResolveVisibleNewtypeName(declaringModule, concreteType, out string visibleNewtype))
+            return isNullable ? visibleNewtype + "?" : visibleNewtype;
+        if (TryResolveVisibleEnumName(declaringModule, concreteType, out string visibleEnum))
+            return isNullable ? visibleEnum + "?" : visibleEnum;
         if (!declaringModule.Classes.TryGetValue(concreteType, out ClassBuilder? declaredClass))
         {
             if (!declaringModule.Records.TryGetValue(concreteType, out RecordBuilder? declaredRecord))
@@ -6068,9 +6153,15 @@ internal sealed partial class BytecodeCompiler
 
         public Dictionary<string, EnumBuilder> Enums { get; } = new(StringComparer.Ordinal);
 
+        public Dictionary<string, EnumBuilder> LocalEnums { get; } = new(StringComparer.Ordinal);
+
         public Dictionary<string, RecordBuilder> Records { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, RecordBuilder> LocalRecords { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, NewtypeBuilder> Newtypes { get; } = new(StringComparer.Ordinal);
+
+        public Dictionary<string, NewtypeBuilder> LocalNewtypes { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, VariableSymbol> GlobalScope { get; } = new(StringComparer.Ordinal);
     }

@@ -18,7 +18,7 @@ public static class FrogArt
 public static class FrogText
 {
     /// <summary>
-    /// Lowercases and strips the accents of Latin letters (« Ça Météo » → « ca meteo »). A table rather
+    /// Lowercases and strips the accents of Latin letters ("Ça Météo" → "ca meteo"). A table rather
     /// than Unicode normalization, so the result never depends on the globalization mode.
     /// </summary>
     public static string Fold(string text)

@@ -52,6 +52,10 @@ public sealed partial class FletVirtualMachine
                 _stack.AsSpan(_stackPointer - argumentCount, argumentCount),
                 _module);
         }
+        catch (FletExternContractException exception)
+        {
+            return Error("FLET2005", exception.Detail, instruction.Span);
+        }
         catch (OverflowException exception)
         {
             return Error("FLET2003",
