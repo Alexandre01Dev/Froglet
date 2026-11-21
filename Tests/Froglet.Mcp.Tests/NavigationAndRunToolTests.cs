@@ -61,7 +61,7 @@ public sealed class NavigationAndRunToolTests : IDisposable
     }
 
     [Fact]
-    public async Task DefinitionOfALibraryFunctionGivesItsSignature()
+    public async Task DefinitionOfALibraryFunctionOpensItsContract()
     {
         WriteProject();
         await using McpTestClient client = Client();
@@ -70,8 +70,11 @@ public sealed class NavigationAndRunToolTests : IDisposable
         {
             ["file"] = "main.flet", ["line"] = 3, ["column"] = 2,
         });
-        Assert.Empty(result["definitions"]!.AsArray());
-        Assert.Contains("print", result["library"]!["signature"]!.GetValue<string>());
+        // NativeNavigationToolTests covers natives in depth; here, only that `print` is not a dead end any more.
+        JsonObject definition = (JsonObject)Assert.Single(result["definitions"]!.AsArray())!;
+        Assert.Equal("contract", definition["origin"]!.GetValue<string>());
+        Assert.EndsWith("std.fleti", definition["file"]!.GetValue<string>());
+        Assert.Contains("native fun print(", definition["lineText"]!.GetValue<string>());
     }
 
     [Fact]

@@ -48,6 +48,9 @@ public sealed class TestFolder : IDisposable
     {
         try
         {
+            // Navigation caches rendered contracts read-only, which Windows refuses to delete as they are.
+            foreach (string file in Directory.EnumerateFiles(Path, "*", SearchOption.AllDirectories))
+                File.SetAttributes(file, FileAttributes.Normal);
             Directory.Delete(Path, recursive: true);
         }
         catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
