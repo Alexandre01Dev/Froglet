@@ -269,14 +269,10 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 Instruction instruction = _module.Instructions[instructionPointer];
                 _currentSourceIndex = instruction.SourceIndex;
                 executedInstructionCount = _executedInstructionCount;
-                if (executedInstructionCount >= _activeInstructionBudget)
+                if (executedInstructionCount >= _instructionTrap &&
+                    OnInstructionTrap(instructionPointer, instruction, executedInstructionCount) is { } trapped)
                 {
-                    return FletExecutionResult.Failure(
-                        Error(
-                            "FLET5001",
-                            $"Instruction budget of {_activeInstructionBudget} was exceeded.",
-                            instruction.Span),
-                        executedInstructionCount);
+                    return trapped;
                 }
 
                 executedInstructionCount = ++_executedInstructionCount;
@@ -631,6 +627,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                             : CreateThrownError(Pop(), instruction.Span);
                         if (instruction.Operand == 1)
                             _caughtErrors.RemoveAt(_caughtErrors.Count - 1);
+                        if (_debugger is not null)
+                            NotifyDebuggerOfError(thrown, instructionPointer);
                         if (!TryHandleThrownError(thrown, out int catchInstructionPointer))
                         {
                             _unhandledErrorValue = thrown.Value;
@@ -683,6 +681,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                 }
                 catch (FletVmErrorException exception)
                 {
+                    if (_debugger is not null)
+                        NotifyDebuggerOfError(exception.Error, instructionPointer);
                     if (TryHandleThrownError(exception.Error, out int catchInstructionPointer))
                     {
                         instructionPointer = catchInstructionPointer - 1;
@@ -1199,10 +1199,12 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         Volatile.Write(ref _executionThreadId, Environment.CurrentManagedThreadId);
         _activeInstructionBudget = options.InstructionBudget;
         _executedInstructionCount = 0;
+        ArmInstructionTrap();
     }
 
     private void EndExecution()
     {
+        _debugger?.OnExecutionEnded();
         Volatile.Write(ref _executionThreadId, 0);
         Volatile.Write(ref _executionState, 0);
     }

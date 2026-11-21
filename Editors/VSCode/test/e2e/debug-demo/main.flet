@@ -1,0 +1,31 @@
+record Point { x: Float, y: Float }
+
+class Player {
+    var name: String = "";
+    var score: Int = 0;
+    var position: Point;
+    init(name: String) {
+        this.name = name;
+        this.position = Point(x: 0.0, y: 0.0);
+    }
+
+    fun move(dx: Float, dy: Float): Point {
+        var target = this.position with { x: this.position.x + dx, y: this.position.y + dy };
+        this.position = target;
+        return target;
+    }
+}
+
+fun total(scores: List<Int>): Int {
+    var sum = 0;
+    for (score in scores) {
+        sum = sum + score;
+    }
+    return sum;
+}
+
+var player = Player("Froggy");
+List<Int> scores = [12, 7, 30];
+player.move(2.5, -1.0);
+player.score = total(scores);
+print("${player.name} scored ${player.score}");

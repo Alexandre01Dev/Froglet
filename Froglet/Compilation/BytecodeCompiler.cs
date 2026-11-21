@@ -138,7 +138,7 @@ internal sealed partial class BytecodeCompiler
                 if (UnwrapExport(statement) is ClassDeclarationSyntax classDeclaration)
                     CompileClassDeclaration(classDeclaration);
             }
-            _scopes.RemoveAt(_scopes.Count - 1);
+            PopScope();
         }
 
         SetCurrentModule(_modules[_sourceGraph.Entry]);
@@ -160,21 +160,24 @@ internal sealed partial class BytecodeCompiler
         if (_diagnostics.Count > 0)
             return new FletCompilationResult(null, _diagnostics.ToArray(), _sourceGraph.Features);
 
+        FletFunction[] functions = _functionBuilders
+            .Select(function => function.ToFunction(CreateErasingNormalizer(GetTypeParameterScope(function))))
+            .ToArray();
         BytecodeModule module = new(
             _sourceGraph.Sources.ToArray(),
             _constants.ToArray(),
             _instructions.ToArray(),
             _globalNames.ToArray(),
             BuildExportedGlobals(),
-            _functionBuilders.Select(function =>
-                function.ToFunction(CreateErasingNormalizer(GetTypeParameterScope(function)))).ToArray(),
+            functions,
             _classBuilders.Select(classBuilder => classBuilder.ToClass(EncodeRuntimeTypeName)).ToArray(),
             _enumBuilders.Select(enumBuilder =>
                 enumBuilder.ToDefinition(CreateErasingNormalizer(enumBuilder.TypeParameters))).ToArray(),
             _recordBuilders.Select(recordBuilder =>
                 recordBuilder.ToDefinition(CreateErasingNormalizer(recordBuilder.TypeParameters))).ToArray(),
             _eventBuilders.Select(function => function.ToEventHandler()).ToArray(),
-            _externs.ToArray());
+            _externs.ToArray(),
+            BuildDebugInfo(functions));
         return new FletCompilationResult(module, Array.Empty<Diagnostic>(), _sourceGraph.Features);
     }
 
@@ -356,6 +359,9 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileStatement(StatementSyntax statement)
     {
+        if (IsSequencePointStatement(statement))
+            MarkSequencePoint(statement.Span);
+
         switch (statement)
         {
             case ExtensionDeclarationSyntax or AnnotationStatementSyntax:
@@ -2041,6 +2047,7 @@ internal sealed partial class BytecodeCompiler
         else
         {
             CompileBlockStatement(function.Body);
+            MarkSequencePoint(function.Body.CloseBraceToken.Span);
             if (function.IsConstructor)
             {
                 Emit(OpCode.LoadLocal, 0, function.Body.CloseBraceToken.Span);
@@ -2053,7 +2060,7 @@ internal sealed partial class BytecodeCompiler
         }
 
         function.LocalCount = function.NextLocalSlot;
-        _scopes.RemoveAt(_scopes.Count - 1);
+        PopScope();
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
         _currentFunction = null;
         LeaveTypeParameterScope();
@@ -2146,7 +2153,7 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.Throw, 1, block.CloseBraceToken.Span);
             PatchJump(jumpToEnd, _instructions.Count);
         }
-        _scopes.RemoveAt(_scopes.Count - 1);
+        PopScope();
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
     }
 
@@ -2186,7 +2193,7 @@ internal sealed partial class BytecodeCompiler
         EmitDeferredScope(_deferredScopes[^1]);
         Emit(OpCode.Throw, 1, usingStatement.Body.CloseBraceToken.Span);
         PatchJump(jumpToEnd, _instructions.Count);
-        _scopes.RemoveAt(_scopes.Count - 1);
+        PopScope();
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
     }
 
@@ -2306,7 +2313,7 @@ internal sealed partial class BytecodeCompiler
             EmitDeferredScope(_deferredScopes[^1]);
             Emit(OpCode.LeaveCatch, catchClause.Body.CloseBraceToken.Span);
             successfulCatchJumps.Add(EmitJump(OpCode.Jump, catchClause.Span));
-            _scopes.RemoveAt(_scopes.Count - 1);
+            PopScope();
             _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
             PatchJump(jumpToNextCatch, _instructions.Count);
         }
@@ -2462,7 +2469,7 @@ internal sealed partial class BytecodeCompiler
         }
         CompileBlockStatement(ifStatement.ThenStatement);
         if (conditionBinding is not null)
-            _scopes.RemoveAt(_scopes.Count - 1);
+            PopScope();
 
         if (ifStatement.ElseStatement is null)
         {
@@ -2491,7 +2498,7 @@ internal sealed partial class BytecodeCompiler
         }
         CompileBlockStatement(whileStatement.Body);
         if (conditionBinding is not null)
-            _scopes.RemoveAt(_scopes.Count - 1);
+            PopScope();
         Emit(OpCode.Jump, loopStart, whileStatement.Span);
         PopLoop(loopContext, _instructions.Count);
         PatchJump(jumpToEnd, _instructions.Count);
@@ -2592,6 +2599,7 @@ internal sealed partial class BytecodeCompiler
         EmitStore(index, forStatement.ForKeyword.Span);
 
         int loopStart = _instructions.Count;
+        MarkSequencePoint(forStatement.Span);
         EmitLoad(index, forStatement.Identifier.Span);
         EmitLoad(collection, forStatement.Collection.Span);
         EmitLoad(version, forStatement.Collection.Span);
@@ -2619,7 +2627,7 @@ internal sealed partial class BytecodeCompiler
         ReserveFreshLoopCell(item, forStatement.Identifier.Span, includeGlobal: true);
         EmitStore(item, forStatement.Identifier.Span);
         CompileBlockStatement(forStatement.Body);
-        _scopes.RemoveAt(_scopes.Count - 1);
+        PopScope();
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
 
         PatchLoopContinues(loopContext, _instructions.Count);
@@ -2658,6 +2666,7 @@ internal sealed partial class BytecodeCompiler
         EmitStore(step, range.Step?.Span ?? range.DotDotToken.Span);
 
         int loopStart = _instructions.Count;
+        MarkSequencePoint(forStatement.Span);
         EmitLoad(step, range.Span);
         Emit(OpCode.LoadConstant, AddConstant(FletValue.FromInteger(0)), range.Span);
         Emit(OpCode.Greater, range.Span);
@@ -2683,7 +2692,7 @@ internal sealed partial class BytecodeCompiler
         ReserveFreshLoopCell(item, forStatement.Identifier.Span, includeGlobal: true);
         EmitStore(item, forStatement.Identifier.Span);
         CompileBlockStatement(forStatement.Body);
-        _scopes.RemoveAt(_scopes.Count - 1);
+        PopScope();
         _deferredScopes.RemoveAt(_deferredScopes.Count - 1);
 
         PatchLoopContinues(loopContext, _instructions.Count);
@@ -4141,7 +4150,7 @@ internal sealed partial class BytecodeCompiler
             dotToken,
             memberAccess.NameToken));
         EmitTypeCheck(resultType, memberAccess.Span);
-        _scopes.RemoveAt(_scopes.Count - 1);
+        PopScope();
         PatchJump(jumpToEnd, _instructions.Count);
     }
 
@@ -5892,10 +5901,10 @@ internal sealed partial class BytecodeCompiler
             {
                 if (_currentFunction is not null && symbol.Storage == VariableStorage.Global &&
                     _loopGlobalSlots.Contains(symbol.Slot))
-                    symbol = CaptureGlobalVariable(_currentFunction, symbol);
+                    symbol = CaptureGlobalVariable(_currentFunction, symbol, name);
                 else if (symbol.Owner is not null && _currentFunction is not null &&
                     !ReferenceEquals(symbol.Owner, _currentFunction))
-                    symbol = CaptureVariable(_currentFunction, symbol);
+                    symbol = CaptureVariable(_currentFunction, symbol, name);
                 return true;
             }
         }
@@ -6251,6 +6260,9 @@ internal sealed partial class BytecodeCompiler
         public List<FletCapture> Captures { get; } = [];
 
         public Dictionary<(int FunctionId, int Slot), int> CaptureSlots { get; } = [];
+
+        /// <summary>Source names of the captures, by capture index, for debuggers.</summary>
+        public Dictionary<int, string> CaptureNames { get; } = [];
 
         public string InferredReturnTypeName { get; private set; } = FletTypeFacts.Void;
 

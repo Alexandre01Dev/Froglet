@@ -42,9 +42,9 @@ internal sealed partial class BytecodeCompiler
         if (arm.VariantPattern is not null)
             AddPatternBindingSymbols(arm.VariantPattern, GetPatternSubjectType(subjectType, arms), _scopes[^1]);
         string type = InferExpressionType(arm.Value!);
-        _scopes.RemoveAt(_scopes.Count - 1);
+        PopScope();
         if (narrowing is not null)
-            _scopes.RemoveAt(_scopes.Count - 1);
+            PopScope();
         return type;
     }
 
@@ -333,9 +333,9 @@ internal sealed partial class BytecodeCompiler
             else if (!valueRequired && arm.Value is not null)
                 CompileExpressionStatement(new ExpressionStatementSyntax(arm.Value));
             endJumps.Add(EmitJump(OpCode.Jump, arm.Span));
-            _scopes.RemoveAt(_scopes.Count - 1);
+            PopScope();
             if (narrowing is not null)
-                _scopes.RemoveAt(_scopes.Count - 1);
+                PopScope();
             nullHandled |= IsNullPattern(arm);
         }
         foreach (int failure in previousFailures)

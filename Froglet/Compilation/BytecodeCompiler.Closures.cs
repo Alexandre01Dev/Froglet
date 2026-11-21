@@ -82,7 +82,7 @@ internal sealed partial class BytecodeCompiler
         return scopes;
     }
 
-    private VariableSymbol CaptureVariable(FunctionBuilder function, VariableSymbol symbol)
+    private VariableSymbol CaptureVariable(FunctionBuilder function, VariableSymbol symbol, string? name = null)
     {
         FunctionBuilder owner = symbol.Owner!;
         (int FunctionId, int Slot) key = (owner.Id, symbol.Slot);
@@ -99,12 +99,14 @@ internal sealed partial class BytecodeCompiler
             }
             else
             {
-                VariableSymbol parentCapture = CaptureVariable(parent, symbol);
+                VariableSymbol parentCapture = CaptureVariable(parent, symbol, name);
                 capture = new FletCapture(FletCaptureSource.Upvalue, parentCapture.Slot);
             }
             index = function.Captures.Count;
             function.Captures.Add(capture);
             function.CaptureSlots.Add(key, index);
+            if (name is not null)
+                function.CaptureNames[index] = name;
         }
         return symbol with { Slot = index, Storage = VariableStorage.Upvalue, Owner = function };
     }
@@ -183,7 +185,7 @@ internal sealed partial class BytecodeCompiler
         _loopCellPatches.Add((index, _currentFunction, symbol.Slot));
     }
 
-    private VariableSymbol CaptureGlobalVariable(FunctionBuilder function, VariableSymbol symbol)
+    private VariableSymbol CaptureGlobalVariable(FunctionBuilder function, VariableSymbol symbol, string? name = null)
     {
         (int FunctionId, int Slot) key = (-1, symbol.Slot);
         if (!function.CaptureSlots.TryGetValue(key, out int index))
@@ -196,12 +198,14 @@ internal sealed partial class BytecodeCompiler
             }
             else
             {
-                VariableSymbol parentCapture = CaptureGlobalVariable(function.Parent, symbol);
+                VariableSymbol parentCapture = CaptureGlobalVariable(function.Parent, symbol, name);
                 capture = new FletCapture(FletCaptureSource.Upvalue, parentCapture.Slot);
             }
             index = function.Captures.Count;
             function.Captures.Add(capture);
             function.CaptureSlots.Add(key, index);
+            if (name is not null)
+                function.CaptureNames[index] = name;
         }
         return symbol with { Slot = index, Storage = VariableStorage.Upvalue, Owner = function };
     }
