@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using Froglet.Bytecode;
 using Froglet.Compilation;
 using Froglet.Compilation.C;
@@ -942,22 +941,8 @@ public sealed class CBackendObjectTests
         }
     }
 
-    private static (int ExitCode, string Output, string Error) Execute(string file, string[] arguments, string directory)
-    {
-        ProcessStartInfo info = new(file)
-        {
-            WorkingDirectory = directory,
-            RedirectStandardOutput = true,
-            RedirectStandardError = true
-        };
-        foreach (string argument in arguments)
-            info.ArgumentList.Add(argument);
-        using Process process = Process.Start(info) ?? throw new InvalidOperationException($"'{file}' could not start.");
-        string output = process.StandardOutput.ReadToEnd();
-        string error = process.StandardError.ReadToEnd();
-        process.WaitForExit();
-        return (process.ExitCode, output, error);
-    }
+    private static (int ExitCode, string Output, string Error) Execute(string file, string[] arguments, string directory) =>
+        BoundedProcess.Run(file, arguments, directory);
 
     private static string? FindCCompiler()
     {
