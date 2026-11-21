@@ -82,6 +82,33 @@ internal sealed partial class CObjectModel
 
     internal static string InvokeName(int functionId) => $"flet_invoke_{functionId}";
 
+    internal static string TypedEntryName(int functionId) => $"flet_typed_{functionId}";
+
+    /// <summary>
+    /// The C types of a function signature's parameters and result, when every one is a scalar the runtime
+    /// holds natively or a counted value: what a typed entry and a typed call through it use. Null otherwise.
+    /// </summary>
+    internal static (string[] Parameters, string Result)? TryGetTypedSignature(BytecodeModule module, string signature)
+    {
+        if (!FletTypeFacts.TryGetFunctionType(signature, out string[] parameters, out string result))
+            return null;
+        string? CType(string name)
+        {
+            if (CValueModel.TryGetByValueRecord(module, IlValueType.FromDynamic(name)) >= 0)
+                return null;
+            string? cType = CValueModel.TryGetCType(module, IlValueType.FromDynamic(name));
+            return cType is "int64_t" or "double" or "bool" or "FrogletValue" ? cType : null;
+        }
+        string[] types = new string[parameters.Length];
+        for (int index = 0; index < parameters.Length; index++)
+        {
+            if (CType(parameters[index]) is not { } parameterType)
+                return null;
+            types[index] = parameterType;
+        }
+        return CType(result) is { } resultType ? (types, resultType) : null;
+    }
+
     internal static string CellName(int slot) => $"c{slot}";
 
     internal static string UpvalueName(int capture) => $"u{capture}";
@@ -820,7 +847,7 @@ internal sealed partial class CObjectModel
                     reason = FletCFallbackReason.UnsupportedType(contract, $"a parameter of the function value '{function.Name}'");
                     return false;
                 }
-                body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(argument).AppendLine(")) {");
+                body.Append("    if (!").Append(AcceptsExpression(contract, table, argument)).AppendLine(") {");
                 body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Parameter '")
                     .Append(info.Name).Append("' expects '").Append(contract.Replace("\"", "\\\"", StringComparison.Ordinal))
                     .AppendLine("'.\");");
@@ -876,11 +903,85 @@ internal sealed partial class CObjectModel
         body.AppendLine("}");
         builder.Append(body);
 
+        // The typed entry, where the function's own signature has one: the body with its cells.
+        string typedEntry = "NULL";
+        if (TryGetTypedSignature(_module, SignatureText(function)) is { } signature &&
+            signature.Parameters.Length == typed.ParameterTypes.Length &&
+            Enumerable.Range(0, signature.Parameters.Length).All(index =>
+                CValueModel.TryGetCType(_module, typed.ParameterTypes[index]) == signature.Parameters[index]) &&
+            CValueModel.TryGetCType(_module, typed.ReturnType) == signature.Result)
+        {
+            builder.Append("static ").Append(signature.Result).Append(' ').Append(TypedEntryName(lambda))
+                .Append("(FrogletClosure *closure, ");
+            for (int parameter = 0; parameter < signature.Parameters.Length; parameter++)
+                builder.Append(signature.Parameters[parameter]).Append(" a").Append(parameter).Append(", ");
+            builder.AppendLine("FrogletStatus *status) {");
+            builder.AppendLine("    (void)closure;");
+            builder.Append("    return ").Append(target).Append('(');
+            for (int capture = 0; capture < function.Captures.Count; capture++)
+                builder.Append("closure->captures[").Append(capture).Append("], ");
+            for (int parameter = 0; parameter < signature.Parameters.Length; parameter++)
+                builder.Append('a').Append(parameter).Append(", ");
+            builder.AppendLine("status);");
+            builder.AppendLine("}");
+            typedEntry = $"(FrogletMethod){TypedEntryName(lambda)}";
+        }
+
         builder.Append("static const FrogletFunctionDef ").Append(FunctionDefinitionName(lambda)).Append(" = { \"")
             .Append(function.Name.Replace("\"", "\\\"", StringComparison.Ordinal)).Append("\", ")
             .Append(Signature(SignatureText(function))).Append(", ").Append(function.ParameterCount).Append(", ")
-            .Append(function.Captures.Count).Append(", ").Append(InvokeName(lambda)).AppendLine(" };");
+            .Append(function.Captures.Count).Append(", ").Append(InvokeName(lambda)).Append(", ").Append(typedEntry)
+            .AppendLine(" };");
         return true;
+    }
+
+    /// <summary>
+    /// A contract check as a C expression of its own, where its answer is a kind test and a pointer compare:
+    /// froglet_check_accepts switches over every shape and clang does not inline it, so a check made on a frame
+    /// closure or object it could otherwise prove was paid as a call. The same answers as the table, from the
+    /// same resolved contract; anything else stays the table's.
+    /// </summary>
+    internal string AcceptsExpression(string contract, string table, string value)
+    {
+        if (FletTypeFacts.IsFunctionType(contract))
+        {
+            return $"({value}.kind == FROGLET_FUNCTION && " +
+                $"froglet_as_closure({value})->definition->signature == {Signature(contract)})";
+        }
+        if (TryResolveClass(_module, contract) is { } definition)
+        {
+            string orNull = contract.EndsWith('?') ? $"{value}.kind == FROGLET_NULL || " : string.Empty;
+            IReadOnlyList<FletClass> members = definition.IsStruct ? [] : ConcreteClassesOf(definition);
+            if (members.Count == 0)
+                return $"({orNull}false)";
+            if (members.Count == 1)
+            {
+                UseClass(members[0].Id);
+                return $"({orNull}froglet_is_object_of({value}, &{ClassDefinitionName(members[0].Id)}))";
+            }
+            return $"({orNull}froglet_is_instance({value}, &{UseClassSet(definition)}))";
+        }
+
+        FletRuntimeTypeCheck resolved = _module.GetRuntimeTypeCheck(contract);
+        string nullable = resolved.Nullable ? $"{value}.kind == FROGLET_NULL || " : string.Empty;
+        string? kind = resolved.Shape switch
+        {
+            FletRuntimeTypeCheck.Kind.ExactKind => resolved.ValueKind switch
+            {
+                FletValueKind.Bool => "FROGLET_BOOL",
+                FletValueKind.Integer => "FROGLET_INTEGER",
+                FletValueKind.Float => "FROGLET_FLOAT",
+                _ => null
+            },
+            FletRuntimeTypeCheck.Kind.Numeric when resolved.Numeric is { BitWidth: 64 } numeric =>
+                numeric.IsInteger ? "FROGLET_INTEGER" : "FROGLET_FLOAT",
+            _ => null
+        };
+        if (kind is not null)
+            return $"({nullable}{value}.kind == {kind})";
+        if (resolved.Shape == FletRuntimeTypeCheck.Kind.Number)
+            return $"({nullable}{value}.kind == FROGLET_INTEGER || {value}.kind == FROGLET_FLOAT)";
+        return $"froglet_check_accepts(&{table}, {value})";
     }
 
     internal static string Literal(long value) => value == long.MinValue

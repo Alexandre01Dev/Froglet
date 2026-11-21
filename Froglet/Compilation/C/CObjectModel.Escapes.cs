@@ -29,6 +29,9 @@ internal sealed partial class CObjectModel
 {
     private readonly Dictionary<int, bool[]> _parameterEscapes = [];
     private readonly Dictionary<int, HashSet<int>> _resultParameters = [];
+
+    /// <summary>Functions that can return something other than one of their parameters.</summary>
+    private readonly HashSet<int> _returnsOther = [];
     private readonly Dictionary<int, HashSet<int>> _frameSites = [];
     private readonly Dictionary<int, HashSet<int>> _frameCells = [];
     private FletLoweredModule? _lowered;
@@ -71,6 +74,12 @@ internal sealed partial class CObjectModel
                 }
                 foreach (int site in flow.Returned)
                 {
+                    if (site == Unknown)
+                    {
+                        if (_returnsOther.Add(functionId))
+                            changed = true;
+                        continue;
+                    }
                     if (site < 0 && _resultParameters[functionId].Add(-site - 1))
                         changed = true;
                 }
@@ -82,6 +91,17 @@ internal sealed partial class CObjectModel
     }
 
     private static int ParameterSite(int parameter) => -parameter - 1;
+
+    /// <summary>A value the analysis does not follow — a field read, a call's result, a constant.</summary>
+    private const int Unknown = int.MinValue;
+
+    private static HashSet<int> UnknownValue() => [Unknown];
+
+    /// <summary>Locals that only ever hold frame objects or closures — or null — and so need no counting.</summary>
+    internal bool IsFrameLocal(int functionId, int local) =>
+        _frameLocals.TryGetValue(functionId, out HashSet<int>? locals) && locals.Contains(local);
+
+    private readonly Dictionary<int, HashSet<int>> _frameLocals = [];
 
     /// <summary>What the abstract run of one function found.</summary>
     private sealed class FunctionFlow
@@ -190,27 +210,36 @@ internal sealed partial class CObjectModel
         HashSet<int> Pop()
         {
             if (stack.Count == 0)
-                return [];
+                return UnknownValue();
             HashSet<int> top = stack[^1];
             stack.RemoveAt(stack.Count - 1);
             return top;
         }
-        void Escape(HashSet<int> sites) => flow.Escaped.UnionWith(sites);
+        void Escape(HashSet<int> sites)
+        {
+            foreach (int site in sites)
+            {
+                if (site != Unknown)
+                    flow.Escaped.Add(site);
+            }
+        }
         void Push(HashSet<int> sites) => stack.Add(sites);
         void PushUnknownTo(int depth)
         {
             while (depth >= 0 && stack.Count < depth)
-                stack.Add([]);
+                stack.Add(UnknownValue());
         }
 
         switch (instruction.OpCode)
         {
             case OpCode.LoadConstant or OpCode.LoadGlobal or OpCode.LoadUpvalue or OpCode.CreateUpvalueReference
                 or OpCode.CreateGlobalReference:
-                Push([]);
+                Push(UnknownValue());
                 break;
             case OpCode.LoadLocal:
-                Push(function.CapturedLocals.Contains(instruction.Operand) ? [] : new HashSet<int>(locals[instruction.Operand]));
+                Push(function.CapturedLocals.Contains(instruction.Operand)
+                    ? UnknownValue()
+                    : new HashSet<int>(locals[instruction.Operand]));
                 break;
             case OpCode.StoreLocal:
             {
@@ -224,14 +253,17 @@ internal sealed partial class CObjectModel
             case OpCode.CreateLocalReference:
                 // The callee can read the local through the ref and keep what it finds.
                 if (!function.CapturedLocals.Contains(instruction.Operand))
+                {
                     Escape(locals[instruction.Operand]);
-                Push([]);
+                    locals[instruction.Operand].Add(Unknown);
+                }
+                Push(UnknownValue());
                 break;
             case OpCode.Pop:
                 Pop();
                 break;
             case OpCode.Duplicate:
-                Push(stack.Count > 0 ? new HashSet<int>(stack[^1]) : []);
+                Push(stack.Count > 0 ? new HashSet<int>(stack[^1]) : UnknownValue());
                 break;
             case OpCode.CheckType or OpCode.CopyValue or OpCode.FreshLocalCell or OpCode.Jump:
                 break;
@@ -239,7 +271,7 @@ internal sealed partial class CObjectModel
                 or OpCode.CreateObjectFieldReference or OpCode.LoadReference or OpCode.GetRecordField
                 or OpCode.GetNativeProperty:
                 Pop();
-                Push([]);
+                Push(UnknownValue());
                 break;
             case OpCode.JumpIfFalse:
                 Pop();
@@ -249,17 +281,17 @@ internal sealed partial class CObjectModel
                 or OpCode.GreaterOrEqual or OpCode.GetIndex:
                 Pop();
                 Pop();
-                Push([]);
+                Push(UnknownValue());
                 break;
             case OpCode.Return:
             {
                 HashSet<int> value = Pop();
                 foreach (int site in value)
                 {
-                    if (site < 0)
-                        flow.Returned.Add(site);
-                    else
+                    // A value made here and returned is new to the caller: unknown there, and escaped here.
+                    if (site >= 0)
                         flow.Escaped.Add(site);
+                    flow.Returned.Add(site >= 0 ? Unknown : site);
                 }
                 break;
             }
@@ -292,7 +324,10 @@ internal sealed partial class CObjectModel
                 List<HashSet<int>> arguments = [];
                 for (int argument = 0; argument < count; argument++)
                     arguments.Insert(0, Pop());
-                HashSet<int> result = [];
+                HashSet<int> result = !_parameterEscapes.ContainsKey(instruction.Operand) ||
+                    _returnsOther.Contains(instruction.Operand)
+                        ? UnknownValue()
+                        : [];
                 if (_parameterEscapes.TryGetValue(instruction.Operand, out bool[]? escapes))
                 {
                     for (int argument = 0; argument < arguments.Count; argument++)
@@ -321,8 +356,11 @@ internal sealed partial class CObjectModel
                 List<HashSet<int>> arguments = [];
                 for (int argument = 0; argument < count; argument++)
                     arguments.Insert(0, Pop());
-                HashSet<int> result = [];
                 IReadOnlyList<int> targets = MethodTargets(typed, index, instruction);
+                HashSet<int> result = targets.Count == 0 || targets.Any(target =>
+                    !_parameterEscapes.ContainsKey(target) || _returnsOther.Contains(target))
+                        ? UnknownValue()
+                        : [];
                 if (targets.Count == 0)
                 {
                     foreach (HashSet<int> argument in arguments)
@@ -359,7 +397,7 @@ internal sealed partial class CObjectModel
                 // The target is only called: its body gets its cells, never the closure.
                 Pop();
                 if (nextDepth > stack.Count)
-                    Push([]);
+                    Push(UnknownValue());
                 break;
             }
             default:
@@ -463,6 +501,33 @@ internal sealed partial class CObjectModel
         }
         _frameSites[functionId] = sites;
         _frameCells[functionId] = cells;
+
+        // The locals every store fills with a frame site's value: what they hold is null or a frame cell,
+        // neither of which is counted, so storing over one needs no release.
+        HashSet<int> frameLocals = [];
+        Dictionary<int, bool> verdict = [];
+        for (int index = function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = _module.Instructions[index];
+            int local = instruction.Operand;
+            if (instruction.OpCode == OpCode.CreateLocalReference)
+            {
+                verdict[local] = false;
+                continue;
+            }
+            if (instruction.OpCode != OpCode.StoreLocal || !flow.StackBefore.TryGetValue(index, out List<HashSet<int>>? stack) ||
+                stack.Count == 0)
+                continue;
+            HashSet<int> stored = stack[^1];
+            bool frame = stored.Count > 0 && stored.All(site => site >= 0 && sites.Contains(site));
+            verdict[local] = verdict.TryGetValue(local, out bool previous) ? previous && frame : frame;
+        }
+        foreach ((int local, bool frame) in verdict)
+        {
+            if (frame && local >= function.ParameterCount && !function.CapturedLocals.Contains(local))
+                frameLocals.Add(local);
+        }
+        _frameLocals[functionId] = frameLocals;
     }
 
     private bool IsFrameCellCandidate(int functionId, TypedFunction typed, FunctionFlow flow, CLocalLiveness liveness,

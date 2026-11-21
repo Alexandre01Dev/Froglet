@@ -365,6 +365,8 @@ internal sealed partial class CFunctionEmitter
         }
         if (reason is not null)
             return false;
+        if (TryEmitTypedCall(index, state, depth, targetDepth, out reason) is { } typedCall)
+            return typedCall;
 
         if (!TryPeek(state, targetDepth, out string? target, out reason))
             return false;
@@ -396,6 +398,64 @@ internal sealed partial class CFunctionEmitter
         _body.AppendLine("    }");
         EmitStatusCheck();
         return TryStoreOwnedFromScratch(index, targetDepth, scratch, out reason);
+    }
+
+    /// <summary>
+    /// A call whose target's static type is a function type: the value satisfies exactly that signature —
+    /// every way into a slot of that type checks it — so it is a function of those parameters, and the call
+    /// goes through its typed entry with unboxed arguments and result. No argument array, no box to release,
+    /// which is what lets clang inline a higher-order function like `apply` and see through it.
+    /// </summary>
+    private bool? TryEmitTypedCall(int index, FlowState state, int depth, int targetDepth, out FletCFallbackReason? reason)
+    {
+        reason = null;
+        IlValueType targetType = Effective(state, targetDepth);
+        if (targetType.DynamicTypeName is not { } signature || signature.EndsWith('?') ||
+            CObjectModel.TryGetTypedSignature(module, signature) is not { } typedSignature ||
+            typedSignature.Parameters.Length != depth - targetDepth - 1)
+            return null;
+        // Only a target whose type is trustworthy: a lent parameter or a value just checked against it, which is
+        // what a slot of a function type always is; a local that could have been written through a ref is not.
+        if (IsBorrowed(targetDepth) && _loanRoots.TryGetValue(targetDepth, out int root) && !IsUncountedLocal(root) &&
+            module.Instructions.Skip(_function.EntryPoint).Take(typed.EndPoint - _function.EntryPoint)
+                .Any(instruction => instruction.OpCode == OpCode.CreateLocalReference && instruction.Operand == root))
+            return null;
+
+        if (!TryPeek(state, targetDepth, out string? target, out reason))
+            return false;
+        StringBuilder arguments = new();
+        for (int argument = 0; argument < typedSignature.Parameters.Length; argument++)
+        {
+            int slot = targetDepth + 1 + argument;
+            IlValueType parameter = IlValueType.FromDynamic(FletTypeFacts.TryGetFunctionType(signature, out string[] names, out _)
+                ? names[argument]
+                : FletTypeFacts.Any);
+            if (ConversionCanFail(Effective(state, slot), parameter))
+                return null;
+            if (!TryPeek(state, slot, out string? value, out reason) ||
+                !TryConvert(value!, Effective(state, slot), parameter, out string? converted, out reason))
+                return false;
+            arguments.Append(", ").Append(converted);
+        }
+
+        string pointerType = $"{typedSignature.Result} (*)(FrogletClosure *, " +
+            string.Concat(typedSignature.Parameters.Select(parameter => parameter + ", ")) + "FrogletStatus *)";
+        string call = $"(({pointerType})froglet_as_closure({target})->typed)(froglet_as_closure({target})" +
+            $"{arguments}, status)";
+        ForgetObjectSlotsFrom(targetDepth);
+        FletTypeFacts.TryGetFunctionType(signature, out _, out string resultName);
+        IlValueType resultType = IlValueType.FromDynamic(resultName);
+        if (typedSignature.Result == "FrogletValue")
+        {
+            string scratch = Scratch(targetDepth);
+            _body.Append("    froglet_move(&").Append(scratch).Append(", ").Append(call).AppendLine(");");
+            EmitStatusCheck();
+            return TryStoreOwnedFromScratch(index, targetDepth, scratch, out reason);
+        }
+        if (!TryStore(index, targetDepth, call, resultType, owned: false, out reason))
+            return false;
+        EmitStatusCheck();
+        return true;
     }
 
     private bool TryEmitKnownCall(int index, FlowState state, int depth, int targetDepth, int lambda, bool checkKind,

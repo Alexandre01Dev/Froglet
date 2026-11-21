@@ -534,6 +534,12 @@ typedef struct FrogletFunctionDef {
     int32_t parameter_count;
     int32_t capture_count;
     FrogletValue (*invoke)(FrogletClosure *closure, const FrogletValue *arguments, FrogletStatus *status);
+    /*
+     * The same call with its arguments and result in their C types, for a call whose target is statically
+     * this signature: a value of a function type satisfies exactly that signature, so its parameters are
+     * those C types. NULL where the signature has none the unit can use; each call site casts it back.
+     */
+    FrogletMethod typed;
 } FrogletFunctionDef;
 
 struct FrogletClosure {
@@ -541,6 +547,9 @@ struct FrogletClosure {
     uint8_t collector;
     uint8_t reserved[3];
     const FrogletFunctionDef *definition;
+    /* The definition's typed entry, copied into the closure: one load from a frame closure rather than two,
+     * which is the difference between clang inlining a call through it and leaving it indirect. */
+    FrogletMethod typed;
     FrogletCell *captures[];
 };
 
@@ -1796,6 +1805,7 @@ static inline FrogletValue froglet_closure_new(
     closure->collector = 0;
     memset(closure->reserved, 0, sizeof closure->reserved);
     closure->definition = definition;
+    closure->typed = definition->typed;
     for (int32_t index = 0; index < definition->capture_count; index++)
         closure->captures[index] = NULL;
 
@@ -1856,6 +1866,7 @@ static inline FrogletValue froglet_closure_frame(FrogletClosure *closure, const 
     closure->collector = 0;
     memset(closure->reserved, 0, sizeof closure->reserved);
     closure->definition = definition;
+    closure->typed = definition->typed;
     FrogletValue value = froglet_null();
     value.payload.reference = closure;
     value.kind = FROGLET_FUNCTION;

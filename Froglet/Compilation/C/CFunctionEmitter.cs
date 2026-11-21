@@ -630,7 +630,7 @@ internal sealed partial class CFunctionEmitter(
                 // the local is dead afterwards, so lending would cost an increment now and a decrement when
                 // it is next overwritten, for a value nobody else will look at.
                 string localName = CTypeNames.LocalName(instruction.Operand);
-                if (!_liveness.IsLiveOut(index, instruction.Operand) && !IsLentParameter(instruction.Operand) &&
+                if (!_liveness.IsLiveOut(index, instruction.Operand) && !IsUncountedLocal(instruction.Operand) &&
                     IsDynamicValue(localType) && IsDynamicValue(pushed))
                 {
                     OwnLoansOf(instruction.Operand, state);
@@ -2634,8 +2634,9 @@ internal sealed partial class CFunctionEmitter(
         Instruction next = module.Instructions[index + 1];
         if (next.OpCode != OpCode.StoreLocal || _labels.Contains(index + 1))
             return false;
-        // native-objects: a captured local is its cell, which the store writes; the variable is not it.
-        if (IsCapturedSlot(next.Operand))
+        // native-objects: a captured local is its cell, which the store writes; the variable is not it. A
+        // local holding only frame cells is stored by a plain assignment, which the store emits itself.
+        if (IsCapturedSlot(next.Operand) || objects?.IsFrameLocal(functionId, next.Operand) == true)
             return false;
         if (CValueModel.TryGetCType(module, pushed) != "FrogletValue")
             return false;

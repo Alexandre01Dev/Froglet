@@ -103,6 +103,9 @@ internal sealed partial class CFunctionEmitter
                 return TryEmitStoreCell(state, depth, CellExpression(instruction.Operand),
                     (functionId, instruction.Operand), out reason);
 
+            case OpCode.StoreLocal when objects.IsFrameLocal(functionId, instruction.Operand):
+                return TryEmitStoreFrameLocal(instruction.Operand, state, depth, out reason);
+
             case OpCode.StoreLocal when StructReceiver >= 0 && instruction.Operand == 0:
                 reason = ObjectsUnsupported("an assignment to a struct method's `this`");
                 return false;
@@ -216,6 +219,26 @@ internal sealed partial class CFunctionEmitter
     }
 
     private HashSet<int>? _lentParameters;
+
+    /// <summary>A local whose value is never counted here: a lent parameter, or a local holding only frame cells.</summary>
+    private bool IsUncountedLocal(int slot) =>
+        IsLentParameter(slot) || objects?.IsFrameLocal(functionId, slot) == true;
+
+    /// <summary>
+    /// A store into a local that only ever holds frame cells: neither what it held nor what it gets is
+    /// counted, so it is a plain assignment — which is what lets clang see the frame cell never escape.
+    /// </summary>
+    private bool TryEmitStoreFrameLocal(int local, FlowState state, int depth, out FletCFallbackReason? reason)
+    {
+        OwnLoansOf(local, state);
+        _virtualLocals.Remove(local);
+        IlValueType localType = typed.LocalTypes[local] ?? IlValueType.Dynamic;
+        if (!TryPeek(state, depth - 1, out string? source, out reason) ||
+            !TryDeclareLocal(local, localType, out reason))
+            return false;
+        _body.Append("    ").Append(CTypeNames.LocalName(local)).Append(" = ").Append(source).AppendLine(";");
+        return true;
+    }
 
     private HashSet<int> ComputeLentParameters()
     {
@@ -630,7 +653,7 @@ internal sealed partial class CFunctionEmitter
                 reason = FletCFallbackReason.UnsupportedType(contract!, "a field's contract");
                 return false;
             }
-            _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value).AppendLine(")) {");
+            _body.Append("    if (!").Append(objects!.AcceptsExpression(contract!, table, value!)).AppendLine(") {");
             _body.AppendLine("        froglet_fail(status, \"FLET2403\", \"A field rejected a value of another type.\");");
             _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
             _body.AppendLine("    }");
@@ -866,7 +889,7 @@ internal sealed partial class CFunctionEmitter
             reason = FletCFallbackReason.UnsupportedType(expected, "runtime type check");
             return false;
         }
-        _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value).AppendLine(")) {");
+        _body.Append("    if (!").Append(objects!.AcceptsExpression(expected, table, value!)).AppendLine(") {");
         _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
             .Append(expected.Replace("\"", "\\\"", StringComparison.Ordinal)).AppendLine("'.\");");
         _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
@@ -903,7 +926,7 @@ internal sealed partial class CFunctionEmitter
             reason = FletCFallbackReason.UnsupportedType(expected, "runtime type test");
             return false;
         }
-        return TryStore(index, depth - 1, $"froglet_check_accepts(&{table}, {value})", IlValueType.Boolean,
+        return TryStore(index, depth - 1, objects!.AcceptsExpression(expected, table, value!), IlValueType.Boolean,
             owned: false, out reason);
     }
 
@@ -1026,7 +1049,7 @@ internal sealed partial class CFunctionEmitter
                     reason = FletCFallbackReason.UnsupportedType(contract, $"parameter '{info.Name}'");
                     return false;
                 }
-                _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value).AppendLine(")) {");
+                _body.Append("    if (!").Append(objects!.AcceptsExpression(contract, table, value!)).AppendLine(") {");
                 _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Parameter '").Append(info.Name)
                     .Append("' expects '").Append(contract.Replace("\"", "\\\"", StringComparison.Ordinal)).AppendLine("'.\");");
                 _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
