@@ -382,6 +382,185 @@ FROGLET_MAYBE_UNUSED static struct { FrogletString header; uint8_t units[8]; } f
 FROGLET_MAYBE_UNUSED static struct { FrogletString header; uint8_t units[8]; } froglet_false_text =
     { { FROGLET_TEXT_IMMORTAL, 0, 5, froglet_false_text.units, 8, 0, 0, 1, 0 }, { 'f', 'a', 'l', 's', 'e', 0, 0, 0 } };
 
+/*
+ * A Float's display string, as .NET's double.ToString("G", CultureInfo.InvariantCulture) writes it — which is
+ * what FletValue displays: the shortest decimal that reads back as the same double (.NET Core 3.0 and later),
+ * laid out the way "G" lays it out. Returns the length written into `out`, at most 26 characters.
+ *
+ * The shortest digits come from the C library's correctly rounded conversions: for each precision from one
+ * digit up, %.*e gives the decimal of that precision closest to the value, and strtod says whether it reads
+ * back. The first that does is the shortest, and the closest one of that length, which is .NET's answer. At
+ * a power of two, whose lower neighbour is half as far as its upper one, the closest can miss while the one
+ * on the far side reads back, so that one is tried too; and for two powers of two .NET accepts a decimal that
+ * does not read back at all: froglet_within_lower_margin. A test
+ * compares this with .NET on tens of thousands of doubles.
+ *
+ * The layout is .NET's FormatGeneral with 17 significant digits, the most a double needs: fixed notation
+ * unless the first digit would stand more than 17 places before the point or more than three after it, scientific ("1E+15", "1.5E-05") otherwise, with a signed exponent of at
+ * least two digits. Negative zero is "-0"; NaN and the infinities are the invariant culture's symbols.
+ */
+/*
+ * .NET's one departure from reading back. Its shortest-digits search has a fast path (Grisu3) that knows a
+ * power of two is twice as close to the double below it as to the one above, and a fallback (Dragon4) that
+ * gives it the upper margin on both sides. Where the fast path gives up and the fallback runs, a decimal
+ * between the two half-gaps below is accepted although it reads back as the double below: 2^-25 prints as
+ * "2.980232238769531E-08", sixteen digits that do not round-trip, where the true shortest has seventeen.
+ * Across every double that happens for exactly two values, 2^-958 and 2^-25 (the other 2 096 powers of two
+ * and two million random doubles all read back), and a test compares every power of two with .NET.
+ *
+ * This says whether a decimal `text` (%.*e output) is in that extra margin of one of those two: below
+ * `value`, and no lower than value minus half the upper gap — exactly the double below it. The comparison is
+ * of exact decimal expansions, since the double below has more digits than the candidate.
+ */
+static inline bool froglet_within_lower_margin(const char *text, double value) {
+    int binary;
+    double fraction = frexp(value, &binary);
+    /* frexp gives 2^e as 0.5 * 2^(e + 1). */
+    if (fraction != 0.5 || (binary != -957 && binary != -24))
+        return false;
+    double below = nextafter(value, 0.0);
+    if (strtod(text, NULL) >= value)
+        return false;
+    static char exact[1100];
+    snprintf(exact, sizeof exact, "%.1074e", below);
+    const char *mark_text = strchr(text, 'e');
+    const char *mark_exact = strchr(exact, 'e');
+    int exponent_text = atoi(mark_text + 1);
+    int exponent_exact = atoi(mark_exact + 1);
+    if (exponent_text != exponent_exact)
+        return exponent_text > exponent_exact;
+    /* Same exponent: compare the digits, the shorter one padded with zeros. */
+    const char *left = text;
+    const char *right = exact;
+    for (;;) {
+        while (*left == '.')
+            left++;
+        while (*right == '.')
+            right++;
+        char x = left < mark_text ? *left : '0';
+        char y = right < mark_exact ? *right : '0';
+        if (left >= mark_text && right >= mark_exact)
+            return true;
+        if (x != y)
+            return x > y;
+        if (left < mark_text)
+            left++;
+        if (right < mark_exact)
+            right++;
+    }
+}
+
+static inline int froglet_format_f64(double value, char out[32]) {
+    if (isnan(value)) {
+        memcpy(out, "NaN", 3);
+        return 3;
+    }
+    if (isinf(value)) {
+        if (value > 0) {
+            memcpy(out, "Infinity", 8);
+            return 8;
+        }
+        memcpy(out, "-Infinity", 9);
+        return 9;
+    }
+    int length = 0;
+    if (signbit(value))
+        out[length++] = '-';
+    double magnitude = fabs(value);
+    if (magnitude == 0) {
+        out[length++] = '0';
+        return length;
+    }
+
+    char buffer[40];
+    char digits[20];
+    int count = 0;
+    int exponent = 0;
+    for (int precision = 1; precision <= 17 && count == 0; precision++) {
+        snprintf(buffer, sizeof buffer, "%.*e", precision - 1, magnitude);
+        double back = strtod(buffer, NULL);
+        bool exact = back == magnitude || froglet_within_lower_margin(buffer, magnitude);
+        if (!exact) {
+            /* At a power of two the double below is twice as close as the one above, so the closest decimal
+             * can miss on the near side while its neighbour on the far side reads back: try that one. */
+            char *mark = strchr(buffer, 'e');
+            char candidate[40];
+            memcpy(candidate, buffer, sizeof candidate);
+            bool upward = back < magnitude;
+            int position = (int)(mark - buffer) - 1;
+            bool carried = false;
+            for (;;) {
+                if (candidate[position] == '.') {
+                    position--;
+                    continue;
+                }
+                if (candidate[position] != (upward ? '9' : '0')) {
+                    candidate[position] = (char)(candidate[position] + (upward ? 1 : -1));
+                    break;
+                }
+                candidate[position] = upward ? '0' : '9';
+                if (position == 0) {
+                    carried = true;
+                    break;
+                }
+                position--;
+            }
+            /* A carry or a borrow through the first digit would change the exponent; it is never the answer. */
+            if (!carried && candidate[0] != '0' && strtod(candidate, NULL) == magnitude) {
+                memcpy(buffer, candidate, sizeof candidate);
+                exact = true;
+            }
+        }
+        if (!exact)
+            continue;
+        const char *cursor = buffer;
+        while (*cursor != 'e') {
+            if (*cursor != '.')
+                digits[count++] = *cursor;
+            cursor++;
+        }
+        exponent = atoi(cursor + 1);
+    }
+    while (count > 1 && digits[count - 1] == '0')
+        count--;
+
+    int scale = exponent + 1;
+    int maximum = count > 17 ? count : 17;
+    if (scale > maximum || scale < -3) {
+        out[length++] = digits[0];
+        if (count > 1) {
+            out[length++] = '.';
+            memcpy(out + length, digits + 1, (size_t)(count - 1));
+            length += count - 1;
+        }
+        int shown = scale - 1;
+        out[length++] = 'E';
+        out[length++] = shown < 0 ? '-' : '+';
+        if (shown < 0)
+            shown = -shown;
+        if (shown >= 100)
+            out[length++] = (char)('0' + shown / 100);
+        out[length++] = (char)('0' + (shown / 10) % 10);
+        out[length++] = (char)('0' + shown % 10);
+        return length;
+    }
+    int used = 0;
+    if (scale > 0) {
+        for (int place = 0; place < scale; place++)
+            out[length++] = used < count ? digits[used++] : '0';
+    } else {
+        out[length++] = '0';
+    }
+    if (used < count) {
+        out[length++] = '.';
+        for (int place = scale; place < 0; place++)
+            out[length++] = '0';
+        while (used < count)
+            out[length++] = digits[used++];
+    }
+    return length;
+}
+
 /* `str` of a Bool, which FletValue displays as `true` or `false`. */
 static inline FrogletValue froglet_text_from_bool(bool value) {
     FrogletString *text = value ? &froglet_true_text.header : &froglet_false_text.header;
@@ -885,10 +1064,23 @@ static inline void froglet_print_i64(int64_t value) {
  * A string as UTF-8, which is how .NET's console writer encodes it: a surrogate pair becomes its code point,
  * and a lone surrogate the replacement character U+FFFD, as the encoder's default fallback writes it.
  */
+static inline void froglet_print_units(const FrogletString *text, int64_t length);
+
 static inline void froglet_print_text(FrogletValue value) {
     const FrogletString *text = froglet_as_text(value);
     /* Cut as its display string is: see froglet_text_display. */
     int64_t length = text->length <= FROGLET_DISPLAY_LIMIT ? text->length : froglet_text_display_prefix(text);
+    froglet_print_units(text, length);
+    if (length < text->length)
+        fputs("<output-limit>", stdout);
+}
+
+/* A display string already built, written whole. */
+static inline void froglet_print_whole_text(FrogletValue value) {
+    froglet_print_units(froglet_as_text(value), froglet_as_text(value)->length);
+}
+
+static inline void froglet_print_units(const FrogletString *text, int64_t length) {
     for (int64_t index = 0; index < length; index++) {
         uint32_t point = froglet_text_unit(text, index);
         if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < length) {
@@ -916,8 +1108,6 @@ static inline void froglet_print_text(FrogletValue value) {
             fputc((int)(0x80u | (point & 0x3Fu)), stdout);
         }
     }
-    if (length < text->length)
-        fputs("<output-limit>", stdout);
 }
 
 /* ------------------------------------------------------------------------------------------------------
@@ -1206,11 +1396,18 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
  * so generated code reads a value by name and the runtime finds it by offset.
  * ------------------------------------------------------------------------------------------------------ */
 
+/*
+ * A key or a value held as a dynamic value of any kind — a bare Map's, or a key of a type with no
+ * representation of its own here. Compared with froglet_equals and hashed by froglet_hash_value, which agree
+ * with FletValue.Equals and GetHashCode: an Int and a Float of the same magnitude are one key.
+ */
+#define FROGLET_MAP_ANY 255
+
 typedef struct FrogletMapDef {
     const char *name;
-    /* FROGLET_INTEGER or FROGLET_STRING. */
+    /* FROGLET_INTEGER, FROGLET_STRING or FROGLET_MAP_ANY. */
     uint8_t key_kind;
-    /* FROGLET_INTEGER, FROGLET_FLOAT, FROGLET_BOOL or FROGLET_STRING. */
+    /* FROGLET_INTEGER, FROGLET_FLOAT, FROGLET_BOOL, FROGLET_STRING or FROGLET_MAP_ANY. */
     uint8_t value_kind;
     uint16_t entry_size;
     uint16_t key_offset;
@@ -1319,11 +1516,14 @@ static inline FrogletValue *froglet_map_value_value(const FrogletMap *map, int64
     return (FrogletValue *)(void *)(froglet_map_entry(map, slot) + map->definition->value_offset);
 }
 
+/* Whether a key or value kind is held as a counted FrogletValue. */
+static inline bool froglet_map_counted(uint8_t kind) { return kind == FROGLET_STRING || kind == FROGLET_MAP_ANY; }
+
 /* Drops what an entry holds and makes it a tombstone. */
 static inline void froglet_map_clear_entry(FrogletMap *map, int64_t slot) {
-    if (map->definition->key_kind == FROGLET_STRING)
+    if (froglet_map_counted(map->definition->key_kind))
         froglet_release(froglet_map_key_value(map, slot));
-    if (map->definition->value_kind == FROGLET_STRING)
+    if (froglet_map_counted(map->definition->value_kind))
         froglet_release(froglet_map_value_value(map, slot));
     memset(froglet_map_entry(map, slot), 0, map->definition->entry_size);
 }
@@ -1470,6 +1670,97 @@ static inline int64_t froglet_map_find_text(const FrogletMap *map, const Froglet
 }
 
 /*
+ * The hash of a dynamic key, consistent with froglet_equals as FletValue.GetHashCode is with Equals: a number
+ * by its value as a double (so 1 and 1.0 hash alike, and the two zeroes, and every NaN), a string by its
+ * units, a record or an enum by its definition and fields, a list or a map by identity.
+ */
+static inline uint64_t froglet_hash_double_bits(double value) {
+    if (value == 0)
+        value = 0.0;
+    if (isnan(value))
+        return 0x7ff8000000000000ull;
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits;
+}
+
+FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value);
+
+/* A typed record's members, field by field, where they lie. */
+FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_members(const FrogletRecordDef *definition, const char *members) {
+    uint64_t hash = (uint64_t)(uintptr_t)definition;
+    for (int32_t field = 0; field < definition->field_count; field++) {
+        const FrogletFieldSlot *slot = &definition->slots[field];
+        const char *at = members + (slot->offset - sizeof(FrogletRecordHeader));
+        uint64_t part = slot->kind == FROGLET_RECORD
+            ? froglet_hash_members(slot->record, at)
+            : froglet_hash_mix(froglet_slot_read_at(at, slot));
+        hash = (hash ^ part) * 0x9E3779B97F4A7C15ull;
+        hash ^= hash >> 29;
+    }
+    return hash;
+}
+
+FROGLET_MAYBE_UNUSED static uint64_t froglet_hash_mix(FrogletValue value) {
+    switch (value.kind) {
+        case FROGLET_NULL:
+            return 0x51ed270b2a1d4c3bull;
+        case FROGLET_BOOL:
+            return froglet_as_bool(value) ? 0x2545f4914f6cdd1dull : 0x1b873593cc9e2d51ull;
+        case FROGLET_INTEGER:
+            return froglet_hash_double_bits((double)froglet_as_i64(value));
+        case FROGLET_FLOAT:
+            return froglet_hash_double_bits(froglet_as_f64(value));
+        case FROGLET_STRING:
+            return froglet_text_hash(froglet_as_text(value));
+        case FROGLET_RECORD:
+        case FROGLET_ENUM: {
+            const FrogletRecord *cell = froglet_as_record(value);
+            const FrogletRecordDef *definition = cell->header.definition;
+            if (definition->slots != NULL)
+                return froglet_hash_members(definition, (const char *)cell + sizeof(FrogletRecordHeader));
+            uint64_t hash = (uint64_t)(uintptr_t)definition;
+            for (int32_t field = 0; field < cell->header.field_count; field++) {
+                hash = (hash ^ froglet_hash_mix(cell->fields[field])) * 0x9E3779B97F4A7C15ull;
+                hash ^= hash >> 29;
+            }
+            return hash;
+        }
+        default:
+            return (uint64_t)(uintptr_t)value.payload.reference;
+    }
+}
+
+static inline uint32_t froglet_hash_value(FrogletValue value) { return froglet_hash_finish(froglet_hash_mix(value)); }
+
+static inline bool froglet_map_any_key_matches(const FrogletMap *map, const FrogletMapDef *definition, int64_t slot,
+        uint32_t hash, FrogletValue key) {
+    const char *entry = froglet_map_entry_of(map, definition, slot);
+    uint32_t stored;
+    memcpy(&stored, entry, sizeof stored);
+    if (stored != hash)
+        return false;
+    FrogletValue candidate;
+    memcpy(&candidate, entry + definition->key_offset, sizeof candidate);
+    return froglet_equals(candidate, key);
+}
+
+/* The entry slot holding a dynamic key, or -1. */
+static inline int64_t froglet_map_find_any(const FrogletMap *map, const FrogletMapDef *definition, FrogletValue key) {
+    if (map->count == 0)
+        return -1;
+    uint32_t hash = froglet_hash_value(key);
+    size_t mask = (size_t)map->index_mask;
+    for (size_t position = hash & mask;; position = (position + 1) & mask) {
+        int32_t slot = map->index[position];
+        if (slot == FROGLET_MAP_EMPTY)
+            return -1;
+        if (slot >= 0 && froglet_map_any_key_matches(map, definition, slot, hash, key))
+            return slot;
+    }
+}
+
+/*
  * The entry slot for a key a store is about to write, adding the key when it is new: at the end of the
  * entries, so insertion order is kept, with its value zeroed — which for a FrogletValue is null. -1 on
  * failure. The caller writes the value and moves the version.
@@ -1477,13 +1768,16 @@ static inline int64_t froglet_map_find_text(const FrogletMap *map, const Froglet
 static inline int64_t froglet_map_store_slot(FrogletMap *map, const FrogletMapDef *definition, uint32_t hash,
         int64_t integer_key, FrogletValue text_key, FrogletStatus *status) {
     bool text = definition->key_kind == FROGLET_STRING;
+    bool any = definition->key_kind == FROGLET_MAP_ANY;
     if (map->count > 0) {
         size_t mask = (size_t)map->index_mask;
         for (size_t position = hash & mask;; position = (position + 1) & mask) {
             int32_t slot = map->index[position];
             if (slot == FROGLET_MAP_EMPTY)
                 break;
-            if (slot >= 0 && (text
+            if (slot >= 0 && (any
+                    ? froglet_map_any_key_matches(map, definition, slot, hash, text_key)
+                    : text
                     ? froglet_map_text_key_matches(map, definition, slot, hash, froglet_as_text(text_key))
                     : froglet_map_key_matches(map, definition, slot, hash, integer_key)))
                 return slot;
@@ -1503,7 +1797,7 @@ static inline int64_t froglet_map_store_slot(FrogletMap *map, const FrogletMapDe
     char *entry = froglet_map_entry_of(map, definition, slot);
     memset(entry, 0, definition->entry_size);
     memcpy(entry, &hash, sizeof hash);
-    if (text) {
+    if (text || any) {
         FrogletValue retained = froglet_retain(text_key);
         memcpy(entry + definition->key_offset, &retained, sizeof retained);
     } else {
@@ -1521,6 +1815,11 @@ static inline int64_t froglet_map_store_slot_i64(FrogletMap *map, const FrogletM
 static inline int64_t froglet_map_store_slot_text(FrogletMap *map, const FrogletMapDef *definition,
         FrogletValue key, FrogletStatus *status) {
     return froglet_map_store_slot(map, definition, froglet_text_hash(froglet_as_text(key)), 0, key, status);
+}
+
+static inline int64_t froglet_map_store_slot_any(FrogletMap *map, const FrogletMapDef *definition,
+        FrogletValue key, FrogletStatus *status) {
+    return froglet_map_store_slot(map, definition, froglet_hash_value(key), 0, key, status);
 }
 
 /* Removes the entry at a slot `find` returned: a tombstone, a marker in the index, and the version moved. */
@@ -1574,7 +1873,7 @@ static inline int64_t froglet_map_iteration_slot(FrogletMap *map, int64_t positi
 
 /* Frees a map whose count reached zero: what its entries hold, its block, then the cell itself. */
 FROGLET_MAYBE_UNUSED static void froglet_release_map(FrogletMap *map) {
-    if (map->definition->key_kind == FROGLET_STRING || map->definition->value_kind == FROGLET_STRING) {
+    if (froglet_map_counted(map->definition->key_kind) || froglet_map_counted(map->definition->value_kind)) {
         for (int64_t slot = 0; slot < map->used; slot++) {
             if (froglet_map_entry_hash(map, slot) != 0)
                 froglet_map_clear_entry(map, slot);
@@ -1621,6 +1920,414 @@ FROGLET_MAYBE_UNUSED static void froglet_release_text_or_map(FrogletValue value)
         froglet_release_text(froglet_as_text(value));
     else
         froglet_release_map(froglet_as_map(value));
+}
+
+/* ------------------------------------------------------------------------------------------------------
+ * Display strings: what `str`, interpolation and `print` write, as FletValue.ToDisplayString renders it.
+ *
+ * The rendering is FletValueDisplayContext's, budgets included: one rendering writes at most 16 384
+ * characters, the last 14 of them reserved for the `<output-limit>` marker that ends a cut rendering; visits at
+ * most 4 096 values, the rendered one included; and stops at a depth of 256. Each of those is reproduced
+ * because each changes the text: a list of 5 000 Ints displays its first 4 095 and then the marker.
+ *
+ * Layouts: a scalar is its own text, a String itself, null is `null`; a list is `[a, b]`, a map `{k: v}` in
+ * insertion order, a record `Name(a, b)` — its values, not its field names — and an enum its variant's name,
+ * followed by its payload in parentheses when it has one. Everything is read from the definitions the cells
+ * already carry, so one function displays any value the native runtime holds; a typed record crossing by
+ * value is displayed from its members with the same definition.
+ * ------------------------------------------------------------------------------------------------------ */
+
+#define FROGLET_DISPLAY_CHARACTERS ((int64_t)(16384 - 14))
+#define FROGLET_DISPLAY_ELEMENTS ((int64_t)4096)
+#define FROGLET_DISPLAY_DEPTH 256
+#define FROGLET_DISPLAY_FAILED "FLET9033"
+
+typedef struct FrogletDisplay {
+    /* The text so far, a string only this rendering holds, grown in place. */
+    FrogletString *text;
+    int64_t remaining_characters;
+    int64_t remaining_elements;
+    bool limited;
+    FrogletStatus *status;
+} FrogletDisplay;
+
+static inline void froglet_display_begin(FrogletDisplay *display, FrogletStatus *status) {
+    display->text = froglet_text_allocate(32, 0, status);
+    display->remaining_characters = FROGLET_DISPLAY_CHARACTERS;
+    display->remaining_elements = FROGLET_DISPLAY_ELEMENTS;
+    display->limited = false;
+    display->status = status;
+}
+
+/* The rendering as a string the caller owns; an empty one if it could not be built. */
+static inline FrogletValue froglet_display_end(FrogletDisplay *display) {
+    if (display->text == NULL)
+        return froglet_text_empty();
+    froglet_text_canonicalise(display->text);
+    return froglet_from_text(display->text);
+}
+
+/* Room for `more` units, in the two-byte form if `wide`: a text that meets its first wide unit is widened. */
+static inline bool froglet_display_room(FrogletDisplay *display, int64_t more, int wide) {
+    FrogletString *text = display->text;
+    if (text == NULL)
+        return false;
+    if (wide && !text->wide) {
+        FrogletString *widened = froglet_text_allocate((text->length + more) * 2, 1, display->status);
+        if (widened == NULL)
+            return false;
+        froglet_text_copy(widened, 0, text, 0, text->length);
+        widened->length = text->length;
+        froglet_release_text(text);
+        display->text = widened;
+        return true;
+    }
+    FrogletString *grown = froglet_text_grow(text, text->length + more, display->status);
+    if (grown == NULL)
+        return false;
+    display->text = grown;
+    return true;
+}
+
+/* Bytes written as they are, outside the budget: the marker, which the budget already reserved. */
+static inline void froglet_display_put(FrogletDisplay *display, const char *bytes, int64_t count) {
+    if (count <= 0 || !froglet_display_room(display, count, 0))
+        return;
+    FrogletString *text = display->text;
+    if (text->wide) {
+        for (int64_t index = 0; index < count; index++)
+            froglet_text_wide_units(text)[text->length + index] = (uint8_t)bytes[index];
+    } else {
+        memcpy(froglet_text_bytes(text) + text->length, bytes, (size_t)count);
+    }
+    text->length += count;
+}
+
+/* FletValueDisplayContext.Limit: the marker, once, and nothing more after it. */
+static inline void froglet_display_limit(FrogletDisplay *display) {
+    if (display->limited)
+        return;
+    display->limited = true;
+    display->remaining_characters = 0;
+    froglet_display_put(display, "<output-limit>", 14);
+}
+
+/* FletValueDisplayContext.TryVisit. */
+static inline bool froglet_display_visit(FrogletDisplay *display, int depth) {
+    if (display->limited || depth >= FROGLET_DISPLAY_DEPTH || display->remaining_elements == 0)
+        return false;
+    display->remaining_elements--;
+    return true;
+}
+
+/* FletValueDisplayContext.Append, of characters that are all one byte: all of it, or what fits and the marker. */
+static inline void froglet_display_append(FrogletDisplay *display, const char *bytes, int64_t count) {
+    if (display->limited || count == 0)
+        return;
+    if (count <= display->remaining_characters) {
+        froglet_display_put(display, bytes, count);
+        display->remaining_characters -= count;
+        return;
+    }
+    froglet_display_put(display, bytes, display->remaining_characters);
+    display->limited = true;
+    display->remaining_characters = 0;
+    froglet_display_put(display, "<output-limit>", 14);
+}
+
+/* The same for a string, which is cut one unit sooner when the cut would split a surrogate pair. */
+static inline void froglet_display_append_text(FrogletDisplay *display, const FrogletString *source) {
+    if (display->limited || source->length == 0)
+        return;
+    int64_t count = source->length;
+    bool cut = count > display->remaining_characters;
+    if (cut) {
+        count = display->remaining_characters;
+        if (count > 0 && count < source->length) {
+            uint16_t last = froglet_text_unit(source, count - 1);
+            if (last >= 0xD800u && last <= 0xDBFFu)
+                count--;
+        }
+    }
+    if (count > 0 && froglet_display_room(display, count, source->wide)) {
+        froglet_text_copy(display->text, display->text->length, source, 0, count);
+        display->text->length += count;
+    }
+    if (cut) {
+        display->limited = true;
+        display->remaining_characters = 0;
+        froglet_display_put(display, "<output-limit>", 14);
+    } else {
+        display->remaining_characters -= count;
+    }
+}
+
+static inline void froglet_display_i64(FrogletDisplay *display, int64_t value) {
+    char buffer[24];
+    int start = froglet_format_i64(value, buffer);
+    froglet_display_append(display, buffer + start, 24 - start);
+}
+
+static inline void froglet_display_f64(FrogletDisplay *display, double value) {
+    char buffer[32];
+    int length = froglet_format_f64(value, buffer);
+    froglet_display_append(display, buffer, length);
+}
+
+static inline void froglet_display_bool(FrogletDisplay *display, bool value) {
+    froglet_display_append(display, value ? "true" : "false", value ? 4 : 5);
+}
+
+FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, FrogletValue value, int depth);
+FROGLET_MAYBE_UNUSED static void froglet_display_members(FrogletDisplay *display, const FrogletRecordDef *definition,
+    const char *members, int depth);
+
+/* A scalar or a string, already visited. */
+static inline void froglet_display_scalar(FrogletDisplay *display, FrogletValue value) {
+    switch (value.kind) {
+        case FROGLET_NULL:
+            froglet_display_append(display, "null", 4);
+            return;
+        case FROGLET_BOOL:
+            froglet_display_bool(display, froglet_as_bool(value));
+            return;
+        case FROGLET_INTEGER:
+            froglet_display_i64(display, froglet_as_i64(value));
+            return;
+        case FROGLET_FLOAT:
+            froglet_display_f64(display, froglet_as_f64(value));
+            return;
+        case FROGLET_STRING:
+            froglet_display_append_text(display, froglet_as_text(value));
+            return;
+        default:
+            return;
+    }
+}
+
+/* A field of a typed record, at its own address: a scalar of any width, or a record held inline. */
+static inline void froglet_display_slot(FrogletDisplay *display, const FrogletFieldSlot *slot, const char *at,
+        int depth) {
+    if (slot->kind == FROGLET_RECORD) {
+        if (!froglet_display_visit(display, depth)) {
+            froglet_display_limit(display);
+            return;
+        }
+        froglet_display_members(display, slot->record, at, depth);
+        return;
+    }
+    if (!froglet_display_visit(display, depth)) {
+        froglet_display_limit(display);
+        return;
+    }
+    froglet_display_scalar(display, froglet_slot_read_at(at, slot));
+}
+
+/* The name a definition displays with: an enum variant's definition is named Enum.Variant, a record's Name. */
+static inline void froglet_display_name(FrogletDisplay *display, const FrogletRecordDef *definition, bool variant) {
+    const char *name = definition->name;
+    if (variant) {
+        const char *dot = strrchr(name, '.');
+        if (dot != NULL)
+            name = dot + 1;
+    }
+    froglet_display_append(display, name, (int64_t)strlen(name));
+}
+
+/*
+ * FormatNamedValues over a typed record's members, which sit at `members` exactly as the cell holds them
+ * after its header — the value struct and an inline record share that layout.
+ */
+FROGLET_MAYBE_UNUSED static void froglet_display_members(FrogletDisplay *display, const FrogletRecordDef *definition,
+        const char *members, int depth) {
+    froglet_display_name(display, definition, false);
+    froglet_display_append(display, "(", 1);
+    for (int32_t field = 0; field < definition->field_count; field++) {
+        if (display->limited)
+            break;
+        if (field > 0)
+            froglet_display_append(display, ", ", 2);
+        const FrogletFieldSlot *slot = &definition->slots[field];
+        froglet_display_slot(display, slot, members + (slot->offset - sizeof(FrogletRecordHeader)), depth + 1);
+    }
+    if (!display->limited)
+        froglet_display_append(display, ")", 1);
+}
+
+/* A record crossing by value, displayed as the value it is: visited, then its members. */
+static inline void froglet_display_record_value(FrogletDisplay *display, const FrogletRecordDef *definition,
+        const void *members, int depth) {
+    if (!froglet_display_visit(display, depth)) {
+        froglet_display_limit(display);
+        return;
+    }
+    froglet_display_members(display, definition, (const char *)members, depth);
+}
+
+/* One element of a typed list, at its own address. */
+static inline void froglet_display_element(FrogletDisplay *display, const FrogletListDef *definition,
+        const char *at, int depth) {
+    if (definition->element_kind == FROGLET_RECORD) {
+        froglet_display_record_value(display, definition->record, at, depth);
+        return;
+    }
+    FrogletFieldSlot slot = { 0, definition->element_kind, NULL };
+    froglet_display_slot(display, &slot, at, depth);
+}
+
+/* A map's key or value, by the kind its definition stores it as. */
+static inline void froglet_display_entry_part(FrogletDisplay *display, uint8_t kind, const char *at, int depth) {
+    if (froglet_map_counted(kind)) {
+        FrogletValue text;
+        memcpy(&text, at, sizeof text);
+        froglet_display_value(display, text, depth);
+        return;
+    }
+    FrogletFieldSlot slot = { 0, kind, NULL };
+    froglet_display_slot(display, &slot, at, depth);
+}
+
+/* Any value the native runtime holds, visited here: the one function `str` of a dynamic value comes down to. */
+FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, FrogletValue value, int depth) {
+    if (!froglet_display_visit(display, depth)) {
+        froglet_display_limit(display);
+        return;
+    }
+    switch (value.kind) {
+        case FROGLET_NULL:
+        case FROGLET_BOOL:
+        case FROGLET_INTEGER:
+        case FROGLET_FLOAT:
+        case FROGLET_STRING:
+            froglet_display_scalar(display, value);
+            return;
+        case FROGLET_RECORD:
+        case FROGLET_ENUM: {
+            const FrogletRecord *cell = froglet_as_record(value);
+            const FrogletRecordDef *definition = cell->header.definition;
+            bool variant = value.kind == FROGLET_ENUM;
+            if (variant && cell->header.field_count == 0) {
+                froglet_display_name(display, definition, true);
+                return;
+            }
+            if (definition->slots != NULL) {
+                froglet_display_members(display, definition, (const char *)cell + sizeof(FrogletRecordHeader), depth);
+                return;
+            }
+            froglet_display_name(display, definition, variant);
+            froglet_display_append(display, "(", 1);
+            for (int32_t field = 0; field < cell->header.field_count; field++) {
+                if (display->limited)
+                    break;
+                if (field > 0)
+                    froglet_display_append(display, ", ", 2);
+                froglet_display_value(display, cell->fields[field], depth + 1);
+            }
+            if (!display->limited)
+                froglet_display_append(display, ")", 1);
+            return;
+        }
+        case FROGLET_LIST: {
+            const FrogletList *list = froglet_as_list(value);
+            const FrogletListDef *definition = list->definition;
+            froglet_display_append(display, "[", 1);
+            for (int64_t index = 0; index < list->count && !display->limited; index++) {
+                if (index > 0)
+                    froglet_display_append(display, ", ", 2);
+                if (!display->limited)
+                    froglet_display_element(display, definition,
+                        (const char *)list->items + (size_t)index * definition->element_size, depth + 1);
+            }
+            if (!display->limited)
+                froglet_display_append(display, "]", 1);
+            return;
+        }
+        case FROGLET_MAP: {
+            const FrogletMap *map = froglet_as_map(value);
+            const FrogletMapDef *definition = map->definition;
+            froglet_display_append(display, "{", 1);
+            bool first = true;
+            for (int64_t slot = 0; slot < map->used; slot++) {
+                if (froglet_map_entry_hash(map, slot) == 0)
+                    continue;
+                if (display->limited)
+                    break;
+                if (!first)
+                    froglet_display_append(display, ", ", 2);
+                first = false;
+                if (display->limited)
+                    break;
+                const char *entry = froglet_map_entry(map, slot);
+                froglet_display_entry_part(display, definition->key_kind, entry + definition->key_offset, depth + 1);
+                if (display->limited)
+                    break;
+                froglet_display_append(display, ": ", 2);
+                if (!display->limited)
+                    froglet_display_entry_part(display, definition->value_kind, entry + definition->value_offset,
+                        depth + 1);
+            }
+            if (!display->limited)
+                froglet_display_append(display, "}", 1);
+            return;
+        }
+        default:
+            /* A kind this file does not know how the virtual machine displays: never silently wrong. */
+            froglet_fail(display->status, FROGLET_DISPLAY_FAILED, "The native runtime cannot display this value.");
+            return;
+    }
+}
+
+/* `str` of any value the runtime holds as a dynamic value. */
+static inline FrogletValue froglet_text_display_value(FrogletValue value, FrogletStatus *status) {
+    if (value.kind == FROGLET_STRING)
+        return froglet_text_display(value, status);
+    FrogletDisplay display;
+    froglet_display_begin(&display, status);
+    froglet_display_value(&display, value, 0);
+    return froglet_display_end(&display);
+}
+
+/* `str` of a typed record crossing by value. */
+static inline FrogletValue froglet_text_display_record(const FrogletRecordDef *definition, const void *members,
+        FrogletStatus *status) {
+    FrogletDisplay display;
+    froglet_display_begin(&display, status);
+    froglet_display_record_value(&display, definition, members, 0);
+    return froglet_display_end(&display);
+}
+
+/* `str` of a Float. */
+static inline FrogletValue froglet_text_from_f64(double value, FrogletStatus *status) {
+    char buffer[32];
+    int length = froglet_format_f64(value, buffer);
+    FrogletString *text = froglet_text_allocate(length + 8, 0, status);
+    if (text == NULL)
+        return froglet_null();
+    memcpy(froglet_text_bytes(text), buffer, (size_t)length);
+    text->length = length;
+    return froglet_from_text(text);
+}
+
+/* `print` of a Float, and of any value through its display string. */
+static inline void froglet_print_f64(double value) {
+    char buffer[32];
+    int length = froglet_format_f64(value, buffer);
+    fwrite(buffer, 1, (size_t)length, stdout);
+}
+
+static inline void froglet_print_value(FrogletValue value, FrogletStatus *status) {
+    FrogletValue text = froglet_text_display_value(value, status);
+    if (text.kind == FROGLET_STRING)
+        froglet_print_whole_text(text);
+    froglet_release(&text);
+}
+
+static inline void froglet_print_record(const FrogletRecordDef *definition, const void *members,
+        FrogletStatus *status) {
+    FrogletValue text = froglet_text_display_record(definition, members, status);
+    if (text.kind == FROGLET_STRING)
+        froglet_print_whole_text(text);
+    froglet_release(&text);
 }
 
 /* ------------------------------------------------------------------------------------------------------
