@@ -15,6 +15,7 @@ const {
   resolveCoreProject
 } = require("./froglet-runner");
 const { indentationEdits } = require("./froglet-formatting");
+const trust = require("./froglet-trust");
 const { createInterfaceIndex, resolveInterfaceSymbol } = require("./froglet-interfaces");
 const {
   createAutoImportEdit,
@@ -70,8 +71,9 @@ function activate(context) {
   // Démarré sans attendre : les fournisseurs hérités fonctionnent pendant ce temps et se
   // retirent d'eux-mêmes une fois le serveur en place.
   lspClient.start(context, lspOutput).catch((error) => {
-    lspOutput.appendLine(`froglet-lsp : démarrage impossible — ${error.message}`);
+    lspOutput.appendLine(`froglet-lsp: could not start — ${error.message}`);
   });
+  lspClient.restartWhenTrusted(context, lspOutput);
 
   // The debugger: `froglet debug` drives the program on the VM; see src/froglet-debug.js.
   frogletDebug.register(context, lspClient.readLoginShellPath);
@@ -337,6 +339,10 @@ async function resolveStartupTargetDefinition(startupFile, startup, document, co
 }
 
 async function runFrogletFile() {
+  // Running builds and starts the folder's code (dotnet run over its projects): never in Restricted Mode.
+  if (!trust.requireTrust("Running Froglet code")) {
+    return;
+  }
   const editor = vscode.window.activeTextEditor;
   const document = editor?.document;
   const isProjectManifest = document?.languageId === "froglet-project";

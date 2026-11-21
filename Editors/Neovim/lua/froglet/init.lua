@@ -30,19 +30,22 @@ function M.attach(bufnr)
     return
   end
 
-  local cmd, origin = M.config.cmd, "config.cmd"
+  local cmd, origin, refused = M.config.cmd, "config.cmd", nil
   if not cmd then
-    cmd, origin = server.resolve(path)
+    cmd, origin, refused = server.resolve(path)
   end
 
   if not cmd then
     if not warned_about_missing_server then
       warned_about_missing_server = true
-      vim.notify(
-        "froglet-lsp est introuvable. Renseignez vim.g.froglet_lsp_path, la variable "
-          .. "d'environnement FROGLET_LSP, ou placez « froglet-lsp » dans le PATH. "
-          .. "Voir Editors/Neovim/README.md.",
-        vim.log.levels.WARN)
+      local message = "froglet-lsp was not found. Set vim.g.froglet_lsp_path, the FROGLET_LSP "
+        .. "environment variable, or put froglet-lsp on the PATH. See Editors/Neovim/README.md."
+      if refused then
+        message = ("A language server built inside this folder (%s) was not started: a folder you "
+          .. "cloned could plant one. If you trust it, set vim.g.froglet_lsp_allow_repository_build = "
+          .. "true in your own config. "):format(refused) .. message
+      end
+      vim.notify(message, vim.log.levels.WARN)
     end
     return
   end
@@ -52,6 +55,7 @@ function M.attach(bufnr)
   vim.lsp.start({
     name = "froglet-lsp",
     cmd = cmd,
+    cmd_cwd = server.working_directory(),
     root_dir = root,
     settings = M.config.settings or {},
     capabilities = M.config.capabilities,
@@ -98,10 +102,10 @@ function M.status()
   local cmd, origin = server.resolve(path ~= "" and path or vim.fn.getcwd())
 
   if not cmd then
-    return "froglet-lsp : introuvable"
+    return "froglet-lsp: not found"
   end
 
-  return ("froglet-lsp : %s (source : %s)\nracine : %s")
+  return ("froglet-lsp: %s (from %s)\nroot: %s")
     :format(table.concat(cmd, " "), origin, server.find_root(path ~= "" and path or vim.fn.getcwd()))
 end
 

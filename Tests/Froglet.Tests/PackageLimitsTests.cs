@@ -597,6 +597,49 @@ public sealed class PackageLimitsTests
         Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == "FLET1711");
     }
 
+    // ───────────────────────────── the schema says the same ─────────────────────────────
+
+    [Fact]
+    public void TheSchemaStatesTheSameLimitsAndKeywords()
+    {
+        string schemaPath = Path.Combine(Path.GetDirectoryName(Path.GetDirectoryName(ExamplePackagePath)!)!, "froglet-package.schema.json");
+        Assert.True(File.Exists(schemaPath), schemaPath);
+        using System.Text.Json.JsonDocument schema = System.Text.Json.JsonDocument.Parse(File.ReadAllText(schemaPath));
+        System.Text.Json.JsonElement root = schema.RootElement;
+        System.Text.Json.JsonElement definitions = root.GetProperty("$defs");
+        int MaxItems(System.Text.Json.JsonElement element) => element.GetProperty("maxItems").GetInt32();
+
+        Assert.Equal(FletPackageLimits.MaxFeatures, MaxItems(root.GetProperty("properties").GetProperty("features")));
+        Assert.Equal(FletPackageLimits.MaxDependencies, MaxItems(root.GetProperty("properties").GetProperty("dependencies")));
+        System.Text.Json.JsonElement feature = definitions.GetProperty("feature").GetProperty("properties");
+        Assert.Equal(FletPackageLimits.MaxSyntaxes, MaxItems(feature.GetProperty("syntaxes")));
+        Assert.Equal(FletPackageLimits.MaxAnnotations, MaxItems(feature.GetProperty("annotations")));
+        Assert.Equal(FletPackageLimits.MaxPatternElements, MaxItems(definitions.GetProperty("syntax").GetProperty("properties").GetProperty("pattern")));
+        Assert.Equal(FletPackageLimits.MaxRepeatCount,
+            definitions.GetProperty("patternElement").GetProperty("properties").GetProperty("maxCount").GetProperty("maximum").GetInt32());
+        Assert.Equal(FletPackageLimits.MaxLoweringDeclarations, MaxItems(definitions.GetProperty("lowering").GetProperty("properties").GetProperty("declarations")));
+        System.Text.Json.JsonElement declaration = definitions.GetProperty("loweredDeclaration").GetProperty("properties");
+        Assert.Equal(FletPackageLimits.MaxFields, MaxItems(declaration.GetProperty("fields")));
+        Assert.Equal(FletPackageLimits.MaxHandlers, MaxItems(declaration.GetProperty("handlers")));
+        Assert.Equal(FletPackageLimits.MaxMetadataEntries, definitions.GetProperty("metadata").GetProperty("maxProperties").GetInt32());
+        Assert.Equal(FletPackageLimits.MaxTextLength, definitions.GetProperty("text").GetProperty("maxLength").GetInt32());
+        Assert.Equal(FletPackageLimits.MaxNameLength, definitions.GetProperty("strictName").GetProperty("maxLength").GetInt32());
+        Assert.Equal(FletPackageLimits.MaxIdentifierLength, definitions.GetProperty("identifier").GetProperty("maxLength").GetInt32());
+        Assert.Contains("256 KB", root.GetProperty("description").GetString(), StringComparison.Ordinal);
+
+        string[] listed = definitions.GetProperty("coreKeyword").GetProperty("enum").EnumerateArray().Select(word => word.GetString()!).ToArray();
+        Assert.All(listed, word => Assert.True(FletCoreKeywords.IsKeyword(word), $"'{word}' is listed but not a core keyword"));
+        foreach (Froglet.Syntax.SyntaxKind kind in Enum.GetValues<Froglet.Syntax.SyntaxKind>())
+        {
+            string name = kind.ToString();
+            if (!name.EndsWith("Keyword", StringComparison.Ordinal))
+                continue;
+            string word = char.ToLowerInvariant(name[0]) + name[1..^"Keyword".Length];
+            if (Froglet.Syntax.SyntaxFacts.GetKeywordKind(word) == kind)
+                Assert.Contains(word, listed);
+        }
+    }
+
     // ───────────────────────────── seeded random inputs ─────────────────────────────
 
     private const int Seed = 20261121;

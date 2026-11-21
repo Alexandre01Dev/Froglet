@@ -32,7 +32,14 @@ if (options.ShowVersion)
     return 0;
 }
 
-ServerLog.Configure(options.LogLevel, options.LogFile, writeToStandardError: true);
+// The server never runs inside the folder it analyses. An editor may start it there (JetBrains does), and on Windows
+// a process's current directory is one of the places native libraries are searched: a library planted in a cloned
+// repository must never be the one the runtime finds. Every path the server handles is absolute; the log file, the
+// one relative path it accepts, is resolved first. See Docs/froglet/security.md.
+string? logFile = options.LogFile is null ? null : Path.GetFullPath(options.LogFile);
+Directory.SetCurrentDirectory(AppContext.BaseDirectory);
+
+ServerLog.Configure(options.LogLevel, logFile, writeToStandardError: true);
 ServerLog.Information($"{FrogletServerInfo.Name} {FrogletServerInfo.Version} starting on stdio");
 
 DocumentStore documents = new();

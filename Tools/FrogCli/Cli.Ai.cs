@@ -19,7 +19,7 @@ internal sealed partial class Cli
 
     static Cli()
     {
-        CommandHelp["mcp"] = ("mcp [folder]",
+        CommandHelp["mcp"] = ("mcp [folder] [--allow-native]",
         [
             "Serves the Model Context Protocol on standard input and output, for an AI agent such as",
             "Claude Code: the client starts 'frog mcp' and talks to it; you do not run it by hand.",
@@ -36,6 +36,10 @@ internal sealed partial class Cli
             "",
             "Relative paths start in [folder], by default the current folder. The log goes to",
             "standard error. 'frog ai skills' registers the server in the project's .mcp.json.",
+            "",
+            "Only frog_test and frog_verify_snippet run code, on the VM, under an instruction budget.",
+            "--allow-native   let frog_test call native (extern) libraries. Off by default: an agent",
+            "                 testing a cloned repository would otherwise load the libraries it names.",
         ]);
         CommandHelp["ai"] = ("ai skills [folder] [--force] [--server-command <command>]",
         [
@@ -70,6 +74,7 @@ internal sealed partial class Cli
         {
             WorkingDirectory = directory,
             Version = FrogVersion.Text,
+            AllowNativeLibraries = _args.Flag("allow-native"),
         });
     }
 

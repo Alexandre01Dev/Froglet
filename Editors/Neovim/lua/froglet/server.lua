@@ -14,13 +14,16 @@ M.minimum_version = "0.1.0"
 --- Where the server may be found, in decreasing order of authority.
 ---
 --- 1. `vim.g.froglet_lsp_path`, or the `cmd` passed to setup — the user said so explicitly.
---- 2. `$FROGLET_LSP` — how a project pins a version for everyone working on it.
---- 3. `froglet-lsp` on `$PATH` — an installed release.
---- 4. A build inside the repository, found by walking up from the file. Development only,
----    and last so that it can never silently shadow an installed server.
+--- 2. `$FROGLET_LSP` — the user's environment.
+--- 3. `froglet-lsp` on `$PATH` — an installed release, by its absolute path.
+--- 4. A build inside the repository, found by walking up from the file. Development only, last so
+---    that it can never silently shadow an installed server, and only when the user's own config
+---    sets `vim.g.froglet_lsp_allow_repository_build = true`: a cloned folder can plant
+---    `Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` beside a `FrogEngine.sln`, and
+---    opening a file there must not run it (Docs/froglet/security.md).
 ---
 --- @param start_path string A path inside the project, used for step 4.
---- @return string[]|nil command, string|nil origin
+--- @return string[]|nil command, string|nil origin, string|nil refused a build found but not allowed
 function M.resolve(start_path)
   if vim.g.froglet_lsp_path and vim.g.froglet_lsp_path ~= "" then
     return M.command_for(vim.g.froglet_lsp_path), "vim.g.froglet_lsp_path"
@@ -31,16 +34,50 @@ function M.resolve(start_path)
     return M.command_for(from_env), "$FROGLET_LSP"
   end
 
-  if vim.fn.executable("froglet-lsp") == 1 then
-    return { "froglet-lsp", "--stdio" }, "$PATH"
+  local installed = M.find_on_path("froglet-lsp")
+  if installed then
+    return { installed, "--stdio" }, "$PATH"
   end
 
   local built = M.find_repository_build(start_path)
   if built then
-    return { "dotnet", built, "--stdio" }, "dépôt (développement)"
+    if vim.g.froglet_lsp_allow_repository_build == true then
+      return { "dotnet", built, "--stdio" }, "repository build"
+    end
+    return nil, nil, built
   end
 
   return nil, nil
+end
+
+--- Looks for an executable on `$PATH`, in absolute folders only: an empty or relative entry would
+--- be the current folder, which may be the one just opened (and `executable()` searches the current
+--- folder on Windows).
+--- @param name string
+--- @return string|nil
+function M.find_on_path(name)
+  local windows = vim.fn.has("win32") == 1
+  local separator = windows and ";" or ":"
+  local suffixes = windows and { ".exe", ".cmd", "" } or { "" }
+  for directory in string.gmatch(vim.env.PATH or "", "[^" .. separator .. "]+") do
+    local absolute = directory:sub(1, 1) == "/" or directory:match("^%a:[/\\]") ~= nil
+    if absolute then
+      for _, suffix in ipairs(suffixes) do
+        local candidate = directory .. (windows and "\\" or "/") .. name .. suffix
+        if vim.fn.executable(candidate) == 1 then
+          return candidate
+        end
+      end
+    end
+  end
+  return nil
+end
+
+--- The folder the server is started in: the user's home, never the opened folder, whose files are
+--- data (on Windows a process's current folder is searched for native libraries).
+--- @return string
+function M.working_directory()
+  return (vim.uv or vim.loop).os_homedir()
 end
 
 --- Builds the command for a user-supplied path.
@@ -186,9 +223,9 @@ function M.check_version(client)
 
   if not M.at_least(version, M.minimum_version) then
     vim.notify(
-      ("froglet-lsp %s est plus ancien que la version %s attendue par ce greffon. "):format(
-        version or "de version inconnue", M.minimum_version)
-        .. "Certaines fonctions peuvent manquer.",
+      ("froglet-lsp %s is older than the version %s this plugin expects. "):format(
+        version or "of unknown version", M.minimum_version)
+        .. "Some features may be missing.",
       vim.log.levels.WARN)
   end
 end

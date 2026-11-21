@@ -18,4 +18,10 @@
     <!-- Built, not linked: the end-to-end tests start the real `frog mcp` and `frog ai skills`. -->
     <ProjectReference Include="..\..\Tools\FrogCli\FrogCli.csproj" ReferenceOutputAssembly="false" />
   </ItemGroup>
+
+  <ItemGroup>
+    <!-- One hostile folder and one OS-level inspection for the language server's and the MCP server's tests. -->
+    <Compile Include="..\Froglet.LanguageServer.Tests\Harness\HostileProject.cs" Link="Harness\HostileProject.cs" />
+    <Compile Include="..\Froglet.LanguageServer.Tests\Harness\ProcessInspection.cs" Link="Harness\ProcessInspection.cs" />
+  </ItemGroup>
 </Project>

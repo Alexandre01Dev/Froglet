@@ -15,6 +15,7 @@ local cmd = server.resolve(vim.fn.getcwd()) or { "froglet-lsp", "--stdio" }
 
 return {
   cmd = cmd,
+  cmd_cwd = server.working_directory(),
   filetypes = { "froglet" },
   -- The plugin's own rule, shared with require("froglet").setup(): the nearest *.frogproj, else
   -- froglet.fletproj, else the file's folder — and a .fleti contract joins the server it was opened from.

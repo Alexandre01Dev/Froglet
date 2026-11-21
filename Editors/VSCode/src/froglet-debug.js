@@ -7,6 +7,7 @@
 const path = require("path");
 const vscode = require("vscode");
 const resolve = require("./froglet-debug-resolve");
+const trust = require("./froglet-trust");
 
 const DEBUG_TYPE = "froglet";
 
@@ -17,16 +18,25 @@ const DEBUG_TYPE = "froglet";
 function register(context, readLoginShellPath) {
   context.subscriptions.push(
     vscode.debug.registerDebugAdapterDescriptorFactory(DEBUG_TYPE, {
-      createDebugAdapterDescriptor(session) {
+      async createDebugAdapterDescriptor(session) {
         const folder = session.workspaceFolder?.uri.fsPath
           ?? (session.configuration.program ? path.dirname(session.configuration.program) : process.cwd());
-        const settings = vscode.workspace.getConfiguration("froglet", session.workspaceFolder?.uri);
-        const resolved = resolve.resolveAdapter(
-          folder, settings.get("debug.adapterPath", ""), process.env, readLoginShellPath());
+        // Debugging runs the program, so it needs a trusted folder; and an adapter the folder chose (a workspace value
+        // of froglet.debug.adapterPath, a CLI built inside it) starts only once the user said yes to it.
+        if (!trust.requireTrust("Debugging Froglet code")) {
+          throw new Error("Debugging is disabled in Restricted Mode: trust this folder first.");
+        }
+        const configured = trust.pathSetting("debug.adapterPath", session.workspaceFolder?.uri);
+        const find = (trusted) => resolve.resolveAdapter(folder, configured, process.env, readLoginShellPath(), { trusted });
+        let resolved = find(vscode.workspace.isTrusted);
+        if (resolved?.folderChosen &&
+            !(await trust.consentToFolderChoice(context, folder, resolved, "the Froglet debug adapter"))) {
+          resolved = find(false);
+        }
         if (!resolved) {
           throw new Error(
-            "The Froglet debug adapter was not found. Set froglet.debug.adapterPath to the Froglet CLI " +
-            "(frog.dll or a frog executable), set FROGLET_DAP, or build Tools/FrogCli.");
+            "The Froglet debug adapter was not found. Set the user setting froglet.debug.adapterPath to the Froglet " +
+            "CLI (frog.dll or a frog executable), set FROGLET_DAP, or put frog on the PATH.");
         }
         return new vscode.DebugAdapterExecutable(resolved.command, resolved.args, { cwd: folder });
       },
