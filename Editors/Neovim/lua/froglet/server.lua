@@ -123,6 +123,33 @@ function M.find_root(start_path)
   return vim.fn.fnamemodify(start_path, ":p:h")
 end
 
+--- The root a buffer's server runs in.
+---
+--- A `.fleti` contract opened by go-to-definition usually lives outside the project — bundled beside the
+--- server, or rendered into a temporary folder. Neovim would give it a second server rooted wherever it lies,
+--- one that knows nothing of the project, so find-references from the contract came back from the wrong tree.
+--- The contract joins the server of the buffer it was opened from instead (the alternate buffer), else any
+--- running Froglet server; everything else is rooted by `find_root`.
+--- @param bufnr integer
+--- @return string
+function M.root_for_buffer(bufnr)
+  local path = vim.api.nvim_buf_get_name(bufnr)
+
+  if path:match("%.fleti$") then
+    local alternate = vim.fn.bufnr("#")
+    local candidates = alternate > 0 and vim.lsp.get_clients({ bufnr = alternate }) or {}
+    vim.list_extend(candidates, vim.lsp.get_clients())
+
+    for _, client in ipairs(candidates) do
+      if (client.name == "froglet_lsp" or client.name == "froglet-lsp") and client.root_dir then
+        return client.root_dir
+      end
+    end
+  end
+
+  return M.find_root(path)
+end
+
 --- Compares two dotted version strings. Returns true when `actual` is at least `wanted`.
 --- @param actual string|nil
 --- @param wanted string

@@ -206,6 +206,13 @@ require("froglet").setup({
 | Aide à la signature | `<C-s>` en mode insertion |
 | Coloration sémantique | automatique |
 
+**Natives open their contract.** `gd` on a native — `print`, `numbers.add`, `HttpServer`, an engine function —
+opens its declaration in the `.fleti` contract that declares it; on a name imported from a package installed with
+`frog`, it opens the package's real source. `:lua vim.lsp.buf.type_definition()` opens the native type of a
+variable or a call, and `grr` inside a contract lists the uses in your project: the contract joins the server of the
+buffer you came from rather than starting a second one. Check it with
+`nvim --headless --clean -l Editors/Neovim/test/navigation.lua` from the repository root.
+
 Dans un projet Studio (`*.frogproj`), la complétion propose en plus **les entités de vos
 scènes**, **les composants du projet**, **leurs propriétés** et **les chemins de vos assets** ;
 un asset absent est signalé (`FROG2001`).

@@ -1,4 +1,5 @@
 using Froglet.LanguageServer.Documents;
+using Froglet.LanguageServer.Engine;
 using Froglet.LanguageServer.Language;
 using Froglet.LanguageServer.Workspace;
 using Froglet.Syntax;
@@ -37,6 +38,10 @@ public sealed class SemanticTokensRequestHandler(RequestContext context)
     protected override Task Tokenize(
         SemanticTokensBuilder builder, ITextDocumentIdentifierParams identifier, CancellationToken cancellationToken)
     {
+        // A contract is coloured by its grammar; Froglet tokens computed from a Froglet parse of it would be wrong.
+        if (context.TryResolveContract(identifier.TextDocument.Uri, position: null, out _, out _))
+            return Task.CompletedTask;
+
         if (!context.TryResolve(identifier.TextDocument.Uri, position: null,
                 out TextDocumentState document, out SyntaxTree tree, out _))
         {
@@ -69,7 +74,12 @@ public sealed class SemanticTokensRequestHandler(RequestContext context)
 }
 
 /// <summary>Answers <c>textDocument/references</c>.</summary>
-public sealed class ReferencesRequestHandler(RequestContext context, WorkspaceIndex workspace)
+/// <remarks>
+/// A native — from a use in Froglet code, or from its declaration inside a <c>.fleti</c> contract — is matched
+/// by what each name resolves to, not by spelling: <c>xs.add</c> on a List is not a use of <c>Set.add</c>.
+/// Everything else is matched by name across the project, as before.
+/// </remarks>
+public sealed class ReferencesRequestHandler(RequestContext context, WorkspaceIndex workspace, NativeNavigator navigator)
     : IReferencesHandler
 {
     public ReferenceRegistrationOptions GetRegistrationOptions(
@@ -78,6 +88,23 @@ public sealed class ReferencesRequestHandler(RequestContext context, WorkspaceIn
 
     public Task<LocationContainer?> Handle(ReferenceParams request, CancellationToken cancellationToken)
     {
+        bool includeDeclaration = request.Context?.IncludeDeclaration ?? true;
+
+        if (context.TryResolveContract(request.TextDocument.Uri, request.Position, out TextDocumentState contract, out int at))
+        {
+            if (NativeNavigator.ContractDeclarationAt(contract, at) is not { } found)
+                return Task.FromResult<LocationContainer?>(new LocationContainer());
+
+            (InterfaceModule module, InterfaceDeclaration declared) = found;
+
+            Location? here = includeDeclaration
+                ? new Location { Uri = request.TextDocument.Uri, Range = RequestContext.ToRange(contract, declared.NameSpan) }
+                : null;
+
+            return Task.FromResult<LocationContainer?>(new LocationContainer(
+                navigator.References(contract.FilePath, declared.ToTarget(module.ModuleName), here)));
+        }
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))
         {
@@ -85,6 +112,16 @@ public sealed class ReferencesRequestHandler(RequestContext context, WorkspaceIn
         }
 
         cancellationToken.ThrowIfCancellationRequested();
+
+        if (navigator.ExactNative(document, tree, offset) is { } native)
+        {
+            Location? declaration = includeDeclaration
+                ? navigator.Contracts(document.FilePath, [native]).FirstOrDefault()
+                : null;
+
+            return Task.FromResult<LocationContainer?>(new LocationContainer(
+                navigator.References(document.FilePath, native, declaration)));
+        }
 
         SyntaxToken? identifier = SyntaxNavigator.IdentifierAt(tree.Root, offset);
         if (identifier is null)
@@ -105,7 +142,7 @@ public sealed class ReferencesRequestHandler(RequestContext context, WorkspaceIn
 }
 
 /// <summary>Answers <c>textDocument/rename</c> and <c>textDocument/prepareRename</c>.</summary>
-public sealed class RenameRequestHandler(RequestContext context, WorkspaceIndex workspace)
+public sealed class RenameRequestHandler(RequestContext context, WorkspaceIndex workspace, NativeNavigator navigator)
     : IRenameHandler
 {
     public RenameRegistrationOptions GetRegistrationOptions(
@@ -114,6 +151,14 @@ public sealed class RenameRequestHandler(RequestContext context, WorkspaceIndex 
 
     public Task<WorkspaceEdit?> Handle(RenameParams request, CancellationToken cancellationToken)
     {
+        // A contract describes natives a host implements; renaming its text would change nothing the host
+        // provides and break every use.
+        if (context.TryResolveContract(request.TextDocument.Uri, request.Position, out _, out _))
+        {
+            throw new InvalidOperationException(
+                "A .fleti contract is read-only: a native is renamed in the host that declares it.");
+        }
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState document, out SyntaxTree tree, out int offset))
         {
@@ -133,6 +178,13 @@ public sealed class RenameRequestHandler(RequestContext context, WorkspaceIndex 
         SyntaxToken? identifier = SyntaxNavigator.IdentifierAt(tree.Root, offset);
         if (identifier is null)
             return Task.FromResult<WorkspaceEdit?>(null);
+
+        // Renaming every `print` of the project would leave each one calling a function that does not exist.
+        if (navigator.ExactNative(document, tree, offset) is { } native)
+        {
+            throw new InvalidOperationException(
+                $"'{identifier.Text}' is declared by the native module '{native.ModuleName}' and cannot be renamed from Froglet code.");
+        }
 
         IReadOnlyList<WorkspaceHit> hits = workspace.FindReferences(document.FilePath, identifier.Text);
         if (hits.Count == 0)
@@ -170,6 +222,9 @@ public sealed class SignatureHelpRequestHandler(RequestContext context, Language
 
     public Task<SignatureHelp?> Handle(SignatureHelpParams request, CancellationToken cancellationToken)
     {
+        if (context.TryResolveContract(request.TextDocument.Uri, request.Position, out _, out _))
+            return Task.FromResult<SignatureHelp?>(null);
+
         if (!context.TryResolve(request.TextDocument.Uri, request.Position,
                 out TextDocumentState _, out SyntaxTree tree, out int offset))
         {

@@ -42,8 +42,28 @@ public sealed class WorkspaceIndex
 
     public WorkspaceIndex(DocumentStore documents) => _documents = documents;
 
-    /// <summary>Froglet source extensions the index covers.</summary>
-    private static readonly string[] Extensions = [".flet", ".fleti"];
+    /// <summary>
+    /// Froglet source extensions the index covers.
+    /// </summary>
+    /// <remarks>
+    /// <c>.fleti</c> contracts are deliberately absent: they are not Froglet source, and the Froglet parser
+    /// read <c>native fun print(…)</c> as a method <c>print</c> and <c>module std;</c> as a variable — junk
+    /// declarations that answered go-to-definition and padded reference lists. Contracts are reached through
+    /// <see cref="Engine.NativeContractLocator"/> instead.
+    /// </remarks>
+    private static readonly string[] Extensions = [".flet"];
+
+    private volatile IReadOnlyList<string> _workspaceRoots = [];
+
+    /// <summary>
+    /// The folders the editor opened, from <c>initialize</c>. Searched when a question starts from a file
+    /// outside any project — a contract bundled beside the server, or a rendered one in the temp folder.
+    /// </summary>
+    public IReadOnlyList<string> WorkspaceRoots
+    {
+        get => _workspaceRoots;
+        set => _workspaceRoots = value;
+    }
 
     /// <summary>
     /// The root of the project a file belongs to: the Studio project, else the Froglet project,
@@ -96,8 +116,11 @@ public sealed class WorkspaceIndex
         foreach (string uri in _documents.OpenUris)
         {
             TextDocumentState? open = _documents.TryGet(uri);
-            if (open is null || indexed.Any(f => PathsEqual(f.FilePath, open.FilePath)))
+            if (open is null || indexed.Any(f => PathsEqual(f.FilePath, open.FilePath)) ||
+                !Extensions.Contains(Path.GetExtension(open.FilePath), StringComparer.OrdinalIgnoreCase))
+            {
                 continue;
+            }
 
             IndexedFile? file = Index(open.FilePath);
             if (file is not null)
@@ -155,6 +178,62 @@ public sealed class WorkspaceIndex
         }
 
         return local.Count > 0 ? local : elsewhere;
+    }
+
+    /// <summary>
+    /// Every use of a native declaration across the projects a question can concern: the project of
+    /// <paramref name="filePath"/> when it has one, the editor's workspace folders, and the project of every
+    /// open document.
+    /// </summary>
+    /// <param name="libraryFor">The native surface each file is analysed with.</param>
+    public IReadOnlyList<WorkspaceHit> FindNativeReferences(
+        string filePath, NativeTarget target, Func<string, StandardLibraryIndex> libraryFor)
+    {
+        List<WorkspaceHit> hits = [];
+
+        foreach (IndexedFile file in FilesAround(filePath))
+        {
+            foreach (TextSpan span in NativeSymbolResolver.FindUses(file.SyntaxTree, target, libraryFor(file.FilePath)))
+                hits.Add(new WorkspaceHit(file.FilePath, file.Uri, span, file.Coordinates));
+        }
+
+        return hits;
+    }
+
+    /// <summary>The indexed files of every project a question starting at <paramref name="filePath"/> can concern.</summary>
+    private IReadOnlyList<IndexedFile> FilesAround(string filePath)
+    {
+        List<string> roots = [];
+        if (Engine.InterfaceFileReader.ProjectDirectoryOf(filePath) is { } project)
+            roots.Add(project);
+        roots.AddRange(WorkspaceRoots);
+
+        foreach (string uri in _documents.OpenUris)
+        {
+            if (_documents.TryGet(uri) is { } open && !Engine.InterfaceFileReader.IsInterfacePath(open.FilePath))
+                roots.Add(RootFor(open.FilePath));
+        }
+
+        Dictionary<string, IndexedFile> files = new(StringComparer.Ordinal);
+        foreach (string root in roots.Distinct(StringComparer.Ordinal))
+        {
+            foreach (string candidate in EnumerateSources(root))
+            {
+                if (Index(candidate) is { } file)
+                    files.TryAdd(file.FilePath, file);
+            }
+        }
+
+        foreach (string uri in _documents.OpenUris)
+        {
+            if (_documents.TryGet(uri) is { } open && Extensions.Contains(Path.GetExtension(open.FilePath),
+                    StringComparer.OrdinalIgnoreCase) && Index(open.FilePath) is { } file)
+            {
+                files.TryAdd(file.FilePath, file);
+            }
+        }
+
+        return files.Values.OrderBy(file => file.FilePath, StringComparer.Ordinal).ToArray();
     }
 
     /// <summary>Drops a file from the cache, so the next lookup re-reads it.</summary>

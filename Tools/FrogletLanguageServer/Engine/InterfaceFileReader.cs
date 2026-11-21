@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.RegularExpressions;
 using Froglet.LanguageServer.Language;
+using Froglet.Text;
 
 namespace Froglet.LanguageServer.Engine;
 
@@ -26,6 +27,62 @@ public sealed record InterfaceModule(
 
     /// <summary>Documentation of each declared name, keyed the same way.</summary>
     public Dictionary<string, string> SummaryByName { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// Where each declaration sits in the text, keyed by <see cref="NativeTarget.Key"/>: <c>print()</c>,
+    /// <c>List</c>, <c>List.add</c>, <c>HttpServer.init</c>, <c>game.update</c>.
+    /// </summary>
+    /// <remarks>
+    /// Recorded by the same pass that reads the declarations, so the line go-to-definition opens is the line
+    /// the editor's hover and completion were read from. A repeated key keeps its first declaration.
+    /// </remarks>
+    public Dictionary<string, InterfaceDeclaration> Declarations { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>The <c>module name;</c> line, when the file has one.</summary>
+    public InterfaceDeclaration? ModuleDeclaration { get; set; }
+
+    /// <summary>
+    /// The declaration at an offset: the one whose name contains it, else the one whose line or block does,
+    /// innermost first. <see langword="null"/> between declarations.
+    /// </summary>
+    public InterfaceDeclaration? DeclarationAt(int offset)
+    {
+        InterfaceDeclaration? byName = null;
+        InterfaceDeclaration? byExtent = null;
+
+        foreach (InterfaceDeclaration declaration in Declarations.Values.Append(ModuleDeclaration).OfType<InterfaceDeclaration>())
+        {
+            if (offset >= declaration.NameSpan.Start && offset <= declaration.NameSpan.End)
+                byName = declaration;
+            else if (offset >= declaration.FullSpan.Start && offset <= declaration.FullSpan.End &&
+                     declaration.Kind != NativeTargetKind.Module &&
+                     (byExtent is null || declaration.FullSpan.Length < byExtent.FullSpan.Length))
+                byExtent = declaration;
+        }
+
+        return byName ?? byExtent;
+    }
+}
+
+/// <summary>One declaration of a <c>.fleti</c> contract, with its place in the text.</summary>
+/// <param name="Kind">What it declares.</param>
+/// <param name="Name">Its own name, as <see cref="NativeTarget.Name"/> spells it.</param>
+/// <param name="TypeName">The type a member or constructor belongs to.</param>
+/// <param name="NameSpan">The name itself — what an editor selects when it opens the declaration.</param>
+/// <param name="FullSpan">The declaration: its line, or a type's whole block.</param>
+/// <param name="IsProperty">A member declared with <c>property</c>, <c>var</c> or <c>val</c>.</param>
+public sealed record InterfaceDeclaration(
+    NativeTargetKind Kind,
+    string Name,
+    string? TypeName,
+    TextSpan NameSpan,
+    TextSpan FullSpan,
+    bool IsProperty = false)
+{
+    public string Key => NativeTarget.KeyOf(Kind, Name, TypeName);
+
+    /// <summary>The declaration as a native target of <paramref name="moduleName"/>.</summary>
+    public NativeTarget ToTarget(string moduleName) => new(moduleName, Kind, Name, TypeName);
 }
 
 /// <summary>Parses a declared parameter list such as <c>x: Number, texture?: Any</c>.</summary>
@@ -140,11 +197,18 @@ public static class InterfaceFileReader
         int depth = 0;
         bool readingModuleHeaders = false;
         InterfaceModule result = new(fallbackModuleName, [], new Dictionary<string, IReadOnlyList<LibraryEntry>>());
+        int nextLineStart = 0;
+        int typeStart = 0;
 
         foreach (string raw in text.Split('\n'))
         {
+            int lineStart = nextLineStart;
+            nextLineStart += raw.Length + 1;
             string line = raw.TrimEnd('\r');
             string trimmed = line.Trim();
+            int indent = line.Length - line.TrimStart().Length;
+            TextSpan lineSpan = TextSpan.FromBounds(lineStart + indent, lineStart + line.TrimEnd().Length);
+            TextSpan NameAt(Group group, int origin = 0) => new(lineStart + origin + group.Index, group.Length);
 
             // Doc comments accumulate until the declaration they belong to consumes them.
             if (trimmed.StartsWith("///", StringComparison.Ordinal))
@@ -179,6 +243,9 @@ public static class InterfaceFileReader
             if (ModulePattern.Match(line) is { Success: true } module)
             {
                 moduleName = module.Groups["name"].Value;
+                result.ModuleDeclaration = new InterfaceDeclaration(
+                    NativeTargetKind.Module, moduleName, null, NameAt(module.Groups["name"]),
+                    TextSpan.FromBounds(0, text.Length));
                 documentation.Clear();
                 readingModuleHeaders = true;
                 continue;
@@ -190,13 +257,22 @@ public static class InterfaceFileReader
                 depth += Count(trimmed, '{') - Count(trimmed, '}');
                 if (depth <= 0)
                 {
+                    // The block ends here: the type's declaration covers it whole, which is what an outline
+                    // folds and what places a member inside its type.
+                    if (result.Declarations.TryGetValue(currentType, out InterfaceDeclaration? block) &&
+                        block.Kind == NativeTargetKind.Type && block.FullSpan.Start == typeStart)
+                    {
+                        result.Declarations[currentType] =
+                            block with { FullSpan = TextSpan.FromBounds(typeStart, lineSpan.End) };
+                    }
+
                     currentType = null;
                     depth = 0;
                     documentation.Clear();
                     continue;
                 }
 
-                AddMember(members, currentType, moduleName, trimmed, Take(documentation));
+                AddMember(members, result, currentType, moduleName, trimmed, lineStart + indent, lineSpan, Take(documentation));
                 continue;
             }
 
@@ -204,6 +280,9 @@ public static class InterfaceFileReader
             {
                 currentType = type.Groups["name"].Value;
                 depth = Math.Max(1, Count(trimmed, '{') - Count(trimmed, '}'));
+                typeStart = lineSpan.Start;
+                result.Declarations.TryAdd(currentType, new InterfaceDeclaration(
+                    NativeTargetKind.Type, currentType, null, NameAt(type.Groups["name"]), lineSpan));
 
                 globals.Add(new LibraryEntry(
                     currentType, moduleName, LibraryEntryKind.Type, currentType, Take(documentation), null, null));
@@ -219,6 +298,8 @@ public static class InterfaceFileReader
                     InterfaceParameters.Parse(@event.Groups["parameters"].Value, parameterDocs);
                 result.SummaryByName[name] = summary;
                 parameterDocs.Clear();
+                result.Declarations.TryAdd(name, new InterfaceDeclaration(
+                    NativeTargetKind.Event, name, null, NameAt(@event.Groups["name"]), lineSpan));
 
                 globals.Add(new LibraryEntry(
                     name, moduleName, LibraryEntryKind.Event,
@@ -234,6 +315,8 @@ public static class InterfaceFileReader
                 result.ParametersByName[name] =
                     InterfaceParameters.Parse(function.Groups["parameters"].Value, parameterDocs);
                 parameterDocs.Clear();
+                result.Declarations.TryAdd(NativeTarget.KeyOf(NativeTargetKind.Function, name, null), new InterfaceDeclaration(
+                    NativeTargetKind.Function, name, null, NameAt(function.Groups["name"]), lineSpan));
 
                 globals.Add(new LibraryEntry(
                     name,
@@ -263,15 +346,21 @@ public static class InterfaceFileReader
             parsed.ParametersByName[key] = value;
         foreach ((string key, string value) in result.SummaryByName)
             parsed.SummaryByName[key] = value;
+        foreach ((string key, InterfaceDeclaration value) in result.Declarations)
+            parsed.Declarations[key] = value;
+        parsed.ModuleDeclaration = result.ModuleDeclaration;
 
         return parsed;
     }
 
     private static void AddMember(
         Dictionary<string, List<LibraryEntry>> members,
+        InterfaceModule result,
         string typeName,
         string moduleName,
         string line,
+        int lineOffset,
+        TextSpan lineSpan,
         string? documentation)
     {
         if (!members.TryGetValue(typeName, out List<LibraryEntry>? list))
@@ -280,6 +369,10 @@ public static class InterfaceFileReader
         if (MemberPropertyPattern.Match(line) is { Success: true } property)
         {
             string name = property.Groups["name"].Value;
+            Group nameGroup = property.Groups["name"];
+            result.Declarations.TryAdd($"{typeName}.{name}", new InterfaceDeclaration(
+                NativeTargetKind.Member, name, typeName, new TextSpan(lineOffset + nameGroup.Index, nameGroup.Length),
+                lineSpan, IsProperty: true));
             list.Add(new LibraryEntry(
                 name, moduleName, LibraryEntryKind.Property,
                 $"{name}: {property.Groups["type"].Value}", documentation,
@@ -291,6 +384,15 @@ public static class InterfaceFileReader
         {
             string name = method.Groups["name"].Value;
             string returns = method.Groups["returns"].Value;
+            Group nameGroup = method.Groups["name"];
+
+            // `native init(…)` — no `fun` — is the type's constructor.
+            NativeTargetKind kind = !method.Groups[1].Success &&
+                string.Equals(name, NativeTarget.ConstructorName, StringComparison.Ordinal)
+                    ? NativeTargetKind.Constructor
+                    : NativeTargetKind.Member;
+            result.Declarations.TryAdd(NativeTarget.KeyOf(kind, name, typeName), new InterfaceDeclaration(
+                kind, name, typeName, new TextSpan(lineOffset + nameGroup.Index, nameGroup.Length), lineSpan));
 
             list.Add(new LibraryEntry(
                 name, moduleName, LibraryEntryKind.Method,
@@ -352,13 +454,18 @@ public static class InterfaceFileReader
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, IReadOnlyList<string>>
         DiscoveryCache = new(StringComparer.Ordinal);
 
-    private static IReadOnlyList<string> DiscoverUncached(string sourceFilePath)
+    /// <remarks>
+    /// Receives the source file's <i>directory</i> — the cache key — and starts the walk there. It used to treat
+    /// that directory as a file and start at its parent, so a script at the root of a project never saw the
+    /// project's own <c>obj/Froglet/interfaces</c>; only scripts in a sub-folder (a Studio <c>Scripts/</c>) did.
+    /// </remarks>
+    private static IReadOnlyList<string> DiscoverUncached(string sourceDirectory)
     {
         List<string> found = [];
 
         try
         {
-            DirectoryInfo? directory = new FileInfo(Path.GetFullPath(sourceFilePath)).Directory;
+            DirectoryInfo? directory = new(Path.GetFullPath(sourceDirectory));
 
             while (directory is not null)
             {
@@ -387,6 +494,30 @@ public static class InterfaceFileReader
             // No interfaces is a normal state for a loose script.
         }
 
+        // Installed packages may ship the contracts of the natives their host provides, in the package folder
+        // or its interfaces/ folder. They come after the project's own generated contracts and before the
+        // bundled first-party ones.
+        try
+        {
+            string? project = ProjectDirectoryOf(Path.Combine(sourceDirectory, "_"));
+            string packages = project is null ? string.Empty : Path.Combine(project, ".frog", "packages");
+            if (project is not null && Directory.Exists(packages))
+            {
+                foreach (string package in Directory.GetDirectories(packages).Order(StringComparer.Ordinal))
+                {
+                    found.AddRange(Directory.GetFiles(package, "*.fleti").Order(StringComparer.Ordinal));
+                    string shipped = Path.Combine(package, "interfaces");
+                    if (Directory.Exists(shipped))
+                        found.AddRange(Directory.GetFiles(shipped, "*.fleti").Order(StringComparer.Ordinal));
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                              or ArgumentException or NotSupportedException)
+        {
+            // A package folder that cannot be read contributes nothing; the compiler reports the install.
+        }
+
         // First-party interfaces travel with the server. They are a fallback
         // for fresh/external Studio projects, which do not have obj/Froglet yet.
         // Project-generated contracts remain in the list and take precedence
@@ -409,5 +540,56 @@ public static class InterfaceFileReader
         }
 
         return found.Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.Ordinal).ToArray();
+    }
+
+    /// <summary>
+    /// Discovered contracts in precedence order: the project's generated <c>obj/Froglet/interfaces</c> first,
+    /// then the rest as discovered. When two files declare one module — a project's generated copy and a
+    /// repository's or the server's — the first is the one registered and the one navigation opens.
+    /// </summary>
+    public static IReadOnlyList<string> ByPrecedence(IReadOnlyList<string> discovered)
+    {
+        string generated = Path.Combine("obj", "Froglet", "interfaces");
+        return discovered
+            .Where(path => path.Contains(generated, StringComparison.OrdinalIgnoreCase))
+            .Concat(discovered.Where(path => !path.Contains(generated, StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+    }
+
+    /// <summary>Whether a path names a <c>.fleti</c> contract rather than Froglet source.</summary>
+    public static bool IsInterfacePath(string path) =>
+        string.Equals(Path.GetExtension(path), ".fleti", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// The project a file belongs to: the folder of the nearest <c>froglet.fletproj</c> or <c>*.frogproj</c>
+    /// above it — and, for a file inside an installed package (<c>.frog/packages/&lt;name&gt;/</c>), the project
+    /// that installed it, not the package's own manifest. <see langword="null"/> for a loose file.
+    /// </summary>
+    public static string? ProjectDirectoryOf(string filePath)
+    {
+        try
+        {
+            string full = Path.GetFullPath(filePath);
+            string marker = $"{Path.DirectorySeparatorChar}.frog{Path.DirectorySeparatorChar}packages{Path.DirectorySeparatorChar}";
+            int installed = full.IndexOf(marker, StringComparison.Ordinal);
+            if (installed > 0)
+                return full[..installed];
+
+            for (DirectoryInfo? directory = new FileInfo(full).Directory; directory is not null; directory = directory.Parent)
+            {
+                if (File.Exists(Path.Combine(directory.FullName, "froglet.fletproj")) ||
+                    directory.EnumerateFiles("*.frogproj").Any())
+                {
+                    return directory.FullName;
+                }
+            }
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException
+                                              or ArgumentException or NotSupportedException or System.Security.SecurityException)
+        {
+            // No readable project above: the file is treated as loose.
+        }
+
+        return null;
     }
 }
