@@ -442,12 +442,48 @@ public static class IlDynamicOperations
     public static FletValue CreateCollection(int contextId, int kind) =>
         Contexts[contextId].CreateEmptyCollection((FletValueKind)kind);
 
+    // The source is first so the emitter passes it as it sits on the stack, with no swap.
+    public static FletValue CreateCollectionFrom(FletValue source, int kind)
+    {
+        if (!FletCollectionFactory.AcceptsSource((FletValueKind)kind))
+            throw new InvalidOperationException("FLET9032: This collection kind takes no source value.");
+        if (!FletCollectionFactory.TryCreateFrom((FletValueKind)kind, source, out FletValue built, out var failure))
+            throw new InvalidOperationException($"{failure!.Value.Code}: {failure.Value.Message}");
+        return built;
+    }
+
     public static FletValue GetIndex(FletValue receiver, FletValue index)
     {
         if (receiver.Kind == FletValueKind.List)
             return receiver.AsList()[GetListIndex(index, receiver.AsList().Count)];
         if (receiver.Kind == FletValueKind.Deque)
             return receiver.AsDeque()[GetDequeIndex(index, receiver.AsDeque().Count)];
+        if (receiver.Kind == FletValueKind.PersistentList)
+        {
+            FletPersistentList persistent = receiver.AsPersistentList();
+            return persistent[GetCollectionIndex(index, persistent.Count, "PersistentList")];
+        }
+        if (receiver.Kind == FletValueKind.PersistentMap)
+        {
+            return receiver.AsPersistentMap().TryGetValue(index, out FletValue persistentValue)
+                ? persistentValue
+                : throw new InvalidOperationException(
+                    $"FLET2502: PersistentMap does not contain key '{index.ToDisplayString()}'.");
+        }
+        if (receiver.Kind == FletValueKind.SlotMap)
+        {
+            return index.Kind == FletValueKind.Integer &&
+                   receiver.AsSlotMap().TryGet(index.AsInteger(), out FletValue slotValue)
+                ? slotValue
+                : throw new InvalidOperationException($"FLET2509: "+$"SlotMap has no live value for handle '{index.ToDisplayString()}': it was removed, or never issued.");
+        }
+        if (receiver.Kind == FletValueKind.SortedMap)
+        {
+            return receiver.AsSortedMap().TryGetValue(index, out FletValue sortedValue)
+                ? sortedValue
+                : throw new InvalidOperationException(
+                    $"FLET2502: SortedMap does not contain key '{index.ToDisplayString()}'.");
+        }
         if (receiver.Kind == FletValueKind.Map && receiver.AsMap().TryGetValue(index, out FletValue value))
             return value;
         if (receiver.Kind == FletValueKind.Map)
@@ -474,6 +510,24 @@ public static class IlDynamicOperations
             receiver.AsMap().Set(index, value);
             return value;
         }
+        if (receiver.Kind == FletValueKind.SlotMap)
+        {
+            if (index.Kind != FletValueKind.Integer || !receiver.AsSlotMap().Set(index.AsInteger(), value))
+                throw new InvalidOperationException($"FLET2509: "+$"SlotMap has no live value for handle '{index.ToDisplayString()}': it was removed, or never issued.");
+            return value;
+        }
+        if (receiver.Kind == FletValueKind.SortedMap)
+        {
+            FletSortedMap sorted = receiver.AsSortedMap();
+            if (!sorted.TryAccept(index))
+            {
+                throw new InvalidOperationException(
+                    "FLET2508: A SortedMap orders numbers or Strings, one kind per collection, and cannot hold " +
+                    $"'{FletTypeFacts.GetTypeName(index)}' {index.ToDisplayString()} here.");
+            }
+            sorted.Set(index, value);
+            return value;
+        }
         throw NotIndexable(receiver, "indexed assignment");
     }
 
@@ -486,7 +540,8 @@ public static class IlDynamicOperations
 
     public static FletValue CreateIndexReference(FletValue receiver, FletValue index)
     {
-        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque)
+        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque and
+            not FletValueKind.SortedMap and not FletValueKind.SlotMap)
             throw NotIndexable(receiver, "indexed assignment");
         return FletValue.FromIndexReference(receiver, index);
     }
@@ -556,6 +611,11 @@ public static class IlDynamicOperations
             FletValueKind.List => collection.AsList()[normalized],
             FletValueKind.Map => collection.AsMap().GetKeyAt(normalized),
             FletValueKind.Set => collection.AsSet().GetKeyAt(normalized),
+            FletValueKind.PersistentList => collection.AsPersistentList()[normalized],
+            FletValueKind.PersistentMap => collection.AsPersistentMap().GetKeyAt(normalized),
+            FletValueKind.SortedSet => collection.AsSortedSet().GetKeyAt(normalized),
+            FletValueKind.SortedMap => collection.AsSortedMap().GetKeyAt(normalized),
+            FletValueKind.SlotMap => collection.AsSlotMap()[normalized],
             _ => collection.AsDeque()[normalized]
         };
     }
@@ -663,7 +723,9 @@ public static class IlDynamicOperations
         throw new InvalidOperationException("FLET2501: List index must be an Int within bounds.");
     }
 
-    private static int GetDequeIndex(FletValue value, int count)
+    private static int GetDequeIndex(FletValue value, int count) => GetCollectionIndex(value, count, "Deque");
+
+    private static int GetCollectionIndex(FletValue value, int count, string collectionName)
     {
         if (value.Kind == FletValueKind.Integer)
         {
@@ -673,7 +735,7 @@ public static class IlDynamicOperations
             if (candidate >= 0 && candidate < count)
                 return (int)candidate;
         }
-        throw new InvalidOperationException("FLET2501: Deque index must be an Int within bounds.");
+        throw new InvalidOperationException($"FLET2501: {collectionName} index must be an Int within bounds.");
     }
 
     private static long? GetSlicePart(FletValue value) => value.Kind switch
@@ -737,6 +799,36 @@ public static class IlDynamicOperations
         {
             count = collection.AsDeque().Count;
             version = collection.AsDeque().Version;
+            return;
+        }
+        if (collection.Kind == FletValueKind.PersistentList)
+        {
+            count = collection.AsPersistentList().Count;
+            version = 0;
+            return;
+        }
+        if (collection.Kind == FletValueKind.PersistentMap)
+        {
+            count = collection.AsPersistentMap().Count;
+            version = 0;
+            return;
+        }
+        if (collection.Kind == FletValueKind.SortedSet)
+        {
+            count = collection.AsSortedSet().Count;
+            version = collection.AsSortedSet().Version;
+            return;
+        }
+        if (collection.Kind == FletValueKind.SortedMap)
+        {
+            count = collection.AsSortedMap().Count;
+            version = collection.AsSortedMap().Version;
+            return;
+        }
+        if (collection.Kind == FletValueKind.SlotMap)
+        {
+            count = collection.AsSlotMap().Count;
+            version = collection.AsSlotMap().Version;
             return;
         }
         throw new InvalidOperationException(
@@ -1085,14 +1177,11 @@ public static class IlDynamicOperations
 
         public FletValue CreateDefaultMap() => FletValue.FromMap(new FletMap(_nextIdentity++, []));
 
-        public FletValue CreateEmptyCollection(FletValueKind kind) => kind switch
-        {
-            FletValueKind.Set => FletValue.FromSet(new FletSet(_nextIdentity++)),
-            FletValueKind.Deque => FletValue.FromDeque(new FletDeque(_nextIdentity++)),
-            FletValueKind.PriorityQueue => FletValue.FromPriorityQueue(new FletPriorityQueue(_nextIdentity++)),
-            _ => throw new InvalidOperationException(
-                "FLET9032: Collection bytecode names a kind that is not a Set, Deque or PriorityQueue.")
-        };
+        public FletValue CreateEmptyCollection(FletValueKind kind) =>
+            FletCollectionFactory.TryCreateEmpty(kind, _nextIdentity++, out FletValue created)
+                ? created
+                : throw new InvalidOperationException(
+                    "FLET9032: Collection bytecode names a kind or a source count that no collection accepts.");
 
         public FletValue CopyValue(FletValue value) =>
             value.Kind == FletValueKind.Object && value.AsObject().ClassDefinition.IsStruct
@@ -1245,10 +1334,12 @@ public static class IlDynamicOperations
             }
             if (!value.ClassDefinition.IsStruct)
                 return unchecked((int)(value.Identity ^ (value.Identity >> 32)));
-            HashCode structuralHash = new();
+            // Deterministic, like every Froglet value hash (FletHashing), so a struct key orders a PersistentMap alike
+            // in every run.
+            int structuralHash = FletHashing.Seed(FletValueKind.Object);
             foreach (FletValue field in value.FieldValues)
-                structuralHash.Add(field);
-            return structuralHash.ToHashCode();
+                structuralHash = FletHashing.Combine(structuralHash, field.GetHashCode());
+            return structuralHash;
         }
 
         public string GetObjectDisplayString(FletObject value, FletValueDisplayContext display, int depth)

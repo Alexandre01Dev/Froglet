@@ -148,6 +148,11 @@ public final class FrogletGeneratedSyntax {
         "Set",
         "Deque",
         "PriorityQueue",
+        "PersistentList",
+        "PersistentMap",
+        "SortedSet",
+        "SortedMap",
+        "SlotMap",
         "Optional",
         "Void",
         "Sprite"
@@ -339,7 +344,12 @@ public final class FrogletGeneratedSyntax {
         "Map",
         "Set",
         "Deque",
-        "PriorityQueue"
+        "PriorityQueue",
+        "PersistentList",
+        "PersistentMap",
+        "SortedSet",
+        "SortedMap",
+        "SlotMap"
     ),
         true,
         true,
@@ -360,7 +370,17 @@ public final class FrogletGeneratedSyntax {
         "for (item in collection)",
         "Any",
         "body",
-        List.of("List", "Map", "Set", "Deque"),
+        List.of(
+        "List",
+        "Map",
+        "Set",
+        "Deque",
+        "PersistentList",
+        "PersistentMap",
+        "SortedSet",
+        "SortedMap",
+        "SlotMap"
+    ),
         "value",
         "key",
         true,
@@ -427,6 +447,11 @@ public final class FrogletGeneratedSyntax {
         new TypeInfo("Set", "builtin", "Mutable identity-based insertion-ordered hash set; members compare as Map keys do."),
         new TypeInfo("Deque", "builtin", "Mutable identity-based double-ended queue over a ring buffer; also the queue type."),
         new TypeInfo("PriorityQueue", "builtin", "Mutable identity-based binary min-heap: the lowest priority pops first, ties in push order."),
+        new TypeInfo("PersistentList", "builtin", "Immutable list value with structural sharing (32-way trie): updates return a new list."),
+        new TypeInfo("PersistentMap", "builtin", "Immutable map value with structural sharing (CHAMP trie): updates return a new map; iterates in hash order."),
+        new TypeInfo("SortedSet", "builtin", "Mutable identity-based set kept in order (B+tree): floor, ceiling and range queries; numbers or Strings."),
+        new TypeInfo("SortedMap", "builtin", "Mutable identity-based map ordered by key (B+tree): floor, ceiling and range queries; numbers or Strings."),
+        new TypeInfo("SlotMap", "builtin", "Mutable identity-based slot map: insert returns a generational Int handle; get, set and remove by handle are O(1)."),
         new TypeInfo("Optional", "builtin", "Allocation-free explicit view of T? with hasValue, value, and orElse presence operations."),
         new TypeInfo("Void", "builtin", "Function returns null and has no useful result."),
         new TypeInfo("Sprite", "native", "Opaque FrogEngine Sprite engine object.")
@@ -1725,6 +1750,666 @@ public final class FrogletGeneratedSyntax {
             false,
             false,
             "Removes every item from this PriorityQueue."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the number of values in this PersistentList."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "last",
+            "property",
+            "last: T",
+            "T",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the last value. Fails on an empty PersistentList."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "add",
+            "method",
+            "add(value: T): PersistentList",
+            "PersistentList",
+            List.of(
+                new NativeParameter("value", "T", false, "Value to append.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentList with value appended; this one is unchanged."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "set",
+            "method",
+            "set(index: Int, value: T): PersistentList",
+            "PersistentList",
+            List.of(
+                new NativeParameter("index", "Int", false, "Zero-based index; negative counts from the end."),
+                new NativeParameter("value", "T", false, "Replacement value.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentList with the value at index replaced; this one is unchanged."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "removeLast",
+            "method",
+            "removeLast(): PersistentList",
+            "PersistentList",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentList without its last value. Fails on an empty PersistentList."
+        ),
+        new TypeMember(
+            "PersistentList",
+            "contains",
+            "method",
+            "contains(value: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("value", "Any", false, "Value to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Returns whether this PersistentList contains value."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the number of entries in this PersistentMap."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "containsKey",
+            "method",
+            "containsKey(key: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns whether this PersistentMap contains key."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "get",
+            "method",
+            "get(key: Any, fallback?: Any): Any",
+            "Any",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to read."),
+                new NativeParameter("fallback", "Any", true, "Value used when missing.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the value for key, an optional fallback, or null."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "set",
+            "method",
+            "set(key: Any, value: Any): PersistentMap",
+            "PersistentMap",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to store."),
+                new NativeParameter("value", "Any", false, "Value to store.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentMap with key bound to value; this one is unchanged."
+        ),
+        new TypeMember(
+            "PersistentMap",
+            "remove",
+            "method",
+            "remove(key: Any): PersistentMap",
+            "PersistentMap",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to remove.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns a new PersistentMap without key; this one is unchanged."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the number of values in this SortedSet."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "first",
+            "property",
+            "first: T",
+            "T",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the smallest value. Fails on an empty SortedSet."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "last",
+            "property",
+            "last: T",
+            "T",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the largest value. Fails on an empty SortedSet."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "add",
+            "method",
+            "add(value: T): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("value", "T", false, "Value to add.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Adds value in order and returns whether it was absent. Values are all numbers or all Strings."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "remove",
+            "method",
+            "remove(value: T): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("value", "T", false, "Value to remove.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Removes value and returns whether it was present."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "contains",
+            "method",
+            "contains(value: T): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("value", "T", false, "Value to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns whether this SortedSet contains value."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "floor",
+            "method",
+            "floor(value: T): T",
+            "T",
+            List.of(
+                new NativeParameter("value", "T", false, "Upper bound, inclusive.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the largest value not above value, or null."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "ceiling",
+            "method",
+            "ceiling(value: T): T",
+            "T",
+            List.of(
+                new NativeParameter("value", "T", false, "Lower bound, inclusive.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the smallest value not below value, or null."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "range",
+            "method",
+            "range(from: T, to: T): PersistentList",
+            "PersistentList",
+            List.of(
+                new NativeParameter("from", "T", false, "Lower bound, inclusive."),
+                new NativeParameter("to", "T", false, "Upper bound, exclusive.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns the values from from, inclusive, to to, exclusive, in order."
+        ),
+        new TypeMember(
+            "SortedSet",
+            "clear",
+            "method",
+            "clear(): Void",
+            "Void",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Removes every value from this SortedSet."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the number of entries in this SortedMap."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "first",
+            "property",
+            "first: Any",
+            "Any",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the smallest key. Fails on an empty SortedMap."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "last",
+            "property",
+            "last: Any",
+            "Any",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the largest key. Fails on an empty SortedMap."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "containsKey",
+            "method",
+            "containsKey(key: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to find.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns whether this SortedMap contains key."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "get",
+            "method",
+            "get(key: Any, fallback?: Any): Any",
+            "Any",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to read."),
+                new NativeParameter("fallback", "Any", true, "Value used when missing.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the value for key, an optional fallback, or null."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "set",
+            "method",
+            "set(key: Any, value: Any): Any",
+            "Any",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to store."),
+                new NativeParameter("value", "Any", false, "Value to store.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Stores a value for key, in key order, and returns the value. Keys are all numbers or all Strings."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "remove",
+            "method",
+            "remove(key: Any): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("key", "Any", false, "Key to remove.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Removes key and returns whether it existed."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "floor",
+            "method",
+            "floor(key: Any): Any",
+            "Any",
+            List.of(
+                new NativeParameter("key", "Any", false, "Upper bound, inclusive.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the largest key not above key, or null."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "ceiling",
+            "method",
+            "ceiling(key: Any): Any",
+            "Any",
+            List.of(
+                new NativeParameter("key", "Any", false, "Lower bound, inclusive.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the smallest key not below key, or null."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "range",
+            "method",
+            "range(from: Any, to: Any): PersistentList",
+            "PersistentList",
+            List.of(
+                new NativeParameter("from", "Any", false, "Lower bound, inclusive."),
+                new NativeParameter("to", "Any", false, "Upper bound, exclusive.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Returns the keys from from, inclusive, to to, exclusive, in order."
+        ),
+        new TypeMember(
+            "SortedMap",
+            "clear",
+            "method",
+            "clear(): Void",
+            "Void",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Removes every entry from this SortedMap."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "length",
+            "property",
+            "length: Int",
+            "Int",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the number of live values in this SlotMap."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "insert",
+            "method",
+            "insert(value: T): Int",
+            "Int",
+            List.of(
+                new NativeParameter("value", "T", false, "Value to add.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            true,
+            false,
+            "Adds value and returns its handle, an Int that is never 0."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "get",
+            "method",
+            "get(handle: Int): T",
+            "T",
+            List.of(
+                new NativeParameter("handle", "Int", false, "Handle returned by insert.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the value a handle names, or null when the handle is stale."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "contains",
+            "method",
+            "contains(handle: Int): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("handle", "Int", false, "Handle returned by insert.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns whether a handle still names a live value."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "set",
+            "method",
+            "set(handle: Int, value: T): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("handle", "Int", false, "Handle returned by insert."),
+                new NativeParameter("value", "T", false, "Replacement value.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Replaces the value a handle names; returns false, changing nothing, when the handle is stale."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "remove",
+            "method",
+            "remove(handle: Int): Bool",
+            "Bool",
+            List.of(
+                new NativeParameter("handle", "Int", false, "Handle returned by insert.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Removes the value a handle names, in O(1), and returns whether it was live."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "handleAt",
+            "method",
+            "handleAt(index: Int): Int",
+            "Int",
+            List.of(
+                new NativeParameter("index", "Int", false, "Zero-based position.")
+            ),
+            false,
+            "std",
+            "std.fleti",
+            true,
+            false,
+            false,
+            "Returns the handle of the value at a position in iteration order."
+        ),
+        new TypeMember(
+            "SlotMap",
+            "clear",
+            "method",
+            "clear(): Void",
+            "Void",
+            List.of(),
+            false,
+            "std",
+            "std.fleti",
+            false,
+            false,
+            false,
+            "Removes every value; every handle given out so far becomes stale."
         )
     );
 
@@ -1765,6 +2450,11 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1243", "A using resource must implement Disposable."),
         new DiagnosticInfo("FLET1244", "A safe member access cannot be assigned or used as a ref target."),
         new DiagnosticInfo("FLET1245", "Optional member access requires ?. or a non-null flow check."),
+        new DiagnosticInfo("FLET1249", "A SortedSet or SortedMap key type is not a number type or String."),
+        new DiagnosticInfo(
+            "FLET1259",
+            "A persistent collection is written in place, or the new collection an update returns is dropped."
+        ),
         new DiagnosticInfo("FLET1260", "Duplicate event contract."),
         new DiagnosticInfo("FLET1261", "Event contract parameters require types."),
         new DiagnosticInfo("FLET1262", "Event is not available in this module."),
@@ -1849,6 +2539,14 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET2504", "Collection mutation was detected during iteration."),
         new DiagnosticInfo("FLET2505", "Dynamic range step is zero."),
         new DiagnosticInfo("FLET2506", "Dynamic List slice step is zero."),
+        new DiagnosticInfo(
+            "FLET2509",
+            "A SlotMap was indexed with a stale handle: its value was removed, or it was never issued."
+        ),
+        new DiagnosticInfo(
+            "FLET2508",
+            "A SortedSet or SortedMap was given a key it cannot order: not a number or String, NaN, or the other kind."
+        ),
         new DiagnosticInfo("FLET2507", "An end of an empty List, Deque or PriorityQueue was read or removed."),
         new DiagnosticInfo("FLET3002", "Invalid native function or member arguments, including String bounds."),
         new DiagnosticInfo("FLET3003", "Unknown legacy Sprite handle."),

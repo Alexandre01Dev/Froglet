@@ -475,6 +475,7 @@ internal sealed partial class BytecodeCompiler
             CompileChildExpression(statement);
             return;
         }
+        ValidateDiscardedPersistentUpdate(statement);
         if (statement.Expression is AssignmentExpressionSyntax assignment)
         {
             CompileAssignmentExpression(assignment, valueRequired: false);
@@ -541,6 +542,7 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.IsListType(inferredExpressionType) ||
             FletTypeFacts.IsMapType(inferredExpressionType) ||
             FletTypeFacts.IsElementCollectionType(inferredExpressionType) ||
+            FletTypeFacts.TryGetKeyedCollectionType(inferredExpressionType, out _, out _, out _) ||
             FletTypeFacts.TryGetOptionalValueType(inferredExpressionType, out _);
         string? inferredTypeName = isKnownReferenceType || IsDimensionalType(inferredExpressionType) ||
             inferredExpressionType == FletTypeFacts.LengthUnit
@@ -3161,6 +3163,7 @@ internal sealed partial class BytecodeCompiler
         IndexAssignmentExpressionSyntax assignment,
         bool valueRequired = true)
     {
+        ValidatePersistentIndexAssignment(assignment);
         ValidateReadOnlyIndexWrite(assignment.Target.Receiver, assignment.Target.Span);
         if (assignment.OperatorToken.Kind == SyntaxKind.EqualsToken)
         {
@@ -3567,6 +3570,8 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileCallExpression(CallExpressionSyntax call, string? expectedType = null)
     {
+        if (TryCompileInferredCollectionConstruction(call))
+            return;
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
             if (CompileEnumConstructor(call, memberAccess, expectedType))
@@ -4411,7 +4416,9 @@ internal sealed partial class BytecodeCompiler
                 ValidateRealTimeExpression(assignment.Target.Receiver, visitedFunctions);
                 ValidateRealTimeExpression(assignment.Target.Index, visitedFunctions);
                 ValidateRealTimeExpression(assignment.Expression, visitedFunctions);
-                if (FletTypeFacts.IsMapType(InferExpressionType(assignment.Target.Receiver)))
+                if (FletTypeFacts.IsMapType(InferExpressionType(assignment.Target.Receiver)) ||
+                    FletTypeFacts.TryGetCollectionEntryTypes(InferExpressionType(assignment.Target.Receiver),
+                        FletTypeFacts.SortedMap, out _, out _))
                 {
                     Report(
                         "FLET5004",
@@ -4511,6 +4518,16 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateRealTimeCall(CallExpressionSyntax call, HashSet<int> visitedFunctions)
     {
+        if (call.Target is NameExpressionSyntax collectionName && TryGetInferredCollectionConstruction(call, out _))
+        {
+            foreach (ExpressionSyntax argument in call.Arguments)
+                ValidateRealTimeExpression(argument, visitedFunctions);
+            Report(
+                "FLET5004",
+                $"{collectionName.IdentifierToken.Text} construction allocates and is not allowed in a real-time callback.",
+                call.Span);
+            return;
+        }
         if (call.Target is MemberAccessExpressionSyntax memberAccess)
         {
             if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName))
@@ -4708,6 +4725,7 @@ internal sealed partial class BytecodeCompiler
             ValidateTypeReference(type.FunctionReturnType);
             return;
         }
+        ValidateSortedKeyType(type);
         if (TryValidateGenericTypeReference(type))
             return;
 
@@ -5306,6 +5324,8 @@ internal sealed partial class BytecodeCompiler
             when TryGetQualifiedModuleMemberName(newtypeMember, out string? qualifiedNewtypeName) &&
                  TryResolveNewtype(qualifiedNewtypeName, out NewtypeBuilder? qualifiedNewtype) &&
                  qualifiedNewtype is not null => GetVisibleNewtypeName(qualifiedNewtype),
+        CallExpressionSyntax call when TryGetInferredCollectionConstruction(call, out string inferredCollection) =>
+            inferredCollection,
         CallExpressionSyntax call when TryGetResultConstructorVariant(call, out _) => InferResultConstructorType(call),
         CallExpressionSyntax call when TryInferFunctionValueCall(call, out string valueResultType) => valueResultType,
         CallExpressionSyntax { Target: NameExpressionSyntax name } call
@@ -5515,6 +5535,8 @@ internal sealed partial class BytecodeCompiler
         {
             return TypeAnalysisFacts.MakeSafeResultType(mapValueType, memberAccess.IsSafe);
         }
+        if (TryInferCollectionLookupWithFallback(call, receiverType, memberAccess, out string lookupType))
+            return lookupType;
         return InferMethodCallType(memberAccess);
     }
 
@@ -5604,8 +5626,8 @@ internal sealed partial class BytecodeCompiler
         string receiverType = InferExpressionType(index.Receiver);
         if (FletTypeFacts.TryGetListElementType(receiverType, out string elementType))
             return elementType;
-        if (TryInferDequeIndexType(receiverType, out string dequeElementType))
-            return dequeElementType;
+        if (TryInferCollectionIndexType(receiverType, out string collectionElementType))
+            return collectionElementType;
         return FletTypeFacts.TryGetMapTypes(receiverType, out _, out string valueType)
             ? valueType
             : FletTypeFacts.Any;
@@ -5619,7 +5641,7 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateIndexType(ExpressionSyntax receiver, ExpressionSyntax index)
     {
-        if (TryValidateDequeIndex(receiver, index))
+        if (TryValidateCollectionIndex(receiver, index))
             return;
         string receiverType = InferExpressionType(receiver);
         if (FletTypeFacts.TryGetMapTypes(receiverType, out string keyType, out _))
@@ -5639,7 +5661,7 @@ internal sealed partial class BytecodeCompiler
 
     private void ValidateListElementAssignment(ExpressionSyntax receiver, ExpressionSyntax value)
     {
-        if (TryValidateDequeElementAssignment(receiver, value))
+        if (TryValidateCollectionElementAssignment(receiver, value))
             return;
         string receiverType = InferExpressionType(receiver);
         if (!FletTypeFacts.TryGetListElementType(receiverType, out string elementType) ||
@@ -5809,11 +5831,8 @@ internal sealed partial class BytecodeCompiler
             kind = FletFieldDefaultKind.EmptyMap;
             return true;
         }
-        if (TryGetElementCollectionFieldDefault(typeName, out kind))
-        {
-            value = FletValue.Null;
+        if (TryGetElementCollectionFieldDefault(typeName, out value, out kind))
             return true;
-        }
 
         value = FletValue.Null;
         kind = FletFieldDefaultKind.Value;

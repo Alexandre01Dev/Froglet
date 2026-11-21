@@ -519,14 +519,9 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                         }
                         break;
                     case OpCode.CreateCollection:
-                        if (!TryCreateEmptyCollection((FletValueKind)instruction.Operand, out FletValue createdCollection))
-                        {
-                            throw new FletVmErrorException(Error(
-                                "FLET9032",
-                                "Collection bytecode names a kind that is not a Set, Deque or PriorityQueue.",
-                                instruction.Span));
-                        }
-                        Push(createdCollection);
+                        error = ExecuteCreateCollection(instruction);
+                        if (error is not null)
+                            throw new FletVmErrorException(error);
                         break;
                     case OpCode.GetIndex:
                         error = ExecuteGetIndex(instruction);
@@ -1004,10 +999,12 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         {
             if (!value.ClassDefinition.IsStruct)
                 return StableIdentityHash(value.Identity);
-            HashCode structuralHash = new();
+            // Deterministic, like every Froglet value hash (FletHashing), so a struct key orders a PersistentMap alike
+            // in every run.
+            int structuralHash = FletHashing.Seed(FletValueKind.Object);
             foreach (FletValue field in value.FieldValues)
-                structuralHash.Add(field);
-            return structuralHash.ToHashCode();
+                structuralHash = FletHashing.Combine(structuralHash, field.GetHashCode());
+            return structuralHash;
         }
 
         long hash = InvokeObjectHook(value, method, []).AsInteger();
@@ -1045,17 +1042,29 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             ? created
             : throw new InvalidOperationException($"'{kind}' is not an element collection.");
 
-    private bool TryCreateEmptyCollection(FletValueKind kind, out FletValue created)
+    private bool TryCreateEmptyCollection(FletValueKind kind, out FletValue created) =>
+        FletCollectionFactory.TryCreateEmpty(kind, _nextObjectIdentity++, out created);
+
+    // Operand: the collection's FletValueKind. Operand2: 1 when a source value is on the stack to build from.
+    private FletRuntimeError? ExecuteCreateCollection(Instruction instruction)
     {
-        created = kind switch
+        FletValueKind kind = (FletValueKind)instruction.Operand;
+        if (instruction.Operand2 == 1 && FletCollectionFactory.AcceptsSource(kind))
         {
-            FletValueKind.Set => FletValue.FromSet(new FletSet(_nextObjectIdentity++)),
-            FletValueKind.Deque => FletValue.FromDeque(new FletDeque(_nextObjectIdentity++)),
-            FletValueKind.PriorityQueue =>
-                FletValue.FromPriorityQueue(new FletPriorityQueue(_nextObjectIdentity++)),
-            _ => FletValue.Null
-        };
-        return created.Kind != FletValueKind.Null;
+            if (!FletCollectionFactory.TryCreateFrom(kind, Pop(), out FletValue built, out var failure))
+                return Error(failure!.Value.Code, failure.Value.Message, instruction.Span);
+            Push(built);
+            return null;
+        }
+        if (instruction.Operand2 != 0 || !TryCreateEmptyCollection(kind, out FletValue created))
+        {
+            return Error(
+                "FLET9032",
+                "Collection bytecode names a kind or a source count that no collection accepts.",
+                instruction.Span);
+        }
+        Push(created);
+        return null;
     }
 
     FletValue IFletObjectRuntime.CopyValue(FletValue value) => CopyValue(value);
@@ -1699,6 +1708,48 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             value = deque[dequeIndex];
             return null;
         }
+        if (receiver.Kind == FletValueKind.PersistentList)
+        {
+            FletPersistentList persistent = receiver.AsPersistentList();
+            if (!TryGetListIndex(index, persistent.Count, out int persistentIndex))
+            {
+                value = FletValue.Null;
+                return Error("FLET2501", "PersistentList index must be an Int within bounds.", span);
+            }
+            value = persistent[persistentIndex];
+            return null;
+        }
+        if (receiver.Kind == FletValueKind.PersistentMap)
+        {
+            if (!receiver.AsPersistentMap().TryGetValue(index, out value))
+            {
+                return Error(
+                    "FLET2502",
+                    $"PersistentMap does not contain key '{index.ToDisplayString()}'.",
+                    span);
+            }
+            return null;
+        }
+        if (receiver.Kind == FletValueKind.SlotMap)
+        {
+            if (index.Kind != FletValueKind.Integer || !receiver.AsSlotMap().TryGet(index.AsInteger(), out value))
+            {
+                value = FletValue.Null;
+                return Error("FLET2509", $"SlotMap has no live value for handle '{index.ToDisplayString()}': it was removed, or never issued.", span);
+            }
+            return null;
+        }
+        if (receiver.Kind == FletValueKind.SortedMap)
+        {
+            if (!receiver.AsSortedMap().TryGetValue(index, out value))
+            {
+                return Error(
+                    "FLET2502",
+                    $"SortedMap does not contain key '{index.ToDisplayString()}'.",
+                    span);
+            }
+            return null;
+        }
         if (receiver.Kind == FletValueKind.Map)
         {
             if (!receiver.AsMap().TryGetValue(index, out value))
@@ -1758,6 +1809,26 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (receiver.Kind == FletValueKind.Map)
         {
             receiver.AsMap().Set(index, value);
+            return null;
+        }
+        if (receiver.Kind == FletValueKind.SlotMap)
+        {
+            if (index.Kind != FletValueKind.Integer || !receiver.AsSlotMap().Set(index.AsInteger(), value))
+                return Error("FLET2509", $"SlotMap has no live value for handle '{index.ToDisplayString()}': it was removed, or never issued.", span);
+            return null;
+        }
+        if (receiver.Kind == FletValueKind.SortedMap)
+        {
+            FletSortedMap sorted = receiver.AsSortedMap();
+            if (!sorted.TryAccept(index))
+            {
+                return Error(
+                    "FLET2508",
+                    $"A SortedMap orders numbers or Strings, one kind per collection, and cannot hold " +
+                    $"'{FletTypeFacts.GetTypeName(index)}' {index.ToDisplayString()} here.",
+                    span);
+            }
+            sorted.Set(index, value);
             return null;
         }
 
@@ -1873,6 +1944,11 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             FletValueKind.List => collection.AsList()[index],
             FletValueKind.Map => collection.AsMap().GetKeyAt(index),
             FletValueKind.Set => collection.AsSet().GetKeyAt(index),
+            FletValueKind.PersistentList => collection.AsPersistentList()[index],
+            FletValueKind.PersistentMap => collection.AsPersistentMap().GetKeyAt(index),
+            FletValueKind.SortedSet => collection.AsSortedSet().GetKeyAt(index),
+            FletValueKind.SortedMap => collection.AsSortedMap().GetKeyAt(index),
+            FletValueKind.SlotMap => collection.AsSlotMap()[index],
             _ => collection.AsDeque()[index]
         };
         Push(item);
@@ -1936,6 +2012,37 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             FletDeque deque = collection.AsDeque();
             count = deque.Count;
             version = deque.Version;
+            return true;
+        }
+        // Persistent collections never change, so their version is constant and no loop can see one move.
+        if (collection.Kind == FletValueKind.PersistentList)
+        {
+            count = collection.AsPersistentList().Count;
+            version = 0;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.PersistentMap)
+        {
+            count = collection.AsPersistentMap().Count;
+            version = 0;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.SortedSet)
+        {
+            count = collection.AsSortedSet().Count;
+            version = collection.AsSortedSet().Version;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.SortedMap)
+        {
+            count = collection.AsSortedMap().Count;
+            version = collection.AsSortedMap().Version;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.SlotMap)
+        {
+            count = collection.AsSlotMap().Count;
+            version = collection.AsSlotMap().Version;
             return true;
         }
 
@@ -2149,7 +2256,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     {
         FletValue index = Pop();
         FletValue receiver = Pop();
-        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque)
+        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque and
+            not FletValueKind.SortedMap and not FletValueKind.SlotMap)
         {
             return Error(
                 "FLET2503",
