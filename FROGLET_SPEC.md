@@ -1383,11 +1383,6 @@ module functions: `ActorRef<M>` (`id`, `name` and the actor's internal cell) and
 - Not yet: nested supervisors (a Supervisor supervising Supervisors), restart intensities per actor, links and
   monitors between arbitrary actors, and distribution — the cluster of Part G routes through the registry by name.
 
-**A compiler limitation to know.** A record imported by a module whose values another module builds can be given a
-different identity in the entry file unless the entry file imports that record too (`FLET2005` "record type identity
-does not match"). It is not specific to std.actors, but message enums defined in their own module meet it: the entry
-file imports `Reply` as well (`Examples/Froglet/actors`).
-
 ### 10.5 `std.streams`
 
 `std.streams` gives typed asynchronous streams over bounded channels, in Froglet, without Reactor's machinery: a
