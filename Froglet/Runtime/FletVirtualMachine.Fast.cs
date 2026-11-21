@@ -105,6 +105,10 @@ public sealed partial class FletVirtualMachine
         EnterTry,
         LeaveTry,
         LeaveCatch,
+        CallValue,
+        LoadUpvalue,
+        StoreUpvalue,
+        FreshLocalCell,
 
         /// <summary>Runs the reference handler of the instruction without leaving this loop.</summary>
         Handler,
@@ -191,6 +195,10 @@ public sealed partial class FletVirtualMachine
         public FastTypeCheck?[] ParameterChecks = [];
         public bool[] ParameterIsReference = [];
         public bool HasReferenceParameters;
+        public int CaptureCount;
+
+        /// <summary>Valid metadata and no captured local: a closure call needs only its environment's size checked.</summary>
+        public bool IsClosureCall;
         public FastTypeCheck? ReturnCheck;
     }
 
@@ -241,7 +249,11 @@ public sealed partial class FletVirtualMachine
     /// <item>A <c>Result&lt;S, E&gt;</c> name: the full check's loop parses it, then starts over on the payload
     /// with S or E — exactly a fresh check of the payload. The name is parsed once here and the payload goes to
     /// the check of S or E.</item>
-    /// <item>Int and Float (a range), records, functions and native objects: the value itself. Not memoised.</item>
+    /// <item>A function, against a function type: whether the closure belongs to this module (tested every
+    /// time, it is a reference comparison) and then only its <see cref="FletFunction"/>, an immutable
+    /// definition. Memoised for the last definition seen. Against a name with no function type in its nullable
+    /// chain: only the kind, memoised per kind.</item>
+    /// <item>Int and Float (a range), records and native objects: the value itself. Not memoised.</item>
     /// </list>
     /// </remarks>
     private sealed class FastTypeCheck
@@ -251,6 +263,10 @@ public sealed partial class FletVirtualMachine
         private readonly FletRuntimeTypeCheck _resolved;
         private readonly sbyte[] _kindAnswers = new sbyte[32];
         private readonly bool _enumNameDecides;
+        private readonly bool _isFunctionType;
+        private readonly bool _functionKindDecides;
+        private FletFunction? _lastFunction;
+        private bool _lastFunctionAccepted;
         private readonly FastTypeCheck? _okCheck;
         private readonly FastTypeCheck? _errorCheck;
         private FletClass? _lastClass;
@@ -277,11 +293,16 @@ public sealed partial class FletVirtualMachine
                 _errorCheck = new FastTypeCheck(module, errorType, unresolvedOnly: true);
             }
 
+            _isFunctionType = FletTypeFacts.IsFunctionType(name);
             _enumNameDecides = true;
+            _functionKindDecides = true;
             string current = name;
             while (true)
             {
-                if (FletTypeFacts.IsFunctionType(current) || FletTypeFacts.TryGetResultTypes(current, out _, out _))
+                bool isFunction = FletTypeFacts.IsFunctionType(current);
+                if (isFunction)
+                    _functionKindDecides = false;
+                if (isFunction || FletTypeFacts.TryGetResultTypes(current, out _, out _))
                 {
                     _enumNameDecides = false;
                     break;
@@ -333,6 +354,32 @@ public sealed partial class FletVirtualMachine
                     _lastClass = definition;
                     _lastClassAccepted = accepted;
                     return accepted;
+                }
+
+                case FletValueKind.Function when _isFunctionType:
+                {
+                    // The full check's ownership test, then an answer that reads only the closure's definition.
+                    FletClosure closure = (FletClosure)value.RawReference!;
+                    bool belongsToModule = closure.Owner is { } owner
+                        ? ReferenceEquals(owner._module, _module)
+                        : (uint)closure.FunctionId < (uint)_module.Functions.Count &&
+                          ReferenceEquals(_module.Functions[closure.FunctionId], closure.Function);
+                    if (!belongsToModule)
+                        return false;
+                    if (ReferenceEquals(closure.Function, _lastFunction))
+                        return _lastFunctionAccepted;
+                    bool accepted = IsUnresolvedRuntimeValueAssignableTo(_module, value, _name);
+                    _lastFunction = closure.Function;
+                    _lastFunctionAccepted = accepted;
+                    return accepted;
+                }
+
+                case FletValueKind.Function when _functionKindDecides:
+                {
+                    ref sbyte answer = ref _kindAnswers[(int)value.Kind];
+                    if (answer == 0)
+                        answer = IsUnresolvedRuntimeValueAssignableTo(_module, value, _name) ? (sbyte)1 : (sbyte)-1;
+                    return answer > 0;
                 }
 
                 case FletValueKind.Enum when _okCheck is not null:
@@ -415,6 +462,10 @@ public sealed partial class FletVirtualMachine
                 fast.ParameterChecks[index] = CheckFor(parameter.RuntimeTypeName ?? parameter.TypeName);
             }
             fast.IsSimpleCall = simple;
+            fast.CaptureCount = function.Captures.Count;
+            fast.IsClosureCall = function.LocalCount >= function.ParameterCount &&
+                (uint)function.EntryPoint < (uint)instructionCount &&
+                function.CapturedLocals.Count == 0;
             _fastFunctions[id] = fast;
         }
 
@@ -720,6 +771,54 @@ public sealed partial class FletVirtualMachine
         return true;
     }
 
+    /// <summary>
+    /// <c>CallValue</c> on a closure of this machine whose function captures no local: ExecuteCallValue's
+    /// checks, then EnterFunction's, then the same moves (arguments down over the callee, a frame whose
+    /// upvalues are the closure's cells). Returns the new stack pointer, or -1 with nothing changed.
+    /// </summary>
+    private int TryEnterClosure(FletValue[] stack, int sp, int argumentCount, int instructionPointer, out int entryPoint)
+    {
+        entryPoint = 0;
+        int targetIndex = sp - argumentCount - 1;
+        if (targetIndex < 0)
+            return -1;
+        ref FletValue target = ref stack[targetIndex];
+        if (target.Kind != FletValueKind.Function)
+            return -1;
+        FletClosure closure = (FletClosure)target.RawReference!;
+        if (!ReferenceEquals(closure.Owner, this) || (uint)closure.FunctionId >= (uint)_fastFunctions.Length)
+            return -1;
+        FastFunction callee = _fastFunctions[closure.FunctionId];
+        if (!callee.IsClosureCall || argumentCount != callee.ParameterCount ||
+            callee.CaptureCount != closure.Cells.Length || _callFramePointer == _callFrames.Length)
+            return -1;
+        int basePointer = targetIndex;
+        int frameTop = basePointer + callee.LocalCount;
+        if (frameTop > stack.Length)
+            return -1;
+        // EnterFunction runs after the arguments moved down one slot, so a local ref may point one slot
+        // lower than it did; it reads them where they will be.
+        if (callee.HasReferenceParameters)
+            return -1;
+        FastTypeCheck?[] parameterChecks = callee.ParameterChecks;
+        for (int index = 0; index < argumentCount; index++)
+        {
+            ref FletValue argument = ref stack[targetIndex + 1 + index];
+            FastTypeCheck? check = parameterChecks[index];
+            if (argument.Kind == FletValueKind.Reference || (check is not null && !check.Accepts(argument)))
+                return -1;
+        }
+
+        Array.Copy(stack, targetIndex + 1, stack, targetIndex, argumentCount);
+        stack[sp - 1] = default;
+        for (int slot = sp - 1; slot < frameTop; slot++)
+            stack[slot] = default;
+        _callFrames[_callFramePointer++] = new CallFrame(
+            instructionPointer, basePointer, callee.LocalCount, closure.FunctionId, null, closure.Cells);
+        entryPoint = callee.EntryPoint;
+        return frameTop;
+    }
+
     /// <summary><c>GetObjectField</c> in place on the receiver's slot, when the access is valid.</summary>
     private bool TryGetObjectFieldFast(ref FletValue receiver, in FastInstruction instruction)
     {
@@ -1017,6 +1116,42 @@ public sealed partial class FletVirtualMachine
                 return sp - 2;
             }
 
+            case FastOp.LoadUpvalue:
+            {
+                if (_callFramePointer == 0 || sp == stack.Length ||
+                    _callFrames[_callFramePointer - 1].Upvalues is not { } upvalues ||
+                    (uint)instruction.A >= (uint)upvalues.Length)
+                    return -1;
+                stack[sp] = upvalues[instruction.A].Value;
+                return sp + 1;
+            }
+
+            case FastOp.StoreUpvalue:
+            {
+                // The reference handler finds the cell before it pops, so an invalid slot leaves the stack.
+                if (_callFramePointer == 0 || sp == 0 ||
+                    _callFrames[_callFramePointer - 1].Upvalues is not { } upvalues ||
+                    (uint)instruction.A >= (uint)upvalues.Length)
+                    return -1;
+                FletValue value = stack[sp - 1];
+                stack[sp - 1] = default;
+                upvalues[instruction.A].Value = value;
+                return sp - 1;
+            }
+
+            case FastOp.FreshLocalCell:
+            {
+                if (_callFramePointer == 0)
+                    return -1;
+                ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
+                int slot = instruction.A;
+                if (frame.LocalCells is not { } localCells || (uint)slot >= (uint)frame.LocalCount ||
+                    localCells[slot] is not { } cell)
+                    return -1;
+                localCells[slot] = new FletReferenceCell(cell.Value);
+                return sp;
+            }
+
             default:
                 return -1;
         }
@@ -1157,18 +1292,22 @@ public sealed partial class FletVirtualMachine
                 return FastOp.LeaveTry;
             case OpCode.LeaveCatch:
                 return FastOp.LeaveCatch;
+            case OpCode.CallValue:
+                return instruction.Operand2 >= 0 ? FastOp.CallValue : FastOp.Handler;
+            case OpCode.LoadUpvalue:
+                return FastOp.LoadUpvalue;
+            case OpCode.StoreUpvalue:
+                return FastOp.StoreUpvalue;
+            case OpCode.FreshLocalCell:
+                return FastOp.FreshLocalCell;
             case OpCode.CreateGlobalReference:
             case OpCode.CreateNativePropertyReference:
             case OpCode.CreateIndexReference:
             case OpCode.TypeIs:
             case OpCode.CopyValue:
             case OpCode.MakeClosure:
-            case OpCode.LoadUpvalue:
-            case OpCode.StoreUpvalue:
             case OpCode.CreateUpvalueReference:
-            case OpCode.FreshLocalCell:
             case OpCode.FreshGlobalCell:
-            case OpCode.CallValue:
             case OpCode.CallNative:
             case OpCode.CallExtern:
             case OpCode.CreateObject:
@@ -1457,6 +1596,9 @@ public sealed partial class FletVirtualMachine
                 case FastOp.SetIndex:
                 case FastOp.GetIterationCount:
                 case FastOp.GetIterationItem:
+                case FastOp.LoadUpvalue:
+                case FastOp.StoreUpvalue:
+                case FastOp.FreshLocalCell:
                 {
                     // Out of line, so their temporaries are not this loop's: each returns the new stack
                     // pointer, or -1 to hand the instruction to its reference handler unchanged.
@@ -1465,6 +1607,21 @@ public sealed partial class FletVirtualMachine
                         goto InvokeHandler;
                     sp = next;
                     break;
+                }
+
+                case FastOp.CallValue:
+                {
+                    int next = TryEnterClosure(stack, sp, instruction.B, ip, out int entryPoint);
+                    if (next < 0)
+                        goto InvokeHandler;
+                    ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
+                    sp = next;
+                    bp = frame.BasePointer;
+                    localCount = frame.LocalCount;
+                    cells = null;
+                    count++;
+                    ip = entryPoint;
+                    continue;
                 }
 
                 case FastOp.EnterTry:
