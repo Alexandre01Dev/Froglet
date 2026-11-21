@@ -274,6 +274,91 @@ public sealed class CBackendObjectTests
         }
     }
 
+    [Theory]
+    // A static field: a global the class names, read and written through a ref by `+=`.
+    [InlineData("""
+        class Sequence {
+            private static Int value = 0;
+            static fun next(): Int {
+                Sequence.value += 1;
+                return Sequence.value;
+            }
+        }
+        Int total = 0;
+        Int index = 0;
+        while (index < 5) {
+            total += Sequence.next() * 10;
+            index += 1;
+        }
+        Int result = total;
+        """)]
+    // Objects and a closure at the top level of a whole program.
+    [InlineData("""
+        class Box { var value: Int = 0; fun add(by: Int): Int { this.value += by; return this.value; } }
+        Box box = Box();
+        var double = fun(x: Int): Int => x * 2;
+        Int index = 0;
+        while (index < 4) { box.add(double(index)); index += 1; }
+        Int result = box.value;
+        """)]
+    public void AProgramWithObjectsAgreesWithTheVirtualMachine(string source)
+    {
+        FletCompilationResult compilation = FletCompilation.Create(source, "program.flet").Compile(Host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        BytecodeModule module = compilation.Module!;
+        FletVirtualMachine machine = new(module, Host);
+        FletExecutionResult execution = machine.Execute();
+        string expected = !execution.IsSuccess
+            ? $"error {execution.Error?.Code}"
+            : machine.TryGetGlobal("result", out FletValue value) ? $"ok {value.AsInteger()}" : "missing";
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        if (FindCCompiler() is not { } compiler)
+            return;
+        int global = module.GlobalNames.ToList().IndexOf("result");
+        string work = Directory.CreateTempSubdirectory("froglet-c-objects-program").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+            File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+            File.WriteAllText(Path.Combine(work, "program.c"), emitted.Source!);
+            File.WriteAllText(Path.Combine(work, "main.c"), $$"""
+                #include "froglet-rt.h"
+                #include <stdio.h>
+                void {{emitted.EntryPointName}}(FrogletStatus *);
+                FrogletValue flet_program_global(int32_t);
+                void flet_program_release(void);
+                int main(void) {
+                    FrogletStatus status = FROGLET_OK;
+                    {{emitted.EntryPointName}}(&status);
+                    if (status.code != NULL) printf("error %s\n", status.code);
+                    else printf("ok %lld\n", (long long)froglet_as_i64(flet_program_global({{global}})));
+                    flet_program_release();
+                    froglet_collect_cycles();
+                    printf("live=%llu\n", (unsigned long long)froglet_live_cells);
+                    froglet_pool_drain();
+                    return 0;
+                }
+                """);
+            string binary = Path.Combine(work, "program");
+            (int exitCode, string output, string error) build = Execute(compiler,
+                ["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g", "-fsanitize=address,undefined",
+                    "-DFROGLET_TRACK_ALLOCATIONS", "-I", work, Path.Combine(work, "program.c"),
+                    Path.Combine(work, "froglet-rt.c"), Path.Combine(work, "main.c"), "-o", binary, "-lm"], work);
+            Assert.True(build.exitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{build.error}");
+            (int exitCode, string output, string error) run = Execute(binary, [], work);
+            Assert.True(run.exitCode == 0, $"The native binary failed:{Environment.NewLine}{run.error}");
+            string[] lines = run.output.Trim().Split('\n');
+            Assert.Equal(expected, lines[0].Trim());
+            Assert.Equal("live=0", lines[1].Trim());
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (IOException) { }
+        }
+    }
+
     [Fact]
     public void ATwoObjectCycleIsReclaimed()
     {

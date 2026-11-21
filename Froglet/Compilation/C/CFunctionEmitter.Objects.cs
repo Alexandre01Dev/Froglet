@@ -149,6 +149,21 @@ internal sealed partial class CFunctionEmitter
             case OpCode.CreateObjectFieldReference:
                 return TryEmitCreateFieldReference(index, instruction, state, depth, out reason);
 
+            case OpCode.CreateGlobalReference:
+                return TryEmitCreateGlobalReference(instruction.Operand, depth, out reason);
+
+            case OpCode.LoadReference when _globalReferences.TryGetValue(depth - 1, out int loadedGlobal):
+                return TryEmitLoadGlobalThroughReference(index, depth, loadedGlobal, out reason);
+
+            case OpCode.StoreReference or OpCode.StoreReferenceDiscard when _globalReferences.TryGetValue(depth - 2, out int storedGlobal):
+                return TryEmitStoreGlobalThroughReference(index, instruction, state, depth, storedGlobal, out reason);
+
+            case OpCode.Duplicate when _globalReferences.TryGetValue(depth - 1, out int duplicatedGlobal):
+                ForgetSlot(depth);
+                ForgetObjectSlot(depth);
+                _globalReferences[depth] = duplicatedGlobal;
+                return true;
+
             case OpCode.LoadReference when !_virtualReferences.ContainsKey(depth - 1):
                 return TryEmitLoadThroughReference(index, state, depth, out reason);
 
@@ -332,6 +347,7 @@ internal sealed partial class CFunctionEmitter
     /// <summary>Everything this part knows about a depth, forgotten: the depth is about to hold something else.</summary>
     private void ForgetObjectSlot(int depth)
     {
+        _globalReferences.Remove(depth);
         _structLoans.Remove(depth);
         _structLoanRoots.Remove(depth);
         _freshStructs.Remove(depth);
@@ -349,10 +365,13 @@ internal sealed partial class CFunctionEmitter
             ForgetObjectSlot(depth);
         foreach (int depth in _knownClosures.Keys.Where(depth => depth >= stackCount).ToList())
             ForgetObjectSlot(depth);
+        foreach (int depth in _globalReferences.Keys.Where(depth => depth >= stackCount).ToList())
+            ForgetObjectSlot(depth);
     }
 
     private void ClearObjectSlots()
     {
+        _globalReferences.Clear();
         _structLoans.Clear();
         _structLoanRoots.Clear();
         _freshStructs.Clear();
@@ -368,6 +387,11 @@ internal sealed partial class CFunctionEmitter
     private bool TryMaterialiseObjectSlot(FlowState state, int depth, out FletCFallbackReason? reason)
     {
         reason = null;
+        if (_globalReferences.ContainsKey(depth))
+        {
+            reason = ObjectsUnsupported("a ref to a global passed as a value or to a function");
+            return false;
+        }
         if (_structLoans.TryGetValue(depth, out string? storage) &&
             CValueModel.TryGetCType(module, Effective(state, depth)) is { } structType)
         {
@@ -445,7 +469,7 @@ internal sealed partial class CFunctionEmitter
     private bool TryNormaliseObjectSlots(FlowState state, int surviving, out FletCFallbackReason? reason)
     {
         reason = null;
-        if (_fieldReferences.Keys.Any(depth => depth < surviving))
+        if (_fieldReferences.Keys.Any(depth => depth < surviving) || _globalReferences.Keys.Any(depth => depth < surviving))
         {
             reason = ObjectsUnsupported("a field reference held across a jump");
             return false;

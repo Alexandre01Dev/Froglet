@@ -16,6 +16,44 @@ namespace Froglet.Compilation.C;
 /// </remarks>
 internal sealed partial class CFunctionEmitter
 {
+    /// <summary>
+    /// A reference to a global not stored through yet — what `Sequence.value += 1` on a static field compiles
+    /// to. Consumed a few instructions later by a load or a store of the global itself, as a field reference
+    /// is; one passed into a call would be a pointer into the program's uniform global, which a typed ref
+    /// parameter cannot be, and is refused.
+    /// </summary>
+    private readonly Dictionary<int, int> _globalReferences = [];
+
+    private bool TryEmitCreateGlobalReference(int global, int depth, out FletCFallbackReason? reason)
+    {
+        if (!TryAcceptGlobal(global, out reason))
+            return false;
+        ForgetSlot(depth);
+        ForgetObjectSlot(depth);
+        _globalReferences[depth] = global;
+        return true;
+    }
+
+    private bool TryEmitLoadGlobalThroughReference(int index, int depth, int global, out FletCFallbackReason? reason)
+    {
+        ForgetObjectSlot(depth - 1);
+        return TryStore(index, depth - 1, CTypeNames.GlobalName(global), AnyType, owned: false, out reason);
+    }
+
+    private bool TryEmitStoreGlobalThroughReference(int index, Instruction instruction, FlowState state, int depth,
+        int global, out FletCFallbackReason? reason)
+    {
+        if (!TryPeek(state, depth - 1, out string? value, out reason) ||
+            !TryConvert(value!, Effective(state, depth - 1), AnyType, out string? boxed, out reason))
+            return false;
+        _body.Append("    froglet_assign(&").Append(CTypeNames.GlobalName(global)).Append(", ").Append(boxed)
+            .AppendLine(");");
+        _globalReferences.Remove(depth - 2);
+        if (instruction.OpCode == OpCode.StoreReferenceDiscard)
+            return true;
+        return TryPushStoredValue(index, state, depth - 1, depth - 2, out reason);
+    }
+
     private bool TryEmitCreateLocalReference(int index, int local, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
