@@ -29,6 +29,13 @@ public final class FrogletLspServerLocator {
     /** The registry key a user can set to point at a specific server. */
     public static final String PATH_SETTING = "froglet.lsp.path";
 
+    /**
+     * The property that lets a build inside the opened project be started. Off by default: a cloned folder can plant
+     * {@code Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll} beside a {@code FrogEngine.sln}, and opening
+     * a file there must not run it (Docs/froglet/security.md). Set it in the IDE's VM options, never in the project.
+     */
+    public static final String ALLOW_REPOSITORY_BUILD = "froglet.lsp.allowRepositoryBuild";
+
     /** How the server was found, for the log and for troubleshooting. */
     public record Resolved(@NotNull List<String> command, @NotNull String origin) {}
 
@@ -42,13 +49,14 @@ public final class FrogletLspServerLocator {
      *   <li>{@code $FROGLET_LSP} — how a team pins one version for everyone;</li>
      *   <li>{@code froglet-lsp} on {@code PATH} — an installed release;</li>
      *   <li>a build inside the repository — <b>development only, and last</b>, so that a local
-     *       build can never silently shadow an installed server.</li>
+     *       build can never silently shadow an installed server, and only when the user set the
+     *       {@code froglet.lsp.allowRepositoryBuild} property.</li>
      * </ol>
      */
     public static @Nullable Resolved resolve(@NotNull Project project) {
         String configured = System.getProperty(PATH_SETTING, "");
         if (!configured.isBlank()) {
-            return new Resolved(commandFor(configured), "propriété " + PATH_SETTING);
+            return new Resolved(commandFor(configured), "property " + PATH_SETTING);
         }
 
         String fromEnvironment = System.getenv("FROGLET_LSP");
@@ -64,10 +72,14 @@ public final class FrogletLspServerLocator {
         String basePath = project.getBasePath();
         String built = basePath == null ? null : findRepositoryBuild(Paths.get(basePath));
         if (built != null) {
-            return new Resolved(commandFor(built), "dépôt (développement)");
+            if (Boolean.getBoolean(ALLOW_REPOSITORY_BUILD)) {
+                return new Resolved(commandFor(built), "repository build");
+            }
+            LOG.warn("froglet-lsp: a server built inside this project (" + built + ") was not started: a cloned folder "
+                + "could plant one. If you trust it, add -D" + ALLOW_REPOSITORY_BUILD + "=true to the IDE's VM options.");
         }
 
-        LOG.info("froglet-lsp introuvable : ni " + PATH_SETTING + ", ni $FROGLET_LSP, ni PATH, ni build local.");
+        LOG.info("froglet-lsp not found: no " + PATH_SETTING + ", no $FROGLET_LSP, nothing on the PATH.");
         return null;
     }
 
@@ -95,6 +107,10 @@ public final class FrogletLspServerLocator {
         }
 
         for (String directory : path.split(File.pathSeparator)) {
+            // An empty or relative entry is the current folder, which may be the opened project.
+            if (directory.isEmpty() || !new File(directory).isAbsolute()) {
+                continue;
+            }
             File candidate = new File(directory, "froglet-lsp");
             if (candidate.isFile() && candidate.canExecute()) {
                 return candidate.getAbsolutePath();

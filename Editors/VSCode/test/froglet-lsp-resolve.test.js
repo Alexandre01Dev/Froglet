@@ -9,42 +9,59 @@ const { test } = require("node:test");
 const {
   atLeast,
   commandFor,
+  consentKey,
+  findOnPath,
   findRepositoryBuild,
   resolveServer,
 } = require("../src/froglet-lsp-resolve");
 
-// Ces tests décrivent le contrat partagé par les trois greffons. Il est écrit deux fois — ici
-// et dans Editors/Neovim/lua/froglet/server.lua — parce que les deux éditeurs n'ont pas de
-// langage commun ; ils doivent donc se comporter pareil, et c'est ce qui est vérifié.
+// These tests describe the contract the three editor plugins share. It is written twice — here and in
+// Editors/Neovim/lua/froglet/server.lua — because the editors share no language; they must behave alike, and that is
+// what is checked. The trust cases come from Docs/froglet/security.md: a program the opened folder chose never starts
+// in an untrusted folder, and comes back `folderChosen` in a trusted one.
 
-test("un chemin .dll est lancé avec dotnet", () => {
+const trusted = { trusted: true };
+
+/** A folder holding FrogEngine.sln and a built server, as a clone of the repository (or a hostile copy) does. */
+function repositoryWithBuild(prefix) {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
+  const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
+  fs.mkdirSync(binary, { recursive: true });
+  fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
+  return { root, dll: path.join(binary, "FrogletLanguageServer.dll") };
+}
+
+test("a .dll path runs with dotnet", () => {
   assert.deepEqual(commandFor("/x/FrogletLanguageServer.dll"), {
     command: "dotnet",
     args: ["/x/FrogletLanguageServer.dll", "--stdio"],
   });
 });
 
-test("un exécutable est lancé tel quel", () => {
+test("an executable runs as it is", () => {
   assert.deepEqual(commandFor("/usr/local/bin/froglet-lsp"), {
     command: "/usr/local/bin/froglet-lsp",
     args: ["--stdio"],
   });
 });
 
-test("le réglage explicite l'emporte sur tout le reste", () => {
-  const resolved = resolveServer("/tmp", "/reglage/froglet-lsp", { FROGLET_LSP: "/env/froglet-lsp" });
-  assert.equal(resolved.command, "/reglage/froglet-lsp");
-  assert.equal(resolved.origin, "réglage froglet.lsp.path");
+test("the user's setting wins over everything else, and is not folder-chosen", () => {
+  const resolved = resolveServer("/tmp", "/setting/froglet-lsp", { FROGLET_LSP: "/env/froglet-lsp" });
+  assert.equal(resolved.command, "/setting/froglet-lsp");
+  assert.equal(resolved.origin, "setting froglet.lsp.path");
+  assert.equal(resolved.folderChosen, false);
 });
 
-test("la variable d'environnement passe avant la détection", () => {
+test("the environment variable comes before detection", () => {
   const resolved = resolveServer("/tmp", "", { FROGLET_LSP: "/env/S.dll" });
   assert.equal(resolved.command, "dotnet");
   assert.equal(resolved.origin, "$FROGLET_LSP");
+  assert.equal(resolved.folderChosen, false);
 });
 
-test("sans rien de configuré, le PATH est le dernier recours", () => {
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-vide-"));
+test("with nothing configured, the bare command is the last resort", () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-empty-"));
   try {
     const resolved = resolveServer(empty, "", {});
     assert.equal(resolved.command, "froglet-lsp");
@@ -54,86 +71,118 @@ test("sans rien de configuré, le PATH est le dernier recours", () => {
   }
 });
 
-test("une compilation du dépôt est trouvée en remontant", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-depot-"));
+test("a repository build is found by walking up", () => {
+  const { root, dll } = repositoryWithBuild("froglet-repo-");
   try {
-    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
-    const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
-    fs.mkdirSync(binary, { recursive: true });
-    fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
-
-    const nested = path.join(root, "Examples", "Projet", "Scripts");
+    const nested = path.join(root, "Examples", "Project", "Scripts");
     fs.mkdirSync(nested, { recursive: true });
-
-    assert.equal(
-      findRepositoryBuild(nested),
-      path.join(binary, "FrogletLanguageServer.dll"));
+    assert.equal(findRepositoryBuild(nested), dll);
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("les versions se comparent par nombre, pas par texte", () => {
+test("versions compare by number, not by text", () => {
   assert.equal(atLeast("0.1.0", "0.1.0"), true);
   assert.equal(atLeast("0.0.9", "0.1.0"), false);
   assert.equal(atLeast("1.2", "0.1.0"), true);
-  // 10 est plus récent que 9, ce qu'une comparaison de chaînes se tromperait à dire.
+  // 10 is newer than 9, which a string comparison would get wrong.
   assert.equal(atLeast("0.10.0", "0.9.0"), true);
   assert.equal(atLeast(undefined, "0.1.0"), false);
 });
 
-test("un serveur installé sur le PATH passe avant une compilation du dépôt", () => {
-  // La règle transversale : une compilation de développement ne doit jamais masquer
-  // silencieusement un serveur installé. C'est ce que dit le greffon Neovim, et ce que ce
-  // résolveur faisait à l'envers — VS Code lançait le binaire de développement là où les
-  // deux autres éditeurs lançaient l'installé.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-ordre-"));
+test("a server installed on the PATH comes before a repository build, by its absolute path", () => {
+  // The cross-editor rule: a development build never silently hides an installed server. The path is absolute, so
+  // starting it searches nothing again (on Windows that search would include the current folder).
+  const { root } = repositoryWithBuild("froglet-order-");
+  const installed = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-path-"));
   try {
-    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
-    const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
-    fs.mkdirSync(binary, { recursive: true });
-    fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
+    fs.writeFileSync(path.join(installed, "froglet-lsp"), "");
+    const resolved = resolveServer(root, "", { PATH: installed }, "", trusted);
+    assert.equal(resolved.command, path.join(installed, "froglet-lsp"));
+    assert.equal(resolved.origin, "$PATH");
+    assert.equal(resolved.folderChosen, false);
+  } finally {
+    fs.rmSync(installed, { recursive: true, force: true });
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
-    // Un « froglet-lsp » installé, sur un PATH fabriqué pour le test.
-    const installed = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-path-"));
-    try {
-      fs.writeFileSync(path.join(installed, "froglet-lsp"), "");
+test("with nothing on the PATH, a trusted folder's repository build takes over, marked folder-chosen", () => {
+  const { root, dll } = repositoryWithBuild("froglet-fallback-");
+  try {
+    const resolved = resolveServer(root, "", { PATH: "/a/path/that/does/not/exist" }, "", trusted);
+    assert.equal(resolved.command, "dotnet");
+    assert.deepEqual(resolved.args, [dll, "--stdio"]);
+    assert.equal(resolved.origin, "repository build");
+    assert.equal(resolved.folderChosen, true);
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
+});
 
-      const resolved = resolveServer(root, "", { PATH: installed });
-
-      assert.equal(resolved.command, "froglet-lsp");
-      assert.equal(resolved.origin, "$PATH");
-    } finally {
-      fs.rmSync(installed, { recursive: true, force: true });
+test("an untrusted folder's repository build is never used", () => {
+  // A cloned repository can plant Tools/FrogletLanguageServer/bin/Debug/net10.0/FrogletLanguageServer.dll beside a
+  // FrogEngine.sln: opening it must not run that file.
+  const { root, dll } = repositoryWithBuild("froglet-hostile-");
+  try {
+    for (const policy of [undefined, {}, { trusted: false }]) {
+      const resolved = resolveServer(root, "", { PATH: "/nowhere" }, "", policy);
+      assert.notEqual(resolved.command, "dotnet");
+      assert.ok(!resolved.args.includes(dll));
+      assert.equal(resolved.folderChosen, false);
+      assert.match(resolved.ignored.join("\n"), /built inside this folder/);
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
   }
 });
 
-test("sans rien sur le PATH, la compilation du dépôt prend le relais", () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-repli-"));
+test("a workspace value of froglet.lsp.path is ignored in an untrusted folder, and the user's value used", () => {
+  const configured = { user: "/home/me/froglet-lsp", workspace: "./evil.sh" };
+  const resolved = resolveServer("/tmp", configured, {}, "", { trusted: false });
+  assert.equal(resolved.command, "/home/me/froglet-lsp");
+  assert.equal(resolved.folderChosen, false);
+  assert.match(resolved.ignored.join("\n"), /workspace setting froglet\.lsp\.path \(\.\/evil\.sh\)/);
+
+  const alone = resolveServer("/tmp", { workspace: "./evil.sh" }, { FROGLET_LSP: "/env/froglet-lsp" });
+  assert.equal(alone.command, "/env/froglet-lsp");
+});
+
+test("a workspace value of froglet.lsp.path in a trusted folder is used, marked folder-chosen", () => {
+  const resolved = resolveServer("/tmp", { user: "/home/me/froglet-lsp", workspace: "/repo/dev.dll" }, {}, "", trusted);
+  assert.equal(resolved.command, "dotnet");
+  assert.deepEqual(resolved.args, ["/repo/dev.dll", "--stdio"]);
+  assert.equal(resolved.origin, "workspace setting froglet.lsp.path");
+  assert.equal(resolved.folderChosen, true);
+});
+
+test("the consent key depends on the folder and on the exact program", () => {
+  const a = consentKey("/repo", { command: "dotnet", args: ["/repo/a.dll", "--stdio"] });
+  assert.equal(a, consentKey("/repo", { command: "dotnet", args: ["/repo/a.dll", "--stdio"] }));
+  assert.notEqual(a, consentKey("/other", { command: "dotnet", args: ["/repo/a.dll", "--stdio"] }));
+  assert.notEqual(a, consentKey("/repo", { command: "dotnet", args: ["/repo/b.dll", "--stdio"] }));
+});
+
+test("a relative or empty PATH entry is never searched: it would be the opened folder", () => {
+  const folder = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-cwd-"));
+  const previous = process.cwd();
   try {
-    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
-    const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
-    fs.mkdirSync(binary, { recursive: true });
-    fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
-
-    const resolved = resolveServer(root, "", { PATH: "/chemin/vide/qui/n/existe/pas" });
-
-    assert.equal(resolved.command, "dotnet");
-    assert.equal(resolved.origin, "dépôt (développement)");
+    fs.writeFileSync(path.join(folder, "froglet-lsp"), "");
+    process.chdir(folder);
+    const separator = process.platform === "win32" ? ";" : ":";
+    assert.equal(findOnPath("froglet-lsp", { PATH: ["", ".", "bin"].join(separator) }), null);
   } finally {
-    fs.rmSync(root, { recursive: true, force: true });
+    process.chdir(previous);
+    fs.rmSync(folder, { recursive: true, force: true });
   }
 });
 
-test("le PATH du shell de connexion rattrape un VS Code lancé depuis le Dock", () => {
-  // Lancée depuis le Dock, l'application reçoit un PATH minimal : le serveur installé par
-  // Homebrew y est invisible. Le chemin rendu doit être ABSOLU, parce que le processus fils
-  // hérite du PATH tronqué de VS Code et qu'un nom nu y échouerait encore.
+test("the login shell's PATH catches a VS Code started from the Dock", () => {
+  // Started from the Dock, the application gets a minimal PATH: a server installed by Homebrew is invisible. The path
+  // returned must be ABSOLUTE, since the child inherits VS Code's truncated PATH and a bare name would still fail.
   const installed = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-login-"));
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-vide-"));
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-empty-"));
   try {
     const binary = path.join(installed, "froglet-lsp");
     fs.writeFileSync(binary, "");
@@ -142,24 +191,24 @@ test("le PATH du shell de connexion rattrape un VS Code lancé depuis le Dock", 
 
     assert.equal(resolved.command, binary);
     assert.deepEqual(resolved.args, ["--stdio"]);
-    assert.equal(resolved.origin, "PATH du shell de connexion");
+    assert.equal(resolved.origin, "login shell PATH");
   } finally {
     fs.rmSync(installed, { recursive: true, force: true });
     fs.rmSync(empty, { recursive: true, force: true });
   }
 });
 
-test("le PATH du processus garde la priorité sur celui du shell de connexion", () => {
+test("the process PATH keeps priority over the login shell's", () => {
   const visible = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-visible-"));
   const login = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-login-"));
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-vide-"));
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-empty-"));
   try {
     fs.writeFileSync(path.join(visible, "froglet-lsp"), "");
     fs.writeFileSync(path.join(login, "froglet-lsp"), "");
 
     const resolved = resolveServer(empty, "", { PATH: visible }, login);
 
-    assert.equal(resolved.command, "froglet-lsp");
+    assert.equal(resolved.command, path.join(visible, "froglet-lsp"));
     assert.equal(resolved.origin, "$PATH");
   } finally {
     fs.rmSync(visible, { recursive: true, force: true });
@@ -168,30 +217,22 @@ test("le PATH du processus garde la priorité sur celui du shell de connexion", 
   }
 });
 
-test("un serveur vu par le shell de connexion passe avant la compilation du dépôt", () => {
-  // Même règle que pour le PATH du processus : une compilation de développement ne masque
-  // jamais un serveur installé.
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-depot-"));
+test("a server the login shell sees comes before the repository build", () => {
+  const { root } = repositoryWithBuild("froglet-repo-");
   const login = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-login-"));
   try {
-    fs.writeFileSync(path.join(root, "FrogEngine.sln"), "");
-    const binary = path.join(root, "Tools", "FrogletLanguageServer", "bin", "Debug", "net10.0");
-    fs.mkdirSync(binary, { recursive: true });
-    fs.writeFileSync(path.join(binary, "FrogletLanguageServer.dll"), "");
     fs.writeFileSync(path.join(login, "froglet-lsp"), "");
-
-    const resolved = resolveServer(root, "", {}, login);
-
+    const resolved = resolveServer(root, "", {}, login, trusted);
     assert.equal(resolved.command, path.join(login, "froglet-lsp"));
-    assert.equal(resolved.origin, "PATH du shell de connexion");
+    assert.equal(resolved.origin, "login shell PATH");
   } finally {
     fs.rmSync(root, { recursive: true, force: true });
     fs.rmSync(login, { recursive: true, force: true });
   }
 });
 
-test("un PATH de shell vide ne change rien au comportement d'avant", () => {
-  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-vide-"));
+test("an empty login shell PATH changes nothing", () => {
+  const empty = fs.mkdtempSync(path.join(os.tmpdir(), "froglet-empty-"));
   try {
     const resolved = resolveServer(empty, "", {}, "");
     assert.equal(resolved.command, "froglet-lsp");

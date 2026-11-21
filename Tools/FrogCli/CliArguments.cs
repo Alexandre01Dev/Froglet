@@ -20,7 +20,7 @@ internal sealed class CliArguments
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {
         "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "ccmel", "force", "json",
-        "allow-new"
+        "allow-new", "allow-native"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);

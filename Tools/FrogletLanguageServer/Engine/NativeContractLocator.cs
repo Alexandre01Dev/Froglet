@@ -151,7 +151,16 @@ public sealed class NativeContractLocator
             return null;
         }
 
-        string? path = Write(CachePathFor(sourceFilePath, target.ModuleName, text), text)
+        // The module name becomes a file name: one a folder's own contracts chose ("../../x") must never pick where
+        // the server writes.
+        if (!IsSafeModuleFileName(target.ModuleName))
+        {
+            ServerLog.Warning($"not rendering a contract for the module name '{target.ModuleName}': it is not a plain name");
+            return null;
+        }
+
+        string? cache = CachePathFor(sourceFilePath, target.ModuleName, text);
+        string? path = (cache is null ? null : Write(cache, text))
             ?? Write(TemporaryPathFor(target.ModuleName, text), text);
         if (path is null)
             return null;
@@ -164,14 +173,43 @@ public sealed class NativeContractLocator
         return new ContractLocation(path, SourceText.From(text, path), declaration.NameSpan, declaration.FullSpan, true);
     }
 
-    /// <summary>Where a rendered contract is cached: under the project's <c>obj/Froglet</c>, else in the temp folder.</summary>
-    private static string CachePathFor(string sourceFilePath, string moduleName, string text)
+    /// <summary>
+    /// Where a rendered contract is cached: under the project's <c>obj/Froglet</c>, else in the temp folder. Null when a
+    /// folder on the way inside the project is a symbolic link: a cloned repository could point <c>obj</c> anywhere on
+    /// the disk, and the server would then write there.
+    /// </summary>
+    private static string? CachePathFor(string sourceFilePath, string moduleName, string text)
     {
         string? project = InterfaceFileReader.ProjectDirectoryOf(sourceFilePath);
-        return project is null
-            ? TemporaryPathFor(moduleName, text)
-            : Path.Combine(project, "obj", "Froglet", CacheFolderName, $"{moduleName}.fleti");
+        if (project is null)
+            return TemporaryPathFor(moduleName, text);
+
+        string current = project;
+        foreach (string segment in new[] { "obj", "Froglet", CacheFolderName, $"{moduleName}.fleti" })
+        {
+            current = Path.Combine(current, segment);
+            try
+            {
+                if ((File.Exists(current) || Directory.Exists(current)) &&
+                    (File.GetAttributes(current) & FileAttributes.ReparsePoint) != 0)
+                {
+                    ServerLog.Warning($"not caching a contract under '{current}': it is a symbolic link");
+                    return null;
+                }
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                return null;
+            }
+        }
+        return current;
     }
+
+    /// <summary>A module name usable as a file name: ASCII letters, digits, '_' and '.', never "." or "..".</summary>
+    internal static bool IsSafeModuleFileName(string moduleName) =>
+        moduleName.Length is > 0 and <= 128 &&
+        moduleName.All(character => char.IsAsciiLetterOrDigit(character) || character is '_' or '.') &&
+        !moduleName.StartsWith('.') && !moduleName.Contains("..", StringComparison.Ordinal);
 
     /// <summary>
     /// A folder per content, so two loose scripts with different hosts never share a copy, while the tab still
