@@ -25,7 +25,7 @@ namespace Froglet.Runtime;
 /// reference with anything else.
 /// </para>
 /// </remarks>
-public readonly struct FletValue : IEquatable<FletValue>
+public readonly partial struct FletValue : IEquatable<FletValue>
 {
     private readonly long _bits;
     private readonly object? _reference;
@@ -356,7 +356,9 @@ public readonly struct FletValue : IEquatable<FletValue>
         : throw new InvalidOperationException($"Expected Error, found {Kind}.");
 
     internal FletReferenceKind ReferenceKind => Kind == FletValueKind.Reference
-        ? (FletReferenceKind)_auxiliary
+        ? (FletReferenceKind)_auxiliary == FletReferenceKind.CompactIndex
+            ? FletReferenceKind.Index
+            : (FletReferenceKind)_auxiliary
         : throw new InvalidOperationException($"Expected Reference, found {Kind}.");
 
     internal int ReferenceSlot => Kind == FletValueKind.Reference
@@ -386,7 +388,9 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal FletIndexReference ReferenceIndex =>
         Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.Index
             ? (FletIndexReference)_reference!
-            : throw new InvalidOperationException("Expected an index reference.");
+            : Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.CompactIndex
+                ? new FletIndexReference(CompactIndexReceiver, FromInteger(_bits))
+                : throw new InvalidOperationException("Expected an index reference.");
 
     internal bool HasSameReferenceTarget(FletValue other)
     {
@@ -417,6 +421,8 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueDisplayContext? existing = _activeDisplayContext;
         if (existing is not null)
             return ToDisplayString(existing, depth: 0);
+        if (TryFormatTopLevelScalar(out string? scalar))
+            return scalar;
 
         FletValueDisplayContext context = new();
         _activeDisplayContext = context;

@@ -55,6 +55,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         _nativeMemberCaches = new NativeMemberCacheEntry[module.Instructions.Count];
         _stack = new FletValue[initialStackCapacity];
         _callFrames = new CallFrame[initialCallFrameCapacity];
+        InitializeFastPath();
     }
 
     public bool IsInitialized => _isInitialized;
@@ -255,6 +256,16 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                  instructionPointer < _module.Instructions.Count;
                  instructionPointer++)
             {
+                // The fast path (FletVirtualMachine.Fast.cs) runs what it can prove will succeed and stops at
+                // the first instruction it leaves to this loop, uncounted.
+                if (_fastPathEnabled)
+                {
+                    if (RunFast(ref instructionPointer, ref executedInstructionCount, out FletExecutionResult fastResult))
+                        return fastResult;
+                    if (instructionPointer >= _module.Instructions.Count)
+                        break;
+                }
+
                 Instruction instruction = _module.Instructions[instructionPointer];
                 _currentSourceIndex = instruction.SourceIndex;
                 executedInstructionCount = _executedInstructionCount;
@@ -1863,32 +1874,35 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             return Error("FLET2506", "A List slice step cannot be zero.", instruction.Span);
 
         FletList source = receiver.AsList();
-        List<FletValue> values = [];
-        if (step > 0)
-        {
-            long start = NormalizeForwardSliceIndex(rawStart, source.Count, 0);
-            long end = NormalizeForwardSliceIndex(rawEnd, source.Count, source.Count);
-            for (long index = start; index < end;)
-            {
-                values.Add(source[(int)index]);
-                if (!TryAddSliceStep(index, step, out index))
-                    break;
-            }
-        }
-        else
-        {
-            long start = NormalizeReverseSliceIndex(rawStart, source.Count, source.Count - 1L);
-            long end = NormalizeReverseSliceIndex(rawEnd, source.Count, -1);
-            for (long index = start; index > end;)
-            {
-                values.Add(source[(int)index]);
-                if (!TryAddSliceStep(index, step, out index))
-                    break;
-            }
-        }
-
-        Push(FletValue.FromList(new FletList(_nextObjectIdentity++, values)));
+        bool forward = step > 0;
+        long sliceStart = forward
+            ? NormalizeForwardSliceIndex(rawStart, source.Count, 0)
+            : NormalizeReverseSliceIndex(rawStart, source.Count, source.Count - 1L);
+        long sliceEnd = forward
+            ? NormalizeForwardSliceIndex(rawEnd, source.Count, source.Count)
+            : NormalizeReverseSliceIndex(rawEnd, source.Count, -1);
+        // Walked twice, to count and then to fill one exact array the list adopts: growing a List and copying
+        // it into the list allocated about three times the slice.
+        int sliceCount = WalkSlice(source, sliceStart, sliceEnd, step, null);
+        FletValue[] values = sliceCount == 0 ? [] : new FletValue[sliceCount];
+        WalkSlice(source, sliceStart, sliceEnd, step, values);
+        Push(FletValue.FromList(FletList.Adopt(_nextObjectIdentity++, values)));
         return null;
+    }
+
+    /// <summary>The elements of a slice, in order: counts them, and copies them when given an array.</summary>
+    private static int WalkSlice(FletList source, long start, long end, long step, FletValue[]? into)
+    {
+        int count = 0;
+        for (long index = start; step > 0 ? index < end : index > end;)
+        {
+            if (into is not null)
+                into[count] = source[(int)index];
+            count++;
+            if (!TryAddSliceStep(index, step, out index))
+                break;
+        }
+        return count;
     }
 
     private FletRuntimeError? ExecuteGetIterationVersion(Instruction instruction)
