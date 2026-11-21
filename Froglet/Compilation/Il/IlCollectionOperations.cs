@@ -26,9 +26,9 @@ internal static class IlCollectionOperations
     {
         if (receiver.Kind == FletValueKind.List)
         {
-            FletList list = receiver.AsList();
+            FletList list = FletValueAccess.List(receiver);
             if ((ulong)index < (ulong)list.Count)
-                return list[(int)index];
+                return list.GetUnchecked((int)index);
         }
         return IlDynamicOperations.GetIndex(receiver, FletValue.FromInteger(index));
     }
@@ -38,10 +38,10 @@ internal static class IlCollectionOperations
     {
         if (receiver.Kind == FletValueKind.List)
         {
-            FletList list = receiver.AsList();
+            FletList list = FletValueAccess.List(receiver);
             if ((ulong)index < (ulong)list.Count)
             {
-                list[(int)index] = value;
+                list.SetUnchecked((int)index, value);
                 return value;
             }
         }
@@ -51,7 +51,7 @@ internal static class IlCollectionOperations
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long GetIterationVersion(FletValue collection) =>
         collection.Kind == FletValueKind.List
-            ? collection.AsList().Version
+            ? FletValueAccess.List(collection).Version
             : IlDynamicOperations.GetIterationVersion(collection);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -59,7 +59,7 @@ internal static class IlCollectionOperations
     {
         if (collection.Kind == FletValueKind.List)
         {
-            FletList list = collection.AsList();
+            FletList list = FletValueAccess.List(collection);
             if (list.Version == expectedVersion)
                 return list.Count;
         }
@@ -71,9 +71,9 @@ internal static class IlCollectionOperations
     {
         if (collection.Kind == FletValueKind.List)
         {
-            FletList list = collection.AsList();
+            FletList list = FletValueAccess.List(collection);
             if (list.Version == expectedVersion && (ulong)index < (ulong)list.Count)
-                return list[(int)index];
+                return list.GetUnchecked((int)index);
         }
         return IlDynamicOperations.GetIterationItem(collection, index, expectedVersion);
     }
@@ -86,7 +86,7 @@ internal static class IlCollectionOperations
     {
         if (receiver.Kind == FletValueKind.List)
         {
-            FletList list = receiver.AsList();
+            FletList list = FletValueAccess.List(receiver);
             if (list.HoldsIntegers && (ulong)index < (ulong)list.Count)
                 return list.GetIntegerUnchecked((int)index);
         }
@@ -98,7 +98,7 @@ internal static class IlCollectionOperations
     {
         if (receiver.Kind == FletValueKind.List)
         {
-            FletList list = receiver.AsList();
+            FletList list = FletValueAccess.List(receiver);
             if (list.HoldsIntegers && (ulong)index < (ulong)list.Count)
             {
                 list.SetIntegerUnchecked((int)index, value);
@@ -113,7 +113,7 @@ internal static class IlCollectionOperations
     {
         if (collection.Kind == FletValueKind.List)
         {
-            FletList list = collection.AsList();
+            FletList list = FletValueAccess.List(collection);
             if (list.HoldsIntegers && list.Version == expectedVersion && (ulong)index < (ulong)list.Count)
                 return list.GetIntegerUnchecked((int)index);
         }
@@ -125,7 +125,7 @@ internal static class IlCollectionOperations
     {
         if (receiver.Kind != FletValueKind.List)
             return false;
-        receiver.AsList().AddInteger(value);
+        FletValueAccess.List(receiver).AddInteger(value);
         return true;
     }
 
@@ -133,7 +133,7 @@ internal static class IlCollectionOperations
     public static long StoreElementInt64(IlElementReference reference, long value)
     {
         if (reference.Index.Kind == FletValueKind.Integer)
-            return SetInt64(reference.Receiver, reference.Index.AsInteger(), value);
+            return SetInt64(reference.Receiver, FletValueAccess.Integer(reference.Index), value);
         return IlDynamicOperations.UnboxInt64(
             IlDynamicOperations.SetIndex(reference.Receiver, reference.Index, FletValue.FromInteger(value)));
     }
@@ -148,7 +148,7 @@ internal static class IlCollectionOperations
     {
         if (receiver.Kind != FletValueKind.List)
             return false;
-        receiver.AsList().Add(value);
+        FletValueAccess.List(receiver).Add(value);
         return true;
     }
 
@@ -156,16 +156,16 @@ internal static class IlCollectionOperations
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static long TryLength(FletValue receiver) => receiver.Kind switch
     {
-        FletValueKind.List => receiver.AsList().Count,
-        FletValueKind.Map => receiver.AsMap().Count,
-        FletValueKind.String => receiver.AsString().Length,
+        FletValueKind.List => FletValueAccess.List(receiver).Count,
+        FletValueKind.Map => FletValueAccess.Map(receiver).Count,
+        FletValueKind.String => FletValueAccess.String(receiver).Length,
         _ => -1
     };
 
     /// <summary><c>map.containsKey(key)</c> on a map: 1 or 0, or -1 for any other receiver.</summary>
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static int TryContainsKey(FletValue receiver, FletValue key) =>
-        receiver.Kind == FletValueKind.Map ? (receiver.AsMap().ContainsKey(key) ? 1 : 0) : -1;
+        receiver.Kind == FletValueKind.Map ? (FletValueAccess.Map(receiver).ContainsKey(key) ? 1 : 0) : -1;
 
     /// <summary>
     /// A reference to an element, held as the receiver and the index rather than as the reference object the
@@ -175,13 +175,13 @@ internal static class IlCollectionOperations
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue LoadElement(IlElementReference reference) =>
         reference.Index.Kind == FletValueKind.Integer
-            ? GetIndex(reference.Receiver, reference.Index.AsInteger())
+            ? GetIndex(reference.Receiver, FletValueAccess.Integer(reference.Index))
             : IlDynamicOperations.GetIndex(reference.Receiver, reference.Index);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue StoreElement(IlElementReference reference, FletValue value) =>
         reference.Index.Kind == FletValueKind.Integer
-            ? SetIndex(reference.Receiver, reference.Index.AsInteger(), value)
+            ? SetIndex(reference.Receiver, FletValueAccess.Integer(reference.Index), value)
             : IlDynamicOperations.SetIndex(reference.Receiver, reference.Index, value);
 
     public static FletValue MaterializeElement(IlElementReference reference) =>

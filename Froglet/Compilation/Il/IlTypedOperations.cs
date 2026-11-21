@@ -138,19 +138,19 @@ internal static class IlTypedOperations
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue BinaryIntDynamic(int operation, long left, FletValue right) =>
         right.Kind == FletValueKind.Integer
-            ? FletValue.FromInteger(Apply(operation, left, right.AsInteger()))
+            ? FletValue.FromInteger(Apply(operation, left, FletValueAccess.Integer(right)))
             : IlDynamicOperations.Binary(operation, FletValue.FromInteger(left), right);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue BinaryDynamicInt(int operation, FletValue left, long right) =>
         left.Kind == FletValueKind.Integer
-            ? FletValue.FromInteger(Apply(operation, left.AsInteger(), right))
+            ? FletValue.FromInteger(Apply(operation, FletValueAccess.Integer(left), right))
             : IlDynamicOperations.Binary(operation, left, FletValue.FromInteger(right));
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public static FletValue BinaryDynamicDynamic(int operation, FletValue left, FletValue right) =>
         left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer
-            ? FletValue.FromInteger(Apply(operation, left.AsInteger(), right.AsInteger()))
+            ? FletValue.FromInteger(Apply(operation, FletValueAccess.Integer(left), FletValueAccess.Integer(right)))
             : IlDynamicOperations.Binary(operation, left, right);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

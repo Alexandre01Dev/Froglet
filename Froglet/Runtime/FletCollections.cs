@@ -100,8 +100,33 @@ internal sealed class FletList : IReadOnlyList<FletValue>
         Version++;
     }
 
+    /// <summary>The element at an index already checked against <see cref="Count"/>.</summary>
+    /// <remarks>The indexer's throwing bounds check keeps it from being inlined into generated code.</remarks>
+    internal FletValue GetUnchecked(int index) =>
+        _integers is { } integers ? FletValue.FromInteger(integers[index]) : _items![index];
+
+    /// <summary>Stores an element at an index already checked against <see cref="Count"/>; a mutation.</summary>
+    internal void SetUnchecked(int index, FletValue value)
+    {
+        Store(index, value);
+        Version++;
+    }
+
     /// <summary>Appends an Int, keeping the Int form if the list has it.</summary>
+    /// <remarks>Split so the common case — room left, Int form — is small enough to inline.</remarks>
     internal void AddInteger(long value)
+    {
+        long[]? integers = _integers;
+        if (integers is not null && _count < integers.Length)
+        {
+            integers[_count++] = value;
+            Version++;
+            return;
+        }
+        AddIntegerGrowing(value);
+    }
+
+    private void AddIntegerGrowing(long value)
     {
         if (_integers is null)
         {
