@@ -46,7 +46,8 @@ internal sealed partial class CFunctionEmitter(
     Func<string, string?> checkTable,
     IReadOnlySet<(int Label, int Local)>? carried = null,
     Func<int, IlValueType?>? calleeReturn = null,
-    int entryFunctionId = -1)
+    int entryFunctionId = -1,
+    bool programGlobals = false)
 {
     private const string EpilogueLabel = "flet_done";
     private const string ResultName = "flet_result";
@@ -793,6 +794,18 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.CheckRangeStep:
                 return TryEmitCheckRangeStep(state, depth, out reason);
+
+            // The end of a program's top-level code: it leaves through the epilogue like a return without a
+            // value, so whatever the top-level code still holds in its slots is released there.
+            case OpCode.Halt:
+                _body.Append("    goto ").Append(EpilogueLabel).AppendLine(";");
+                return true;
+
+            case OpCode.LoadGlobal:
+                return TryEmitLoadGlobal(index, instruction, state, depth, out reason);
+
+            case OpCode.StoreGlobal:
+                return TryEmitStoreGlobal(instruction, state, depth, out reason);
 
             case OpCode.ToBoolean:
             {
