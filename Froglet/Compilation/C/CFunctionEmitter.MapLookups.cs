@@ -52,6 +52,8 @@ internal sealed partial class CFunctionEmitter
         {
             _slotOrigins.Clear();
             _mapLookups.Clear();
+            _sliceViewLocals.Clear();
+            _sliceViewSlots.Clear();
         }
     }
 

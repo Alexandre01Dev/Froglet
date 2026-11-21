@@ -1443,18 +1443,20 @@ static inline bool froglet_slice_part(FrogletValue value, bool *present, int64_t
     return false;
 }
 
-/* A new list of the selected elements, of the source's element type. */
-static inline FrogletValue froglet_list_slice(const FrogletList *source, bool has_start, int64_t start, bool has_end,
-        int64_t end, bool has_step, int64_t step, FrogletStatus *status) {
+/*
+ * Where a slice starts and how many elements it selects, with the virtual machine's rules; false with
+ * FLET2506 on a zero step. Element `index` of the slice is the source's `first + index * step`.
+ */
+static inline bool froglet_slice_bounds(int64_t count, bool has_start, int64_t start, bool has_end, int64_t end,
+        bool has_step, int64_t step, int64_t *first, int64_t *elements, FrogletStatus *status) {
     if (!has_step)
         step = 1;
     if (step == 0) {
         froglet_fail(status, FROGLET_SLICE_STEP, "A List slice step cannot be zero.");
-        return froglet_null();
+        *first = 0;
+        *elements = 0;
+        return false;
     }
-    int64_t count = source->count;
-    int64_t first;
-    int64_t elements;
     if (step > 0) {
         /* Negative bounds count from the end, then both are clamped to [0, count]. */
         int64_t from = has_start ? start : 0;
@@ -1465,21 +1467,34 @@ static inline FrogletValue froglet_list_slice(const FrogletList *source, bool ha
             to += count;
         from = from < 0 ? 0 : from > count ? count : from;
         to = to < 0 ? 0 : to > count ? count : to;
-        first = from;
-        elements = from >= to ? 0 : 1 + (int64_t)((uint64_t)(to - from - 1) / (uint64_t)step);
-    } else {
-        /* Clamped to [-1, count - 1], the reverse walk's own range. */
-        int64_t from = has_start ? start : count - 1;
-        int64_t to = has_end ? end : -1;
-        if (has_start && from < 0)
-            from += count;
-        if (has_end && to < 0)
-            to += count;
-        from = from < -1 ? -1 : from > count - 1 ? count - 1 : from;
-        to = to < -1 ? -1 : to > count - 1 ? count - 1 : to;
-        first = from;
-        elements = from <= to ? 0 : 1 + (int64_t)((uint64_t)(from - to - 1) / ((uint64_t)0 - (uint64_t)step));
+        *first = from;
+        *elements = from >= to ? 0 : 1 + (int64_t)((uint64_t)(to - from - 1) / (uint64_t)step);
+        return true;
     }
+    /* Clamped to [-1, count - 1], the reverse walk's own range. */
+    int64_t from = has_start ? start : count - 1;
+    int64_t to = has_end ? end : -1;
+    if (has_start && from < 0)
+        from += count;
+    if (has_end && to < 0)
+        to += count;
+    from = from < -1 ? -1 : from > count - 1 ? count - 1 : from;
+    to = to < -1 ? -1 : to > count - 1 ? count - 1 : to;
+    *first = from;
+    *elements = from <= to ? 0 : 1 + (int64_t)((uint64_t)(from - to - 1) / ((uint64_t)0 - (uint64_t)step));
+    return true;
+}
+
+/* A new list of the selected elements, of the source's element type. */
+static inline FrogletValue froglet_list_slice(const FrogletList *source, bool has_start, int64_t start, bool has_end,
+        int64_t end, bool has_step, int64_t step, FrogletStatus *status) {
+    int64_t first;
+    int64_t elements;
+    if (!froglet_slice_bounds(source->count, has_start, start, has_end, end, has_step, step, &first, &elements,
+            status))
+        return froglet_null();
+    if (!has_step)
+        step = 1;
 
     FrogletValue result = froglet_list_new(source->definition, elements, status);
     if (froglet_failed(status))

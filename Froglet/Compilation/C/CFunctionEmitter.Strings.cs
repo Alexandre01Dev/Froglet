@@ -56,6 +56,8 @@ internal sealed partial class CFunctionEmitter
         out FletCFallbackReason? reason)
     {
         reason = null;
+        if (TryEmitSliceViewInstruction(index, instruction, state, depth, out reason) is { } view)
+            return view;
         switch (instruction.OpCode)
         {
             case OpCode.LoadConstant when module.Constants[instruction.Operand].Kind == FletValueKind.String:

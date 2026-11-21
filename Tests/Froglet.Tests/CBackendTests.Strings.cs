@@ -435,6 +435,23 @@ public sealed partial class CBackendTests
             return 0;
         }
         """, 1)]
+    // A slice that is only indexed and measured is a view; one whose source changes before its last read, or
+    // that is read after a branch, must be a copy. Both are checked against the interpreter's copy.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [10, 11, 12, 13, 14, 15];
+            List<Int> view = values[1:5:2];
+            Int checksum = view[0] * 100 + view[-1] * 10 + view.length;
+            List<Int> copy = values[1:4];
+            values[1] = 99;
+            checksum = checksum * 1000 + copy[0] + values[1];
+            List<Int> later = values[::-1];
+            if (iterations > 0) { checksum += later[0] * 7; }
+            List<Int> gone = values[2:3];
+            values.add(gone[0]);
+            return checksum + values.length + gone.length;
+        }
+        """, 1)]
     public void SlicesGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 
