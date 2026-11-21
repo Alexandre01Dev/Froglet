@@ -28,7 +28,7 @@ namespace Froglet.Tests;
 /// keeps a share of the coverage on a machine without one.
 /// </para>
 /// </remarks>
-public sealed class CBackendTests
+public sealed partial class CBackendTests
 {
     // The standard library is there because List's members — add, length, removeAt — come from it. The
     // output it would print to goes nowhere: these tests compare results and failure codes, not output.
@@ -1430,11 +1430,12 @@ public sealed class CBackendTests
     public void ACallerWhoseCalleeCannotBeEmittedIsRefusedToo()
     {
         // Not an arbitrary restriction: a function split between native code and the interpreter would need
-        // both to agree on the representation of every live value at the boundary.
+        // both to agree on the representation of every live value at the boundary. The callee returns a Set,
+        // which the native runtime has no representation for (it used to be a String, until strings arrived).
         BytecodeModule module = Compile("""
-            fun label(): String { return "x"; }
+            fun label(): Set<Int> { return Set<Int>(); }
             fun kernel(iterations: Int): Int {
-                var text = label();
+                var values = label();
                 return iterations;
             }
             """);

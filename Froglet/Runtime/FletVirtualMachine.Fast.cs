@@ -2276,6 +2276,8 @@ public sealed partial class FletVirtualMachine
                 return ExecuteAppendChildren(instruction);
             case OpCode.CreateMap:
                 return ExecuteCreateMap(instruction);
+            // The reference implementation, so the two loops cannot disagree: a copy of the empty-only
+            // version ignored the source argument a PersistentList or PersistentMap construction now takes.
             case OpCode.CreateCollection:
                 return ExecuteCreateCollection(instruction);
             case OpCode.GetIndex:

@@ -35,6 +35,9 @@ internal static partial class CValueModel
     {
         if (type.IsReference)
             return null;
+        // A String, and null itself, are dynamic values natively: CValueModel.Strings.cs.
+        if (TryGetTextCType(type, atBoundary) is { } text)
+            return text.Length == 0 ? null : text;
         if (!type.IsDynamic)
             return CTypeNames.TryGetScalarType(type);
         if (TryGetSumCType(module, type, atBoundary) is { } sum)
@@ -215,6 +218,9 @@ internal static partial class CValueModel
         // list whose elements are not the type the signature names, and nothing native could tell.
         if (TryGetListElement(module, typeName) is not null)
             return !atBoundary;
+        // Strings and maps: CValueModel.Strings.cs.
+        if (IsRepresentableTextOrMap(module, typeName, atBoundary) is { } textOrMap)
+            return textOrMap;
 
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(typeName);
         return resolved.Shape switch
@@ -690,6 +696,7 @@ internal static partial class CValueModel
         FletValueKind.Bool => "FROGLET_BOOL",
         FletValueKind.Integer => "FROGLET_INTEGER",
         FletValueKind.Float => "FROGLET_FLOAT",
+        FletValueKind.String => "FROGLET_STRING",
         _ => null
     };
 
