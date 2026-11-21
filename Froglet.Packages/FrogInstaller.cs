@@ -65,6 +65,9 @@ public sealed class FrogInstallRequest
 
     /// <summary>Exact versions named for this run (<c>frog update json@1.4.0</c>), see <see cref="FrogResolveOptions.Exact"/>.</summary>
     public IReadOnlyDictionary<string, string>? Exact { get; init; }
+
+    /// <summary>How native libraries are downloaded and built (<see cref="FrogNativeInstaller"/>).</summary>
+    public FrogNativeOptions Native { get; init; } = new();
 }
 
 /// <summary>A package whose installed version changed: <see cref="From"/> is null when added, <see cref="To"/> when removed.</summary>
@@ -139,6 +142,12 @@ public sealed record FrogInstallReport(
 
     /// <summary>Newer versions the cooldown held back.</summary>
     public IReadOnlyList<FrogHeldBackVersion> HeldBack { get; init; } = [];
+
+    /// <summary>Every native library the install made loadable on this platform, and how.</summary>
+    public IReadOnlyList<FrogNativeOutcome> Natives { get; init; } = [];
+
+    /// <summary>Packages this install allowed to build a Rust crate with cargo (which runs its <c>build.rs</c>).</summary>
+    public IReadOnlyList<string> CargoGranted { get; init; } = [];
 }
 
 /// <summary>
@@ -243,6 +252,10 @@ public static class FrogInstaller
 
         (FletDependencyLock target, List<FrogCapabilityGrant> granted) =
             GrantCapabilities(request, project, current, resolved, resolution, archives);
+        // Native libraries: recorded in the lock, refused or allowed, and this platform's files downloaded and
+        // verified — all before anything is unpacked.
+        FrogNativeInstaller natives = FrogNativeInstaller.Plan(request, current, target, archives);
+        target = natives.Lock;
         byte[] targetBytes = target.ToBytes();
         bool lockChanges = current is null || !targetBytes.AsSpan().SequenceEqual(current.ToBytes());
         if (request.Frozen && lockChanges)
@@ -252,6 +265,7 @@ public static class FrogInstaller
                 "--frozen forbids changing it.",
                 "Run 'frog install' without --frozen to review the grant, then commit the new lock.");
         }
+        await natives.FetchAsync(cancellationToken).ConfigureAwait(false);
 
         // What a person should see before trusting the new versions: computed while the old ones are still unpacked.
         List<string> notices = [.. MaintainerChanges(current, target, resolution), .. NewExterns(request, project, current, toInstall, archives)];
@@ -266,6 +280,8 @@ public static class FrogInstaller
             VerifyExtracted(folder, package);
             state[package.Name] = package.Integrity;
         }
+
+        await natives.MaterializeAsync(cancellationToken).ConfigureAwait(false);
 
         // Remove packages the new graph no longer contains.
         HashSet<string> wanted = target.Packages.Select(package => package.Name).ToHashSet(StringComparer.Ordinal);
@@ -285,8 +301,8 @@ public static class FrogInstaller
             WriteAtomically(project.LockPath, targetBytes);
         request.Progress?.Report(FrogPhase.Install, 1, "done");
 
-        foreach (FletLockedLibrary package in target.Packages)
-            warnings.AddRange(NativeWarnings(project, package));
+        warnings.AddRange(natives.Warnings);
+        notices.AddRange(natives.Notices);
 
         List<FrogInstallChange> changes = Diff(current, target);
         return new FrogInstallReport(
@@ -302,7 +318,9 @@ public static class FrogInstaller
         {
             Granted = granted,
             Notices = notices,
-            HeldBack = resolution?.HeldBack ?? []
+            HeldBack = resolution?.HeldBack ?? [],
+            Natives = natives.Outcomes,
+            CargoGranted = natives.CargoGranted
         };
     }
 
@@ -469,32 +487,6 @@ public static class FrogInstaller
             Directory.Delete(folder, recursive: true);
             throw new FrogPackageException(
                 $"The archive of {package.Name} {package.Version} declares {metadata?.Name ?? "?"} {metadata?.Version?.ToString() ?? "?"}.");
-        }
-    }
-
-    private static IEnumerable<string> NativeWarnings(FrogProject project, FletLockedLibrary package)
-    {
-        string folder = FletPackageLayout.PackageDirectory(project.Directory, package.Name);
-        string manifestPath = Path.Combine(folder, FletProjectManifest.DefaultFileName);
-        if (!File.Exists(manifestPath))
-            yield break;
-        FletPackageMetadata? metadata = FletProjectManifest.ParsePackageManifest(File.ReadAllText(manifestPath), manifestPath)
-            .Manifest?.Package;
-        if (metadata is null || metadata.NativeLibraries.Count == 0)
-            yield break;
-        string platform = FletNativeLibrary.CurrentPlatform;
-        foreach (IGrouping<string, FletNativeLibrary> library in metadata.NativeLibraries.GroupBy(library => library.Name))
-        {
-            FletNativeLibrary? here = library.FirstOrDefault(entry => entry.Platform == platform);
-            if (here is null)
-            {
-                yield return $"{package.Name} ships no native library '{library.Key}' for {platform} " +
-                    $"(only {string.Join(", ", library.Select(entry => entry.Platform))}).";
-            }
-            else if (!File.Exists(Path.Combine(folder, here.Path)))
-            {
-                yield return $"{package.Name} declares '{here.Path}' for {platform}, but the file is missing from the package.";
-            }
         }
     }
 

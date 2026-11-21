@@ -98,6 +98,21 @@ public sealed class FletPackageMetadata
     /// <summary>Whether the manifest has a <c>capabilities</c> line, even an empty-looking one.</summary>
     public bool DeclaresCapabilities { get; internal init; }
 
+    /// <summary>
+    /// Prebuilt native files <c>frog install</c> downloads, one per (library, platform), each pinned by its SHA-256
+    /// (<c>native fnv osx-arm64 https://… sha256:…</c>). Only the installing platform's file is ever fetched.
+    /// </summary>
+    public IReadOnlyList<FletNativeDownload> NativeDownloads { get; internal init; } = [];
+
+    /// <summary>
+    /// Native libraries built from sources the package carries (<c>native fnv source csrc …</c>, <c>native rfnv cargo
+    /// crate</c>), for whatever platform installs the package; at most one per library.
+    /// </summary>
+    public IReadOnlyList<FletNativeSource> NativeSources { get; internal init; } = [];
+
+    /// <summary>Whether the package brings native code: a shipped file, a downloaded file or sources to build.</summary>
+    public bool HasNativeCode => NativeLibraries.Count > 0 || NativeDownloads.Count > 0 || NativeSources.Count > 0;
+
     /// <summary>Whether <paramref name="name"/> can name a package: a lowercase Froglet identifier, not a keyword.</summary>
     public static bool IsValidName(string? name) => FletPackageMetadataBuilder.IsValidPackageName(name);
 
