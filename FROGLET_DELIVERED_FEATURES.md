@@ -77,8 +77,32 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   dynamic values with the same assignability check, and also lowers a record type reaching a function signature, an
   object field type, a type test or an object method signature, checking the record's nominal identity at runtime
   against the module's definition table (`FLETIL1406` is now a reserved, unproduced code)
-- [ ] Match-based type narrowing, enum imports, record field patterns, generic user-defined types, newtypes,
-  `ReadList<T>` / `ReadMap<K, V>`, and read-only views remain open A7 work
+- [x] Simple generics for module-level functions, records and enums (`fun first<T>(items: List<T>): T?`,
+  `record Pair<A, B>`, `enum Tree<T>`), without constraints: opaque type parameters inside the declaration, inference
+  from arguments, field values and payloads with the expected type filling undetermined parameters, explicit
+  `first<Int>(…)` / `Pair<Int, String>(…)` instantiation, covariant generic records and enums with argument-wise
+  `if`/`match` joins, typed match payload bindings, and cross-module use. Erased at runtime: type parameters check as
+  `Any?`, generic records and enums keep their nominal identity, and both backends read the same erased contracts
+  (VM/IL differential tests); runtime type tests on erased types and generic function values are refused
+  (`FLET1277`–`FLET1279`); the native C backend refuses generic functions with a `FLETC15xx` reason
+- [x] Newtypes `type UserId = Int`: nominal and distinct from the underlying type and from other newtypes, built with
+  `UserId(x)` and read with `.value`, exported and imported like records; erased to the underlying type at runtime, so
+  both backends run the same bytecode and a C kernel over a newtype of a scalar compiles as the scalar one
+  (`FLET1288`; runtime type tests refused with `FLET1279`)
+- [x] `ReadList<T>` / `ReadMap<K, V>` read-only views: `List<T>` and `Map<K, V>` assign to them, reading members,
+  indexing, slicing (into a fresh `List<T>`) and iteration work unchanged, mutation through the view is refused
+  statically (`FLET1289`), covariant in the element and the map value (keys invariant), never assignable back to the
+  mutable collection; erased to the raw collection at runtime, with VM/IL differential tests
+- [x] Record field patterns in `match` arms (`Person { name, age: 37 }`, nested in enum payloads and other record
+  patterns, generic records at the subject's instantiated types, runtime identity test only when the subject is not
+  statically the record) with irrefutable record patterns counting as exhaustive (`FLET1248`); per-arm narrowing of a
+  variable subject (variant/record patterns narrow `Any` and nullable subjects, non-null literals and arms after a
+  `null` arm remove absence) and nullable enum/record subjects exhaustive once `null` is covered; VM/IL differential
+  tests
+- [x] Enum exports and imports across source modules (`export enum`, `import m.{ Direction }`, `include m as alias`
+  with `alias.Direction.North`), plain, payload and generic enums, both spellings naming one type; two different enums
+  with one declared name visible in a module are refused (`FLET1310`), since enum runtime identity is the declared
+  name; VM/IL differential test
 - [x] Top-level functions, forward calls, recursion, mutual recursion, and implicit Void returns
 - [x] Block and expression lambdas, nested named functions with self-recursion, and top-level function values
 - [x] Shared capture cells, transitive captures, fresh `for` iteration bindings, and function values surviving returns
@@ -330,11 +354,32 @@ Primary evidence: `Froglet.InterfaceModel`, `Froglet/Hosting`, `Froglet/Standard
   cached in the generated module; the C backend declares prototypes, calls directly and reports what to link
 - [x] C backend numeric width conversions: lossless widenings as casts, checked narrowings failing with the VM's
   `FLET2005`; calls to `Void` functions
+- [x] Exact-width lists (`List<Float32>`, `List<UInt8>`, `List<Int32>`…) as `T *` + `size_t`, and records of
+  exact-width fields (`Color { r, g, b, a: UInt8 }`, `Vec3f { x, y, z: Float32 }`) by value; natively stored at their
+  own width in list arrays, record cells and value structs, with the VM's range contracts on writes (`FLET2005`)
+  and `FLET2003` for a native `UInt64` above `Int64.MaxValue`
 - [x] Differential VM / IL / native C tests over libm and a C library compiled during the test, including stack-passed
   arguments of mixed widths
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.Externs.cs`, `Froglet/Runtime/FletExternCalls.cs`,
 `Froglet/Hosting/FletNativeLibraries.cs`, and `Tests/Froglet.Tests/ExternFunctionTests.cs`; specification §14.6.
+
+## HTTP Server Module
+
+- [x] `http` native module with `HttpServer`, `HttpRequest`, `HttpResponse` and `escapeHtml`, and its physical
+  `Froglet/Interfaces/http.fleti` contract asserted equal to the generator's output
+- [x] Route handlers as Froglet function values (`get`, `post`, `route`, `notFound`), with `{name}` path parameters
+- [x] Request method, decoded path, query, headers, path parameters, UTF-8 body and URL-encoded form; response
+  status, headers, text, HTML and JSON encoding of `Map`, `List`, records and scalars
+- [x] Threading contract kept: sockets on thread-pool threads, every handler on the thread that drains the host
+  scheduler, through `IFletCallbackInvoker.InvokeFunctionValue` on the VM and on typed IL
+- [x] Strict HTTP/1.1 parsing with bounded heads and bodies, timeouts, a connection cap, keep-alive,
+  `Expect: 100-continue`, graceful closes and refused response splitting; loopback binding by default
+- [x] Froglet CLI hosting with a blocking `FletEventLoop`, SIGINT/SIGTERM shutdown, `--port` and `--il`
+- [x] Integration tests over real HTTP on an ephemeral port on both the VM and the IL tier
+
+Primary evidence: `Froglet/StandardLibrary/Http`, `Froglet/Hosting/FletEventLoop.cs`,
+`Examples/Froglet/web_server`, and `Tests/Froglet.Tests/HttpServerTests.cs`.
 
 ## C# Source Generation
 

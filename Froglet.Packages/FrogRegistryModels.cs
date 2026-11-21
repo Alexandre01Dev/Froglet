@@ -38,7 +38,7 @@ public sealed record FrogPublishedVersion(
     public Extensions.FletSemanticVersion SemanticVersion =>
         Extensions.FletSemanticVersion.TryParse(Version, out Extensions.FletSemanticVersion parsed)
             ? parsed
-            : throw new FormatException($"Version invalide « {Version} ».");
+            : throw new FormatException($"Invalid version '{Version}'.");
 }
 
 /// <summary>One search result: a package and its latest version.</summary>
@@ -80,14 +80,14 @@ internal static class FrogJson
 
     public static FrogPackageIndex ReadIndex(ReadOnlySpan<byte> json) =>
         JsonSerializer.Deserialize(json, FrogJsonContext.Default.FrogPackageIndex) ??
-        throw new FrogPackageException("Index de paquet vide.");
+        throw new FrogPackageException("Empty package index.");
 
     public static FrogSearchHit[] ReadHits(ReadOnlySpan<byte> json) =>
         JsonSerializer.Deserialize(json, FrogJsonContext.Default.FrogSearchHitArray) ?? [];
 
     public static FrogPublishedVersion ReadVersion(ReadOnlySpan<byte> json) =>
         JsonSerializer.Deserialize(json, FrogJsonContext.Default.FrogPublishedVersion) ??
-        throw new FrogPackageException("Réponse de publication vide.");
+        throw new FrogPackageException("Empty publish response.");
 
     public static string? ReadError(ReadOnlySpan<byte> json)
     {
@@ -108,7 +108,7 @@ internal static class FrogJson
     }
 }
 
-/// <summary>A package operation failed for a reason worth showing to the user as is (in French).</summary>
+/// <summary>A package operation failed for a reason worth showing to the user as is.</summary>
 public class FrogPackageException : Exception
 {
     public FrogPackageException(string message, string? hint = null) : base(message) => Hint = hint;

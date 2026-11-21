@@ -12,7 +12,7 @@ namespace Froglet.Packages;
 /// <item><term><c>GET  v1/search?q={text}</c></term><description>search hits (JSON array)</description></item>
 /// <item><term><c>PUT  v1/packages</c></term><description>publish; body = archive, <c>Authorization: Bearer</c> when the server has a token</description></item>
 /// </list>
-/// Errors carry <c>{"error": "…"}</c> with a French message meant for the user.
+/// Errors carry <c>{"error": "…"}</c> with a message meant for the user.
 /// </summary>
 public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
 {
@@ -46,7 +46,7 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         using HttpResponseMessage response = await Send(HttpMethod.Get, $"v1/packages/{name}/{version}.zip", null, null,
             cancellationToken);
         if (response.StatusCode == HttpStatusCode.NotFound)
-            throw new FrogPackageException($"L'archive de {name} {version} est introuvable sur {Location}.");
+            throw new FrogPackageException($"The archive of {name} {version} is not on {Location}.");
         return await Read(response, cancellationToken);
     }
 
@@ -77,12 +77,12 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         }
         catch (HttpRequestException exception)
         {
-            throw new FrogPackageException($"Le registre {Location} est injoignable : {exception.Message}", exception,
-                "Vérifiez l'adresse du registre ou lancez-en un en local : frog registry serve");
+            throw new FrogPackageException($"The registry {Location} is unreachable: {exception.Message}", exception,
+                "Check the registry address, or run one locally: frog registry serve");
         }
         catch (TaskCanceledException exception) when (!cancellationToken.IsCancellationRequested)
         {
-            throw new FrogPackageException($"Le registre {Location} ne répond pas.", exception);
+            throw new FrogPackageException($"The registry {Location} does not answer.", exception);
         }
     }
 
@@ -91,11 +91,11 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         byte[] body = await response.Content.ReadAsByteArrayAsync(cancellationToken).ConfigureAwait(false);
         if (response.IsSuccessStatusCode)
             return body;
-        string message = FrogJson.ReadError(body) ?? $"réponse HTTP {(int)response.StatusCode}";
+        string message = FrogJson.ReadError(body) ?? $"HTTP status {(int)response.StatusCode}";
         string? hint = response.StatusCode == HttpStatusCode.Unauthorized
-            ? "Passez le jeton du registre avec --token ou la variable FROG_TOKEN."
+            ? "Pass the registry token with --token or the FROG_TOKEN variable."
             : null;
-        throw new FrogPackageException($"{Location} : {message}", hint);
+        throw new FrogPackageException($"{Location}: {message}", hint);
     }
 
     public void Dispose() => _client.Dispose();

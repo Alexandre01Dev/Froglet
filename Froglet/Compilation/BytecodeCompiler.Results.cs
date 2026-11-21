@@ -1,4 +1,5 @@
 using Froglet.Bytecode;
+using Froglet.Compilation.Semantics;
 using Froglet.Runtime;
 using Froglet.Syntax;
 
@@ -158,9 +159,9 @@ internal sealed partial class BytecodeCompiler
     private static string GetMatchEnumTypeName(string typeName) =>
         FletTypeFacts.TryGetResultTypes(typeName, out _, out _)
             ? FletTypeFacts.Result
-            : FletTypeFacts.GetNonNullableTypeName(typeName);
+            : GenericTypeNames.GetBaseName(typeName);
 
-    private static string GetResultPayloadType(EnumBuilder enumBuilder, FletEnumVariantDefinition variant,
+    private string GetResultPayloadType(EnumBuilder enumBuilder, FletEnumVariantDefinition variant,
         int payloadIndex, string? subjectType)
     {
         if (enumBuilder.IsBuiltInResult && subjectType is not null &&
@@ -169,6 +170,6 @@ internal sealed partial class BytecodeCompiler
             return variant.Name == "Ok" ? successType : errorType;
         }
 
-        return variant.PayloadTypes[payloadIndex];
+        return GetEnumPayloadType(enumBuilder, variant, payloadIndex, subjectType);
     }
 }

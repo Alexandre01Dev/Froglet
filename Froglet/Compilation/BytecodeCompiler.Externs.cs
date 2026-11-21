@@ -146,7 +146,7 @@ internal sealed partial class BytecodeCompiler
             {
                 Report("FLET1852",
                     $"Extern parameter '{parameter.Identifier.Text}' is a '{typeName}'; a list crosses the C ABI " +
-                    "as a pointer to its own storage, which exists for List<Int>, List<Float> and List<Bool>.",
+                    "as a pointer to its own storage, which exists for a List of Bool or of a number type.",
                     parameter.Type?.Span ?? parameter.Span);
                 valid = false;
                 continue;
@@ -192,8 +192,8 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>
-    /// A record crossing by value: a C struct of its fields, which exists when every field is an Int, a Float
-    /// or a Bool — the record layouts every backend already holds as a plain struct of C scalars. The field
+    /// A record crossing by value: a C struct of its fields, which exists when every field is a Bool or a
+    /// number type of any width — each a C scalar of that width, as every backend lays the struct out. The field
     /// types are read from the record's declaration, so an extern may be written before the record it uses.
     /// </summary>
     /// <returns>Whether <paramref name="typeName"/> named a record that crosses by value.</returns>
@@ -212,8 +212,8 @@ internal sealed partial class BytecodeCompiler
             {
                 Report("FLET1852",
                     $"Record '{record.Name}' cannot cross the C ABI: its field '{field.Identifier.Text}' is " +
-                    $"'{field.Type.Name}', and a record passes as a C struct only when every field is an Int, a " +
-                    "Float or a Bool.",
+                    $"'{field.Type.Name}', and a record passes as a C struct only when every field is a Bool or " +
+                    "a number type, such as Int32, UInt8 or Float32.",
                     span);
                 refused = true;
                 return false;

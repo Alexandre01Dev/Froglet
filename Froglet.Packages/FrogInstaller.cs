@@ -17,7 +17,7 @@ public interface IFrogProgress
 {
     /// <param name="phase">The current stage.</param>
     /// <param name="fraction">Progress inside the stage, from 0 to 1.</param>
-    /// <param name="detail">What is happening right now, in French (a package name, a size…).</param>
+    /// <param name="detail">What is happening right now (a package name, a size…).</param>
     void Report(FrogPhase phase, double fraction, string detail);
 }
 
@@ -89,7 +89,7 @@ public static class FrogInstaller
                 }
             }
 
-            request.Progress?.Report(FrogPhase.Resolve, 0, "lecture du registre");
+            request.Progress?.Report(FrogPhase.Resolve, 0, "reading the registry");
             FrogResolution resolution = await FrogResolver.ResolveAsync(roots, request.Registry, new FrogResolveOptions
             {
                 Preferred = preferred,
@@ -97,12 +97,12 @@ public static class FrogInstaller
                     request.Progress?.Report(FrogPhase.Resolve, Math.Min(0.95, read / (double)Math.Max(known + 1, 2)), name)
             }, cancellationToken).ConfigureAwait(false);
             target = resolution.ToLock();
-            request.Progress?.Report(FrogPhase.Resolve, 1, FrogFormat.Count(target.Packages.Count, "paquet", "paquets"));
+            request.Progress?.Report(FrogPhase.Resolve, 1, FrogFormat.Count(target.Packages.Count, "package", "packages"));
         }
         else
         {
             target = current!;
-            request.Progress?.Report(FrogPhase.Resolve, 1, "verrou à jour");
+            request.Progress?.Report(FrogPhase.Resolve, 1, "lock up to date");
         }
 
         byte[] targetBytes = target.ToBytes();
@@ -111,9 +111,9 @@ public static class FrogInstaller
         {
             throw new FrogPackageException(
                 current is null
-                    ? $"Aucun {FletPackageLayout.LockFileName} alors que --frozen l'exige."
-                    : $"{FletPackageLayout.LockFileName} n'est plus à jour avec froglet.fletproj, et --frozen interdit de le modifier.",
-                "Lancez « frog install » sans --frozen, puis versionnez le nouveau verrou.");
+                    ? $"There is no {FletPackageLayout.LockFileName}, and --frozen requires one."
+                    : $"{FletPackageLayout.LockFileName} is out of date with froglet.fletproj, and --frozen forbids changing it.",
+                "Run 'frog install' without --frozen, then commit the new lock.");
         }
 
         Dictionary<string, string> state = ReadState(project);
@@ -139,9 +139,9 @@ public static class FrogInstaller
                 if (actual != package.Integrity)
                 {
                     throw new FrogPackageException(
-                        $"L'empreinte de {package.Name} {package.Version} ne correspond pas : le registre a servi " +
-                        $"{actual[..19]}…, le verrou attend {package.Integrity[..19]}….",
-                        "Le paquet a peut-être été altéré. Si vous faites confiance au registre, lancez : frog update " + package.Name);
+                        $"The integrity of {package.Name} {package.Version} does not match: the registry served " +
+                        $"{actual[..19]}…, the lock expects {package.Integrity[..19]}….",
+                        "The package may have been tampered with. If you trust the registry, run: frog update " + package.Name);
                 }
                 request.Cache.Write(package.Integrity, archive);
                 downloaded++;
@@ -178,7 +178,7 @@ public static class FrogInstaller
         WriteState(project, state);
         if (lockChanges)
             WriteAtomically(project.LockPath, targetBytes);
-        request.Progress?.Report(FrogPhase.Install, 1, "terminé");
+        request.Progress?.Report(FrogPhase.Install, 1, "done");
 
         foreach (FletLockedLibrary package in target.Packages)
             warnings.AddRange(NativeWarnings(project, package));
@@ -206,7 +206,7 @@ public static class FrogInstaller
         {
             Directory.Delete(folder, recursive: true);
             throw new FrogPackageException(
-                $"L'archive de {package.Name} {package.Version} déclare {metadata?.Name ?? "?"} {metadata?.Version?.ToString() ?? "?"}.");
+                $"The archive of {package.Name} {package.Version} declares {metadata?.Name ?? "?"} {metadata?.Version?.ToString() ?? "?"}.");
         }
     }
 
@@ -226,12 +226,12 @@ public static class FrogInstaller
             FletNativeLibrary? here = library.FirstOrDefault(entry => entry.Platform == platform);
             if (here is null)
             {
-                yield return $"{package.Name} ne fournit pas la bibliothèque native « {library.Key} » pour {platform} " +
-                    $"(seulement {string.Join(", ", library.Select(entry => entry.Platform))}).";
+                yield return $"{package.Name} ships no native library '{library.Key}' for {platform} " +
+                    $"(only {string.Join(", ", library.Select(entry => entry.Platform))}).";
             }
             else if (!File.Exists(Path.Combine(folder, here.Path)))
             {
-                yield return $"{package.Name} déclare « {here.Path} » pour {platform}, mais le fichier est absent du paquet.";
+                yield return $"{package.Name} declares '{here.Path}' for {platform}, but the file is missing from the package.";
             }
         }
     }
@@ -313,8 +313,8 @@ public static class FrogPublisher
         if (package.Name is null || package.Version is null)
         {
             throw new FrogPackageException(
-                "Ce projet n'est pas encore une bibliothèque : il lui faut « name » et « version » dans froglet.fletproj.",
-                "Ajoutez par exemple les lignes « name mon_paquet » et « version 0.1.0 ».");
+                "This project is not a library yet: it needs 'name' and 'version' lines in froglet.fletproj.",
+                "Add for example the lines 'name my_package' and 'version 0.1.0'.");
         }
 
         bool rootModule = File.Exists(Path.Combine(project.Directory, package.Name + ".flet"));
@@ -322,22 +322,22 @@ public static class FrogPublisher
         if (!rootModule && !rootFolder)
         {
             throw new FrogPackageException(
-                $"Un paquet « {package.Name} » expose ses modules sous son nom : il faut {package.Name}.flet " +
-                $"ou un dossier {package.Name}/ à la racine du projet.",
-                $"Les utilisateurs écriront « import {package.Name}.{{…}} » : créez {package.Name}.flet avec vos exports.");
+                $"A package named '{package.Name}' exposes its modules under its name: it needs {package.Name}.flet " +
+                $"or a {package.Name}/ folder at the project root.",
+                $"Users will write 'import {package.Name}.{{…}}': create {package.Name}.flet with your exports.");
         }
 
         List<string> warnings = [];
         if (package.FrogletVersion is null)
-            warnings.Add("Aucune ligne « froglet » : ajoutez par exemple « froglet 0.1 » pour annoncer la version du langage visée.");
+            warnings.Add("No 'froglet' line: add for example 'froglet 0.1' to state the language version the package targets.");
         if (package.Description is null)
-            warnings.Add("Aucune « description » : elle s'affiche dans frog search.");
+            warnings.Add("No 'description': it is what frog search shows.");
         if (package.License is null)
-            warnings.Add("Aucune « license » : précisez-la pour que d'autres puissent réutiliser le paquet.");
+            warnings.Add("No 'license': state one so others can reuse the package.");
         foreach (FletNativeLibrary native in package.NativeLibraries)
         {
             if (!File.Exists(Path.Combine(project.Directory, native.Path)))
-                warnings.Add($"La bibliothèque native « {native.Path} » ({native.Platform}) est déclarée mais absente.");
+                warnings.Add($"The native library '{native.Path}' ({native.Platform}) is declared but missing.");
         }
 
         byte[] archive = FrogArchive.Pack(project.Directory);
