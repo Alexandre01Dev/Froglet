@@ -359,6 +359,320 @@ public sealed class CBackendObjectTests
         }
     }
 
+    [Theory]
+    // A list of strings: stored, iterated, searched by content, overwritten, removed, displayed and cleared.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            if (iterations < 5) {
+                return 0;
+            }
+            List<String> words = [];
+            Int index = 0;
+            while (index < iterations) {
+                words.add("w" + str(index));
+                index += 1;
+            }
+            Int total = 0;
+            for (word in words) {
+                total += word.length;
+            }
+            if (words.contains("w3")) {
+                total += 1000;
+            }
+            if (words.contains("absent")) {
+                total += 7;
+            }
+            words.removeAt(0);
+            words[0] = "replaced";
+            total += words[0].length + words.length * 10;
+            total += str(words).length * 100000;
+            words.clear();
+            return total + words.length;
+        }
+        """, 12)]
+    // Lists of lists: each row is a list the outer list holds a count on.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            if (iterations < 5) {
+                return 0;
+            }
+            List<List<Int>> rows = [];
+            Int index = 0;
+            while (index < iterations) {
+                List<Int> row = [];
+                row.add(index);
+                row.add(index * 2);
+                rows.add(row);
+                index += 1;
+            }
+            Int total = 0;
+            for (row in rows) {
+                total += row[0] + row[1];
+            }
+            rows[0].add(5);
+            total += rows[0].length * 100;
+            rows.removeAt(1);
+            return total + rows.length + str(rows).length * 10000;
+        }
+        """, 9)]
+    // A list of function values, one closure per iteration, each over its own capture.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<fun(Int): Int> steps = [];
+            Int index = 0;
+            while (index < 4) {
+                Int k = index;
+                steps.add(fun(x: Int): Int => x * k + 1);
+                index += 1;
+            }
+            Int total = 0;
+            for (step in steps) {
+                total += step(iterations);
+            }
+            return total + str(steps[0]).length * 1000;
+        }
+        """, 21)]
+    // Strings in object fields, and objects in a map and a list at once.
+    [InlineData("""
+        class Node {
+            var name: String = "";
+            var weight: Int = 0;
+        }
+        fun kernel(iterations: Int): Int {
+            Map<String, Node> byName = Map<String, Node>();
+            List<Node> nodes = [];
+            Int index = 0;
+            while (index < iterations) {
+                Node node = Node();
+                node.name = "n" + str(index % 7);
+                node.weight = index;
+                byName[node.name] = node;
+                nodes.add(node);
+                index += 1;
+            }
+            Int total = 0;
+            for (node in nodes) {
+                total += byName[node.name].weight + node.name.length;
+            }
+            return total + byName.length * 1000;
+        }
+        """, 30)]
+    // removeAt, pop and last hand the element back, from a local's list and from a list inside a list; pop
+    // on an empty list is FLET2507.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            if (iterations < 5) {
+                return 0;
+            }
+            List<String> words = [];
+            List<List<String>> groups = [];
+            Int index = 0;
+            while (index < iterations) {
+                words.add("w" + str(index));
+                List<String> group = [];
+                group.add("g" + str(index));
+                group.add("h" + str(index * 10));
+                groups.add(group);
+                index += 1;
+            }
+            String removed = words.removeAt(1);
+            String popped = words.pop();
+            String last = words.last;
+            Int total = removed.length * 1000 + popped.length * 100 + last.length * 10 + words.length;
+            String inner = groups[2].pop();
+            String first = groups[3].removeAt(0);
+            total += inner.length * 100000 + first.length * 1000000;
+            for (group in groups) {
+                total += group.length;
+            }
+            List<Int> numbers = [];
+            numbers.add(4);
+            total += numbers.pop();
+            if (iterations > 100) {
+                numbers.pop();
+            }
+            return total + groups.last.length;
+        }
+        """, 12)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            if (iterations < 5) {
+                return 0;
+            }
+            List<String> words = [];
+            List<List<String>> groups = [];
+            Int index = 0;
+            while (index < iterations) {
+                words.add("w" + str(index));
+                List<String> group = [];
+                group.add("g" + str(index));
+                group.add("h" + str(index * 10));
+                groups.add(group);
+                index += 1;
+            }
+            String removed = words.removeAt(1);
+            String popped = words.pop();
+            String last = words.last;
+            Int total = removed.length * 1000 + popped.length * 100 + last.length * 10 + words.length;
+            String inner = groups[2].pop();
+            String first = groups[3].removeAt(0);
+            total += inner.length * 100000 + first.length * 1000000;
+            for (group in groups) {
+                total += group.length;
+            }
+            List<Int> numbers = [];
+            numbers.add(4);
+            total += numbers.pop();
+            if (iterations > 100) {
+                numbers.pop();
+            }
+            return total + groups.last.length;
+        }
+        """, 120)]
+    // Slices of lists of references: a copy kept past its source, and a view only read in a loop.
+    [InlineData("""
+        class Node { var weight: Int = 0; }
+        fun kernel(iterations: Int): Int {
+            if (iterations < 5) {
+                return 0;
+            }
+            List<String> words = [];
+            List<Node> nodes = [];
+            Int index = 0;
+            while (index < iterations) {
+                words.add("w" + str(index));
+                Node node = Node();
+                node.weight = index;
+                nodes.add(node);
+                index += 1;
+            }
+            List<String> kept = words[1:4];
+            List<Node> everyOther = nodes[::2];
+            words.clear();
+            nodes.clear();
+            Int total = kept.length * 100 + kept[0].length;
+            for (node in everyOther) {
+                total += node.weight;
+            }
+            Int seen = 0;
+            for (word in kept[1:]) {
+                seen += word.length;
+            }
+            return total + seen * 1000;
+        }
+        """, 11)]
+    // contains and indexOf run the elements' `equals` hook, each element the receiver, as FletList does.
+    [InlineData("""
+        class Point {
+            var x: Int = 0;
+            fun equals(other: Point): Bool { return this.x == other.x; }
+            fun hashCode(): Int { return this.x; }
+        }
+        fun kernel(iterations: Int): Int {
+            List<Point> points = [];
+            Int index = 0;
+            while (index < iterations) {
+                Point p = Point();
+                p.x = index * 2;
+                points.add(p);
+                index += 1;
+            }
+            Point probe = Point();
+            probe.x = 6;
+            Int total = points.indexOf(probe) * 10;
+            probe.x = 7;
+            if (points.contains(probe)) {
+                total += 1000;
+            }
+            return total;
+        }
+        """, 8)]
+    // A map stored in a map of dynamic values, and a map displayed while it holds itself: the cycle
+    // collector frees what counts could not, and the display shows FletValueDisplayContext's markers.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Map m = { a: 1 };
+            Map inner = { b: 2 };
+            m["inner"] = inner;
+            Map<String, Any> loop = Map<String, Any>();
+            loop["self"] = loop;
+            loop["n"] = iterations;
+            Map<String, Any> outer = Map<String, Any>();
+            outer["loop"] = loop;
+            outer["again"] = loop;
+            return m.length + iterations + str(loop).length * 1000 + str(outer).length * 1000000;
+        }
+        """, 3)]
+    public void ListsOfReferencesAgreeWithTheVirtualMachine(string source, long argument) =>
+        AssertAgrees(source, argument);
+
+    [Fact]
+    public void ACycleThroughAMapIsReclaimed()
+    {
+        // Two objects holding each other through the maps in their fields, and a map holding itself: maps
+        // are on the cyclic partition once they can hold an object or any value.
+        (string answer, string counters) = Run("""
+            class Node {
+                var value: Int = 0;
+                var children: Map<String, Node>? = null;
+            }
+            fun kernel(iterations: Int): Int {
+                Int total = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    Node a = Node();
+                    Node b = Node();
+                    Map<String, Node> fromA = Map<String, Node>();
+                    Map<String, Node> fromB = Map<String, Node>();
+                    fromA["b"] = b;
+                    fromB["a"] = a;
+                    a.children = fromA;
+                    b.children = fromB;
+                    a.value = index;
+                    Map<String, Any> loop = Map<String, Any>();
+                    loop["self"] = loop;
+                    loop["value"] = index;
+                    total += a.value + loop.length;
+                    index += 1;
+                }
+                return total;
+            }
+            """, 6000);
+        Assert.Equal("ok 18009000", answer);
+        Assert.Contains("live=0", counters);
+        Assert.DoesNotContain("collections=0", counters);
+    }
+
+    [Theory]
+    // The virtual machine displays a class instance with its identity number, which C does not keep.
+    [InlineData("""
+        class Box { var value: Int = 0; }
+        fun kernel(iterations: Int): Int {
+            Box box = Box();
+            return str(box).length + iterations;
+        }
+        """)]
+    // A key of any kind is hashed and compared by identity natively; the VM would call the hooks.
+    [InlineData("""
+        class Point {
+            var x: Int = 0;
+            fun equals(other: Point): Bool { return this.x == other.x; }
+            fun hashCode(): Int { return this.x; }
+        }
+        fun kernel(iterations: Int): Int {
+            Map<Point, Int> seen = Map<Point, Int>();
+            Point p = Point();
+            seen[p] = iterations;
+            return seen.length;
+        }
+        """)]
+    public void WhatTheRuntimeCannotDoExactlyIsRefused(string source)
+    {
+        FletCCompilationResult emitted = new FletCCompiler(Compile(source), Host).CompileFunction("kernel");
+        Assert.False(emitted.IsSuccess);
+        Assert.Equal("FLETC1511", emitted.FailureReason?.Code);
+    }
+
     [Fact]
     public void ATwoObjectCycleIsReclaimed()
     {

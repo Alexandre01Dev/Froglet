@@ -1248,6 +1248,8 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
 #define FROGLET_LIST_INDEX "FLET2501"
 #define FROGLET_LIST_MODIFIED "FLET2504"
 #define FROGLET_LIST_REMOVE_INDEX "FLET3002"
+/* pop() and last on an empty list. */
+#define FROGLET_LIST_EMPTY "FLET2507"
 #define FROGLET_ITERATION_INDEX "FLET9022"
 
 /*
@@ -2044,6 +2046,23 @@ FROGLET_MAYBE_UNUSED static bool froglet_equals_hooked(FrogletValue left, Frogle
             return false;
     }
     return true;
+}
+
+/* The first element equal to the value under the unit's `equals` hooks, each element the receiver as in
+ * FletList.IndexOf, or -1; a hook that fails stops the search. A hook can change the list, so its items and
+ * count are read again for every element, and the element compared is held until its hook returns. */
+FROGLET_MAYBE_UNUSED static int64_t froglet_list_index_of_hooked(
+        const FrogletList *list, FrogletValue value, FrogletStatus *status) {
+    for (int64_t index = 0; index < list->count; index++) {
+        FrogletValue item = froglet_retain(((const FrogletValue *)list->items)[index]);
+        bool equal = froglet_equals_hooked(item, value, status);
+        froglet_release(&item);
+        if (froglet_failed(status))
+            return -1;
+        if (equal)
+            return index;
+    }
+    return -1;
 }
 
 /*

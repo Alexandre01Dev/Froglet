@@ -97,6 +97,10 @@ internal sealed partial class CFunctionEmitter
     /// </summary>
     private bool CanReachMap(IlValueType type, int depth = 0)
     {
+        // native-objects: with the object model, a map that can be on a cycle is marked and traced by the cycle
+        // collector, which frees one that reaches itself; display shows it as the virtual machine does.
+        if (objects is not null)
+            return false;
         if (depth > 8)
             return true;
         if (type.IsString || type.IsBoolean || type.IsNumeric || type.IsNull)

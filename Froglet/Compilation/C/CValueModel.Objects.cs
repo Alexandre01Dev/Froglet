@@ -19,6 +19,11 @@ internal static partial class CValueModel
             return null;
         if (FletTypeFacts.IsFunctionType(typeName))
             return "FrogletValue";
+        // A nullable list or map — a field set later, say — is null or the collection, held as a dynamic value;
+        // every operation on one wants the collection, which a check or the flow typing makes it first.
+        if (typeName.Length > 1 && typeName.EndsWith('?') &&
+            (TryGetMapLayout(module, typeName[..^1]) is not null || TryGetListElement(module, typeName[..^1]) is not null))
+            return "FrogletValue";
         if (CObjectModel.TryResolveClass(module, typeName) is not { } definition)
             return null;
         if (!definition.IsStruct)
@@ -51,7 +56,9 @@ internal static partial class CValueModel
         // into the literal: a List<Any> of references would stand in the way of that, and is not needed.
         if (element is FletTypeFacts.Any or FletTypeFacts.Any + "?")
             return null;
-        IlValueType elementType = IlValueType.FromDynamic(element);
+        // A String element is read back as a String: the list only ever holds strings, every store into it
+        // having been checked, so an element needs no check of its kind on the way out.
+        IlValueType elementType = element == FletTypeFacts.String ? IlValueType.String : IlValueType.FromDynamic(element);
         if (TryGetCType(module, elementType) != "FrogletValue")
             return null;
         System.Text.StringBuilder name = new("flet_list_value_");

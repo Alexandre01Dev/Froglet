@@ -318,15 +318,9 @@ internal sealed partial class CFunctionEmitter
         out FletCFallbackReason? reason)
     {
         if (!TryPeek(state, depth - 2, out string? left, out reason) ||
-            !TryPeek(state, depth - 1, out string? right, out reason))
+            !TryPeek(state, depth - 1, out string? right, out reason) ||
+            !TryUseEqualsHooks(out reason))
             return false;
-        // Every class with a hook gets its table, wherever it is first named.
-        foreach (FletClass definition in module.Classes)
-        {
-            if (definition.FindMethod("equals") is not null && !definition.IsInterface && !definition.IsAbstract &&
-                !definition.IsStruct && !TryGetClass(definition.Id, out _, out reason))
-                return false;
-        }
         string flag = $"e{index}";
         Declare(flag, "bool", owned: false);
         _body.Append("    ").Append(flag).Append(" = froglet_equals_hooked(").Append(left).Append(", ").Append(right)
@@ -338,6 +332,37 @@ internal sealed partial class CFunctionEmitter
     }
 
     private bool HasEqualityHooks => module.Classes.Any(definition => definition.FindMethod("equals") is not null);
+
+    /// <summary>Every class with an `equals` hook gets its table, wherever it is first named.</summary>
+    private bool TryUseEqualsHooks(out FletCFallbackReason? reason)
+    {
+        reason = null;
+        foreach (FletClass definition in module.Classes)
+        {
+            if (definition.FindMethod("equals") is not null && !definition.IsInterface && !definition.IsAbstract &&
+                !definition.IsStruct && !TryGetClass(definition.Id, out _, out reason))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>
+    /// `contains` and `indexOf` on a list of references in a unit where a class defines `equals`: FletList
+    /// compares each element to the value with the element's own Equals, which runs the hook and can fail.
+    /// </summary>
+    private bool TryEmitHookedIndexOf(int index, string list, string value, out string? search,
+        out FletCFallbackReason? reason)
+    {
+        search = null;
+        if (!TryUseEqualsHooks(out reason))
+            return false;
+        search = $"x{index}_found";
+        Declare(search, "int64_t", owned: false);
+        _body.Append("    ").Append(search).Append(" = froglet_list_index_of_hooked(").Append(list).Append(", ")
+            .Append(value).AppendLine(", status);");
+        EmitStatusCheck();
+        return true;
+    }
 
     // ---------------------------------------------------------------------------------------------------
     // Lists of references
@@ -637,6 +662,7 @@ internal sealed partial class CFunctionEmitter
             (FletValueKind.Integer, "FrogletValue") => $"froglet_from_i64({CObjectModel.Literal(constant.AsInteger())})",
             (FletValueKind.Float, "FrogletValue") => $"froglet_from_f64({RenderDouble(constant.AsFloat())})",
             (FletValueKind.Bool, "FrogletValue") => $"froglet_from_bool({(constant.AsBoolean() ? "true" : "false")})",
+            (FletValueKind.String, "FrogletValue") => FieldDefaultText(definition, fieldIndex, constant.AsString()),
             _ => null
         };
         if (value is null)
@@ -645,6 +671,14 @@ internal sealed partial class CFunctionEmitter
             return false;
         }
         return true;
+    }
+
+    /// <summary>A String default as a static literal, which an immortal count keeps from ever being freed.</summary>
+    private string FieldDefaultText(FletClass definition, int fieldIndex, string text)
+    {
+        string name = $"flet_text_default_{definition.Id}_{fieldIndex}";
+        _unitDefinitions.TryAdd(name, CValueModel.RenderTextLiteral(name, text));
+        return $"froglet_from_text(&{name}.header)";
     }
 
     private static string RenderDouble(double value)
@@ -738,7 +772,7 @@ internal sealed partial class CFunctionEmitter
             return false;
 
         bool needsCheck = contract is not null && IsDynamicValue(valueType) &&
-            !string.Equals(valueType.DynamicTypeName, contract, StringComparison.Ordinal) &&
+            !StaticallySatisfies(valueType, contract) &&
             contract != FletTypeFacts.Any + "?";
         if (needsCheck)
         {
@@ -958,6 +992,9 @@ internal sealed partial class CFunctionEmitter
         if (string.Equals(source.DynamicTypeName, contract, StringComparison.Ordinal))
             return true;
         string target = contract.EndsWith('?') ? contract[..^1] : contract;
+        // A value statically of a type satisfies that type made nullable: a map stored in a `Map<K, V>?` field.
+        if (contract.EndsWith('?') && string.Equals(source.DynamicTypeName, target, StringComparison.Ordinal))
+            return true;
         if (CObjectModel.TryResolveClass(module, source.DynamicTypeName) is not { IsStruct: false } sourceClass ||
             source.DynamicTypeName!.EndsWith('?') && !contract.EndsWith('?'))
             return false;

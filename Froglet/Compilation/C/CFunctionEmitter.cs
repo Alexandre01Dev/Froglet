@@ -1690,18 +1690,48 @@ internal sealed partial class CFunctionEmitter(
         string name = module.Constants[instruction.Operand].Kind == FletValueKind.String
             ? module.Constants[instruction.Operand].AsString()
             : string.Empty;
-        if (name != "length" || !TryGetListAt(state, depth - 1, out _))
+        if (name is not ("length" or "last") || !TryGetListAt(state, depth - 1, out CValueModel.ListElement? element))
         {
             reason = UnsupportedList($"the property '{name}' on '{Effective(state, depth - 1).DisplayName}'");
             return false;
         }
         if (!TryPeek(state, depth - 1, out string? list, out reason))
             return false;
+        if (name == "last")
+        {
+            // FletList's last: FLET2507 on an empty list, else the element at count - 1.
+            _body.Append("    if (").Append(ListOf(list!)).AppendLine("->count == 0) {");
+            _body.AppendLine("        froglet_fail(status, FROGLET_LIST_EMPTY, \"last requires a non-empty List.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+            string slot = $"g{index}";
+            Declare(slot, "int64_t", owned: false);
+            _body.Append("    ").Append(slot).Append(" = ").Append(ListOf(list!)).AppendLine("->count - 1;");
+            return TryPushElement(index, depth - 1, list!, slot, element!, out reason);
+        }
         ForgetSlot(depth - 1);
         string count = _loops.LengthReadLocal(index) is { } local && _loops.CountHolder(index, local) is { } loop
             ? HoistedCountName(loop, local)
             : $"{ListOf(list!)}->count";
         return TryStore(index, depth - 1, count, IntegerType, owned: false, out reason);
+    }
+
+    /// <summary>
+    /// Pushes the element at a checked position, then closes the gap over it. The element is read out first;
+    /// the list is pinned before that, since for a list of references the element and the list are both
+    /// dynamic values and the pushed element may take the slot the list's own expression names.
+    /// </summary>
+    private bool TryEmitListRemoval(int index, int receiverDepth, string list, string slot,
+        CValueModel.ListElement element, out FletCFallbackReason? reason)
+    {
+        string pinned = $"x{index}_list";
+        Declare(pinned, "FrogletList *", owned: false);
+        _body.Append("    ").Append(pinned).Append(" = ").Append(ListOf(list)).AppendLine(";");
+        if (!TryPushElement(index, receiverDepth, list, slot, element, out reason))
+            return false;
+        _body.Append(element.HoldsReferences ? "    froglet_list_remove_reference(" : "    froglet_list_remove_slot(")
+            .Append(pinned).Append(", ").Append(slot).AppendLine(");");
+        return true;
     }
 
     private static string HoistedCountName(CLoopFacts.Loop loop, int local) => $"flet_count{loop.Header}_{local}";
@@ -1875,25 +1905,37 @@ internal sealed partial class CFunctionEmitter(
                 }
                 string slot = EmitListSlot(index, list!, position!, "FROGLET_LIST_REMOVE_INDEX",
                     "removeAt index must be within the List bounds.");
-                // The element is read out before the gap is closed over it.
-                if (!TryPushElement(index, receiverDepth, list!, slot, element!, out reason))
-                    return false;
-                _body.Append(element!.HoldsReferences ? "    froglet_list_remove_reference(" : "    froglet_list_remove_slot(")
-                    .Append(ListOf(list!)).Append(", ").Append(slot).AppendLine(");");
-                return true;
+                return TryEmitListRemoval(index, receiverDepth, list!, slot, element!, out reason);
+            }
+
+            case ("pop", 0):
+            {
+                // FletList's pop: FLET2507 on an empty list, else removeAt(count - 1).
+                _body.Append("    if (").Append(ListOf(list!)).AppendLine("->count == 0) {");
+                _body.AppendLine("        froglet_fail(status, FROGLET_LIST_EMPTY, \"pop() requires a non-empty List.\");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+                string slot = $"g{index}";
+                Declare(slot, "int64_t", owned: false);
+                _body.Append("    ").Append(slot).Append(" = ").Append(ListOf(list!)).AppendLine("->count - 1;");
+                return TryEmitListRemoval(index, receiverDepth, list!, slot, element!, out reason);
             }
 
             case ("contains" or "indexOf", 1) when !element!.IsRecord:
             {
                 if (!TryElementValue(state, depth - 1, element, out string? value, out reason, consumer: index))
                     return false;
-                string search = element.HoldsReferences
+                string? search = element.HoldsReferences
                     ? $"froglet_list_index_of_value({ListOf(list!)}, {value})"
                     : $"froglet_list_index_of_{CValueModel.ScalarSuffix(element.CType)!}({ListOf(list!)}, {value})";
+                // native-objects: an `equals` hook in the unit is run by the search, as FletList's Equals runs it.
+                if (element.HoldsReferences && HasEqualityHooks &&
+                    !TryEmitHookedIndexOf(index, ListOf(list!), value!, out search, out reason))
+                    return false;
                 ForgetSlot(receiverDepth);
                 return name == "contains"
                     ? TryStore(index, receiverDepth, $"({search} >= 0)", IlValueType.Boolean, owned: false, out reason)
-                    : TryStore(index, receiverDepth, search, IntegerType, owned: false, out reason);
+                    : TryStore(index, receiverDepth, search!, IntegerType, owned: false, out reason);
             }
 
             default:
@@ -2667,7 +2709,10 @@ internal sealed partial class CFunctionEmitter(
 
         // A conversion makes a new value rather than aliasing the old one, so the result is not a borrow of
         // anything and belongs in the owning slot — where a boxed scalar costs nothing to release anyway.
-        bool isCopy = string.Equals(converted, expression, StringComparison.Ordinal);
+        // native-objects: except between two dynamic values, where it only checks the kind (a String
+        // unboxed from a list's element) and hands back the same reference, uncounted.
+        bool isCopy = string.Equals(converted, expression, StringComparison.Ordinal) ||
+            (cType == "FrogletValue" && CValueModel.TryGetCType(module, expressionType) == "FrogletValue");
         string name = CTypeNames.StackName(depth, cType!, owned: !isCopy);
         Declare(name, cType!, owned: !isCopy && cType == "FrogletValue");
         if (!string.Equals(name, converted, StringComparison.Ordinal))

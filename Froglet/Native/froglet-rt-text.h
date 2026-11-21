@@ -1976,7 +1976,24 @@ typedef struct FrogletDisplay {
     int64_t remaining_elements;
     bool limited;
     FrogletStatus *status;
+    /* native-objects: the lists, maps, records and enums being displayed, outermost first. A value can
+     * hold itself once lists and maps hold references; one met again shows FletValueDisplayContext's marker
+     * instead of its contents. At most one per level of depth, which froglet_display_visit bounds. */
+    const void *active[FROGLET_DISPLAY_DEPTH + 1];
+    int active_count;
 } FrogletDisplay;
+
+/* Whether a composite is not already being displayed; if not, it is now. */
+static inline bool froglet_display_enter(FrogletDisplay *display, const void *cell) {
+    for (int index = 0; index < display->active_count; index++) {
+        if (display->active[index] == cell)
+            return false;
+    }
+    display->active[display->active_count++] = cell;
+    return true;
+}
+
+static inline void froglet_display_leave(FrogletDisplay *display) { display->active_count--; }
 
 static inline void froglet_display_begin(FrogletDisplay *display, FrogletStatus *status) {
     display->text = froglet_text_allocate(32, 0, status);
@@ -1984,6 +2001,7 @@ static inline void froglet_display_begin(FrogletDisplay *display, FrogletStatus 
     display->remaining_elements = FROGLET_DISPLAY_ELEMENTS;
     display->limited = false;
     display->status = status;
+    display->active_count = 0;
 }
 
 /* The rendering as a string the caller owns; an empty one if it could not be built. */
@@ -2248,6 +2266,10 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
                 froglet_display_members(display, definition, (const char *)cell + sizeof(FrogletRecordHeader), depth);
                 return;
             }
+            if (!froglet_display_enter(display, cell)) {
+                froglet_display_append(display, "<cycle>", 7);
+                return;
+            }
             froglet_display_name(display, definition, variant);
             froglet_display_append(display, "(", 1);
             for (int32_t field = 0; field < cell->header.field_count; field++) {
@@ -2259,11 +2281,16 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             }
             if (!display->limited)
                 froglet_display_append(display, ")", 1);
+            froglet_display_leave(display);
             return;
         }
         case FROGLET_LIST: {
             const FrogletList *list = froglet_as_list(value);
             const FrogletListDef *definition = list->definition;
+            if (!froglet_display_enter(display, list)) {
+                froglet_display_append(display, "[...]", 5);
+                return;
+            }
             froglet_display_append(display, "[", 1);
             for (int64_t index = 0; index < list->count && !display->limited; index++) {
                 if (index > 0)
@@ -2274,11 +2301,16 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             }
             if (!display->limited)
                 froglet_display_append(display, "]", 1);
+            froglet_display_leave(display);
             return;
         }
         case FROGLET_MAP: {
             const FrogletMap *map = froglet_as_map(value);
             const FrogletMapDef *definition = map->definition;
+            if (!froglet_display_enter(display, map)) {
+                froglet_display_append(display, "{...}", 5);
+                return;
+            }
             froglet_display_append(display, "{", 1);
             bool first = true;
             for (int64_t slot = 0; slot < map->used; slot++) {
@@ -2302,6 +2334,7 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             }
             if (!display->limited)
                 froglet_display_append(display, "}", 1);
+            froglet_display_leave(display);
             return;
         }
         case FROGLET_FUNCTION:
@@ -2462,6 +2495,11 @@ static inline FrogletValue froglet_list_slice(const FrogletList *source, bool ha
             memcpy(out + (size_t)index * size, items + (size_t)position * size, size);
             position += step;
         }
+    }
+    /* native-objects: the copy holds each element of a list of references too. */
+    if (source->definition->holds_references) {
+        for (int64_t index = 0; index < elements; index++)
+            (void)froglet_retain(((FrogletValue *)(void *)out)[index]);
     }
     list->count = elements;
     return result;
