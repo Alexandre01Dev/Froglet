@@ -575,6 +575,331 @@ public sealed class CLibraryTests(ITestOutputHelper output)
         Assert.Equal(expected, actual);
     }
 
+    /// <summary>
+    /// The ABI from Rust: a crate with no dependency declares the functions in an <c>extern "C"</c> block, mirrors
+    /// the record with <c>#[repr(C)]</c>, links the static library through <c>build.rs</c>, and is built with
+    /// <c>cargo --offline</c> into a temporary target folder; each answer is compared with the virtual machine's.
+    /// </summary>
+    [Fact]
+    public void TheLibraryAnswersFromRustAsTheVirtualMachineDoes()
+    {
+        if (Need(CCompiler(), "C compiler") is not { } compiler ||
+            Need(OperatingSystem.IsWindows() ? null : Find("ar"), "ar (Unix archiver)") is not { } archiver ||
+            Need(Find("cargo"), "cargo (Rust)") is not { } cargo)
+            return;
+        (BytecodeModule module, SyntaxTree tree) = Compile(AbiSource);
+        FletCLibraryResult library = FletCLibrary.Compile(module, tree, "abi", Host, "abi.flet");
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        FletVirtualMachine machine = new(module, Host);
+        Assert.True(machine.Execute().IsSuccess);
+
+        StringBuilder steps = new();
+        List<string> expected = [];
+        void Step(string label, string rust, string vm)
+        {
+            steps.Append("    line(\"").Append(label).Append("\");\n    unsafe { ").Append(rust).AppendLine(" }");
+            expected.Add(label + ": " + vm);
+        }
+        string Vm(string function, Func<FletValue, string> render, bool exact, params FletValue[] arguments)
+        {
+            FletExecutionResult call = machine.InvokeFunction(function, arguments);
+            return call.IsSuccess
+                ? render(call.Value)
+                : $"status 2 {call.Error!.Code}" + (exact ? "|" + call.Error.Message : "");
+        }
+        string text = "héllo, 世界 \U0001F438\u0000!";
+        string bytes = "b\"" + string.Concat(Encoding.UTF8.GetBytes(text).Select(value => $"\\x{value:x2}")) + "\"";
+
+        Step("add", "let mut r: i64 = 0; if report(rt, abi_add(rt, 2, 40, &mut r), false) { print_i64(r); }",
+            Vm("add", value => "ok " + I64(value), false, I(2), I(40)));
+        Step("add overflow", "let mut r: i64 = 0; if report(rt, abi_add(rt, i64::MAX, 1, &mut r), false) { print_i64(r); }",
+            Vm("add", value => "ok " + I64(value), false, I(long.MaxValue), I(1)));
+        Step("half", "let mut r: f64 = 0.0; if report(rt, abi_half(rt, 5.0, &mut r), false) { print_f64(r); }",
+            Vm("half", value => "ok " + F64(value.AsFloat()), false, F(5.0)));
+        Step("both", "let mut r = false; if report(rt, abi_both(rt, true, true, &mut r), false) { println!(\"{}\", r); }",
+            Vm("both", value => "ok " + (value.AsBoolean() ? "true" : "false"), false, FletValue.True, FletValue.True));
+        Step("narrow", "let mut r: i64 = 0; if report(rt, abi_narrow(rt, -100, 65535, -2147483647, &mut r), false) { print_i64(r); }",
+            Vm("narrow", value => "ok " + I64(value), false, I(-100), I(65535), I(-2147483647)));
+        Step("divide by zero", "let mut r: i64 = 0; if report(rt, abi_divide(rt, 1, 0, &mut r), true) { print_i64(r); }",
+            Vm("divide", value => "ok " + I64(value), true, I(1), I(0)));
+        Step("shout", $"let t: &[u8] = {bytes}; let mut r = AbiString {{ utf8: std::ptr::null_mut(), length: 0 }}; " +
+            "if report(rt, abi_shout(rt, t.as_ptr().cast(), t.len(), &mut r), false) { print_text(&mut r); }",
+            Vm("shout", value => "ok " + Hex(value.AsString()), false, FletValue.FromString(text)));
+        Step("move", "let mut r = Point { x: 0, y: 0.0 }; " +
+            "if report(rt, abi_move(rt, Point { x: 3, y: 1.25 }, 4, &mut r), false) { println!(\"{} {:016x}\", r.x, r.y.to_bits()); }",
+            Vm("move", value => "ok " + Point(value), false, PointValue(module, 3, 1.25), I(4)));
+        Step("next", "let mut r: i32 = -1; if report(rt, abi_next(rt, 1, &mut r), false) { println!(\"{}\", r); }",
+            Vm("next", value => "ok " + VariantIndex(module, value).ToString(CultureInfo.InvariantCulture), false,
+                EnumValue("Color", "Green")));
+        Step("parse err", "let mut r: i64 = 0; if report(rt, abi_parse(rt, std::ptr::null(), 0, &mut r), true) { print_i64(r); }",
+            Vm("parse", ResultOk, false, FletValue.FromString("")));
+        Step("boom", "let mut r: i64 = 0; if report(rt, abi_boom(rt, 5, &mut r), true) { print_i64(r); }",
+            Vm("boom", value => "ok " + I64(value), true, I(5)));
+        FletValue counter = machine.InvokeFunction("counter", [I(5)]).Value;
+        Step("counter bump", "let mut r: i64 = 0; if report(rt, abi_counter(rt, 5, &mut counter), false) && " +
+            "report(rt, abi_bump(rt, counter, 2, &mut r), false) { print_i64(r); }",
+            Vm("bump", value => "ok ok " + I64(value), false, counter, I(2)));
+        Step("squares total", "let mut l: *mut Opaque = std::ptr::null_mut(); let mut r: i64 = 0; " +
+            "if report(rt, abi_squares(rt, 10, &mut l), false) && report(rt, abi_total(rt, l, &mut r), false) { print_i64(r); } " +
+            "abi_List_Int_release(l);",
+            Vm("total", value => "ok ok " + I64(value), false, machine.InvokeFunction("squares", [I(10)]).Value));
+        Step("bad utf8", "let t: &[u8] = b\"\\xc0\\x80\"; let mut r = AbiString { utf8: std::ptr::null_mut(), length: 0 }; " +
+            "report(rt, abi_echo(rt, t.as_ptr().cast(), t.len(), &mut r), false);", "status 3 FLETC1517");
+        Step("null handle", "let mut r: i64 = 0; report(rt, abi_bump(rt, std::ptr::null_mut(), 1, &mut r), false);",
+            "status 3 FLETC1517");
+
+        string main = $$"""
+            //! Generated by CLibraryTests: calls the Froglet library "abi" through its C ABI.
+            #![allow(non_snake_case)]
+            use std::ffi::{c_char, CStr};
+
+            #[repr(C)]
+            struct Opaque {
+                _private: [u8; 0],
+            }
+            #[repr(C)]
+            #[derive(Clone, Copy)]
+            struct Point {
+                x: i64,
+                y: f64,
+            }
+            #[repr(C)]
+            struct AbiString {
+                utf8: *mut c_char,
+                length: usize,
+            }
+
+            extern "C" {
+                fn abi_runtime_create(runtime: *mut *mut Opaque) -> i32;
+                fn abi_runtime_destroy(runtime: *mut Opaque);
+                fn abi_error_code(runtime: *const Opaque) -> *const c_char;
+                fn abi_error_message(runtime: *const Opaque) -> *const c_char;
+                fn abi_string_free(string: *mut AbiString);
+                fn abi_debug_live_cells() -> u64;
+                fn abi_add(runtime: *mut Opaque, a: i64, b: i64, result: *mut i64) -> i32;
+                fn abi_half(runtime: *mut Opaque, x: f64, result: *mut f64) -> i32;
+                fn abi_both(runtime: *mut Opaque, a: bool, b: bool, result: *mut bool) -> i32;
+                fn abi_narrow(runtime: *mut Opaque, a: i8, b: u16, c: i32, result: *mut i64) -> i32;
+                fn abi_divide(runtime: *mut Opaque, a: i64, b: i64, result: *mut i64) -> i32;
+                fn abi_shout(runtime: *mut Opaque, text: *const c_char, text_length: usize, result: *mut AbiString) -> i32;
+                fn abi_echo(runtime: *mut Opaque, text: *const c_char, text_length: usize, result: *mut AbiString) -> i32;
+                fn abi_move(runtime: *mut Opaque, p: Point, dx: i64, result: *mut Point) -> i32;
+                fn abi_next(runtime: *mut Opaque, c: i32, result: *mut i32) -> i32;
+                fn abi_parse(runtime: *mut Opaque, text: *const c_char, text_length: usize, result: *mut i64) -> i32;
+                fn abi_boom(runtime: *mut Opaque, n: i64, result: *mut i64) -> i32;
+                fn abi_counter(runtime: *mut Opaque, start: i64, result: *mut *mut Opaque) -> i32;
+                fn abi_bump(runtime: *mut Opaque, c: *mut Opaque, by: i64, result: *mut i64) -> i32;
+                fn abi_Counter_release(handle: *mut Opaque);
+                fn abi_squares(runtime: *mut Opaque, count: i64, result: *mut *mut Opaque) -> i32;
+                fn abi_total(runtime: *mut Opaque, values: *mut Opaque, result: *mut i64) -> i32;
+                fn abi_List_Int_release(handle: *mut Opaque);
+            }
+
+            fn line(label: &str) {
+                print!("{}: ", label);
+            }
+
+            fn text(pointer: *const c_char) -> String {
+                unsafe { CStr::from_ptr(pointer) }.to_string_lossy().into_owned()
+            }
+
+            fn report(runtime: *mut Opaque, status: i32, message: bool) -> bool {
+                if status == 0 {
+                    print!("ok ");
+                    return true;
+                }
+                print!("status {} {}", status, text(unsafe { abi_error_code(runtime) }));
+                if message {
+                    print!("|{}", text(unsafe { abi_error_message(runtime) }));
+                }
+                println!();
+                false
+            }
+
+            fn print_i64(value: i64) {
+                println!("{}", value);
+            }
+
+            fn print_f64(value: f64) {
+                println!("{:016x}", value.to_bits());
+            }
+
+            fn print_text(string: &mut AbiString) {
+                let bytes = unsafe { std::slice::from_raw_parts(string.utf8.cast::<u8>(), string.length) };
+                let hex: String = bytes.iter().map(|byte| format!("{:02x}", byte)).collect();
+                let terminated = unsafe { *string.utf8.add(string.length) } == 0;
+                println!("{}{}", hex, if terminated { "" } else { " (no NUL)" });
+                unsafe { abi_string_free(string) };
+            }
+
+            fn main() {
+                let mut rt: *mut Opaque = std::ptr::null_mut();
+                if unsafe { abi_runtime_create(&mut rt) } != 0 {
+                    println!("create failed");
+                    return;
+                }
+                let mut counter: *mut Opaque = std::ptr::null_mut();
+            {{steps}}
+                unsafe {
+                    abi_Counter_release(counter);
+                    abi_runtime_destroy(rt);
+                }
+                println!("live {}", unsafe { abi_debug_live_cells() });
+            }
+            """;
+
+        string work = Directory.CreateTempSubdirectory("froglet-c-library-rust").FullName;
+        try
+        {
+            WriteLibrary(work, library);
+            Run(compiler, ["-std=c11", "-O1", "-fvisibility=hidden", "-fPIC", "-DFROGLET_TRACK_ALLOCATIONS", "-c",
+                library.SourceFileName, "-o", "abi.o"], work, 180);
+            Run(archiver, ["rcs", "libabi.a", "abi.o"], work, 60);
+            string crate = Path.Combine(work, "caller");
+            Directory.CreateDirectory(Path.Combine(crate, "src"));
+            File.WriteAllText(Path.Combine(crate, "Cargo.toml"), """
+                [package]
+                name = "abi-caller"
+                version = "0.1.0"
+                edition = "2021"
+                publish = false
+
+                [dependencies]
+                """);
+            File.WriteAllText(Path.Combine(crate, "build.rs"), $$"""
+                fn main() {
+                    // The archive by its path, so no linker prefers a shared library of the same name.
+                    println!("cargo:rustc-link-arg-bins={{Path.Combine(work, "libabi.a").Replace("\\", "\\\\")}}");
+                    if cfg!(all(unix, not(target_os = "macos"))) {
+                        println!("cargo:rustc-link-arg-bins=-lm");
+                    }
+                }
+                """);
+            File.WriteAllText(Path.Combine(crate, "src", "main.rs"), main);
+            string output = Run(cargo, ["run", "--offline", "--quiet"], crate, 300,
+                new Dictionary<string, string> { ["CARGO_TARGET_DIR"] = Path.Combine(work, "target") });
+            expected.Add("live 0");
+            Assert.Equal(expected, output.Trim().Split('\n'));
+        }
+        finally
+        {
+            Delete(work);
+        }
+    }
+
+    /// <summary>
+    /// The ABI from Swift: the header imported as a bridging header (<c>swiftc -import-objc-header</c>), the library's
+    /// object linked in; each answer is compared with the virtual machine's.
+    /// </summary>
+    [Fact]
+    public void TheLibraryAnswersFromSwiftAsTheVirtualMachineDoes()
+    {
+        if (Need(CCompiler(), "C compiler") is not { } compiler || Need(Find("swiftc"), "swiftc (Swift)") is not { } swiftc)
+            return;
+        (BytecodeModule module, SyntaxTree tree) = Compile(AbiSource);
+        FletCLibraryResult library = FletCLibrary.Compile(module, tree, "abi", Host, "abi.flet");
+        Assert.True(library.IsSuccess, string.Join("\n", library.Diagnostics));
+        FletVirtualMachine machine = new(module, Host);
+        Assert.True(machine.Execute().IsSuccess);
+
+        StringBuilder steps = new();
+        List<string> expected = [];
+        void Step(string label, string swift, string vm)
+        {
+            steps.Append("do { line(\"").Append(label).Append("\"); ").Append(swift).AppendLine(" }");
+            expected.Add(label + ": " + vm);
+        }
+        string Vm(string function, Func<FletValue, string> render, bool exact, params FletValue[] arguments)
+        {
+            FletExecutionResult call = machine.InvokeFunction(function, arguments);
+            return call.IsSuccess
+                ? render(call.Value)
+                : $"status 2 {call.Error!.Code}" + (exact ? "|" + call.Error.Message : "");
+        }
+        const string text = "héllo, 世界 \U0001F438\u0000!";
+
+        Step("add", "var r: Int64 = 0; if report(abi_add(rt, 2, 40, &r), false) { print(r) }",
+            Vm("add", value => "ok " + I64(value), false, I(2), I(40)));
+        Step("add overflow", "var r: Int64 = 0; if report(abi_add(rt, Int64.max, 1, &r), false) { print(r) }",
+            Vm("add", value => "ok " + I64(value), false, I(long.MaxValue), I(1)));
+        Step("half", "var r = 0.0; if report(abi_half(rt, 5.0, &r), false) { print(bits(r)) }",
+            Vm("half", value => "ok " + F64(value.AsFloat()), false, F(5.0)));
+        Step("shout", "var r = abi_string(); if report(withBytes(\"héllo, 世界 \\u{1F438}\\u{0}!\") { abi_shout(rt, $0, $1, &r) }, false) " +
+            "{ print(hex(&r)) }",
+            Vm("shout", value => "ok " + Hex(value.AsString()), false, FletValue.FromString(text)));
+        Step("move", "var r = abi_Point(); if report(abi_move(rt, abi_Point(x: 3, y: 1.25), 4, &r), false) { print(\"\\(r.x) \\(bits(r.y))\") }",
+            Vm("move", value => "ok " + Point(value), false, PointValue(module, 3, 1.25), I(4)));
+        Step("next", "var r: abi_Color = -1; if report(abi_next(rt, abi_Color(abi_Color_Green), &r), false) { print(r) }",
+            Vm("next", value => "ok " + VariantIndex(module, value).ToString(CultureInfo.InvariantCulture), false,
+                EnumValue("Color", "Green")));
+        Step("parse err", "var r: Int64 = 0; if report(abi_parse(rt, nil, 0, &r), true) { print(r) }",
+            Vm("parse", ResultOk, false, FletValue.FromString("")));
+        Step("boom", "var r: Int64 = 0; if report(abi_boom(rt, 5, &r), true) { print(r) }",
+            Vm("boom", value => "ok " + I64(value), true, I(5)));
+        Step("counter bump", "var c: OpaquePointer? = nil; var r: Int64 = 0; " +
+            "if report(abi_counter(rt, 5, &c), false) && report(abi_bump(rt, c, 2, &r), false) { print(r) }; abi_Counter_release(c)",
+            Vm("bump", value => "ok ok " + I64(value), false, machine.InvokeFunction("counter", [I(5)]).Value, I(2)));
+        Step("bad utf8", "var r = abi_string(); _ = report(abi_echo(rt, [CChar(bitPattern: 0xC0), CChar(bitPattern: 0x80)], 2, &r), false)",
+            "status 3 FLETC1517");
+        Step("null handle", "var r: Int64 = 0; _ = report(abi_bump(rt, nil, 1, &r), false)", "status 3 FLETC1517");
+
+        string main = $$"""
+            // Generated by CLibraryTests: calls the Froglet library "abi" through its C ABI.
+            import Foundation
+
+            var rt: OpaquePointer? = nil
+            func line(_ label: String) { print("\(label): ", terminator: "") }
+            func report(_ status: abi_status, _ message: Bool) -> Bool {
+                if status == 0 {
+                    print("ok ", terminator: "")
+                    return true
+                }
+                var text = "status \(status) \(String(cString: abi_error_code(rt)))"
+                if message { text += "|\(String(cString: abi_error_message(rt)))" }
+                print(text)
+                return false
+            }
+            func bits(_ value: Double) -> String { String(format: "%016llx", value.bitPattern) }
+            func hex(_ string: inout abi_string) -> String {
+                let text = UnsafeRawBufferPointer(start: string.utf8, count: string.length)
+                    .map { String(format: "%02x", $0) }.joined()
+                abi_string_free(&string)
+                return text
+            }
+            func withBytes<T>(_ text: String, _ body: (UnsafePointer<CChar>?, Int) -> T) -> T {
+                let bytes = Array(text.utf8)
+                return bytes.withUnsafeBufferPointer { buffer in
+                    buffer.withMemoryRebound(to: CChar.self) { body($0.baseAddress, $0.count) }
+                }
+            }
+
+            guard abi_runtime_create(&rt) == 0 else {
+                print("create failed")
+                exit(1)
+            }
+            {{steps}}
+            abi_runtime_destroy(rt)
+            print("live \(abi_debug_live_cells())")
+            """;
+
+        string work = Directory.CreateTempSubdirectory("froglet-c-library-swift").FullName;
+        try
+        {
+            WriteLibrary(work, library);
+            File.WriteAllText(Path.Combine(work, "main.swift"), main);
+            Run(compiler, ["-std=c11", "-O1", "-fvisibility=hidden", "-DFROGLET_TRACK_ALLOCATIONS", "-c",
+                library.SourceFileName, "-o", "abi.o"], work, 180);
+            Run(swiftc, ["-Xcc", "-DFROGLET_TRACK_ALLOCATIONS", "-import-objc-header", library.HeaderFileName,
+                "main.swift", "abi.o", "-o", "caller"], work, 300);
+            expected.Add("live 0");
+            Assert.Equal(expected, Run(Path.Combine(work, "caller"), [], work, 60).Trim().Split('\n'));
+        }
+        finally
+        {
+            Delete(work);
+        }
+    }
+
     [Fact]
     public void TheTopLevelCodeRunsWithEachRuntimeAndItsFailureIsReported()
     {

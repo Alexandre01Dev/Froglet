@@ -271,10 +271,12 @@ extern "C" {
 **Go**, with cgo: `// #cgo LDFLAGS: -L${SRCDIR}/build -lscoring -lm` and `// #include "scoring.h"` above
 `import "C"`, then `C.scoring_score(runtime, C.scoring_Jump{distance: 120}, &points)`.
 
-**Swift**: a module map over the header (`module Scoring { header "scoring.h"; link "scoring"; export * }`) makes the
-functions callable as `scoring_score(runtime, jump, &points)`.
+**Swift**: the header as a bridging header — `swiftc -import-objc-header scoring.h main.swift libscoring.a` — or a
+module map over it (`module Scoring { header "scoring.h"; link "scoring"; export * }`). The runtime and handles are
+`OpaquePointer`s, a record a Swift struct (`scoring_Jump(distance: 120, height: 30, clean: true)`), a status an
+`Int32`: `var points: Int64 = 0; scoring_score(runtime, jump, &points)`.
 
-C, C++, Python and Rust are tested here; the Go and Swift recipes are the standard ones, not yet run by a test.
+C, C++, Python, Rust and Swift are tested here; the Go recipe is the standard cgo one, not yet run by a test.
 
 Other platforms: the library is built for the machine `frog` runs on. `build/src/` holds the one translation unit and
 CCMEL's three files; any C11 compiler builds them for another target
@@ -299,16 +301,20 @@ are counted. Most of it is CCMEL's string and display code, which a module witho
 ## How it is tested
 
 `Tests/Froglet.Tests/CLibraryTests.cs`: each mapping and each refusal on the generated header; a differential test
-that builds the ABI test library, compiles a C caller against the header with `-Wall -Wextra -Werror` under ASan and
-UBSan (`-fno-sanitize-recover`), calls every export — scalars and exact widths, strings with accents, CJK, an emoji
+that builds the ABI test library, compiles a caller against the header with `-Wall -Wextra -Werror` under ASan and
+UBSan (`-fno-sanitize-recover`) — as C, and again as C++ linked with the library compiled as C — calls every export — scalars and exact widths, strings with accents, CJK, an emoji
 and a NUL, records by value and nested, enums, `Result`, a throw, overflow and division by zero, handles retained and
 released, every kind of misuse — and compares each answer with the virtual machine's, then checks no cell is alive
-after `destroy`; a seeded random test feeding mutated and random bytes through the UTF-8 decoder and comparing with
+after `destroy`; the same comparison from a Rust crate with no dependency (an `extern "C"` block, `#[repr(C)]`
+structs, the static library linked by `build.rs`, `cargo --offline` into a temporary target) and from Swift (the header
+as a bridging header); a boxed `Result`, whose `Err` text is built at run time; the example called from C, Python and
+Rust; a seeded random test feeding mutated and random bytes through the UTF-8 decoder and comparing with
 .NET's strict decoder; the top-level code's failure and re-run; handles outliving their runtime; `nm` on the object
 and the shared library; the header compiled as C++. `Tests/Froglet.Mcp.Tests/FrogBuildLibTests.cs` runs the real
 `frog build --lib`: the files, a C program linked against the static and the shared library, two builds that are the
-same bytes, `--static`/`--name`, a refusal, the usage error and the help. Every test skips, passing, without a C
-compiler, and every process it starts has a timeout.
+same bytes, `--static`/`--name`, a refusal, the usage error and the help. A test whose toolchain is missing (a C or
+C++ compiler, cargo, swiftc, python3) skips, passing, and writes why to its output; every process it starts has a
+timeout. Calling C, C++ and Rust libraries from Froglet, the other direction, is `extern`'s and tested apart.
 
 ## Not yet
 
