@@ -256,7 +256,9 @@ typedef enum FrogletKind {
     FROGLET_STRING,
     FROGLET_MAP,
     /* A boxed enum: a record cell whose definition is its variant's (see the sum types section). */
-    FROGLET_ENUM
+    FROGLET_ENUM,
+    /* A boxed Error: a record-layout cell holding the error's code and message (the sum types section). */
+    FROGLET_ERROR
 } FrogletKind;
 
 /*
@@ -566,7 +568,7 @@ static inline double froglet_as_f64(FrogletValue value) {
 }
 
 static inline bool froglet_is_reference(FrogletValue value) {
-    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST || value.kind == FROGLET_ENUM ||
+    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST || value.kind == FROGLET_ENUM || value.kind == FROGLET_ERROR ||
         value.kind == FROGLET_STRING || value.kind == FROGLET_MAP;
 }
 
@@ -1287,6 +1289,9 @@ FROGLET_MAYBE_UNUSED static bool froglet_typed_payload_equals(
     return true;
 }
 
+/* Two boxed Errors, as FletRuntimeError's record equality compares them: the sum types section. */
+static inline bool froglet_error_equals(FrogletValue left, FrogletValue right);
+
 static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
     while (true) {
         /* An Integer and a Float of the same magnitude are equal in Froglet: FletValue.Equals compares two
@@ -1317,6 +1322,8 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
                 return left.payload.reference == right.payload.reference;
             case FROGLET_STRING:
                 return froglet_text_equal(left, right);
+            case FROGLET_ERROR:
+                return froglet_error_equals(left, right);
             default:
                 return false;
         }
@@ -1554,6 +1561,17 @@ static inline void froglet_native_list_u64(const FrogletList *list, FrogletStatu
 typedef struct froglet_error_value {
     const char *code;
     const char *message;
+    /*
+     * Where the Error(...) that made it is in the source — its span and source file — for the equality the
+     * interpreter's record makes, which compares those too; -1 for a runtime failure's, whose span the
+     * native runtime does not know.
+     */
+    int32_t site;
+    int32_t site_length;
+    int32_t site_source;
+    /* Whether the message is the interpreter's own text: a program's message, or a runtime failure whose
+     * text is the same in both (see froglet_message_is_exact). */
+    bool exact;
 } froglet_error_value;
 
 /*
@@ -1571,18 +1589,9 @@ static inline bool froglet_catchable(const FrogletStatus *status) {
         return true;
     return strcmp(status->code, FROGLET_OUT_OF_MEMORY) != 0 &&
         strcmp(status->code, FROGLET_KIND_MISMATCH) != 0 &&
+        strcmp(status->code, "FLET9032") != 0 &&
         strcmp(status->code, FROGLET_LEAVE_CATCH) != 0 &&
         strcmp(status->code, FROGLET_BARE_THROW) != 0;
-}
-
-/*
- * FletValue.IsTruthy, for a condition the lowering types as a dynamic value — an enum payload bound by a
- * match, say. A Float is tested as a double, so -0.0 is false and NaN is true, as in .NET. A string or a map is
- * truthy when it is not empty; neither is emitted yet, and this must learn their counts when they are.
- */
-static inline bool froglet_is_truthy(FrogletValue value) {
-    /* Merge of the strings branch: the shared rule, which knows strings and maps (an empty one is false). */
-    return froglet_truthy(value);
 }
 
 /*
@@ -1642,9 +1651,48 @@ FROGLET_MAYBE_UNUSED static froglet_error_value *froglet_caught_errors;
 FROGLET_MAYBE_UNUSED static int64_t froglet_caught_count;
 FROGLET_MAYBE_UNUSED static int64_t froglet_caught_capacity;
 
+/*
+ * The runtime failures whose message the native runtime writes exactly as the interpreter does. Every other
+ * runtime message carries something the interpreter adds — a type it found, an index, a name — so reading it
+ * is refused at run time (froglet_error_message) rather than answered with different text.
+ */
+static inline bool froglet_message_is_exact(const char *code, const char *message) {
+    return (strcmp(code, FROGLET_DIVIDE_BY_ZERO) == 0 && strcmp(message, "Division by zero.") == 0) ||
+        (strcmp(code, FROGLET_OVERFLOW) == 0 && strcmp(message, "Integer arithmetic overflow.") == 0) ||
+        (strcmp(code, FROGLET_ENUM_PAYLOAD) == 0 &&
+            strcmp(message, "Enum payload access does not match the selected variant.") == 0);
+}
+
+/*
+ * The error the last `throw` put in the status, so the handler that catches it receives that very error — its
+ * site and whether its message is exact — rather than a runtime failure's anonymous one. A throw writes into a
+ * clean status, nothing else can write until it is caught, and the pointers are compared, so a runtime failure
+ * is never mistaken for it.
+ */
+FROGLET_MAYBE_UNUSED static froglet_error_value froglet_thrown_error;
+FROGLET_MAYBE_UNUSED static bool froglet_thrown_pending;
+
+static inline void froglet_throw(FrogletStatus *status, froglet_error_value error) {
+    froglet_fail(status, error.code, error.message);
+    froglet_thrown_error = error;
+    froglet_thrown_pending = true;
+}
+
 /* Takes the failure out of the status, which is how a handler starts: the status is clean again. */
 static inline froglet_error_value froglet_catch(FrogletStatus *status) {
-    froglet_error_value caught = { status->code, status->message };
+    froglet_error_value caught;
+    if (froglet_thrown_pending && status->code == froglet_thrown_error.code &&
+            status->message == froglet_thrown_error.message) {
+        caught = froglet_thrown_error;
+    } else {
+        caught.code = status->code;
+        caught.message = status->message;
+        caught.site = -1;
+        caught.site_length = 0;
+        caught.site_source = 0;
+        caught.exact = froglet_message_is_exact(status->code, status->message);
+    }
+    froglet_thrown_pending = false;
     status->code = NULL;
     status->message = NULL;
     return caught;
@@ -1682,7 +1730,57 @@ static inline void froglet_rethrow(FrogletStatus *status) {
         return;
     }
     froglet_error_value error = froglet_caught_errors[--froglet_caught_count];
-    froglet_fail(status, error.code, error.message);
+    froglet_throw(status, error);
+}
+
+/*
+ * A boxed Error, for one that reaches a dynamic slot — a global, an Any, a list of them. It is a cell laid out
+ * as a record with no fields under a static definition of its own, so releasing it and pooling it are the
+ * record's, and its kind keeps it from passing for one. Its strings are static, so it holds no reference.
+ */
+typedef struct FrogletErrorCell {
+    FrogletRecordHeader header;
+    froglet_error_value error;
+} FrogletErrorCell;
+
+static const FrogletFieldCheck froglet_error_checks[1] = { { FROGLET_CHECK_ANY, 0, true, NULL } };
+FROGLET_MAYBE_UNUSED static const FrogletRecordDef froglet_error_definition = {
+    "Error", 0, froglet_error_checks, (uint16_t)sizeof(FrogletErrorCell), NULL
+};
+
+static inline FrogletValue froglet_error_box(froglet_error_value error, FrogletStatus *status) {
+    FrogletValue boxed = froglet_record_new_bare(&froglet_error_definition, status);
+    if (boxed.kind != FROGLET_RECORD)
+        return boxed;
+    boxed.kind = FROGLET_ERROR;
+    ((FrogletErrorCell *)(void *)froglet_as_record(boxed))->error = error;
+    return boxed;
+}
+
+/* A dynamic value read back as an Error. Reached only where the type says it is one; a mismatch is FLET9031. */
+static inline froglet_error_value froglet_error_unbox(FrogletValue value, FrogletStatus *status) {
+    if (value.kind != FROGLET_ERROR) {
+        froglet_error_value none = { NULL, NULL, -1, 0, 0, false };
+        froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
+        return none;
+    }
+    return ((FrogletErrorCell *)(void *)froglet_as_record(value))->error;
+}
+
+/*
+ * FletRuntimeError is a record: two errors are equal when their codes, messages and source positions are.
+ * Natively a program's Error(...) knows its position and a runtime failure does not, so two runtime failures
+ * are equal here only when they are the same cell.
+ */
+static inline bool froglet_error_equals(FrogletValue left, FrogletValue right) {
+    if (left.payload.reference == right.payload.reference)
+        return true;
+    froglet_error_value a = ((FrogletErrorCell *)left.payload.reference)->error;
+    froglet_error_value b = ((FrogletErrorCell *)right.payload.reference)->error;
+    if (a.site < 0 || b.site < 0)
+        return false;
+    return a.site == b.site && a.site_length == b.site_length && a.site_source == b.site_source &&
+        strcmp(a.code, b.code) == 0 && strcmp(a.message, b.message) == 0;
 }
 
 /* ====================================================================================================== *
@@ -1692,5 +1790,73 @@ static inline void froglet_rethrow(FrogletStatus *status) {
 /* Strings, maps and list slices. FletCCompiler splices this file in place of the line when it embeds the
  * header, so a generated unit still needs only froglet-rt.h beside it. */
 #include "froglet-rt-text.h"
+
+/* ======================================================================================================
+ * Sum types and errors, part 2: what needs the native String of froglet-rt-text.h.
+ * ====================================================================================================== */
+
+/*
+ * A native String from a static C string: an Error's code or message, read as a String. The text is UTF-8 —
+ * a literal the emitter rendered, or a runtime code — and becomes UTF-16 code units, one byte each while every
+ * unit fits in one, as every native String is held.
+ */
+static inline FrogletValue froglet_text_from_cstr(const char *source, FrogletStatus *status) {
+    const unsigned char *bytes = (const unsigned char *)source;
+    int64_t units = 0;
+    int wide = 0;
+    for (size_t index = 0; bytes[index] != 0;) {
+        uint32_t point;
+        if (bytes[index] < 0x80) { point = bytes[index]; index += 1; }
+        else if ((bytes[index] & 0xE0) == 0xC0) { point = (uint32_t)(bytes[index] & 0x1F) << 6 | (bytes[index + 1] & 0x3F); index += 2; }
+        else if ((bytes[index] & 0xF0) == 0xE0) { point = (uint32_t)(bytes[index] & 0x0F) << 12 | (uint32_t)(bytes[index + 1] & 0x3F) << 6 | (bytes[index + 2] & 0x3F); index += 3; }
+        else { point = 0x10000; index += 4; }
+        units += point >= 0x10000 ? 2 : 1;
+        if (point > 0xFF)
+            wide = 1;
+    }
+    FrogletString *text = froglet_text_allocate(units, wide, status);
+    if (text == NULL)
+        return froglet_null();
+    int64_t at = 0;
+    for (size_t index = 0; bytes[index] != 0;) {
+        uint32_t point;
+        if (bytes[index] < 0x80) { point = bytes[index]; index += 1; }
+        else if ((bytes[index] & 0xE0) == 0xC0) { point = (uint32_t)(bytes[index] & 0x1F) << 6 | (bytes[index + 1] & 0x3F); index += 2; }
+        else if ((bytes[index] & 0xF0) == 0xE0) { point = (uint32_t)(bytes[index] & 0x0F) << 12 | (uint32_t)(bytes[index + 1] & 0x3F) << 6 | (bytes[index + 2] & 0x3F); index += 3; }
+        else { point = (uint32_t)(bytes[index] & 0x07) << 18 | (uint32_t)(bytes[index + 1] & 0x3F) << 12 | (uint32_t)(bytes[index + 2] & 0x3F) << 6 | (bytes[index + 3] & 0x3F); index += 4; }
+        if (point >= 0x10000) {
+            point -= 0x10000;
+            froglet_text_wide_units(text)[at++] = (uint16_t)(0xD800 | (point >> 10));
+            froglet_text_wide_units(text)[at++] = (uint16_t)(0xDC00 | (point & 0x3FF));
+        } else if (wide) {
+            froglet_text_wide_units(text)[at++] = (uint16_t)point;
+        } else {
+            froglet_text_bytes(text)[at++] = (uint8_t)point;
+        }
+    }
+    text->length = units;
+    return froglet_from_text(text);
+}
+
+#define FROGLET_MESSAGE_UNAVAILABLE "FLET9032"
+
+/*
+ * `error.message` as a String. A runtime failure whose text the interpreter writes differently — it adds the
+ * type it found, the index, the name — has no exact native answer, so reading it stops the program with
+ * FLET9032 instead of printing other words; like a kind mismatch, no handler can catch it. The emitter refuses
+ * none of this statically because which failure a handler receives is only known when it runs.
+ */
+static inline FrogletValue froglet_error_message(froglet_error_value error, FrogletStatus *status) {
+    if (!error.exact) {
+        froglet_fail(status, FROGLET_MESSAGE_UNAVAILABLE,
+            "The native runtime does not reproduce the interpreter's message for this failure.");
+        return froglet_null();
+    }
+    return froglet_text_from_cstr(error.message, status);
+}
+
+/* ====================================================================================================== *
+ * END sum types and errors, part 2.
+ * ====================================================================================================== */
 
 #endif /* FROGLET_RT_H */

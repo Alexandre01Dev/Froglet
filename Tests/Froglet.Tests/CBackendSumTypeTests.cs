@@ -611,12 +611,12 @@ public sealed class CBackendSumTypeTests
             return index;
         }
         """, "FLETC1511")]
-    // A caught runtime failure's message is the runtime's own text, which is not the interpreter's.
+    // An error's source file, which the native runtime does not know.
     [InlineData("""
         fun kernel(iterations: Int): Int {
             try { return 10 / (iterations - 3); }
             catch (error: Error) {
-                if (error.message == "x") { return 1; }
+                if (error.filePath == "x") { return 1; }
                 return 2;
             }
         }
@@ -627,6 +627,156 @@ public sealed class CBackendSumTypeTests
         FletCCompilationResult emitted = new FletCCompiler(module, CBackendTests.Host).CompileFunction("kernel");
         Assert.False(emitted.IsSuccess);
         Assert.Equal(code, emitted.FailureReason!.Code);
+    }
+
+    [Theory]
+    // Corpus programs the Error and Optional work frees, run whole: every line they print and the way they end.
+    [InlineData("compilation-l446.flet")]
+    [InlineData("compilation-l527.flet")]
+    [InlineData("compilation-l555.flet")]
+    [InlineData("compilation-l581.flet")]
+    [InlineData("compilation-l602.flet")]
+    [InlineData("il-compilation-l116.flet")]
+    [InlineData("il-compilation-l1352.flet")]
+    [InlineData("example-optional-collections.flet")]
+    public void ACorpusProgramGivesTheVirtualMachinesOutputNatively(string program)
+    {
+        string source = File.ReadAllText(Path.Combine(CorpusPrograms.Value, program));
+        AssertProgramAgrees(source, program);
+    }
+
+    [Theory]
+    // An Error stored in a global and in an Any, read back, rethrown, and its code and message printed.
+    [InlineData("""
+        Any? kept = null;
+        try { throw Error("FIRST", "the first error"); }
+        catch (error: Error) { kept = error; }
+        if (kept is Error) { print("kept an error"); }
+        try {
+            try { throw "plain text"; }
+            catch (inner: Error) { throw; }
+        }
+        catch (outer: Error) { print(outer.code, outer.message); }
+        try { Int zero = 0; print(10 / zero); }
+        catch (failure: Error) { print(failure.code, failure.message); }
+        """)]
+    // A runtime failure whose message the interpreter writes with details: reading it is FLET9032 natively, so
+    // the program is refused at run time rather than printing other words.
+    [InlineData("""
+        try { List<Int> values = []; print(values[2]); }
+        catch (failure: Error) {
+            print(failure.code);
+            print(failure.message);
+        }
+        """)]
+    public void AnErrorInADynamicSlotGivesTheVirtualMachinesOutput(string source) =>
+        AssertProgramAgrees(source, "program.flet");
+
+    private static readonly Lazy<string> CorpusPrograms = new(() =>
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName, "Tests", "Froglet.Corpus", "programs");
+            if (Directory.Exists(candidate))
+                return candidate;
+            directory = directory.Parent;
+        }
+        throw new DirectoryNotFoundException("Tests/Froglet.Corpus/programs was not found.");
+    });
+
+    /// <summary>
+    /// A whole program on the virtual machine and natively: the same printed lines, then the same ending — `ok`,
+    /// or the code of the failure that ended it — with no cell alive once the program's globals are released.
+    /// </summary>
+    private static void AssertProgramAgrees(string source, string name)
+    {
+        StringWriter output = new();
+        Hosting.FletHost host = new Hosting.FletHostBuilder()
+            .AddModule(new StandardLibrary.StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        Compilation.FletCompilationResult compilation = Compilation.FletCompilation.Create(source, name).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        BytecodeModule module = compilation.Module!;
+        Runtime.FletExecutionResult execution = new Runtime.FletVirtualMachine(module, host).Execute();
+        string expected = output.ToString().ReplaceLineEndings("\n") +
+            (execution.IsSuccess ? "ok" : $"error {execution.Error?.Code}");
+
+        FletCCompilationResult emitted = new FletCCompiler(module, CBackendTests.Host).CompileProgram();
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        if (CBackendTests.FindCCompiler() is not { } compiler)
+            return;
+        string actual = BuildAndRunWholeProgram(compiler, emitted).ReplaceLineEndings("\n");
+        // A message the native runtime cannot reproduce stops the program instead of differing from the VM.
+        if (actual.EndsWith("error FLET9032", StringComparison.Ordinal))
+            Assert.StartsWith(actual[..^"error FLET9032".Length], expected);
+        else
+            Assert.Equal(expected, actual);
+    }
+
+    private static string BuildAndRunWholeProgram(string compiler, FletCCompilationResult emitted)
+    {
+        string work = Directory.CreateTempSubdirectory("froglet-c-whole-program").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+            File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+            File.WriteAllText(Path.Combine(work, "program.c"), emitted.Source!);
+            File.WriteAllText(Path.Combine(work, "main.c"), $$"""
+                #include "froglet-rt.h"
+                #include <stdio.h>
+                void {{emitted.EntryPointName}}(FrogletStatus *);
+                void flet_program_release(void);
+                int main(void) {
+                    FrogletStatus status = FROGLET_OK;
+                    {{emitted.EntryPointName}}(&status);
+                    fflush(stdout);
+                    flet_program_release();
+                    if (froglet_live_cells != 0) {
+                        printf("leaked %llu", (unsigned long long)froglet_live_cells);
+                        return 0;
+                    }
+                    froglet_pool_drain();
+                    if (status.code != NULL)
+                        printf("error %s", status.code);
+                    else
+                        printf("ok");
+                    return 0;
+                }
+                """);
+            string binary = Path.Combine(work, "program");
+            System.Diagnostics.ProcessStartInfo build = new(compiler)
+            {
+                WorkingDirectory = work, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            foreach (string argument in (string[])["-std=c11", "-Wall", "-Wextra", "-Werror", "-O1", "-g",
+                         "-fsanitize=address,undefined", "-DFROGLET_TRACK_ALLOCATIONS", "-I", work,
+                         Path.Combine(work, "program.c"), Path.Combine(work, "froglet-rt.c"),
+                         Path.Combine(work, "main.c"), "-o", binary, "-lm"])
+                build.ArgumentList.Add(argument);
+            using (System.Diagnostics.Process process = System.Diagnostics.Process.Start(build)!)
+            {
+                string error = process.StandardError.ReadToEnd();
+                process.StandardOutput.ReadToEnd();
+                process.WaitForExit();
+                Assert.True(process.ExitCode == 0, $"The emitted C did not compile:{Environment.NewLine}{error}");
+            }
+            System.Diagnostics.ProcessStartInfo run = new(binary)
+            {
+                WorkingDirectory = work, RedirectStandardOutput = true, RedirectStandardError = true
+            };
+            using System.Diagnostics.Process program = System.Diagnostics.Process.Start(run)!;
+            string printed = program.StandardOutput.ReadToEnd();
+            string failure = program.StandardError.ReadToEnd();
+            program.WaitForExit();
+            Assert.True(program.ExitCode == 0, $"The native binary failed:{Environment.NewLine}{failure}");
+            return printed;
+        }
+        finally
+        {
+            try { Directory.Delete(work, recursive: true); }
+            catch (IOException) { }
+        }
     }
 
     [Fact]
