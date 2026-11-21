@@ -50,6 +50,9 @@ public sealed class FrogNativeRuntimeNameTests : IDisposable
             UseShellExecute = false,
             WorkingDirectory = _folder.Path,
         };
+        // A home of its own: the first native run compiles cold, so its "compiled natively" line is always printed
+        // (a cache hit prints nothing), and the user's ~/.frog cache is left alone.
+        start.Environment["FROG_HOME"] = Path.Combine(_folder.Path, ".frog-home");
         start.ArgumentList.Add(RepositoryLayout.FrogAssemblyPath);
         foreach (string argument in arguments)
             start.ArgumentList.Add(argument);
