@@ -495,6 +495,43 @@ public sealed partial class CBackendTests
             return m.length * 10 + loose.length + iterations;
         }
         """, 3)]
+    // Lookups in a map that never had a block, and in one cleared: the index every probe stops at.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Map<Int, Int> empty = Map<Int, Int>();
+            Int total = 0;
+            if (!empty.containsKey(iterations)) { total += 1; }
+            total += empty.get(iterations, 40);
+            empty[iterations] = 2;
+            empty.clear();
+            if (!empty.containsKey(iterations)) { total += 100; }
+            total += empty.get(iterations, 1000);
+            return total + empty[iterations];
+        }
+        """, 3)]
+    // Keys 2, 7, 34, 39 and 66 share their first slot in a map's first index: a lookup probes past the others,
+    // past a removal's marker, and an Int key is matched by the key alone.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Map<Int, Int> m = Map<Int, Int>();
+            m[2] = 1;
+            m[7] = 2;
+            m[34] = 3;
+            m[39] = 4;
+            m[66] = 5;
+            m.remove(7);
+            m.remove(34);
+            Int total = 0;
+            if (!m.containsKey(7)) { total += 10; }
+            if (!m.containsKey(34)) { total += 20; }
+            total += m[39] * 100 + m[66] * 1000 + m[2];
+            m[34] = iterations;
+            m[7] = 6;
+            Int order = 0;
+            for (key in m) { order = order * 100 + key; }
+            return total + m[34] * 10000 + m.length + order % 1000000;
+        }
+        """, 9)]
     public void MapsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 
