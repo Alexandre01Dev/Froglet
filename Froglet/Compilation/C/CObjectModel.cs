@@ -843,10 +843,37 @@ internal sealed partial class CObjectModel
             }
             builder.AppendLine(" };");
 
+            // The `equals` hook, as the virtual machine finds it: by name, on the class or a base.
+            string hook = "NULL";
+            if (definition.FindMethod("equals") is { FunctionId: >= 0, IsAbstract: false } equals)
+            {
+                if (functionName(equals.FunctionId) is not { } equalsName ||
+                    !_functions.TryGetValue(equals.FunctionId, out TypedFunction? equalsTyped) ||
+                    equalsTyped.ParameterTypes.Length != 2 ||
+                    CValueModel.TryGetCType(_module, equalsTyped.ParameterTypes[0]) != "FrogletValue" ||
+                    CValueModel.TryGetCType(_module, equalsTyped.ParameterTypes[1]) != "FrogletValue" ||
+                    CValueModel.TryGetCType(_module, equalsTyped.ReturnType) != "bool")
+                {
+                    reason = new FletCFallbackReason("FLETC1511",
+                        $"The `equals` hook of '{definition.Name}' is not `fun equals(other: {definition.Name}): Bool`.");
+                    return false;
+                }
+                hook = $"{name}_equals";
+                builder.Append("static bool ").Append(hook)
+                    .AppendLine("(FrogletValue self, FrogletValue other, FrogletStatus *status) {");
+                builder.Append("    if (!froglet_enter_equals(self, \"Value method '").Append(definition.Name)
+                    .AppendLine(".equals' called itself recursively.\", status))");
+                builder.AppendLine("        return false;");
+                builder.Append("    bool result = ").Append(equalsName).AppendLine("(self, other, status);");
+                builder.AppendLine("    froglet_leave_equals(self);");
+                builder.AppendLine("    return result;");
+                builder.AppendLine("}");
+            }
+
             builder.Append("static const FrogletClassDef ").Append(name).Append(" = { \"")
                 .Append(definition.Name).Append("\", (uint16_t)sizeof(").Append(ClassCellName(classId)).Append("), ")
                 .Append(references.Count).Append(", ").Append(IsCyclicClass(classId) ? "true" : "false").Append(", ")
-                .Append(name).Append("_references, ").Append(name).AppendLine("_methods, NULL };");
+                .Append(name).Append("_references, ").Append(name).Append("_methods, ").Append(hook).AppendLine(" };");
         }
 
         foreach (int lambda in _usedLambdas.Order())

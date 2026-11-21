@@ -1985,6 +1985,61 @@ static inline FrogletCell *froglet_cell_frame(FrogletCell *cell, bool dynamic) {
     return cell;
 }
 
+/* ---- equality with `equals` hooks -----------------------------------------------------------------------
+ * The virtual machine's object equality (AreObjectsEqual): the same object is equal to itself; objects of
+ * different classes never are; otherwise the left class's `equals` method decides, and without one a class
+ * instance is equal only to itself. A record or an enum compares its fields with the same rule, so an object
+ * held in a record is compared through its hook too. A unit with no hook uses froglet_equals, which is this
+ * function without the hooks and without a status. */
+
+FROGLET_MAYBE_UNUSED static bool froglet_equals_hooked(FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    if (left.kind == FROGLET_OBJECT && right.kind == FROGLET_OBJECT) {
+        if (left.payload.reference == right.payload.reference)
+            return true;
+        const FrogletClassDef *klass = froglet_as_object(left)->klass;
+        if (klass != froglet_as_object(right)->klass)
+            return false;
+        return klass->equals != NULL && klass->equals(left, right, status);
+    }
+    if (left.kind != right.kind || (left.kind != FROGLET_RECORD && left.kind != FROGLET_ENUM))
+        return froglet_equals(left, right);
+    FrogletRecord *a = froglet_as_record(left);
+    FrogletRecord *b = froglet_as_record(right);
+    if (a == b)
+        return true;
+    if (a->header.definition != b->header.definition)
+        return false;
+    /* A typed cell holds no reference, so no object and no hook. */
+    if (a->header.definition->slots != NULL)
+        return froglet_equals(left, right);
+    for (int32_t index = 0; index < a->header.field_count; index++) {
+        if (!froglet_equals_hooked(a->fields[index], b->fields[index], status))
+            return false;
+        if (froglet_failed(status))
+            return false;
+    }
+    return true;
+}
+
+/*
+ * Runs a class's `equals` hook, refusing the re-entry the virtual machine refuses: a hook that compares its
+ * own receiver again is FLET2601. The flag lives in the object, which is what the virtual machine's set of
+ * active (identity, method) pairs amounts to for one method.
+ */
+static inline bool froglet_enter_equals(FrogletValue self, const char *message, FrogletStatus *status) {
+    FrogletObject *object = froglet_as_object(self);
+    if (object->hooks & 1u) {
+        froglet_fail(status, FROGLET_HOOK_RECURSION, message);
+        return false;
+    }
+    object->hooks |= 1u;
+    return true;
+}
+
+static inline void froglet_leave_equals(FrogletValue self) {
+    froglet_as_object(self)->hooks &= (uint8_t)~1u;
+}
+
 /* ---- lists of references ------------------------------------------------------------------------------- */
 
 /* Overwrites one element of a list of references: the list takes a count of the new value and lets go of

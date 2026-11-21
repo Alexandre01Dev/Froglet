@@ -171,6 +171,60 @@ public sealed class CBackendObjectTests
             return total;
         }
         """, 12)]
+    // The `equals` hook (§16): two instances of one class compare through the left one's hook, also when
+    // they sit in records; without a hook, an instance equals only itself.
+    [InlineData("""
+        class Key {
+            var value: Int = 0;
+            init(value: Int) { this.value = value; }
+            fun equals(other: Key): Bool { return this.value % 10 == other.value % 10; }
+            fun hashCode(): Int { return this.value % 10; }
+        }
+        class Plain { var value: Int = 0; }
+        record Holder { key: Any, tag: Int }
+        fun kernel(iterations: Int): Int {
+            Int matches = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Key a = Key(index);
+                Key b = Key(index + 10);
+                Key c = Key(index + 1);
+                if (a == b) { matches += 1; }
+                if (a != c) { matches += 10; }
+                if (Holder(key: a, tag: 1) == Holder(key: b, tag: 1)) { matches += 100; }
+                if (Plain() == Plain()) { matches += 1000; }
+                index += 1;
+            }
+            return matches;
+        }
+        """, 7)]
+    // A struct's hook, and a hook comparing its own receiver again: FLET2601.
+    [InlineData("""
+        struct Money {
+            Int cents = 0;
+            fun equals(other: Money): Bool { return this.cents / 100 == other.cents / 100; }
+            fun hashCode(): Int { return this.cents / 100; }
+        }
+        class Loop {
+            var value: Int = 0;
+            fun equals(other: Loop): Bool { return this == other; }
+            fun hashCode(): Int { return 0; }
+        }
+        fun kernel(iterations: Int): Int {
+            Money a = Money();
+            Money b = Money();
+            a.cents = 120;
+            b.cents = 180;
+            Int result = 0;
+            if (a == b) { result += 1; }
+            if (iterations > 3) {
+                Loop x = Loop();
+                Loop y = Loop();
+                if (x == y) { result += 10; }
+            }
+            return result;
+        }
+        """, 5)]
     // Events: `emit` calls every handler in declaration order, and a handler sees the object it is given.
     [InlineData("""
         class Tally { var count: Int = 0; var weighted: Int = 0; }

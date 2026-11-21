@@ -205,8 +205,7 @@ internal sealed partial class CFunctionEmitter
             case OpCode.Equal or OpCode.NotEqual when IsDynamicValue(Effective(state, depth - 2)) &&
                                                     IsDynamicValue(Effective(state, depth - 1)) &&
                                                     HasEqualityHooks:
-                reason = ObjectsUnsupported("equality in a unit whose classes define an `equals` hook");
-                return false;
+                return TryEmitHookedEquality(index, instruction, state, depth, out reason);
 
             default:
                 return null;
@@ -265,6 +264,33 @@ internal sealed partial class CFunctionEmitter
                 lent.Remove(instruction.Operand);
         }
         return lent;
+    }
+
+    /// <summary>
+    /// Equality in a unit where a class defines `equals`: through froglet_equals_hooked, which runs the hook as
+    /// the virtual machine does — for two instances of one class, the left one's — and can fail.
+    /// </summary>
+    private bool TryEmitHookedEquality(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        if (!TryPeek(state, depth - 2, out string? left, out reason) ||
+            !TryPeek(state, depth - 1, out string? right, out reason))
+            return false;
+        // Every class with a hook gets its table, wherever it is first named.
+        foreach (FletClass definition in module.Classes)
+        {
+            if (definition.FindMethod("equals") is not null && !definition.IsInterface && !definition.IsAbstract &&
+                !definition.IsStruct && !TryGetClass(definition.Id, out _, out reason))
+                return false;
+        }
+        string flag = $"e{index}";
+        Declare(flag, "bool", owned: false);
+        _body.Append("    ").Append(flag).Append(" = froglet_equals_hooked(").Append(left).Append(", ").Append(right)
+            .AppendLine(", status);");
+        EmitStatusCheck();
+        ForgetObjectSlot(depth - 2);
+        return TryStore(index, depth - 2, instruction.OpCode == OpCode.Equal ? flag : $"!{flag}", IlValueType.Boolean,
+            owned: false, out reason);
     }
 
     private bool HasEqualityHooks => module.Classes.Any(definition => definition.FindMethod("equals") is not null);
@@ -827,10 +853,26 @@ internal sealed partial class CFunctionEmitter
             reason = ObjectsUnsupported("an equality between a struct and another type");
             return false;
         }
-        if (definition.FindMethod("equals") is not null)
+        if (definition.FindMethod("equals") is { FunctionId: >= 0 } structHook)
         {
-            reason = ObjectsUnsupported($"the `equals` hook of the struct '{definition.Name}'");
-            return false;
+            // A struct's hook is its method: `this` the left struct, by pointer, the other by value.
+            if (calleeName(structHook.FunctionId) is not { } hookName ||
+                calleeReturn?.Invoke(structHook.FunctionId) is not { IsBoolean: true } ||
+                calleeParameters(structHook.FunctionId) is not { Length: 2 })
+            {
+                reason = ObjectsUnsupported($"the `equals` hook of the struct '{definition.Name}'");
+                return false;
+            }
+            if (!TryRenderArguments(structHook.FunctionId, state, depth - 2, 0, out string? hookArguments, out reason))
+                return false;
+            string hookResult = $"e{index}";
+            Declare(hookResult, "bool", owned: false);
+            _body.Append("    ").Append(hookResult).Append(" = ").Append(hookName).Append('(').Append(hookArguments)
+                .AppendLine("status);");
+            EmitStatusCheck();
+            ForgetObjectSlot(depth - 2);
+            return TryStore(index, depth - 2, instruction.OpCode == OpCode.Equal ? hookResult : $"!{hookResult}",
+                IlValueType.Boolean, owned: false, out reason);
         }
         if (!TryPeek(state, depth - 2, out string? left, out reason) ||
             !TryPeek(state, depth - 1, out string? right, out reason))
