@@ -78,6 +78,7 @@ delivered phase, because this corpus is also the acceptance suite for the native
 | `collections-persistent` | `PersistentList`/`PersistentMap` in records, an undo history | `match` |
 | `collections-sorted` | `SortedMap` floor, ceiling and range; `SortedSet` order | `match` |
 | `collections-slot-map` | `SlotMap` handles, a stale handle, dense iteration | `match` |
+| `example-ds-*` (7) | The worked examples of `Examples/Froglet/data_structures/`: List as a stack, Deque BFS, Map/Set, PriorityQueue Dijkstra, SortedMap floor/range, SlotMap stale handles, persistent history | `match` |
 | `stdlib-conversions` | §13.1 `Int` truncation and `FLET2009`, `Float` of a `Number`, `String` | `match` |
 | `stdlib-collections` | §13.2–13.4 `len`, `range`, `min`/`max` of two numbers and of collections, `clamp`, `typeOf` | `match` |
 | `stdlib-assert-panic` | §13.5 lazy `assert` message, `panic` as `Never`, uncaught `FLET2010` | `match` |

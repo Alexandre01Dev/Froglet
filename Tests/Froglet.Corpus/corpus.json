@@ -724,6 +724,62 @@
       "source": "FROGLET_SPEC.md section 13, standard-library globals",
       "expectedErrorCode": "FLET2009",
       "il": "match"
+    },
+    {
+      "id": "example-ds-list-undo-redo",
+      "path": "programs/example-ds-list-undo-redo.flet",
+      "entry": "script",
+      "expected": "expected/example-ds-list-undo-redo.out",
+      "source": "Examples/Froglet/data_structures/01_list_undo_redo.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-ds-deque-maze-bfs",
+      "path": "programs/example-ds-deque-maze-bfs.flet",
+      "entry": "script",
+      "expected": "expected/example-ds-deque-maze-bfs.out",
+      "source": "Examples/Froglet/data_structures/02_deque_maze_bfs.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-ds-map-set-words",
+      "path": "programs/example-ds-map-set-words.flet",
+      "entry": "script",
+      "expected": "expected/example-ds-map-set-words.out",
+      "source": "Examples/Froglet/data_structures/03_map_set_words.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-ds-priority-queue-routes",
+      "path": "programs/example-ds-priority-queue-routes.flet",
+      "entry": "script",
+      "expected": "expected/example-ds-priority-queue-routes.out",
+      "source": "Examples/Froglet/data_structures/04_priority_queue_routes.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-ds-sorted-map-race",
+      "path": "programs/example-ds-sorted-map-race.flet",
+      "entry": "script",
+      "expected": "expected/example-ds-sorted-map-race.out",
+      "source": "Examples/Froglet/data_structures/05_sorted_map_race.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-ds-slot-map-entities",
+      "path": "programs/example-ds-slot-map-entities.flet",
+      "entry": "script",
+      "expected": "expected/example-ds-slot-map-entities.out",
+      "source": "Examples/Froglet/data_structures/06_slot_map_entities.flet",
+      "il": "match"
+    },
+    {
+      "id": "example-ds-persistent-history",
+      "path": "programs/example-ds-persistent-history.flet",
+      "entry": "script",
+      "expected": "expected/example-ds-persistent-history.out",
+      "source": "Examples/Froglet/data_structures/07_persistent_history.flet",
+      "il": "match"
     }
   ]
 }

@@ -7,10 +7,14 @@ using Froglet.Packages;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.StandardLibrary;
+using Froglet.StandardLibrary.Http;
 
 namespace Froglet.Cli;
 
-/// <summary>The <c>frog</c> commands.</summary>
+/// <summary>
+/// The <c>frog</c> commands: the one command-line tool of Froglet — projects (new, init), running and
+/// checking code (run, check, test) and packages (add, install, publish…).
+/// </summary>
 internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 {
     public const int FailureExitCode = 1;
@@ -24,6 +28,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         if (_args.Flag("version") && _args.Command is null)
         {
             _out.Line($"frog {FrogVersion.Text} · Froglet {FletLanguageVersion.Current.ToString(2)}");
+            _out.Line(_out.Dim($"native runtime: {NativeRuntimeName}"));
             return 0;
         }
 
@@ -33,7 +38,12 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
         return command switch
         {
+            "new" => New(),
             "init" => Init(),
+            "check" => await Check(),
+            "test" => await Test(),
+            "explain" => Explain(),
+            "fmt" or "format" => Format(),
             "add" => await Add(),
             "remove" or "rm" => await Remove(),
             "install" or "i" => await Install(update: null, verb: "install"),
@@ -46,12 +56,37 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "showcase" => Showcase(),
             "mcp" => await Mcp(),
             "ai" => Ai(),
+            "debug" => Debug(),
             _ => throw new CliUsageException(SuggestCommand(command))
         };
     }
 
+    /// <summary>
+    /// The code name of the native C backend's runtime (Froglet/Native/froglet-rt.h): a recursive acronym in the
+    /// spirit of GNU, and a nod to a classic Belgian chocolate milk, because frogs love chocolate. The options and
+    /// the documentation keep calling it "native"; `--ccmel` is a hidden alias of `--native`.
+    /// </summary>
+    internal const string NativeRuntimeName = "CCMEL (CCMEL's Chocolate Milk Execution Layer)";
+
     private static readonly string[] Commands =
-        ["init", "add", "remove", "install", "update", "publish", "search", "list", "run", "registry", "mcp", "ai", "help"];
+    [
+        "new", "init", "run", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
+        "registry", "mcp", "ai", "debug", "help"
+    ];
+
+    public static bool IsCommand(string name) => Commands.Contains(name) || name is "fmt" or "format";
+
+    /// <summary>
+    /// <c>frog fmt</c> has a name but no formatter yet: Froglet has none, not even in the language server,
+    /// and frog will reuse that one rather than ship a second set of rules.
+    /// </summary>
+    private int Format()
+    {
+        Fail("frog fmt is not available yet",
+            "Froglet has no formatter yet. When the language server gets one, frog fmt will use the same\n" +
+            "rules, so the editor and the command line never disagree about layout.", null);
+        return FailureExitCode;
+    }
 
     private static string SuggestCommand(string command)
     {
@@ -473,19 +508,23 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     private static FletCompilationResult Compile(string entry, TextWriter output)
     {
         string source = File.ReadAllText(entry, Encoding.UTF8);
-        FletHost host = CreateHost(output);
+        using HttpFletModule http = new(new FletEventLoop());
+        FletHost host = CreateHost(output, null, http);
         return FletCompilation.Create(source, entry).Compile(host);
     }
 
     /// <summary>
-    /// The host every frog command compiles and runs with: the standard library, and native libraries
-    /// allowed — the project still has to list each one with a <c>native</c> line — with the files
-    /// installed packages ship for this platform mapped to their logical names.
+    /// The host every frog command compiles and runs with: the standard library, the <c>http</c> module
+    /// (a file opts in with <c>include http;</c>), and native libraries allowed — the project still has to
+    /// list each one with a <c>native</c> line — with the files installed packages ship for this platform
+    /// mapped to their logical names.
     /// </summary>
-    private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries = null) =>
+    private static FletHost CreateHost(TextWriter output, IReadOnlyList<FletNativeLibrary>? packageLibraries,
+        HttpFletModule http) =>
         new FletHostBuilder()
             .AddStandardLoweringHandlers()
             .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AddModule(http)
             .AllowNativeLibraries(options =>
             {
                 foreach (FletNativeLibrary library in packageLibraries ?? [])

@@ -157,15 +157,24 @@ public sealed class FrogletAnalyzer
                 .AddStandardLoweringHandlers()
                 .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true);
 
-            foreach (string path in interfaces)
+            // One registration per module name. A file at a repository's root sees both Froglet/Interfaces and
+            // Editors/VSCode/interfaces, which declare the same modules: registering both made Build throw
+            // "Module 'http' is already registered" and the file got no analysis at all.
+            HashSet<string> registered = new(StringComparer.Ordinal) { "std" };
+
+            foreach (string path in Froglet.LanguageServer.Engine.InterfaceFileReader.ByPrecedence(interfaces))
             {
                 Froglet.LanguageServer.Engine.InterfaceModule? declarations =
                     Froglet.LanguageServer.Engine.InterfaceFileReader.Read(path);
 
                 // `std` is already registered from the real module; adding it twice would
                 // throw, and the real one is better than a transcription of it.
-                if (declarations is null || declarations.ModuleName is "std")
+                if (declarations is null || !registered.Add(declarations.ModuleName))
+                {
+                    if (declarations is not null && declarations.ModuleName is not "std")
+                        ServerLog.Debug($"'{declarations.ModuleName}' from {path} is already registered from an earlier contract");
                     continue;
+                }
 
                 try
                 {
@@ -180,7 +189,17 @@ public sealed class FrogletAnalyzer
                 }
             }
 
-            return Configure(builder).Build();
+            try
+            {
+                return Configure(builder).Build();
+            }
+            catch (Exception exception) when (exception is InvalidOperationException or ArgumentException)
+            {
+                // Two contracts declaring one native type or event make the host refuse to build. The file is
+                // then analysed with the plain host: missing names beat no analysis at all.
+                ServerLog.Warning($"the native contracts for {sourceFilePath} conflict ({exception.Message}); analysing without them");
+                return Host;
+            }
         });
     }
 
@@ -211,6 +230,18 @@ public sealed class FrogletAnalyzer
         cancellationToken.ThrowIfCancellationRequested();
 
         long start = Stopwatch.GetTimestamp();
+
+        // A .fleti contract is not Froglet source: the Froglet parser has no `native` declarations and would
+        // underline every line of the std contract a Ctrl-click just opened. Contracts are read by
+        // InterfaceFileReader, which skips what it cannot read; there is nothing to report on them here.
+        if (Froglet.LanguageServer.Engine.InterfaceFileReader.IsInterfacePath(document.FilePath))
+        {
+            return new AnalysisResult(
+                document,
+                GroupByFile(document, []),
+                SyntaxTree.Parse(SourceText.From(string.Empty, document.FilePath)),
+                Stopwatch.GetElapsedTime(start));
+        }
 
         // Parse first, and keep the tree whatever happens next. This is the tree the editor
         // features read: it exists for source that does not compile, which is precisely when

@@ -1,0 +1,9 @@
+bakery 3 min: home > park > bakery
+park 2 min: home > park
+school 6 min: home > park > bakery > school
+pond 7 min: home > park > bakery > school > pond
+next timer: spawn wave of 4
+  t = 12.5 spawn wave
+  t = 12.5 music fades
+  t = 30 autosave
+  t = 60 day ends

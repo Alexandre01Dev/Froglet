@@ -1,0 +1,46 @@
+// SortedMap<K, V> keeps its keys in order (a B+tree): get, set and remove are O(log n), and it
+// answers questions a hash Map cannot: the nearest key at or below (floor), at or above (ceiling),
+// and every key in a range. SortedSet<T> is the same tree without values.
+//   get, set, remove, floor, ceiling: O(log n)    first, last: O(1)    range: O(log n + k)
+
+// A race track: checkpoints by distance in metres. Insertion order does not matter.
+SortedMap<Int, String> checkpoints = SortedMap<Int, String>();
+checkpoints[1200] = "bridge";
+checkpoints[0] = "start";
+checkpoints[2500] = "finish";
+checkpoints[450] = "first bend";
+checkpoints[1800] = "tunnel";
+
+// A player crashes at 1530 m: respawn at the last checkpoint passed, the floor of 1530.
+var crash = 1530;
+var respawn = checkpoints.floor(crash) ?? 0;
+var ahead = checkpoints.ceiling(crash) ?? 0;
+print("crash at", crash, "m: respawn at", respawn, checkpoints[respawn], "- next is", checkpoints[ahead], "at", ahead);
+
+// Every checkpoint in the second kilometre: [1000, 2000).
+print("between 1 and 2 km:", checkpoints.range(1000, 2000));
+
+// Iteration is always in key order.
+for (distance in checkpoints) {
+    print("  ", distance, "m", checkpoints[distance]);
+}
+print("track is", checkpoints.last, "m long, starts at", checkpoints.first);
+
+// A leaderboard of lap times: the best time is always first, the worst last.
+SortedMap<Float, String> laps = SortedMap<Float, String>();
+laps[83.4] = "toad";
+laps[79.9] = "frog";
+laps[91.2] = "newt";
+laps[80.6] = "eft";
+var rank = 1;
+for (time in laps) {
+    print("#${rank}", laps[time], time);
+    rank = rank + 1;
+}
+
+// SortedSet: the levels a player has finished, kept sorted whatever order they were finished in.
+SortedSet<Int> finished = SortedSet<Int>();
+for (level in [3, 1, 2, 7, 5]) {
+    finished.add(level);
+}
+print("finished levels:", finished, "- best:", finished.last);

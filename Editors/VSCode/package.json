@@ -202,7 +202,7 @@
           "type": "string",
           "default": "",
           "scope": "machine-overridable",
-          "description": "Path to the Froglet CLI used as the debug adapter (`froglet debug`). A path ending in .dll runs with `dotnet`. Empty: the FROGLET_DAP variable, then `froglet` on the PATH, then a build of the repository (Tools/FrogletCli)."
+          "description": "Path to the Froglet CLI used as the debug adapter (`frog debug`). A path ending in .dll runs with `dotnet`. Empty: the FROGLET_DAP variable, then `frog` (or the older `froglet`) on the PATH, then a build of the repository (Tools/FrogCli)."
         }
       }
     },

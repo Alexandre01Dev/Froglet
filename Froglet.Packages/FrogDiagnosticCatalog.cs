@@ -1,0 +1,371 @@
+using Froglet.Compilation.Il;
+
+namespace Froglet.Packages;
+
+/// <summary>When a diagnostic is reported.</summary>
+public enum FrogDiagnosticStage
+{
+    /// <summary>While compiling: <c>frog check</c> reports it, nothing runs.</summary>
+    Compile,
+
+    /// <summary>While the program runs: it stops with this error.</summary>
+    Runtime
+}
+
+/// <summary>
+/// What <c>frog explain</c> says about one code. The shape follows the A17 diagnostics catalogue
+/// (<c>FletDiagnosticExplanation</c>: reason, help, bad and good examples, on branch lf/A17-ai-diagnostics), so
+/// frog can read that catalogue instead once it is merged.
+/// </summary>
+/// <param name="Code">The code, such as FLET1202.</param>
+/// <param name="Reason">What the code means: the situations the compiler or the runtime reports with it.</param>
+/// <param name="Help">How to fix it.</param>
+/// <param name="Bad">A complete program that reports this code; null when the catalogue has no example yet.</param>
+/// <param name="Good">The same program, fixed; null with <paramref name="Bad"/>.</param>
+public sealed record FrogDiagnosticExplanation(string Code, string Reason, string Help, string? Bad, string? Good)
+{
+    /// <summary>The family of codes this one belongs to, such as "Names and types".</summary>
+    public required string Family { get; init; }
+
+    public FrogDiagnosticStage Stage { get; init; } = FrogDiagnosticStage.Compile;
+
+    /// <summary>True when the catalogue has a hand-written explanation with a failing and a fixed example.</summary>
+    public bool HasExamples => Bad is not null && Good is not null;
+}
+
+/// <summary>
+/// The explanations behind <c>frog explain</c>. Common codes have a hand-written entry whose failing example
+/// really reports the code and whose fixed example really compiles and runs (<c>FrogDiagnosticCatalogTests</c>
+/// proves both). Every other code the compiler emits is explained by its family; IL-tier codes by the IL
+/// support matrix. An example spanning several files separates them with <c>// file: name.flet</c> lines,
+/// the last file being the one to run.
+/// </summary>
+public static class FrogDiagnosticCatalog
+{
+    public const string FileMarker = "// file: ";
+
+    /// <summary>Every code frog knows about, sorted.</summary>
+    public static IReadOnlyList<string> KnownCodes { get; } = FrogDiagnosticCodes.All
+        .Concat(FletIlSupportMatrix.Entries.Select(entry => entry.Id))
+        .Distinct(StringComparer.Ordinal)
+        .Order(StringComparer.Ordinal)
+        .ToArray();
+
+    /// <summary>The hand-written entries, in code order.</summary>
+    public static IReadOnlyList<FrogDiagnosticExplanation> Documented { get; } = Entries().OrderBy(entry => entry.Code, StringComparer.Ordinal).ToArray();
+
+    private static readonly Dictionary<string, FrogDiagnosticExplanation> ByCode =
+        Documented.ToDictionary(entry => entry.Code, StringComparer.Ordinal);
+
+    private static readonly HashSet<string> Known = new(KnownCodes, StringComparer.Ordinal);
+
+    /// <summary>
+    /// <c>flet1202</c>, <c>FLET1202</c> and <c>1202</c> all mean FLET1202; <c>il1401</c> means FLETIL1401. Null
+    /// when <paramref name="text"/> cannot be a code.
+    /// </summary>
+    public static string? Normalize(string text)
+    {
+        string code = text.Trim().ToUpperInvariant();
+        if (code.Length > 0 && code.All(char.IsAsciiDigit))
+            code = "FLET" + code;
+        else if (code.StartsWith("IL", StringComparison.Ordinal) || code.StartsWith("C", StringComparison.Ordinal))
+            code = "FLET" + code;
+        return code.StartsWith("FLET", StringComparison.Ordinal) && code.Length >= 8 && code.All(char.IsAsciiLetterOrDigit)
+            ? code
+            : null;
+    }
+
+    public static bool IsKnown(string code) => Known.Contains(code);
+
+    /// <summary>The explanation of <paramref name="code"/>, or null when Froglet never emits it.</summary>
+    public static FrogDiagnosticExplanation? Find(string code)
+    {
+        if (ByCode.TryGetValue(code, out FrogDiagnosticExplanation? entry))
+            return entry;
+        if (FletIlSupportMatrix.Entries.FirstOrDefault(candidate => candidate.Id == code) is { } il)
+        {
+            return new FrogDiagnosticExplanation(code, il.Description,
+                il.SupportLevel == FletIlSupportLevel.Rejected
+                    ? "Correct what the message points at; the IL tier refuses this program as written."
+                    : "Run the program on the VM (frog run --vm): it supports this construct, the IL tier does not yet.",
+                null, null) { Family = Families.Il };
+        }
+        if (!Known.Contains(code))
+            return null;
+        (string family, string reason, string help, FrogDiagnosticStage stage) = FamilyOf(code);
+        return new FrogDiagnosticExplanation(code, reason, help, null, null) { Family = family, Stage = stage };
+    }
+
+    /// <summary>The codes that look most like <paramref name="code"/>, for a typo.</summary>
+    public static IReadOnlyList<string> Near(string code) => KnownCodes
+        .Where(candidate => candidate.Length == code.Length &&
+            candidate.Zip(code).Count(pair => pair.First != pair.Second) == 1)
+        .Take(4)
+        .ToArray();
+
+    private static class Families
+    {
+        public const string Lexing = "Characters, numbers and strings";
+        public const string Syntax = "Syntax";
+        public const string Types = "Names and types";
+        public const string Modules = "Modules, imports and exports";
+        public const string Declarations = "Functions, classes and members";
+        public const string Project = "The project manifest";
+        public const string Features = "Language features";
+        public const string Packages = "Packages and language extensions";
+        public const string Externs = "Extern functions and strict mode";
+        public const string Tooling = "Project analysis";
+        public const string Calls = "Calls at run time";
+        public const string Objects = "Objects at run time";
+        public const string Collections = "Collections at run time";
+        public const string Analyzers = "Analyzers and @allow";
+        public const string Library = "Standard library";
+        public const string Native = "Native libraries";
+        public const string Http = "The http module";
+        public const string Errors = "Errors raised by the program";
+        public const string Budgets = "Budgets and real-time rules";
+        public const string Internal = "Internal consistency";
+        public const string Il = "The IL tier (frog run --il)";
+        public const string C = "The C backend (frog run --native)";
+    }
+
+    private static (string Family, string Reason, string Help, FrogDiagnosticStage Stage) FamilyOf(string code)
+    {
+        const FrogDiagnosticStage compile = FrogDiagnosticStage.Compile;
+        const FrogDiagnosticStage runtime = FrogDiagnosticStage.Runtime;
+        if (code.StartsWith("FLETC", StringComparison.Ordinal))
+        {
+            return (Families.C, "The C backend cannot compile this program yet: it covers numbers, booleans, records, " +
+                "enums and lists, starting from one function without parameters.",
+                "Run the program on the VM (frog run --vm), which supports every Froglet program.", compile);
+        }
+        string group = code.Length >= 6 ? code[4..6] : "";
+        return group switch
+        {
+            "10" => (Families.Lexing, "The text of the file could not be split into words and symbols: an unexpected " +
+                "character, a malformed number, or a string, interpolation or comment left open.",
+                "Look at the exact character the message points at.", compile),
+            "11" => (Families.Syntax, "The words are valid but not in an order Froglet understands: something is missing " +
+                "or extra, such as a parenthesis, a brace, an expression or a separator.",
+                "Look just before the position reported: the mistake is often at the end of the previous line.", compile),
+            "12" => (Families.Types, "A name or a type does not fit: it is unknown, declared twice, used where it is not " +
+                "allowed, or holds a value of the wrong type.",
+                "The message names both sides; change the value, the declaration or the call so they agree.", compile),
+            "13" => (Families.Modules, "An import, include or export cannot be resolved: a missing file, a symbol that is " +
+                "not exported, a conflict between names, or a cycle between modules.",
+                "Check the module path (game.math is game/math.flet next to the entry file) and that the symbol is exported.",
+                compile),
+            "14" => (Families.Declarations, "A function, class, struct or interface is declared in a way Froglet refuses: " +
+                "a missing body, a misplaced constructor, a private or unknown member.",
+                "Follow the declaration rules the message states.", compile),
+            "15" => (Families.Project, "A line of froglet.fletproj is not understood, or the package metadata (name, " +
+                "version, dependency, native) is invalid.",
+                "Fix the manifest line the message points at; frog help init shows a valid manifest.", compile),
+            "16" => (Families.Features, "A 'feature' authorization or a 'use' activation in the source does not match " +
+                "what the host installed.", "Authorize the feature in the manifest, or remove the 'use' line.", compile),
+            "17" => (Families.Packages, "A package cannot be resolved or is not installed: frog.lock and .frog/packages do " +
+                "not match the manifest, or a language extension is invalid.",
+                "Run frog install; import only packages listed as 'dependency' in the manifest.", compile),
+            "18" => (Families.Externs, "An extern (C) function declaration, or a strict-mode rule, is not respected.",
+                "Follow the message: an extern needs a library name and no body, and strict mode needs explicit types.",
+                compile),
+            "19" => (Families.Tooling, "The project or its syntax could not be analysed by the tooling.",
+                "Check that froglet.fletproj can be read.", compile),
+            "20" => (Families.Calls, "A call failed while the program ran: the value called is not a function, or the " +
+                "number of arguments is wrong.", "Check what is called and with how many arguments.", runtime),
+            "24" => (Families.Objects, "An object could not be created or used while the program ran.",
+                "Check the class the message names: an interface or abstract class cannot be instantiated.", runtime),
+            "25" => (Families.Collections, "A collection was read outside its bounds or with a missing key.",
+                "Check the index against length, or read a Map with get(key, fallback).", runtime),
+            "26" => (Families.Objects, "A value method (equals, hash) called itself.",
+                "Make the method compare fields directly rather than calling itself.", runtime),
+            "27" => (Families.Analyzers, "An analyzer or an @allow annotation is misused.",
+                "Allow only diagnostics that come from analyzers, with the exact code.", compile),
+            "30" => (Families.Library, "A standard library function received an argument it cannot take.",
+                "The message says which argument and what it accepts.", runtime),
+            "31" => (Families.Native, "A native library could not be loaded or called.",
+                "List the library with a 'native' line in froglet.fletproj and check it exists for this platform.", runtime),
+            "32" => (Families.Http, "An http server could not listen, or a request or response was used after its " +
+                "handler returned.", "Pick a free port (frog run --port 0), and answer each request inside its handler.",
+                runtime),
+            "40" => (Families.Errors, "The program raised an error and nothing caught it: a throw, an Error value, or a " +
+                "call made before the module finished initializing.",
+                "Catch it with try { … } catch (error) { … }, or fix what made it throw.", runtime),
+            "50" => (Families.Budgets, "A budget or a real-time rule was broken: too many instructions, or an operation " +
+                "that is not allowed in a real-time callback.",
+                "Raise or drop --max-instructions, or move the operation out of the real-time callback.", runtime),
+            "90" => (Families.Internal, "The virtual machine met bytecode it does not expect. This is a defect in Froglet, " +
+                "not in your program.", "Please report it with the program that triggers it.", runtime),
+            _ => ("Other", "A Froglet diagnostic.", "The message describes the case.", compile)
+        };
+    }
+
+    private static FrogDiagnosticExplanation Compile(string code, string family, string reason, string help, string bad,
+        string good) => new(code, reason, help, bad, good) { Family = family };
+
+    private static FrogDiagnosticExplanation Runtime(string code, string family, string reason, string help, string bad,
+        string good) => new(code, reason, help, bad, good) { Family = family, Stage = FrogDiagnosticStage.Runtime };
+
+    private static IEnumerable<FrogDiagnosticExplanation> Entries()
+    {
+        yield return Compile("FLET1001", Families.Lexing,
+            "The file contains a character Froglet does not use, such as a backtick or a typographic quote.",
+            "Replace it: strings use straight double quotes.",
+            "var name = `frog`;\n",
+            "var name = \"frog\";\nprint(name);\n");
+        yield return Compile("FLET1004", Families.Lexing,
+            "A string was opened with \" but never closed on the same line.",
+            "Add the closing quote.",
+            "print(\"Hello);\n",
+            "print(\"Hello\");\n");
+        yield return Compile("FLET1005", Families.Lexing,
+            "A /* comment was opened but never closed, so the rest of the file is part of it.",
+            "Close the comment with */.",
+            "/* the score starts at zero\nvar score = 0;\n",
+            "/* the score starts at zero */\nvar score = 0;\nprint(score);\n");
+        yield return Compile("FLET1101", Families.Syntax,
+            "Two statements, members or fields follow each other without a separator, or a list that needs at least " +
+            "one name is empty.",
+            "Put each statement on its own line, or separate them with ';'.",
+            "var a = 1 var b = 2;\n",
+            "var a = 1;\nvar b = 2;\nprint(a + b);\n");
+        yield return Compile("FLET1102", Families.Syntax,
+            "An expression was expected — after '=', inside parentheses, in an interpolation — and something else came.",
+            "Write the missing value.",
+            "var total = ;\n",
+            "var total = 0;\nprint(total);\n");
+        yield return Compile("FLET1103", Families.Syntax,
+            "A specific symbol was expected and another came: most often a closing parenthesis, bracket or brace " +
+            "is missing.",
+            "Count the opening and closing symbols around the position reported.",
+            "print((1 + 2);\n",
+            "print((1 + 2));\n");
+        yield return Compile("FLET1104", Families.Syntax,
+            "A loop or a statement needs a block in braces after it.",
+            "Wrap the body in { and }.",
+            "var i = 0;\nwhile (i < 3) i += 1;\n",
+            "var i = 0;\nwhile (i < 3) {\n    i += 1;\n}\nprint(i);\n");
+        yield return Compile("FLET1110", Families.Syntax,
+            "An if used as a value must say what the value is when the condition is false; a child block also only " +
+            "accepts expressions, initialized locals, if and for.",
+            "Add an else branch.",
+            "var score = 12;\nvar label = if (score > 10) \"high\";\n",
+            "var score = 12;\nvar label = if (score > 10) \"high\" else \"low\";\nprint(label);\n");
+        yield return Compile("FLET1201", Families.Types,
+            "A variable, parameter or pattern binding is declared twice in the same scope.",
+            "Give the second one another name, or assign the existing variable instead of declaring it again.",
+            "var score = 1;\nvar score = 2;\n",
+            "var score = 1;\nscore = 2;\nprint(score);\n");
+        yield return Compile("FLET1202", Families.Types,
+            "A name is used but nothing visible declares it: a typo, a variable declared in another block, or a symbol " +
+            "from another module that was not imported.",
+            "Correct the spelling, declare the name before using it, or import it.",
+            "var score = 3;\nprint(scor);\n",
+            "var score = 3;\nprint(score);\n");
+        yield return Compile("FLET1204", Families.Types,
+            "A function is called but none with that name is visible.",
+            "Correct the spelling, define the function, or import it from its module.",
+            "prnt(\"hello\");\n",
+            "print(\"hello\");\n");
+        yield return Compile("FLET1205", Families.Types,
+            "A function, constructor or Error is called with a different number of arguments than it declares.",
+            "Pass exactly the parameters the declaration lists, or give the missing ones default values.",
+            "fun add(a: Int, b: Int): Int {\n    return a + b;\n}\nprint(add(1));\n",
+            "fun add(a: Int, b: Int): Int {\n    return a + b;\n}\nprint(add(1, 2));\n");
+        yield return Compile("FLET1206", Families.Types,
+            "A const can never be assigned again after its declaration.",
+            "Declare it with var if it has to change.",
+            "const Int lives = 3;\nlives = 2;\n",
+            "var lives = 3;\nlives = 2;\nprint(lives);\n");
+        yield return Compile("FLET1210", Families.Types,
+            "return only means something inside a function; the top level of a file is not one.",
+            "Move the code into a function, or drop the return.",
+            "return 1;\n",
+            "fun one(): Int {\n    return 1;\n}\nprint(one());\n");
+        yield return Compile("FLET1214", Families.Types,
+            "A type name is not known: a typo, or a class, record or enum that is neither declared nor imported.",
+            "Correct the name (types start with a capital letter: Int, String, List) or import the type.",
+            "Strin name = \"frog\";\n",
+            "String name = \"frog\";\nprint(name);\n");
+        yield return Compile("FLET1215", Families.Types,
+            "A value of one type is stored in a variable, field or '??' fallback declared with another type.",
+            "Store a value of the declared type, convert it, or change the declaration.",
+            "Int count = \"three\";\n",
+            "Int count = 3;\nprint(count);\n");
+        yield return Compile("FLET1216", Families.Types,
+            "An argument, or a parameter's default value, does not have the type the parameter declares.",
+            "Pass a value of the parameter's type.",
+            "fun add(a: Int, b: Int): Int {\n    return a + b;\n}\nprint(add(1, \"two\"));\n",
+            "fun add(a: Int, b: Int): Int {\n    return a + b;\n}\nprint(add(1, 2));\n");
+        yield return Compile("FLET1217", Families.Types,
+            "A function returns a value whose type differs from the return type it declares.",
+            "Return a value of the declared type, or change the declared return type.",
+            "fun half(n: Int): Int {\n    return \"half\";\n}\nprint(half(8));\n",
+            "fun half(n: Int): Int {\n    return n / 2;\n}\nprint(half(8));\n");
+        yield return Compile("FLET1219", Families.Types,
+            "for (x in …) walks a List, Map, Set, Deque or a range; this value is none of them.",
+            "Iterate over a collection, or over a range such as 0..count.",
+            "for (x in 42) {\n    print(x);\n}\n",
+            "for (x in 0..3) {\n    print(x);\n}\n");
+        yield return Compile("FLET1222", Families.Types,
+            "break leaves a loop, so it must be inside one.",
+            "Move it into the loop, or use return to leave a function.",
+            "break;\n",
+            "for (i in 0..10) {\n    if (i == 3) {\n        break;\n    }\n}\nprint(\"done\");\n");
+        yield return Compile("FLET1245", Families.Types,
+            "A member is read on a value that may be null (its type ends with ?), which would fail at run time.",
+            "Read it with ?. and give a fallback with ??, or check the value against null first.",
+            "String? name = null;\nprint(name.length);\n",
+            "String? name = null;\nprint(name?.length ?? 0);\n");
+        yield return Compile("FLET1296", Families.Types,
+            "Once a parameter has a default value, every parameter after it needs one too.",
+            "Move the required parameters first.",
+            "fun move(steps: Int = 1, speed: Int) {\n    print(steps * speed);\n}\n",
+            "fun move(speed: Int, steps: Int = 1) {\n    print(steps * speed);\n}\nmove(2);\n");
+        yield return Compile("FLET1302", Families.Modules,
+            "The file an import or include names cannot be read. A module path maps to a file relative to the entry " +
+            "file: import tools.{shown} reads tools.flet next to it.",
+            "Check the spelling of the module and that its file exists.",
+            "// file: tools.flet\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\nimport tool.{shown};\nprint(shown());\n",
+            "// file: tools.flet\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\nimport tools.{shown};\nprint(shown());\n");
+        yield return Compile("FLET1306", Families.Modules,
+            "A module is imported correctly, but the symbol asked for is not exported by it: declarations are private " +
+            "to their file unless marked export.",
+            "Add export in front of the declaration, or import a symbol the module does export.",
+            "// file: tools.flet\nfun helper(): Int {\n    return 2;\n}\n// file: main.flet\nimport tools.{helper};\nprint(helper());\n",
+            "// file: tools.flet\nexport fun helper(): Int {\n    return 2;\n}\n// file: main.flet\nimport tools.{helper};\nprint(helper());\n");
+        yield return Compile("FLET1307", Families.Modules,
+            "Only the entry file runs code at its top level; an imported module may only declare things (functions, " +
+            "classes, records, enums, events).",
+            "Move the statements into the entry file, or into a function the entry file calls.",
+            "// file: tools.flet\nprint(\"loading tools\");\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\nimport tools.{shown};\nprint(shown());\n",
+            "// file: tools.flet\nexport fun shown(): Int {\n    return 1;\n}\n// file: main.flet\nimport tools.{shown};\nprint(\"loading tools\");\nprint(shown());\n");
+        yield return Compile("FLET1417", Families.Declarations,
+            "A function or method is declared without a body; only extern, abstract and interface members have none.",
+            "Give it a body in braces.",
+            "fun double(n: Int): Int\nprint(1);\n",
+            "fun double(n: Int): Int {\n    return n * 2;\n}\nprint(double(1));\n");
+        yield return Runtime("FLET2501", Families.Collections,
+            "A List, Deque or slice was read with an index outside 0 .. length - 1.",
+            "Check the index against length before reading.",
+            "List<Int> scores = [10, 20];\nprint(scores[5]);\n",
+            "List<Int> scores = [10, 20];\nif (5 < scores.length) {\n    print(scores[5]);\n} else {\n    print(\"no score 5\");\n}\n");
+        yield return Runtime("FLET2502", Families.Collections,
+            "A Map was read with [key] for a key it does not contain.",
+            "Read it with get(key, fallback), or check contains first.",
+            "Map ages = { ada: 36 };\nprint(ages[\"bob\"]);\n",
+            "Map ages = { ada: 36 };\nprint(ages.get(\"bob\", 0));\n");
+        yield return Runtime("FLET4000", Families.Errors,
+            "The program threw a value and nothing caught it, so it stopped. A failing test reports this code too: a " +
+            "test fails by throwing.",
+            "Catch the error where it can be handled, or fix what made it throw.",
+            "throw \"out of lives\";\n",
+            "try {\n    throw \"out of lives\";\n} catch (error) {\n    print(\"caught:\", error.message);\n}\n");
+        yield return Runtime("FLET5001", Families.Budgets,
+            "The program ran more instructions than its budget allows. frog run has no budget unless " +
+            "--max-instructions sets one; frog test gives each test a large one, and game hosts set their own.",
+            "Make the loop end, or raise the budget.",
+            "while (true) {\n}\n",
+            "var i = 0;\nwhile (i < 10) {\n    i += 1;\n}\nprint(i);\n");
+    }
+}

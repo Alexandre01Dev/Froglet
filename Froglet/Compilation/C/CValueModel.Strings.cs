@@ -182,6 +182,28 @@ internal static partial class CValueModel
         (TypedBytecodeLowerer.TryMapType(typeName, out IlValueType type) && !type.IsString &&
          TryGetCType(module, type) == "FrogletValue");
 
+    /// <summary>The gradual list type: <c>List</c> with no element type.</summary>
+    internal const string BareListType = "List";
+
+    /// <summary>
+    /// The layout of the gradual <c>List</c>: elements of any kind, each held as a dynamic value, as the
+    /// virtual machine's FletList holds them. A list of one layout is never read as a list of another — the
+    /// emitter refuses a conversion between this layout and any other but a fresh literal, which it builds in
+    /// this one (CFunctionEmitter.Strings.cs) — because the two would then be one list stored two ways.
+    /// </summary>
+    internal static readonly ListElement BareListElement =
+        new("FrogletValue", -1, "flet_list_value_any", IlValueType.Dynamic);
+
+    /// <summary>
+    /// <c>List</c>, <c>List&lt;Any&gt;</c> and <c>List&lt;Any?&gt;</c>: one type to the virtual machine, whose lists
+    /// hold any value, so one layout here.
+    /// </summary>
+    internal static bool IsGradualList(string? typeName) =>
+        typeName is BareListType or "List<Any>" or "List<Any?>";
+
+    internal static bool IsBareList(ListElement? element) =>
+        element is not null && element.DefinitionName == BareListElement.DefinitionName;
+
     /// <summary>A map type's entry struct and static definition, as C; a Set's has no value.</summary>
     internal static string RenderMapDefinition(MapLayout layout) => layout.NoValues
         ? $"typedef struct {layout.EntryName} {{ uint32_t hash; {layout.KeyCType} key; }} {layout.EntryName};\n" +

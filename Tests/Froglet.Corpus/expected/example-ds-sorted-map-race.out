@@ -1,0 +1,13 @@
+crash at 1530 m: respawn at 1200 bridge - next is tunnel at 1800
+between 1 and 2 km: PersistentList[1200, 1800]
+   0 m start
+   450 m first bend
+   1200 m bridge
+   1800 m tunnel
+   2500 m finish
+track is 2500 m long, starts at 0
+#1 frog 79.9
+#2 eft 80.6
+#3 toad 83.4
+#4 newt 91.2
+finished levels: SortedSet{1, 2, 3, 5, 7} - best: 7

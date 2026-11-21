@@ -139,16 +139,21 @@ internal sealed partial class CFunctionEmitter
     {
         OpCode.LoadLocal or OpCode.LoadConstant or OpCode.Duplicate or OpCode.Pop or OpCode.CopyValue or
             OpCode.CheckType or OpCode.Add or OpCode.Subtract or OpCode.Multiply or OpCode.Divide or
-            OpCode.Remainder or OpCode.Negate or OpCode.Not or OpCode.Equal or OpCode.NotEqual or OpCode.Less or
+            OpCode.Remainder or OpCode.Negate or OpCode.Not or OpCode.Less or
             OpCode.LessOrEqual or OpCode.Greater or OpCode.GreaterOrEqual or OpCode.JumpIfFalse or
             OpCode.ToBoolean or OpCode.GetNativeProperty or OpCode.GetIndex or OpCode.CreateIndexReference or
             OpCode.LoadReference or OpCode.CreateList or OpCode.CreateMap or OpCode.StoreLocal or
             OpCode.SetIndex or OpCode.StoreReference or OpCode.StoreReferenceDiscard => true,
-        OpCode.CallNative => nativeFunctionName?.Invoke(instruction.Operand) is "std.str" or "std.print",
-        OpCode.CallNativeMethod => MemberName(instruction) is "containsKey" or "get" or "length" or "contains" or
-            "indexOf" or "startsWith" or "endsWith" or "substring" or "replace" or "trim" or "toUpper" or
-            "toLower" or "isEmpty" or "add" or "set" ||
-            !IsMapReceiver(depth - instruction.Operand2 - 1, instruction),
+        // An equality can run `equals` hooks, and an impure one can change a map (CFunctionEmitter.MapHooks.cs).
+        OpCode.Equal or OpCode.NotEqual => EqualityKeepsMapLookups,
+        // A display can run `toString` hooks, which can change a map.
+        OpCode.CallNative => nativeFunctionName?.Invoke(instruction.Operand) is "std.str" or "std.print" &&
+            !DisplayCanRunHooks(instruction, depth),
+        // A list's search runs `equals` hooks too.
+        OpCode.CallNativeMethod => EqualityKeepsMapLookups && (MemberName(instruction) is "containsKey" or "get" or
+            "length" or "contains" or "indexOf" or "startsWith" or "endsWith" or "substring" or "replace" or
+            "trim" or "toUpper" or "toLower" or "isEmpty" or "add" or "set" ||
+            !IsMapReceiver(depth - instruction.Operand2 - 1, instruction)),
         _ => false
     };
 

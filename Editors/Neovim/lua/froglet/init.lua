@@ -47,7 +47,7 @@ function M.attach(bufnr)
     return
   end
 
-  local root = (M.config.root_dir or server.find_root)(path)
+  local root = M.config.root_dir and M.config.root_dir(path) or server.root_for_buffer(bufnr)
 
   vim.lsp.start({
     name = "froglet-lsp",

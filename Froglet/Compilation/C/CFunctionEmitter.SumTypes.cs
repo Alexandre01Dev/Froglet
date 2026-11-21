@@ -550,8 +550,8 @@ internal sealed partial class CFunctionEmitter
         if (!state.Stack[depth - 1].IsNull || !contract.EndsWith('?'))
         {
             string test = contract.EndsWith('?')
-                ? $"({value}.kind == FROGLET_ERROR || {value}.kind == FROGLET_NULL)"
-                : $"({value}.kind == FROGLET_ERROR)";
+                ? $"(froglet_is_error_value({value}) || {value}.kind == FROGLET_NULL)"
+                : $"froglet_is_error_value({value})";
             _body.Append("    if (!").Append(test).AppendLine(") {");
             _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Expected a value of type '")
                 .Append(contract).AppendLine("'.\");");
@@ -1266,7 +1266,7 @@ internal sealed partial class CFunctionEmitter
             if (!TryPeek(state, depth - 1, out string? boxed, out reason))
                 return false;
             ForgetSlot(depth - 1);
-            return TryStore(index, depth - 1, $"({boxed}.kind == FROGLET_ERROR)", IlValueType.Boolean, owned: false,
+            return TryStore(index, depth - 1, $"froglet_is_error_value({boxed})", IlValueType.Boolean, owned: false,
                 out reason);
         }
         if (!known)
@@ -1408,6 +1408,13 @@ internal sealed partial class CFunctionEmitter
             return TryStoreOwnedCall(index, depth - 1, $"froglet_error_message({receiver}, status)", out reason);
         }
 
+        // native-objects: an Error may be an error-class instance, whose code is its field as it is now.
+        if (HasErrorClasses)
+        {
+            ForgetSlot(depth - 1);
+            return TryStoreOwnedCall(index, depth - 1, $"froglet_error_code_text({receiver}, status)", out reason);
+        }
+
         string variable = $"r{index}_code";
         Declare(variable, "const char *", owned: false);
         _body.Append("    ").Append(variable).Append(" = ").Append(receiver).AppendLine(".code;");
@@ -1434,7 +1441,7 @@ internal sealed partial class CFunctionEmitter
     {
         Instruction instruction = module.Instructions[index];
         return $"({CValueModel.ErrorCType}){{ {code}, {message}, {instruction.Span.Start}, {instruction.Span.Length}, " +
-            $"{instruction.SourceIndex}, true }}";
+            $"{instruction.SourceIndex}, true, NULL }}";
     }
 
     private int _throwIndex;
@@ -1462,9 +1469,13 @@ internal sealed partial class CFunctionEmitter
                 return false;
             _body.Append("    FLET_THROW(status, ").Append(error).AppendLine(");");
         }
+        else if (TryEmitThrowErrorObject(state, depth, out reason) is { } errorObject) // native-objects
+        {
+            return errorObject;
+        }
         else
         {
-            reason = FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "a thrown value");
+            reason ??= FletCFallbackReason.UnsupportedType(Effective(state, depth - 1).DisplayName, "a thrown value");
             return false;
         }
 

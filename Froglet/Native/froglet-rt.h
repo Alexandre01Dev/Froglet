@@ -1,5 +1,6 @@
 /*
- * froglet-rt.h — the Froglet native runtime.
+ * froglet-rt.h — the Froglet native runtime, code name CCMEL: "CCMEL's Chocolate Milk Execution Layer", a
+ * recursive acronym in the spirit of GNU, and a nod to a classic Belgian chocolate milk — frogs love chocolate.
  *
  * This is the C half of the native port. The Froglet compiler stays in C#; it emits C that includes this
  * header, and clang or gcc produces the binary. Nothing here depends on .NET.
@@ -11,8 +12,9 @@
  * which NaN equals NaN — which C's `==` does not — so that is reproduced too. Each of these is a place where
  * "obvious" C would silently disagree with the virtual machine.
  *
- * Scope today: scalars and records. Enums, lists and strings join the same reference-counted partition
- * later; this header is deliberately the subset the native backend emits, not a sketch of all of it.
+ * Scope: what the native backend emits — scalars of every width, records, enums and sum types, Result and
+ * Optional, exceptions, strings, lists, maps, classes, closures and whole programs — on one reference-counted
+ * partition with a cycle collector. It is deliberately the subset the backend emits, not a sketch of more.
  */
 
 #ifndef FROGLET_RT_H
@@ -510,7 +512,7 @@ typedef void (*FrogletMethod)(void);
 
 /*
  * A class: its name, the size of its cells, where its counted fields are, its methods by the unit's selector
- * numbers, and its `equals` hook. Identity is the address, as for records.
+ * numbers, and its `equals`, `hashCode` and `toString` hooks. Identity is the address, as for records.
  */
 struct FrogletClassDef {
     const char *name;
@@ -520,7 +522,31 @@ struct FrogletClassDef {
     const uint16_t *reference_offsets;
     const FrogletMethod *methods;
     bool (*equals)(FrogletValue self, FrogletValue other, FrogletStatus *status);
+    /* The `toString` hook, which displaying an instance runs; NULL for a class without one, whose instances
+     * the virtual machine displays with an identity number the native runtime does not keep. */
+    FrogletValue (*to_string)(FrogletValue self, FrogletStatus *status);
+    /* For a class extending Error, where its `code` and `message` fields are in the cell; 0 for any other
+     * class (a field never starts at offset 0, where the header is). */
+    uint16_t error_code;
+    uint16_t error_message;
+    /* native-strings-maps: the `hashCode` hook, which a map of keys of any kind runs (froglet-rt-text.h). */
+    int64_t (*hash_code)(FrogletValue self, FrogletStatus *status);
 };
+
+/*
+ * native-objects: an instance of a class extending Error, thrown. The native Error is a code, a message and a
+ * site, as C strings the status can carry, so the instance is kept beside them: counted here until the entry
+ * point returns, for whatever Error value names it — a handler's, the caught-error stack's — to reach it
+ * again, with its code and message as UTF-8 for the status. See froglet_error_of_object.
+ */
+typedef struct FrogletErrorObject {
+    FrogletValue value;
+    const char *code;
+    const char *message;
+    char *owned_code;
+    char *owned_message;
+    struct FrogletErrorObject *next;
+} FrogletErrorObject;
 
 /*
  * An object's header. Its fields follow, laid out by their declared types — an Int is an int64_t — base class
@@ -530,8 +556,8 @@ struct FrogletClassDef {
 typedef struct FrogletObject {
     int32_t references;
     uint8_t collector;
-    /* Set while this object's `equals` hook runs: a hook comparing its own receiver again is refused, as the
-     * virtual machine refuses it (FLET2601). */
+    /* Set while this object's `equals` hook runs (bit 0), its `toString` (bit 1) or its `hashCode` (bit 2): a
+     * hook running on its own receiver again is refused, as the virtual machine refuses it (FLET2601). */
     uint8_t hooks;
     uint16_t reserved;
     const FrogletClassDef *klass;
@@ -2140,6 +2166,21 @@ static inline void froglet_leave_equals(FrogletValue self) {
     froglet_as_object(self)->hooks &= (uint8_t)~1u;
 }
 
+/* The same guard for `toString`, on the next bit: a hook that displays its own receiver again is FLET2601. */
+static inline bool froglet_enter_to_string(FrogletValue self, const char *message, FrogletStatus *status) {
+    FrogletObject *object = froglet_as_object(self);
+    if (object->hooks & 2u) {
+        froglet_fail(status, FROGLET_HOOK_RECURSION, message);
+        return false;
+    }
+    object->hooks |= 2u;
+    return true;
+}
+
+static inline void froglet_leave_to_string(FrogletValue self) {
+    froglet_as_object(self)->hooks &= (uint8_t)~2u;
+}
+
 /* ---- lists of references ------------------------------------------------------------------------------- */
 
 /* Overwrites one element of a list of references: the list takes a count of the new value and lets go of
@@ -2267,6 +2308,8 @@ typedef struct froglet_error_value {
     /* Whether the message is the interpreter's own text: a program's message, or a runtime failure whose
      * text is the same in both (see froglet_message_is_exact). */
     bool exact;
+    /* native-objects: the error-class instance thrown, or NULL for an Error(...) or a runtime failure. */
+    FrogletErrorObject *object;
 } froglet_error_value;
 
 /*
@@ -2380,7 +2423,7 @@ static inline void froglet_throw(FrogletStatus *status, froglet_error_value erro
  * defined by each unit, choose between the two forms.
  */
 static inline froglet_error_value froglet_catch_plain(FrogletStatus *status) {
-    froglet_error_value caught = { status->code, status->message, -1, 0, 0, false };
+    froglet_error_value caught = { status->code, status->message, -1, 0, 0, false, NULL };
     status->code = NULL;
     status->message = NULL;
     return caught;
@@ -2399,6 +2442,7 @@ static inline froglet_error_value froglet_catch(FrogletStatus *status) {
         caught.site_length = 0;
         caught.site_source = 0;
         caught.exact = froglet_message_is_exact(status->code, status->message);
+        caught.object = NULL;
     }
     froglet_thrown_pending = false;
     status->code = NULL;
@@ -2457,6 +2501,9 @@ FROGLET_MAYBE_UNUSED static const FrogletRecordDef froglet_error_definition = {
 };
 
 static inline FrogletValue froglet_error_box(froglet_error_value error, FrogletStatus *status) {
+    /* native-objects: an Error that is an error-class instance is that instance, as the interpreter's is. */
+    if (error.object != NULL)
+        return froglet_retain(error.object->value);
     FrogletValue boxed = froglet_record_new_bare(&froglet_error_definition, status);
     if (boxed.kind != FROGLET_RECORD)
         return boxed;
@@ -2466,9 +2513,20 @@ static inline FrogletValue froglet_error_box(froglet_error_value error, FrogletS
 }
 
 /* A dynamic value read back as an Error. Reached only where the type says it is one; a mismatch is FLET9031. */
+static inline froglet_error_value froglet_error_of_object(
+        FrogletValue value, int32_t site, int32_t site_length, int32_t site_source, FrogletStatus *status);
+
+/* native-objects: whether a dynamic value is an Error — a boxed one, or an instance of a class extending it. */
+static inline bool froglet_is_error_value(FrogletValue value) {
+    return value.kind == FROGLET_ERROR ||
+        (value.kind == FROGLET_OBJECT && ((const FrogletObject *)value.payload.reference)->klass->error_code != 0);
+}
+
 static inline froglet_error_value froglet_error_unbox(FrogletValue value, FrogletStatus *status) {
+    if (value.kind == FROGLET_OBJECT && froglet_is_error_value(value))
+        return froglet_error_of_object(value, -1, 0, 0, status);
     if (value.kind != FROGLET_ERROR) {
-        froglet_error_value none = { NULL, NULL, -1, 0, 0, false };
+        froglet_error_value none = { NULL, NULL, -1, 0, 0, false, NULL };
         froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
         return none;
     }
@@ -2554,7 +2612,12 @@ static inline FrogletValue froglet_text_from_cstr(const char *source, FrogletSta
  * FLET9032 instead of printing other words; like a kind mismatch, no handler can catch it. The emitter refuses
  * none of this statically because which failure a handler receives is only known when it runs.
  */
+static inline FrogletValue froglet_error_field(froglet_error_value error, bool code);
+
 static inline FrogletValue froglet_error_message(froglet_error_value error, FrogletStatus *status) {
+    /* native-objects: an instance's `message` is its field, read now, as the interpreter reads it. */
+    if (error.object != NULL)
+        return froglet_error_field(error, false);
     if (!error.exact) {
         froglet_fail(status, FROGLET_MESSAGE_UNAVAILABLE,
             "The native runtime does not reproduce the interpreter's message for this failure.");
@@ -2566,5 +2629,163 @@ static inline FrogletValue froglet_error_message(froglet_error_value error, Frog
 /* ====================================================================================================== *
  * END sum types and errors, part 2.
  * ====================================================================================================== */
+
+/* ==== native-objects, part 2: error-class instances as Errors ========================================== */
+
+FROGLET_MAYBE_UNUSED static FrogletErrorObject *froglet_error_objects;
+/* Entries whose instances were released when an entry point returned: their strings may still be what the
+ * status the host reads names, so they are freed when the next entry point returns. */
+FROGLET_MAYBE_UNUSED static FrogletErrorObject *froglet_error_objects_retired;
+
+/* A String as a C string in UTF-8, as .NET encodes one (see froglet_print_units); NULL when out of memory. */
+static inline char *froglet_text_to_cstr(const FrogletString *text) {
+    size_t bytes = 1;
+    for (int pass = 0; pass < 2; pass++) {
+        char *out = NULL;
+        if (pass == 1) {
+            out = (char *)malloc(bytes);
+            if (out == NULL)
+                return NULL;
+        }
+        size_t at = 0;
+        for (int64_t index = 0; index < text->length; index++) {
+            uint32_t point = froglet_text_unit(text, index);
+            if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < text->length) {
+                uint32_t low = froglet_text_unit(text, index + 1);
+                if (low >= 0xDC00u && low <= 0xDFFFu) {
+                    point = 0x10000u + ((point - 0xD800u) << 10) + (low - 0xDC00u);
+                    index++;
+                }
+            }
+            if (point >= 0xD800u && point <= 0xDFFFu)
+                point = 0xFFFDu;
+            unsigned char encoded[4];
+            size_t count;
+            if (point < 0x80u) {
+                encoded[0] = (unsigned char)point;
+                count = 1;
+            } else if (point < 0x800u) {
+                encoded[0] = (unsigned char)(0xC0u | (point >> 6));
+                encoded[1] = (unsigned char)(0x80u | (point & 0x3Fu));
+                count = 2;
+            } else if (point < 0x10000u) {
+                encoded[0] = (unsigned char)(0xE0u | (point >> 12));
+                encoded[1] = (unsigned char)(0x80u | ((point >> 6) & 0x3Fu));
+                encoded[2] = (unsigned char)(0x80u | (point & 0x3Fu));
+                count = 3;
+            } else {
+                encoded[0] = (unsigned char)(0xF0u | (point >> 18));
+                encoded[1] = (unsigned char)(0x80u | ((point >> 12) & 0x3Fu));
+                encoded[2] = (unsigned char)(0x80u | ((point >> 6) & 0x3Fu));
+                encoded[3] = (unsigned char)(0x80u | (point & 0x3Fu));
+                count = 4;
+            }
+            if (out != NULL)
+                memcpy(out + at, encoded, count);
+            at += count;
+        }
+        if (out != NULL) {
+            out[at] = '\0';
+            return out;
+        }
+        bytes = at + 1;
+    }
+    return NULL;
+}
+
+/* The field an Error instance keeps its code or message in, borrowed. */
+static inline FrogletValue froglet_error_object_field(FrogletValue value, bool code) {
+    const FrogletObject *object = (const FrogletObject *)value.payload.reference;
+    uint16_t offset = code ? object->klass->error_code : object->klass->error_message;
+    FrogletValue field;
+    memcpy(&field, (const char *)object + offset, sizeof field);
+    return field;
+}
+
+/*
+ * The code or message the interpreter's CreateThrownError gives a thrown instance: its field, when that is a
+ * non-empty String, or else the class name. NULL only when out of memory.
+ */
+static inline const char *froglet_error_object_text(FrogletValue value, bool code, char **owned) {
+    FrogletValue field = froglet_error_object_field(value, code);
+    *owned = NULL;
+    if (field.kind == FROGLET_STRING && froglet_as_text(field)->length > 0) {
+        *owned = froglet_text_to_cstr(froglet_as_text(field));
+        return *owned;
+    }
+    return ((const FrogletObject *)value.payload.reference)->klass->name;
+}
+
+/* An error-class instance as an Error: thrown, passed where an Error is expected, or read from an Any. */
+static inline froglet_error_value froglet_error_of_object(
+        FrogletValue value, int32_t site, int32_t site_length, int32_t site_source, FrogletStatus *status) {
+    froglet_error_value error = { FROGLET_OUT_OF_MEMORY, "An Error instance could not be kept.", -1, 0, 0, false,
+        NULL };
+    FrogletErrorObject *entry = (FrogletErrorObject *)malloc(sizeof *entry);
+    if (entry == NULL) {
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "An Error instance could not be kept.");
+        return error;
+    }
+    entry->code = froglet_error_object_text(value, true, &entry->owned_code);
+    entry->message = froglet_error_object_text(value, false, &entry->owned_message);
+    if (entry->code == NULL || entry->message == NULL) {
+        free(entry->owned_code);
+        free(entry->owned_message);
+        free(entry);
+        froglet_fail(status, FROGLET_OUT_OF_MEMORY, "An Error instance could not be kept.");
+        return error;
+    }
+    entry->value = froglet_retain(value);
+    entry->next = froglet_error_objects;
+    froglet_error_objects = entry;
+    error.code = entry->code;
+    error.message = entry->message;
+    error.site = site;
+    error.site_length = site_length;
+    error.site_source = site_source;
+    error.exact = true;
+    error.object = entry;
+    return error;
+}
+
+/* `error.code` or `error.message` of an Error that is an instance: the field itself, as GET_NATIVE_PROPERTY
+ * reads it, so a code the program changed after the throw is the code it reads. */
+static inline FrogletValue froglet_error_field(froglet_error_value error, bool code) {
+    return froglet_retain(froglet_error_object_field(error.object->value, code));
+}
+
+/* `error.code` as a String, an instance's field or the code's own text. */
+static inline FrogletValue froglet_error_code_text(froglet_error_value error, FrogletStatus *status) {
+    if (error.object != NULL)
+        return froglet_error_field(error, true);
+    return froglet_text_from_cstr(error.code, status);
+}
+
+/* The instance an Error is, borrowed, or null: what a field read or an `is` of an error class sees. */
+static inline FrogletValue froglet_error_object_value(froglet_error_value error) {
+    return error.object != NULL ? error.object->value : froglet_null();
+}
+
+/* At an entry point's return: the instances go back, and the entries of the previous call are freed. */
+static inline void froglet_error_objects_release(void) {
+    while (froglet_error_objects_retired != NULL) {
+        FrogletErrorObject *entry = froglet_error_objects_retired;
+        froglet_error_objects_retired = entry->next;
+        free(entry->owned_code);
+        free(entry->owned_message);
+        free(entry);
+    }
+    FrogletErrorObject *entry = froglet_error_objects;
+    froglet_error_objects = NULL;
+    while (entry != NULL) {
+        FrogletErrorObject *next = entry->next;
+        froglet_release(&entry->value);
+        entry->next = froglet_error_objects_retired;
+        froglet_error_objects_retired = entry;
+        entry = next;
+    }
+}
+
+/* ==== end native-objects, part 2 ======================================================================== */
 
 #endif /* FROGLET_RT_H */
