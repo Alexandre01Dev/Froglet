@@ -123,6 +123,42 @@ function M.find_root(start_path)
   return vim.fn.fnamemodify(start_path, ":p:h")
 end
 
+--- Makes a contract the user does not own read-only: `readonly` and `nomodifiable`.
+---
+--- Which contracts those are is the server's decision (`froglet/contractAccess`): the first-party ones bundled
+--- beside it, everything under a project's obj/Froglet, rendered copies, installed packages' contracts. A .fleti
+--- that is a source file of the workspace stays editable. The plugin never decides from a path itself.
+--- @param client vim.lsp.Client
+--- @param bufnr integer
+function M.protect_contract(client, bufnr)
+  if not vim.api.nvim_buf_get_name(bufnr):match("%.fleti$") then
+    return
+  end
+
+  local experimental = client.server_capabilities and client.server_capabilities.experimental
+  if not (experimental and experimental.frogletContractAccess) then
+    return
+  end
+
+  local function apply(err, result)
+    local entry = not err and result and result.contracts and result.contracts[1]
+    if not entry or not entry.readOnly or not vim.api.nvim_buf_is_valid(bufnr) then
+      return
+    end
+
+    vim.bo[bufnr].readonly = true
+    vim.bo[bufnr].modifiable = false
+    vim.b[bufnr].froglet_contract_reason = entry.reason
+  end
+
+  local params = { uris = { vim.uri_from_bufnr(bufnr) } }
+  if vim.fn.has("nvim-0.11") == 1 then
+    client:request("froglet/contractAccess", params, apply, bufnr)
+  else
+    client.request("froglet/contractAccess", params, apply, bufnr)
+  end
+end
+
 --- The root a buffer's server runs in.
 ---
 --- A `.fleti` contract opened by go-to-definition usually lives outside the project — bundled beside the

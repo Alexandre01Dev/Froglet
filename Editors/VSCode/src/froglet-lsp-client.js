@@ -11,6 +11,7 @@ const path = require("path");
 const vscode = require("vscode");
 
 const resolve = require("./froglet-lsp-resolve");
+const contracts = require("./froglet-contracts");
 
 let client = null;
 let loginShellPath = null;
@@ -85,11 +86,18 @@ async function start(context, output) {
     },
   };
 
+  // Contracts the user does not own open read-only (see froglet-contracts.js).
+  const readOnlyContracts = contracts.clientOptions(() => client);
+  const guardActiveContract = contracts.register(context, () => client);
+
   const clientOptions = {
     documentSelector: [
       { scheme: "file", language: "froglet" },
       { scheme: "file", language: "froglet-interface" },
+      ...readOnlyContracts.documentSelector,
     ],
+    uriConverters: readOnlyContracts.uriConverters,
+    middleware: readOnlyContracts.middleware,
     outputChannel: output,
     synchronize: {
       // Les scènes et le manifeste changent hors des tampons : le serveur doit le savoir pour
@@ -122,6 +130,9 @@ async function start(context, output) {
       `froglet-lsp ${info?.version ?? "de version inconnue"} est plus ancien que la version `
       + `${resolve.MINIMUM_SERVER_VERSION} attendue par cette extension. Certaines fonctions peuvent manquer.`);
   }
+
+  // A contract already open when the server comes up is guarded now rather than on the next editor switch.
+  guardActiveContract();
 
   context.subscriptions.push({ dispose: () => stop() });
   return client;

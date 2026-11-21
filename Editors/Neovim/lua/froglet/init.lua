@@ -57,6 +57,7 @@ function M.attach(bufnr)
     capabilities = M.config.capabilities,
     on_attach = function(client, buffer)
       server.check_version(client)
+      server.protect_contract(client, buffer)
       if M.config.on_attach then
         M.config.on_attach(client, buffer)
       end
