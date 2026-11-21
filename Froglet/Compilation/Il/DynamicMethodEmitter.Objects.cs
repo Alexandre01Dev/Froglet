@@ -17,6 +17,8 @@ internal sealed partial class DynamicMethodEmitter
 
     private bool TryEmitTypedFieldRead(ILGenerator il, Instruction instruction, FlowState state, IlValueType result)
     {
+        if (TryEmitStructFieldRead(il, instruction, state, result))
+            return true;
         if (!TryGetFieldTarget(instruction, out IlClassLayout? staticLayout))
             return false;
         int slot = instruction.Operand;
@@ -71,6 +73,8 @@ internal sealed partial class DynamicMethodEmitter
         IlValueType result,
         FieldBuilder contextField)
     {
+        if (TryEmitStructFieldStore(il, instruction, state, result, contextField))
+            return true;
         if (!TryGetFieldTarget(instruction, out IlClassLayout? staticLayout))
             return false;
         int slot = instruction.Operand;
@@ -106,7 +110,7 @@ internal sealed partial class DynamicMethodEmitter
 
         LocalBuilder converted = il.DeclareLocal(ToSystemType(storage));
         il.Emit(OpCodes.Ldloc, parkedValue);
-        EmitObjectFieldValue(il, value, staticLayout, slot, contextField);
+        EmitObjectFieldValue(il, value, storage, staticLayout.DefinitionField, slot, contextField);
         il.Emit(OpCodes.Stloc, converted);
         il.Emit(OpCodes.Ldloc, target);
         il.Emit(OpCodes.Ldloc, converted);
@@ -149,11 +153,11 @@ internal sealed partial class DynamicMethodEmitter
     private static void EmitObjectFieldValue(
         ILGenerator il,
         IlValueType source,
-        IlClassLayout layout,
+        IlValueType storage,
+        FieldBuilder definitionField,
         int slot,
         FieldBuilder contextField)
     {
-        IlValueType storage = layout.FieldTypes[slot];
         if (source == storage && !source.IsDynamic && !source.IsString)
             return;
         Label done = il.DefineLabel();
@@ -164,7 +168,7 @@ internal sealed partial class DynamicMethodEmitter
         }
         EmitConversion(il, source, source.Widen());
         EmitConversion(il, source.Widen(), IlValueType.Dynamic);
-        il.Emit(OpCodes.Ldsfld, layout.DefinitionField);
+        il.Emit(OpCodes.Ldsfld, definitionField);
         il.Emit(OpCodes.Ldc_I4, slot);
         il.Emit(OpCodes.Ldsfld, contextField);
         il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.CheckObjectField)));
@@ -180,8 +184,8 @@ internal sealed partial class DynamicMethodEmitter
         IlValueType valueType,
         FieldBuilder contextField)
     {
-        IlValueType storage = origin.Layout.FieldTypes[origin.Slot];
-        EmitObjectFieldValue(il, valueType, origin.Layout, origin.Slot, contextField);
+        IlValueType storage = origin.Storage;
+        EmitObjectFieldValue(il, valueType, storage, origin.DefinitionField, origin.Slot, contextField);
         LocalBuilder value = il.DeclareLocal(ToSystemType(storage));
         il.Emit(OpCodes.Stloc, value);
         il.Emit(OpCodes.Ldloc, value);
@@ -210,11 +214,15 @@ internal sealed partial class DynamicMethodEmitter
         int argumentCount = instruction.Operand2;
         IlValueType receiver = state.Stack[state.Stack.Count - argumentCount - 1];
         string? staticName = receiver.DynamicTypeName;
-        if (staticName is null || staticName == FletTypeFacts.Any || (!receiver.IsNominal && !receiver.IsDynamic))
+        if (staticName is null || staticName == FletTypeFacts.Any ||
+            (!receiver.IsNominal && !receiver.IsDynamic && !receiver.IsNominalReference))
+        {
             return false;
+        }
         string methodName = module.Constants[instruction.Operand].AsString();
 
         List<(IlClassLayout Layout, int FunctionId)> targets = [];
+        List<(IlStructLayout Layout, int FunctionId)> structTargets = [];
         foreach (FletClass candidate in module.Classes)
         {
             if (candidate.IsInterface || candidate.IsAbstract || !candidate.IsAssignableTo(staticName))
@@ -223,8 +231,20 @@ internal sealed partial class DynamicMethodEmitter
             if (method is null || method.FunctionId < 0 || method.ParameterCount != argumentCount ||
                 !functions.TryGetValue(method.FunctionId, out TypedFunction? callee) ||
                 callee.Function.Captures.Count != 0 ||
-                callee.ParameterTypes.Length != argumentCount + 1 ||
-                callee.ParameterTypes[0].Nominal is not IlClassLayout declaring ||
+                callee.ParameterTypes.Length != argumentCount + 1)
+            {
+                continue;
+            }
+            if (types.GetStruct(candidate.Id) is { } structLayout)
+            {
+                if (callee.ParameterTypes[0].IsNominalReference &&
+                    ReferenceEquals(callee.ParameterTypes[0].Nominal, structLayout))
+                {
+                    structTargets.Add((structLayout, method.FunctionId));
+                }
+                continue;
+            }
+            if (callee.ParameterTypes[0].Nominal is not IlClassLayout declaring ||
                 types.GetClass(candidate.Id) is not { } candidateLayout ||
                 !candidateLayout.DerivesFrom(declaring))
             {
@@ -233,7 +253,30 @@ internal sealed partial class DynamicMethodEmitter
             if (!targets.Any(target => target.FunctionId == method.FunctionId))
                 targets.Add((declaring, method.FunctionId));
         }
-        if (targets.Count == 0 || targets.Count > MaximumDispatchTargets)
+
+        // A value struct, or its address, has exactly one implementation: structs have no subclasses.
+        if ((receiver.IsNominal || receiver.IsNominalReference) && receiver.Nominal is IlStructLayout ownStruct)
+        {
+            if (structTargets.FirstOrDefault(target => ReferenceEquals(target.Layout, ownStruct)) is not
+                { Layout: not null } own)
+            {
+                return false;
+            }
+            int start = state.Stack.Count - argumentCount;
+            LocalBuilder[] parkedArguments = new LocalBuilder[argumentCount];
+            for (int index = argumentCount - 1; index >= 0; index--)
+            {
+                parkedArguments[index] = il.DeclareLocal(ToSystemType(state.Stack[start + index]));
+                il.Emit(OpCodes.Stloc, parkedArguments[index]);
+            }
+            EmitStructReceiverAddress(il, receiver);
+            EmitTypedMethodInvocation(il, state, start, parkedArguments, functions[own.FunctionId],
+                methods[own.FunctionId], result, contextField);
+            return true;
+        }
+        if (!receiver.IsDynamic && !receiver.IsNominal)
+            return false;
+        if (targets.Count + structTargets.Count == 0 || targets.Count + structTargets.Count > MaximumDispatchTargets)
             return false;
         // A class overriding a method its base implements is tested before that base.
         targets.Sort((left, right) => Depth(right.Layout).CompareTo(Depth(left.Layout)));
@@ -289,6 +332,23 @@ internal sealed partial class DynamicMethodEmitter
             il.MarkLabel(next);
             il.Emit(OpCodes.Pop);
         }
+        // A boxed struct is the object the virtual machine would mutate: the method gets the address of the
+        // struct inside the box.
+        foreach ((IlStructLayout layout, int functionId) in structTargets)
+        {
+            Label next = il.DefineLabel();
+            il.Emit(OpCodes.Ldloc, reference);
+            il.Emit(OpCodes.Isinst, layout.BoxType);
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Brfalse, next);
+            il.Emit(OpCodes.Ldflda, layout.BoxValueField);
+            EmitTypedMethodInvocation(il, state, argumentStart, arguments, functions[functionId],
+                methods[functionId], result, contextField);
+            il.Emit(OpCodes.Stloc, outcome);
+            il.Emit(OpCodes.Br, done);
+            il.MarkLabel(next);
+            il.Emit(OpCodes.Pop);
+        }
 
         il.Emit(OpCodes.Ldloc, parkedReceiver);
         EmitConversion(il, receiver, receiver.Widen());
@@ -328,9 +388,8 @@ internal sealed partial class DynamicMethodEmitter
         IlValueType result,
         FieldBuilder contextField)
     {
-        LocalBuilder receiver = il.DeclareLocal(ToSystemType(callee.ParameterTypes[0]));
-        il.Emit(OpCodes.Stloc, receiver);
-        LocalBuilder[] converted = new LocalBuilder[arguments.Length];
+        // The receiver stays on the evaluation stack under the arguments: parking a struct's address in a local
+        // would make the JIT treat the struct as address-exposed and keep it out of registers.
         for (int index = 0; index < arguments.Length; index++)
         {
             IlValueType source = state.Stack[argumentStart + index];
@@ -356,12 +415,7 @@ internal sealed partial class DynamicMethodEmitter
                     EmitParameterContractCall(il, parameter!, runtimeTypeName, contextField);
                 }
             }
-            converted[index] = il.DeclareLocal(ToSystemType(target));
-            il.Emit(OpCodes.Stloc, converted[index]);
         }
-        il.Emit(OpCodes.Ldloc, receiver);
-        foreach (LocalBuilder argument in converted)
-            il.Emit(OpCodes.Ldloc, argument);
         il.Emit(OpCodes.Call, body);
         if (callee.ReturnType.IsVoid)
         {
@@ -384,5 +438,91 @@ internal sealed partial class DynamicMethodEmitter
         for (IlClassLayout? current = layout.Base; current is not null; current = current.Base)
             depth++;
         return depth;
+    }
+
+    /// <summary>
+    /// A field read on a value struct, a struct's address, or a dynamic value that may box one. The box is
+    /// read through the address of the struct it holds.
+    /// </summary>
+    private bool TryEmitStructFieldRead(ILGenerator il, Instruction instruction, FlowState state, IlValueType result)
+    {
+        if (types?.GetStruct(instruction.Operand2) is not { } layout ||
+            (uint)instruction.Operand >= (uint)layout.Fields.Length)
+        {
+            return false;
+        }
+        int slot = instruction.Operand;
+        IlValueType receiver = state.Stack[^1];
+        if ((receiver.IsNominal || receiver.IsNominalReference) && ReferenceEquals(receiver.Nominal, layout))
+        {
+            il.Emit(OpCodes.Ldfld, layout.Fields[slot]);
+            EmitConversion(il, layout.FieldTypes[slot], result);
+            return true;
+        }
+        if (!receiver.IsDynamic)
+            return false;
+
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder read = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, value);
+        il.Emit(OpCodes.Ldloca, value);
+        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        il.Emit(OpCodes.Isinst, layout.BoxType);
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Brfalse, slow);
+        il.Emit(OpCodes.Ldflda, layout.BoxValueField);
+        il.Emit(OpCodes.Ldfld, layout.Fields[slot]);
+        EmitConversion(il, layout.FieldTypes[slot], result);
+        il.Emit(OpCodes.Stloc, read);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Pop);
+        il.Emit(OpCodes.Ldloc, value);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand);
+        il.Emit(OpCodes.Ldc_I4, instruction.Operand2);
+        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetObjectField)));
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, read);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, read);
+        return true;
+    }
+
+    /// <summary>A field store on a value struct's storage: its address, or a temporary for a fresh value.</summary>
+    private bool TryEmitStructFieldStore(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        if (types?.GetStruct(instruction.Operand2) is not { } layout ||
+            (uint)instruction.Operand >= (uint)layout.Fields.Length ||
+            layout.Definition.Fields[instruction.Operand].IsConst)
+        {
+            return false;
+        }
+        int slot = instruction.Operand;
+        IlValueType receiver = state.Stack[^2];
+        IlValueType value = state.Stack[^1];
+        if (!(receiver.IsNominal || receiver.IsNominalReference) || !ReferenceEquals(receiver.Nominal, layout))
+            return false;
+
+        IlValueType storage = layout.FieldTypes[slot];
+        LocalBuilder parkedValue = il.DeclareLocal(ToSystemType(value));
+        il.Emit(OpCodes.Stloc, parkedValue);
+        // The address stays on the stack, never in a local, so the struct can live in registers.
+        EmitStructReceiverAddress(il, receiver);
+        il.Emit(OpCodes.Ldloc, parkedValue);
+        EmitObjectFieldValue(il, value, storage, layout.DefinitionField, slot, contextField);
+        LocalBuilder converted = il.DeclareLocal(ToSystemType(storage));
+        il.Emit(OpCodes.Stloc, converted);
+        il.Emit(OpCodes.Ldloc, converted);
+        il.Emit(OpCodes.Stfld, layout.Fields[slot]);
+        il.Emit(OpCodes.Ldloc, converted);
+        EmitConversion(il, storage, result);
+        return true;
     }
 }

@@ -36,10 +36,22 @@ internal sealed partial class TypedBytecodeLowerer
     /// A function with any ref parameter keeps all its parameters unrefined: the call site that passes a ref
     /// has its own write-back sequence, which the checked call of nominal arguments does not repeat.
     /// </remarks>
-    private bool MapParameterType(FletFunction function, FletParameterInfo parameter, string typeName, out IlValueType type) =>
-        function.Parameters.Any(candidate => candidate.IsReference)
-            ? TryMapType(typeName, out type)
-            : MapRefinedType(typeName, out type);
+    private bool MapParameterType(FletFunction function, FletParameterInfo parameter, string typeName, out IlValueType type)
+    {
+        if (function.Parameters.Any(candidate => candidate.IsReference))
+            return TryMapType(typeName, out type);
+        if (!MapRefinedType(typeName, out type))
+            return false;
+        // A struct method receives the struct it is called on by address, so what it does to `this` is done
+        // to the caller's struct.
+        if (type.IsNominal && type.Nominal is IlStructLayout &&
+            function.Parameters.Count > 0 && ReferenceEquals(function.Parameters[0], parameter) &&
+            parameter.Name == "this")
+        {
+            type = IlValueType.FromReference(type);
+        }
+        return true;
+    }
 
     /// <summary>Whether an opcode handles a nominal operand itself rather than having it boxed first.</summary>
     private bool IsNominalAware(Instruction instruction) =>
@@ -53,6 +65,7 @@ internal sealed partial class TypedBytecodeLowerer
                 OpCode.GetRecordField or OpCode.UpdateRecordField or OpCode.CreateObject or
                 OpCode.GetObjectField or OpCode.SetObjectField or OpCode.InitializeObjectField or
                 OpCode.CreateObjectFieldReference or OpCode.CallObjectMethod => true,
+            // A non-aware opcode boxes a nominal operand first; a struct's address is boxed by its value.
             // A type check is nominal-aware only when it checks for a nominal type; any other check sees the
             // boxed value, exactly as it would without refinement.
             OpCode.CheckType => types is not null &&
@@ -113,19 +126,39 @@ internal sealed partial class TypedBytecodeLowerer
     private bool TryGetTypedFieldReference(Instruction instruction, FlowState state, out IlValueType reference)
     {
         reference = default;
-        if (state.Stack.Count == 0 || state.Stack[^1].Nominal is not IlClassLayout layout ||
-            (uint)instruction.Operand >= (uint)layout.Fields.Length ||
-            (uint)instruction.Operand2 >= (uint)_module.Classes.Count ||
+        if (state.Stack.Count == 0 || (uint)instruction.Operand2 >= (uint)_module.Classes.Count)
+            return false;
+        int slot = instruction.Operand;
+        IlValueType receiver = state.Stack[^1];
+        if (receiver.Nominal is IlStructLayout structLayout && (receiver.IsNominal || receiver.IsNominalReference))
+        {
+            // Every field of a value struct is reached by address, a dynamic one included: the dynamic path
+            // would box the struct, and a store into the box would be lost to the struct itself.
+            if (structLayout.Definition.Id != instruction.Operand2 || (uint)slot >= (uint)structLayout.Fields.Length ||
+                structLayout.Definition.Fields[slot].IsConst)
+            {
+                return false;
+            }
+            reference = IlValueType.FromReference(structLayout.FieldTypes[slot]) with
+            {
+                FieldOrigin = new IlFieldOrigin(structLayout.Definition, slot, structLayout.Fields[slot],
+                    structLayout.FieldTypes[slot], structLayout.DefinitionField)
+            };
+            return true;
+        }
+        if (receiver.Nominal is not IlClassLayout layout || !receiver.IsNominal ||
+            (uint)slot >= (uint)layout.Fields.Length ||
             types!.GetClass(instruction.Operand2) is not { } staticLayout ||
             !layout.DerivesFrom(staticLayout) ||
-            layout.FieldTypes[instruction.Operand].IsDynamic ||
-            layout.Definition.Fields[instruction.Operand].IsConst)
+            layout.FieldTypes[slot].IsDynamic ||
+            layout.Definition.Fields[slot].IsConst)
         {
             return false;
         }
-        reference = IlValueType.FromReference(layout.FieldTypes[instruction.Operand]) with
+        reference = IlValueType.FromReference(layout.FieldTypes[slot]) with
         {
-            FieldOrigin = new IlFieldOrigin(layout, instruction.Operand)
+            FieldOrigin = new IlFieldOrigin(layout.Definition, slot, layout.Fields[slot], layout.FieldTypes[slot],
+                layout.DefinitionField)
         };
         return true;
     }

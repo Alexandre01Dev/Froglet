@@ -328,6 +328,158 @@ public sealed class IlTypedRepresentationTests
         AssertSameAsVm(source);
     }
 
+    /// <summary>
+    /// Structs as .NET value types: a mutation through a method or a field lands where the virtual machine's
+    /// shared object would have it — the local, a list element, a class field, a nested struct, a captured
+    /// cell — and identities drawn by struct copies keep every later identity where the VM puts it.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        struct Vec2 {
+            Int x = 0;
+            Int y = 0;
+            fun translate(dx: Int, dy: Int): Void {
+                this.x += dx;
+                this.y += dy;
+            }
+            fun sum(): Int { return this.x + this.y; }
+        }
+        fun moved(value: Vec2): Vec2 {
+            value.translate(1, 2);
+            return value;
+        }
+        Vec2 a = Vec2();
+        Vec2 b = a;
+        b.translate(5, 5);
+        print(str(a) + " " + str(b));
+        Vec2 c = moved(b);
+        print(str(b) + " " + str(c));
+        c.x = 100;
+        print(str(c.x) + " " + str(c.sum()));
+        List<Vec2> list = [a, b, c];
+        list[0].translate(7, 7);
+        print(str(list));
+        print(str(a));
+        Vec2 first = list[0];
+        first.translate(1, 1);
+        print(str(list[0]) + " " + str(first));
+        print(str(a == Vec2()));
+        print(str(b == list[1]));
+        class Holder {
+            var pos: Vec2;
+            init() { this.pos = Vec2(); }
+        }
+        var h = Holder();
+        h.pos.translate(3, 4);
+        print(str(h.pos));
+        Vec2 taken = h.pos;
+        taken.translate(1, 0);
+        print(str(h.pos) + " " + str(taken));
+        var counter = Holder();
+        print(str(counter));
+        """)]
+    [InlineData("""
+        struct Inner {
+            Int v = 1;
+            fun bump(): Void { this.v += 1; }
+        }
+        struct Outer {
+            Inner inner;
+            init() { this.inner = Inner(); }
+            Int n = 0;
+            List<Int> log = [];
+            fun bumpInner(): Void {
+                this.inner.bump();
+                this.n += 1;
+                this.log.add(this.n);
+            }
+        }
+        Outer o = Outer();
+        o.bumpInner();
+        o.inner.bump();
+        Outer p = o;
+        p.bumpInner();
+        print(str(o) + " / " + str(p));
+        print(str(o.log) + " " + str(p.log));
+        class Thing { var id: Int = 0; }
+        var t = Thing();
+        print(str(t));
+        """)]
+    [InlineData("""
+        struct Inner {
+            Int v = 1;
+            fun bump(): Void { this.v += 1; }
+        }
+        struct Outer {
+            Inner inner;
+            init() { this.inner = Inner(); }
+        }
+        Outer o = Outer();
+        print(str(o));
+        o.inner.bump();
+        print(str(o));
+        """)]
+    [InlineData("""
+        struct P {
+            Int x = 0;
+            fun inc(): Void { this.x += 1; }
+        }
+        P p = P();
+        var f = fun(): Int {
+            p.inc();
+            return p.x;
+        };
+        print(str(f()));
+        print(str(f()));
+        print(str(p.x));
+        P q = p;
+        q.inc();
+        print(str(p.x) + " " + str(q.x));
+        """)]
+    public void Structs_AgreeWithTheVm(string source) => AssertSameAsVm(source);
+
+    /// <summary>A struct copied on assignment, on a by-value call and on return allocates nothing.</summary>
+    [Fact]
+    public void Structs_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""
+        // Structs: a value type with a mutating method, copied on assignment and on a by-value call.
+        // A benchmark-suite kernel: the suite prepends `Int iterationCount = N;` and reads the global `checksum`.
+
+        struct Vec2 {
+            Int x = 0;
+            Int y = 0;
+
+            fun translate(dx: Int, dy: Int): Void {
+                this.x += dx;
+                this.y += dy;
+            }
+        }
+
+        fun moved(value: Vec2): Vec2 {
+            value.translate(1, 2);
+            return value;
+        }
+
+        fun kernel(iterations: Int): Int {
+            Vec2 position = Vec2();
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                Vec2 copy = position;
+                copy.translate(index % 3, 1);
+                position = moved(copy);
+                if (position.x > 10000) {
+                    position.x = 0;
+                }
+                if (position.y > 10000) {
+                    position.y = 0;
+                }
+                checksum += position.x + position.y;
+                index += 1;
+            }
+            return checksum;
+        }
+        """);
+
     /// <summary>A long-lived object whose methods read and write its fields allocates nothing per call.</summary>
     [Fact]
     public void MethodCalls_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""

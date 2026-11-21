@@ -394,6 +394,13 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitConstant(il, module.Constants[instruction.Operand]);
                 break;
             case FletOpCode.LoadLocal:
+                // A struct local loaded as a mutating receiver is loaded as its address.
+                if (GetNextStackType(function, instructionIndex).IsNominalReference &&
+                    function.LocalTypes[instruction.Operand] is { IsNominal: true })
+                {
+                    il.Emit(OpCodes.Ldloca, locals[instruction.Operand]!);
+                    break;
+                }
                 il.Emit(OpCodes.Ldloc, locals[instruction.Operand]!);
                 if (IsCapturedLocal(function, instruction.Operand))
                     il.Emit(OpCodes.Callvirt, CellValueGetter);
@@ -470,7 +477,8 @@ internal sealed partial class DynamicMethodEmitter(
             case FletOpCode.CreateObjectFieldReference:
                 if (GetNextStackType(function, instructionIndex).FieldOrigin is { } origin)
                 {
-                    il.Emit(OpCodes.Ldflda, origin.Layout.Fields[origin.Slot]);
+                    EmitStructReceiverAddress(il, state.Stack[^1]);
+                    il.Emit(OpCodes.Ldflda, origin.Field);
                     break;
                 }
                 state = BoxNominalOperands(il, instruction, state, force: true);
@@ -512,7 +520,8 @@ internal sealed partial class DynamicMethodEmitter(
                         instruction.OpCode == FletOpCode.StoreReference,
                         state.Stack[^1],
                         state.Stack[^2].ElementType);
-                else if (state.Stack[^2].FieldOrigin is { } storeOrigin && state.Stack[^1] != state.Stack[^2].ElementType)
+                else if (state.Stack[^2].FieldOrigin is { } storeOrigin &&
+                         (state.Stack[^1] != state.Stack[^2].ElementType || storeOrigin.Storage.IsDynamic))
                     EmitCheckedFieldReferenceStore(
                         il,
                         instruction.OpCode == FletOpCode.StoreReference,
@@ -538,6 +547,13 @@ internal sealed partial class DynamicMethodEmitter(
             case FletOpCode.CopyValue:
                 if (state.Stack[^1].Nominal is IlRecordLayout)
                     break;
+                if (state.Stack[^1].Nominal is IlStructLayout copiedStruct)
+                {
+                    if (state.Stack[^1].IsNominalReference)
+                        il.Emit(OpCodes.Ldobj, copiedStruct.ValueType);
+                    il.Emit(OpCodes.Call, copiedStruct.CopyOfMethod);
+                    break;
+                }
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
                 il.Emit(OpCodes.Ldsfld, contextField);
                 EmitSwapTwo(il, typeof(FletValue), typeof(int));
@@ -671,6 +687,11 @@ internal sealed partial class DynamicMethodEmitter(
                     GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CreateObject:
+                if (GetNextStackType(function, instructionIndex).Nominal is IlStructLayout createdStruct)
+                {
+                    il.Emit(OpCodes.Call, createdStruct.NewMethod);
+                    break;
+                }
                 if (GetNextStackType(function, instructionIndex).Nominal is IlClassLayout createdLayout)
                 {
                     il.Emit(OpCodes.Ldsfld, _contextObjectField!);
@@ -924,6 +945,13 @@ internal sealed partial class DynamicMethodEmitter(
                 writeBacks.Add((reference, value));
                 continue;
             }
+            if (targetType.IsNominalReference && sourceType.IsNominal)
+            {
+                // A struct method's receiver given as a value: a temporary whose address the callee takes.
+                arguments[index] = il.DeclareLocal(ToSystemType(sourceType));
+                il.Emit(OpCodes.Stloc, arguments[index]);
+                continue;
+            }
             EmitConversion(il, sourceType, targetType, index < callee.Function.Parameters.Count
                 ? Narrowing.Parameter(
                     callee.Function.Parameters[index].Name,
@@ -934,8 +962,9 @@ internal sealed partial class DynamicMethodEmitter(
         }
         for (int index = 0; index < arguments.Length; index++)
         {
-            if (callee.ParameterTypes[index].IsManagedReference &&
-                state.Stack[argumentStart + index].IsDynamicReference)
+            if ((callee.ParameterTypes[index].IsManagedReference &&
+                 state.Stack[argumentStart + index].IsDynamicReference) ||
+                (callee.ParameterTypes[index].IsNominalReference && state.Stack[argumentStart + index].IsNominal))
             {
                 il.Emit(OpCodes.Ldloca, arguments[index]);
             }
@@ -1935,7 +1964,7 @@ internal sealed partial class DynamicMethodEmitter(
     {
         if (source == target)
             return;
-        if (source.IsNominal || target.IsNominal)
+        if (source.IsNominal || target.IsNominal || source.IsNominalReference)
         {
             EmitNominalConversion(il, source, target);
             return;

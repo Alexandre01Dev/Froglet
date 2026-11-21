@@ -54,6 +54,34 @@ internal sealed class IlGeneratedTypes
 
     private readonly IlClassLayout?[] _classes;
     private readonly bool[] _classResolved;
+    private readonly Dictionary<int, IlStructLayout> _structs = [];
+    private readonly HashSet<int> _valueStructIds = [];
+
+    /// <summary>
+    /// Makes a struct a .NET value type for the rest of this compilation. Only the struct analysis calls it,
+    /// once it has proven that no code can observe the difference from the shared object the virtual machine
+    /// holds.
+    /// </summary>
+    public void EnableValueStructs(IEnumerable<int> classIds) => _valueStructIds.UnionWith(classIds);
+
+    /// <summary>Returns every struct to the object form, for a value-struct compilation that did not lower.</summary>
+    public void DisableValueStructs() => _valueStructIds.Clear();
+
+    public bool HasValueStructs => _valueStructIds.Count > 0;
+
+    /// <summary>The value layout of a struct the analysis enabled, or null.</summary>
+    public IlStructLayout? GetStruct(int classId)
+    {
+        if (!_valueStructIds.Contains(classId))
+            return null;
+        if (_structs.TryGetValue(classId, out IlStructLayout? existing))
+            return existing;
+        if (_created)
+            return null;
+        IlStructLayout layout = DefineStruct(_module.Classes[classId]);
+        _structs.Add(classId, layout);
+        return layout;
+    }
 
     public AssemblyBuilder Assembly { get; }
 
@@ -115,11 +143,15 @@ internal sealed class IlGeneratedTypes
         }
         if (classMatch >= 0)
         {
-            if (_module.Records.Any(record => string.Equals(record.Name, typeName, StringComparison.Ordinal)) ||
-                GetClass(classMatch) is not { } classLayout)
-            {
+            if (_module.Records.Any(record => string.Equals(record.Name, typeName, StringComparison.Ordinal)))
                 return false;
+            if (GetStruct(classMatch) is { } structLayout)
+            {
+                type = IlValueType.FromNominal(structLayout);
+                return true;
             }
+            if (GetClass(classMatch) is not { } classLayout)
+                return false;
             type = IlValueType.FromNominal(classLayout);
             return true;
         }
@@ -180,6 +212,15 @@ internal sealed class IlGeneratedTypes
             if (layout is not null)
                 CreateClassType(layout);
         }
+
+        foreach (IlStructLayout layout in _structs.Values)
+        {
+            layout.CreatedValueType = layout.ValueType.CreateType()!;
+            layout.CreatedBoxType = layout.BoxType.CreateType()!;
+            layout.CreatedBoxType
+                .GetField(IlStructLayout.DefinitionFieldName, BindingFlags.Public | BindingFlags.Static)!
+                .SetValue(null, layout.Definition);
+        }
     }
 
     private static void CreateClassType(IlClassLayout layout)
@@ -195,7 +236,7 @@ internal sealed class IlGeneratedTypes
     }
 
     /// <summary>Gives every generated class its owner: the execution context its objects belong to.</summary>
-    public void AttachContext(IFletObjectRuntime owner)
+    public void AttachContext(IlDynamicOperations.IlExecutionContext owner)
     {
         foreach (IlClassLayout? layout in _classes)
         {
@@ -203,17 +244,23 @@ internal sealed class IlGeneratedTypes
                 .GetField(IlClassLayout.OwnerFieldName, BindingFlags.Public | BindingFlags.Static)!
                 .SetValue(null, owner);
         }
+        foreach (IlStructLayout layout in _structs.Values)
+        {
+            layout.CreatedBoxType!
+                .GetField(IlStructLayout.OwnerFieldName, BindingFlags.Public | BindingFlags.Static)!
+                .SetValue(null, owner);
+        }
     }
 
     /// <summary>
     /// The layout of a class, or null when its objects stay the virtual machine's array form: an interface, a
-    /// struct (value semantics, handled apart), a class extending the built-in Error, or a class whose base has
-    /// no layout. A class with a layout derives from its base's generated class, so a field of the base is one
+    /// class extending the built-in Error, or a class whose base has no layout. A struct is a class here too:
+    /// its objects are copied where the virtual machine copies them, by the generated <c>Copy</c>. A class with a layout derives from its base's generated class, so a field of the base is one
     /// .NET field for the whole hierarchy.
     /// </summary>
     public IlClassLayout? GetClass(int classId)
     {
-        if ((uint)classId >= (uint)_classes.Length)
+        if ((uint)classId >= (uint)_classes.Length || _valueStructIds.Contains(classId))
             return null;
         if (_classResolved[classId])
             return _classes[classId];
@@ -222,7 +269,7 @@ internal sealed class IlGeneratedTypes
         _classResolved[classId] = true;
 
         FletClass definition = _module.Classes[classId];
-        if (definition.IsInterface || definition.IsStruct ||
+        if (definition.IsInterface ||
             definition.AssignableTypeNames.Contains(FletTypeFacts.Error, StringComparer.Ordinal))
         {
             return null;
@@ -446,6 +493,250 @@ internal sealed class IlGeneratedTypes
             body.Emit(OpCodes.Ret);
         });
 
+    }
+
+    /// <summary>
+    /// A struct as a .NET value type of typed fields, and the <see cref="FletObject"/> it is boxed into when it
+    /// has to become a dynamic value. The box is the heap object the virtual machine would hold, so a dynamic
+    /// path — a list element, an interface receiver — mutates it in place exactly as the VM mutates its object.
+    /// </summary>
+    private IlStructLayout DefineStruct(FletClass definition)
+    {
+        string suffix = $"{definition.Id}_{DynamicMethodEmitter.SanitizeName(definition.Name)}";
+        TypeBuilder valueType = Module.DefineType(
+            $"FrogletStruct_{suffix}",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.SequentialLayout |
+            TypeAttributes.BeforeFieldInit,
+            typeof(ValueType));
+        TypeBuilder boxType = Module.DefineType(
+            $"FrogletStructBox_{suffix}",
+            TypeAttributes.Public | TypeAttributes.Sealed | TypeAttributes.Class | TypeAttributes.BeforeFieldInit,
+            typeof(FletObject));
+        IlStructLayout layout = new(definition, valueType, boxType);
+        layout.FieldTypes = definition.Fields.Select(MapObjectFieldType).ToArray();
+        layout.Fields = definition.Fields
+            .Select((field, slot) => valueType.DefineField(
+                $"F{slot}_{DynamicMethodEmitter.SanitizeName(field.Name)}",
+                layout.FieldTypes[slot].ClrType,
+                FieldAttributes.Public))
+            .ToArray();
+        layout.BoxValueField = boxType.DefineField(
+            IlStructLayout.ValueFieldName, valueType, FieldAttributes.Public);
+        layout.DefinitionField = boxType.DefineField(
+            IlStructLayout.DefinitionFieldName, typeof(FletClass), FieldAttributes.Public | FieldAttributes.Static);
+        layout.OwnerField = boxType.DefineField(
+            IlStructLayout.OwnerFieldName,
+            typeof(IlDynamicOperations.IlExecutionContext),
+            FieldAttributes.Public | FieldAttributes.Static);
+        DefineStructMembers(layout);
+        return layout;
+    }
+
+    private static void DefineStructMembers(IlStructLayout layout)
+    {
+        TypeBuilder box = layout.BoxType;
+        Type context = typeof(IlDynamicOperations.IlExecutionContext);
+        ConstructorBuilder constructor = box.DefineConstructor(
+            MethodAttributes.Public | MethodAttributes.HideBySig | MethodAttributes.SpecialName |
+            MethodAttributes.RTSpecialName,
+            CallingConventions.Standard,
+            [typeof(long), layout.ValueType]);
+        ILGenerator il = constructor.GetILGenerator();
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldarg_1);
+        il.Emit(OpCodes.Call, typeof(FletObject).GetConstructor(
+            BindingFlags.NonPublic | BindingFlags.Instance, [typeof(long)])!);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldarg_2);
+        il.Emit(OpCodes.Stfld, layout.BoxValueField);
+        il.Emit(OpCodes.Ret);
+
+        // New: the struct CreateObject builds — an identity drawn, then every field at its default in slot
+        // order, a default collection drawing its own identity, as the virtual machine's constructor does.
+        MethodBuilder create = box.DefineMethod(
+            "New", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            layout.ValueType, Type.EmptyTypes);
+        il = create.GetILGenerator();
+        LocalBuilder created = il.DeclareLocal(layout.ValueType);
+        il.Emit(OpCodes.Ldsfld, layout.OwnerField);
+        il.Emit(OpCodes.Call, context.GetMethod(nameof(IlDynamicOperations.IlExecutionContext.NextIdentity))!);
+        il.Emit(OpCodes.Pop);
+        il.Emit(OpCodes.Ldloca, created);
+        il.Emit(OpCodes.Initobj, layout.ValueType);
+        for (int slot = 0; slot < layout.Fields.Length; slot++)
+        {
+            il.Emit(OpCodes.Ldloca, created);
+            if (layout.FieldTypes[slot].IsDynamic)
+            {
+                il.Emit(OpCodes.Ldsfld, layout.OwnerField);
+                il.Emit(OpCodes.Ldsfld, layout.DefinitionField);
+                il.Emit(OpCodes.Ldc_I4, slot);
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.FieldDefault)));
+            }
+            else
+            {
+                EmitScalarDefault(il, layout.FieldTypes[slot], layout.Definition.Fields[slot].DefaultValue);
+            }
+            il.Emit(OpCodes.Stfld, layout.Fields[slot]);
+        }
+        il.Emit(OpCodes.Ldloc, created);
+        il.Emit(OpCodes.Ret);
+        layout.NewMethod = create;
+
+        // CopyOf: what CopyValue makes of a struct. The virtual machine draws an identity, builds an object
+        // whose default collections each draw one and are then dropped, and copies every field, a nested
+        // struct object copying itself in turn. The identities are drawn here without the throwaway objects.
+        int defaultCollections = layout.Definition.Fields.Count(field => field.DefaultKind != FletFieldDefaultKind.Value);
+        MethodBuilder copyOf = box.DefineMethod(
+            "CopyOf", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            layout.ValueType, [layout.ValueType]);
+        il = copyOf.GetILGenerator();
+        il.Emit(OpCodes.Ldsfld, layout.OwnerField);
+        il.Emit(OpCodes.Ldc_I4, 1 + defaultCollections);
+        il.Emit(OpCodes.Call, context.GetMethod(nameof(IlDynamicOperations.IlExecutionContext.AdvanceIdentity))!);
+        EmitCopyDynamicFields(il, layout, () => il.Emit(OpCodes.Ldarga_S, (byte)0));
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ret);
+        layout.CopyOfMethod = copyOf;
+
+        MethodBuilder boxValue = box.DefineMethod(
+            "Box", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            typeof(FletValue), [layout.ValueType]);
+        il = boxValue.GetILGenerator();
+        il.Emit(OpCodes.Ldc_I8, 0L);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Newobj, constructor);
+        il.Emit(OpCodes.Call, IlTypedOperations.FromObjectMethod);
+        il.Emit(OpCodes.Ret);
+        layout.BoxMethod = boxValue;
+
+        MethodBuilder isBoxed = box.DefineMethod(
+            "IsBoxed", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            typeof(bool), [typeof(FletValue)]);
+        il = isBoxed.GetILGenerator();
+        il.Emit(OpCodes.Ldarga_S, (byte)0);
+        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        il.Emit(OpCodes.Isinst, box);
+        il.Emit(OpCodes.Ldnull);
+        il.Emit(OpCodes.Cgt_Un);
+        il.Emit(OpCodes.Ret);
+        layout.IsBoxedMethod = isBoxed;
+
+        // Unbox: the struct held by a box, or one read field by field from the virtual machine's object form.
+        MethodBuilder unbox = box.DefineMethod(
+            "Unbox", MethodAttributes.Public | MethodAttributes.Static | MethodAttributes.HideBySig,
+            layout.ValueType, [typeof(FletValue)]);
+        il = unbox.GetILGenerator();
+        Label slow = il.DefineLabel();
+        LocalBuilder read = il.DeclareLocal(layout.ValueType);
+        LocalBuilder source = il.DeclareLocal(typeof(FletObject));
+        il.Emit(OpCodes.Ldarga_S, (byte)0);
+        il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+        il.Emit(OpCodes.Isinst, box);
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Brfalse, slow);
+        il.Emit(OpCodes.Ldfld, layout.BoxValueField);
+        il.Emit(OpCodes.Ret);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Pop);
+        il.Emit(OpCodes.Ldarg_0);
+        il.Emit(OpCodes.Ldsfld, layout.DefinitionField);
+        il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ExpectObject)));
+        il.Emit(OpCodes.Stloc, source);
+        il.Emit(OpCodes.Ldloca, read);
+        il.Emit(OpCodes.Initobj, layout.ValueType);
+        for (int slot = 0; slot < layout.Fields.Length; slot++)
+        {
+            il.Emit(OpCodes.Ldloca, read);
+            il.Emit(OpCodes.Ldloc, source);
+            il.Emit(OpCodes.Ldc_I4, slot);
+            il.Emit(OpCodes.Callvirt, typeof(FletObject).GetMethod(nameof(FletObject.GetField))!);
+            DynamicMethodEmitter.EmitConversion(il, IlValueType.Dynamic, layout.FieldTypes[slot]);
+            il.Emit(OpCodes.Stfld, layout.Fields[slot]);
+        }
+        il.Emit(OpCodes.Ldloc, read);
+        il.Emit(OpCodes.Ret);
+        layout.UnboxMethod = unbox;
+
+        Override(box, typeof(FletObject).GetProperty(nameof(FletObject.ClassDefinition))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldsfld, layout.DefinitionField);
+            body.Emit(OpCodes.Ret);
+        });
+        Override(box, typeof(FletObject).GetProperty(nameof(FletObject.Owner))!.GetMethod!, body =>
+        {
+            body.Emit(OpCodes.Ldsfld, layout.OwnerField);
+            body.Emit(OpCodes.Ret);
+        });
+        Override(box, typeof(FletObject).GetMethod(nameof(FletObject.GetField))!, body =>
+        {
+            Label[] cases = layout.Fields.Select(_ => body.DefineLabel()).ToArray();
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Switch, cases);
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
+            body.Emit(OpCodes.Throw);
+            for (int slot = 0; slot < cases.Length; slot++)
+            {
+                body.MarkLabel(cases[slot]);
+                body.Emit(OpCodes.Ldarg_0);
+                body.Emit(OpCodes.Ldflda, layout.BoxValueField);
+                body.Emit(OpCodes.Ldfld, layout.Fields[slot]);
+                DynamicMethodEmitter.EmitConversion(body, layout.FieldTypes[slot], IlValueType.Dynamic);
+                body.Emit(OpCodes.Ret);
+            }
+        });
+        Override(box, typeof(FletObject).GetMethod(nameof(FletObject.SetField))!, body =>
+        {
+            Label[] cases = layout.Fields.Select(_ => body.DefineLabel()).ToArray();
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Switch, cases);
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.ObjectFieldIndexOutOfRange)));
+            body.Emit(OpCodes.Throw);
+            for (int slot = 0; slot < cases.Length; slot++)
+            {
+                body.MarkLabel(cases[slot]);
+                body.Emit(OpCodes.Ldarg_0);
+                body.Emit(OpCodes.Ldflda, layout.BoxValueField);
+                body.Emit(OpCodes.Ldarg_2);
+                DynamicMethodEmitter.EmitConversion(body, IlValueType.Dynamic, layout.FieldTypes[slot]);
+                body.Emit(OpCodes.Stfld, layout.Fields[slot]);
+                body.Emit(OpCodes.Ret);
+            }
+        });
+        // Copy: the runtime's CopyValue on a boxed struct, which has drawn the identity already.
+        Override(box, typeof(FletObject).GetMethod(nameof(FletObject.Copy))!, body =>
+        {
+            LocalBuilder value = body.DeclareLocal(layout.ValueType);
+            body.Emit(OpCodes.Ldsfld, layout.OwnerField);
+            body.Emit(OpCodes.Ldc_I4, defaultCollections);
+            body.Emit(OpCodes.Call, context.GetMethod(nameof(IlDynamicOperations.IlExecutionContext.AdvanceIdentity))!);
+            body.Emit(OpCodes.Ldarg_0);
+            body.Emit(OpCodes.Ldfld, layout.BoxValueField);
+            body.Emit(OpCodes.Stloc, value);
+            EmitCopyDynamicFields(body, layout, () => body.Emit(OpCodes.Ldloca, value));
+            body.Emit(OpCodes.Ldarg_1);
+            body.Emit(OpCodes.Ldloc, value);
+            body.Emit(OpCodes.Newobj, constructor);
+            body.Emit(OpCodes.Ret);
+        });
+    }
+
+    /// <summary>Replaces every dynamic field of the struct at the address pushed by its own copy.</summary>
+    private static void EmitCopyDynamicFields(ILGenerator il, IlStructLayout layout, Action loadAddress)
+    {
+        for (int slot = 0; slot < layout.Fields.Length; slot++)
+        {
+            if (!layout.FieldTypes[slot].IsDynamic)
+                continue;
+            loadAddress();
+            il.Emit(OpCodes.Ldsfld, layout.OwnerField);
+            loadAddress();
+            il.Emit(OpCodes.Ldfld, layout.Fields[slot]);
+            il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.CopyFieldValue)));
+            il.Emit(OpCodes.Stfld, layout.Fields[slot]);
+        }
     }
 
     private static void EmitScalarDefault(ILGenerator il, IlValueType type, FletValue value)
@@ -792,4 +1083,46 @@ internal sealed class IlClassLayout(FletClass definition, TypeBuilder type, IlCl
         }
         return false;
     }
+}
+
+/// <summary>How the generated module holds a struct proven safe as a value: a .NET struct, and its box.</summary>
+internal sealed class IlStructLayout(FletClass definition, TypeBuilder valueType, TypeBuilder boxType)
+    : IlNominalType(definition.Name)
+{
+    internal const string ValueFieldName = "Value";
+    internal const string DefinitionFieldName = "Definition";
+    internal const string OwnerFieldName = "Owner";
+
+    public FletClass Definition { get; } = definition;
+
+    public TypeBuilder ValueType { get; } = valueType;
+
+    /// <summary>The <see cref="FletObject"/> subclass the struct lives in once it is dynamic.</summary>
+    public TypeBuilder BoxType { get; } = boxType;
+
+    public override Type SlotType => ValueType;
+
+    public FieldBuilder[] Fields { get; set; } = [];
+
+    public IlValueType[] FieldTypes { get; set; } = [];
+
+    public FieldBuilder BoxValueField { get; set; } = null!;
+
+    public FieldBuilder DefinitionField { get; set; } = null!;
+
+    public FieldBuilder OwnerField { get; set; } = null!;
+
+    public MethodBuilder NewMethod { get; set; } = null!;
+
+    public MethodBuilder CopyOfMethod { get; set; } = null!;
+
+    public MethodBuilder BoxMethod { get; set; } = null!;
+
+    public MethodBuilder IsBoxedMethod { get; set; } = null!;
+
+    public MethodBuilder UnboxMethod { get; set; } = null!;
+
+    public Type? CreatedValueType { get; set; }
+
+    public Type? CreatedBoxType { get; set; }
 }

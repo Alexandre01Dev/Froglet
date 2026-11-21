@@ -16,7 +16,8 @@ internal sealed partial class TypedBytecodeLowerer(
     FletLoweredModule loweredModule,
     FletHost? host = null,
     IlValueType?[]? knownGlobalTypes = null,
-    IlGeneratedTypes? types = null)
+    IlGeneratedTypes? types = null,
+    IReadOnlySet<int>? addressLoads = null)
 {
     private readonly BytecodeModule _module = loweredModule.Module;
 
@@ -354,6 +355,13 @@ internal sealed partial class TypedBytecodeLowerer(
             case OpCode.LoadLocal:
                 if (!TryGetLocal(function, instruction, state, out IlValueType localType, out failureReason))
                     return false;
+                // A struct local whose load feeds a mutating receiver is loaded as its address, so the
+                // mutation lands in the local, as it lands in the virtual machine's shared object.
+                if (Refined && localType.IsNominal && localType.Nominal is IlStructLayout &&
+                    addressLoads?.Contains(instructionIndex) == true)
+                {
+                    localType = IlValueType.FromReference(localType);
+                }
                 state.Stack.Add(localType);
                 break;
             case OpCode.LoadGlobal:
@@ -560,7 +568,7 @@ internal sealed partial class TypedBytecodeLowerer(
                         instruction);
                     return false;
                 }
-                state.Stack.Add(copiedType);
+                state.Stack.Add(copiedType.IsNominalReference ? copiedType.ElementType : copiedType);
                 break;
             case OpCode.CreateError:
                 if (instruction.Operand is < 1 or > 2 || state.Stack.Count < instruction.Operand)
@@ -847,9 +855,12 @@ internal sealed partial class TypedBytecodeLowerer(
                         instruction);
                     return false;
                 }
-                state.Stack.Add(types?.GetClass(instruction.Operand) is { Definition.IsAbstract: false } created
-                    ? IlValueType.FromNominal(created)
-                    : IlValueType.FromDynamic(_module.Classes[instruction.Operand].Name));
+                state.Stack.Add(
+                    types?.GetStruct(instruction.Operand) is { } createdStruct
+                        ? IlValueType.FromNominal(createdStruct)
+                        : types?.GetClass(instruction.Operand) is { Definition.IsAbstract: false } created
+                            ? IlValueType.FromNominal(created)
+                            : IlValueType.FromDynamic(_module.Classes[instruction.Operand].Name));
                 break;
             case OpCode.GetObjectField:
                 if (!TryPopReceiver(function, instruction, state, out IlValueType objectValue, out failureReason))
@@ -1389,7 +1400,7 @@ internal sealed partial class TypedBytecodeLowerer(
         out IlValueType type,
         out FletIlFallbackReason? failureReason)
     {
-        if (Refined && state.Stack.Count > 0 && state.Stack[^1].IsNominal)
+        if (Refined && state.Stack.Count > 0 && (state.Stack[^1].IsNominal || state.Stack[^1].IsNominalReference))
         {
             type = state.Stack[^1];
             state.Stack.RemoveAt(state.Stack.Count - 1);
@@ -2171,6 +2182,14 @@ internal sealed partial class TypedBytecodeLowerer(
     {
         if (source == target)
             return true;
+        if (source.IsNominalReference || target.IsNominalReference)
+        {
+            // A struct's address and its value convert into each other: a load, or a spill to a temporary
+            // whose address a struct method takes as its receiver.
+            if (ReferenceEquals(source.Nominal, target.Nominal) && (source.IsNominal || target.IsNominal))
+                return true;
+            return source.IsNominalReference && target.IsDynamic;
+        }
         if (source.IsNominal || target.IsNominal)
         {
             if (source.IsNominal && target.IsNominal)

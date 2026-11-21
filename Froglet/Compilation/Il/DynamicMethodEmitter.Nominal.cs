@@ -14,11 +14,39 @@ namespace Froglet.Compilation.Il;
 internal sealed partial class DynamicMethodEmitter
 {
     private static bool HasNominalSignature(TypedFunction function) =>
-        function.ReturnType.IsNominal || function.ParameterTypes.Any(type => type.IsNominal);
+        function.ReturnType.IsNominal ||
+        function.ParameterTypes.Any(type => type.IsNominal || type.IsNominalReference);
+
+    /// <summary>
+    /// Turns a struct receiver into an address: one that already is an address stays, a value is parked in a
+    /// temporary first. Anything else is left as it is.
+    /// </summary>
+    private static void EmitStructReceiverAddress(ILGenerator il, IlValueType receiver)
+    {
+        if (!receiver.IsNominal || receiver.Nominal is not IlStructLayout layout)
+            return;
+        LocalBuilder temporary = il.DeclareLocal(layout.ValueType);
+        il.Emit(OpCodes.Stloc, temporary);
+        il.Emit(OpCodes.Ldloca, temporary);
+    }
 
     /// <summary>Converts between a nominal value and its uniform form; refuses anything the lowerer refuses.</summary>
     private static void EmitNominalConversion(ILGenerator il, IlValueType source, IlValueType target)
     {
+        if (source.IsNominalReference)
+        {
+            // A struct's address read as its value, and boxed if the value has to be dynamic.
+            if (source.Nominal is not IlStructLayout addressed ||
+                !(target.IsDynamic || (target.IsNominal && ReferenceEquals(target.Nominal, addressed))))
+            {
+                throw new InvalidOperationException(
+                    $"Typed IL accepted a conversion from '{source.DisplayName}' to '{target.DisplayName}'.");
+            }
+            il.Emit(OpCodes.Ldobj, addressed.ValueType);
+            if (target.IsDynamic)
+                EmitBox(il, addressed);
+            return;
+        }
         if (source.IsNominal && target.IsNominal)
         {
             if (!ReferenceEquals(source.Nominal, target.Nominal))
@@ -50,6 +78,9 @@ internal sealed partial class DynamicMethodEmitter
             case IlClassLayout:
                 il.Emit(OpCodes.Call, IlTypedOperations.FromObjectMethod);
                 return;
+            case IlStructLayout structLayout:
+                il.Emit(OpCodes.Call, structLayout.BoxMethod);
+                return;
             default:
                 throw new InvalidOperationException($"No boxing for nominal type '{nominal.Name}'.");
         }
@@ -65,6 +96,9 @@ internal sealed partial class DynamicMethodEmitter
             case IlClassLayout layout:
                 il.Emit(OpCodes.Call, layout.UnboxMethod!);
                 return;
+            case IlStructLayout structLayout:
+                il.Emit(OpCodes.Call, structLayout.UnboxMethod);
+                return;
             default:
                 throw new InvalidOperationException($"No unboxing for nominal type '{nominal.Name}'.");
         }
@@ -74,6 +108,7 @@ internal sealed partial class DynamicMethodEmitter
     {
         IlRecordLayout record => record.IsBoxedMethod,
         IlClassLayout layout => layout.IsBoxedMethod!,
+        IlStructLayout structLayout => structLayout.IsBoxedMethod,
         _ => throw new InvalidOperationException($"No box test for nominal type '{nominal.Name}'.")
     };
 
@@ -91,6 +126,11 @@ internal sealed partial class DynamicMethodEmitter
     {
         if (source.IsNominal && ReferenceEquals(source.Nominal, target.Nominal))
             return;
+        if (source.IsNominalReference && ReferenceEquals(source.Nominal, target.Nominal))
+        {
+            EmitConversion(il, source, target);
+            return;
+        }
         EmitConversion(il, source, source.Widen());
         if (!source.Widen().IsDynamic)
             EmitConversion(il, source.Widen(), IlValueType.Dynamic);
@@ -120,7 +160,8 @@ internal sealed partial class DynamicMethodEmitter
         int deepest = -1;
         for (int depth = 0; depth < operandCount; depth++)
         {
-            if (state.Stack[state.Stack.Count - 1 - depth].IsNominal)
+            IlValueType operand = state.Stack[state.Stack.Count - 1 - depth];
+            if (operand.IsNominal || operand.IsNominalReference)
                 deepest = depth;
         }
         if (deepest < 0)
@@ -323,16 +364,61 @@ internal sealed partial class DynamicMethodEmitter
                 EmitParameterContractCall(il, parameter, runtimeTypeName, contextField);
             }
         }
-        for (int index = 0; index < uniformParameters.Length; index++)
+        // A struct method reached through the runtime gets the address of the struct inside the box, so its
+        // mutations land in the object the caller holds; an object of the virtual machine's form is copied in
+        // and written back afterwards.
+        if (parameters.Length > 0 && parameters[0].IsNominalReference && parameters[0].Nominal is IlStructLayout receiverLayout)
+        {
+            LocalBuilder structCopy = il.DeclareLocal(receiverLayout.ValueType);
+            Label copied = il.DefineLabel();
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Call, receiverLayout.IsBoxedMethod);
+            il.Emit(OpCodes.Brfalse, copied);
+            il.Emit(OpCodes.Ldarga_S, (byte)0);
+            il.Emit(OpCodes.Ldfld, IlTypedOperations.FletValueReferenceField);
+            il.Emit(OpCodes.Castclass, receiverLayout.BoxType);
+            il.Emit(OpCodes.Ldflda, receiverLayout.BoxValueField);
+            EmitWrapperArguments(il, parameters, uniformParameters.Length, firstArgument: 1);
+            il.Emit(OpCodes.Call, body);
+            EmitConversion(il, function.ReturnType, function.ReturnType.Widen());
+            il.Emit(OpCodes.Ret);
+            il.MarkLabel(copied);
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Call, receiverLayout.UnboxMethod);
+            il.Emit(OpCodes.Stloc, structCopy);
+            il.Emit(OpCodes.Ldloca, structCopy);
+            EmitWrapperArguments(il, parameters, uniformParameters.Length, firstArgument: 1);
+            il.Emit(OpCodes.Call, body);
+            LocalBuilder? result = function.ReturnType.IsVoid ? null : il.DeclareLocal(ToSystemType(function.ReturnType));
+            if (result is not null)
+                il.Emit(OpCodes.Stloc, result);
+            il.Emit(OpCodes.Ldarg_0);
+            il.Emit(OpCodes.Ldloc, structCopy);
+            il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.WriteBackStruct)).MakeGenericMethod(receiverLayout.ValueType));
+            if (result is not null)
+            {
+                il.Emit(OpCodes.Ldloc, result);
+                EmitConversion(il, function.ReturnType, function.ReturnType.Widen());
+            }
+            il.Emit(OpCodes.Ret);
+            return wrapper;
+        }
+
+        EmitWrapperArguments(il, parameters, uniformParameters.Length, firstArgument: 0);
+        il.Emit(OpCodes.Call, body);
+        EmitConversion(il, function.ReturnType, function.ReturnType.Widen());
+        il.Emit(OpCodes.Ret);
+        return wrapper;
+    }
+
+    private static void EmitWrapperArguments(ILGenerator il, IlValueType[] parameters, int count, int firstArgument)
+    {
+        for (int index = firstArgument; index < count; index++)
         {
             il.Emit(OpCodes.Ldarg, index);
             if (index < parameters.Length)
                 EmitConversion(il, parameters[index].Widen(), parameters[index]);
         }
-        il.Emit(OpCodes.Call, body);
-        EmitConversion(il, function.ReturnType, function.ReturnType.Widen());
-        il.Emit(OpCodes.Ret);
-        return wrapper;
     }
 
     /// <summary>Calls the parameter contract on the dynamic value on top of the stack; consumes it.</summary>
@@ -425,6 +511,11 @@ internal sealed partial class DynamicMethodEmitter
                 ? callee.Function.Parameters[index]
                 : null;
             string? runtimeTypeName = parameter is null ? null : parameter.RuntimeTypeName ?? parameter.TypeName;
+            if (target.IsNominalReference && source.IsNominal && ReferenceEquals(source.Nominal, target.Nominal))
+            {
+                arguments[index] = parked[index];
+                continue;
+            }
             il.Emit(OpCodes.Ldloc, parked[index]);
             if (target.IsNominal)
             {
@@ -444,8 +535,12 @@ internal sealed partial class DynamicMethodEmitter
             il.Emit(OpCodes.Stloc, arguments[index]);
         }
 
-        foreach (LocalBuilder argument in arguments)
-            il.Emit(OpCodes.Ldloc, argument);
+        for (int index = 0; index < argumentCount; index++)
+        {
+            bool byAddress = callee.ParameterTypes[index].IsNominalReference &&
+                state.Stack[argumentStart + index].IsNominal;
+            il.Emit(byAddress ? OpCodes.Ldloca : OpCodes.Ldloc, arguments[index]);
+        }
         il.Emit(OpCodes.Call, methods[instruction.Operand]);
         if (callee.ReturnType.IsVoid)
             il.Emit(OpCodes.Ldnull);

@@ -55,23 +55,52 @@ public sealed class FletIlCompiler
         HashSet<int> reachableFunctions = _loweredModule.CollectReachableFunctionIds(rootFunctionId);
         return CompileRefinedFirst(types =>
         {
-            TypedBytecodeLowerer lowerer = new(_loweredModule, _host, types: types);
-            Dictionary<int, TypedFunction> typedFunctions = [];
-            foreach (int functionId in reachableFunctions)
+            Dictionary<int, TypedFunction>? Lower(IReadOnlySet<int>? addressLoads, out FletIlFallbackReason? failure)
             {
-                FletFunction candidate = _module.Functions[functionId];
-                if (!lowerer.TryLower(candidate, out TypedFunction? typedFunction, out FletIlFallbackReason? reason))
+                failure = null;
+                TypedBytecodeLowerer lowerer = new(_loweredModule, _host, types: types, addressLoads: addressLoads);
+                Dictionary<int, TypedFunction> typedFunctions = [];
+                foreach (int functionId in reachableFunctions)
                 {
-                    return FletIlCompilationResult.Unsupported(
-                        functionId == rootFunctionId ? reason! : WrapCalleeFailure(candidate, reason!));
+                    FletFunction candidate = _module.Functions[functionId];
+                    if (!lowerer.TryLower(candidate, out TypedFunction? typedFunction, out FletIlFallbackReason? reason))
+                    {
+                        failure = functionId == rootFunctionId ? reason! : WrapCalleeFailure(candidate, reason!);
+                        return null;
+                    }
+                    typedFunctions.Add(functionId, typedFunction!);
                 }
-                typedFunctions.Add(functionId, typedFunction!);
+                return typedFunctions;
             }
 
+            if (Lower(null, out FletIlFallbackReason? loweringFailure) is not { } lowered)
+                return FletIlCompilationResult.Unsupported(loweringFailure!);
+            lowered = RefineValueStructs(types, lowered, addressLoads => Lower(addressLoads, out _));
             FletIlCompiledFunction function = new DynamicMethodEmitter(_module, _host, _options, types)
-                .Emit(typedFunctions, rootFunctionId);
+                .Emit(lowered, rootFunctionId);
             return FletIlCompilationResult.Success(function);
         }, result => result.IsSuccess);
+    }
+
+    /// <summary>
+    /// Lowers again with the structs the analysis proves safe held as .NET value types; keeps the first
+    /// lowering — structs as objects — when there are none or when the second lowering does not succeed.
+    /// </summary>
+    private Dictionary<int, TypedFunction> RefineValueStructs(
+        IlGeneratedTypes? types,
+        Dictionary<int, TypedFunction> lowered,
+        Func<IReadOnlySet<int>, Dictionary<int, TypedFunction>?> lowerAgain)
+    {
+        if (types is null)
+            return lowered;
+        IlStructAnalysis.Result analysis = IlStructAnalysis.Analyze(_module, lowered);
+        if (analysis.Structs.Count == 0)
+            return lowered;
+        types.EnableValueStructs(analysis.Structs);
+        if (lowerAgain(analysis.AddressLoads) is { } valueStructs)
+            return valueStructs;
+        types.DisableValueStructs();
+        return lowered;
     }
 
     /// <summary>
@@ -118,34 +147,16 @@ public sealed class FletIlCompiler
             Froglet.Runtime.FletTypeFacts.Void);
         return CompileRefinedFirst(types =>
         {
-            TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, types: types);
-            if (!initializerLowerer.TryLower(
-                    initializer,
-                    out TypedFunction? typedInitializer,
-                    out FletIlFallbackReason? initializerFailure))
-            {
-                return FletIlCompilationResult.Unsupported(initializerFailure!);
-            }
-
             HashSet<int> reachableFunctions = _loweredModule.CollectReachableFunctionIds(initializer);
-            Dictionary<int, TypedFunction> typedFunctions =
-                new() { [-1] = typedInitializer! };
-            TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host, typedInitializer!.GlobalTypes, types);
-            foreach (int functionId in reachableFunctions)
+            if (LowerWithInitializer(initializer, reachableFunctions, types, null, out FletIlFallbackReason? failure)
+                is not { } lowered)
             {
-                FletFunction candidate = _module.Functions[functionId];
-                if (!functionLowerer.TryLower(
-                        candidate,
-                        out TypedFunction? typedFunction,
-                        out FletIlFallbackReason? reason))
-                {
-                    return FletIlCompilationResult.Unsupported(WrapCalleeFailure(candidate, reason!));
-                }
-                typedFunctions.Add(functionId, typedFunction!);
+                return FletIlCompilationResult.Unsupported(failure!);
             }
-
+            lowered = RefineValueStructs(types, lowered,
+                addressLoads => LowerWithInitializer(initializer, reachableFunctions, types, addressLoads, out _));
             FletIlCompiledFunction function = new DynamicMethodEmitter(_module, _host, _options, types)
-                .Emit(typedFunctions, -1);
+                .Emit(lowered, -1);
             return FletIlCompilationResult.Success(function);
         }, result => result.IsSuccess);
     }
@@ -170,15 +181,6 @@ public sealed class FletIlCompiler
 
     private FletIlModuleCompilationResult CompileModule(FletFunction initializer, IlGeneratedTypes? types)
     {
-        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, types: types);
-        if (!initializerLowerer.TryLower(
-                initializer,
-                out TypedFunction? typedInitializer,
-                out FletIlFallbackReason? initializerFailure))
-        {
-            return FletIlModuleCompilationResult.Unsupported(initializerFailure!);
-        }
-
         HashSet<int> reachableFunctions = _loweredModule.CollectReachableFunctionIds(initializer);
         Dictionary<string, List<int>> eventFunctionIds = new(StringComparer.Ordinal);
         foreach (FletLoweredEventGroup eventGroup in _loweredModule.EventGroups)
@@ -209,25 +211,48 @@ public sealed class FletIlCompiler
                 return FletIlModuleCompilationResult.Unsupported(hostFailure);
         }
 
+        if (LowerWithInitializer(initializer, reachableFunctions, types, null, out FletIlFallbackReason? failure)
+            is not { } lowered)
+        {
+            return FletIlModuleCompilationResult.Unsupported(failure!);
+        }
+        lowered = RefineValueStructs(types, lowered,
+            addressLoads => LowerWithInitializer(initializer, reachableFunctions, types, addressLoads, out _));
+        FletIlCompiledModule module = new DynamicMethodEmitter(_module, _host, _options, types)
+            .EmitModule(lowered, -1, eventFunctionIds, hostFunctionIds);
+        return FletIlModuleCompilationResult.Success(module);
+    }
+
+    /// <summary>
+    /// Lowers the module initializer, then every reachable function against the global types it settled.
+    /// Null, with the reason, when any of them does not lower.
+    /// </summary>
+    private Dictionary<int, TypedFunction>? LowerWithInitializer(
+        FletFunction initializer,
+        HashSet<int> reachableFunctions,
+        IlGeneratedTypes? types,
+        IReadOnlySet<int>? addressLoads,
+        out FletIlFallbackReason? failure)
+    {
+        failure = null;
+        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, types: types, addressLoads: addressLoads);
+        if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer, out failure))
+            return null;
+
         Dictionary<int, TypedFunction> typedFunctions = new() { [-1] = typedInitializer! };
-        TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host, typedInitializer!.GlobalTypes, types);
+        TypedBytecodeLowerer functionLowerer = new(
+            _loweredModule, _host, typedInitializer!.GlobalTypes, types, addressLoads);
         foreach (int functionId in reachableFunctions)
         {
             FletFunction candidate = _module.Functions[functionId];
-            if (!functionLowerer.TryLower(
-                    candidate,
-                    out TypedFunction? typedFunction,
-                    out FletIlFallbackReason? reason))
+            if (!functionLowerer.TryLower(candidate, out TypedFunction? typedFunction, out FletIlFallbackReason? reason))
             {
-                return FletIlModuleCompilationResult.Unsupported(WrapCalleeFailure(candidate, reason!));
+                failure = WrapCalleeFailure(candidate, reason!);
+                return null;
             }
-
             typedFunctions.Add(functionId, typedFunction!);
         }
-
-        FletIlCompiledModule module = new DynamicMethodEmitter(_module, _host, _options, types)
-            .EmitModule(typedFunctions, -1, eventFunctionIds, hostFunctionIds);
-        return FletIlModuleCompilationResult.Success(module);
+        return typedFunctions;
     }
 
     /// <summary>

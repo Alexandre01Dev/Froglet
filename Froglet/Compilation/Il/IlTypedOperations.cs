@@ -79,4 +79,31 @@ internal static class IlTypedOperations
         }
         return value;
     }
+
+    /// <summary>The object a dynamic value holds when it is one of this class; FLET2005 otherwise.</summary>
+    internal static FletObject ExpectObject(FletValue value, FletClass definition)
+    {
+        if (value.Kind != FletValueKind.Object || !value.AsObject().ClassDefinition.IsCompatibleWithClassId(definition.Id))
+            throw new InvalidOperationException($"FLET2005: Expected a value of type '{definition.Name}'.");
+        return value.AsObject();
+    }
+
+    /// <summary>
+    /// Writes a struct a generated method mutated back into the object it was copied from: the virtual
+    /// machine's form of a struct, reached through the runtime, which has no struct inside to take the address of.
+    /// </summary>
+    internal static void WriteBackStruct<TStruct>(FletValue target, TStruct value) where TStruct : struct
+    {
+        FletObject destination = target.AsObject();
+        FletValue boxed = BoxStruct(value);
+        FletObject source = boxed.AsObject();
+        for (int slot = 0; slot < destination.ClassDefinition.Fields.Count; slot++)
+            destination.SetField(slot, source.GetField(slot));
+    }
+
+    private static FletValue BoxStruct<TStruct>(TStruct value) where TStruct : struct =>
+        (FletValue)value.GetType().Assembly
+            .GetType(value.GetType().FullName!.Replace("FrogletStruct_", "FrogletStructBox_", StringComparison.Ordinal))!
+            .GetMethod("Box")!
+            .Invoke(null, [value])!;
 }

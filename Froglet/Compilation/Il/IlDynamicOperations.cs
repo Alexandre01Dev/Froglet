@@ -902,6 +902,12 @@ public static class IlDynamicOperations
         /// <summary>The next object identity, drawn from the counter every identity of this module shares.</summary>
         public long NextIdentity() => _nextIdentity++;
 
+        /// <summary>
+        /// Draws identities that nothing will hold: the ones the virtual machine spends on the default
+        /// collections of a struct copy before it overwrites them, which shift every later identity.
+        /// </summary>
+        public void AdvanceIdentity(int count) => _nextIdentity += count;
+
         public void AttachMethods(IReadOnlyDictionary<int, MethodInfo> methods) =>
             _methods = new WeakReference<IReadOnlyDictionary<int, MethodInfo>>(methods);
 
