@@ -28,6 +28,20 @@ internal sealed partial class CFunctionEmitter
 {
     private readonly SortedDictionary<string, string> _unitDefinitions = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The sum-types emitter keeps string constants as C literals beside the stack (<c>_staticStrings</c>) for
+    /// Error and throw. A literal this file also put in the slot is recorded here with that same C text; a C
+    /// string with no native String behind it — an Error's code read back — is not, and a String operation
+    /// reaching such a slot is refused rather than reading a slot nothing wrote.
+    /// </summary>
+    private readonly Dictionary<int, string> _backedText = [];
+
+    private bool IsBackedText(int depth) =>
+        _staticStrings.TryGetValue(depth, out string? literal) && _backedText.TryGetValue(depth, out string? backed) &&
+        literal == backed;
+
+    private void BackText(int depth, string literal) => _backedText[depth] = literal;
+
     /// <summary>The string literals, map definitions and case tables this function needs, by C name.</summary>
     internal IReadOnlyDictionary<string, string> UnitDefinitions => _unitDefinitions;
 
@@ -47,6 +61,18 @@ internal sealed partial class CFunctionEmitter
         // The map lookups this straight-line code remembers: CFunctionEmitter.MapLookups.cs.
         TrackBefore(index);
         _currentState = state;
+
+        // An operand that is a C string only, which the sum-types emitter did not consume itself.
+        int consumed = PopCount(instruction) ?? depth;
+        for (int operand = Math.Max(0, depth - consumed); operand < depth; operand++)
+        {
+            if (_staticStrings.ContainsKey(operand) && !IsBackedText(operand))
+            {
+                reason = UnsupportedText("a String read from an Error, other than by comparing or throwing it");
+                return false;
+            }
+        }
+
         bool? emitted = DispatchTextOrMap(index, instruction, state, depth, out reason);
         TrackAfter(index, instruction, state);
         return emitted;
@@ -153,6 +179,8 @@ internal sealed partial class CFunctionEmitter
             value = $"froglet_from_text(&{name}.header)";
         }
         ForgetSlot(depth);
+        if (_staticStrings.TryGetValue(depth, out string? literal))
+            BackText(depth, literal);
         return TryBorrow(index, depth, value, IlValueType.String, out reason);
     }
 

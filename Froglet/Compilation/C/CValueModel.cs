@@ -40,6 +40,8 @@ internal static partial class CValueModel
             return text.Length == 0 ? null : text;
         if (!type.IsDynamic)
             return CTypeNames.TryGetScalarType(type);
+        if (TryGetSumCType(module, type, atBoundary) is { } sum)
+            return sum;
         if (!IsRepresentableDynamic(module, type.DynamicTypeName, atBoundary))
             return null;
 

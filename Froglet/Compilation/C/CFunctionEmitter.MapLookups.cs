@@ -58,8 +58,31 @@ internal sealed partial class CFunctionEmitter
     }
 
     /// <summary>Records what the instruction at <paramref name="index"/> does to the origins and lookups.</summary>
-    private void TrackAfter(int index, Instruction instruction, FlowState state) =>
+    private void TrackAfter(int index, Instruction instruction, FlowState state)
+    {
         ApplyEffect(index, instruction, state.Stack.Count);
+        ForgetConsumedStaticStrings(index, instruction, state.Stack.Count);
+    }
+
+    /// <summary>
+    /// The sum-types emitter's C literals (<c>_staticStrings</c>) describe stack slots, and it clears them only
+    /// at labels and above the stack top, because it used to consume every one itself. An instruction that
+    /// reaches the general emitter — a String member, a concatenation — consumes such a slot and writes its
+    /// result there, so the literal it leaves behind would describe a value the slot no longer holds. The
+    /// entries for every depth the instruction consumed or rewrote are dropped; a duplicate keeps its copy's.
+    /// </summary>
+    private void ForgetConsumedStaticStrings(int index, Instruction instruction, int depth)
+    {
+        if (instruction.OpCode == OpCode.Duplicate || _staticStrings.Count == 0)
+            return;
+        int after = StateAt(index + 1)?.Stack.Count ?? 0;
+        int from = PopCount(instruction) is { } pops ? depth - pops : Math.Max(0, after - 1);
+        foreach (int slot in _staticStrings.Keys.Where(slot => slot >= from).ToList())
+        {
+            _staticStrings.Remove(slot);
+            _backedText.Remove(slot);
+        }
+    }
 
     private void ApplyEffect(int index, Instruction instruction, int depth)
     {
