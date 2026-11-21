@@ -54,7 +54,7 @@ internal sealed partial class CObjectModel
                 if (method.FunctionId >= 0)
                     _structReceivers[method.FunctionId] = definition.Id;
             }
-            if (definition.Constructor is { } constructor)
+            foreach (FletConstructor constructor in definition.Constructors)
                 _structReceivers[constructor.FunctionId] = definition.Id;
         }
 

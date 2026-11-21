@@ -351,7 +351,7 @@ Counter counter = Counter("score", 1);
 counter.add(2);
 ```
 
-A class may declare one `init` constructor. Constructor parameters use the same optional type contracts as function
+A class may declare one unnamed `init` constructor. Constructor parameters use the same optional type contracts as function
 parameters. Construction returns `this` implicitly; a bare `return` may exit early, but returning an explicit value
 is invalid. A `const` field may be initialized inside `init` and cannot be assigned by ordinary methods.
 
@@ -383,7 +383,32 @@ class Player extends Entity {
 }
 ```
 
-Constructor overloads and records are not implemented yet.
+A class may also declare named constructors, called through the class name. Each one is a full constructor, and
+its first statement may run a base-class constructor with `super(...)` or `super.name(...)`:
+
+```flet
+class Point {
+    var x: Float = 0.0
+    var y: Float = 0.0
+    init(x: Float, y: Float) { this.x = x; this.y = y; }
+    init origin() {}
+    init onAxis(x: Float) { this.x = x; }
+}
+
+class Pixel extends Point {
+    var color: Int = 0
+    init lit(x: Float, color: Int) {
+        super.onAxis(x)
+        this.color = color
+    }
+}
+
+var p = Point.onAxis(2.0)
+var make: fun(Float): Point = Point.onAxis
+```
+
+Named constructors share the class's static namespace with static methods and fields. Without a `super(...)` first
+statement, no base constructor runs. See FROGLET_SPEC.md §10, "Named constructors and disjoint overloads".
 
 ## Structs and static members
 

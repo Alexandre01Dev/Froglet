@@ -348,6 +348,17 @@ public static class FrogDiagnosticCatalog
             "Give it a body in braces.",
             "fun double(n: Int): Int\nprint(1);\n",
             "fun double(n: Int): Int {\n    return n * 2;\n}\nprint(double(1));\n");
+        yield return Compile("FLET1446", Families.Declarations,
+            "super(...) or super.name(...) runs a base-class constructor, so it is only allowed as the first " +
+            "statement of a constructor, in a class that extends another class, and naming a constructor that base " +
+            "class has.",
+            "Move the call to the first line of the init, or call an ordinary method instead.",
+            "class Base {\n    var a: Int = 0\n    init(a: Int) { this.a = a; }\n}\nclass Derived extends Base {\n" +
+            "    var b: Int = 0\n    init(a: Int) {\n        this.b = 1\n        super(a)\n    }\n}\n" +
+            "print(Derived(2).a);\n",
+            "class Base {\n    var a: Int = 0\n    init(a: Int) { this.a = a; }\n}\nclass Derived extends Base {\n" +
+            "    var b: Int = 0\n    init(a: Int) {\n        super(a)\n        this.b = 1\n    }\n}\n" +
+            "print(Derived(2).a);\n");
         yield return Runtime("FLET2501", Families.Collections,
             "A List, Deque or slice was read with an index outside 0 .. length - 1.",
             "Check the index against length before reading.",

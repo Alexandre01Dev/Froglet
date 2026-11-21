@@ -1151,7 +1151,7 @@ var polar: fun(Float, Float): Point = Point.polar
 ```
 
 - A named constructor is a full constructor. Required fields must be assigned on every path (`FLET1433`), it may
-  initialize `const` fields, and it may use a bare `return`. It is called as `Type.name(arguments)`, with named
+  write `readonly` fields, and it may use a bare `return`. It is called as `Type.name(arguments)`, with named
   arguments and defaults bound as for any call, and it returns the new instance.
 - Named constructors, static methods and static fields share one namespace per class. A clash is `FLET1402`, and
   so is a named constructor named like an instance field or method of the same class. Constructors are not

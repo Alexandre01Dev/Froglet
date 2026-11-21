@@ -940,6 +940,7 @@ internal sealed partial class Parser
     private ConstructorDeclarationSyntax ParseConstructorDeclaration()
     {
         SyntaxToken initKeyword = MatchToken(SyntaxKind.InitKeyword);
+        SyntaxToken? name = Current.Kind == SyntaxKind.IdentifierToken ? NextToken() : null;
         SyntaxToken openParenthesis = MatchToken(SyntaxKind.OpenParenthesisToken);
         List<ParameterSyntax> parameters = [];
 
@@ -961,7 +962,8 @@ internal sealed partial class Parser
             openParenthesis,
             parameters,
             closeParenthesis,
-            body);
+            body,
+            name);
     }
 
     private ReturnStatementSyntax ParseReturnStatement()
