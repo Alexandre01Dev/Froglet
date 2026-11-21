@@ -1567,29 +1567,9 @@ static inline int64_t froglet_dyn_length(FrogletValue value, FrogletStatus *stat
     }
 }
 
-/*
- * FletValue.IsTruthy, for `&&` and `||` on a value whose kind is only known at runtime: null is false, a Bool
- * itself, a number not zero (NaN is not zero), a string, a list or a map not empty, anything else true.
- */
-static inline bool froglet_truthy(FrogletValue value) {
-    switch (value.kind) {
-        case FROGLET_NULL:
-            return false;
-        case FROGLET_BOOL:
-            return froglet_as_bool(value);
-        case FROGLET_INTEGER:
-            return froglet_as_i64(value) != 0;
-        case FROGLET_FLOAT:
-            return froglet_as_f64(value) != 0;
-        case FROGLET_STRING:
-            return froglet_as_text(value)->length != 0;
-        case FROGLET_LIST:
-            return froglet_as_list(value)->count != 0;
-        case FROGLET_MAP:
-            return froglet_as_map(value)->count != 0;
-        default:
-            return true;
-    }
+/* For froglet_truthy in froglet-rt.h: a String or a Map is true unless it is empty, as FletValue.IsTruthy says. */
+static inline int64_t froglet_text_or_map_count(FrogletValue value) {
+    return value.kind == FROGLET_STRING ? froglet_as_text(value)->length : froglet_as_map(value)->count;
 }
 
 FROGLET_MAYBE_UNUSED static void froglet_release_text_or_map(FrogletValue value) {

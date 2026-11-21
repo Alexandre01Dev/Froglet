@@ -82,10 +82,6 @@ internal sealed partial class CFunctionEmitter
             case OpCode.CallNative:
                 return TryEmitNativeFunction(index, instruction, state, depth, out reason);
 
-            // `&&` and `||` test their operands' truth, which for a string is being non-empty.
-            case OpCode.ToBoolean when depth >= 1:
-                return TryEmitTruth(index, state, depth, out reason);
-
             case OpCode.GetNativeProperty when depth >= 1 && IsText(state, depth - 1):
                 return TryEmitTextProperty(index, instruction, state, depth, out reason);
 
@@ -105,34 +101,6 @@ internal sealed partial class CFunctionEmitter
             default:
                 return TryEmitMapOrSliceInstruction(index, instruction, state, depth, out reason);
         }
-    }
-
-    /// <summary>
-    /// FletValue.IsTruthy: a Bool is itself, a number is not zero, a string or a collection is not empty, null
-    /// is false and anything else is true. A statically typed operand is decided in C; a dynamic one by its kind.
-    /// </summary>
-    private bool TryEmitTruth(int index, FlowState state, int depth, out FletCFallbackReason? reason)
-    {
-        IlValueType type = Effective(state, depth - 1);
-        if (!TryPeek(state, depth - 1, out string? value, out reason))
-            return false;
-        string? cType = CValueModel.TryGetCType(module, type);
-        string truth = cType switch
-        {
-            "bool" => value!,
-            "FrogletValue" when type.IsString => $"(froglet_text_length({value}) != 0)",
-            "FrogletValue" => $"froglet_truthy({value})",
-            _ when CValueModel.IsFloatingPoint(cType) || CValueModel.WidenedCType(cType) is not null || cType == "int64_t"
-                => $"(({value}) != 0)",
-            _ => string.Empty
-        };
-        if (truth.Length == 0)
-        {
-            reason = FletCFallbackReason.UnsupportedType(type.DisplayName, "a truth test");
-            return false;
-        }
-        ForgetSlot(depth - 1);
-        return TryStore(index, depth - 1, truth, BooleanType, owned: false, out reason);
     }
 
     private bool IsText(FlowState state, int depth) =>

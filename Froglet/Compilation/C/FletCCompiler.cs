@@ -128,6 +128,98 @@ public sealed class FletCCompiler
             typedFunctions.Add(functionId, typed!);
         }
 
+        return EmitUnit(typedFunctions, rootFunctionId, program: false);
+    }
+
+    /// <summary>
+    /// Emits a whole program: its top-level code as one function the host calls once, every function that
+    /// code reaches, and its globals as C variables.
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// A function alone cannot read a global natively, because the values come from the module's top-level
+    /// code, which only the program runs. So the top-level code is lowered first, as the IL tier does it, and
+    /// the types it establishes for each global are what every function is lowered against.
+    /// </para>
+    /// <para>
+    /// Each global is a uniform value, null until the program stores into it, exactly as the virtual machine's
+    /// global slots are: a function called before a global's initialiser has run reads null natively too, and
+    /// fails the same way, instead of reading a zero that the interpreter never had. A read is unboxed to the
+    /// type the lowering proved, so a global used as an Int costs a kind check and a load.
+    /// </para>
+    /// <para>
+    /// The unit exports <c>flet_program_global(index)</c> to read a global after the program has run, and
+    /// <c>flet_program_release()</c> to drop what the globals hold, so a host or a test can check that no
+    /// cell outlives the program.
+    /// </para>
+    /// </remarks>
+    public FletCCompilationResult CompileProgram()
+    {
+        FletFunction initializer = new("$module", 0, Array.Empty<FletParameterInfo>(), 0, Froglet.Runtime.FletTypeFacts.Void);
+        TypedBytecodeLowerer initializerLowerer = new(_loweredModule, _host, typedMaps: true);
+        if (!initializerLowerer.TryLower(initializer, out TypedFunction? typedInitializer,
+                out FletIlFallbackReason? initializerFailure))
+        {
+            return FletCCompilationResult.Unsupported(
+                FletCFallbackReason.LoweringRefused(initializerFailure!.ToString()));
+        }
+
+        int initializerId = _module.Functions.Count;
+        Dictionary<int, TypedFunction> typedFunctions = new() { [initializerId] = typedInitializer! };
+        TypedBytecodeLowerer functionLowerer = new(_loweredModule, _host,
+            GlobalTypesForFunctions(typedInitializer!.GlobalTypes, _loweredModule.GetExtentEnd(0)), typedMaps: true);
+        foreach (int functionId in _loweredModule.CollectReachableFunctionIds(initializer))
+        {
+            if (!functionLowerer.TryLower(_module.Functions[functionId], out TypedFunction? typed,
+                    out FletIlFallbackReason? reason))
+            {
+                return FletCCompilationResult.Unsupported(
+                    FletCFallbackReason.LoweringRefused(reason!.ToString()));
+            }
+            typedFunctions.Add(functionId, typed!);
+        }
+
+        return EmitUnit(typedFunctions, initializerId, program: true);
+    }
+
+    /// <summary>
+    /// The global types the functions are lowered against. A global keeps the type the top-level code gave
+    /// it only if that code stores into it before anything could read it — before the first call and the
+    /// first branch, so on every path. Any other global may still be null when a function reads it, as it is
+    /// in the virtual machine, so it is read as a dynamic value: then `late + 1` on a global not yet
+    /// initialised fails in the runtime's dynamic arithmetic with the interpreter's own FLET2001, instead of
+    /// failing an unbox with a code the interpreter never reports.
+    /// </summary>
+    private IlValueType?[] GlobalTypesForFunctions(IlValueType?[] established, int initializerEnd)
+    {
+        IlValueType?[] types = (IlValueType?[])established.Clone();
+        HashSet<int> initialisedEarly = [];
+        HashSet<int> targets = [];
+        for (int index = 0; index < initializerEnd; index++)
+        {
+            if (_module.Instructions[index] is { OpCode: OpCode.Jump or OpCode.JumpIfFalse } jump)
+                targets.Add(jump.Operand);
+        }
+        for (int index = 0; index < initializerEnd; index++)
+        {
+            Instruction instruction = _module.Instructions[index];
+            if (targets.Contains(index) ||
+                instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse or OpCode.CallFlet or OpCode.CallValue
+                    or OpCode.CallObjectMethod or OpCode.EnterTry)
+                break;
+            if (instruction.OpCode == OpCode.StoreGlobal)
+                initialisedEarly.Add(instruction.Operand);
+        }
+        for (int global = 0; global < types.Length; global++)
+        {
+            if (!initialisedEarly.Contains(global))
+                types[global] = IlValueType.Dynamic;
+        }
+        return types;
+    }
+
+    private FletCCompilationResult EmitUnit(Dictionary<int, TypedFunction> typedFunctions, int rootFunctionId, bool program)
+    {
         // Names are resolved before any body is emitted, so a call can be written without knowing yet
         // whether the callee's body will emit; if one fails, the whole unit is refused anyway.
         Dictionary<int, string> names = typedFunctions.ToDictionary(
@@ -164,6 +256,7 @@ public sealed class FletCCompiler
                         ? target.ReturnType
                         : null,
                     rootFunctionId,
+                    program,
                     NativeFunctionName);
                 if (!emitter.TryEmit(out definition, out FletCFallbackReason? bodyReason))
                     return FletCCompilationResult.Unsupported(bodyReason!);
@@ -216,13 +309,52 @@ public sealed class FletCCompiler
             source.AppendLine();
         // After the record tables, since a record crossing by value is declared with its value struct.
         source.Append(prototypes);
+        if (program)
+            source.Append(RenderGlobals());
         foreach (string signature in signatures)
             source.Append(signature).AppendLine(";");
         source.AppendLine();
         foreach (string definition in definitions)
             source.AppendLine(definition);
+        if (program)
+            source.Append(RenderGlobalAccess());
 
         return FletCCompilationResult.Success(source.ToString(), names[rootFunctionId], externs!);
+    }
+
+    /// <summary>The program's globals: zero-initialised, which for a uniform value is null.</summary>
+    private string RenderGlobals()
+    {
+        StringBuilder builder = new();
+        builder.AppendLine("/* The program's globals, null until its top-level code stores into them. */");
+        for (int index = 0; index < _module.GlobalNames.Count; index++)
+        {
+            builder.Append("FROGLET_MAYBE_UNUSED static FrogletValue ").Append(CTypeNames.GlobalName(index))
+                .Append("; /* ").Append(_module.GlobalNames[index].Replace("*/", "* /", StringComparison.Ordinal))
+                .AppendLine(" */");
+        }
+        builder.AppendLine();
+        return builder.ToString();
+    }
+
+    private string RenderGlobalAccess()
+    {
+        StringBuilder builder = new();
+        builder.AppendLine("/* A global's value once the program has run, by index; borrowed, so not to be released. */");
+        builder.AppendLine("FrogletValue flet_program_global(int32_t index) {");
+        builder.AppendLine("    switch (index) {");
+        for (int index = 0; index < _module.GlobalNames.Count; index++)
+            builder.Append("        case ").Append(index).Append(": return ").Append(CTypeNames.GlobalName(index)).AppendLine(";");
+        builder.AppendLine("        default: return froglet_null();");
+        builder.AppendLine("    }");
+        builder.AppendLine("}");
+        builder.AppendLine();
+        builder.AppendLine("/* Drops what the globals hold, so that no cell outlives the program. */");
+        builder.AppendLine("void flet_program_release(void) {");
+        for (int index = 0; index < _module.GlobalNames.Count; index++)
+            builder.Append("    froglet_release(&").Append(CTypeNames.GlobalName(index)).AppendLine(");");
+        builder.AppendLine("}");
+        return builder.ToString();
     }
 
     /// <summary>
