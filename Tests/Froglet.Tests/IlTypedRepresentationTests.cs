@@ -607,6 +607,53 @@ public sealed class IlTypedRepresentationTests
         Assert.True(allocated < 4096 * 8 * 3, $"A List<Int> of 4096 elements allocated {allocated} bytes.");
     }
 
+    /// <summary>Optional values and dynamic Ints through the inline null test, contract and arithmetic.</summary>
+    [Theory]
+    [InlineData("""
+        fun lookup(index: Int): Int? {
+            if (index % 3 == 0) { return null; }
+            return index % 97;
+        }
+        Int total = 0;
+        Int i = 0;
+        while (i < 20) {
+            Int? found = lookup(i);
+            total += found ?? 5;
+            if (found != null) { total += 1; }
+            if (null == found) { total += 100; }
+            i += 1;
+        }
+        print(str(total));
+        Any a = 3;
+        Any b = "x";
+        Int big = 9223372036854775800;
+        print(str(a + 4) + " " + str(4 * a) + " " + str(a - a));
+        Float? f = null;
+        f = 2.5;
+        print(str(f ?? 0));
+        Int? n = null;
+        Any m = n ?? 7;
+        print(str(m));
+        """)]
+    public void Optionals_AgreeWithTheVm(string source) => AssertSameAsVm(source);
+
+    [Theory]
+    [InlineData("""
+        fun pick(flag: Bool): Any {
+            if (flag) { return 3; }
+            return "x";
+        }
+        Int x = pick(true);
+        print(str(x));
+        Int y = pick(false);
+        """, "FLET2005")]
+    public void InlineContracts_FailLikeTheVm(string source, string code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
     /// <summary>A long-lived object whose methods read and write its fields allocates nothing per call.</summary>
     [Fact]
     public void MethodCalls_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""

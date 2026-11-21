@@ -1088,6 +1088,32 @@ internal sealed partial class DynamicMethodEmitter(
 
     private static void EmitDynamicBinary(ILGenerator il, FletOpCode opCode, FlowState state)
     {
+        // Add, subtract and multiply of Ints answer inline when the dynamic side holds an Int.
+        if (opCode is FletOpCode.Add or FletOpCode.Subtract or FletOpCode.Multiply)
+        {
+            IlValueType leftType = state.Stack[^2];
+            IlValueType rightType = state.Stack[^1];
+            string? fast = (IsInt64(leftType), leftType.IsDynamic, IsInt64(rightType), rightType.IsDynamic) switch
+            {
+                (true, _, _, true) => nameof(IlTypedOperations.BinaryIntDynamic),
+                (_, true, true, _) => nameof(IlTypedOperations.BinaryDynamicInt),
+                (_, true, _, true) => nameof(IlTypedOperations.BinaryDynamicDynamic),
+                _ => null
+            };
+            if (fast is not null)
+            {
+                LocalBuilder rightValue = il.DeclareLocal(ToSystemType(rightType));
+                il.Emit(OpCodes.Stloc, rightValue);
+                LocalBuilder leftValue = il.DeclareLocal(ToSystemType(leftType));
+                il.Emit(OpCodes.Stloc, leftValue);
+                il.Emit(OpCodes.Ldc_I4, (int)opCode);
+                il.Emit(OpCodes.Ldloc, leftValue);
+                il.Emit(OpCodes.Ldloc, rightValue);
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(fast));
+                return;
+            }
+        }
+
         LocalBuilder right = il.DeclareLocal(typeof(FletValue));
         EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
         il.Emit(OpCodes.Stloc, right);
@@ -1844,13 +1870,55 @@ internal sealed partial class DynamicMethodEmitter(
         if (state.Stack[^1].IsDynamic || TypedBytecodeLowerer.ContainsRecordRuntimeType(module, expectedName))
         {
             EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+            Label accepted = il.DefineLabel();
+            if (TryEmitInlineContract(il, expectedName))
+                il.Emit(OpCodes.Brtrue, accepted);
             il.Emit(OpCodes.Ldstr, expectedName);
             il.Emit(OpCodes.Ldsfld, contextField);
             il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CheckType)));
+            il.MarkLabel(accepted);
             EmitConversion(il, IlValueType.Dynamic, expectedType);
             return;
         }
         EmitConversion(il, state.Stack[^1], expectedType);
+    }
+
+    /// <summary>
+    /// For a contract that reduces to a kind test, pushes whether the dynamic value on top of the stack meets
+    /// it, leaving the value beneath; the general check, with its error, still runs when it does not.
+    /// </summary>
+    private bool TryEmitInlineContract(ILGenerator il, string typeName)
+    {
+        FletRuntimeTypeCheck contract = module.GetRuntimeTypeCheck(typeName);
+        int nullable = contract.Nullable ? 1 : 0;
+        switch (contract.Shape)
+        {
+            case FletRuntimeTypeCheck.Kind.ExactKind:
+                il.Emit(OpCodes.Dup);
+                il.Emit(OpCodes.Ldc_I4, (int)contract.ValueKind);
+                il.Emit(OpCodes.Ldc_I4, nullable);
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsKind)));
+                return true;
+            case FletRuntimeTypeCheck.Kind.Numeric when contract.Numeric is { IsInteger: true, BitWidth: 64, IsSigned: true }:
+                il.Emit(OpCodes.Dup);
+                il.Emit(OpCodes.Ldc_I4, (int)FletValueKind.Integer);
+                il.Emit(OpCodes.Ldc_I4, nullable);
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsKind)));
+                return true;
+            case FletRuntimeTypeCheck.Kind.Numeric when contract.Numeric is { IsFloatingPoint: true, BitWidth: 64 }:
+            case FletRuntimeTypeCheck.Kind.Number:
+                il.Emit(OpCodes.Dup);
+                il.Emit(OpCodes.Ldc_I4, nullable);
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsNumber)));
+                return true;
+            case FletRuntimeTypeCheck.Kind.Any:
+                il.Emit(OpCodes.Dup);
+                il.Emit(OpCodes.Ldc_I4, nullable);
+                il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.AcceptsAny)));
+                return true;
+            default:
+                return false;
+        }
     }
 
     private static void EmitNumericBinary(
@@ -1926,6 +1994,25 @@ internal sealed partial class DynamicMethodEmitter(
     {
         IlValueType left = state.Stack[^2];
         IlValueType right = state.Stack[^1];
+        // A comparison with the null literal is a kind test.
+        if ((left.IsDynamic && right.IsNull) || (left.IsNull && right.IsDynamic))
+        {
+            if (right.IsNull)
+            {
+                il.Emit(OpCodes.Pop);
+            }
+            else
+            {
+                LocalBuilder dynamicValue = il.DeclareLocal(typeof(FletValue));
+                il.Emit(OpCodes.Stloc, dynamicValue);
+                il.Emit(OpCodes.Pop);
+                il.Emit(OpCodes.Ldloc, dynamicValue);
+            }
+            il.Emit(OpCodes.Call, IlTypedOperations.Method(nameof(IlTypedOperations.IsNull)));
+            if (opCode == FletOpCode.NotEqual)
+                EmitBooleanNot(il);
+            return;
+        }
         if (left.IsDynamic || right.IsDynamic)
         {
             LocalBuilder rightValue = il.DeclareLocal(typeof(FletValue));

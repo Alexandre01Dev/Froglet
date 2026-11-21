@@ -1,4 +1,5 @@
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using Froglet.Bytecode;
 using Froglet.Runtime;
 
@@ -20,7 +21,7 @@ internal static class IlTypedOperations
         typeof(FletValue).GetMethod(nameof(FletValue.FromRecordValue), BindingFlags.NonPublic | BindingFlags.Static)!;
 
     internal static MethodInfo Method(string name) =>
-        typeof(IlTypedOperations).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Static) ??
+        typeof(IlTypedOperations).GetMethod(name, BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static) ??
         throw new MissingMethodException(nameof(IlTypedOperations), name);
 
     internal static Exception RecordFieldIndexOutOfRange(int index) =>
@@ -106,4 +107,57 @@ internal static class IlTypedOperations
             .GetType(value.GetType().FullName!.Replace("FrogletStruct_", "FrogletStructBox_", StringComparison.Ordinal))!
             .GetMethod("Box")!
             .Invoke(null, [value])!;
+
+    // Hot paths, public within this internal class so the JIT inlines them into generated code. Each answers
+    // only the case it can answer exactly; the caller takes the general helper for everything else.
+
+    /// <summary>Whether a dynamic value is null: what <c>x == null</c> asks of the virtual machine.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool IsNull(FletValue value) => value.Kind == FletValueKind.Null;
+
+    /// <summary>
+    /// The contracts that reduce to a kind test, answered inline — the same answers
+    /// <see cref="FletRuntimeTypeCheck"/> gives, which is what decided at compile time that they reduce.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AcceptsKind(FletValue value, int kind, bool nullable) =>
+        value.Kind == (FletValueKind)kind || (nullable && value.Kind == FletValueKind.Null);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AcceptsNumber(FletValue value, bool nullable) =>
+        value.Kind is FletValueKind.Integer or FletValueKind.Float || (nullable && value.Kind == FletValueKind.Null);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static bool AcceptsAny(FletValue value, bool nullable) => nullable || value.Kind != FletValueKind.Null;
+
+    /// <summary>
+    /// <c>Int op dynamic</c> for the three operations whose Int result is the checked one: inline when the
+    /// dynamic value is an Int, through the virtual machine's rule otherwise. Overflow raises the
+    /// OverflowException the general helper raises.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue BinaryIntDynamic(int operation, long left, FletValue right) =>
+        right.Kind == FletValueKind.Integer
+            ? FletValue.FromInteger(Apply(operation, left, right.AsInteger()))
+            : IlDynamicOperations.Binary(operation, FletValue.FromInteger(left), right);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue BinaryDynamicInt(int operation, FletValue left, long right) =>
+        left.Kind == FletValueKind.Integer
+            ? FletValue.FromInteger(Apply(operation, left.AsInteger(), right))
+            : IlDynamicOperations.Binary(operation, left, FletValue.FromInteger(right));
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public static FletValue BinaryDynamicDynamic(int operation, FletValue left, FletValue right) =>
+        left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer
+            ? FletValue.FromInteger(Apply(operation, left.AsInteger(), right.AsInteger()))
+            : IlDynamicOperations.Binary(operation, left, right);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static long Apply(int operation, long left, long right) => (OpCode)operation switch
+    {
+        OpCode.Add => checked(left + right),
+        OpCode.Subtract => checked(left - right),
+        _ => checked(left * right)
+    };
 }
