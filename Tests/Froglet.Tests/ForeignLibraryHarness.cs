@@ -59,9 +59,15 @@ internal sealed class ForeignLibraryHarness
     }
 
     /// <summary>The three transcripts of <c>kernel(argument)</c>, which must be one; that one is returned.</summary>
-    public string RunEverywhere(string source, long argument = 1)
+    public string RunEverywhere(string source, long argument = 1) => RunEverywhereIn(source, "foreign.flet", argument);
+
+    /// <summary>
+    /// <see cref="RunEverywhere"/> for a program compiled as if it were the file <paramref name="path"/>, so its
+    /// <c>include</c> lines and the folder's <c>froglet.fletproj</c> apply; nothing is written there.
+    /// </summary>
+    public string RunEverywhereIn(string source, string path, long argument = 1)
     {
-        BytecodeModule module = Compile(source);
+        BytecodeModule module = Compile(source, path);
         string vm = RunOnVirtualMachine(module, argument);
         string il = RunOnIl(module, argument);
         Assert.Equal(vm, il);

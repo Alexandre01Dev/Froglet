@@ -1,0 +1,3 @@
+# The curl facade binds the system libcurl; nothing it calls opens a connection.
+include std
+native curl

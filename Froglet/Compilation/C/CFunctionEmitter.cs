@@ -464,7 +464,9 @@ internal sealed partial class CFunctionEmitter(
             // append loop's add.
             // An Error local too: a finally keeps the pending error in one and rethrows from the caught-error
             // stack instead, so nothing reads it back.
-            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' or 'x' && char.IsAsciiDigit(name[1])) ||
+            // A stack slot as well: a call whose result is discarded (`sqlite3_close_v2(db);` as a statement)
+            // writes its slot, and the Pop that follows emits nothing.
+            bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' or 'x' or 's' && char.IsAsciiDigit(name[1])) ||
                 name.StartsWith("flet_count", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
                 // A virtual list's elements are written once each, and the program may read only some.
                 name.StartsWith("vl", StringComparison.Ordinal);
@@ -2761,7 +2763,9 @@ internal sealed partial class CFunctionEmitter(
         IlValueType element = referenceType.ElementType;
         if (parameter.IsList)
         {
-            CValueModel.ListElement? listElement = CValueModel.TryGetListElement(module, element.DynamicTypeName);
+            // The lowering keeps no name for the list a ref points to; ref invariance makes it the parameter's.
+            CValueModel.ListElement? listElement = CValueModel.TryGetListElement(module,
+                element.DynamicTypeName ?? parameter.FletTypeName);
             if (listElement is null ||
                 !string.Equals(listElement.CType, parameter.CScalarName, StringComparison.Ordinal))
             {
