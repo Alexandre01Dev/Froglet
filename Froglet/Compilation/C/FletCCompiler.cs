@@ -242,7 +242,11 @@ public sealed class FletCCompiler
         checks = new(_module, recordId => recordsOfThisRound.Add(recordId)) { Objects = objects };
         HashSet<(int Function, int Slot)> cellFailures = [];
         usedSums = new(StringComparer.Ordinal);
-        foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
+        // native-objects: one function, or a copy of it specialised on closures its caller knows; a copy's own
+        // calls can ask for more copies, so they are emitted from a queue until none is new.
+        HashSet<string> specialised = new(StringComparer.Ordinal);
+        Queue<(int Callee, SortedDictionary<int, int> Known, string Name)> specialisations = new();
+        FletCFallbackReason? EmitOne(int functionId, TypedFunction typed, IReadOnlyDictionary<int, int>? known, string? name)
         {
             // Records carried across labels as join variables are found optimistically: assume every
             // candidate qualifies, emit, drop the pairs some path contradicted, and emit again until none
@@ -254,7 +258,7 @@ public sealed class FletCCompiler
             {
                 emitter = new CFunctionEmitter(
                     _module, typed, functionId,
-                    callee => names.TryGetValue(callee, out string? name) ? name : null,
+                    callee => names.TryGetValue(callee, out string? calleeName) ? calleeName : null,
                     callee => typedFunctions.TryGetValue(callee, out TypedFunction? target)
                         ? target.ParameterTypes
                         : null,
@@ -265,25 +269,47 @@ public sealed class FletCCompiler
                         : null,
                     rootFunctionId,
                     program,
-                    objects);
+                    objects)
+                {
+                    KnownParameterClosures = known,
+                    Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId)
+                };
                 if (!emitter.TryEmit(out definition, out FletCFallbackReason? bodyReason))
-                    return FletCCompilationResult.Unsupported(bodyReason!);
+                    return bodyReason!;
                 if (emitter.CarriedFailures.Count == 0)
                     break;
                 carried.ExceptWith(emitter.CarriedFailures);
             }
 
             if (!emitter.TryEmitSignature(out string? signature, out FletCFallbackReason? signatureReason))
-                return FletCCompilationResult.Unsupported(signatureReason!);
+                return signatureReason!;
 
             signatures.Add(signature!);
             definitions.Add(definition!);
             usedRecords.UnionWith(emitter.UsedRecords);
             usedExterns.UnionWith(emitter.UsedExterns);
             usedSums.UnionWith(emitter.UsedSumTypes);
-            foreach ((string name, CValueModel.ListElement element) in emitter.UsedLists)
-                usedLists[name] = element;
+            foreach ((string listName, CValueModel.ListElement element) in emitter.UsedLists)
+                usedLists[listName] = element;
             cellFailures.UnionWith(emitter.CellFailures);
+            foreach ((int Callee, SortedDictionary<int, int> Known, string Name) request in emitter.RequestedSpecialisations)
+            {
+                if (specialised.Add(request.Name))
+                    specialisations.Enqueue(request);
+            }
+            return null;
+        }
+
+        foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
+        {
+            if (EmitOne(functionId, typed, null, null) is { } failure)
+                return FletCCompilationResult.Unsupported(failure);
+        }
+        while (specialisations.Count > 0)
+        {
+            (int callee, SortedDictionary<int, int> known, string specialisedName) = specialisations.Dequeue();
+            if (EmitOne(callee, typedFunctions[callee], known, specialisedName) is { } failure)
+                return FletCCompilationResult.Unsupported(failure);
         }
         if (cellFailures.Count == 0 || !objects.DropCellTypes(cellFailures))
             break;

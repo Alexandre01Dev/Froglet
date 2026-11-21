@@ -96,6 +96,9 @@ internal sealed partial class CFunctionEmitter
                 PushStructLoan(depth, CTypeNames.LocalName(instruction.Operand), instruction.Operand);
                 return true;
 
+            case OpCode.LoadLocal when KnownParameterClosures?.TryGetValue(instruction.Operand, out int knownParameter) == true:
+                return TryEmitLoadKnownClosure(index, instruction.Operand, depth, knownParameter, out reason);
+
             case OpCode.LoadLocal when KnownClosureLocal(instruction.Operand) is { } known:
                 return TryEmitLoadKnownClosure(index, instruction.Operand, depth, known, out reason);
 
@@ -1010,6 +1013,7 @@ internal sealed partial class CFunctionEmitter
             return false;
         }
         int first = depth - parameters.Length;
+        name = SpecialisedCallee(callee, first, name);
         if (!TryRenderArguments(callee, state, first, 0, out string? arguments, out reason))
             return false;
         return TryEmitCallResult(index, state, first, callee, $"{name}({arguments}status)", out reason);

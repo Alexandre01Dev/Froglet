@@ -92,6 +92,21 @@ internal sealed partial class CObjectModel
 
     private static int ParameterSite(int parameter) => -parameter - 1;
 
+    /// <summary>Whether a function never writes a parameter: no store, no ref, no capture.</summary>
+    internal bool IsLentParameterOf(int functionId, int parameter)
+    {
+        if (!_functions.TryGetValue(functionId, out TypedFunction? typed) || parameter >= typed.ParameterTypes.Length ||
+            typed.Function.CapturedLocals.Contains(parameter))
+            return false;
+        for (int index = typed.Function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = _module.Instructions[index];
+            if (instruction.OpCode is OpCode.StoreLocal or OpCode.CreateLocalReference && instruction.Operand == parameter)
+                return false;
+        }
+        return true;
+    }
+
     /// <summary>A value the analysis does not follow — a field read, a call's result, a constant.</summary>
     private const int Unknown = int.MinValue;
 

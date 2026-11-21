@@ -362,7 +362,7 @@ internal sealed partial class CFunctionEmitter(
             : state.Stack[depth];
 
     /// <summary>The emitted function's C name.</summary>
-    internal string Name { get; } = CTypeNames.FunctionName(typed.Function.Name, functionId);
+    internal string Name { get; init; } = CTypeNames.FunctionName(typed.Function.Name, functionId);
 
     /// <summary>Record definitions this function needs a static table for.</summary>
     internal IReadOnlySet<int> UsedRecords => _usedRecords;
@@ -1653,10 +1653,14 @@ internal sealed partial class CFunctionEmitter(
             reason ??= UnsupportedList("an iteration version that is not an Int");
             return false;
         }
-        _body.Append("    if ((int64_t)").Append(ListOf(list!)).Append("->version != ").Append(version).AppendLine(") {");
-        _body.AppendLine("        froglet_fail(status, FROGLET_LIST_MODIFIED, \"A collection cannot be modified while it is being iterated.\");");
-        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
-        _body.AppendLine("    }");
+        // native-objects: in a loop nothing in which can change a list, the version cannot have moved.
+        if (!IsQuietIteration(index, instruction))
+        {
+            _body.Append("    if ((int64_t)").Append(ListOf(list!)).Append("->version != ").Append(version).AppendLine(") {");
+            _body.AppendLine("        froglet_fail(status, FROGLET_LIST_MODIFIED, \"A collection cannot be modified while it is being iterated.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
 
         if (instruction.OpCode == OpCode.GetIterationCount)
         {

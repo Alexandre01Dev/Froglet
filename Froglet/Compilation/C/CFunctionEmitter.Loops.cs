@@ -158,6 +158,29 @@ internal sealed partial class CFunctionEmitter
         return locals;
     }
 
+    /// <summary>
+    /// Whether an iteration's version check is provably dead: its list is a local the loop does not write, and
+    /// the loop cannot change any list (see <see cref="IsListQuietLoop"/>), so the version it took is the
+    /// version the list still has.
+    /// </summary>
+    private bool IsQuietIteration(int index, Instruction instruction)
+    {
+        if (objects is null)
+            return false;
+        int listAt = instruction.OpCode == OpCode.GetIterationCount ? index - 2 : index - 3;
+        if (listAt < _function.EntryPoint || module.Instructions[listAt] is not { OpCode: OpCode.LoadLocal } listLoad ||
+            IsCapturedSlot(listLoad.Operand))
+            return false;
+        for (int between = listAt + 1; between < index; between++)
+        {
+            if (module.Instructions[between].OpCode != OpCode.LoadLocal || _labels.Contains(between))
+                return false;
+        }
+        CLoopFacts.Loop? loop = _loops.Loops.Where(candidate => candidate.Contains(index))
+            .OrderBy(candidate => candidate.End - candidate.Header).FirstOrDefault();
+        return loop is not null && IsListQuietLoop(loop, listLoad.Operand);
+    }
+
     private bool IsListQuietLoop(CLoopFacts.Loop loop, int list)
     {
         for (int index = loop.Header; index <= loop.End; index++)

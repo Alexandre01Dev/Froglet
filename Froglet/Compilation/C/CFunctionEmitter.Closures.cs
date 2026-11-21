@@ -357,7 +357,9 @@ internal sealed partial class CFunctionEmitter
             return false;
         }
 
-        bool fromLocal = IsBorrowed(targetDepth) && _loanRoots.ContainsKey(targetDepth);
+        // A local could still hold null; a parameter this specialisation was made for holds the function.
+        bool fromLocal = IsBorrowed(targetDepth) && _loanRoots.TryGetValue(targetDepth, out int targetRoot) &&
+            KnownParameterClosures?.ContainsKey(targetRoot) != true;
         if (_knownClosures.TryGetValue(targetDepth, out int lambda) &&
             TryEmitKnownCall(index, state, depth, targetDepth, lambda, checkKind: fromLocal, out reason, out _))
         {
@@ -456,6 +458,40 @@ internal sealed partial class CFunctionEmitter
             return false;
         EmitStatusCheck();
         return true;
+    }
+
+    /// <summary>
+    /// For a specialisation of this function: the parameters known to hold a closure of one function, which
+    /// every call made through them calls directly.
+    /// </summary>
+    internal IReadOnlyDictionary<int, int>? KnownParameterClosures { get; init; }
+
+    /// <summary>The specialisations the calls of this function asked for: callee, and its known parameters.</summary>
+    internal List<(int Callee, SortedDictionary<int, int> Known, string Name)> RequestedSpecialisations { get; } = [];
+
+    /// <summary>
+    /// The callee a call should name: a copy of it specialised on the closures it is passed, where this
+    /// function knows which function a closure argument runs and the callee never writes that parameter. The
+    /// copy calls through the parameter directly, so clang can inline a higher-order function's argument the
+    /// way it inlines `apply(f, x)` in hand-written C; without it, the call stays behind a function pointer.
+    /// </summary>
+    private string SpecialisedCallee(int callee, int first, string name)
+    {
+        if (objects is null || calleeParameters(callee) is not { } parameters ||
+            module.Functions[callee].Parameters.Count != parameters.Length)
+            return name;
+        SortedDictionary<int, int> known = [];
+        for (int parameter = 0; parameter < parameters.Length; parameter++)
+        {
+            if (_knownClosures.TryGetValue(first + parameter, out int lambda) &&
+                objects.IsLentParameterOf(callee, parameter) && IsDynamicValue(parameters[parameter]))
+                known[parameter] = lambda;
+        }
+        if (known.Count == 0)
+            return name;
+        string specialised = name + string.Concat(known.Select(entry => $"_k{entry.Key}_{entry.Value}"));
+        RequestedSpecialisations.Add((callee, known, specialised));
+        return specialised;
     }
 
     private bool TryEmitKnownCall(int index, FlowState state, int depth, int targetDepth, int lambda, bool checkKind,
