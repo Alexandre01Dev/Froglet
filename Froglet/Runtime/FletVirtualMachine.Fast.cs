@@ -53,6 +53,16 @@ public sealed partial class FletVirtualMachine
     private Dictionary<string, FastTypeCheck> _fastChecksByName = new(StringComparer.Ordinal);
     private bool _fastPathEnabled;
 
+    /// <summary>
+    /// Whether the fast path runs. Off, every instruction goes through the reference loop: the differential
+    /// tests run each program both ways, and a debugger turns it off to see every instruction.
+    /// </summary>
+    internal bool IsFastPathEnabled
+    {
+        get => _fastPathEnabled;
+        set => _fastPathEnabled = value;
+    }
+
     /// <summary>The fast path's opcodes. Values below <see cref="FirstSuperinstruction"/> mirror one bytecode instruction.</summary>
     private enum FastOp : byte
     {

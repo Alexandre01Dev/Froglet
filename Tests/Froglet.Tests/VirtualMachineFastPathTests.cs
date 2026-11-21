@@ -1,0 +1,546 @@
+using Froglet.Bytecode;
+using Froglet.Compilation;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>
+/// The virtual machine's fast path (FletVirtualMachine.Fast.cs) against its reference loop: every program runs
+/// both ways under every instruction budget, and both must end identically — the value, or the error code,
+/// message, file and position, and the executed instruction count.
+/// </summary>
+/// <remarks>
+/// This is the proof that the fast path counts the budget exactly: a budget that runs out in the middle of a
+/// superinstruction, a call or a handler must fail at the same instruction with the same count. The programs
+/// cover each fast case and each superinstruction; several end in a runtime error, so the error paths are
+/// compared at every budget too.
+/// </remarks>
+public sealed class VirtualMachineFastPathTests
+{
+    /// <summary>Budgets tried per program: all of them up to this many instructions, a sample beyond.</summary>
+    private const int ExhaustiveBudgetLimit = 2500;
+
+    public static TheoryData<string, string> Programs => new()
+    {
+        {
+            "arithmetic, comparisons and branches",
+            """
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    checksum += (index % 7) * 3 - index / 2;
+                    if (index >= 3 && index != 5) {
+                        checksum -= 1;
+                    }
+                    if (!(index < 8) || index == 2) {
+                        checksum = checksum * 2;
+                    }
+                    index += 1;
+                }
+                Float value = 0.5;
+                Int step = 0;
+                while (step < 6) {
+                    value = value * 1.5 + step;
+                    value = value - step / 4.0;
+                    step += 1;
+                }
+                if (value > 10) {
+                    checksum += 1;
+                }
+                Int big = 9007199254740993;
+                if (big > 9007199254740992) {
+                    checksum += 100;
+                }
+                return checksum + -index;
+            }
+
+            Int checksum = kernel(14);
+            """
+        },
+        {
+            "ranges, continue, break, match and if expressions",
+            """
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                for (i in 0..iterations) {
+                    if (i % 11 == 0) {
+                        continue;
+                    }
+                    Int bucket = match (i % 4) { 0 => 3, 1 => 5, 2 => 7, _ => 11 };
+                    checksum += if (i % 2 == 0) bucket else 0 - bucket;
+                    for (j in 0..10 step 3) {
+                        if (j > 6) {
+                            break;
+                        }
+                        checksum += j;
+                    }
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(24);
+            """
+        },
+        {
+            "recursive calls",
+            """
+            fun fib(n: Int): Int {
+                if (n < 2) {
+                    return n;
+                }
+                return fib(n - 1) + fib(n - 2);
+            }
+
+            Int checksum = fib(9) + fib(3);
+            """
+        },
+        {
+            "records and with",
+            """
+            record Box { value: Int, tag: Int }
+            record Pair { left: Box, right: Box }
+
+            fun step(pair: Pair): Pair {
+                return pair with { left: pair.left with { value: pair.left.value + pair.right.tag } };
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                Pair pair = Pair(left: Box(value: 1, tag: 2), right: Box(value: 3, tag: 4));
+                Int index = 0;
+                while (index < iterations) {
+                    var box = Box(value: index % 97, tag: index % 7);
+                    var moved = box with { value: box.value + 1 };
+                    checksum += box.value + moved.value + moved.tag;
+                    pair = step(pair);
+                    index += 1;
+                }
+                return checksum + pair.left.value;
+            }
+
+            Int checksum = kernel(12);
+            """
+        },
+        {
+            "classes, fields, methods, interfaces and structs",
+            """
+            interface Shape {
+                fun area(): Int
+            }
+
+            class Square : Shape {
+                var side: Int = 0;
+
+                init(side: Int) {
+                    this.side = side;
+                }
+
+                fun area(): Int {
+                    return this.side * this.side;
+                }
+            }
+
+            class Rect : Shape {
+                var width: Int = 0;
+                var height: Int = 0;
+
+                init(width: Int, height: Int) {
+                    this.width = width;
+                    this.height = height;
+                }
+
+                fun area(): Int {
+                    return this.width * this.height;
+                }
+            }
+
+            class Counter {
+                var value: Int = 0;
+                var steps: Int = 0;
+
+                fun add(amount: Int): Int {
+                    this.value = this.value + amount;
+                    this.steps += 1;
+                    return this.value;
+                }
+            }
+
+            struct Vec2 {
+                Int x = 0;
+                Int y = 0;
+
+                fun translate(dx: Int, dy: Int): Void {
+                    this.x += dx;
+                    this.y += dy;
+                }
+            }
+
+            fun moved(value: Vec2): Vec2 {
+                value.translate(1, 2);
+                return value;
+            }
+
+            fun kernel(iterations: Int): Int {
+                Counter counter = Counter();
+                Vec2 position = Vec2();
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    Shape square = Square(index % 5);
+                    Shape rect = Rect(index % 3, index % 4);
+                    Shape shape = rect;
+                    if (index % 2 == 0) {
+                        shape = square;
+                    }
+                    checksum += shape.area() + counter.add(index % 9);
+                    Vec2 next = moved(position);
+                    checksum += next.x + position.y;
+                    position = next;
+                    index += 1;
+                }
+                return checksum + counter.steps;
+            }
+
+            Int checksum = kernel(10);
+            """
+        },
+        {
+            "ref parameters",
+            """
+            fun bump(ref value: Int, amount: Int): Void {
+                value += amount;
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int total = 0;
+                Int count = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    bump(ref total, index % 97);
+                    bump(ref count, 1);
+                    index += 1;
+                }
+                return total + count;
+            }
+
+            Int checksum = kernel(20);
+            """
+        },
+        {
+            "closures and upvalues",
+            """
+            fun apply(f: fun(Int): Int, value: Int): Int {
+                return f(value);
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int total = 0;
+                var accumulate = fun(amount: Int): Int {
+                    total += amount;
+                    return total;
+                };
+                var triple = fun(x: Int): Int => x * 3;
+                Int index = 0;
+                while (index < iterations) {
+                    Int bias = index % 5;
+                    var shift = fun(x: Int): Int => x + bias;
+                    accumulate(apply(shift, apply(triple, index % 97)));
+                    index += 1;
+                }
+                return total;
+            }
+
+            Int checksum = kernel(12);
+            """
+        },
+        {
+            "enums, match and Result",
+            """
+            enum Shape { Circle(Int), Rect(Int, Int), Empty }
+
+            fun area(shape: Shape): Int {
+                return match (shape) {
+                    Shape.Circle(radius) => 3 * radius * radius,
+                    Shape.Rect(width, height) => width * height,
+                    Shape.Empty => 0
+                };
+            }
+
+            fun parse(value: Int): Result<Int, String> {
+                if (value % 10 == 0) {
+                    return Err("multiple of ten");
+                }
+                return Ok(value * 2);
+            }
+
+            fun combine(a: Int, b: Int): Result<Int, String> {
+                var left = parse(a)?;
+                var right = parse(b)?;
+                return Ok(left + right);
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    Shape shape = match (index % 3) {
+                        0 => Shape.Circle(index % 13),
+                        1 => Shape.Rect(index % 7, index % 11),
+                        _ => Shape.Empty
+                    };
+                    checksum += area(shape);
+                    match (combine(index % 97, index % 89)) {
+                        Ok(value) => { checksum += value; },
+                        Err(message) => { checksum += message.length; }
+                    }
+                    index += 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(12);
+            """
+        },
+        {
+            "lists, maps and iteration",
+            """
+            fun kernel(iterations: Int): Int {
+                List<Int> values = [];
+                Map<Int, Int> counts = Map<Int, Int>();
+                Map<String, Int> names = Map<String, Int>();
+                Int index = 0;
+                while (index < iterations) {
+                    values.add(index * 3 % 17);
+                    Int key = (index * 7) % 5;
+                    if (counts.containsKey(key)) {
+                        counts[key] = counts[key] + 1;
+                    } else {
+                        counts[key] = 1;
+                    }
+                    names["k" + str(index % 3)] = index;
+                    index += 1;
+                }
+                Int position = 0;
+                while (position < values.length) {
+                    values[position] = values[position] * 2 + values[-1];
+                    position += 1;
+                }
+                Int checksum = 0;
+                for (value in values) {
+                    checksum += value;
+                }
+                for (key in counts) {
+                    checksum += key * counts[key];
+                }
+                return checksum + names["k1"] + counts.length;
+            }
+
+            Int checksum = kernel(9);
+            """
+        },
+        {
+            "exceptions",
+            """
+            fun check(value: Int): Int {
+                if (value % 5 == 0) {
+                    throw Error("BAD_VALUE", "value is a multiple of five");
+                }
+                return value * 2;
+            }
+
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    try {
+                        checksum += check(index % 1000);
+                    }
+                    catch (error: Error) {
+                        if (error.code == "BAD_VALUE") {
+                            checksum += 9;
+                        }
+                    }
+                    index += 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(16);
+            """
+        },
+        {
+            "strings",
+            """
+            fun kernel(iterations: Int): Int {
+                String text = "";
+                Int index = 0;
+                while (index < iterations) {
+                    text = text + str(index % 10);
+                    if (text == "0123") {
+                        text = text + "!";
+                    }
+                    index += 1;
+                }
+                return text.length;
+            }
+
+            Int checksum = kernel(14);
+            """
+        },
+        {
+            "integer overflow ends the run",
+            """
+            fun grow(value: Int): Int {
+                return value * 1000 + 7;
+            }
+
+            Int checksum = 0;
+            Int value = 3;
+            while (true) {
+                value = grow(value);
+                checksum += 1;
+            }
+            """
+        },
+        {
+            "division by zero ends the run",
+            """
+            fun kernel(iterations: Int): Int {
+                Int checksum = 0;
+                Int divisor = iterations;
+                while (true) {
+                    checksum += 100 / divisor;
+                    divisor -= 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(6);
+            """
+        },
+        {
+            "a list index out of bounds ends the run",
+            """
+            fun kernel(iterations: Int): Int {
+                List<Int> values = [1, 2, 3];
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    checksum += values[index];
+                    index += 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(8);
+            """
+        }
+    };
+
+    [Theory]
+    [MemberData(nameof(Programs))]
+    public void The_fast_path_ends_every_budget_exactly_as_the_reference_loop(string name, string source)
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(source, "fast-path.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, $"{name}: " + string.Join(Environment.NewLine,
+            compilation.Diagnostics.Select(diagnostic => diagnostic.ToString())));
+
+        FletVirtualMachine fast = new(compilation.Module!, host);
+        FletVirtualMachine reference = new(compilation.Module!, host) { IsFastPathEnabled = false };
+        Assert.True(fast.IsFastPathEnabled);
+
+        FletExecutionResult unlimited = reference.Execute(new FletExecutionOptions { InstructionBudget = 1L << 40 });
+        long total = unlimited.ExecutedInstructionCount;
+        Assert.True(total > 20, $"{name}: the program ran only {total} instructions.");
+        AssertSameEnd(name, 1L << 40, unlimited, fast.Execute(new FletExecutionOptions { InstructionBudget = 1L << 40 }),
+            reference, fast);
+
+        foreach (long budget in Budgets(total))
+        {
+            FletExecutionOptions options = new() { InstructionBudget = budget };
+            AssertSameEnd(name, budget, reference.Execute(options), fast.Execute(options), reference, fast);
+        }
+    }
+
+    [Fact]
+    public void The_fast_path_leaves_the_module_bytecode_untouched()
+    {
+        FletHost host = CreateHost();
+        FletCompilationResult compilation = FletCompilation.Create(
+            (string)Programs.First(row => (string)row[0] == "records and with")[1], "fast-path.flet").Compile(host);
+        Assert.True(compilation.IsSuccess);
+        BytecodeModule module = compilation.Module!;
+        Instruction[] before = [.. module.Instructions];
+
+        FletVirtualMachine vm = new(module, host);
+        Assert.True(vm.Execute().IsSuccess);
+
+        // Superinstructions live in the machine's own array; the module the IL tier and the C backend read is
+        // the one the compiler produced, opcode for opcode.
+        Assert.Equal(before, module.Instructions);
+        Assert.All(module.Instructions, instruction => Assert.True(Enum.IsDefined(instruction.OpCode)));
+    }
+
+    private static IEnumerable<long> Budgets(long total)
+    {
+        if (total + 1 <= ExhaustiveBudgetLimit)
+        {
+            for (long budget = 1; budget <= total + 1; budget++)
+                yield return budget;
+            yield break;
+        }
+
+        long stride = Math.Max(1, total / ExhaustiveBudgetLimit);
+        for (long budget = 1; budget <= total + 1; budget++)
+        {
+            if (budget <= 600 || budget > total - 600 || budget % stride == 0)
+                yield return budget;
+        }
+    }
+
+    private static void AssertSameEnd(
+        string name,
+        long budget,
+        FletExecutionResult expected,
+        FletExecutionResult actual,
+        FletVirtualMachine reference,
+        FletVirtualMachine fast)
+    {
+        string at = $"{name}, budget {budget}";
+        Assert.True(expected.IsSuccess == actual.IsSuccess,
+            $"{at}: reference {Describe(expected)}, fast {Describe(actual)}.");
+        Assert.True(expected.ExecutedInstructionCount == actual.ExecutedInstructionCount,
+            $"{at}: reference counted {expected.ExecutedInstructionCount}, fast {actual.ExecutedInstructionCount}.");
+        if (expected.IsSuccess)
+        {
+            Assert.Equal(expected.Value.ToDisplayString(), actual.Value.ToDisplayString());
+        }
+        else
+        {
+            FletRuntimeError left = expected.Error!;
+            FletRuntimeError right = actual.Error!;
+            Assert.True(left.Code == right.Code, $"{at}: reference {left.Code}, fast {right.Code}.");
+            Assert.Equal(left.Message, right.Message);
+            Assert.Equal(left.FilePath, right.FilePath);
+            Assert.Equal(left.Span, right.Span);
+            Assert.Equal(left.Position, right.Position);
+        }
+
+        bool referenceHas = reference.TryGetGlobal("checksum", out FletValue referenceChecksum);
+        bool fastHas = fast.TryGetGlobal("checksum", out FletValue fastChecksum);
+        Assert.Equal(referenceHas, fastHas);
+        if (referenceHas)
+            Assert.Equal(referenceChecksum.ToDisplayString(), fastChecksum.ToDisplayString());
+    }
+
+    private static string Describe(FletExecutionResult result) =>
+        result.IsSuccess ? $"success {result.Value.ToDisplayString()}" : $"{result.Error!.Code} {result.Error.Message}";
+
+    private static FletHost CreateHost() =>
+        new FletHostBuilder().AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true).Build();
+}
