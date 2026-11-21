@@ -82,7 +82,8 @@ public static class FletLibraryInterfaceGenerator
                 : function.Parameters.Select(CreateParameterModel).ToArray(),
             functionInterface?.IsVariadic ?? function.MaximumArguments == int.MaxValue,
             function.RealTimeSafe,
-            function.MayAllocate);
+            function.MayAllocate,
+            functionInterface?.TypeParameters);
     }
 
     private static FletInterfaceEventModel CreateEventModel(NativeEventDescriptor nativeEvent) => new(

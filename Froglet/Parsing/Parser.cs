@@ -1180,6 +1180,15 @@ internal sealed partial class Parser
             SyntaxKind.SemicolonToken or SyntaxKind.CloseBraceToken or SyntaxKind.EndOfFileToken;
     }
 
+    /// <summary>Whether a name, dotted or not, is directly followed by <c>&lt;</c>.</summary>
+    private bool IsGenericNameAhead()
+    {
+        int offset = 1;
+        while (Peek(offset).Kind == SyntaxKind.DotToken && Peek(offset + 1).Kind == SyntaxKind.IdentifierToken)
+            offset += 2;
+        return Peek(offset).Kind == SyntaxKind.LessToken;
+    }
+
     private int GetTypeReferenceTokenLength(int offset)
     {
         if (Peek(offset).Kind == SyntaxKind.FunKeyword)
@@ -1510,8 +1519,8 @@ internal sealed partial class Parser
         if (TryParseExtensionExpression(out ExpressionSyntax? extensionExpression))
             return extensionExpression!;
 
-        int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken &&
-            Peek(1).Kind == SyntaxKind.LessToken
+        // `name<T>(…)`, and the qualified `module.name<T>(…)` a reified native call such as fory.decode needs.
+        int genericTypeLength = Current.Kind == SyntaxKind.IdentifierToken && IsGenericNameAhead()
                 ? GetTypeReferenceTokenLength(0)
                 : 0;
         if (genericTypeLength > 0 && Peek(genericTypeLength).Kind == SyntaxKind.OpenParenthesisToken)

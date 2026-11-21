@@ -1260,6 +1260,10 @@ public static class IlDynamicOperations
 
         public FletValue AdoptList(FletValue[] ownedItems) => CreateListOwning(ownedItems);
 
+        public FletValue AdoptIntegerList(long[] ownedItems) => CreateIntegerList(ownedItems);
+
+        public BytecodeModule Module => module;
+
         public FletValue CreateDefaultMap() => FletValue.FromMap(new FletMap(_nextIdentity++, []));
 
         public FletValue CreateEmptyCollection(FletValueKind kind) =>
