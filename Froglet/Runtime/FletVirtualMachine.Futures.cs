@@ -17,10 +17,11 @@ public sealed partial class FletVirtualMachine
     private long _continuationInstructions;
 
     /// <summary>
-    /// Where this virtual machine posts the continuations of its futures. Without a scheduler from the host it owns a
-    /// queue of its own, created on first use, and runs it to the end before <see cref="Execute"/> returns.
+    /// Where this virtual machine posts the continuations of its futures: the host's scheduler when the host was
+    /// built with one (<see cref="FletHostBuilder.UseScheduler"/>), otherwise a queue of its own, created on first
+    /// use, which every public entry point runs to the end before it returns.
     /// </summary>
-    public IFletScheduler Scheduler => _scheduler ??= _ownedScheduler = new FletQueueScheduler();
+    public IFletScheduler Scheduler => _scheduler ??= _host.Scheduler ?? (_ownedScheduler = new FletQueueScheduler());
 
     /// <summary>
     /// Runs the module's top-level code, then, when this VM owns its scheduler, every continuation that code queued
@@ -28,12 +29,53 @@ public sealed partial class FletVirtualMachine
     /// </summary>
     /// <remarks>
     /// A continuation that fails, or a future that fails while nothing ever observed it, makes the run fail with
-    /// that error: an asynchronous failure is reported where a synchronous one would be, not dropped.
+    /// that error: an asynchronous failure is reported where a synchronous one would be, not dropped. With a host
+    /// scheduler the host drains it and collects such failures with <see cref="TakeAsyncFailures"/>.
     /// </remarks>
-    public FletExecutionResult Execute(FletExecutionOptions? options = null)
+    public FletExecutionResult Execute(FletExecutionOptions? options = null) =>
+        Settle(ExecuteModuleBody(options), options);
+
+    /// <summary>Invokes the handlers of a named event, then settles their continuations as <see cref="Execute"/> does.</summary>
+    public FletExecutionResult InvokeEvent(
+        string eventName,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options = null) =>
+        Settle(InvokeEventBody(eventName, arguments, options), options);
+
+    /// <summary>Invokes a named Froglet function after module initialization, then settles its continuations.</summary>
+    public FletExecutionResult InvokeFunction(
+        string functionName,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options = null) =>
+        Settle(InvokeFunctionBody(functionName, arguments, options), options);
+
+    /// <summary>
+    /// Calls a function value this virtual machine built — a callback a native module was handed — once module
+    /// initialization has completed, then settles its continuations. A value built by another runtime is refused
+    /// with the code a Froglet call uses for the same mistake.
+    /// </summary>
+    /// <remarks>
+    /// Call it from the thread that drains the host scheduler, between executions: a native function running
+    /// inside this VM must not call back into it.
+    /// </remarks>
+    public FletExecutionResult InvokeFunctionValue(
+        FletValue function,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options = null) =>
+        _continuationBudget >= 0
+            ? InvokeFunctionValueBody(function, arguments, options)
+            : Settle(InvokeFunctionValueBody(function, arguments, options), options);
+
+    /// <summary>
+    /// The asynchronous failures since the last call, for a host that drains its own scheduler: continuations that
+    /// failed, then futures this VM failed that nothing observed. A host calls it once its loop is idle.
+    /// </summary>
+    public IReadOnlyList<FletRuntimeError> TakeAsyncFailures()
     {
-        FletExecutionResult result = ExecuteModuleBody(options);
-        return result.IsSuccess ? RunOwnedContinuations(result, ValidateOptions(options)) : result;
+        List<FletRuntimeError> failures = [.. _continuationFailures];
+        _continuationFailures.Clear();
+        failures.AddRange(TakeUnobservedFailures());
+        return failures;
     }
 
     /// <summary>Registers <paramref name="callback"/> to receive the result of <paramref name="future"/>.</summary>
@@ -44,12 +86,14 @@ public sealed partial class FletVirtualMachine
     internal void AttachContinuation(FletFuture future, FletValue callback) =>
         future.OnCompleted(result => RunContinuation(callback, result));
 
-    private FletExecutionResult RunOwnedContinuations(FletExecutionResult result, FletExecutionOptions options)
+    // After an entry point: on a queue this VM owns, run what it queued to the end, under what is left of the budget.
+    private FletExecutionResult Settle(FletExecutionResult result, FletExecutionOptions? options)
     {
-        if (_ownedScheduler is null || _continuationBudget >= 0)
+        if (!result.IsSuccess || _ownedScheduler is null || _continuationBudget >= 0)
             return result;
 
-        _continuationBudget = Math.Max(0, options.InstructionBudget - result.ExecutedInstructionCount);
+        FletExecutionOptions executionOptions = ValidateOptions(options);
+        _continuationBudget = Math.Max(0, executionOptions.InstructionBudget - result.ExecutedInstructionCount);
         _continuationInstructions = 0;
         try
         {
@@ -70,10 +114,10 @@ public sealed partial class FletVirtualMachine
             return FletExecutionResult.Failure(failure, executed);
         }
 
-        FletRuntimeError? unobserved = TakeUnobservedFailure();
-        return unobserved is null
+        IReadOnlyList<FletRuntimeError> unobserved = TakeUnobservedFailures();
+        return unobserved.Count == 0
             ? result with { ExecutedInstructionCount = executed }
-            : FletExecutionResult.Failure(unobserved, executed);
+            : FletExecutionResult.Failure(unobserved[0], executed);
     }
 
     private void RunContinuation(FletValue callback, FletValue result)
@@ -100,10 +144,11 @@ public sealed partial class FletVirtualMachine
             _continuationFailures.Add(outcome.Error);
     }
 
-    // The first future this VM failed that nothing ever observed, reported as the failure it carries.
-    private FletRuntimeError? TakeUnobservedFailure()
+    // The futures this VM failed that nothing ever observed, each reported as the failure it carries. One that is
+    // still observable later is not a failure yet, but the caller asks when its work is done.
+    private IReadOnlyList<FletRuntimeError> TakeUnobservedFailures()
     {
-        FletRuntimeError? first = null;
+        List<FletRuntimeError> failures = [];
         foreach (FletFuture future in _failedFutures)
         {
             if (future.WasObserved || !future.TryGetResult(out FletValue result))
@@ -112,17 +157,16 @@ public sealed partial class FletVirtualMachine
                 ? result.AsEnum().Payload[0]
                 : result;
             FletRuntimeError cause = CreateThrownError(payload, new TextSpan(0, 0)).RuntimeError;
-            first = new FletRuntimeError(
+            failures.Add(new FletRuntimeError(
                 "FLET2032",
                 $"A Future failed and nothing awaited it: {cause.Code}: {cause.Message}",
                 cause.FilePath,
                 cause.Span,
-                cause.Position);
-            break;
+                cause.Position));
         }
 
         _failedFutures.Clear();
-        return first;
+        return failures;
     }
 
     private FletFuture NewFuture() => new(Scheduler, _nextFutureIdentity++);

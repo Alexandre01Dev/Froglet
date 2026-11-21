@@ -66,6 +66,12 @@ public sealed class FletHost
     /// </summary>
     public FletNativeLibraries? NativeLibraries { get; internal set; }
 
+    /// <summary>
+    /// The scheduler the host drains, given to <see cref="FletHostBuilder.UseScheduler"/>, or null when each runtime
+    /// keeps a queue of its own and runs it before an entry point returns.
+    /// </summary>
+    public IFletScheduler? Scheduler { get; internal set; }
+
     /// <summary>Whether Froglet code on this host may declare and call <c>extern</c> functions.</summary>
     public bool AllowsNativeLibraries => NativeLibraries is not null;
 

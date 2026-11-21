@@ -2,6 +2,7 @@ namespace Froglet.Hosting;
 
 public sealed class FletHostBuilder
 {
+    private IFletScheduler? _scheduler;
     private readonly List<ModuleRegistration> _modules = [];
     private readonly List<FletFeatureManifest> _features = [];
     private readonly List<Froglet.Extensions.FletPackage> _packages = [];
@@ -14,6 +15,21 @@ public sealed class FletHostBuilder
     private readonly List<Froglet.ProjectSystem.IFletManifestDirectiveProvider> _manifestDirectiveProviders = [];
     private readonly List<IFletAnalyzer> _analyzers = [];
     private FletNativeLibraryOptions? _nativeLibraries;
+
+    /// <summary>
+    /// Sends the continuations of every runtime built on this host to <paramref name="scheduler"/>, the host's own
+    /// loop, instead of a queue each runtime drains itself before an entry point returns.
+    /// </summary>
+    /// <remarks>
+    /// A host that already drains a scheduler — a game frame, an editor, a server's event loop — passes it here so
+    /// that Froglet continuations and the host's other work run in one order on one thread. Such a host drains the
+    /// scheduler itself and collects asynchronous failures with <see cref="Runtime.FletVirtualMachine.TakeAsyncFailures"/>.
+    /// </remarks>
+    public FletHostBuilder UseScheduler(IFletScheduler scheduler)
+    {
+        _scheduler = scheduler ?? throw new ArgumentNullException(nameof(scheduler));
+        return this;
+    }
 
     /// <summary>
     /// Lets Froglet code on this host call native libraries through <c>extern</c> declarations.
@@ -268,6 +284,7 @@ public sealed class FletHostBuilder
             }
         }
 
+        host.Scheduler = _scheduler;
         host.Packages = _packages.ToArray();
         host.SourceModuleProviders = new Dictionary<string, IFletSourceModuleProvider>(
             _sourceModuleProviders,
