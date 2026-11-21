@@ -1,0 +1,5 @@
+module garden;
+
+/// A contract this project writes itself: it stays editable.
+/// Real-time: safe. Allocation: none.
+native fun bloom(): Int;
