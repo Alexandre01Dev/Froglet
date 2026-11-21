@@ -258,6 +258,14 @@ downloads anything:
 Each message ends with what to run (`frog install`, `frog add …`). Projects without dependencies and without a
 lock compile exactly as before.
 
+**Contracts of a package's natives, and editor navigation.** A package whose host provides natives may ship
+their `.fleti` contracts, in the package folder or its `interfaces/` folder (`.frog/packages/sensors/interfaces/
+sensors.fleti`). The language server registers them for analysis (hover, completion, no false "undefined name")
+and Ctrl/Cmd-click on one of those natives opens its declaration there. A package written in Froglet needs
+nothing: go-to-definition on an imported name — or on the name inside `import json.{field}`, or on a module path —
+opens the package's real `.flet` source, resolved by the rules above. See `Editors/PARITY.md`, "Go to definition on
+natives".
+
 ## Commands
 
 | Command | What it does |

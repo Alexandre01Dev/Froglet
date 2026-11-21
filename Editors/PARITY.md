@@ -160,6 +160,66 @@ Preuve : `./gradlew test` → **86 tests, 0 échec** ; `./gradlew buildPlugin` p
 
 ---
 
+## Go to definition on natives (2026-11-21)
+
+Ctrl/Cmd-click on a native — `print`, `List.add`, `HttpServer`, a host's `createSprite`, an event in `on
+game.update` — opens its declaration in the `.fleti` contract that declares it, as C# opens metadata and Python opens
+stubs (LILLYFRAME_PLAN.md Part G). Everything is in the server, so the three editors get it from the same requests.
+
+| Request | What it answers on a native |
+|---|---|
+| `textDocument/definition` (Ctrl/Cmd-click, F12, peek) | The declaration line in the contract: function, type, member, constructor (`native init`), event, or module (on an `include`/`import` path). |
+| `textDocument/typeDefinition` (new) | The native type of a variable, parameter, call or member result: `var evens = range(0, 10)` → `native type List`. |
+| `textDocument/references` | From a use, or from the declaration inside the contract: every use in the workspace, matched by what each name resolves to — `xs.add` on a List is not a use of `Set.add`. |
+| `textDocument/rename` | Refused on a native and inside a contract, with a reason (renaming every `print` would leave each call undefined). |
+
+A package written in Froglet and installed with `frog` (`.frog/packages/<name>/`) opens its real `.flet` source:
+the use of an imported name, the name inside `import json.{field}`, and a module path segment (`json.format`)
+all resolve through the compiler's own lookup rule, before any name search — a project file declaring the same name
+does not win over the import.
+
+### Decisions
+
+- **Order of resolution.** The file's own declaration in scope; then an imported name's real source; then the
+  native contract; then a declaration of that name elsewhere in the project. A member is native first when its
+  receiver's type is stated by the syntax (an annotation, a literal, a constructor call, a native function's or
+  member's declared return type). When nothing types the receiver and the project declares no member of that name,
+  every native type declaring it is offered as a list (`fun fill(items) { items.add(1) }` offers List, Set,
+  PersistentList, SortedSet). There is still no type checker for partial trees to ask.
+- **Which file opens.** The contracts the analysis registers for that file, in precedence order: the project's
+  generated `obj/Froglet/interfaces`, the interfaces installed packages ship (`<package>/*.fleti` or
+  `<package>/interfaces/*.fleti`, now also registered for analysis), then the first-party ones bundled beside the
+  server. A contract that names the module but not the declaration is skipped as stale.
+- **A contract that only lives in the server** — a module a host registers in code — is rendered by the compiler's
+  own generator (`FletLibraryInterfaceGenerator`) into a **read-only cached file**: `obj/Froglet/language-server/
+  <module>.fleti` in a project, `<temp>/froglet-lsp/contracts/<hash>/<module>.fleti` for a loose script. A file,
+  not a virtual document behind a custom URI scheme: every editor opens a `file://` location with no client code,
+  while a content provider would have to be written three times. It is rewritten only when the host's contract
+  changes, and starts with two comment lines saying where it came from.
+- **A contract is a read-only document, not Froglet source.** The Froglet parser has no `native` declarations: an
+  opened `std.fleti` used to get a Froglet syntax error on every declaration, and the workspace index read
+  `native fun print` as a method named `print`. Contracts now get no Froglet diagnostics, an outline from the
+  contract reader (module → types → members), no Froglet completion, hover, signature help or semantic tokens,
+  and `.fleti` files are no longer indexed as Froglet source. Inside a contract, a type named in a signature opens
+  that type's declaration.
+
+### Found and fixed on the way
+
+- Interface discovery started one folder too high: a script at the root of a project never saw the project's own
+  `obj/Froglet/interfaces` (a Studio layout with `Scripts/` hid it).
+- A file whose discovery saw two copies of one module (FrogEngine's own root sees `Froglet/Interfaces` and
+  `Editors/VSCode/interfaces`) got no analysis at all: the host refused to build ("Module 'http' is already
+  registered"). Each module is now registered once, the project's generated contract first, and a host that still
+  cannot build falls back to the standard one with a warning.
+
+### Per editor
+
+| Editor | State |
+|---|---|
+| VS Code | **Verified end to end** in VS Code with the extension under development: a real Cmd-click (sent through the renderer) on `print` opens the bundled `std.fleti` at `native fun print`, on `numbers.add` at `List.add`; peek on `numbers.length` shows the List property; references from the contract's `print` list the call in `main.flet`; the opened contract shows 0 problems and an outline. `Editors/VSCode/test/e2e/run-navigation-e2e.sh`, captures in `Editors/VSCode/test/e2e/proof/`. No extension change was needed: `.fleti` files are already `froglet-interface` documents sent to the server. |
+| Neovim | **Verified headless** (Neovim 0.11, `nvim --headless --clean -l Editors/Neovim/test/navigation.lua`): `gd` on `print` and on `numbers.add` lands on the declaration lines, the contract attaches with no diagnostics, references from it reach the project. One plugin fix: Neovim started a *second* server for a contract outside the project root, which knew nothing of the project; a `.fleti` buffer now joins the server of the buffer it was opened from (`server.root_for_buffer`, used by both `lsp/froglet_lsp.lua` and `setup()`). This also replaced the 0.11 config's `"*.frogproj"` root marker, which root markers take literally and never matched. `vim.lsp.buf.type_definition()` gives the new type definition. |
+| JetBrains | **Not verified**: no Rider session in this environment. The platform LSP client sends the same `textDocument/definition`; `.fleti` files are already a supported file type of the LSP descriptor, and `FrogletInterfaceWritingAccessProvider` already makes them read-only. The plugin's own `gotoDeclarationHandler` only maps exported Froglet classes and variables to generated C# bindings, so it does not compete with native navigation. |
+
 ## Debugging (Debug Adapter Protocol)
 
 The debugger is one server, `froglet debug` (`Froglet.DebugAdapter`, started by `Tools/FrogletCli`), speaking the

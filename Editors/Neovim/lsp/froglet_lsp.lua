@@ -16,7 +16,12 @@ local cmd = server.resolve(vim.fn.getcwd()) or { "froglet-lsp", "--stdio" }
 return {
   cmd = cmd,
   filetypes = { "froglet" },
-  root_markers = { "*.frogproj", "froglet.fletproj", ".git" },
+  -- The plugin's own rule, shared with require("froglet").setup(): the nearest *.frogproj, else
+  -- froglet.fletproj, else the file's folder — and a .fleti contract joins the server it was opened from.
+  -- (A root marker cannot say "*.frogproj": markers are literal names.)
+  root_dir = function(bufnr, on_dir)
+    on_dir(server.root_for_buffer(bufnr))
+  end,
   on_attach = function(client)
     server.check_version(client)
   end,
