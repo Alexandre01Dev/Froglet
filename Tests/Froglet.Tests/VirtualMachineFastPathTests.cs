@@ -392,6 +392,70 @@ public sealed class VirtualMachineFastPathTests
             """
         },
         {
+            "indexed stores, through a value computed with calls and locals",
+            """
+            record Particle { x: Int, speed: Int }
+
+            fun boost(value: Int): Int {
+                if (value % 4 == 3) {
+                    throw Error("BOOST", "no boost at three");
+                }
+                return value + 1;
+            }
+
+            fun kernel(iterations: Int): Int {
+                List<Particle> particles = [];
+                List<Int> values = [0, 0, 0, 0, 0, 0];
+                Map<Int, Int> totals = Map<Int, Int>();
+                Int index = 0;
+                while (index < 6) {
+                    particles.add(Particle(x: index, speed: index % 3));
+                    index += 1;
+                }
+                Int step = 0;
+                while (step < iterations) {
+                    Int slot = step % 6;
+                    Particle particle = particles[slot];
+                    particles[slot] = particle with { x: particle.x + particle.speed };
+                    try {
+                        values[slot] = boost(values[slot]) * 2;
+                    }
+                    catch (error: Error) {
+                        values[-1] = values[-1] + 1;
+                    }
+                    totals[slot % 2] = slot + step;
+                    step += 1;
+                }
+                Int checksum = totals[0] + totals[1];
+                for (value in values) {
+                    checksum += value;
+                }
+                for (particle in particles) {
+                    checksum += particle.x;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(15);
+            """
+        },
+        {
+            "an indexed store out of bounds ends the run",
+            """
+            fun kernel(iterations: Int): Int {
+                List<Int> values = [1, 2, 3];
+                Int index = 0;
+                while (index < iterations) {
+                    values[index] = values[0] + index;
+                    index += 1;
+                }
+                return values[0];
+            }
+
+            Int checksum = kernel(8);
+            """
+        },
+        {
             "integer overflow ends the run",
             """
             fun grow(value: Int): Int {

@@ -120,6 +120,9 @@ public sealed partial class FletVirtualMachine
         StoreUpvalue,
         FreshLocalCell,
 
+        /// <summary>A CreateIndexReference whose ref provably reaches only the store that follows it.</summary>
+        CreateIndexReferenceDeferred,
+
         /// <summary>Runs the reference handler of the instruction without leaving this loop.</summary>
         Handler,
 
@@ -509,6 +512,7 @@ public sealed partial class FletVirtualMachine
             }
         }
         _fastSites = [.. sites];
+        MarkDeferredIndexReferences();
 
         _fastChecks = [.. checks];
         FuseSuperinstructions();
@@ -610,6 +614,120 @@ public sealed partial class FletVirtualMachine
             target.A = a;
             target.B = b;
             target.C = c;
+        }
+    }
+
+    /// <summary>
+    /// Marks each CreateIndexReference whose ref can only be read by the StoreReference or
+    /// StoreReferenceDiscard that consumes it, so the fast path may build it without allocating
+    /// (<see cref="FletReferenceKind.CompactIndex"/>).
+    /// </summary>
+    /// <remarks>
+    /// The walk follows the value stack from the instruction after the reference: every instruction until the
+    /// store must have a known stack effect and never reach below the ref, and none may be a jump target or a
+    /// function entry, so the region is entered only through the reference and left only through the store
+    /// (or an exception, which discards the ref). A call inside the region runs in frames above the ref. The
+    /// ref is therefore never duplicated, compared, hashed, passed or kept: the one thing that tells a compact
+    /// reference from an ordinary one, its encoding, cannot be observed.
+    /// </remarks>
+    private void MarkDeferredIndexReferences()
+    {
+        Instruction[] instructions = _instructionArray;
+        HashSet<int> entries = [];
+        foreach (Instruction instruction in instructions)
+        {
+            if (instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse or OpCode.EnterTry)
+                entries.Add(instruction.Operand);
+        }
+        foreach (FletFunction function in _module.Functions)
+            entries.Add(function.EntryPoint);
+
+        for (int start = 0; start < instructions.Length; start++)
+        {
+            if (instructions[start].OpCode != OpCode.CreateIndexReference || _fastCode[start].Op != FastOp.Handler)
+                continue;
+            int depth = 0;
+            for (int index = start + 1; index < instructions.Length && index - start <= 64; index++)
+            {
+                if (entries.Contains(index))
+                    break;
+                Instruction instruction = instructions[index];
+                if (depth == 1 && instruction.OpCode is OpCode.StoreReference or OpCode.StoreReferenceDiscard)
+                {
+                    _fastCode[start].Op = FastOp.CreateIndexReferenceDeferred;
+                    break;
+                }
+                if (!TryGetStackEffect(instruction, out int pops, out int pushes) || pops > depth)
+                    break;
+                depth += pushes - pops;
+            }
+        }
+    }
+
+    /// <summary>The values an instruction pops and pushes, for the opcodes a deferred region may contain.</summary>
+    private static bool TryGetStackEffect(Instruction instruction, out int pops, out int pushes)
+    {
+        pushes = 1;
+        switch (instruction.OpCode)
+        {
+            // Locals and globals live below every operand slot of their frame (the deferred reference
+            // checks that it sits above its frame's locals), so a store to one cannot reach the ref.
+            case OpCode.StoreLocal:
+            case OpCode.StoreGlobal:
+            case OpCode.Pop:
+                pops = 1;
+                pushes = 0;
+                return true;
+            case OpCode.Duplicate:
+                pops = 1;
+                pushes = 2;
+                return true;
+            case OpCode.LoadLocal:
+            case OpCode.LoadConstant:
+            case OpCode.LoadGlobal:
+            case OpCode.LoadUpvalue:
+                pops = 0;
+                return true;
+            case OpCode.Not:
+            case OpCode.Negate:
+            case OpCode.ToBoolean:
+            case OpCode.CheckType:
+            case OpCode.CopyValue:
+            case OpCode.GetRecordField:
+            case OpCode.GetObjectField:
+            case OpCode.GetEnumPayload:
+            case OpCode.IsEnumVariant:
+            case OpCode.GetNativeProperty:
+                pops = 1;
+                return true;
+            case OpCode.Add:
+            case OpCode.Subtract:
+            case OpCode.Multiply:
+            case OpCode.Divide:
+            case OpCode.Remainder:
+            case OpCode.Equal:
+            case OpCode.NotEqual:
+            case OpCode.Less:
+            case OpCode.LessOrEqual:
+            case OpCode.Greater:
+            case OpCode.GreaterOrEqual:
+            case OpCode.GetIndex:
+            case OpCode.UpdateRecordField:
+                pops = 2;
+                return true;
+            case OpCode.CallFlet:
+            case OpCode.CallNative:
+            case OpCode.MakeRecord:
+                pops = instruction.Operand2;
+                return pops >= 0;
+            case OpCode.CallObjectMethod:
+            case OpCode.CallNativeMethod:
+                pops = instruction.Operand2 + 1;
+                return instruction.Operand2 >= 0;
+            default:
+                pops = 0;
+                pushes = 0;
+                return false;
         }
     }
 
@@ -965,6 +1083,40 @@ public sealed partial class FletVirtualMachine
                         stack[sp - 2] = default;
                         ((FletReferenceCell)reference.RawReference!).Value = value;
                         break;
+                    case FletReferenceKind.Index when reference.IsCompactIndexReference:
+                    {
+                        // TryWriteIndex, for the receivers a compact reference can hold, with an Int index.
+                        FletValue key = FletValue.FromInteger(reference.RawBits);
+                        switch (reference.RawReference)
+                        {
+                            case FletList list:
+                            {
+                                if (!TryGetListIndex(key, list.Count, out int position))
+                                    return -1;
+                                stack[sp - 1] = default;
+                                stack[sp - 2] = default;
+                                list[position] = value;
+                                break;
+                            }
+                            case FletDeque deque:
+                            {
+                                if (!TryGetListIndex(key, deque.Count, out int position))
+                                    return -1;
+                                stack[sp - 1] = default;
+                                stack[sp - 2] = default;
+                                deque[position] = value;
+                                break;
+                            }
+                            case FletMap map:
+                                stack[sp - 1] = default;
+                                stack[sp - 2] = default;
+                                map.Set(key, value);
+                                break;
+                            default:
+                                return -1;
+                        }
+                        break;
+                    }
                     default:
                         return -1;
                 }
@@ -1124,6 +1276,29 @@ public sealed partial class FletVirtualMachine
                 stack[sp - 2] = default;
                 collection = list[position];
                 return sp - 2;
+            }
+
+            case FastOp.CreateIndexReferenceDeferred:
+            {
+                // ExecuteCreateIndexReference, without the FletIndexReference for an Int index.
+                if (sp < 2)
+                    return -1;
+                ref FletValue receiver = ref stack[sp - 2];
+                ref FletValue index = ref stack[sp - 1];
+                if (receiver.Kind is not (FletValueKind.List or FletValueKind.Map or FletValueKind.Deque) ||
+                    index.Kind != FletValueKind.Integer)
+                    return -1;
+                // The walk that marked this site proved no instruction reaches below the ref; this proves no
+                // local is the ref's slot, so LoadLocal and StoreLocal cannot read or replace it either.
+                if (_callFramePointer > 0)
+                {
+                    ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
+                    if (sp - 2 < frame.BasePointer + frame.LocalCount)
+                        return -1;
+                }
+                receiver = FletValue.FromCompactIndexReference(receiver.RawReference!, index.RawBits);
+                index = default;
+                return sp - 1;
             }
 
             case FastOp.LoadUpvalue:
@@ -1609,6 +1784,7 @@ public sealed partial class FletVirtualMachine
                 case FastOp.LoadUpvalue:
                 case FastOp.StoreUpvalue:
                 case FastOp.FreshLocalCell:
+                case FastOp.CreateIndexReferenceDeferred:
                 {
                     // Out of line, so their temporaries are not this loop's: each returns the new stack
                     // pointer, or -1 to hand the instruction to its reference handler unchanged.

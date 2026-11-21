@@ -321,7 +321,9 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         : throw new InvalidOperationException($"Expected Error, found {Kind}.");
 
     internal FletReferenceKind ReferenceKind => Kind == FletValueKind.Reference
-        ? (FletReferenceKind)_auxiliary
+        ? (FletReferenceKind)_auxiliary == FletReferenceKind.CompactIndex
+            ? FletReferenceKind.Index
+            : (FletReferenceKind)_auxiliary
         : throw new InvalidOperationException($"Expected Reference, found {Kind}.");
 
     internal int ReferenceSlot => Kind == FletValueKind.Reference
@@ -351,7 +353,9 @@ public readonly partial struct FletValue : IEquatable<FletValue>
     internal FletIndexReference ReferenceIndex =>
         Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.Index
             ? (FletIndexReference)_reference!
-            : throw new InvalidOperationException("Expected an index reference.");
+            : Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.CompactIndex
+                ? new FletIndexReference(CompactIndexReceiver, FromInteger(_bits))
+                : throw new InvalidOperationException("Expected an index reference.");
 
     internal bool HasSameReferenceTarget(FletValue other)
     {
