@@ -158,8 +158,9 @@ public sealed record FrogInstallReport(
 /// no longer fits (preferring locked versions), fetch each archive through the content-addressed
 /// cache, verify its SHA-256 against the lock, decide the capabilities each package holds, unpack it,
 /// remove what is no longer needed, and write the lock last — so an interrupted install never leaves a lock
-/// describing packages that are not there. Installing runs no code: no install script, no build step, nothing
-/// but hashing, unzipping into files and parsing manifests.
+/// describing packages that are not there. Installing runs no package code: no install script, ever. This
+/// assembly starts no process at all; native builds and Git checkouts happen only through the builder and fetcher a
+/// host hands in (<see cref="FrogNativeOptions.Builder"/>, <see cref="FrogInstallRequest.Git"/>).
 /// </summary>
 public static class FrogInstaller
 {

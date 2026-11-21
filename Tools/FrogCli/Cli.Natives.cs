@@ -49,8 +49,7 @@ internal sealed partial class Cli
     /// <summary>The install's native options from the command line; frog is the host that builds.</summary>
     private FrogNativeOptions NativeOptions(RiverLoader? loader)
     {
-        if (_args.Flag("from-source") && _args.Flag("prebuilt"))
-            throw new CliUsageException("choose --from-source or --prebuilt, not both.");
+        CheckNativeFlags();
         return new FrogNativeOptions
         {
             Builder = new FrogNativeBuilder(new FrogNativeBuildOptions
@@ -70,6 +69,13 @@ internal sealed partial class Cli
                 }
                 : null
         };
+    }
+
+    /// <summary>Refuses contradictory native switches before anything is read.</summary>
+    private void CheckNativeFlags()
+    {
+        if (_args.Flag("from-source") && _args.Flag("prebuilt"))
+            throw new CliUsageException("choose --from-source or --prebuilt, not both.");
     }
 
     private bool AskNetworkBuild(FrogNetworkBuildRequest request)

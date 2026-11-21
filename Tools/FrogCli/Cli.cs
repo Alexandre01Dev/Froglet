@@ -196,6 +196,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         IReadOnlyDictionary<string, string>? exact = null, bool allowNew = false)
     {
         IReadOnlyCollection<string> allowed = AllowedCapabilities();
+        CheckNativeFlags();
         project ??= FrogProject.Load(Environment.CurrentDirectory);
         using RegistryScope scope = new(OpenRegistry(project));
         using GitScope git = new(this);
