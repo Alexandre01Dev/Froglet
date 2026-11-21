@@ -115,6 +115,7 @@ internal sealed partial class CFunctionEmitter
         if (TryRegions.IsHandlerStart(index) && !TryEnterHandler(index, state, out reason))
             return false;
         TrackKnownVariantsBefore(index, instruction, state);
+        ForgetCheckedSlots(index, instruction, state);
 
         int handler = TryRegions.HandlerOf(index);
         Dictionary<int, VirtualRecord>? virtualLocals = handler >= 0 ? new(_virtualLocals) : null;

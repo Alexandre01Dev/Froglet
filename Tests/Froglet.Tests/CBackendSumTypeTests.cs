@@ -630,6 +630,91 @@ public sealed class CBackendSumTypeTests
     }
 
     [Theory]
+    // A list bounds check that passed is reused within straight-line code on the same index local (a swap
+    // checks j three times): the sort kernel's partition.
+    [InlineData("""
+        fun partition(values: List<Int>, low: Int, high: Int): Int {
+            Int pivot = values[high];
+            Int i = low;
+            Int j = low;
+            while (j < high) {
+                if (values[j] < pivot) {
+                    Int swap = values[i];
+                    values[i] = values[j];
+                    values[j] = swap;
+                    i += 1;
+                }
+                j += 1;
+            }
+            Int last = values[i];
+            values[i] = values[high];
+            values[high] = last;
+            return i;
+        }
+        fun quicksort(values: List<Int>, low: Int, high: Int): Void {
+            if (low < high) {
+                Int middle = partition(values, low, high);
+                quicksort(values, low, middle - 1);
+                quicksort(values, middle + 1, high);
+            }
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [];
+            Int seed = 12345;
+            Int index = 0;
+            while (index < iterations) {
+                seed = (seed * 1103515245 + 12345) % 2147483648;
+                values.add(seed % 1000);
+                index += 1;
+            }
+            quicksort(values, 0, values.length - 1);
+            Int checksum = 0;
+            Int position = 0;
+            while (position < values.length) {
+                checksum += values[position] * (position % 7 + 1);
+                position += 1;
+            }
+            return checksum;
+        }
+        """, 300)]
+    // The index local changes between two accesses: the second is checked again, and fails past the end.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [1, 2, 3, 4];
+            Int total = 0;
+            Int i = 0;
+            Int step = 0;
+            while (step < 4) {
+                total += values[i];
+                values[i] = total;
+                i += iterations;
+                total += values[i];
+                step += 1;
+            }
+            return total;
+        }
+        """, 1)]
+    // A negative index, which counts from the end, reused as such; and a capture made before the local moved.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            List<Int> values = [5, 6, 7, 8];
+            Int total = 0;
+            Int k = 0 - iterations;
+            Int step = 0;
+            while (step < 3) {
+                values[k] = values[k] + 1;
+                total += values[k];
+                k = k - 1;
+                values[k] = values[k + 1] * 2;
+                step += 1;
+            }
+            return total + values[0];
+        }
+        """, 1)]
+    public void AReusedListCheckGivesTheVirtualMachinesAnswer(string source, long argument) =>
+        AssertNativeAgrees(source, argument);
+
+    [Theory]
     // Corpus programs the Error and Optional work frees, run whole: every line they print and the way they end.
     [InlineData("compilation-l446.flet")]
     [InlineData("compilation-l527.flet")]
