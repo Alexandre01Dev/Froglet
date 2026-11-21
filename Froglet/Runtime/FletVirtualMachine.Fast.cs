@@ -1,0 +1,1367 @@
+using System.Runtime.CompilerServices;
+using Froglet.Bytecode;
+using Froglet.Hosting;
+
+namespace Froglet.Runtime;
+
+/// <summary>
+/// The virtual machine's fast path: a second dispatch loop that runs the instructions it can prove will succeed
+/// and hands every other one, unexecuted, to the reference loop in <c>FletVirtualMachine.cs</c>.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The reference loop is the semantics. This loop is an accelerator with one rule: an instruction it runs must
+/// leave exactly the state the reference loop would have left — value stack, frames, globals, object
+/// identities, instruction count — and an instruction it cannot vouch for is returned to the reference loop
+/// before anything has been changed. So every error, every error code and message, every budget failure and
+/// every real-time rule is still produced by the reference loop, and the fast path cannot invent a new one.
+/// </para>
+/// <para>
+/// It wins by keeping the stack pointer, the instruction pointer, the instruction count and the current frame
+/// in locals; by reading its own flat instruction array instead of the module's interface-typed list; by
+/// answering type contracts from checks resolved once per site instead of looking a name up on every check;
+/// and by running Int and Float arithmetic, comparisons and branches inline, without the reference loop's
+/// generic paths.
+/// </para>
+/// <para>
+/// Its instruction array has the module's indexing, one entry per bytecode instruction. A superinstruction
+/// occupies the entry of the first instruction it fuses and leaves the following entries as they were, so a
+/// jump into the middle of a fused sequence, a return address, an exception handler or a native member cache
+/// all keep meaning what they meant. Superinstructions are private to this loop: they never enter the
+/// module, so neither the typed IL tier nor the native C backend ever sees one.
+/// </para>
+/// <para>
+/// The instruction budget is counted exactly. A plain instruction counts one; a superinstruction counts the
+/// instructions it stands for and only runs when the budget has room for all of them, otherwise its first
+/// instruction goes to the reference loop alone, which fails at the same instruction it always did.
+/// </para>
+/// <para>
+/// Debugger hook point. Setting <see cref="_fastPathEnabled"/> to false sends every instruction through the
+/// reference loop, which then sees each one; a breakpoint can instead replace one entry of the fast array
+/// with <see cref="FastOp.Slow"/>, which costs nothing anywhere else.
+/// </para>
+/// </remarks>
+public sealed partial class FletVirtualMachine
+{
+    private Instruction[] _instructionArray = [];
+    private FastInstruction[] _fastCode = [];
+    private FletValue[] _fastConstants = [];
+    private FastFunction[] _fastFunctions = [];
+    private FastTypeCheck[] _fastChecks = [];
+    private FletRecordDefinition[] _fastRecords = [];
+    private bool _fastPathEnabled;
+
+    /// <summary>The fast path's opcodes. Values below <see cref="FirstSuperinstruction"/> mirror one bytecode instruction.</summary>
+    private enum FastOp : byte
+    {
+        /// <summary>Always handed to the reference loop.</summary>
+        Slow,
+        LoadConstant,
+        LoadLocal,
+        StoreLocal,
+        LoadGlobal,
+        StoreGlobal,
+        Pop,
+        Duplicate,
+        Add,
+        Subtract,
+        Multiply,
+        Divide,
+        Remainder,
+        Negate,
+        Not,
+        ToBoolean,
+        Equal,
+        NotEqual,
+        Less,
+        LessOrEqual,
+        Greater,
+        GreaterOrEqual,
+        Jump,
+        JumpIfFalse,
+        CheckType,
+        CallFlet,
+        Return,
+        GetRecordField,
+
+        /// <summary>Runs the reference handler of the instruction without leaving this loop.</summary>
+        Handler,
+
+        // Superinstructions. Each stands for the sequence in its comment and behaves exactly as that sequence
+        // would, except that it does not write the scratch slots above the stack pointer the sequence would
+        // have pushed to and popped from: slots at or above the stack pointer are dead, and nothing reads them.
+        // `op` is an arithmetic or comparison opcode, held in Sub.
+
+        FirstSuperinstruction = 128,
+
+        /// <summary>LoadLocal A; LoadLocal B.</summary>
+        LoadLocalLocal = FirstSuperinstruction,
+
+        /// <summary>LoadLocal A; LoadConstant B.</summary>
+        LoadLocalConstant,
+
+        /// <summary>LoadLocal A; LoadConstant B; op.</summary>
+        ArithmeticLocalConstant,
+
+        /// <summary>LoadLocal A; LoadLocal B; op.</summary>
+        ArithmeticLocalLocal,
+
+        /// <summary>LoadLocal A; LoadConstant B; op; StoreLocal C.</summary>
+        ArithmeticLocalConstantStore,
+
+        /// <summary>LoadLocal A; LoadLocal B; op; StoreLocal C.</summary>
+        ArithmeticLocalLocalStore,
+
+        /// <summary>LoadConstant B; op.</summary>
+        ArithmeticConstant,
+
+        /// <summary>LoadLocal A; op.</summary>
+        ArithmeticLocal,
+
+        /// <summary>op; StoreLocal C.</summary>
+        ArithmeticStore,
+
+        /// <summary>op (a comparison); JumpIfFalse C.</summary>
+        CompareJump,
+
+        /// <summary>LoadLocal A; LoadLocal B; op (a comparison); JumpIfFalse C.</summary>
+        CompareLocalLocalJump,
+
+        /// <summary>LoadLocal A; LoadConstant B; op (a comparison); JumpIfFalse C.</summary>
+        CompareLocalConstantJump,
+
+        /// <summary>CheckType (check B); StoreLocal C.</summary>
+        CheckTypeStoreLocal,
+
+        /// <summary>LoadLocal A; GetRecordField (field C of record B).</summary>
+        LoadLocalRecordField
+    }
+
+    /// <summary>One entry of the fast instruction array.</summary>
+    private struct FastInstruction
+    {
+        public FastOp Op;
+
+        /// <summary>How many bytecode instructions this entry stands for, and so how many it counts.</summary>
+        public byte Length;
+
+        /// <summary>The arithmetic or comparison opcode a superinstruction applies.</summary>
+        public FastOp Sub;
+
+        public int A;
+        public int B;
+        public int C;
+    }
+
+    /// <summary>What a call needs to know about its callee, resolved once.</summary>
+    private sealed class FastFunction
+    {
+        public int EntryPoint;
+        public int ParameterCount;
+        public int LocalCount;
+
+        /// <summary>
+        /// No ref parameter, no captured local, no captured environment and valid metadata: the call needs
+        /// nothing but its arguments' contracts checked, a frame pushed and its locals cleared.
+        /// </summary>
+        public bool IsSimpleCall;
+
+        public FastTypeCheck?[] ParameterChecks = [];
+        public FastTypeCheck? ReturnCheck;
+    }
+
+    /// <summary>
+    /// A type contract of one written name, resolved once, answering what
+    /// <see cref="IsRuntimeValueAssignableTo(FletValue, string)"/> would answer.
+    /// </summary>
+    /// <remarks>
+    /// A contract that reduces to a kind test is answered by the same <see cref="FletRuntimeTypeCheck"/> the
+    /// module caches. Any other is answered by the full check, with one memo: for an object, the answer depends
+    /// only on its class (an immutable definition) and the name, so the last class seen and its answer are
+    /// kept. Nothing else is cached, so no second rule of assignability exists here.
+    /// </remarks>
+    private sealed class FastTypeCheck(BytecodeModule module, string name)
+    {
+        private readonly FletRuntimeTypeCheck _resolved = module.GetRuntimeTypeCheck(name);
+        private FletClass? _lastClass;
+        private bool _lastClassAccepted;
+
+        public bool IsResolved => _resolved.Shape != FletRuntimeTypeCheck.Kind.Unresolved;
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        public bool Accepts(in FletValue value) =>
+            _resolved.Shape != FletRuntimeTypeCheck.Kind.Unresolved ? _resolved.Accepts(value) : AcceptsUnresolved(value);
+
+        [MethodImpl(MethodImplOptions.NoInlining)]
+        private bool AcceptsUnresolved(FletValue value)
+        {
+            if (value.Kind != FletValueKind.Object)
+                return IsUnresolvedRuntimeValueAssignableTo(module, value, name);
+
+            FletClass definition = ((FletObject)value.RawReference!).ClassDefinition;
+            if (ReferenceEquals(definition, _lastClass))
+                return _lastClassAccepted;
+            bool accepted = IsUnresolvedRuntimeValueAssignableTo(module, value, name);
+            _lastClass = definition;
+            _lastClassAccepted = accepted;
+            return accepted;
+        }
+    }
+
+    private void InitializeFastPath()
+    {
+        _instructionArray = _module.Instructions as Instruction[] ?? [.. _module.Instructions];
+        _fastConstants = _module.Constants as FletValue[] ?? [.. _module.Constants];
+        _fastRecords = _module.Records as FletRecordDefinition[] ?? [.. _module.Records];
+
+        Dictionary<string, FastTypeCheck> checksByName = new(StringComparer.Ordinal);
+        List<FastTypeCheck> checks = [];
+        FastTypeCheck? CheckFor(string? typeName)
+        {
+            if (typeName is null)
+                return null;
+            if (!checksByName.TryGetValue(typeName, out FastTypeCheck? check))
+            {
+                check = new FastTypeCheck(_module, typeName);
+                checksByName.Add(typeName, check);
+            }
+            return check;
+        }
+
+        int instructionCount = _instructionArray.Length;
+        _fastFunctions = new FastFunction[_module.Functions.Count];
+        for (int id = 0; id < _fastFunctions.Length; id++)
+        {
+            FletFunction function = _module.Functions[id];
+            FastFunction fast = new()
+            {
+                EntryPoint = function.EntryPoint,
+                ParameterCount = function.ParameterCount,
+                LocalCount = function.LocalCount,
+                ParameterChecks = new FastTypeCheck?[function.ParameterCount],
+                ReturnCheck = CheckFor(function.RuntimeReturnTypeName ?? function.ReturnTypeName)
+            };
+            bool simple = function.LocalCount >= function.ParameterCount &&
+                (uint)function.EntryPoint < (uint)instructionCount &&
+                function.CapturedLocals.Count == 0 &&
+                function.Captures.Count == 0;
+            for (int index = 0; index < function.ParameterCount; index++)
+            {
+                FletParameterInfo parameter = function.Parameters[index];
+                if (parameter.IsReference)
+                    simple = false;
+                fast.ParameterChecks[index] = CheckFor(parameter.RuntimeTypeName ?? parameter.TypeName);
+            }
+            fast.IsSimpleCall = simple;
+            _fastFunctions[id] = fast;
+        }
+
+        Dictionary<int, int> checkByConstant = [];
+        _fastCode = new FastInstruction[instructionCount];
+        for (int index = 0; index < instructionCount; index++)
+        {
+            Instruction instruction = _instructionArray[index];
+            ref FastInstruction fast = ref _fastCode[index];
+            fast.Length = 1;
+            fast.A = instruction.Operand;
+            fast.B = instruction.Operand2;
+            fast.Op = TranslateInstruction(instruction, index, instructionCount);
+            if (fast.Op == FastOp.CheckType)
+            {
+                if (!checkByConstant.TryGetValue(instruction.Operand, out int checkIndex))
+                {
+                    checkIndex = checks.Count;
+                    checks.Add(CheckFor(_fastConstants[instruction.Operand].AsString())!);
+                    checkByConstant.Add(instruction.Operand, checkIndex);
+                }
+                fast.B = checkIndex;
+            }
+        }
+
+        _fastChecks = [.. checks];
+        FuseSuperinstructions();
+        _fastPathEnabled = true;
+    }
+
+    /// <summary>
+    /// Replaces the entry of each instruction that starts a fusable sequence with a superinstruction. Every
+    /// index is considered on its own and the longest sequence wins, so an entry inside a fused sequence keeps
+    /// its own (possibly fused) form for a jump that lands there.
+    /// </summary>
+    /// <remarks>
+    /// Only instructions that already translated to a plain fast opcode are fused, so every operand a
+    /// superinstruction reads was checked by <see cref="TranslateInstruction"/>; a sequence that includes an
+    /// instruction left to the reference loop is never fused.
+    /// </remarks>
+    private void FuseSuperinstructions()
+    {
+        FastInstruction[] code = _fastCode;
+        FastInstruction[] fused = (FastInstruction[])code.Clone();
+        FastOp OpAt(int index) => index < code.Length ? code[index].Op : FastOp.Slow;
+        static bool IsArithmetic(FastOp op) => op is >= FastOp.Add and <= FastOp.Remainder;
+        static bool IsComparison(FastOp op) => op is >= FastOp.Less and <= FastOp.GreaterOrEqual;
+
+        for (int index = 0; index < code.Length; index++)
+        {
+            FastOp first = OpAt(index);
+            FastOp second = OpAt(index + 1);
+            FastOp third = OpAt(index + 2);
+            FastOp fourth = OpAt(index + 3);
+            ref FastInstruction target = ref fused[index];
+
+            if (first == FastOp.LoadLocal && second is FastOp.LoadLocal or FastOp.LoadConstant)
+            {
+                bool constant = second == FastOp.LoadConstant;
+                if (IsArithmetic(third) && fourth == FastOp.StoreLocal)
+                {
+                    Set(ref target,
+                        constant ? FastOp.ArithmeticLocalConstantStore : FastOp.ArithmeticLocalLocalStore,
+                        4, third, code[index].A, code[index + 1].A, code[index + 3].A);
+                    continue;
+                }
+                if (IsComparison(third) && fourth == FastOp.JumpIfFalse)
+                {
+                    Set(ref target,
+                        constant ? FastOp.CompareLocalConstantJump : FastOp.CompareLocalLocalJump,
+                        4, third, code[index].A, code[index + 1].A, code[index + 3].A);
+                    continue;
+                }
+                if (IsArithmetic(third))
+                {
+                    Set(ref target,
+                        constant ? FastOp.ArithmeticLocalConstant : FastOp.ArithmeticLocalLocal,
+                        3, third, code[index].A, code[index + 1].A, 0);
+                    continue;
+                }
+                Set(ref target,
+                    constant ? FastOp.LoadLocalConstant : FastOp.LoadLocalLocal,
+                    2, FastOp.Slow, code[index].A, code[index + 1].A, 0);
+                continue;
+            }
+            if (first == FastOp.LoadLocal && second == FastOp.GetRecordField)
+            {
+                Set(ref target, FastOp.LoadLocalRecordField, 2, FastOp.Slow,
+                    code[index].A, code[index + 1].B, code[index + 1].A);
+                continue;
+            }
+            if (first == FastOp.LoadLocal && IsArithmetic(second))
+            {
+                Set(ref target, FastOp.ArithmeticLocal, 2, second, code[index].A, 0, 0);
+                continue;
+            }
+            if (first == FastOp.LoadConstant && IsArithmetic(second))
+            {
+                Set(ref target, FastOp.ArithmeticConstant, 2, second, 0, code[index].A, 0);
+                continue;
+            }
+            if (IsArithmetic(first) && second == FastOp.StoreLocal)
+            {
+                Set(ref target, FastOp.ArithmeticStore, 2, first, 0, 0, code[index + 1].A);
+                continue;
+            }
+            if (IsComparison(first) && second == FastOp.JumpIfFalse)
+            {
+                Set(ref target, FastOp.CompareJump, 2, first, 0, 0, code[index + 1].A);
+                continue;
+            }
+            if (first == FastOp.CheckType && second == FastOp.StoreLocal)
+                Set(ref target, FastOp.CheckTypeStoreLocal, 2, FastOp.Slow, 0, code[index].B, code[index + 1].A);
+        }
+
+        _fastCode = fused;
+
+        static void Set(ref FastInstruction target, FastOp op, byte length, FastOp sub, int a, int b, int c)
+        {
+            target.Op = op;
+            target.Length = length;
+            target.Sub = sub;
+            target.A = a;
+            target.B = b;
+            target.C = c;
+        }
+    }
+
+    /// <summary>The fast opcode of one bytecode instruction, or <see cref="FastOp.Slow"/>.</summary>
+    /// <remarks>
+    /// Every operand that can be checked without running is checked here, so the loop need not check it again:
+    /// a constant index, a global slot, a jump target, a callee. An instruction whose operands do not check is
+    /// left to the reference loop, which reports it as it always did. The last instruction of the module is
+    /// always left to the reference loop, so the loop never runs off the end on its own.
+    /// </remarks>
+    private FastOp TranslateInstruction(Instruction instruction, int index, int instructionCount)
+    {
+        if (index == instructionCount - 1)
+            return FastOp.Slow;
+
+        int operand = instruction.Operand;
+        switch (instruction.OpCode)
+        {
+            case OpCode.LoadConstant:
+                return (uint)operand < (uint)_fastConstants.Length ? FastOp.LoadConstant : FastOp.Slow;
+            case OpCode.LoadLocal:
+                return FastOp.LoadLocal;
+            case OpCode.StoreLocal:
+                return FastOp.StoreLocal;
+            case OpCode.LoadGlobal:
+                return (uint)operand < (uint)_globals.Length ? FastOp.LoadGlobal : FastOp.Slow;
+            case OpCode.StoreGlobal:
+                return (uint)operand < (uint)_globals.Length ? FastOp.StoreGlobal : FastOp.Slow;
+            case OpCode.Pop:
+                return FastOp.Pop;
+            case OpCode.Duplicate:
+                return FastOp.Duplicate;
+            case OpCode.Add:
+                return FastOp.Add;
+            case OpCode.Subtract:
+                return FastOp.Subtract;
+            case OpCode.Multiply:
+                return FastOp.Multiply;
+            case OpCode.Divide:
+                return FastOp.Divide;
+            case OpCode.Remainder:
+                return FastOp.Remainder;
+            case OpCode.Negate:
+                return FastOp.Negate;
+            case OpCode.Not:
+                return FastOp.Not;
+            case OpCode.ToBoolean:
+                return FastOp.ToBoolean;
+            case OpCode.Equal:
+                return FastOp.Equal;
+            case OpCode.NotEqual:
+                return FastOp.NotEqual;
+            case OpCode.Less:
+                return FastOp.Less;
+            case OpCode.LessOrEqual:
+                return FastOp.LessOrEqual;
+            case OpCode.Greater:
+                return FastOp.Greater;
+            case OpCode.GreaterOrEqual:
+                return FastOp.GreaterOrEqual;
+            case OpCode.Jump:
+                return (uint)operand < (uint)instructionCount ? FastOp.Jump : FastOp.Slow;
+            case OpCode.JumpIfFalse:
+                return (uint)operand < (uint)instructionCount ? FastOp.JumpIfFalse : FastOp.Slow;
+            case OpCode.CheckType:
+                return (uint)operand < (uint)_fastConstants.Length &&
+                    _fastConstants[operand].Kind == FletValueKind.String
+                        ? FastOp.CheckType
+                        : FastOp.Slow;
+            case OpCode.CallFlet:
+                return (uint)operand < (uint)_fastFunctions.Length &&
+                    _fastFunctions[operand].IsSimpleCall &&
+                    instruction.Operand2 == _fastFunctions[operand].ParameterCount
+                        ? FastOp.CallFlet
+                        : FastOp.Handler;
+            case OpCode.Return:
+                return FastOp.Return;
+            case OpCode.GetRecordField:
+                return (uint)instruction.Operand2 < (uint)_fastRecords.Length &&
+                    (uint)operand < (uint)_fastRecords[instruction.Operand2].Fields.Count
+                        ? FastOp.GetRecordField
+                        : FastOp.Handler;
+            case OpCode.CreateLocalReference:
+            case OpCode.CreateGlobalReference:
+            case OpCode.CreateObjectFieldReference:
+            case OpCode.CreateNativePropertyReference:
+            case OpCode.CreateIndexReference:
+            case OpCode.LoadReference:
+            case OpCode.StoreReference:
+            case OpCode.StoreReferenceDiscard:
+            case OpCode.TypeIs:
+            case OpCode.CopyValue:
+            case OpCode.MakeClosure:
+            case OpCode.LoadUpvalue:
+            case OpCode.StoreUpvalue:
+            case OpCode.CreateUpvalueReference:
+            case OpCode.FreshLocalCell:
+            case OpCode.FreshGlobalCell:
+            case OpCode.CallValue:
+            case OpCode.CallObjectMethod:
+            case OpCode.CallNative:
+            case OpCode.CallExtern:
+            case OpCode.CreateObject:
+            case OpCode.MakeEnum:
+            case OpCode.IsEnumVariant:
+            case OpCode.GetEnumPayload:
+            case OpCode.MakeRecord:
+            case OpCode.CopyRecord:
+            case OpCode.UpdateRecordField:
+            case OpCode.CreateError:
+            case OpCode.GetObjectField:
+            case OpCode.SetObjectField:
+            case OpCode.InitializeObjectField:
+            case OpCode.CreateList:
+            case OpCode.AppendChildren:
+            case OpCode.CreateMap:
+            case OpCode.CreateCollection:
+            case OpCode.GetIndex:
+            case OpCode.SetIndex:
+            case OpCode.SliceList:
+            case OpCode.GetIterationVersion:
+            case OpCode.GetIterationCount:
+            case OpCode.GetIterationItem:
+            case OpCode.CheckRangeStep:
+            case OpCode.GetNativeProperty:
+            case OpCode.CallNativeMethod:
+                return FastOp.Handler;
+            default:
+                // Halt, the exception opcodes, and any opcode this loop does not know yet.
+                return FastOp.Slow;
+        }
+    }
+
+    /// <summary>
+    /// Runs instructions from <paramref name="instructionPointer"/> until one must go to the reference loop.
+    /// </summary>
+    /// <returns>
+    /// True when the execution ended here, with <paramref name="result"/>; false when the instruction now at
+    /// <paramref name="instructionPointer"/> is the reference loop's to run, not yet counted.
+    /// </returns>
+    private bool RunFast(
+        ref int instructionPointer,
+        ref long executedInstructionCount,
+        out FletExecutionResult result)
+    {
+        result = default;
+        FastInstruction[] code = _fastCode;
+        FletValue[] constants = _fastConstants;
+        FletValue[] stack = _stack;
+        int sp = _stackPointer;
+        int ip = instructionPointer;
+        long count = _executedInstructionCount;
+        long budget = _activeInstructionBudget;
+
+        int bp = 0;
+        int localCount = 0;
+        FletReferenceCell?[]? cells = null;
+        if (_callFramePointer > 0)
+        {
+            ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
+            bp = frame.BasePointer;
+            localCount = frame.LocalCount;
+            cells = frame.LocalCells;
+        }
+
+        while (true)
+        {
+            if ((uint)ip >= (uint)code.Length)
+                break;
+            ref FastInstruction instruction = ref code[ip];
+            if (budget - count < instruction.Length)
+                break;
+
+            switch (instruction.Op)
+            {
+                case FastOp.LoadConstant:
+                    if (sp == stack.Length)
+                        goto Exit;
+                    stack[sp++] = constants[instruction.A];
+                    break;
+
+                case FastOp.LoadLocal:
+                {
+                    int slot = instruction.A;
+                    if ((uint)slot >= (uint)localCount || sp == stack.Length)
+                        goto Exit;
+                    FletReferenceCell? cell = cells?[slot];
+                    stack[sp] = cell is null ? stack[bp + slot] : cell.Value;
+                    sp++;
+                    break;
+                }
+
+                case FastOp.StoreLocal:
+                {
+                    int slot = instruction.A;
+                    if (sp == 0 || (uint)slot >= (uint)localCount)
+                        goto Exit;
+                    // Popped and cleared before the local is written, in the reference order, so a local that
+                    // aliased the popped slot would end up holding the value, as it does there.
+                    FletValue value = stack[--sp];
+                    stack[sp] = default;
+                    FletReferenceCell? cell = cells?[slot];
+                    if (cell is null)
+                        stack[bp + slot] = value;
+                    else
+                        cell.Value = value;
+                    break;
+                }
+
+                case FastOp.LoadGlobal:
+                    if (sp == stack.Length)
+                        goto Exit;
+                    stack[sp++] = LoadGlobal(instruction.A);
+                    break;
+
+                case FastOp.StoreGlobal:
+                    if (sp == 0)
+                        goto Exit;
+                    sp--;
+                    StoreGlobal(instruction.A, stack[sp]);
+                    stack[sp] = default;
+                    break;
+
+                case FastOp.Pop:
+                    if (sp == 0)
+                        goto Exit;
+                    stack[--sp] = default;
+                    break;
+
+                case FastOp.Duplicate:
+                    if (sp == 0 || sp == stack.Length)
+                        goto Exit;
+                    stack[sp] = stack[sp - 1];
+                    sp++;
+                    break;
+
+                case FastOp.Add:
+                case FastOp.Subtract:
+                case FastOp.Multiply:
+                case FastOp.Divide:
+                case FastOp.Remainder:
+                {
+                    // The result goes through a local: written straight into the left operand's slot, a
+                    // refusal would have destroyed the operand the reference handler still has to read.
+                    if (sp < 2 || !TryArithmetic(instruction.Op, stack[sp - 2], stack[sp - 1], out FletValue sum))
+                        goto Exit;
+                    stack[sp - 2] = sum;
+                    stack[--sp] = default;
+                    break;
+                }
+
+                case FastOp.Negate:
+                {
+                    if (sp == 0)
+                        goto Exit;
+                    ref FletValue operand = ref stack[sp - 1];
+                    if (operand.Kind == FletValueKind.Integer && operand.RawBits != long.MinValue)
+                        operand = FletValue.FromInteger(-operand.RawBits);
+                    else if (operand.Kind == FletValueKind.Float)
+                        operand = FletValue.FromFloat(-operand.RawFloat);
+                    else
+                        goto Exit;
+                    break;
+                }
+
+                case FastOp.Not:
+                    if (sp == 0)
+                        goto Exit;
+                    stack[sp - 1] = FletValue.BooleanOf(!IsTruthyFast(stack[sp - 1]));
+                    break;
+
+                case FastOp.ToBoolean:
+                    if (sp == 0)
+                        goto Exit;
+                    stack[sp - 1] = FletValue.BooleanOf(IsTruthyFast(stack[sp - 1]));
+                    break;
+
+                case FastOp.Equal:
+                case FastOp.NotEqual:
+                {
+                    if (sp < 2 || !TryScalarEquals(stack[sp - 2], stack[sp - 1], out bool equal))
+                        goto Exit;
+                    stack[sp - 2] = FletValue.BooleanOf(equal == (instruction.Op == FastOp.Equal));
+                    stack[--sp] = default;
+                    break;
+                }
+
+                case FastOp.Less:
+                case FastOp.LessOrEqual:
+                case FastOp.Greater:
+                case FastOp.GreaterOrEqual:
+                {
+                    if (sp < 2 || !TryCompare(instruction.Op, stack[sp - 2], stack[sp - 1], out bool comparison))
+                        goto Exit;
+                    stack[sp - 2] = FletValue.BooleanOf(comparison);
+                    stack[--sp] = default;
+                    break;
+                }
+
+                case FastOp.Jump:
+                    count++;
+                    ip = instruction.A;
+                    continue;
+
+                case FastOp.JumpIfFalse:
+                {
+                    if (sp == 0)
+                        goto Exit;
+                    bool truthy = IsTruthyFast(stack[sp - 1]);
+                    stack[--sp] = default;
+                    count++;
+                    ip = truthy ? ip + 1 : instruction.A;
+                    continue;
+                }
+
+                case FastOp.CheckType:
+                    if (sp == 0 || !_fastChecks[instruction.B].Accepts(stack[sp - 1]))
+                        goto Exit;
+                    break;
+
+                case FastOp.GetRecordField:
+                {
+                    if (sp == 0)
+                        goto Exit;
+                    ref FletValue receiver = ref stack[sp - 1];
+                    if (receiver.Kind != FletValueKind.Record)
+                        goto Exit;
+                    FletRecordValue record = (FletRecordValue)receiver.RawReference!;
+                    if (!ReferenceEquals(record.Definition, _fastRecords[instruction.B]))
+                        goto Exit;
+                    FletValue field = record.GetField(instruction.A);
+                    // CopyValue only allocates for a struct object, and allocates exactly as the reference
+                    // handler does, identity included.
+                    receiver = field.Kind == FletValueKind.Object ? CopyValue(field) : field;
+                    break;
+                }
+
+                case FastOp.CallFlet:
+                {
+                    FastFunction callee = _fastFunctions[instruction.A];
+                    int argumentCount = instruction.B;
+                    if (argumentCount > sp || _callFramePointer == _callFrames.Length)
+                        goto Exit;
+                    int basePointer = sp - argumentCount;
+                    int frameTop = basePointer + callee.LocalCount;
+                    if (frameTop > stack.Length)
+                        goto Exit;
+                    FastTypeCheck?[] parameterChecks = callee.ParameterChecks;
+                    for (int index = 0; index < argumentCount; index++)
+                    {
+                        ref FletValue argument = ref stack[basePointer + index];
+                        if (argument.Kind == FletValueKind.Reference)
+                            goto Exit;
+                        FastTypeCheck? check = parameterChecks[index];
+                        if (check is not null && !check.Accepts(argument))
+                            goto Exit;
+                    }
+
+                    for (int slot = sp; slot < frameTop; slot++)
+                        stack[slot] = default;
+                    _callFrames[_callFramePointer++] = new CallFrame(
+                        ip, basePointer, callee.LocalCount, instruction.A, null, null);
+                    sp = frameTop;
+                    bp = basePointer;
+                    localCount = callee.LocalCount;
+                    cells = null;
+                    count++;
+                    ip = callee.EntryPoint;
+                    continue;
+                }
+
+                case FastOp.Return:
+                {
+                    if (_callFramePointer == 0 || sp == 0 || _exceptionHandlers.Count != 0)
+                        goto Exit;
+                    ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
+                    int returnPointer = frame.ReturnInstructionPointer;
+                    int frameBase = frame.BasePointer;
+                    // A frame entered from outside the loop returns through the reference loop, which ends
+                    // the execution there; so does a frame that has popped below its own base.
+                    if (returnPointer < 0 || frameBase > sp - 1)
+                        goto Exit;
+                    FastTypeCheck? returnCheck = _fastFunctions[frame.FunctionId].ReturnCheck;
+                    if (returnCheck is not null && !returnCheck.Accepts(stack[sp - 1]))
+                        goto Exit;
+
+                    FletValue returnValue = stack[sp - 1];
+                    frame = default;
+                    _callFramePointer--;
+                    stack.AsSpan(frameBase + 1, sp - frameBase - 1).Clear();
+                    stack[frameBase] = returnValue;
+                    sp = frameBase + 1;
+                    if (_callFramePointer > 0)
+                    {
+                        ref CallFrame caller = ref _callFrames[_callFramePointer - 1];
+                        bp = caller.BasePointer;
+                        localCount = caller.LocalCount;
+                        cells = caller.LocalCells;
+                    }
+                    else
+                    {
+                        bp = 0;
+                        localCount = 0;
+                        cells = null;
+                    }
+                    count++;
+                    ip = returnPointer + 1;
+                    continue;
+                }
+
+                case FastOp.LoadLocalLocal:
+                {
+                    int first = instruction.A;
+                    int second = instruction.B;
+                    if ((uint)first >= (uint)localCount || (uint)second >= (uint)localCount ||
+                        stack.Length - sp < 2)
+                        goto Exit;
+                    if (cells is null)
+                    {
+                        stack[sp] = stack[bp + first];
+                        stack[sp + 1] = stack[bp + second];
+                    }
+                    else
+                    {
+                        stack[sp] = ReadLocal(stack, bp, cells, first);
+                        stack[sp + 1] = ReadLocal(stack, bp, cells, second);
+                    }
+                    sp += 2;
+                    break;
+                }
+
+                case FastOp.LoadLocalConstant:
+                {
+                    int slot = instruction.A;
+                    if ((uint)slot >= (uint)localCount || stack.Length - sp < 2)
+                        goto Exit;
+                    stack[sp] = cells is null ? stack[bp + slot] : ReadLocal(stack, bp, cells, slot);
+                    stack[sp + 1] = constants[instruction.B];
+                    sp += 2;
+                    break;
+                }
+
+                case FastOp.ArithmeticLocalConstant:
+                case FastOp.ArithmeticLocalLocal:
+                {
+                    int slot = instruction.A;
+                    if ((uint)slot >= (uint)localCount || sp == stack.Length)
+                        goto Exit;
+                    FletValue left = cells is null ? stack[bp + slot] : ReadLocal(stack, bp, cells, slot);
+                    FletValue right;
+                    if (instruction.Op == FastOp.ArithmeticLocalConstant)
+                    {
+                        right = constants[instruction.B];
+                    }
+                    else
+                    {
+                        int rightSlot = instruction.B;
+                        if ((uint)rightSlot >= (uint)localCount)
+                            goto Exit;
+                        right = cells is null ? stack[bp + rightSlot] : ReadLocal(stack, bp, cells, rightSlot);
+                    }
+                    if (!TryArithmetic(instruction.Sub, left, right, out FletValue value))
+                        goto Exit;
+                    stack[sp++] = value;
+                    break;
+                }
+
+                case FastOp.ArithmeticLocalConstantStore:
+                case FastOp.ArithmeticLocalLocalStore:
+                {
+                    int slot = instruction.A;
+                    int destination = instruction.C;
+                    if ((uint)slot >= (uint)localCount || (uint)destination >= (uint)localCount)
+                        goto Exit;
+                    FletValue left = cells is null ? stack[bp + slot] : ReadLocal(stack, bp, cells, slot);
+                    FletValue right;
+                    if (instruction.Op == FastOp.ArithmeticLocalConstantStore)
+                    {
+                        right = constants[instruction.B];
+                    }
+                    else
+                    {
+                        int rightSlot = instruction.B;
+                        if ((uint)rightSlot >= (uint)localCount)
+                            goto Exit;
+                        right = cells is null ? stack[bp + rightSlot] : ReadLocal(stack, bp, cells, rightSlot);
+                    }
+                    if (!TryArithmetic(instruction.Sub, left, right, out FletValue value))
+                        goto Exit;
+                    if (cells is null)
+                        stack[bp + destination] = value;
+                    else
+                        WriteLocal(stack, bp, cells, destination, value);
+                    break;
+                }
+
+                case FastOp.ArithmeticConstant:
+                case FastOp.ArithmeticLocal:
+                {
+                    if (sp == 0)
+                        goto Exit;
+                    FletValue right;
+                    if (instruction.Op == FastOp.ArithmeticConstant)
+                    {
+                        right = constants[instruction.B];
+                    }
+                    else
+                    {
+                        int slot = instruction.A;
+                        if ((uint)slot >= (uint)localCount)
+                            goto Exit;
+                        right = cells is null ? stack[bp + slot] : ReadLocal(stack, bp, cells, slot);
+                    }
+                    if (!TryArithmetic(instruction.Sub, stack[sp - 1], right, out FletValue value))
+                        goto Exit;
+                    stack[sp - 1] = value;
+                    break;
+                }
+
+                case FastOp.ArithmeticStore:
+                {
+                    int destination = instruction.C;
+                    if (sp < 2 || (uint)destination >= (uint)localCount ||
+                        !TryArithmetic(instruction.Sub, stack[sp - 2], stack[sp - 1], out FletValue value))
+                        goto Exit;
+                    stack[sp - 1] = default;
+                    stack[sp - 2] = default;
+                    sp -= 2;
+                    if (cells is null)
+                        stack[bp + destination] = value;
+                    else
+                        WriteLocal(stack, bp, cells, destination, value);
+                    break;
+                }
+
+                case FastOp.CompareJump:
+                {
+                    if (sp < 2 || !TryCompare(instruction.Sub, stack[sp - 2], stack[sp - 1], out bool comparison))
+                        goto Exit;
+                    stack[sp - 1] = default;
+                    stack[sp - 2] = default;
+                    sp -= 2;
+                    count += 2;
+                    ip = comparison ? ip + 2 : instruction.C;
+                    continue;
+                }
+
+                case FastOp.CompareLocalLocalJump:
+                case FastOp.CompareLocalConstantJump:
+                {
+                    int slot = instruction.A;
+                    if ((uint)slot >= (uint)localCount)
+                        goto Exit;
+                    FletValue left = cells is null ? stack[bp + slot] : ReadLocal(stack, bp, cells, slot);
+                    FletValue right;
+                    if (instruction.Op == FastOp.CompareLocalConstantJump)
+                    {
+                        right = constants[instruction.B];
+                    }
+                    else
+                    {
+                        int rightSlot = instruction.B;
+                        if ((uint)rightSlot >= (uint)localCount)
+                            goto Exit;
+                        right = cells is null ? stack[bp + rightSlot] : ReadLocal(stack, bp, cells, rightSlot);
+                    }
+                    if (!TryCompare(instruction.Sub, left, right, out bool comparison))
+                        goto Exit;
+                    count += 4;
+                    ip = comparison ? ip + 4 : instruction.C;
+                    continue;
+                }
+
+                case FastOp.CheckTypeStoreLocal:
+                {
+                    int destination = instruction.C;
+                    if (sp == 0 || (uint)destination >= (uint)localCount ||
+                        !_fastChecks[instruction.B].Accepts(stack[sp - 1]))
+                        goto Exit;
+                    FletValue value = stack[--sp];
+                    stack[sp] = default;
+                    if (cells is null)
+                        stack[bp + destination] = value;
+                    else
+                        WriteLocal(stack, bp, cells, destination, value);
+                    break;
+                }
+
+                case FastOp.LoadLocalRecordField:
+                {
+                    int slot = instruction.A;
+                    if ((uint)slot >= (uint)localCount || sp == stack.Length)
+                        goto Exit;
+                    FletValue receiver = cells is null ? stack[bp + slot] : ReadLocal(stack, bp, cells, slot);
+                    if (receiver.Kind != FletValueKind.Record)
+                        goto Exit;
+                    FletRecordValue record = (FletRecordValue)receiver.RawReference!;
+                    if (!ReferenceEquals(record.Definition, _fastRecords[instruction.B]))
+                        goto Exit;
+                    FletValue field = record.GetField(instruction.C);
+                    stack[sp++] = field.Kind == FletValueKind.Object ? CopyValue(field) : field;
+                    break;
+                }
+
+                case FastOp.Handler:
+                {
+                    ref readonly Instruction original = ref _instructionArray[ip];
+                    count++;
+                    _stackPointer = sp;
+                    _executedInstructionCount = count;
+                    _currentSourceIndex = original.SourceIndex;
+                    FletRuntimeError? error = ExecuteHandler(ip, original, out int nextInstructionPointer);
+                    if (error is not null)
+                    {
+                        if (!TryHandleThrownError(error, out nextInstructionPointer))
+                        {
+                            // The reference loop reports the count of this instruction, without the
+                            // instructions a hook it ran may have added.
+                            executedInstructionCount = _executedInstructionCount;
+                            instructionPointer = ip;
+                            result = FletExecutionResult.Failure(error, count);
+                            return true;
+                        }
+                    }
+
+                    stack = _stack;
+                    sp = _stackPointer;
+                    count = _executedInstructionCount;
+                    ip = nextInstructionPointer;
+                    if (_callFramePointer > 0)
+                    {
+                        ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
+                        bp = frame.BasePointer;
+                        localCount = frame.LocalCount;
+                        cells = frame.LocalCells;
+                    }
+                    else
+                    {
+                        bp = 0;
+                        localCount = 0;
+                        cells = null;
+                    }
+                    continue;
+                }
+
+                default:
+                    goto Exit;
+            }
+
+            count += instruction.Length;
+            ip += instruction.Length;
+        }
+
+        Exit:
+        _stackPointer = sp;
+        _executedInstructionCount = count;
+        executedInstructionCount = count;
+        instructionPointer = ip;
+        return false;
+    }
+
+    /// <summary>
+    /// Runs the reference handler of one instruction, exactly as the reference loop's switch does, and gives
+    /// the instruction that runs next.
+    /// </summary>
+    private FletRuntimeError? ExecuteHandler(int instructionPointer, in Instruction instruction, out int next)
+    {
+        next = instructionPointer + 1;
+        switch (instruction.OpCode)
+        {
+            case OpCode.CreateLocalReference:
+                return ExecuteCreateLocalReference(instruction);
+            case OpCode.CreateGlobalReference:
+                return ExecuteCreateGlobalReference(instruction);
+            case OpCode.CreateObjectFieldReference:
+                return ExecuteCreateObjectFieldReference(instruction);
+            case OpCode.CreateNativePropertyReference:
+                return ExecuteCreateNativePropertyReference(instructionPointer, instruction);
+            case OpCode.CreateIndexReference:
+                return ExecuteCreateIndexReference(instruction);
+            case OpCode.LoadReference:
+                return ExecuteLoadReference(instruction);
+            case OpCode.StoreReference:
+                return ExecuteStoreReference(instruction, preserveValue: true);
+            case OpCode.StoreReferenceDiscard:
+                return ExecuteStoreReference(instruction, preserveValue: false);
+            case OpCode.TypeIs:
+                return ExecuteTypeIs(instruction);
+            case OpCode.CopyValue:
+                Push(CopyValue(Pop()));
+                return null;
+            case OpCode.MakeClosure:
+                return ExecuteMakeClosure(instruction);
+            case OpCode.LoadUpvalue:
+                Push(GetUpvalue(instruction.Operand).Value);
+                return null;
+            case OpCode.StoreUpvalue:
+                GetUpvalue(instruction.Operand).Value = Pop();
+                return null;
+            case OpCode.CreateUpvalueReference:
+                Push(FletValue.FromReferenceCell(GetUpvalue(instruction.Operand)));
+                return null;
+            case OpCode.FreshLocalCell:
+                FreshLocalCell(instruction.Operand);
+                return null;
+            case OpCode.FreshGlobalCell:
+                FreshGlobalCell(instruction.Operand);
+                return null;
+            case OpCode.CallValue:
+            {
+                FletRuntimeError? error = ExecuteCallValue(instruction, instructionPointer, out int entryPoint);
+                if (error is null)
+                    next = entryPoint;
+                return error;
+            }
+            case OpCode.CallFlet:
+            {
+                FletRuntimeError? error = EnterFunction(instruction, instructionPointer, out int entryPoint);
+                if (error is null)
+                    next = entryPoint;
+                return error;
+            }
+            case OpCode.CallObjectMethod:
+            {
+                FletRuntimeError? error = ExecuteObjectMethodCall(instruction, instructionPointer, out int entryPoint);
+                if (error is null)
+                    next = entryPoint;
+                return error;
+            }
+            case OpCode.CallNative:
+                return ExecuteNativeCall(instruction);
+            case OpCode.CallExtern:
+                return ExecuteExternCall(instruction);
+            case OpCode.CreateObject:
+                return ExecuteCreateObject(instruction);
+            case OpCode.MakeEnum:
+                return ExecuteMakeEnum(instruction);
+            case OpCode.IsEnumVariant:
+                return ExecuteIsEnumVariant(instruction);
+            case OpCode.GetEnumPayload:
+                return ExecuteGetEnumPayload(instruction);
+            case OpCode.MakeRecord:
+                return ExecuteMakeRecord(instruction);
+            case OpCode.CopyRecord:
+                return ExecuteCopyRecord(instruction);
+            case OpCode.GetRecordField:
+                return ExecuteGetRecordField(instruction);
+            case OpCode.UpdateRecordField:
+                return ExecuteUpdateRecordField(instruction);
+            case OpCode.CreateError:
+                return ExecuteCreateError(instruction);
+            case OpCode.GetObjectField:
+                return ExecuteGetObjectField(instruction);
+            case OpCode.SetObjectField:
+                return ExecuteSetObjectField(instruction, allowReadOnly: false);
+            case OpCode.InitializeObjectField:
+                return ExecuteSetObjectField(instruction, allowReadOnly: true);
+            case OpCode.CreateList:
+                return ExecuteCreateList(instruction);
+            case OpCode.AppendChildren:
+                return ExecuteAppendChildren(instruction);
+            case OpCode.CreateMap:
+                return ExecuteCreateMap(instruction);
+            case OpCode.CreateCollection:
+                if (!TryCreateEmptyCollection((FletValueKind)instruction.Operand, out FletValue createdCollection))
+                {
+                    return Error(
+                        "FLET9032",
+                        "Collection bytecode names a kind that is not a Set, Deque or PriorityQueue.",
+                        instruction.Span);
+                }
+                Push(createdCollection);
+                return null;
+            case OpCode.GetIndex:
+                return ExecuteGetIndex(instruction);
+            case OpCode.SetIndex:
+                return ExecuteSetIndex(instruction);
+            case OpCode.SliceList:
+                return ExecuteSliceList(instruction);
+            case OpCode.GetIterationVersion:
+                return ExecuteGetIterationVersion(instruction);
+            case OpCode.GetIterationCount:
+                return ExecuteGetIterationCount(instruction);
+            case OpCode.GetIterationItem:
+                return ExecuteGetIterationItem(instruction);
+            case OpCode.CheckRangeStep:
+                return ExecuteCheckRangeStep(instruction);
+            case OpCode.GetNativeProperty:
+                return ExecuteNativeMember(instructionPointer, instruction, NativeMemberKind.Property, 0);
+            case OpCode.CallNativeMethod:
+                return ExecuteNativeMember(
+                    instructionPointer, instruction, NativeMemberKind.Method, instruction.Operand2);
+            default:
+                throw new InvalidOperationException(
+                    $"The fast path has no handler for '{instruction.OpCode}'.");
+        }
+    }
+
+    /// <summary>Reads a local of a frame that has captured cells, as <c>LoadLocal</c> does.</summary>
+    private static FletValue ReadLocal(FletValue[] stack, int basePointer, FletReferenceCell?[] cells, int slot) =>
+        cells[slot] is { } cell ? cell.Value : stack[basePointer + slot];
+
+    /// <summary>Writes a local of a frame that has captured cells, as <c>StoreLocal</c> does.</summary>
+    private static void WriteLocal(
+        FletValue[] stack, int basePointer, FletReferenceCell?[] cells, int slot, FletValue value)
+    {
+        if (cells[slot] is { } cell)
+            cell.Value = value;
+        else
+            stack[basePointer + slot] = value;
+    }
+
+    /// <summary><see cref="FletValue.IsTruthy"/>, with the Bool every condition produces tested first.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool IsTruthyFast(in FletValue value) =>
+        value.Kind == FletValueKind.Bool ? value.RawBits != 0 : value.IsTruthy();
+
+    /// <summary>
+    /// Int and Float arithmetic as <c>ExecuteBinary</c> computes it, and String concatenation, when the
+    /// result cannot be an error. False sends the instruction to the reference handler: an overflow, a
+    /// division by zero, a Length, a mixed or non-numeric operand.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryArithmetic(FastOp op, in FletValue left, in FletValue right, out FletValue result)
+    {
+        FletValueKind leftKind = left.Kind;
+        FletValueKind rightKind = right.Kind;
+        if (leftKind == FletValueKind.Integer && rightKind == FletValueKind.Integer)
+        {
+            long a = left.RawBits;
+            long b = right.RawBits;
+            long value;
+            switch (op)
+            {
+                case FastOp.Add:
+                    value = unchecked(a + b);
+                    if (((a ^ value) & (b ^ value)) < 0)
+                        goto Refuse;
+                    break;
+                case FastOp.Subtract:
+                    value = unchecked(a - b);
+                    if (((a ^ b) & (a ^ value)) < 0)
+                        goto Refuse;
+                    break;
+                case FastOp.Multiply:
+                {
+                    long high = Math.BigMul(a, b, out long low);
+                    if (high != low >> 63)
+                        goto Refuse;
+                    value = low;
+                    break;
+                }
+                case FastOp.Divide:
+                    // Zero is an error and -1 can overflow; both are the reference handler's to report.
+                    if (b is 0 or -1)
+                        goto Refuse;
+                    value = a / b;
+                    break;
+                default:
+                    if (b is 0 or -1)
+                        goto Refuse;
+                    value = a % b;
+                    break;
+            }
+            result = FletValue.FromInteger(value);
+            return true;
+        }
+
+        if (leftKind is FletValueKind.Integer or FletValueKind.Float &&
+            rightKind is FletValueKind.Integer or FletValueKind.Float)
+        {
+            double x = leftKind == FletValueKind.Integer ? left.RawBits : left.RawFloat;
+            double y = rightKind == FletValueKind.Integer ? right.RawBits : right.RawFloat;
+            double value;
+            switch (op)
+            {
+                case FastOp.Add:
+                    value = x + y;
+                    break;
+                case FastOp.Subtract:
+                    value = x - y;
+                    break;
+                case FastOp.Multiply:
+                    value = x * y;
+                    break;
+                case FastOp.Divide:
+                    if (y == 0)
+                        goto Refuse;
+                    value = x / y;
+                    break;
+                default:
+                    if (y == 0)
+                        goto Refuse;
+                    value = x % y;
+                    break;
+            }
+            result = FletValue.FromFloat(value);
+            return true;
+        }
+
+        if (op == FastOp.Add && leftKind == FletValueKind.String && rightKind == FletValueKind.String)
+        {
+            result = FletValue.FromString(string.Concat((string)left.RawReference!, (string)right.RawReference!));
+            return true;
+        }
+
+        Refuse:
+        result = default;
+        return false;
+    }
+
+    /// <summary>
+    /// <c>&lt;</c>, <c>&lt;=</c>, <c>&gt;</c> and <c>&gt;=</c> on two numbers, both read as Float exactly as
+    /// <c>ExecuteComparison</c> reads them (so two large Ints compare as their doubles do).
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryCompare(FastOp op, in FletValue left, in FletValue right, out bool result)
+    {
+        FletValueKind leftKind = left.Kind;
+        FletValueKind rightKind = right.Kind;
+        if (leftKind is not (FletValueKind.Integer or FletValueKind.Float) ||
+            rightKind is not (FletValueKind.Integer or FletValueKind.Float))
+        {
+            result = false;
+            return false;
+        }
+
+        double x = leftKind == FletValueKind.Integer ? left.RawBits : left.RawFloat;
+        double y = rightKind == FletValueKind.Integer ? right.RawBits : right.RawFloat;
+        result = op switch
+        {
+            FastOp.Less => x < y,
+            FastOp.LessOrEqual => x <= y,
+            FastOp.Greater => x > y,
+            _ => x >= y
+        };
+        return true;
+    }
+
+    /// <summary>
+    /// <see cref="FletValue.Equals(FletValue)"/> for the operands whose comparison cannot run Froglet code:
+    /// two scalars of one kind, two numbers, or two values of different kinds (never equal unless both are
+    /// numbers). False leaves objects, collections, records and the rest to the reference handler.
+    /// </summary>
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryScalarEquals(in FletValue left, in FletValue right, out bool equal)
+    {
+        FletValueKind leftKind = left.Kind;
+        FletValueKind rightKind = right.Kind;
+        if (leftKind == rightKind)
+        {
+            switch (leftKind)
+            {
+                case FletValueKind.Null:
+                    equal = true;
+                    return true;
+                case FletValueKind.Bool:
+                case FletValueKind.Integer:
+                case FletValueKind.LengthUnit:
+                    equal = left.RawBits == right.RawBits;
+                    return true;
+                case FletValueKind.Float:
+                    equal = left.RawFloat.Equals(right.RawFloat);
+                    return true;
+                case FletValueKind.String:
+                    equal = string.Equals(
+                        (string)left.RawReference!, (string)right.RawReference!, StringComparison.Ordinal);
+                    return true;
+                default:
+                    equal = false;
+                    return false;
+            }
+        }
+
+        if (leftKind is FletValueKind.Integer or FletValueKind.Float &&
+            rightKind is FletValueKind.Integer or FletValueKind.Float)
+        {
+            double x = leftKind == FletValueKind.Integer ? left.RawBits : left.RawFloat;
+            double y = rightKind == FletValueKind.Integer ? right.RawBits : right.RawFloat;
+            equal = x.Equals(y);
+            return true;
+        }
+
+        equal = false;
+        return true;
+    }
+}

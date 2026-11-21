@@ -25,7 +25,7 @@ namespace Froglet.Runtime;
 /// reference with anything else.
 /// </para>
 /// </remarks>
-public readonly struct FletValue : IEquatable<FletValue>
+public readonly partial struct FletValue : IEquatable<FletValue>
 {
     private readonly long _bits;
     private readonly object? _reference;

@@ -55,6 +55,7 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         _nativeMemberCaches = new NativeMemberCacheEntry[module.Instructions.Count];
         _stack = new FletValue[initialStackCapacity];
         _callFrames = new CallFrame[initialCallFrameCapacity];
+        InitializeFastPath();
     }
 
     public bool IsInitialized => _isInitialized;
@@ -255,6 +256,16 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                  instructionPointer < _module.Instructions.Count;
                  instructionPointer++)
             {
+                // The fast path (FletVirtualMachine.Fast.cs) runs what it can prove will succeed and stops at
+                // the first instruction it leaves to this loop, uncounted.
+                if (_fastPathEnabled)
+                {
+                    if (RunFast(ref instructionPointer, ref executedInstructionCount, out FletExecutionResult fastResult))
+                        return fastResult;
+                    if (instructionPointer >= _module.Instructions.Count)
+                        break;
+                }
+
                 Instruction instruction = _module.Instructions[instructionPointer];
                 _currentSourceIndex = instruction.SourceIndex;
                 executedInstructionCount = _executedInstructionCount;
