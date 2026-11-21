@@ -386,6 +386,8 @@ public readonly partial struct FletValue : IEquatable<FletValue>
         FletValueDisplayContext? existing = _activeDisplayContext;
         if (existing is not null)
             return ToDisplayString(existing, depth: 0);
+        if (TryFormatTopLevelScalar(out string? scalar))
+            return scalar;
 
         FletValueDisplayContext context = new();
         _activeDisplayContext = context;

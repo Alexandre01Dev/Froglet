@@ -32,6 +32,38 @@ public readonly partial struct FletValue
         new(FletValueKind.Reference, bits: index, reference: collection,
             auxiliary: (byte)FletReferenceKind.CompactIndex);
 
+    /// <summary>
+    /// The text a fresh display context gives a top-level scalar, without building the context (a context and
+    /// its cycle set were about a hundred bytes on every <c>str(Int)</c>). A scalar visits one element and
+    /// appends one text: the same digits, words, or the string itself while it is within the character limit,
+    /// which these always are except a long String, left to the context to truncate.
+    /// </summary>
+    private bool TryFormatTopLevelScalar([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out string? text)
+    {
+        switch (Kind)
+        {
+            case FletValueKind.Null:
+                text = "null";
+                return true;
+            case FletValueKind.Bool:
+                text = _bits != 0 ? "true" : "false";
+                return true;
+            case FletValueKind.Integer:
+                text = _bits.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            case FletValueKind.Float:
+                text = FloatBits.ToString("G", System.Globalization.CultureInfo.InvariantCulture);
+                return true;
+            case FletValueKind.String
+                when ReferenceText!.Length <= FletValueDisplayContext.MaximumCharacters - "<output-limit>".Length:
+                text = ReferenceText;
+                return true;
+            default:
+                text = null;
+                return false;
+        }
+    }
+
     /// <summary>Whether this is a <see cref="FletReferenceKind.CompactIndex"/> reference.</summary>
     internal bool IsCompactIndexReference =>
         Kind == FletValueKind.Reference && (FletReferenceKind)_auxiliary == FletReferenceKind.CompactIndex;
