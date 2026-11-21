@@ -23,11 +23,23 @@ not imply that every future backend or ecosystem integration is complete.
 - [x] Lexer, parser, syntax tree, diagnostics, bytecode compiler, and bytecode module pipeline
 - [x] Interpolated strings with nested expressions, nested strings/braces, and escaped dollar signs
 - [x] Stack-based bytecode VM with source-mapped runtime failures
-- [x] Async substrate, host-side only: a `Future` value kind compared by identity, `FletFuture` completing
-  exactly once with a `Result`, and `IFletScheduler` plus a queue whose single pass never runs work queued
-  during it and whose drain refuses to spin forever. A continuation is always posted, never run inline, so a
-  program sees the same ordering whether the value was ready or not. No `await`, no async inference and no
-  Froglet surface yet
+- [x] Async substrate: a `Future` value kind compared by identity, `FletFuture` completing exactly once with a
+  `Result`, and `IFletScheduler` plus a queue whose single pass never runs work queued during it and whose drain
+  refuses to spin forever. A continuation is always posted, never run inline, so a program sees the same ordering
+  whether the value was ready or not
+- [x] `Future<T>` in Froglet (A8, spec §10.1): `Future.resolved`, `Future.failed`, `Future.from(fun(complete))`,
+  `then` and `detach`; `Future<T>` writable and covariant; completing twice is `FLET2031`; a Future that fails while
+  nothing observes it fails the run (`FLET2032`)
+- [x] `await` and async functions (A8, spec §10.1): `await` and `async` are contextual; async is inferred from
+  `await` (T becomes `Future<T>`) or declared on functions, methods, lambdas and `on … async` handlers; an ignored
+  Future is `FLET1961`, a warning in gradual code and an error in strict code; diagnostics `FLET1960`–`FLET1972`
+- [x] The AsyncLowerer: async bodies lowered AST to AST into continuation-passing style before bytecode; awaits leave
+  expressions in evaluation order; `if`, `match`, loops (trampolined, no stack growth), `for … in`, `try`/`catch`/
+  `finally`, `defer`, `using`, `?`, `break`, `continue` and `return` keep their meaning across an `await`
+- [x] Continuations on the host scheduler (`FletHostBuilder.UseScheduler`, `FletVirtualMachine.TakeAsyncFailures`),
+  or on the VM's own queue, which every entry point settles before returning under the instruction budget
+- [x] `std.sync` in Froglet (spec §10.2): `Semaphore` with `Permit`s usable with `using`, `Channel` bounded or not,
+  and `for await (item in source)`. VM only: typed IL `FLETIL1407`, native C `FLETC1502`/`FLETC1503`
 - [x] All declared bytecode opcodes have explicit typed-IL handling; typed IL lowers function values, the shared cells
   they capture and function types in signatures (build, call, and module ownership checked), while a function that
   captures as an entry point or a direct-call target, and a function value called with a `ref` argument, intentionally

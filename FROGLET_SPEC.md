@@ -197,8 +197,8 @@ The reference VM applies a default budget of 1,000,000 instructions to each exec
 budget per callback. Exceeding it stops execution with `FLET5001` and preserves the current source location.
 
 `event`, `on`, and `emit` belong to the standalone Froglet language. `game.start`, `game.update`, and
-`game.fixedUpdate` belong to Core rather than the language. `task`, `await`, `wait`, `after`, `every`, `budget`, and
-`at` are reserved syntax whose complete scheduler support may ship in Froglet 0.2.
+`game.fixedUpdate` belong to Core rather than the language. `async` functions and `await` are implemented (§10.1);
+`task`, `wait`, `after`, `every`, `budget`, and `at` are reserved syntax whose scheduler support may ship in Froglet 0.2.
 
 An event contract may have multiple handlers. Synchronous source emission and host dispatch invoke every handler in
 source declaration order. Event payload expressions are evaluated once before dispatch, so adding a handler never
@@ -470,9 +470,13 @@ this super true false null
 Reserved future words are:
 
 ```text
-async await yield task wait after every
+yield task wait after every
 at budget persist state goto enum public
 ```
+
+`async` and `await` were reserved and are now contextual words (§10.1): `await` is an operator when an operand
+follows it on the same line, and `async` is a modifier directly before `fun` or before an event handler's body.
+Anywhere else both remain ordinary identifiers, so programs that used them as names keep compiling.
 
 `match` is contextual: it remains an ordinary identifier except when a parenthesized subject is followed by a
 brace whose first arm begins with a literal or `_` and `=>`. Installed syntax extensions owning `match` take
@@ -1152,6 +1156,116 @@ on player.collision(other) when other.tag == "Enemy" {
 ```
 
 Event descriptors define parameter count, types, delivery phase, and real-time metadata.
+
+### 10.1 Async functions, `Future<T>` and `await`
+
+A `Future<T>` is a value that is not ready yet. It completes exactly once, with a `Result<T, Error>`:
+
+```flet
+fun ready(): Future<Int> { return Future.resolved(42); }
+fun broken(): Future<Int> { return Future.failed(Error("Load", "not found")); }
+fun later(): Future<String> {
+    return Future.from(fun(complete) { pending.add(complete); });   // complete(Ok("done")) when it is
+}
+ready().then(fun(result) { print(result); });                     // Ok(42), after the current code
+```
+
+`Future.resolved(value)` and `Future.failed(error)` build a completed Future. `Future.from(executor)` builds a pending
+one and calls the executor at once with a completer of type `fun(Result<T, Error>): Void`, which may be kept and called
+later; `T` comes from an annotation on the completer, else from the expected type, else `Any`. Completing a Future twice
+is the catchable runtime error `FLET2031`; an exception the executor itself throws propagates to the caller of
+`Future.from`. `future.then(callback)` registers a callback for the `Result<T, Error>`; a lambda that leaves its one
+parameter unannotated receives that type. `future.detach()` lets a Future run without being awaited. `Future` is a
+reserved receiver name the compiler recognizes, as it recognizes `Ok`, `Err` and `Error`; `then` and `detach` are also
+std members, so a receiver typed `Any` reaches them at run time. `Future<T>` is covariant in `T`.
+Diagnostics: `FLET1970` (`Future.failed` without an Error), `FLET1971` (an executor that cannot take the completer),
+`FLET1972` (a `then` callback that cannot take the Result).
+
+**Continuations never run synchronously.** A callback, and the code after an `await`, is always posted to the
+scheduler, even when the Future is already complete, so a program sees one ordering whether a value happened to be
+ready or not. A host that drains its own loop gives it with `FletHostBuilder.UseScheduler`; continuations then run where
+the host drains it, whichever thread completed the Future, and the host collects their failures with
+`FletVirtualMachine.TakeAsyncFailures()`. Without one, the VM keeps a queue of its own, and every entry point
+(`Execute`, `InvokeFunction`, `InvokeEvent`, `InvokeFunctionValue`) runs it to the end before returning, under what
+is left of the instruction budget. A callback that fails makes the run fail with its error, and so does a Future that
+failed while nothing ever observed it (`FLET2032`): an asynchronous error is reported where a synchronous one would be.
+
+**`await`.** `await expression` suspends the enclosing function until the `Future<T>` operand completes, then yields
+its `T`, or throws its error at the point of the `await`. A trailing `?` applies to the awaited value:
+`await load()?` is `(await load())?`. Awaiting something that is not a Future is `FLET1960`.
+
+```flet
+fun loadLevel(path: String): Result<Level, Error> {
+    var text = await files.read(path)?;
+    return Ok(parse(text));
+}
+```
+
+**Async is inferred.** A function, method, local function or lambda is async when it awaits, or when it is declared
+`async` (`async fun ready(): Int { return 1; }`, `async fun() => 3`). An async function declared to return `T` returns
+`Future<T>` to every caller, function value, override and interface check; one that declares nothing returns
+`Future<Any>`. The code before the first `await` runs at once, in the caller; the rest runs on the scheduler. An event
+handler must say so: `on tick() async { ... }`; one that awaits without `async` is `FLET1965`, and a real-time handler
+cannot be async (`FLET1967`). `await` outside a function is `FLET1962` (top-level code and field initializers cannot
+await; wrap the code in a function), in a constructor `FLET1966`, and inside a trailing child block `FLET1963`.
+
+**Ignored Futures.** An expression statement or a `defer` whose value is a Future is `FLET1961`: a warning in the
+gradual edition, an error in strict code. Awaiting it, calling `then` or `detach`, or keeping it in a variable all
+consume it.
+
+**Lowering.** The compiler rewrites each async body, AST to AST, into continuation-passing style before bytecode
+(`AsyncLowerer`), so every construct keeps its meaning across an `await`. Awaits leave their expressions in evaluation
+order: an operand evaluated before an await is saved first, and `&&`, `||`, `??`, `if` and `match` expressions only
+evaluate (and await) the branch they select. `if`, `match` and blocks join their branches in a continuation. `while`
+and `for` become a trampolined recursive closure, so an iteration that does not suspend repeats without growing the
+stack; `for … in` keeps the version-checked iteration of the ordinary loop, and `break` and `continue` keep their
+targets. `try`/`catch`/`finally` route an error raised after an await to the right `catch`, and the `finally` runs
+before whatever was leaving — the next statement, a `return`, an error, a `break` — continues. `defer` and `using`
+are cleanups of the same kind, so a deferred call and a `dispose` run after the awaits of their scope. `?` and
+`return` complete the function's Future. Code that neither awaits nor jumps out through a cleanup is left unchanged.
+A redeclaration that a split at an `await` would otherwise make legal is still `FLET1201`. A variable declared in a
+`try` that awaits is not visible after the `try`.
+
+**`for await`.** `for await (item in source) { ... }` awaits each item of an asynchronous source: anything whose
+`next()` returns a Future of a value with `done` and `value` fields, such as a std.sync `Channel`. It is an `await`,
+so its function is async, and outside a function it is `FLET1962`.
+
+**Backends.** The VM runs async code. Typed IL refuses the future opcodes with `FLETIL1407`, so a module that awaits
+stays on the VM; the native C backend refuses them with `FLETC1502`/`FLETC1503`.
+
+### 10.2 `std.sync`
+
+`std.sync` coordinates async functions that share one thread, with nothing that blocks and nothing that locks: a task
+that has to wait suspends on a Future, and whoever frees what it waits for completes it. It is written in Froglet and
+comes with `std` on every host. Import the types a program uses by name:
+
+```flet
+import std.sync.{ Semaphore, Permit, Channel, Received }
+
+var gate = Semaphore(2);
+fun fetch(url: String) {
+    using var permit = await gate.acquire() {
+        await download(url);       // at most two downloads at once
+    }
+}
+
+var jobs = Channel(capacity: 8);
+fun worker() {
+    for await (job in jobs) { await run(job); }
+}
+```
+
+- `Semaphore(permits)`: `acquire()` is a `Future<Permit>`, at once while a permit is free, otherwise once a holder
+  releases one, first in first out; `tryAcquire()` returns a `Permit?` without waiting; `permits()` and `waiting()`.
+  A `Permit` is `Disposable`: `using` releases it on every way out of its block, awaits and errors included, and
+  releasing it twice releases it once.
+- `Channel()` is unbounded; `Channel(capacity: n)` holds at most `n` values and makes `send` wait while full.
+  `send(value)` hands a value straight to a waiting receiver; `receive()` waits while empty; `next()` yields
+  `Received { value, done }`, which `for await` reads. `close()` ends the waiting receivers, fails the waiting senders
+  with `ChannelClosed` and keeps buffered values readable; after it, `send` fails and `receive` drains, then fails with
+  `ChannelClosed`. `trySend`, `size()` and `isClosed()` never wait.
+
+A `Channel` carries `Any` values until classes can take type parameters, when it becomes `Channel<T>`.
 
 ## 11. Modern Error Handling
 
@@ -2339,8 +2453,8 @@ inferredVariableDecl
 typeFirstVariableDecl
                 = [("var" | "const")], typeRef, IDENTIFIER,
                   "=", expression ;
-functionDecl    = "fun", IDENTIFIER, [typeParameters], "(", [parameters], ")",
-                  [":", typeRef], block ;
+functionDecl    = ["async"], "fun", IDENTIFIER, [typeParameters], "(", [parameters], ")",
+                  [":", typeRef], block ;       (* async is contextual; see §10.1 *)
 externDecl      = "extern", STRING, "fun", IDENTIFIER, "(", [parameters], ")",
                   [":", typeRef], ["as", STRING] ;   (* module scope only; see §14.6 *)
 parameters      = parameter, {",", parameter} ;
@@ -2364,10 +2478,10 @@ block           = "{", separators, {declaration, separators}, "}" ;
 ifStatement     = "if", "(", expression, ")", block,
                   ["else", (ifStatement | block)] ;
 whileStatement  = "while", "(", expression, ")", block ;
-forStatement    = "for", "(", IDENTIFIER, "in", forValue, ")", block ;
+forStatement    = "for", ["await"], "(", IDENTIFIER, "in", forValue, ")", block ;
 forValue        = expression, ["..", expression, ["step", expression]] ;
 eventStatement  = "on", eventPath, ["(", [eventParameters], ")"],
-                  ["when", expression], block ;
+                  ["when", expression], ["async"], block ;
 eventPath       = IDENTIFIER, {".", IDENTIFIER} ;
 eventParameters = IDENTIFIER, {",", IDENTIFIER} ;
 matchStatement  = "match", "(", expression, ")", "{", separators,
@@ -2403,7 +2517,9 @@ comparison      = range, {("<" | "<=" | ">" | ">="), range} ;
 range           = additive, ["..", additive] ;
 additive        = multiplicative, {("+" | "-"), multiplicative} ;
 multiplicative  = unary, {("*" | "/" | "%"), unary} ;
-unary           = [("!" | "+" | "-")], unary | postfix ;
+unary           = [("!" | "+" | "-")], unary | awaitExpr | postfix ;
+awaitExpr       = "await", (awaitExpr | postfix), {"?" | call | memberAccess | indexAccess} ;
+                  (* the operand stops before a trailing "?", which applies to the awaited value *)
 postfix         = primary, {call | memberAccess | indexAccess | sliceAccess | recordWith} ;
 recordWith      = "with", "{", separators,
                   [recordUpdate, {matchSeparator, recordUpdate}, [matchSeparator]], "}" ;
@@ -2432,7 +2548,7 @@ primary         = literal
 ifExpression    = "if", lineBreaks, "(", lineBreaks, expression, lineBreaks, ")",
                   lineBreaks, expression, lineBreaks, "else", lineBreaks, expression ;
 lineBreaks      = {NEWLINE} ;
-anonymousFunction = "fun", "(", [parameters], ")", [":", typeRef], (block | "=>", expression) ;
+anonymousFunction = ["async"], "fun", "(", [parameters], ")", [":", typeRef], (block | "=>", expression) ;
 listLiteral     = "[", [expression, {",", expression}], "]" ;
 mapLiteral      = "{", [mapEntry, {",", mapEntry}], "}" ;
 mapEntry        = mapKey, ":", expression ;
@@ -2638,12 +2754,8 @@ scalar.
 
 - constructor overloads;
 - downloadable packages, version resolution, and re-exports;
-- complete coroutines and `async`/`await`. The host-side substrate exists and is tested — a `Future` value
-  kind, `FletFuture`, and `IFletScheduler` with its queue implementation — and the one rule it fixes is that a
-  continuation never runs on the thread that handed it over, a callback given to an already completed future
-  included. There is no `await`, no async inference and no Froglet-visible way to make a future yet: that
-  surface is **planned, not implemented**, and its naming is open, because the module builder exposes free
-  functions and instance members but neither statics on a type nor namespaces;
+- coroutines beyond `async`/`await` (§10.1): `task`, `after`, `every` and `wait` remain reserved, and async code
+  runs on the VM only (typed IL `FLETIL1407`, native C `FLETC15xx`);
 - generators and `yield`;
 - operator overloading;
 - macros and metaprogramming;
