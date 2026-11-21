@@ -36,9 +36,14 @@ namespace Froglet.Runtime;
 /// instruction goes to the reference loop alone, which fails at the same instruction it always did.
 /// </para>
 /// <para>
-/// Debugger hook point. Setting <see cref="_fastPathEnabled"/> to false sends every instruction through the
-/// reference loop, which then sees each one; a breakpoint can instead replace one entry of the fast array
-/// with <see cref="FastOp.Slow"/>, which costs nothing anywhere else.
+/// Debugger. The reference loop runs the fast path only while no debugger is attached, and the fast path counts
+/// against <c>_instructionTrap</c>, the reference loop's single check point, rather than the raw budget: with a
+/// debugger attached the trap is zero, so not one instruction would run here even without that gate.
+/// </para>
+/// <para>
+/// Drift. Where a fast case does not call the reference method it stands for, its result must still be the
+/// reference loop's: VirtualMachineFastPathTests runs programs, and every corpus program, both ways and compares
+/// how they end. A new opcode, or a reference handler that changes, is caught there.
 /// </para>
 /// </remarks>
 public sealed partial class FletVirtualMachine
@@ -55,7 +60,7 @@ public sealed partial class FletVirtualMachine
 
     /// <summary>
     /// Whether the fast path runs. Off, every instruction goes through the reference loop: the differential
-    /// tests run each program both ways, and a debugger turns it off to see every instruction.
+    /// tests run each program both ways.
     /// </summary>
     internal bool IsFastPathEnabled
     {
@@ -1533,7 +1538,9 @@ public sealed partial class FletVirtualMachine
         int sp = _stackPointer;
         int ip = instructionPointer;
         long count = _executedInstructionCount;
-        long budget = _activeInstructionBudget;
+        // The debugger's trap, which is the budget when no debugger is attached: the fast path stops where the
+        // reference loop's single check point would fire, and leaves that instruction to it.
+        long budget = _instructionTrap;
 
         int bp = 0;
         int localCount = 0;
