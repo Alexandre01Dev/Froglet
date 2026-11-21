@@ -41,6 +41,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             "init" => Init(),
             "check" => await Check(),
             "test" => await Test(),
+            "explain" => Explain(),
             "fmt" or "format" => Format(),
             "add" => await Add(),
             "remove" or "rm" => await Remove(),
@@ -58,7 +59,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private static readonly string[] Commands =
     [
-        "new", "init", "run", "check", "test", "add", "remove", "install", "update", "publish", "search", "list",
+        "new", "init", "run", "check", "test", "explain", "add", "remove", "install", "update", "publish", "search", "list",
         "registry", "help"
     ];
 

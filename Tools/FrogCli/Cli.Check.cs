@@ -39,6 +39,7 @@ internal sealed partial class Cli
         await InstallForFiles(files);
         Stopwatch clock = Stopwatch.StartNew();
         HashSet<string> printed = new(StringComparer.Ordinal);
+        List<Diagnostic> all = [];
         int errors = 0;
         int warnings = 0;
         int failedFiles = 0;
@@ -51,6 +52,7 @@ internal sealed partial class Cli
             List<Diagnostic> fresh = compilation.Diagnostics
                 .Where(diagnostic => printed.Add($"{diagnostic.FilePath}\0{diagnostic.Position}\0{diagnostic.Code}\0{diagnostic.Message}"))
                 .ToList();
+            all.AddRange(fresh);
             int fileErrors = PrintDiagnostics(fresh);
             errors += fileErrors;
             warnings += fresh.Count(diagnostic => diagnostic.Severity == FletDiagnosticSeverity.Warning);
@@ -64,7 +66,7 @@ internal sealed partial class Cli
             Fail(errors == 0
                     ? $"{FrogFormat.Count(failedFiles, "file does", "files do")} not compile"
                     : $"{FrogFormat.Count(errors, "error", "errors")} in {FrogFormat.Count(failedFiles, "file", "files")}",
-                null, (errors == 1 ? "Fix it" : "Fix them") + ", then run frog check again.");
+                null, ExplainHint(all) ?? (errors == 1 ? "Fix it" : "Fix them") + ", then run frog check again.");
             return FailureExitCode;
         }
         Succeed(warnings == 0 ? "Everything compiles" : $"Everything compiles, with {FrogFormat.Count(warnings, "warning", "warnings")}",

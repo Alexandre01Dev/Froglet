@@ -110,7 +110,7 @@ internal sealed partial class Cli
             Console.Out.Flush();
             int errors = PrintDiagnostics(compilation.Diagnostics);
             Fail(errors == 0 ? "Compilation failed" : $"Compilation failed: {FrogFormat.Count(errors, "error", "errors")}",
-                null, "frog check lists every problem of the project without running it.");
+                null, ExplainHint(compilation.Diagnostics) ?? "frog check lists every problem of the project without running it.");
             return FailureExitCode;
         }
         if (compilation.Diagnostics.Count > 0)

@@ -50,6 +50,7 @@ internal sealed partial class Cli
             ("run [file.flet]", "run a file or the project (--vm, --il, --native)"),
             ("check [file.flet…]", "compile without running and show every problem"),
             ("test [file|folder…]", "run the *_test.flet files"),
+            ("explain <code>", "what a diagnostic means, with an example and its fix"),
         ]);
         Section("Dependencies",
         [
@@ -124,6 +125,16 @@ internal sealed partial class Cli
             "",
             $"--max-instructions <n>    the budget of each test ({FrogTestOptions.DefaultInstructionBudget:N0} by default),",
             "                          so that a runaway loop fails instead of hanging.",
+        ]),
+        ["explain"] = ("explain [<code>] [--json]",
+        [
+            "Explains a diagnostic code such as FLET1202 (or just 1202): what it means, how",
+            "to fix it, and for the common codes a program that reports it next to the same",
+            "program fixed. Every code the compiler, the runtime and the backends emit has",
+            "an explanation; without a code, frog explain lists those with examples.",
+            "",
+            "--json   the same as JSON (code, family, stage, reason, help, failing, fixed);",
+            "         without a code, every known code.",
         ]),
         ["fmt"] = ("fmt",
         [
