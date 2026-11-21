@@ -27,12 +27,21 @@ public static class FletPackageLayout
 /// <param name="Integrity"><c>sha256:</c> followed by the lowercase hex SHA-256 of the package archive.</param>
 /// <param name="Froglet">The minimum Froglet language version the package declared, if any.</param>
 /// <param name="Dependencies">Each dependency's name and the exact version it resolved to.</param>
+/// <param name="Capabilities">
+/// What the project granted this package's code (<see cref="FletCapabilities"/> names): the capabilities its
+/// manifest declared when it was added or last allowed. The compiler refuses the package's code beyond them.
+/// </param>
 public sealed record FletLockedLibrary(
     string Name,
     string Version,
     string Integrity,
     string? Froglet,
-    IReadOnlyDictionary<string, string> Dependencies);
+    IReadOnlyDictionary<string, string> Dependencies,
+    IReadOnlyList<string>? Capabilities = null)
+{
+    /// <summary>The granted capabilities, never null, in documented order.</summary>
+    public IReadOnlyList<string> GrantedCapabilities => FletCapabilities.Normalize(Capabilities);
+}
 
 /// <summary>
 /// The <c>frog.lock</c> file: the root ranges the lock was computed from, and every package of the
@@ -96,6 +105,14 @@ public sealed class FletDependencyLock
                 writer.WriteString("integrity", package.Integrity);
                 if (package.Froglet is not null)
                     writer.WriteString("froglet", package.Froglet);
+                // Written only when granted, so the lock of pure packages keeps its exact earlier bytes.
+                if (package.GrantedCapabilities.Count > 0)
+                {
+                    writer.WriteStartArray("capabilities");
+                    foreach (string capability in package.GrantedCapabilities)
+                        writer.WriteStringValue(capability);
+                    writer.WriteEndArray();
+                }
                 writer.WriteStartObject("dependencies");
                 foreach ((string name, string version) in package.Dependencies.OrderBy(pair => pair.Key, StringComparer.Ordinal))
                     writer.WriteString(name, version);
@@ -154,6 +171,18 @@ public sealed class FletDependencyLock
                 string? froglet = entry.TryGetProperty("froglet", out JsonElement frogletElement)
                     ? frogletElement.GetString()
                     : null;
+                List<string> capabilities = [];
+                if (entry.TryGetProperty("capabilities", out JsonElement capabilitiesElement))
+                {
+                    Expect(capabilitiesElement.ValueKind == JsonValueKind.Array, $"capabilities of '{name}' must be an array");
+                    foreach (JsonElement capability in capabilitiesElement.EnumerateArray())
+                    {
+                        string? text = capability.ValueKind == JsonValueKind.String ? capability.GetString() : null;
+                        Expect(FletCapabilities.IsKnown(text), $"unknown capability '{text ?? capability.ToString()}' for '{name}'");
+                        Expect(!capabilities.Contains(text!, StringComparer.Ordinal), $"'{name}' is granted '{text}' twice");
+                        capabilities.Add(text!);
+                    }
+                }
                 Dictionary<string, string> dependencies = new(StringComparer.Ordinal);
                 if (entry.TryGetProperty("dependencies", out JsonElement dependenciesElement))
                 {
@@ -166,7 +195,8 @@ public sealed class FletDependencyLock
                         Expect(dependencies.TryAdd(dependency.Name, pinned), $"'{name}' depends twice on '{dependency.Name}'");
                     }
                 }
-                packages.Add(new FletLockedLibrary(name, version, integrity, froglet, dependencies));
+                packages.Add(new FletLockedLibrary(name, version, integrity, froglet, dependencies,
+                    capabilities.Count == 0 ? null : FletCapabilities.Normalize(capabilities)));
             }
 
             foreach (FletLockedLibrary package in packages)

@@ -22,18 +22,28 @@ public sealed class FletCompilation
     public static FletCompilation Create(SourceText text) =>
         new(SyntaxTree.Parse(text));
 
-    public FletCompilationResult Compile(FletHost host)
+    public FletCompilationResult Compile(FletHost host) => Compile(host, asPackage: false);
+
+    /// <summary>
+    /// Compiles a library project the way the projects that install it will: its own code held to the
+    /// capabilities its manifest declares — none without a <c>capabilities</c> line (FLET1736). <c>frog publish</c>
+    /// runs this, so a package that reaches more than it declares is never published.
+    /// </summary>
+    public FletCompilationResult CompileAsPackage(FletHost host) => Compile(host, asPackage: true);
+
+    private FletCompilationResult Compile(FletHost host, bool asPackage)
     {
         ArgumentNullException.ThrowIfNull(host);
 
         FletProjectManifest? manifest = null;
         IReadOnlyList<FletProviderModuleInfo>? providerModules = null;
-        FletCompilationResult result = CompileCore(host, ref manifest, ref providerModules);
+        FletCompilationResult result = CompileCore(host, asPackage, ref manifest, ref providerModules);
         return result.WithProject(manifest, SyntaxTree.IsStrict, providerModules);
     }
 
     private FletCompilationResult CompileCore(
         FletHost host,
+        bool asPackage,
         ref FletProjectManifest? manifest,
         ref IReadOnlyList<FletProviderModuleInfo>? providerModules)
     {
@@ -61,7 +71,7 @@ public sealed class FletCompilation
 
             projectSettings = manifest is null
                 ? FletProjectSettings.WithDefaultStandardLibrary(SyntaxTree.Text)
-                : FletProjectSettings.FromManifest(manifest, installed);
+                : FletProjectSettings.FromManifest(manifest, installed, holdProjectToCapabilities: asPackage);
         }
         else
         {

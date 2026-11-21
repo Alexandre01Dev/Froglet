@@ -1,10 +1,20 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Froglet.ProjectSystem;
 
 namespace Froglet.Packages;
 
 /// <summary>Everything a registry knows about one package: one entry per published version.</summary>
-public sealed record FrogPackageIndex(string Name, IReadOnlyList<FrogPublishedVersion> Versions)
+/// <param name="Name">The package name.</param>
+/// <param name="Versions">Every published version, oldest first.</param>
+/// <param name="Owners">
+/// The publishers allowed to publish new versions, recorded by a registry with tokens when the name is first
+/// published; null or empty on an open registry, where anyone may.
+/// </param>
+public sealed record FrogPackageIndex(
+    string Name,
+    IReadOnlyList<FrogPublishedVersion> Versions,
+    IReadOnlyList<string>? Owners = null)
 {
     /// <summary>The highest non-yanked release version, or the highest version at all.</summary>
     public FrogPublishedVersion? Latest =>
@@ -19,7 +29,10 @@ public sealed record FrogPackageIndex(string Name, IReadOnlyList<FrogPublishedVe
 /// <summary>
 /// One published version as the registry index describes it. The index carries the dependency
 /// ranges so resolution never downloads an archive; <see cref="Integrity"/> is the SHA-256 of the
-/// exact archive bytes, checked again after every download.
+/// exact archive bytes, checked again after every download. Every field after <see cref="Yanked"/> was added
+/// later and is optional, so older indexes still read: <see cref="Capabilities"/> and <see cref="Upstream"/> come
+/// from the archive's manifest (and the installer checks them against it), <see cref="Publisher"/> and
+/// <see cref="PublishedAt"/> are stamped by the registry, never taken from the archive.
 /// </summary>
 public sealed record FrogPublishedVersion(
     string Version,
@@ -32,14 +45,24 @@ public sealed record FrogPublishedVersion(
     IReadOnlyList<string>? NativePlatforms = null,
     long Size = 0,
     DateTimeOffset? PublishedAt = null,
-    bool Yanked = false)
+    bool Yanked = false,
+    IReadOnlyList<string>? Capabilities = null,
+    string? Publisher = null,
+    IReadOnlyList<FrogUpstream>? Upstream = null)
 {
+    /// <summary>The declared capabilities, never null, in documented order.</summary>
+    [JsonIgnore]
+    public IReadOnlyList<string> DeclaredCapabilities => FletCapabilities.Normalize(Capabilities);
+
     [JsonIgnore]
     public Extensions.FletSemanticVersion SemanticVersion =>
         Extensions.FletSemanticVersion.TryParse(Version, out Extensions.FletSemanticVersion parsed)
             ? parsed
             : throw new FormatException($"Invalid version '{Version}'.");
 }
+
+/// <summary>Where a repackaged package's code comes from: the upstream source and its version.</summary>
+public sealed record FrogUpstream(string Url, string Version);
 
 /// <summary>One search result: a package and its latest version.</summary>
 public sealed record FrogSearchHit(
@@ -78,9 +101,46 @@ internal static class FrogJson
     public static byte[] Serialize(FrogRegistryError error) =>
         Normalize(JsonSerializer.SerializeToUtf8Bytes(error, FrogJsonContext.Default.FrogRegistryError));
 
-    public static FrogPackageIndex ReadIndex(ReadOnlySpan<byte> json) =>
-        JsonSerializer.Deserialize(json, FrogJsonContext.Default.FrogPackageIndex) ??
-        throw new FrogPackageException("Empty package index.");
+    /// <summary>
+    /// Reads an index from a registry, which frog does not trust to be well formed: anything the resolver and the
+    /// lock would choke on — a missing list, a version that is not SemVer, an integrity that is not a SHA-256, an
+    /// invalid dependency name, an unknown capability — is a <see cref="FrogPackageException"/>, never a crash.
+    /// </summary>
+    public static FrogPackageIndex ReadIndex(ReadOnlySpan<byte> json)
+    {
+        FrogPackageIndex index;
+        try
+        {
+            index = JsonSerializer.Deserialize(json, FrogJsonContext.Default.FrogPackageIndex) ??
+                throw new FrogPackageException("Empty package index.");
+        }
+        catch (Exception exception) when (exception is NotSupportedException or InvalidOperationException or ArgumentException or FormatException)
+        {
+            throw new JsonException("The package index is malformed: " + exception.Message, exception);
+        }
+        Validate(index);
+        return index;
+    }
+
+    private static void Validate(FrogPackageIndex index)
+    {
+        if (!FletPackageMetadata.IsValidName(index.Name) || index.Versions is null)
+            throw new FrogPackageException("A package index from the registry is malformed: no valid name or version list.");
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        foreach (FrogPublishedVersion? version in index.Versions)
+        {
+            string what = $"The index of '{index.Name}' from the registry is malformed";
+            if (version is null || !FletPackageMetadata.TryParseVersion(version.Version, out _) || !seen.Add(version.Version))
+                throw new FrogPackageException($"{what}: a version is missing, repeated or not SemVer.");
+            if (version.Integrity is null || !FletDependencyLock.IsIntegrity(version.Integrity))
+                throw new FrogPackageException($"{what}: {version.Version} has no valid sha256 integrity.");
+            if (version.Dependencies is null || version.Dependencies.Any(pair =>
+                    !FletPackageMetadata.IsValidName(pair.Key) || pair.Value is null))
+                throw new FrogPackageException($"{what}: {version.Version} has invalid dependencies.");
+            if (version.Capabilities?.Any(capability => !FletCapabilities.IsKnown(capability)) == true)
+                throw new FrogPackageException($"{what}: {version.Version} declares an unknown capability.");
+        }
+    }
 
     public static FrogSearchHit[] ReadHits(ReadOnlySpan<byte> json) =>
         JsonSerializer.Deserialize(json, FrogJsonContext.Default.FrogSearchHitArray) ?? [];
@@ -121,3 +181,9 @@ public class FrogPackageException : Exception
 
 /// <summary>Publishing a name and version the registry already holds: published versions are immutable.</summary>
 public sealed class FrogPublishConflictException(string message, string? hint = null) : FrogPackageException(message, hint);
+
+/// <summary>
+/// A publish the registry refuses on principle rather than for a malformed archive: the name belongs to another
+/// owner, or it is one edit away from someone else's package (typosquatting). The HTTP status is 403.
+/// </summary>
+public sealed class FrogPublishForbiddenException(string message, string? hint = null) : FrogPackageException(message, hint);

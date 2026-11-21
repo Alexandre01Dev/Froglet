@@ -64,6 +64,9 @@ public sealed class FrogFolderRegistry : IFrogRegistry
 
     public string Location => Root;
 
+    /// <summary>The clock publish times are stamped with; tests set it to publish "in the past".</summary>
+    public Func<DateTimeOffset> Clock { get; init; } = () => DateTimeOffset.UtcNow;
+
     private string PackageFolder(string name) => Path.Combine(Root, "packages", name);
 
     private string IndexPath(string name) => Path.Combine(PackageFolder(name), "index.json");
@@ -115,7 +118,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
             {
                 index = FrogJson.ReadIndex(File.ReadAllBytes(indexPath));
             }
-            catch (System.Text.Json.JsonException)
+            catch (Exception exception) when (exception is System.Text.Json.JsonException or FrogPackageException)
             {
                 continue;
             }
@@ -156,9 +159,21 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     /// <summary>Case- and accent-insensitive folding, so "meteo" finds "Météo".</summary>
     internal static string Fold(string text) => FrogText.Fold(text);
 
-    public async Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default)
+    /// <summary>Publishes from this machine: a folder registry has no tokens, so the publisher is anonymous.</summary>
+    public Task<FrogPublishedVersion> PublishAsync(byte[] archive, string? token, CancellationToken cancellationToken = default) =>
+        PublishAsAsync(archive, publisher: null, cancellationToken);
+
+    /// <summary>
+    /// Publishes <paramref name="archive"/> on behalf of <paramref name="publisher"/> — the owner of the token the
+    /// server checked, or null for an anonymous publish (a folder, or a server without tokens). A new name is
+    /// owned by its first publisher; only owners publish later versions; and a new name confusable with someone
+    /// else's package (<see cref="FrogNames.AreConfusable"/>) is refused. Anonymous publishers are all one
+    /// owner: on an open registry anyone may publish any version anyway, so neither rule can mean more there.
+    /// </summary>
+    public async Task<FrogPublishedVersion> PublishAsAsync(byte[] archive, string? publisher,
+        CancellationToken cancellationToken = default)
     {
-        FrogPublishedVersion published = Describe(archive, out string name);
+        FrogPublishedVersion published = Describe(archive, out string name) with { Publisher = publisher, PublishedAt = Clock() };
         await WriteGate.WaitAsync(cancellationToken).ConfigureAwait(false);
         try
         {
@@ -170,16 +185,65 @@ public sealed class FrogFolderRegistry : IFrogRegistry
                     "Raise the version in froglet.fletproj (the 'version' line), then publish again.");
             }
 
+            if (index is { Owners.Count: > 0 } && (publisher is null || !index.Owners.Contains(publisher, StringComparer.Ordinal)))
+            {
+                throw new FrogPublishForbiddenException(
+                    $"'{name}' belongs to {string.Join(", ", index.Owners)}: only its owners publish new versions.",
+                    "Publish under another name, or ask an owner of the package.");
+            }
+
+            if (index is null)
+            {
+                foreach (FrogPackageIndex other in AllIndexes())
+                {
+                    if (!FrogNames.AreConfusable(name, other.Name) || IsSameOwner(publisher, other))
+                        continue;
+                    throw new FrogPublishForbiddenException(
+                        $"'{name}' is too close to the existing package '{other.Name}', which belongs to someone else: " +
+                        "a reader could take one for the other.",
+                        "Choose a name that differs by more than one letter.");
+                }
+            }
+
             Directory.CreateDirectory(PackageFolder(name));
             WriteAtomically(ArchivePath(name, published.Version), archive);
             List<FrogPublishedVersion> versions = [.. index?.Versions ?? [], published];
             versions.Sort((left, right) => left.SemanticVersion.CompareTo(right.SemanticVersion));
-            WriteAtomically(IndexPath(name), FrogJson.Serialize(new FrogPackageIndex(name, versions)));
+            IReadOnlyList<string>? owners = index?.Owners ?? (publisher is null ? null : [publisher]);
+            WriteAtomically(IndexPath(name), FrogJson.Serialize(new FrogPackageIndex(name, versions, owners)));
             return published;
         }
         finally
         {
             WriteGate.Release();
+        }
+    }
+
+    private static bool IsSameOwner(string? publisher, FrogPackageIndex other) =>
+        other.Owners is not { Count: > 0 } owners
+            ? publisher is null
+            : publisher is not null && owners.Contains(publisher, StringComparer.Ordinal);
+
+    private IEnumerable<FrogPackageIndex> AllIndexes()
+    {
+        string packages = Path.Combine(Root, "packages");
+        if (!Directory.Exists(packages))
+            yield break;
+        foreach (string folder in Directory.EnumerateDirectories(packages))
+        {
+            string indexPath = Path.Combine(folder, "index.json");
+            if (!File.Exists(indexPath))
+                continue;
+            FrogPackageIndex? index;
+            try
+            {
+                index = FrogJson.ReadIndex(File.ReadAllBytes(indexPath));
+            }
+            catch (Exception exception) when (exception is System.Text.Json.JsonException or FrogPackageException)
+            {
+                continue;
+            }
+            yield return index;
         }
     }
 
@@ -190,7 +254,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
     public static FrogPublishedVersion Describe(byte[] archive, out string name)
     {
         string text = FrogArchive.ReadManifestText(archive);
-        FrogArchive.ListEntries(archive);
+        IReadOnlyList<string> entries = FrogArchive.ListEntries(archive);
         FletProjectManifestResult result = FletProjectManifest.ParsePackageManifest(text);
         if (!result.IsSuccess)
         {
@@ -202,6 +266,7 @@ public sealed class FrogFolderRegistry : IFrogRegistry
         if (package.Name is null || package.Version is null)
             throw new FrogPackageException("A published package must declare 'name' and 'version' in froglet.fletproj.");
         name = package.Name;
+        FrogPublishRules.Validate(package, entries);
         return new FrogPublishedVersion(
             package.Version.ToString(),
             FrogArchive.Integrity(archive),
@@ -216,7 +281,12 @@ public sealed class FrogFolderRegistry : IFrogRegistry
                 : package.NativeLibraries.Select(library => library.Platform).Distinct(StringComparer.Ordinal)
                     .Order(StringComparer.Ordinal).ToArray(),
             archive.LongLength,
-            DateTimeOffset.UtcNow);
+            // Stamped here, never read from the archive: the cooldown trusts the registry's clock, not the publisher.
+            DateTimeOffset.UtcNow,
+            Capabilities: package.Capabilities.Count == 0 ? null : package.Capabilities,
+            Upstream: package.Upstreams.Count == 0
+                ? null
+                : package.Upstreams.Select(upstream => new FrogUpstream(upstream.Url, upstream.Version)).ToArray());
     }
 
     private static void WriteAtomically(string path, byte[] bytes)

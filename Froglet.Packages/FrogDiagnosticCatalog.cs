@@ -159,13 +159,16 @@ public static class FrogDiagnosticCatalog
                 "a missing body, a misplaced constructor, a private or unknown member.",
                 "Follow the declaration rules the message states.", compile),
             "15" => (Families.Project, "A line of froglet.fletproj is not understood, or the package metadata (name, " +
-                "version, dependency, native) is invalid.",
+                "version, dependency, native, capabilities, upstream) is invalid.",
                 "Fix the manifest line the message points at; frog help init shows a valid manifest.", compile),
             "16" => (Families.Features, "A 'feature' authorization or a 'use' activation in the source does not match " +
                 "what the host installed.", "Authorize the feature in the manifest, or remove the 'use' line.", compile),
-            "17" => (Families.Packages, "A package cannot be resolved or is not installed: frog.lock and .frog/packages do " +
-                "not match the manifest, or a language extension is invalid.",
-                "Run frog install; import only packages listed as 'dependency' in the manifest.", compile),
+            "17" => (Families.Packages, "A package cannot be resolved or is not installed (frog.lock and .frog/packages do " +
+                "not match the manifest), its code reaches more than the capabilities it declares and frog.lock grants it " +
+                "(net, fs, process, env, ffi), or a language extension is invalid.",
+                "Run frog install; import only packages listed as 'dependency' in the manifest. A package lists what its " +
+                "code reaches in its own froglet.fletproj ('capabilities net'), and frog install asks before granting more.",
+                compile),
             "18" => (Families.Externs, "An extern (C) function declaration, or a strict-mode rule, is not respected.",
                 "Follow the message: an extern needs a library name and no body, and strict mode needs explicit types.",
                 compile),

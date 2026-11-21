@@ -137,7 +137,7 @@ internal static class FletProjectManifestLoader
     {
         "include", "feature", "package", "startup", "edition",
         "name", "version", "froglet", "description", "license", "author", "repository", "keywords",
-        "dependency", "native", "registry"
+        "dependency", "native", "registry", "capabilities", "upstream"
     };
 
     private static Dictionary<string, object?> RunDirectiveProviders(

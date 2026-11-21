@@ -261,6 +261,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         name text
         version {version}
         froglet 0.1
+        license MIT
         description Small text helpers
         keywords text bracket
         include std
@@ -274,6 +275,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         name json
         version {version}
         froglet 0.1
+        license MIT
         include std
         dependency text {textRange}
         """, ("json.flet", """

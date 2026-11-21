@@ -38,7 +38,14 @@ public sealed class FrogHttpRegistry : IFrogRegistry, IDisposable
         if (response.StatusCode == HttpStatusCode.NotFound)
             return null;
         byte[] body = await Read(response, cancellationToken);
-        return FrogJson.ReadIndex(body);
+        try
+        {
+            return FrogJson.ReadIndex(body);
+        }
+        catch (System.Text.Json.JsonException exception)
+        {
+            throw new FrogPackageException($"{Location} sent an unreadable index for '{name}'.", exception);
+        }
     }
 
     public async Task<byte[]> DownloadAsync(string name, string version, CancellationToken cancellationToken = default)
