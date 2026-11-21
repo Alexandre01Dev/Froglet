@@ -321,6 +321,8 @@ typedef struct FrogletFieldCheck {
 typedef struct FrogletFieldSlot {
     uint16_t offset;
     uint8_t kind;
+    /* For FROGLET_RECORD, the record held inline at this offset, as its value struct; NULL for a scalar. */
+    const struct FrogletRecordDef *record;
 } FrogletFieldSlot;
 
 struct FrogletRecordDef {
@@ -330,8 +332,8 @@ struct FrogletRecordDef {
     /*
      * Zero and NULL mean the uniform layout: fields are FrogletValue, in the flexible array. A typed layout
      * gives the cell's total size and where each field sits. Only records whose every field is a
-     * non-nullable scalar get one today, which is what makes their release trivial — there is nothing in
-     * such a cell to release.
+     * non-nullable scalar, or a non-nullable record with a typed layout of its own held inline, get one,
+     * which is what makes their release trivial — there is nothing in such a cell to release.
      */
     uint16_t cell_size;
     const FrogletFieldSlot *slots;
@@ -800,8 +802,24 @@ static inline FrogletValue froglet_record_new(
  * offsets are aligned, but punning a char* into an int64_t* is the kind of thing the optimiser is entitled
  * to act on, and every compiler folds a fixed-size memcpy into the load or store it is.
  */
-static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const FrogletFieldSlot *slot) {
-    const char *base = (const char *)record + slot->offset;
+/*
+ * A record held inline in another, read out as a cell of its own: what a generic reader — one that does not
+ * know the field's C type — gets for it. The emitted code never comes here for a field it knows, since it
+ * reads the inline struct directly. A cell is the only thing a uniform value can be, so this allocates; and
+ * since no status reaches a field read, running out of memory reads as null, which every typed consumer then
+ * refuses with its own code.
+ */
+static inline FrogletValue froglet_inline_record_read(const FrogletRecordDef *definition, const char *payload) {
+    FrogletStatus status = FROGLET_OK;
+    FrogletValue cell = froglet_record_new_bare(definition, &status);
+    if (froglet_failed(&status))
+        return froglet_null();
+    memcpy((char *)froglet_as_record(cell) + sizeof(FrogletRecordHeader), payload,
+        froglet_cell_size(definition) - sizeof(FrogletRecordHeader));
+    return cell;
+}
+
+static inline FrogletValue froglet_slot_read_at(const char *base, const FrogletFieldSlot *slot) {
     switch (slot->kind) {
         case FROGLET_INTEGER: {
             int64_t value;
@@ -834,9 +852,15 @@ static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const 
         FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_UINT64, uint64_t, froglet_from_i64, int64_t)
         FROGLET_SLOT_READ_WIDTH(FROGLET_SLOT_FLOAT32, float, froglet_from_f64, double)
 #undef FROGLET_SLOT_READ_WIDTH
+        case FROGLET_RECORD:
+            return froglet_inline_record_read(slot->record, base);
         default:
             return froglet_null();
     }
+}
+
+static inline FrogletValue froglet_slot_read(const FrogletRecord *record, const FrogletFieldSlot *slot) {
+    return froglet_slot_read_at((const char *)record + slot->offset, slot);
 }
 
 static inline void froglet_slot_write(
@@ -874,6 +898,11 @@ static inline void froglet_slot_write(
         FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_UINT64, uint64_t, froglet_as_i64)
         FROGLET_SLOT_WRITE_WIDTH(FROGLET_SLOT_FLOAT32, float, froglet_as_f64)
 #undef FROGLET_SLOT_WRITE_WIDTH
+        case FROGLET_RECORD:
+            /* The field's contract was checked before this: the value is a cell of exactly this record. */
+            memcpy(base, (const char *)froglet_as_record(value) + sizeof(FrogletRecordHeader),
+                froglet_cell_size(slot->record) - sizeof(FrogletRecordHeader));
+            break;
         default:
             break;
     }
@@ -1167,6 +1196,31 @@ static inline double froglet_to_f64(FrogletValue value) {
     return value.kind == FROGLET_INTEGER ? (double)froglet_as_i64(value) : froglet_as_f64(value);
 }
 
+static inline bool froglet_equals(FrogletValue left, FrogletValue right);
+
+/*
+ * Two typed payloads of the same record, compared slot by slot where they lie: an inline record is walked in
+ * place rather than read out into a cell. The Float rule is the interpreter's — NaN equals NaN, and the two
+ * zeroes are equal — which is why this is not a memcmp.
+ */
+FROGLET_MAYBE_UNUSED static bool froglet_typed_payload_equals(
+        const FrogletRecordDef *definition, const char *a, const char *b) {
+    for (int32_t index = 0; index < definition->field_count; index++) {
+        const FrogletFieldSlot *slot = &definition->slots[index];
+        size_t at = slot->offset - sizeof(FrogletRecordHeader);
+        if (slot->kind == FROGLET_RECORD) {
+            if (!froglet_typed_payload_equals(slot->record, a + at, b + at))
+                return false;
+            continue;
+        }
+        /* Every scalar slot, whatever its width, is read out as the uniform value the interpreter would
+         * compare: an Int32 widened to an Int, a Float32 to a Float. */
+        if (!froglet_equals(froglet_slot_read_at(a + at, slot), froglet_slot_read_at(b + at, slot)))
+            return false;
+    }
+    return true;
+}
+
 static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
     while (true) {
         /* An Integer and a Float of the same magnitude are equal in Froglet: FletValue.Equals compares two
@@ -1203,17 +1257,11 @@ static inline bool froglet_equals(FrogletValue left, FrogletValue right) {
         if (definition != b->header.definition)
             return false;
 
-        /* A typed cell holds scalars, so there is no nesting to walk: compare each field through its slot,
-         * which keeps the Float rules — NaN equals NaN here, and the two zeroes are equal. */
-        if (definition->slots != NULL) {
-            for (int32_t index = 0; index < definition->field_count; index++) {
-                if (!froglet_equals(
-                        froglet_slot_read(a, &definition->slots[index]),
-                        froglet_slot_read(b, &definition->slots[index])))
-                    return false;
-            }
-            return true;
-        }
+        /* A typed cell holds scalars and inline records: compare them where they lie, which keeps the
+         * Float rules — NaN equals NaN here, and the two zeroes are equal — and allocates nothing. */
+        if (definition->slots != NULL)
+            return froglet_typed_payload_equals(definition,
+                (const char *)a + sizeof(FrogletRecordHeader), (const char *)b + sizeof(FrogletRecordHeader));
 
         for (int32_t index = 1; index < a->header.field_count; index++) {
             if (!froglet_equals(a->fields[index], b->fields[index]))
