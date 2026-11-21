@@ -1,0 +1,3 @@
+List<String> inventory = ["key", "potion"];
+var slot = 3;
+print("Picked " + inventory[slot]);

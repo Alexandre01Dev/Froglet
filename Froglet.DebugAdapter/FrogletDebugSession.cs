@@ -256,9 +256,9 @@ public sealed class FrogletDebugSession
         }
 
         Console.Write(noDebug
-            ? $"Froglet: running {target!.Description} on the virtual machine, without the debugger.\n"
-            : $"Froglet: running {target!.Description} on the virtual machine (VM). The debugger always drives " +
-              "the VM: the IL and native C tiers are not used in a debugging session.\n");
+            ? $"Froglet: {target!.Description} runs on the VM, without the debugger.\n"
+            : $"Froglet: {target!.Description} runs on the VM (debugging always uses the VM, never the IL or " +
+              "native C tier).\n");
         Console.Flush();
 
         _channel.SendResponse(request);
@@ -466,25 +466,35 @@ public sealed class FrogletDebugSession
         FletDebugFrame frame = Lookup<FletDebugFrame>(arguments["frameId"]?.GetValue<int>() ?? 0);
         IReadOnlyList<FletDebugVariable> locals = frame.GetLocals();
         IReadOnlyList<FletDebugVariable> globals = frame.GetGlobals();
-        JsonArray scopes =
-        [
-            new JsonObject
-            {
-                ["name"] = frame.IsModule ? "Module locals" : "Locals",
-                ["presentationHint"] = "locals",
-                ["variablesReference"] = Allocate(new VariableList(locals)),
-                ["namedVariables"] = locals.Count,
-                ["expensive"] = false
-            },
-            new JsonObject
-            {
-                ["name"] = "Globals",
-                ["variablesReference"] = Allocate(new VariableList(globals)),
-                ["namedVariables"] = globals.Count,
-                ["expensive"] = false
-            }
-        ];
+        JsonArray scopes = [];
+        if (frame.IsModule)
+        {
+            // A script's top-level variables are what its author thinks of as its locals: one scope, open first,
+            // with the block-scoped variables and the module variables declared so far.
+            IReadOnlyList<FletDebugVariable> variables = [.. locals, .. globals];
+            scopes.Add(Scope("Module", "locals", variables));
+        }
+        else
+        {
+            scopes.Add(Scope("Locals", "locals", locals));
+            scopes.Add(Scope("Globals", null, globals));
+        }
+
         _channel.SendResponse(request, new JsonObject { ["scopes"] = scopes });
+    }
+
+    private JsonObject Scope(string name, string? hint, IReadOnlyList<FletDebugVariable> variables)
+    {
+        JsonObject scope = new()
+        {
+            ["name"] = name,
+            ["variablesReference"] = Allocate(new VariableList(variables)),
+            ["namedVariables"] = variables.Count,
+            ["expensive"] = false
+        };
+        if (hint is not null)
+            scope["presentationHint"] = hint;
+        return scope;
     }
 
     private void Variables(JsonObject request, JsonObject arguments)

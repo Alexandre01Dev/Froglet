@@ -49,7 +49,7 @@ public sealed class DebugAdapterTests : IDisposable
 
         editor.Request("launch", new JsonObject { ["program"] = file });
         editor.WaitForEvent("initialized");
-        Assert.Contains("on the virtual machine (VM)", editor.ConsoleText());
+        Assert.Contains("runs on the VM (debugging always uses the VM", editor.ConsoleText());
 
         JsonObject breakpoints = editor.Request("setBreakpoints", new JsonObject
         {

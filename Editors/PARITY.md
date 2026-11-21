@@ -157,3 +157,32 @@ Preuve : `./gradlew test` → **86 tests, 0 échec** ; `./gradlew buildPlugin` p
 `froglet-jetbrains-0.9.0.zip`. Le SDK Rider 2025.3 est bien téléchargé et la compilation passe.
 
 **Non prouvé** : aucune capture dans un Rider lancé. Cet environnement n'a pas d'affichage.
+
+---
+
+## Debugging (Debug Adapter Protocol)
+
+The debugger is one server, `froglet debug` (`Froglet.DebugAdapter`, started by `Tools/FrogletCli`), speaking the
+Debug Adapter Protocol on stdin/stdout and always driving the program on the bytecode VM. Each editor only needs a
+DAP client pointed at it.
+
+| Editor | State |
+|---|---|
+| VS Code | `contributes.debuggers` (type `froglet`), `contributes.breakpoints`, launch snippets, F5 on a `.flet` without `launch.json`, dotted-name hovers (`src/froglet-debug.js`). Verified end to end in VS Code 1.147 by `Editors/VSCode/test/e2e/run-debug-e2e.sh`. |
+| Neovim | No plugin code: `nvim-dap` accepts any stdio adapter; the guide's Debugging page gives the configuration. Not verified here. |
+| JetBrains | **No run configuration ships.** See below. |
+
+### JetBrains: why there is no debug run configuration
+
+The brief was to add one *if the plugin's LSP4IJ supports DAP*. The plugin does not use LSP4IJ: it uses the
+platform's own LSP API, `com.intellij.platform.lsp` (decision recorded above). That API covers the Language Server
+Protocol only; it has no Debug Adapter Protocol client, so there is nothing for a run configuration to hand
+`froglet debug` to. Writing a DAP client inside the plugin (XDebugger process, breakpoint types, a session bridge)
+would be a project of its own.
+
+LSP4IJ, by contrast, has its own DAP client, with a generic "Debug Adapter Protocol" run configuration. That
+changes the picture under the same condition the LSP decision already names: if the plugin moves to LSP4IJ, a
+Froglet debug run configuration becomes a small descriptor around `froglet debug`. Until then, a user who installs
+LSP4IJ next to this plugin can configure its generic DAP run configuration with the command `froglet debug` (or
+`dotnet <path>/FrogletCli.dll debug`) and a launch request `{"type": "froglet", "request": "launch", "program":
+"<file.flet>"}`. Neither path was verified in this environment, which has no JetBrains IDE session to drive.

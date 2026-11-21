@@ -118,6 +118,14 @@ produce `FLET5001` when exceeded, reset for every root invocation, and leave the
 unchanged. All 51 Froglet bytecode opcodes are IL-capable; remaining gaps are hot reload, source-mapped IL errors,
 persistent caching, AOT emission, and stricter mixed VM/IL fallback policy.
 
+## Debug a Froglet file
+
+The plugin ships no debug run configuration. Froglet's debugger is a Debug Adapter Protocol server
+(`froglet debug`), and the plugin talks to its language server through the platform's LSP API, which has no DAP
+client. `Editors/PARITY.md` (section "Debugging") explains the decision and what would change it; in short, a user
+who also installs LSP4IJ can point its generic "Debug Adapter Protocol" run configuration at `froglet debug`.
+VS Code debugs Froglet out of the box.
+
 ## Build and test
 
 The plugin targets Rider/IntelliJ Platform build 253 and Java 21. To use an installed Rider and avoid downloading an

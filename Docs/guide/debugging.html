@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="Debugging Froglet programs: breakpoints, stepping, variables, watches and runtime errors, in VS Code and any Debug Adapter Protocol client.">
+  <title>Debugging Froglet</title>
+  <link rel="stylesheet" href="styles.css">
+  <script src="guide.js" defer></script>
+  <style>
+    .shot {
+      margin: 1.4rem 0 1.6rem;
+      max-width: 100%;
+    }
+    .shot img {
+      display: block;
+      width: 100%;
+      height: auto;
+      border: 1px solid var(--line);
+      border-radius: var(--radius);
+    }
+    .shot figcaption {
+      margin-top: 0.5rem;
+      color: var(--muted, inherit);
+      font-size: 0.88rem;
+      max-width: 73ch;
+    }
+  </style>
+</head>
+<body>
+  <a class="skip-link" href="#contenu">Skip to the main content</a>
+
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="wordmark" href="index.html" aria-label="Froglet, language guide">
+        <span class="wordmark-mark" aria-hidden="true">F</span>
+        <span>Froglet <span class="wordmark-sub">Debugging</span></span>
+      </a>
+      <a class="reference-link" href="index.html">Language guide <span aria-hidden="true">↗</span></a>
+      <form class="search-form" role="search">
+        <label class="visually-hidden" for="guide-search">Search this page</label>
+        <input id="guide-search" type="search" placeholder="Search this page…" autocomplete="off" aria-describedby="search-help">
+        <span id="search-help" class="search-hint"><kbd>/</kbd> search <kbd>Esc</kbd> clear</span>
+      </form>
+    </div>
+    <p id="search-status" class="search-status" role="status" aria-live="polite"></p>
+  </header>
+
+  <div class="page-layout">
+    <aside class="sidebar" aria-label="Page navigation">
+      <details class="contents" open>
+        <summary>On this page <span class="chapter-count">8 sections</span></summary>
+        <nav aria-label="Contents">
+          <ol>
+            <li><a href="#start">Start a session</a></li>
+            <li><a href="#breakpoints">Breakpoints</a></li>
+            <li><a href="#stepping">Stepping</a></li>
+            <li><a href="#variables">Variables</a></li>
+            <li><a href="#watch">Watch and hover</a></li>
+            <li><a href="#errors">Runtime errors</a></li>
+            <li><a href="#editors">Other editors</a></li>
+            <li><a href="#how">How it works</a></li>
+          </ol>
+        </nav>
+      </details>
+    </aside>
+
+    <main id="contenu" tabindex="-1">
+      <header class="guide-intro">
+        <p class="eyebrow">Tools · debugger</p>
+        <h1>Stop the program, look inside, step on.</h1>
+        <p class="intro-copy">Froglet ships a debugger for its bytecode VM: breakpoints by line, step in, over and out, pause, the call stack with typed locals, expandable records, lists, maps and objects, read-only watch expressions, and a stop on every uncaught runtime error. It speaks the Debug Adapter Protocol, so VS Code drives it out of the box and any DAP client can.</p>
+        <div class="intro-meta">
+          <span class="badge badge-live">Delivered</span>
+          <span>VS Code verified end to end</span>
+        </div>
+        <div class="quick-links">
+          <a class="quick-link primary" href="#start">Debug a file <span aria-hidden="true">↓</span></a>
+          <a class="quick-link" href="index.html">Back to the language guide <span aria-hidden="true">↗</span></a>
+        </div>
+      </header>
+
+      <section class="chapter" id="start" data-chapter>
+        <p class="chapter-index">01 / Start a session</p>
+        <h2>Debug a file or a project</h2>
+        <p>In VS Code, with the Froglet extension installed, open a <code>.flet</code> file and press <kbd>F5</kbd>. Without a <code>launch.json</code>, the extension debugs the file in the active editor. To keep a configuration, use <strong>Run › Add Configuration…</strong> and pick <em>Froglet: Debug the current file</em> or <em>Froglet: Debug a project</em>:</p>
+        <pre><code class="language-json">{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "type": "froglet",
+      "request": "launch",
+      "name": "Debug Froglet file",
+      "program": "${file}",
+      "stopOnEntry": false
+    },
+    {
+      "type": "froglet",
+      "request": "launch",
+      "name": "Debug Froglet project",
+      "program": "${workspaceFolder}/froglet.fletproj"
+    }
+  ]
+}</code></pre>
+        <p><code>program</code> is a <code>.flet</code> file, a <code>froglet.fletproj</code>, or a project folder. A project runs like <code>frog run</code> does: the module initializer of its startup file, then the startup function or event the manifest names. <code>maxInstructions</code> sets an instruction budget per execution; by default there is none, because <strong>Pause</strong> stops a runaway loop. <strong>Run Without Debugging</strong> (<kbd>Ctrl</kbd>+<kbd>F5</kbd>) runs the same program with no debugger attached.</p>
+        <p>The adapter is the Froglet CLI's <code>debug</code> command. The extension finds it through the <code>froglet.debug.adapterPath</code> setting, then the <code>FROGLET_DAP</code> variable, then <code>froglet</code> on the <code>PATH</code>, then a build of this repository (<code>dotnet build Tools/FrogletCli</code>).</p>
+      </section>
+
+      <section class="chapter" id="breakpoints" data-chapter>
+        <p class="chapter-index">02 / Breakpoints</p>
+        <h2>Breakpoints, conditions and log points</h2>
+        <p>Click in the gutter to set a breakpoint. The program stops before the statement on that line runs. A line with no statement — blank, a comment, a <code>fun</code> header — moves its breakpoint to the next line that has one, and the gutter shows where it landed. A loop's header line stops on every iteration; two statements on one line stop once.</p>
+        <p>Right-click a breakpoint to edit it:</p>
+        <ul>
+          <li><strong>Expression</strong>: stop only when it is true, for example <code>i == 7</code>. It is evaluated like a watch, so it cannot call anything.</li>
+          <li><strong>Hit count</strong>: <code>3</code>, <code>&gt;= 3</code>, <code>&lt; 10</code> or <code>% 2</code>.</li>
+          <li><strong>Log message</strong>: print to the Debug Console instead of stopping. Parts in braces are evaluated: <code>sum = {sum}</code>.</li>
+        </ul>
+        <figure class="shot">
+          <img src="images/debug-1-breakpoint-variables.png" width="1600" height="1000" alt="VS Code paused on line 13 of main.flet, inside Player.move. The Variables view shows this expanded with its fields name, score and position, position expanded to x and y, then the parameters dx and dy. The call stack lists Player.move and (module).">
+          <figcaption>Paused at a breakpoint in a method. <code>this</code> and its record field <code>position</code> are expanded; the call stack shows the caller's line.</figcaption>
+        </figure>
+      </section>
+
+      <section class="chapter" id="stepping" data-chapter>
+        <p class="chapter-index">03 / Stepping</p>
+        <h2>Step over, into and out</h2>
+        <p><strong>Step Over</strong> (<kbd>F10</kbd>) runs to the next statement of the current function, or of its caller once it returns. <strong>Step Into</strong> (<kbd>F11</kbd>) also enters calls to Froglet functions, methods, constructors and function values. <strong>Step Out</strong> (<kbd>Shift</kbd>+<kbd>F11</kbd>) runs until the function returns and stops at the caller's next statement. <strong>Pause</strong> stops a running program at its next statement.</p>
+        <p>Steps move statement by statement: a stop is always at the start of a statement, never in the middle of an expression. Stepping past the last statement of an execution stops at the next Froglet code that runs, such as a project's startup function or an event handler.</p>
+        <figure class="shot">
+          <img src="images/debug-2-step-and-watch.png" width="1600" height="1000" alt="VS Code paused on line 14 after a step. The new local target holds Point(x: 2.5, y: -1.0), and the Watch view shows this.position.x + dx = 2.5.">
+          <figcaption>After <kbd>F10</kbd>: <code>target</code> is now in scope, and a watch expression added from the editor selection (<strong>Add to Watch</strong>).</figcaption>
+        </figure>
+      </section>
+
+      <section class="chapter" id="variables" data-chapter>
+        <p class="chapter-index">04 / Variables</p>
+        <h2>What the Variables view shows</h2>
+        <p>A function frame has two scopes. <strong>Locals</strong> lists <code>this</code> in a method, the parameters, the local variables in scope at that point, and, in a closure, the variables it captured. <strong>Globals</strong> lists the module's top-level variables. The module's own frame, <code>(module)</code>, shows a single <strong>Module</strong> scope with the top-level variables declared so far.</p>
+        <p>Each value shows its Froglet type: the declared one when the source gives it (<code>List&lt;Int&gt;</code>, <code>Point</code>), the runtime one otherwise. Records, objects, lists, maps, sets, deques, priority queues, enum payloads, errors and closures expand. Objects show their fields rather than calling <code>toString</code>, because running a user's method while the program is stopped could change it.</p>
+      </section>
+
+      <section class="chapter" id="watch" data-chapter>
+        <p class="chapter-index">05 / Watch and hover</p>
+        <h2>Expressions without side effects</h2>
+        <p>Watch expressions, hovers, the Debug Console and breakpoint conditions are evaluated against the selected frame by a read-only evaluator. It accepts names, literals, field access (<code>player.position.x</code>), indexing (<code>scores[1]</code>, <code>scores[-1]</code>, <code>names["ada"]</code>), <code>length</code> and <code>isEmpty</code>, arithmetic, comparisons, <code>&amp;&amp;</code>, <code>||</code>, <code>!</code>, <code>??</code>, <code>?.</code> and string interpolation.</p>
+        <p>It refuses anything that could change the program: calls of any kind (functions, methods, constructors), assignments, anonymous functions, <code>throw</code>, and list or map literals. A refused expression says why, for example <em>Calls are not allowed in an expression the debugger evaluates: they could change the program.</em> Objects compare by identity in <code>==</code> for the same reason: structural equality would run their <code>equals</code>.</p>
+        <p>Hovering a name evaluates the dotted path that ends at it: hovering <code>x</code> in <code>player.position.x</code> shows the field, not a variable called <code>x</code>.</p>
+        <figure class="shot">
+          <img src="images/debug-3-hover.png" width="1600" height="1000" alt="A debug hover over target in the editor shows Point(x: 2.5, y: -1.0), expanded to x = 2.5 and y = -1.0.">
+          <figcaption>A hover on a record, expanded in place.</figcaption>
+        </figure>
+      </section>
+
+      <section class="chapter" id="errors" data-chapter>
+        <p class="chapter-index">06 / Runtime errors</p>
+        <h2>Stop where an error is raised</h2>
+        <p>With <strong>Uncaught errors</strong> checked in the Breakpoints view (the default), the program stops on any runtime error no <code>catch</code> handles — <code>FLET2xxx</code>, <code>FLET3xxx</code>, a <code>throw</code> — exactly where it was raised, with every frame still there to inspect. <strong>All errors</strong> also stops on errors a <code>catch</code> will handle. Continuing from an uncaught error ends the program, which prints the error and exits with code 2.</p>
+        <figure class="shot">
+          <img src="images/debug-4-uncaught-error.png" width="1600" height="1000" alt="VS Code stopped on line 3 of crash.flet with the exception widget: Exception has occurred: FLET2501, List index must be an Int within bounds. The Module scope shows inventory and slot = 3.">
+          <figcaption>An out-of-bounds index stops on the expression that raised it; the module's variables explain why.</figcaption>
+        </figure>
+      </section>
+
+      <section class="chapter" id="editors" data-chapter>
+        <p class="chapter-index">07 / Other editors</p>
+        <h2>Any Debug Adapter Protocol client</h2>
+        <p>The adapter is <code>froglet debug</code> (or <code>dotnet Tools/FrogletCli/bin/Debug/net10.0/FrogletCli.dll debug</code>), speaking DAP on standard input and output. With <a href="https://github.com/mfussenegger/nvim-dap">nvim-dap</a>, for example (not verified on this branch):</p>
+        <pre><code class="language-lua">local dap = require("dap")
+dap.adapters.froglet = { type = "executable", command = "froglet", args = { "debug" } }
+dap.configurations.froglet = {
+  { type = "froglet", request = "launch", name = "Debug Froglet file", program = "${file}" },
+}</code></pre>
+        <p>The JetBrains plugin ships no debug run configuration: it reaches the language server through the platform's LSP API, which has no DAP client. LSP4IJ has one; a user who installs it can point its generic “Debug Adapter Protocol” run configuration at <code>froglet debug</code>. <code>Editors/PARITY.md</code> records the decision and what would change it.</p>
+      </section>
+
+      <section class="chapter" id="how" data-chapter>
+        <p class="chapter-index">08 / How it works</p>
+        <h2>Always the VM, and free when detached</h2>
+        <p>A debugging session always runs the program on the bytecode VM, the reference tier; the typed IL and native C tiers have no debugger hooks, and the Debug Console says so when the session starts.</p>
+        <p>The compiler records, next to the bytecode, where each statement starts, which slot holds which named variable over which instructions, and the names a closure captured. The VM never reads that table. Its dispatch loop already compared an instruction counter with the instruction budget before each instruction; that comparison is now the debugger's only check point. Without a debugger the threshold is the budget, so the loop does exactly what it did; with one attached the threshold is zero, so every instruction passes through the debugger.</p>
+        <div class="table-scroll">
+          <table class="status-table">
+            <caption>Cost of the hooks with no debugger attached: ns per VM instruction, 80 interleaved samples per kernel, both builds loaded in one process (2026-11-21, Apple Silicon, other work running).</caption>
+            <thead><tr><th scope="col">Comparison</th><th scope="col">Paired median difference</th><th scope="col">Difference of the minimums</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">Baseline against an identical copy (noise)</th><td>−0.4 % to +1.3 %</td><td>−0.2 % to +2.0 %</td></tr>
+              <tr><th scope="row">Hooks compiled in, detached, against the baseline</th><td>+0.4 % to +1.1 %</td><td>−1.2 % to +1.9 %</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <p>The four kernels were a loop over module variables, a loop over locals, a call-heavy loop and a loop building records and lists. The difference stays inside the spread of two identical builds.</p>
+        <ul class="source-links">
+          <li><a href="../../Froglet/Debugging/FletDebugger.cs">Froglet/Debugging — breakpoints, stepping, inspection, evaluator</a></li>
+          <li><a href="../../Froglet.DebugAdapter/FrogletDebugSession.cs">Froglet.DebugAdapter — the DAP server</a></li>
+          <li><a href="../../Editors/VSCode/test/e2e/run-debug-e2e.sh">The VS Code end-to-end check that produced these screenshots</a></li>
+        </ul>
+      </section>
+
+      <footer class="site-footer">
+        <p>Screenshots from VS Code 1.147 running <code>Editors/VSCode/test/e2e/debug-demo</code>.</p>
+        <p><a href="#contenu">Back to top</a> · <a href="index.html">Language guide</a></p>
+      </footer>
+    </main>
+  </div>
+</body>
+</html>
