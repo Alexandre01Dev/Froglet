@@ -1137,6 +1137,10 @@ public static class IlDynamicOperations
         public FletValue CreateListOwning(FletValue[] ownedValues) =>
             FletValue.FromList(FletList.Adopt(_nextIdentity++, ownedValues));
 
+        /// <summary>A list of Ints over an array the caller gives up, drawing its identity as any list does.</summary>
+        public FletValue CreateIntegerList(long[] ownedValues) =>
+            FletValue.FromList(FletList.AdoptIntegers(_nextIdentity++, ownedValues));
+
         public FletValue CreateMap(IReadOnlyList<FletValue> values)
         {
             List<KeyValuePair<FletValue, FletValue>> entries = new(values.Count / 2);

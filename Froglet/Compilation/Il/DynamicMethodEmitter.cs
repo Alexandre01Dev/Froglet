@@ -505,6 +505,14 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.LoadElement)));
                 EmitConversion(il, IlValueType.Dynamic, state.Stack[^1].ElementType);
                 break;
+            case FletOpCode.StoreReference or FletOpCode.StoreReferenceDiscard
+                when state.Stack[^2].IsElementReference && IsInt64(state.Stack[^1]):
+                il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.StoreElementInt64)));
+                if (instruction.OpCode == FletOpCode.StoreReference)
+                    EmitConversion(il, IntType(), state.Stack[^2].ElementType);
+                else
+                    il.Emit(OpCodes.Pop);
+                break;
             case FletOpCode.StoreReference or FletOpCode.StoreReferenceDiscard when state.Stack[^2].IsElementReference:
                 EmitConversion(il, state.Stack[^1], state.Stack[^2].ElementType);
                 EmitConversion(il, state.Stack[^2].ElementType, IlValueType.Dynamic);
@@ -754,6 +762,13 @@ internal sealed partial class DynamicMethodEmitter(
                 state = BoxNominalOperands(il, instruction, state, force: true);
                 EmitObjectFieldStore(il, instruction, state, GetNextStackType(function, instructionIndex));
                 break;
+            case FletOpCode.CreateList when instruction.Operand > 0 &&
+                                             state.Stack.Skip(state.Stack.Count - instruction.Operand).All(IsInt64):
+                EmitIntegerArray(il, instruction.Operand);
+                il.Emit(OpCodes.Ldsfld, contextField);
+                EmitSwapTwo(il, typeof(long[]), typeof(int));
+                il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.CreateIntegerList)));
+                break;
             case FletOpCode.CreateList:
                 EmitDynamicArray(il, state, instruction.Operand);
                 il.Emit(OpCodes.Ldsfld, contextField);
@@ -776,6 +791,11 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateCollection)));
                 break;
             case FletOpCode.GetIndex:
+                if (IsInt64(state.Stack[^1]) && IsInt64(GetNextStackType(function, instructionIndex)))
+                {
+                    il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.GetInt64)));
+                    break;
+                }
                 if (IsInt64(state.Stack[^1]))
                 {
                     il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.GetIndex)));
@@ -803,8 +823,9 @@ internal sealed partial class DynamicMethodEmitter(
                     IlCollectionOperations.Method(nameof(IlCollectionOperations.GetIterationCount)));
                 break;
             case FletOpCode.GetIterationItem:
-                EmitIterationItem(il, state);
-                EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
+                EmitIterationItem(il, state, IsInt64(GetNextStackType(function, instructionIndex)));
+                if (!IsInt64(GetNextStackType(function, instructionIndex)))
+                    EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CheckRangeStep:
                 if (state.Stack[^1].IsDynamic)
@@ -1100,6 +1121,11 @@ internal sealed partial class DynamicMethodEmitter(
     /// </summary>
     private static void EmitSetIndex(ILGenerator il, FlowState state, IlValueType resultType)
     {
+        if (IsInt64(state.Stack[^1]) && IsInt64(state.Stack[^2]) && IsInt64(resultType))
+        {
+            il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.SetInt64)));
+            return;
+        }
         EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
         LocalBuilder value = il.DeclareLocal(typeof(FletValue));
         il.Emit(OpCodes.Stloc, value);
@@ -1138,7 +1164,7 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SliceList)));
     }
 
-    private static void EmitIterationItem(ILGenerator il, FlowState state)
+    private static void EmitIterationItem(ILGenerator il, FlowState state, bool asInt64)
     {
         EmitConversion(il, state.Stack[^1], IntType());
         LocalBuilder version = il.DeclareLocal(typeof(long));
@@ -1148,7 +1174,9 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Stloc, index);
         il.Emit(OpCodes.Ldloc, index);
         il.Emit(OpCodes.Ldloc, version);
-        il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.GetIterationItem)));
+        il.Emit(OpCodes.Call, IlCollectionOperations.Method(asInt64
+            ? nameof(IlCollectionOperations.GetIterationInt64)
+            : nameof(IlCollectionOperations.GetIterationItem)));
     }
 
     private void EmitNativeProperty(ILGenerator il, Instruction instruction, FieldBuilder contextField)
@@ -1428,6 +1456,26 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldstr, module.Sources[instruction.SourceIndex].FilePath);
         il.Emit(OpCodes.Ldc_I4, instruction.Span.Start);
         il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
+    }
+
+    /// <summary>Gathers the Ints on top of the stack into a <c>long[]</c>, the first one at index 0.</summary>
+    private static void EmitIntegerArray(ILGenerator il, int count)
+    {
+        LocalBuilder[] values = new LocalBuilder[count];
+        for (int index = count - 1; index >= 0; index--)
+        {
+            values[index] = il.DeclareLocal(typeof(long));
+            il.Emit(OpCodes.Stloc, values[index]);
+        }
+        il.Emit(OpCodes.Ldc_I4, count);
+        il.Emit(OpCodes.Newarr, typeof(long));
+        for (int index = 0; index < count; index++)
+        {
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Ldc_I4, index);
+            il.Emit(OpCodes.Ldloc, values[index]);
+            il.Emit(OpCodes.Stelem_I8);
+        }
     }
 
     private static void EmitDynamicArray(ILGenerator il, FlowState state, int count)

@@ -518,6 +518,34 @@ public sealed class IlTypedRepresentationTests
         set.add(3);
         print(str(set) + " " + str(set.length));
         """)]
+    [InlineData("""
+        List<Any> xs = [];
+        xs.add(1);
+        xs.add(2);
+        xs.add("three");
+        xs[0] = 4.5;
+        print(str(xs) + " " + str(xs.length));
+        List<Int> ys = [1, 2, 3];
+        ys.add(4);
+        ys[0] = 10;
+        ys[1] += 5;
+        print(str(ys) + " " + str(ys.pop()) + " " + str(ys));
+        var zs = [1, "a", 2];
+        print(str(zs));
+        List<Int> big = [];
+        Int i = 0;
+        while (i < 100) {
+            big.add(i);
+            i += 1;
+        }
+        Int s = 0;
+        for (v in big) { s += v; }
+        print(str(s) + " " + str(big[99]) + " " + str(big[-1]));
+        print(str(big == big) + " " + str([1, 2] == [1, 2]));
+        List<Float> fs = [1.5, 2.5];
+        fs.add(3);
+        print(str(fs));
+        """)]
     public void Collections_AgreeWithTheVm(string source) => AssertSameAsVm(source);
 
     [Theory]
@@ -545,6 +573,38 @@ public sealed class IlTypedRepresentationTests
         (_, string? vmCode) = RunVm(source);
         Assert.Equal(code, vmCode);
         AssertSameAsVm(source);
+    }
+
+    /// <summary>
+    /// A List of Ints is held as longs: building, rewriting and iterating one allocates what a
+    /// <c>List&lt;long&gt;</c> does, and storing anything else in it moves it to the general form, invisibly.
+    /// </summary>
+    [Fact]
+    public void IntLists_GrowLikeAListOfLong()
+    {
+        const string source = """
+            fun kernel(iterations: Int): Int {
+                List<Int> values = [];
+                Int index = 0;
+                while (index < iterations) {
+                    values.add(index % 97);
+                    index += 1;
+                }
+                Int total = 0;
+                for (value in values) { total += value; }
+                return total;
+            }
+            """;
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileFunction("kernel");
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        Func<long, long> kernel = il.Function!.CreateDelegate<Func<long, long>>();
+        Assert.Equal(RunVmKernel(compilation, host, 4096), kernel(4096));
+        long allocated = Allocated(() => kernel(4096));
+        // 4 + 8 + ... + 4096 longs, the list and its iteration: well under the 24 bytes a FletValue element takes.
+        Assert.True(allocated < 4096 * 8 * 3, $"A List<Int> of 4096 elements allocated {allocated} bytes.");
     }
 
     /// <summary>A long-lived object whose methods read and write its fields allocates nothing per call.</summary>

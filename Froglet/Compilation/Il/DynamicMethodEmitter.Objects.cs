@@ -607,10 +607,14 @@ internal sealed partial class DynamicMethodEmitter
         il.Emit(OpCodes.Ldloc, receiver);
         EmitConversion(il, receiverType, IlValueType.Dynamic);
         il.Emit(OpCodes.Ldloc, argument);
-        EmitConversion(il, argumentType, IlValueType.Dynamic);
+        bool int64 = add && IsInt64(argumentType);
+        if (!int64)
+            EmitConversion(il, argumentType, IlValueType.Dynamic);
         if (add)
         {
-            il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.TryListAdd)));
+            il.Emit(OpCodes.Call, IlCollectionOperations.Method(int64
+                ? nameof(IlCollectionOperations.TryListAddInt64)
+                : nameof(IlCollectionOperations.TryListAdd)));
             il.Emit(OpCodes.Brfalse, slow);
             il.Emit(OpCodes.Ldnull);
             EmitConversion(il, IlValueType.Null, result);
