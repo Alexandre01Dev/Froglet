@@ -890,8 +890,10 @@ internal sealed partial class CFunctionEmitter
     /// The receiver check the virtual machine makes before a field access: the value must be an instance of a
     /// class compatible with the one the instruction names (FLET2401).
     /// </summary>
-    private void EmitObjectReceiverCheck(string receiver, int classId)
+    private void EmitObjectReceiverCheck(string receiver, int classId, int receiverDepth = -1)
     {
+        if (IsThisOf(receiverDepth, classId))
+            return;
         IReadOnlyList<FletClass> members = objects!.ConcreteClassesOf(module.Classes[classId]);
         string test = members.Count == 1
             ? $"froglet_is_object_of({receiver}, &{CObjectModel.ClassDefinitionName(members[0].Id)})"
@@ -943,7 +945,7 @@ internal sealed partial class CFunctionEmitter
         if (!TryPeek(state, depth - 1, out string? receiver, out reason))
             return false;
         receiver = ObjectReceiver(receiver!);
-        EmitObjectReceiverCheck(receiver!, definition.Id);
+        EmitObjectReceiverCheck(receiver!, definition.Id, depth - 1);
         string cType = CObjectModel.TryGetClassFieldCType(module, field)!;
         string access = ObjectFieldLvalue(receiver!, definition.Id, fieldIndex, cType);
         if (cType.StartsWith("flet_struct_", StringComparison.Ordinal))
@@ -1077,7 +1079,7 @@ internal sealed partial class CFunctionEmitter
         if (!TryPeek(state, receiverDepth, out string? receiver, out reason))
             return null;
         receiver = ObjectReceiver(receiver!);
-        EmitObjectReceiverCheck(receiver!, definition.Id);
+        EmitObjectReceiverCheck(receiver!, definition.Id, receiverDepth);
         string cType = CObjectModel.TryGetClassFieldCType(module, field)!;
         if (cType.StartsWith("flet_struct_", StringComparison.Ordinal))
         {
@@ -1689,15 +1691,18 @@ internal sealed partial class CFunctionEmitter
             allWithName.All(definition => candidates.Contains(definition)))
         {
             // Every class the receiver can be runs the same function: a direct call, after the check the
-            // virtual machine's dispatch amounts to.
-            string test = candidates.Count == 1
-                ? $"froglet_is_object_of({receiver}, &{CObjectModel.ClassDefinitionName(candidates[0].Id)})"
-                : $"froglet_is_instance({receiver}, &{objects!.UseClassSet(staticClass)})";
-            _body.Append("    if (!").Append(test).AppendLine(") {");
-            _body.Append("        froglet_fail(status, FROGLET_NO_METHOD, \"Class has no method '")
-                .Append(methodName).AppendLine("'.\");");
-            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
-            _body.AppendLine("    }");
+            // virtual machine's dispatch amounts to — which `this` has already passed (IsThisOf).
+            if (!IsThisOf(receiverDepth, staticClass.Id))
+            {
+                string test = candidates.Count == 1
+                    ? $"froglet_is_object_of({receiver}, &{CObjectModel.ClassDefinitionName(candidates[0].Id)})"
+                    : $"froglet_is_instance({receiver}, &{objects!.UseClassSet(staticClass)})";
+                _body.Append("    if (!").Append(test).AppendLine(") {");
+                _body.Append("        froglet_fail(status, FROGLET_NO_METHOD, \"Class has no method '")
+                    .Append(methodName).AppendLine("'.\");");
+                _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+                _body.AppendLine("    }");
+            }
             return TryEmitCallResult(index, state, receiverDepth, representative,
                 $"{calleeName(representative)}({receiver}, {rest}status)", out reason);
         }
@@ -1712,5 +1717,76 @@ internal sealed partial class CFunctionEmitter
         string pointerType = $"{returnType} (*)({string.Join(", ", parameterTypes!)}, FrogletStatus *)";
         return TryEmitCallResult(index, state, receiverDepth, representative,
             $"(({pointerType}){method})({receiver}, {rest}status)", out reason);
+    }
+
+    /// <summary>
+    /// Whether the receiver at <paramref name="depth"/> is this method's <c>this</c> and is known to be an instance of
+    /// class <paramref name="classId"/>, so the check a field access or a direct call would make is already made.
+    /// </summary>
+    /// <remarks>
+    /// A method's body only ever runs on a receiver that passed its caller's dispatch: the virtual machine finds the
+    /// function on the receiver's own class, so the receiver is an instance of the class that declares the method or
+    /// of a subclass inheriting it, and every C call site checks exactly that first (TryEmitObjectMethodCall), as do
+    /// the hooks the runtime calls on an instance of their class. So in a method that never writes its <c>this</c>,
+    /// a value lent from that local is an instance of every class from the declaring one up its base chain. The
+    /// profile of the ecs kernel had these checks at a tenth of its time.
+    /// </remarks>
+    private bool IsThisOf(int depth, int classId)
+    {
+        if (depth < 0 || !IsBorrowed(depth) || !_loanRoots.TryGetValue(depth, out int root) || root != 0 ||
+            MethodOwner is not { } owner)
+            return false;
+        for (FletClass? current = owner; current is not null;
+             current = current.BaseClassId is { } baseId ? module.Classes[baseId] : null)
+        {
+            if (current.Id == classId)
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>The class whose method or constructor this function is, when its local 0 is a <c>this</c> it never writes.</summary>
+    private FletClass? MethodOwner => _methodOwnerKnown ? _methodOwner : ComputeMethodOwner();
+
+    private FletClass? _methodOwner;
+    private bool _methodOwnerKnown;
+
+    private FletClass? ComputeMethodOwner()
+    {
+        _methodOwnerKnown = true;
+        if (_function.Parameters.Count == 0 || _function.Parameters[0].Name != "this" ||
+            _function.CapturedLocals.Contains(0))
+            return null;
+        for (int index = _function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            if (module.Instructions[index] is { OpCode: OpCode.StoreLocal or OpCode.CreateLocalReference, Operand: 0 })
+                return null;
+        }
+        foreach (FletClass definition in module.Classes)
+        {
+            if (definition.IsStruct || definition.IsInterface)
+                continue;
+            bool declares = definition.Constructor?.FunctionId == functionId;
+            foreach (FletMethod method in definition.Methods)
+                declares |= method.FunctionId == functionId;
+            if (declares)
+            {
+                // A method a subclass inherits is listed on it too: the declaring class is the most basic one.
+                if (_methodOwner is null || IsAncestor(definition, _methodOwner))
+                    _methodOwner = definition;
+            }
+        }
+        return _methodOwner;
+    }
+
+    private bool IsAncestor(FletClass candidate, FletClass of)
+    {
+        for (FletClass? current = of; current is not null;
+             current = current.BaseClassId is { } baseId ? module.Classes[baseId] : null)
+        {
+            if (current.Id == candidate.Id)
+                return true;
+        }
+        return false;
     }
 }

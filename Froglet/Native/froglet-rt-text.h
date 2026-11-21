@@ -1449,12 +1449,8 @@ typedef struct FrogletMap {
  */
 FROGLET_MAYBE_UNUSED static const int32_t froglet_map_no_index[1] = { FROGLET_MAP_EMPTY };
 
-/* A probe's expected outcome: lookups mostly find their key, on the first slot they read. */
-#if defined(__GNUC__) || defined(__clang__)
-#define FROGLET_LIKELY(condition) __builtin_expect(!!(condition), 1)
-#else
-#define FROGLET_LIKELY(condition) (condition)
-#endif
+/* A probe's expected outcome — lookups mostly find their key, on the first slot they read — is said with
+   FROGLET_LIKELY, defined at the top of froglet-rt.h. */
 
 static inline FrogletMap *froglet_as_map(FrogletValue value) { return (FrogletMap *)value.payload.reference; }
 

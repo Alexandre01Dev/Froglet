@@ -1686,8 +1686,10 @@ internal sealed partial class CFunctionEmitter(
             reason ??= UnsupportedList("an iteration version that is not an Int");
             return false;
         }
-        // native-objects: in a loop nothing in which can change a list, the version cannot have moved.
-        if (!IsQuietIteration(index, instruction))
+        // native-objects: in a loop nothing in which can change a list, the version cannot have moved. Nor can it
+        // between a loop's header test and the element read right after it (IsCheckedByLoopHeader).
+        bool checkedByHeader = instruction.OpCode == OpCode.GetIterationItem && IsCheckedByLoopHeader(index);
+        if (!checkedByHeader && !IsQuietIteration(index, instruction))
         {
             _body.Append("    if ((int64_t)").Append(ListOf(list!)).Append("->version != ").Append(version).AppendLine(") {");
             _body.AppendLine("        froglet_fail(status, FROGLET_LIST_MODIFIED, \"A collection cannot be modified while it is being iterated.\");");
@@ -1707,8 +1709,12 @@ internal sealed partial class CFunctionEmitter(
             reason ??= UnsupportedList("an iteration index that is not an Int");
             return false;
         }
-        string slot = EmitListSlot(index, list!, position!, "FROGLET_ITERATION_INDEX",
-            "Collection bytecode contains an invalid iteration index.");
+        // The header just tested `index < count` and the index is the loop's own counter, which starts at 0: it
+        // is in bounds, and the read needs no check.
+        string slot = checkedByHeader && IsLoopCounterRead(index - 2)
+            ? position!
+            : EmitListSlot(index, list!, position!, "FROGLET_ITERATION_INDEX",
+                "Collection bytecode contains an invalid iteration index.");
         return TryPushElement(index, listDepth, list!, slot, element!, out reason);
     }
 
@@ -1826,7 +1832,7 @@ internal sealed partial class CFunctionEmitter(
     /// </summary>
     private void EmitTouch(int index, string list, int? loanRoot)
     {
-        if (loanRoot is { } local && _loops.InnermostCalm(index) is { } loop && loop.FoldedTouches.Contains(local))
+        if (loanRoot is { } local && _loops.InnermostFolding(index, local) is { } loop)
         {
             string flag = TouchFlagName(loop, local);
             Declare(flag, "bool", owned: false);
@@ -2252,14 +2258,18 @@ internal sealed partial class CFunctionEmitter(
                 operandCType == CValueModel.TryGetCType(module, Effective(state, depth - 1)) &&
                 CValueModel.TryGetHelperSuffix(operandCType) is { } typedSuffix)
             {
-                string typed = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
-                        OpCode.Add or OpCode.Subtract or OpCode.Multiply
+                bool plainOperator = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
+                    OpCode.Add or OpCode.Subtract or OpCode.Multiply;
+                string typed = plainOperator
                     ? $"{dynamicLeft} {(instruction.OpCode == OpCode.Add ? "+" :
                         instruction.OpCode == OpCode.Subtract ? "-" : "*")} {dynamicRight}"
                     : $"froglet_{helper}_{typedSuffix}({dynamicLeft}, {dynamicRight}, status)";
                 if (!TryStore(index, depth - 2, typed, Effective(state, depth - 2), owned: false, out reason))
                     return false;
-                EmitStatusCheck();
+                // A floating +, - or * cannot fail, and the status load after it is not free: it is memory the
+                // element stores may alias, so clang keeps it in every iteration of the loop.
+                if (!plainOperator)
+                    EmitStatusCheck();
                 return true;
             }
             if (!TryConvert(dynamicLeft!, Effective(state, depth - 2), dynamic, out string? boxedLeft, out reason) ||

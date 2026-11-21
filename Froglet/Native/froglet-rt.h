@@ -28,9 +28,11 @@
 #if defined(__GNUC__) || defined(__clang__)
 #define FROGLET_MAYBE_UNUSED __attribute__((unused))
 #define FROGLET_ALWAYS_INLINE __attribute__((always_inline))
+#define FROGLET_LIKELY(CONDITION) __builtin_expect(!!(CONDITION), 1)
 #else
 #define FROGLET_MAYBE_UNUSED
 #define FROGLET_ALWAYS_INLINE
+#define FROGLET_LIKELY(CONDITION) (CONDITION)
 #endif
 
 #include <float.h>
@@ -791,10 +793,16 @@ static inline double froglet_as_f64(FrogletValue value) {
     return result;
 }
 
-static inline bool froglet_is_reference(FrogletValue value) {
-    return value.kind == FROGLET_RECORD || value.kind == FROGLET_LIST || value.kind == FROGLET_ENUM ||
-        value.kind == FROGLET_ERROR || value.kind == FROGLET_STRING || value.kind == FROGLET_MAP ||
-        value.kind == FROGLET_OBJECT || value.kind == FROGLET_FUNCTION || FROGLET_IS_COLLECTION_KIND(value.kind);
+/*
+ * Every kind from FROGLET_RECORD to FROGLET_ERROR is a counted cell, and so is every collection kind: two range
+ * tests, which every retain and release starts with, where a test per kind was nine compares and branches.
+ */
+static inline FROGLET_ALWAYS_INLINE bool froglet_is_reference(FrogletValue value) {
+    _Static_assert(FROGLET_RECORD == 4 && FROGLET_LIST == 5 && FROGLET_STRING == 6 && FROGLET_MAP == 7 &&
+        FROGLET_ENUM == 8 && FROGLET_OBJECT == 9 && FROGLET_FUNCTION == 10 && FROGLET_ERROR == 11,
+        "froglet_is_reference reads the counted kinds as one range");
+    return (unsigned)value.kind - (unsigned)FROGLET_RECORD <= (unsigned)(FROGLET_ERROR - FROGLET_RECORD) ||
+        (unsigned)value.kind - (unsigned)FROGLET_SET <= (unsigned)(FROGLET_SLOT_MAP - FROGLET_SET);
 }
 
 /* The count and the definition of a collection of froglet-rt-collections.h, whatever its kind. */
@@ -813,7 +821,7 @@ static inline FrogletRecord *froglet_as_record(FrogletValue value) {
 }
 
 /* Retains a value that is about to be stored in a second place. A scalar has nothing to retain. */
-static inline FrogletValue froglet_retain(FrogletValue value) {
+static inline FROGLET_ALWAYS_INLINE FrogletValue froglet_retain(FrogletValue value) {
     /* native-objects: a frame cell is not counted; see FROGLET_AUX_FRAME. */
     if (froglet_is_reference(value) && !(value.auxiliary & FROGLET_AUX_FRAME))
         (*froglet_references_of(value))++;
@@ -1004,7 +1012,7 @@ static inline FROGLET_ALWAYS_INLINE void froglet_assign(FrogletValue *slot, Frog
  * moved in carries its own count: the release takes the object from two holders to one rather than to zero.
  * An earlier version special-cased that, which both leaked and was unnecessary.
  */
-static inline void froglet_move(FrogletValue *slot, FrogletValue value) {
+static inline FROGLET_ALWAYS_INLINE void froglet_move(FrogletValue *slot, FrogletValue value) {
     froglet_release(slot);
     *slot = value;
 }
@@ -1269,12 +1277,14 @@ static inline void froglet_list_touch(FrogletList *list) {
 }
 
 /*
- * Makes room for one more element, doubling the array. Out of line in effect — it is the rare branch of
- * `add` — but kept inline-able so the common case, room already there, is a compare and a store.
+ * Makes room for one more element, doubling the array: the rare branch of `add`, out of line, so the call site
+ * keeps only the compare (froglet_list_reserve_one). Inline, clang judged the whole function too large and
+ * called it on every `add` — a sixth of the ecs kernel's time.
  */
-static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *status) {
-    if (list->count < list->capacity)
-        return true;
+#if defined(__GNUC__) || defined(__clang__)
+__attribute__((noinline, cold))
+#endif
+FROGLET_MAYBE_UNUSED static bool froglet_list_grow(FrogletList *list, FrogletStatus *status) {
     int64_t grown = list->capacity < 4 ? 4 : list->capacity * 2;
     size_t element = list->definition->element_size;
     if (grown > (int64_t)(SIZE_MAX / 2 / (element == 0 ? 1 : element))) {
@@ -1302,6 +1312,13 @@ static inline bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *st
     list->items = items;
     list->capacity = grown;
     return true;
+}
+
+/* Room for one more element: a compare when there is room, the out-of-line growth when there is not. */
+static inline FROGLET_ALWAYS_INLINE bool froglet_list_reserve_one(FrogletList *list, FrogletStatus *status) {
+    if (FROGLET_LIKELY(list->count < list->capacity))
+        return true;
+    return froglet_list_grow(list, status);
 }
 
 #define FROGLET_LIST_INDEX "FLET2501"

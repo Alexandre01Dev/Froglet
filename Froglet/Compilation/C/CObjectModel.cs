@@ -923,7 +923,7 @@ internal sealed partial class CObjectModel
                     .Append(' ').Append(FieldName(field)).AppendLine(";");
             }
             builder.Append("} ").Append(ClassCellName(classId)).AppendLine(";");
-            builder.Append("static const FrogletClassDef ").Append(ClassDefinitionName(classId)).AppendLine(";");
+            builder.Append("FROGLET_MAYBE_UNUSED static const FrogletClassDef ").Append(ClassDefinitionName(classId)).AppendLine(";");
         }
 
         foreach (int classId in _usedClassSets.Order())
@@ -1051,7 +1051,9 @@ internal sealed partial class CObjectModel
             // native-strings-maps: the `hashCode` hook, which a map of keys of any kind runs.
             string hashHook = RenderHashCodeHook(definition, name, functionName, builder);
 
-            builder.Append("static const FrogletClassDef ").Append(name).Append(" = { \"")
+            // A unit may reach a class only through `this`, whose checks it does not repeat (IsThisOf), so the
+            // definition may end up referenced by nothing but the forward declaration.
+            builder.Append("FROGLET_MAYBE_UNUSED static const FrogletClassDef ").Append(name).Append(" = { \"")
                 .Append(definition.Name).Append("\", (uint16_t)sizeof(").Append(ClassCellName(classId)).Append("), ")
                 .Append(references.Count).Append(", ").Append(IsCyclicClass(classId) ? "true" : "false").Append(", ")
                 .Append(name).Append("_references, ").Append(name).Append("_methods, ").Append(hook).Append(", ")
