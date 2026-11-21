@@ -138,6 +138,8 @@ public sealed class FletCCompiler
         HashSet<int> usedRecords = [];
         SortedSet<int> usedExterns = [];
         Dictionary<string, CValueModel.ListElement> usedLists = new(StringComparer.Ordinal);
+        // String literals, map definitions and case tables: one definition per name for the whole unit.
+        SortedDictionary<string, string> unitDefinitions = new(StringComparer.Ordinal);
         CValueModel.CheckRegistry checks = new(_module, recordId => usedRecords.Add(recordId));
         foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
         {
@@ -160,7 +162,8 @@ public sealed class FletCCompiler
                     callee => typedFunctions.TryGetValue(callee, out TypedFunction? target)
                         ? target.ReturnType
                         : null,
-                    rootFunctionId);
+                    rootFunctionId,
+                    NativeFunctionName);
                 if (!emitter.TryEmit(out definition, out FletCFallbackReason? bodyReason))
                     return FletCCompilationResult.Unsupported(bodyReason!);
                 if (emitter.CarriedFailures.Count == 0)
@@ -177,6 +180,8 @@ public sealed class FletCCompiler
             usedExterns.UnionWith(emitter.UsedExterns);
             foreach ((string name, CValueModel.ListElement element) in emitter.UsedLists)
                 usedLists[name] = element;
+            foreach ((string name, string text) in emitter.UnitDefinitions)
+                unitDefinitions[name] = text;
         }
 
         // Every function has emitted by now, so the set of records the unit mentions is complete — but a
@@ -203,6 +208,10 @@ public sealed class FletCCompiler
         foreach (CValueModel.ListElement element in usedLists.Values.OrderBy(element => element.DefinitionName, StringComparer.Ordinal))
             source.AppendLine(CValueModel.RenderListDefinition(_module, element));
         if (usedLists.Count > 0)
+            source.AppendLine();
+        foreach (string definition in unitDefinitions.Values)
+            source.AppendLine(definition);
+        if (unitDefinitions.Count > 0)
             source.AppendLine();
         // After the record tables, since a record crossing by value is declared with its value struct.
         source.Append(prototypes);
@@ -273,6 +282,25 @@ public sealed class FletCCompiler
             ? "void"
             : string.Join(", ", declaration.Parameters.Select(Render));
         return $"{Render(declaration.ReturnType)} {declaration.Symbol}({parameters})";
+    }
+
+    /// <summary>
+    /// A native function's name as "module.name", for the emitter to recognise the standard library's own —
+    /// <c>str</c> and <c>print</c> — rather than whatever a host registered under the same short name.
+    /// </summary>
+    private string? NativeFunctionName(int id)
+    {
+        if (_host is null)
+            return null;
+        try
+        {
+            NativeFunctionDescriptor descriptor = _host.GetFunction(id);
+            return $"{descriptor.ModuleName}.{descriptor.Name}";
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
     }
 
     private static string ReadEmbedded(string resourceName)

@@ -932,7 +932,7 @@ internal sealed class TypedBytecodeLowerer(
                 {
                     return false;
                 }
-                state.Stack.Add(GetIndexedType(iteratedType));
+                state.Stack.Add(GetIteratedType(iteratedType));
                 break;
             case OpCode.CheckRangeStep:
                 if (!TryPeek(function, instruction, state, out IlValueType rangeStep, out failureReason))
@@ -1908,6 +1908,11 @@ internal sealed class TypedBytecodeLowerer(
             : IlValueType.Dynamic;
     }
 
+    /// <summary>
+    /// What indexing a receiver gives: a typed list's element, a typed map's value, or a dynamic value. The
+    /// map's value is as safe to trust as the list's element: both are the declared type of a collection only
+    /// typed code writes, and the VM's own indexing hands back exactly what was stored.
+    /// </summary>
     private static IlValueType GetIndexedType(IlValueType receiverType)
     {
         if (receiverType.DynamicTypeName is not null &&
@@ -1916,7 +1921,25 @@ internal sealed class TypedBytecodeLowerer(
         {
             return elementType;
         }
+        if (receiverType.DynamicTypeName is not null &&
+            FletTypeFacts.TryGetMapTypes(receiverType.DynamicTypeName, out _, out string valueTypeName) &&
+            TryMapType(valueTypeName, out IlValueType valueType))
+        {
+            return valueType;
+        }
         return IlValueType.Dynamic;
+    }
+
+    /// <summary>What a `for` over a receiver binds: a list's element, a map's key.</summary>
+    private static IlValueType GetIteratedType(IlValueType receiverType)
+    {
+        if (receiverType.DynamicTypeName is not null &&
+            FletTypeFacts.TryGetMapTypes(receiverType.DynamicTypeName, out string keyTypeName, out _) &&
+            TryMapType(keyTypeName, out IlValueType keyType))
+        {
+            return keyType;
+        }
+        return GetIndexedType(receiverType);
     }
 
     private static IlValueType InferCommonDynamicType(IEnumerable<IlValueType> types)

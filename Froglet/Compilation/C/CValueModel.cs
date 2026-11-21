@@ -22,7 +22,7 @@ namespace Froglet.Compilation.C;
 /// no string yet, so accepting it would be a promise the backend could not keep for some input.
 /// </para>
 /// </remarks>
-internal static class CValueModel
+internal static partial class CValueModel
 {
     /// <summary>The C type for a value, or <see langword="null"/> when the runtime has no representation.</summary>
     /// <param name="module">The module, for resolving a dynamic type's written name.</param>
@@ -35,6 +35,9 @@ internal static class CValueModel
     {
         if (type.IsReference)
             return null;
+        // A String, and null itself, are dynamic values natively: CValueModel.Strings.cs.
+        if (TryGetTextCType(type, atBoundary) is { } text)
+            return text.Length == 0 ? null : text;
         if (!type.IsDynamic)
             return CTypeNames.TryGetScalarType(type);
         if (!IsRepresentableDynamic(module, type.DynamicTypeName, atBoundary))
@@ -213,6 +216,9 @@ internal static class CValueModel
         // list whose elements are not the type the signature names, and nothing native could tell.
         if (TryGetListElement(module, typeName) is not null)
             return !atBoundary;
+        // Strings and maps: CValueModel.Strings.cs.
+        if (IsRepresentableTextOrMap(module, typeName, atBoundary) is { } textOrMap)
+            return textOrMap;
 
         FletRuntimeTypeCheck resolved = module.GetRuntimeTypeCheck(typeName);
         return resolved.Shape switch
@@ -641,6 +647,7 @@ internal static class CValueModel
         FletValueKind.Bool => "FROGLET_BOOL",
         FletValueKind.Integer => "FROGLET_INTEGER",
         FletValueKind.Float => "FROGLET_FLOAT",
+        FletValueKind.String => "FROGLET_STRING",
         _ => null
     };
 

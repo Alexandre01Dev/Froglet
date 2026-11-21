@@ -35,7 +35,10 @@
 #ifndef FROGLET_RT_TEXT_H
 #define FROGLET_RT_TEXT_H
 
+#include <stdio.h>
+
 #define FROGLET_NATIVE_ARGUMENT "FLET3002"
+#define FROGLET_NO_MEMBER "FLET3004"
 #define FROGLET_MAP_MISSING_KEY "FLET2502"
 #define FROGLET_SLICE_STEP "FLET2506"
 
@@ -362,9 +365,11 @@ static inline FrogletValue froglet_text_append(FrogletValue left, FrogletValue r
             froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string would exceed the longest string.");
             return left;
         }
-        a = froglet_text_grow(a, length, status);
-        if (a == NULL)
-            return froglet_null();
+        FrogletString *grown = froglet_text_grow(a, length, status);
+        /* On failure the string is still the caller's, handed back so its slot releases it. */
+        if (grown == NULL)
+            return left;
+        a = grown;
         froglet_text_copy(a, a->length, b, 0, b->length);
         a->length = length;
         a->hash = 0;
@@ -418,9 +423,10 @@ static inline FrogletValue froglet_text_append_i64(FrogletValue left, int64_t va
         froglet_fail(status, FROGLET_OUT_OF_MEMORY, "A Froglet string would exceed the longest string.");
         return left;
     }
-    a = froglet_text_grow(a, length, status);
-    if (a == NULL)
-        return froglet_null();
+    FrogletString *grown = froglet_text_grow(a, length, status);
+    if (grown == NULL)
+        return left;
+    a = grown;
     if (a->wide) {
         uint16_t *units = froglet_text_wide_units(a) + a->length;
         for (int64_t index = 0; index < digits; index++)
@@ -644,6 +650,80 @@ static inline FrogletValue froglet_unbox_text(FrogletValue value, FrogletStatus 
     return value;
 }
 
+/*
+ * A String member's String argument, checked when it arrived in a dynamic slot: FLET3002 with the virtual
+ * machine's own message when it is not a string.
+ */
+static inline bool froglet_text_require(FrogletValue value, const char *message, FrogletStatus *status) {
+    if (value.kind == FROGLET_STRING)
+        return true;
+    froglet_fail(status, FROGLET_NATIVE_ARGUMENT, message);
+    return false;
+}
+
+/*
+ * `+` on two values whose kinds are only known at runtime. Two strings concatenate, as on the virtual
+ * machine; anything else is the dynamic arithmetic, with its FLET2001 for a string beside a number.
+ */
+static inline FrogletValue froglet_dyn_add_text(FrogletValue left, FrogletValue right, FrogletStatus *status) {
+    if (left.kind == FROGLET_STRING && right.kind == FROGLET_STRING)
+        return froglet_text_concat(left, right, status);
+    return froglet_dyn_add(left, right, status);
+}
+
+/* ------------------------------------------------------------------------------------------------------
+ * print: the display string of each value, separated by spaces, then a newline, on standard output.
+ * ------------------------------------------------------------------------------------------------------ */
+
+static inline void froglet_print_space(void) { fputc(' ', stdout); }
+
+static inline void froglet_print_end(void) { fputc('\n', stdout); }
+
+static inline void froglet_print_null(void) { fputs("null", stdout); }
+
+static inline void froglet_print_bool(bool value) { fputs(value ? "true" : "false", stdout); }
+
+static inline void froglet_print_i64(int64_t value) {
+    char buffer[24];
+    int start = froglet_format_i64(value, buffer);
+    fwrite(buffer + start, 1, (size_t)(24 - start), stdout);
+}
+
+/*
+ * A string as UTF-8, which is how .NET's console writer encodes it: a surrogate pair becomes its code point,
+ * and a lone surrogate the replacement character U+FFFD, as the encoder's default fallback writes it.
+ */
+static inline void froglet_print_text(FrogletValue value) {
+    const FrogletString *text = froglet_as_text(value);
+    for (int64_t index = 0; index < text->length; index++) {
+        uint32_t point = froglet_text_unit(text, index);
+        if (point >= 0xD800u && point <= 0xDBFFu && index + 1 < text->length) {
+            uint32_t low = froglet_text_unit(text, index + 1);
+            if (low >= 0xDC00u && low <= 0xDFFFu) {
+                point = 0x10000u + ((point - 0xD800u) << 10) + (low - 0xDC00u);
+                index++;
+            }
+        }
+        if (point >= 0xD800u && point <= 0xDFFFu)
+            point = 0xFFFDu;
+        if (point < 0x80u) {
+            fputc((int)point, stdout);
+        } else if (point < 0x800u) {
+            fputc((int)(0xC0u | (point >> 6)), stdout);
+            fputc((int)(0x80u | (point & 0x3Fu)), stdout);
+        } else if (point < 0x10000u) {
+            fputc((int)(0xE0u | (point >> 12)), stdout);
+            fputc((int)(0x80u | ((point >> 6) & 0x3Fu)), stdout);
+            fputc((int)(0x80u | (point & 0x3Fu)), stdout);
+        } else {
+            fputc((int)(0xF0u | (point >> 18)), stdout);
+            fputc((int)(0x80u | ((point >> 12) & 0x3Fu)), stdout);
+            fputc((int)(0x80u | ((point >> 6) & 0x3Fu)), stdout);
+            fputc((int)(0x80u | (point & 0x3Fu)), stdout);
+        }
+    }
+}
+
 /* ------------------------------------------------------------------------------------------------------
  * The String members that build: substring, trim, replace, toUpper and toLower.
  * ------------------------------------------------------------------------------------------------------ */
@@ -822,7 +902,7 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
             if (!(owned && text->references == 1)) {
                 target = froglet_text_allocate(length, 0, status);
                 if (target == NULL)
-                    return froglet_null();
+                    return owned ? value : froglet_null();
                 memcpy(froglet_text_bytes(target), bytes, (size_t)first_change);
                 target->length = length;
             }
@@ -836,7 +916,7 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
         }
         FrogletString *target = froglet_text_allocate(length, 1, status);
         if (target == NULL)
-            return froglet_null();
+            return owned ? value : froglet_null();
         uint16_t *units = froglet_text_wide_units(target);
         for (int64_t index = 0; index < length; index++)
             units[index] = map->latin1[bytes[index]];
@@ -849,7 +929,7 @@ static inline FrogletValue froglet_text_change_case(FrogletValue value, bool own
     const uint16_t *units = froglet_text_wide_units(text);
     FrogletString *target = froglet_text_allocate(length, 1, status);
     if (target == NULL)
-        return froglet_null();
+        return owned ? value : froglet_null();
     uint16_t *out = froglet_text_wide_units(target);
     bool changed = false;
     for (int64_t index = 0; index < length; index++) {
@@ -1236,6 +1316,14 @@ static inline void froglet_map_remove_slot(FrogletMap *map, int64_t slot) {
     froglet_map_touch(map);
 }
 
+/* `remove(key)` given the slot `find` returned: whether the key was there, removed if it was. */
+static inline bool froglet_map_remove(FrogletMap *map, int64_t slot) {
+    if (slot < 0)
+        return false;
+    froglet_map_remove_slot(map, slot);
+    return true;
+}
+
 /* `clear()`: everything dropped, and the version moved only when there was something to drop. */
 static inline void froglet_map_clear(FrogletMap *map) {
     if (map->count == 0)
@@ -1279,6 +1367,49 @@ FROGLET_MAYBE_UNUSED static void froglet_release_map(FrogletMap *map) {
         froglet_pool_depth[pool_class]++;
     } else {
         free(map);
+    }
+}
+
+/*
+ * `length` on a value whose kind is only known at runtime: a string's code units, a list's or a map's
+ * entries. Any other kind has no such member, the virtual machine's FLET3004.
+ */
+static inline int64_t froglet_dyn_length(FrogletValue value, FrogletStatus *status) {
+    switch (value.kind) {
+        case FROGLET_STRING:
+            return froglet_as_text(value)->length;
+        case FROGLET_LIST:
+            return froglet_as_list(value)->count;
+        case FROGLET_MAP:
+            return froglet_as_map(value)->count;
+        default:
+            froglet_fail(status, FROGLET_NO_MEMBER, "This value has no property 'length'.");
+            return 0;
+    }
+}
+
+/*
+ * FletValue.IsTruthy, for `&&` and `||` on a value whose kind is only known at runtime: null is false, a Bool
+ * itself, a number not zero (NaN is not zero), a string, a list or a map not empty, anything else true.
+ */
+static inline bool froglet_truthy(FrogletValue value) {
+    switch (value.kind) {
+        case FROGLET_NULL:
+            return false;
+        case FROGLET_BOOL:
+            return froglet_as_bool(value);
+        case FROGLET_INTEGER:
+            return froglet_as_i64(value) != 0;
+        case FROGLET_FLOAT:
+            return froglet_as_f64(value) != 0;
+        case FROGLET_STRING:
+            return froglet_as_text(value)->length != 0;
+        case FROGLET_LIST:
+            return froglet_as_list(value)->count != 0;
+        case FROGLET_MAP:
+            return froglet_as_map(value)->count != 0;
+        default:
+            return true;
     }
 }
 
