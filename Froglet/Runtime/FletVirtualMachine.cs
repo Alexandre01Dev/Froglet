@@ -257,8 +257,9 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
                  instructionPointer++)
             {
                 // The fast path (FletVirtualMachine.Fast.cs) runs what it can prove will succeed and stops at
-                // the first instruction it leaves to this loop, uncounted.
-                if (_fastPathEnabled)
+                // the first instruction it leaves to this loop, uncounted. With a debugger attached every
+                // instruction must reach the trap below, so the fast path stands aside.
+                if (_fastPathEnabled && _debugger is null)
                 {
                     if (RunFast(ref instructionPointer, ref executedInstructionCount, out FletExecutionResult fastResult))
                         return fastResult;

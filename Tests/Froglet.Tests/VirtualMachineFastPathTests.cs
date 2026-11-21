@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Froglet.Bytecode;
 using Froglet.Compilation;
 using Froglet.Hosting;
@@ -456,6 +457,73 @@ public sealed class VirtualMachineFastPathTests
             """
         },
         {
+            "sorted, persistent and slot collections",
+            """
+            record Enemy { name: String, hp: Int }
+
+            fun kernel(iterations: Int): Int {
+                SortedMap<Int, Int> sorted = SortedMap();
+                SortedSet<Int> seen = SortedSet();
+                SlotMap<Enemy> enemies = SlotMap();
+                List<Int> source = [4, 5, 6];
+                var history = PersistentList([1, 2, 3]);
+                var lookup = PersistentMap({hp: 3, mp: 1});
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    sorted[index % 5] = index;
+                    seen.add(index % 7);
+                    var handle = enemies.insert(Enemy(name: "frog", hp: index));
+                    enemies[handle] = enemies[handle] with { hp: enemies[handle].hp + 1 };
+                    history = history.add(index);
+                    checksum += history[index % history.length] + lookup["hp"] + sorted[index % 5];
+                    if (history == PersistentList([1, 2, 3])) {
+                        checksum += 1000;
+                    }
+                    index += 1;
+                }
+                for (key in sorted) {
+                    checksum += key * sorted[key];
+                }
+                for (value in seen) {
+                    checksum += value;
+                }
+                for (enemy in enemies) {
+                    checksum += enemy.hp;
+                }
+                for (value in history) {
+                    checksum += value;
+                }
+                var built = PersistentList(source);
+                return checksum + built.length + built[2];
+            }
+
+            Int checksum = kernel(12);
+            """
+        },
+        {
+            "a stale slot map handle ends the run",
+            """
+            fun kernel(iterations: Int): Int {
+                SlotMap<Int> slots = SlotMap();
+                Int checksum = 0;
+                Int index = 0;
+                while (index < iterations) {
+                    var handle = slots.insert(index);
+                    checksum += slots[handle];
+                    slots.remove(handle);
+                    if (index == iterations - 1) {
+                        checksum += slots[handle];
+                    }
+                    index += 1;
+                }
+                return checksum;
+            }
+
+            Int checksum = kernel(6);
+            """
+        },
+        {
             "integer overflow ends the run",
             """
             fun grow(value: Int): Int {
@@ -529,6 +597,82 @@ public sealed class VirtualMachineFastPathTests
             FletExecutionOptions options = new() { InstructionBudget = budget };
             AssertSameEnd(name, budget, reference.Execute(options), fast.Execute(options), reference, fast);
         }
+    }
+
+    /// <summary>Every program of the differential corpus (Tests/Froglet.Corpus), by its path in the manifest.</summary>
+    public static TheoryData<string> CorpusPrograms()
+    {
+        TheoryData<string> data = new();
+        JsonObject manifest = JsonNode.Parse(File.ReadAllText(Path.Combine(CorpusRoot(), "corpus.json")))!.AsObject();
+        foreach (JsonNode? entry in manifest["programs"]!.AsArray())
+            data.Add(entry!["path"]!.GetValue<string>());
+        return data;
+    }
+
+    /// <summary>
+    /// The corpus grows with the language, so this is what catches a fast case that drifted from a reference
+    /// handler changed later: every program, printed output included, must end alike both ways at its full
+    /// budget and at budgets spread across its run.
+    /// </summary>
+    [Theory]
+    [MemberData(nameof(CorpusPrograms))]
+    public void Every_corpus_program_ends_alike_with_and_without_the_fast_path(string path)
+    {
+        // The full path names the file, as CorpusTests does: a multi-file program resolves its imports from it.
+        string fullPath = Path.GetFullPath(Path.Combine(CorpusRoot(), path));
+        string source = File.ReadAllText(fullPath);
+        (FletExecutionResult result, string output) Run(bool fastPath, long budget)
+        {
+            StringWriter output = new();
+            FletHost host = new FletHostBuilder()
+                .AddModule(new StandardFletModule(output), exposeGlobally: true)
+                .Build();
+            FletCompilationResult compilation = FletCompilation.Create(source, fullPath).Compile(host);
+            Assert.True(compilation.IsSuccess, $"{path} does not compile.");
+            using FletVirtualMachine vm = new(compilation.Module!, host) { IsFastPathEnabled = fastPath };
+            FletExecutionResult result = vm.Execute(new FletExecutionOptions { InstructionBudget = budget });
+            return (result, output.ToString());
+        }
+
+        (FletExecutionResult full, string fullOutput) = Run(fastPath: false, budget: 1L << 40);
+        long total = full.ExecutedInstructionCount;
+        HashSet<long> budgets = [1L << 40, total, total + 1];
+        for (long step = 1; step <= 24; step++)
+            budgets.Add(Math.Max(1, total * step / 24));
+        for (long budget = 1; budget <= Math.Min(total, 12); budget++)
+            budgets.Add(budget);
+
+        foreach (long budget in budgets)
+        {
+            (FletExecutionResult expected, string expectedOutput) = budget == 1L << 40
+                ? (full, fullOutput)
+                : Run(fastPath: false, budget);
+            (FletExecutionResult actual, string actualOutput) = Run(fastPath: true, budget);
+            string at = $"{path}, budget {budget}";
+            Assert.True(expected.IsSuccess == actual.IsSuccess,
+                $"{at}: reference {Describe(expected)}, fast {Describe(actual)}.");
+            Assert.True(expected.ExecutedInstructionCount == actual.ExecutedInstructionCount,
+                $"{at}: reference counted {expected.ExecutedInstructionCount}, fast {actual.ExecutedInstructionCount}.");
+            Assert.Equal(expectedOutput, actualOutput);
+            Assert.Equal(expected.Error?.Code, actual.Error?.Code);
+            Assert.Equal(expected.Error?.Message, actual.Error?.Message);
+            Assert.Equal(expected.Error?.Span, actual.Error?.Span);
+            if (expected.IsSuccess)
+                Assert.Equal(expected.Value.ToDisplayString(), actual.Value.ToDisplayString());
+        }
+    }
+
+    private static string CorpusRoot()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory is not null)
+        {
+            string candidate = Path.Combine(directory.FullName, "Tests", "Froglet.Corpus");
+            if (File.Exists(Path.Combine(candidate, "corpus.json")))
+                return candidate;
+            directory = directory.Parent;
+        }
+        throw new DirectoryNotFoundException("Tests/Froglet.Corpus/corpus.json was not found.");
     }
 
     [Fact]
