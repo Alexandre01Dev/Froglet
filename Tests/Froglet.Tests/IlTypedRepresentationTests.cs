@@ -1,0 +1,287 @@
+using Froglet.Compilation;
+using Froglet.Compilation.Il;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>
+/// The IL tier's typed representations — records as generated structs, and the rest as they land — against the
+/// virtual machine: the same output, the same error code, and the refined compilation actually used rather than
+/// silently abandoned for the unrefined one.
+/// </summary>
+public sealed class IlTypedRepresentationTests
+{
+    [Theory]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Body { position: Vec, velocity: Vec, mass: Int, name: String }
+        fun advance(body: Body): Body {
+            var p = body.position;
+            return body with { position: Vec(x: p.x + body.velocity.x, y: p.y + body.velocity.y) };
+        }
+        fun describe(v: Vec): String { return "(" + str(v.x) + ", " + str(v.y) + ")"; }
+        var b = Body(position: Vec(x: 1, y: 2), velocity: Vec(x: 3, y: -1), mass: 5, name: "frog");
+        var i = 0;
+        while (i < 4) { b = advance(b); i += 1; }
+        print(str(b));
+        print(describe(b.position));
+        print(str(b.position == Vec(x: 13, y: -2)));
+        print(str(b == advance(b)));
+        """)]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        fun describe(v: Vec): String { return "(" + str(v.x) + ", " + str(v.y) + ")"; }
+        List<Vec> vs = [];
+        vs.add(Vec(x: 1, y: 2));
+        vs.add(Vec(x: 7, y: 8));
+        for (v in vs) { print(describe(v)); }
+        print(str(vs));
+        var m = {"a": Vec(x: 3, y: 4)};
+        print(str(m["a"]));
+        Any boxed = vs[0];
+        print(str(boxed));
+        fun takeAny(value: Any): Vec { return value; }
+        print(describe(takeAny(Vec(x: 9, y: 9))));
+        fun pick(flag: Bool): Any {
+            if (flag) { return Vec(x: 1, y: 1); }
+            return "no";
+        }
+        Vec checked = pick(true);
+        print(describe(checked));
+        print(str(vs[1] is Vec));
+        """)]
+    [InlineData("""
+        record Opt { v: Int?, s: String? }
+        record Node { value: Int, next: Node? }
+        record Mixed { f: Float, small: Int8, b: Bool, tags: List<Int> }
+        var o = Opt(v: null, s: "x");
+        print(str(o));
+        var o2 = o with { v: 4 };
+        print(str(o2.v ?? -1));
+        var n = Node(value: 1, next: Node(value: 2, next: null));
+        print(str(n));
+        print(str(n.next ?? n));
+        var m = Mixed(f: 2, small: 7, b: true, tags: [1, 2]);
+        print(str(m));
+        m.tags.add(3);
+        print(str(m.tags));
+        var m2 = m with { f: 1.5 };
+        print(str(m2.f * 2));
+        print(str(m == m2));
+        var counter = 0;
+        fun bump(r: Opt): Opt {
+            counter += 1;
+            return r with { v: counter };
+        }
+        var x = bump(o);
+        x = bump(x);
+        print(str(x));
+        var fns = [fun(r: Opt): Int? { return r.v; }];
+        print(str(fns[0](x) ?? -1));
+        class Holder { var held: Opt? = null; }
+        var h = Holder();
+        h.held = x;
+        print(str(h.held ?? o));
+        """)]
+    [InlineData("""
+        record R { a: Int, b: String }
+        fun safe(n: Int): R {
+            try {
+                if (n > 2) { throw Error("big"); }
+                return R(a: n, b: "ok");
+            } catch (e) {
+                return R(a: -1, b: e.message);
+            }
+        }
+        print(str(safe(1)));
+        print(str(safe(5)));
+        fun bad(v: Any): R {
+            try {
+                return v;
+            } catch (e) {
+                return R(a: 0, b: "caught");
+            }
+        }
+        print(str(bad(R(a: 3, b: "x"))));
+        print(str(bad("nope")));
+        """)]
+    public void Records_AgreeWithTheVm(string source) => AssertSameAsVm(source);
+
+    [Theory]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        fun describe(v: Vec): String { return str(v.x); }
+        fun pick(flag: Bool) {
+            if (flag) { return Vec(x: 1, y: 1); }
+            return "no";
+        }
+        print(describe(pick(true)));
+        print(describe(pick(false)));
+        """, "FLET2005")]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        fun asVec(value: Any): Vec { return value; }
+        print(str(asVec(Vec(x: 2, y: 3)).y));
+        print(str(asVec(42).y));
+        """, "FLET2006")]
+    [InlineData("""
+        record Person { age: Int }
+        fun pick(flag: Bool) {
+            if (flag) { return "old"; }
+            return 1;
+        }
+        var p = Person(age: pick(false));
+        print(str(p.age));
+        var q = Person(age: pick(true));
+        """, "FLET2005")]
+    [InlineData("""
+        record A { x: Int }
+        record B { x: Int }
+        fun readA(value: Any): Int {
+            A a = value;
+            return a.x;
+        }
+        print(str(readA(A(x: 1))));
+        print(str(readA(B(x: 2))));
+        """, "FLET2005")]
+    public void RecordContracts_FailLikeTheVm(string source, string code)
+    {
+        (string vmOutput, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+        Assert.NotNull(vmOutput);
+    }
+
+    /// <summary>
+    /// A record built and updated in a loop never leaves its struct: twice the iterations allocate exactly what
+    /// the shorter run allocates, so nothing is allocated per iteration.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        record State { position: Int, velocity: Int, steps: Int }
+        fun step(state: State): State {
+            var next = state with { position: state.position + state.velocity, steps: state.steps + 1 };
+            if (next.position > 1000) {
+                return next with { velocity: -1 };
+            }
+            if (next.position < 0) {
+                return next with { velocity: 1 };
+            }
+            return next;
+        }
+        fun kernel(iterations: Int): Int {
+            var state = State(position: 0, velocity: 1, steps: 0);
+            Int index = 0;
+            while (index < iterations) { state = step(state); index += 1; }
+            return state.position * 1000000 + state.steps;
+        }
+        """)]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        record Body { position: Vec, velocity: Vec, mass: Int }
+        fun advance(body: Body): Body {
+            var position = body.position;
+            return body with { position: Vec(x: position.x + body.velocity.x, y: position.y + body.velocity.y) };
+        }
+        fun kernel(iterations: Int): Int {
+            var body = Body(position: Vec(x: 0, y: 0), velocity: Vec(x: 3, y: -2), mass: 5);
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                body = advance(body);
+                if (body.position.x > 1000) { body = body with { velocity: Vec(x: -3, y: body.velocity.y) }; }
+                checksum += body.position.x + body.mass;
+                index += 1;
+            }
+            return checksum;
+        }
+        """)]
+    public void LocalRecords_AllocateNothingPerIteration(string source) => AssertNoAllocationPerIteration(source);
+
+    internal static void AssertSameAsVm(string source)
+    {
+        (string vmOutput, string? vmCode) = RunVm(source);
+        (string ilOutput, string? ilCode, string? refinementFailure) = RunIl(source);
+        Assert.Null(refinementFailure);
+        Assert.Equal(vmOutput, ilOutput);
+        Assert.Equal(vmCode, ilCode);
+    }
+
+    internal static void AssertNoAllocationPerIteration(string source)
+    {
+        FletHost host = CreateHost(TextWriter.Null);
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileFunction("kernel");
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        Assert.Null(FletIlCompiler.LastRefinementFailure);
+        Func<long, long> kernel = il.Function!.CreateDelegate<Func<long, long>>();
+        long vmChecksum = RunVmKernel(compilation, host, 1000);
+        Assert.Equal(vmChecksum, kernel(1000));
+        kernel(2000);
+        long shortRun = Allocated(() => kernel(1000));
+        long longRun = Allocated(() => kernel(2000));
+        Assert.Equal(shortRun, longRun);
+    }
+
+    private static long RunVmKernel(FletCompilationResult compilation, FletHost host, long iterations)
+    {
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        Assert.True(vm.Execute().IsSuccess);
+        FletExecutionResult result = vm.InvokeFunction("kernel", [FletValue.FromInteger(iterations)]);
+        Assert.True(result.IsSuccess, result.Error?.ToString());
+        return result.Value.AsInteger();
+    }
+
+    private static long Allocated(Action action)
+    {
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        action();
+        return GC.GetAllocatedBytesForCurrentThread() - before;
+    }
+
+    private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
+        .AddModule(new StandardFletModule(output), exposeGlobally: true).Build();
+
+    private static (string Output, string? Code) RunVm(string source)
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        FletVirtualMachine vm = new(compilation.Module!, host);
+        FletExecutionResult result = vm.Execute();
+        return (output.ToString(), result.IsSuccess ? null : result.Error!.Code);
+    }
+
+    private static (string Output, string? Code, string? RefinementFailure) RunIl(string source)
+    {
+        StringWriter output = new();
+        FletHost host = CreateHost(output);
+        FletCompilationResult compilation = FletCompilation.Create(source).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join("\n", compilation.Diagnostics));
+        FletIlModuleCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileModule();
+        string? refinementFailure = FletIlCompiler.LastRefinementFailure;
+        Assert.True(il.IsSuccess, il.Reason?.ToString());
+        using FletIlCompiledModule module = il.Module!;
+        try
+        {
+            module.Initialize();
+            return (output.ToString(), null, refinementFailure);
+        }
+        catch (Exception exception)
+        {
+            Exception inner = exception is System.Reflection.TargetInvocationException { InnerException: { } cause }
+                ? cause
+                : exception;
+            int index = inner.Message.IndexOf("FLET", StringComparison.Ordinal);
+            string code = index >= 0 && inner.Message.Length >= index + 8
+                ? inner.Message.Substring(index, 8)
+                : inner.GetType().Name;
+            return (output.ToString(), code, refinementFailure);
+        }
+    }
+}
