@@ -301,14 +301,7 @@ internal sealed partial class Cli
 
     private int RunOnIl(RunContext run)
     {
-        if (run.EntryFunction is not null)
-        {
-            return RefusedTier(run, "The IL tier cannot start on a function yet",
-                $"The entry function '{run.EntryFunction}' (a startup line or --entry) runs on the VM; " +
-                "the IL tier runs the file's top-level code and its events.");
-        }
-
-        FletIlModuleCompilationResult il = new FletIlCompiler(run.Module, run.Host).CompileModule();
+        FletIlModuleCompilationResult il = new FletIlCompiler(run.Module, run.Host).CompileModule(run.EntryFunction);
         if (!il.IsSuccess)
         {
             return RefusedTier(run, "The IL tier cannot compile this program yet",
@@ -321,6 +314,21 @@ internal sealed partial class Cli
         try
         {
             module.Initialize();
+            if (run.EntryFunction is not null)
+            {
+                // As on the VM: the entry function runs after the top-level code, and what it returns is shown.
+                FletExecutionResult entry = module.InvokeFunction(run.EntryFunction, ReadOnlySpan<FletValue>.Empty);
+                if (!entry.IsSuccess)
+                {
+                    Console.Out.Flush();
+                    if (entry.Error is { } error)
+                        PrintRuntimeError(error);
+                    Fail("Runtime error", null, null);
+                    return RuntimeErrorExitCode;
+                }
+                if (entry.Value.Kind != FletValueKind.Null)
+                    Console.Out.WriteLine(entry.Value.ToDisplayString());
+            }
             if (run.StartupEvent is not null)
                 module.InvokeEventValues(run.StartupEvent);
             foreach (EventInvocation invocation in run.Invocations)
@@ -372,16 +380,12 @@ internal sealed partial class Cli
         FletCCompilationResult emitted = new FletCCompiler(run.Module, run.Host).CompileProgram(function);
         if (!emitted.IsSuccess)
         {
-            return UsesText(run.Module, run.Host)
-                ? RefusedTier(run, "The C backend has no strings yet",
-                    "This program prints or works with text, and strings and print are not native yet. " +
-                    "Numbers, booleans, records, enums and lists are: a program made of those runs natively, " +
-                    "and prints what its main function returns.",
-                    emitted.FailureReason?.ToString())
-                : RefusedTier(run, "The C backend cannot compile this program yet",
-                    "For now it compiles numbers, booleans, records, enums and lists; strings and print are not " +
-                    "native yet.",
-                    emitted.FailureReason?.ToString());
+            // The headline is the backend's own reason: its code and message, where it stopped, and the code to
+            // look up — never a guess at what the program contains.
+            FletCFallbackReason refused = emitted.FailureReason!;
+            return RefusedTier(run, $"{refused.Code}: {refused.Message}",
+                $"The native backend does not compile this program yet{NativeRefusalPlace(run, refused)}; the VM " +
+                $"runs it as written. frog explain {refused.Code} says what the code covers.");
         }
 
         string? returnType = null;
@@ -451,11 +455,31 @@ internal sealed partial class Cli
             candidate.EntryPoint >= 0 && candidate.EntryPoint < module.Instructions.Count &&
             module.Instructions[candidate.EntryPoint].SourceIndex == 0);
 
-    /// <summary>Whether the program holds text: a string literal, or a call to print or str.</summary>
-    private static bool UsesText(Froglet.Bytecode.BytecodeModule module, FletHost host) =>
-        module.Constants.Any(constant => constant.Kind == FletValueKind.String) ||
-        module.Instructions.Any(instruction => instruction.OpCode == Froglet.Bytecode.OpCode.CallNative &&
-            host.GetFunction(instruction.Operand).Name is "print" or "str");
+    /// <summary>
+    /// Where the C backend stopped, as " in 'f' at line 12" — the line when the instruction is in the entry file — or
+    /// nothing when the reason is not tied to an instruction.
+    /// </summary>
+    private static string NativeRefusalPlace(RunContext run, FletCFallbackReason refused)
+    {
+        string place = refused.FunctionName is { } name && name != "$module" ? $" in '{name}'" : "";
+        if (refused.SourceOffset < 0 || refused.SourceIndex != 0)
+            return place;
+        try
+        {
+            string text = File.ReadAllText(run.Entry);
+            int line = 1;
+            for (int index = 0; index < Math.Min(refused.SourceOffset, text.Length); index++)
+            {
+                if (text[index] == '\n')
+                    line++;
+            }
+            return $"{place} at line {line}";
+        }
+        catch (IOException)
+        {
+            return place;
+        }
+    }
 
     /// <summary>
     /// Reads the C return type of a function the unit declares and checks it takes only the status pointer.

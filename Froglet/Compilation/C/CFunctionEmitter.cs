@@ -611,7 +611,9 @@ internal sealed partial class CFunctionEmitter(
                     reason = reason with
                     {
                         Where = $"'{_function.Name}', instruction {index} ({failed.OpCode})",
-                        SourceOffset = failed.Span.Start
+                        SourceOffset = failed.Span.Start,
+                        SourceIndex = failed.SourceIndex,
+                        FunctionName = _function.Name
                     };
                 }
                 return false;

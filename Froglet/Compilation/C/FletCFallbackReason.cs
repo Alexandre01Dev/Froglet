@@ -29,6 +29,12 @@ public sealed record FletCFallbackReason(string Code, string Message)
     /// <summary>The source offset of the instruction the emitter stopped at, or -1.</summary>
     public int SourceOffset { get; init; } = -1;
 
+    /// <summary>Which source file of the module <see cref="SourceOffset"/> is in: 0 for the entry file.</summary>
+    public int SourceIndex { get; init; }
+
+    /// <summary>The Froglet function the emitter stopped in, or null.</summary>
+    public string? FunctionName { get; init; }
+
     /// <summary>A value whose type the C backend has no representation for yet.</summary>
     internal static FletCFallbackReason UnsupportedType(string displayName, string where) => new(
         "FLETC1501",
