@@ -117,17 +117,28 @@ C'est tout — pas besoin d'appeler `setup()`.
 
 ## 3. Comment le greffon trouve le serveur
 
-Dans cet ordre, le premier qui répond gagne :
+In this order, the first that answers wins:
 
-| Ordre | Source | Usage |
+| Order | Source | Use |
 |---|---|---|
-| 1 | `vim.g.froglet_lsp_path` (ou `cmd` passé à `setup`) | Vous l'avez dit explicitement |
-| 2 | `$FROGLET_LSP` | Épingler une version pour toute une équipe |
-| 3 | `froglet-lsp` dans le `PATH` | Une version installée |
-| 4 | Une compilation dans le dépôt | **Développement seulement** |
+| 1 | `vim.g.froglet_lsp_path` (or `cmd` given to `setup`) | You said so explicitly |
+| 2 | `$FROGLET_LSP` | Your environment |
+| 3 | `froglet-lsp` on the `PATH` (absolute entries only, started by its absolute path) | An installed release |
+| 4 | A build inside the repository, **only** with `vim.g.froglet_lsp_allow_repository_build = true` | **Development only** |
 
-Le dépôt vient en **dernier** exprès : une compilation locale ne doit jamais masquer
-silencieusement un serveur installé.
+The repository comes **last** on purpose: a local build must never silently hide an installed server. And it needs
+your opt-in, in your own configuration: a folder you cloned can plant
+`Tools/FrogletLanguageServer/bin/…/FrogletLanguageServer.dll` beside a `FrogEngine.sln`, and opening a file there must
+not run it ([`Docs/froglet/security.md`](../../Docs/froglet/security.md)). Without the opt-in, a notification says
+which build was skipped. A project's `.nvim.lua` could set the variable only if you enabled `exrc` and trusted that
+file with Neovim's own `:trust`. The server is started from your home folder (`cmd_cwd`), never from the opened one.
+
+```lua
+-- In your own init.lua, if you develop Froglet in this repository:
+vim.g.froglet_lsp_allow_repository_build = true
+```
+
+`nvim --headless --clean -l Editors/Neovim/test/trust.lua` checks these rules.
 
 ```lua
 -- Un exécutable…

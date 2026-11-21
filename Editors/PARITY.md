@@ -246,3 +246,20 @@ Froglet debug run configuration becomes a small descriptor around `froglet debug
 LSP4IJ next to this plugin can configure its generic DAP run configuration with the command `froglet debug` (or
 `dotnet <path>/FrogletCli.dll debug`) and a launch request `{"type": "froglet", "request": "launch", "program":
 "<file.flet>"}`. Neither path was verified in this environment, which has no JetBrains IDE session to drive.
+
+## Folders you did not write (2026-11-21)
+
+Opening a folder never runs a program that folder chose: every editor starts only the language server the user
+installed, and a program the folder chose — a workspace value of an executable setting, or a build inside the folder —
+needs the user's consent given outside the folder. The server itself only reads (`Docs/froglet/security.md`, proved by
+`Tests/Froglet.LanguageServer.Tests/HostileProjectTests.cs`).
+
+| Editor | Folder-chosen executable setting | Build inside the folder | Server's working directory | Run / Debug in an untrusted folder |
+|---|---|---|---|---|
+| VS Code | `froglet.lsp.path`, `froglet.debug.adapterPath` are `restrictedConfigurations` (ignored in Restricted Mode); in a trusted folder, a one-time dialog per folder and program | skipped in Restricted Mode; one-time dialog when trusted | home folder | refused |
+| Neovim | none (settings are the user's Lua) | only with `vim.g.froglet_lsp_allow_repository_build = true` | home folder (`cmd_cwd`) | no run command |
+| JetBrains | none (a system property) | only with `-Dfroglet.lsp.allowRepositoryBuild=true` | home folder | Run is the IDE's own action |
+
+All three search the PATH in absolute entries only and start the server by its absolute path. Verified: VS Code by
+`npm test` (`test/froglet-lsp-resolve.test.js`, `froglet-debug-resolve.test.js`, `froglet-workspace-trust.test.js`),
+Neovim by `test/trust.lua`; JetBrains compiled against stubs only (no IDE session or Gradle here).

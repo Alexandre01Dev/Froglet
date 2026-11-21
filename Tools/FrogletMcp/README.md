@@ -16,7 +16,17 @@ the WASM playground does. There is no second compiler: `frog_check` is `FrogletA
 `LanguageFeatures` and `WorkspaceIndex`, and the tools that run code (`frog_test`, `frog_verify_snippet`) compile with
 `FletCompilation` and run on `FletVirtualMachine`. The OmniSharp protocol layer is not linked; the one OmniSharp
 call of `WorkspaceIndex` is compiled out by `FROGLET_LSP_PROTOCOL_FREE`. The analysis host allows native
-libraries as `frog` does, so an `extern` declared with a `native` line checks as `frog run` compiles it.
+libraries as `frog` does, so an `extern` declared with a `native` line checks as `frog run` compiles it; checking never
+loads a library (loading happens only when code runs).
+
+Only `frog_test` and `frog_verify_snippet` run code, on the VM, under an instruction budget, with the standard library
+alone (it prints into a captured buffer; no file, network or process access). `frog_test` refuses native libraries
+unless the server was started with `frog mcp --allow-native`: an agent asked to test a cloned repository would
+otherwise load whatever library the repository names. A test file that declares an `extern` then does not compile
+(`FLET1850`). With `--allow-native` the tool says so in its description and drops `readOnlyHint`. A project's
+`.mcp.json` can ask for the flag; clients ask you to approve a project's MCP servers, so read the command line first.
+[`Docs/froglet/security.md`](../../Docs/froglet/security.md) has the whole audit, proved by
+`Tests/Froglet.Mcp.Tests/HostileProjectTests.cs`.
 
 The protocol layer (`Protocol/`) is written against the specification, not an SDK, so the single-file `frog`
 takes no dependency: JSON-RPC 2.0, one message per line; `initialize` (versions 2025-11-25, 2025-06-18,
@@ -40,7 +50,7 @@ in the folder the server was started in.
 | `frog_definition` | Where the symbol at a position is declared: same file first, then the project; a library symbol's signature. | `{"file": "main.flet", "line": 3, "column": 7}` → `{"symbol": "isOdd", "definitions": [{"file": "…/game/math.flet", "line": 2, "column": 12}]}` |
 | `frog_references` | Every occurrence of the symbol across its project. | `{"file": "main.flet", "line": 3, "column": 7}` → `{"symbol": "isOdd", "count": 3, "references": [ … ]}` |
 | `frog_hover` | The signature and documentation an editor shows on hover. | `{"file": "game/math.flet", "line": 2, "column": 13}` → `{"found": true, "signature": "fun isOdd(value: Int): Bool"}` |
-| `frog_test` | Runs `*_test.flet` (`test…` functions, fresh VM each, throw = failure); outputs, errors, compile errors. | `{}` → `{"ok": true, "summary": "1 test passed, 0 failed (1 test file).", "tests": [{"name": "testIsOdd", "passed": true}]}` |
+| `frog_test` | Runs `*_test.flet` (`test…` functions, fresh VM each, throw = failure); outputs, errors, compile errors. Budget 1 000 000 000 instructions per test (at most 10 000 000 000); no native libraries unless `--allow-native`. | `{}` → `{"ok": true, "summary": "1 test passed, 0 failed (1 test file).", "tests": [{"name": "testIsOdd", "passed": true}]}` |
 | `frog_verify_snippet` | Compiles and runs a standalone program on the VM: no file system, no network, no native code, an instruction budget (default 10 000 000). | `{"source": "fun square(n: Int): Int {\n    return n * n\n}\nprint(\"9 squared is\", square(9))\n"}` → `{"ok": true, "output": "9 squared is 81\n", "instructionsExecuted": 10}` |
 
 ## `frog ai skills`

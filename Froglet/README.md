@@ -262,6 +262,17 @@ Packages, versions, dependencies, conflicts, and permissions are validated deter
 `FLET1701`–`FLET1718` diagnostic family. The JSON contract is documented by
 [`froglet-package.schema.json`](../Examples/Froglet/packages/froglet-package.schema.json).
 
+A package is data written by someone else, so every step is bounded (`FletPackageLimits`): a document is at most
+256 KB (`FLET1740`) and nests at most 32 levels, its patterns 4 and its expression templates 8 (`FLET1741`); it has
+at most 32 features, 128 syntaxes, 128 annotations, 64 pattern elements per syntax and 16 declarations per lowering,
+and every string has a length limit (`FLET1742`). Package, dependency and syntax ids use `[a-z0-9._-]`, feature
+names are dotted lower-case names, keywords and captures are ASCII identifiers (`FLET1743`). A syntax may never
+start with a core Froglet keyword — `if`, `for`, `fun`, `class`, `record`, `import`, `var`, `on`, … — nor an
+annotation be named like one or like `@allow` (`FLET1744`); two packages claiming one keyword or annotation is an
+error naming both (`FLET1745`). Lowering spends an expansion budget, so a template copying its captures stops with
+`FLET1746` instead of growing exponentially. [`Docs/froglet/security.md`](../Docs/froglet/security.md) lists every
+limit and what the tooling may do with a folder it did not write.
+
 Online package resolution is not implemented; packages are local, explicit, and never downloaded implicitly.
 
 ### Generated C# Bindings

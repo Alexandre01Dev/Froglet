@@ -2,45 +2,100 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://frogengine.dev/schemas/froglet-package.schema.json",
   "title": "Froglet language-extension package",
-  "description": "Schema v1: activatable feature manifests with syntax shortcuts, annotations, and lowerings.",
+  "description": "Schema v1: activatable feature manifests with syntax shortcuts, annotations, and lowerings. A package is data and is bounded (FletPackageLimits, Docs/froglet/security.md): at most 256 KB (FLET1740); JSON nesting at most 32 levels, optional/repeat/choice nesting at most 4, expression-template nesting at most 8 (FLET1741); at most 128 syntaxes and 128 annotations in the whole package and 64 pattern elements per syntax, nested ones included (FLET1742); strict ASCII ids and names (FLET1743); no syntax starting with, and no annotation named like, a core Froglet keyword (FLET1744). Limits this schema cannot state (totals, nesting) are checked by the reader.",
   "type": "object",
   "required": ["schemaVersion", "id", "version", "features"],
   "properties": {
     "schemaVersion": { "const": 1 },
-    "id": { "$ref": "#/$defs/qualifiedName" },
+    "id": { "$ref": "#/$defs/strictName" },
     "version": { "$ref": "#/$defs/version" },
     "froglet": {
       "type": "object",
       "properties": { "minimumVersion": { "$ref": "#/$defs/version" } }
     },
-    "documentation": { "type": "string" },
+    "documentation": { "$ref": "#/$defs/text" },
     "dependencies": {
       "type": "array",
+      "maxItems": 64,
       "items": {
         "type": "object",
-        "required": ["id", "minimumVersion"],
+        "required": ["id"],
+        "oneOf": [
+          { "required": ["minimumVersion"], "not": { "required": ["version"] } },
+          { "required": ["version"], "not": { "required": ["minimumVersion"] } }
+        ],
         "properties": {
-          "id": { "$ref": "#/$defs/qualifiedName" },
-          "minimumVersion": { "$ref": "#/$defs/version" }
+          "id": { "$ref": "#/$defs/strictName" },
+          "minimumVersion": { "$ref": "#/$defs/version" },
+          "version": { "type": "string", "minLength": 1, "maxLength": 128 }
         }
       }
     },
     "features": {
       "type": "array",
       "minItems": 1,
+      "maxItems": 32,
       "items": { "$ref": "#/$defs/feature" }
     }
   },
   "$defs": {
-    "qualifiedName": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*(\\.[A-Za-z_][A-Za-z0-9_]*)*$" },
-    "identifier": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
-    "version": { "type": "string", "pattern": "^[0-9]+(\\.[0-9]+){0,3}$" },
+    "strictName": {
+      "description": "Package, dependency and syntax ids: [a-z0-9._-], starting and ending with a letter or digit, without '..'.",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z0-9](?:[a-z0-9._-]*[a-z0-9])?$",
+      "not": { "pattern": "\\.\\." }
+    },
+    "featureName": {
+      "description": "Dotted lower-case identifiers with at least one dot, so 'use vendor.feature;' can name it.",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)+$"
+    },
+    "moduleName": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[a-z_][a-z0-9_]*(\\.[a-z_][a-z0-9_]*)*$"
+    },
+    "handlerId": {
+      "description": "Handler ids name C# a host registered and keep their case: ASCII letters, digits, '.', '_' and '-'.",
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$",
+      "not": { "pattern": "\\.\\." }
+    },
+    "identifier": { "type": "string", "maxLength": 64, "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+    "punctuation": { "type": "string", "pattern": "^[!#-&(-/:-@\\[-^`{-~]{1,3}$" },
+    "nameTemplate": { "type": "string", "maxLength": 256, "pattern": "^[A-Za-z0-9_?.<>, {}]+$" },
+    "text": { "type": "string", "maxLength": 8192 },
+    "metadata": {
+      "type": "object",
+      "maxProperties": 32,
+      "propertyNames": { "maxLength": 64, "pattern": "^[A-Za-z0-9._-]+$" },
+      "additionalProperties": { "$ref": "#/$defs/text" }
+    },
+    "coreKeyword": {
+      "description": "Words a package may never take (FLET1744): the lexer's keywords and the contextual words the parser and the manifest read.",
+      "enum": [
+        "var", "const", "ref", "if", "else", "while", "for", "in", "is", "break", "continue", "defer", "using", "try",
+        "catch", "finally", "throw", "fun", "return", "on", "event", "emit", "import", "include", "use", "as", "exclude",
+        "export", "abstract", "static", "override", "class", "struct", "interface", "enum", "extends", "init", "private",
+        "readonly", "this", "super", "true", "false", "null",
+        "async", "await", "extern", "match", "record", "step", "strict", "type", "with",
+        "native", "module", "package", "feature", "new", "let", "yield", "case", "default", "switch", "do"
+      ]
+    },
+    "version": {
+      "type": "string",
+      "maxLength": 128,
+      "pattern": "^[0-9]+(\\.[0-9]+){0,3}(-[0-9A-Za-z.-]+)?(\\+[0-9A-Za-z.-]+)?$"
+    },
     "permission": { "enum": ["declarative", "runtime", "compiler", "native"] },
     "handlerReference": {
       "type": "object",
       "required": ["id", "version"],
       "properties": {
-        "id": { "$ref": "#/$defs/qualifiedName" },
+        "id": { "$ref": "#/$defs/handlerId" },
         "version": { "$ref": "#/$defs/version" }
       }
     },
@@ -48,20 +103,20 @@
       "type": "object",
       "required": ["name"],
       "properties": {
-        "name": { "$ref": "#/$defs/qualifiedName" },
-        "permissions": { "type": "array", "items": { "$ref": "#/$defs/permission" } },
-        "requiredModules": { "type": "array", "items": { "$ref": "#/$defs/qualifiedName" } },
-        "incompatibleFeatures": { "type": "array", "items": { "$ref": "#/$defs/qualifiedName" } },
-        "documentation": { "type": "string" },
-        "syntaxes": { "type": "array", "items": { "$ref": "#/$defs/syntax" } },
-        "annotations": { "type": "array", "items": { "$ref": "#/$defs/annotation" } }
+        "name": { "$ref": "#/$defs/featureName" },
+        "permissions": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/permission" } },
+        "requiredModules": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/moduleName" } },
+        "incompatibleFeatures": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/featureName" } },
+        "documentation": { "$ref": "#/$defs/text" },
+        "syntaxes": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/syntax" } },
+        "annotations": { "type": "array", "maxItems": 128, "items": { "$ref": "#/$defs/annotation" } }
       }
     },
     "syntax": {
       "type": "object",
       "required": ["id", "category", "pattern", "lowering"],
       "properties": {
-        "id": { "$ref": "#/$defs/identifier" },
+        "id": { "$ref": "#/$defs/strictName" },
         "category": {
           "enum": [
             "topLevelDeclaration", "typeDeclaration", "memberDeclaration",
@@ -70,13 +125,26 @@
         },
         "contexts": {
           "type": "array",
+          "maxItems": 64,
           "items": { "enum": ["topLevel", "classBody", "block", "expression"] }
         },
-        "documentation": { "type": "string" },
-        "snippet": { "type": "string" },
+        "documentation": { "$ref": "#/$defs/text" },
+        "snippet": { "$ref": "#/$defs/text" },
         "pattern": {
+          "description": "Starts with the syntax's own keyword, never a core one; at most 64 elements, nested ones included.",
           "type": "array",
           "minItems": 1,
+          "maxItems": 64,
+          "prefixItems": [
+            {
+              "type": "object",
+              "required": ["kind", "text"],
+              "properties": {
+                "kind": { "const": "keyword" },
+                "text": { "allOf": [ { "$ref": "#/$defs/identifier" }, { "not": { "$ref": "#/$defs/coreKeyword" } } ] }
+              }
+            }
+          ],
           "items": { "$ref": "#/$defs/patternElement" }
         },
         "lowering": { "$ref": "#/$defs/lowering" }
@@ -93,12 +161,27 @@
             "memberDeclaration", "optional", "repeat", "choice"
           ]
         },
-        "text": { "type": "string" },
+        "text": { "type": "string", "maxLength": 64 },
         "capture": { "$ref": "#/$defs/identifier" },
-        "separator": { "type": "string" },
+        "separator": { "$ref": "#/$defs/punctuation" },
         "maxCount": { "type": "integer", "minimum": 1, "maximum": 256 },
-        "elements": { "type": "array", "items": { "$ref": "#/$defs/patternElement" } }
-      }
+        "elements": {
+          "description": "optional, repeat and choice nest at most 4 levels deep.",
+          "type": "array",
+          "maxItems": 64,
+          "items": { "$ref": "#/$defs/patternElement" }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "kind": { "const": "keyword" } } },
+          "then": { "properties": { "text": { "$ref": "#/$defs/identifier" } } }
+        },
+        {
+          "if": { "properties": { "kind": { "const": "punctuation" } } },
+          "then": { "properties": { "text": { "$ref": "#/$defs/punctuation" } } }
+        }
+      ]
     },
     "lowering": {
       "type": "object",
@@ -107,6 +190,7 @@
         "declarations": {
           "type": "array",
           "minItems": 1,
+          "maxItems": 16,
           "items": { "$ref": "#/$defs/loweredDeclaration" }
         }
       }
@@ -123,9 +207,10 @@
         "body": { "$ref": "#/$defs/templateValue" },
         "initializer": { "$ref": "#/$defs/templateValue" },
         "parameters": { "$ref": "#/$defs/templateValue" },
-        "interfaces": { "type": "array", "items": { "$ref": "#/$defs/identifier" } },
+        "interfaces": { "type": "array", "maxItems": 64, "items": { "$ref": "#/$defs/identifier" } },
         "fields": {
           "type": "array",
+          "maxItems": 64,
           "items": {
             "type": "object",
             "required": ["type", "name"],
@@ -138,31 +223,32 @@
             }
           }
         },
-        "handlers": { "type": "array", "items": { "$ref": "#/$defs/handlerReference" } },
+        "handlers": { "type": "array", "maxItems": 8, "items": { "$ref": "#/$defs/handlerReference" } },
         "expression": { "$ref": "#/$defs/expressionTemplate" },
         "passthroughCapture": { "$ref": "#/$defs/identifier" },
-        "metadata": { "type": "object", "additionalProperties": { "type": "string" } }
+        "metadata": { "$ref": "#/$defs/metadata" }
       }
     },
     "templateValue": {
       "type": "object",
       "properties": {
         "capture": { "$ref": "#/$defs/identifier" },
-        "template": { "type": "string" },
+        "template": { "$ref": "#/$defs/nameTemplate" },
         "optional": { "type": "boolean" }
       }
     },
     "expressionTemplate": {
+      "description": "Nests at most 8 levels deep. Lowering spends an expansion budget: a template that copies a capture several times per nested use stops with FLET1746.",
       "type": "object",
       "required": ["kind"],
       "properties": {
         "kind": { "enum": ["capture", "intLiteral", "stringTemplate", "call", "binary"] },
         "capture": { "$ref": "#/$defs/identifier" },
         "value": { "type": "integer" },
-        "template": { "type": "string" },
+        "template": { "type": "string", "maxLength": 256 },
         "name": { "$ref": "#/$defs/identifier" },
         "operator": { "enum": ["+", "-", "*", "/", "%", "==", "!=", "&&", "||", "??"] },
-        "arguments": { "type": "array", "items": { "$ref": "#/$defs/expressionTemplate" } },
+        "arguments": { "type": "array", "maxItems": 32, "items": { "$ref": "#/$defs/expressionTemplate" } },
         "left": { "$ref": "#/$defs/expressionTemplate" },
         "right": { "$ref": "#/$defs/expressionTemplate" }
       }
@@ -171,16 +257,23 @@
       "type": "object",
       "required": ["name", "targets"],
       "properties": {
-        "name": { "$ref": "#/$defs/identifier" },
+        "name": {
+          "allOf": [
+            { "$ref": "#/$defs/identifier" },
+            { "not": { "anyOf": [ { "$ref": "#/$defs/coreKeyword" }, { "const": "allow" } ] } }
+          ]
+        },
         "targets": {
           "type": "array",
           "minItems": 1,
+          "maxItems": 64,
           "items": { "enum": ["class", "struct", "global", "function"] }
         },
         "repeatable": { "type": "boolean" },
-        "documentation": { "type": "string" },
+        "documentation": { "$ref": "#/$defs/text" },
         "parameters": {
           "type": "array",
+          "maxItems": 32,
           "items": {
             "type": "object",
             "required": ["name", "type"],
@@ -188,12 +281,12 @@
               "name": { "$ref": "#/$defs/identifier" },
               "type": { "enum": ["String", "Int", "Bool", "Float"] },
               "required": { "type": "boolean" },
-              "default": {}
+              "default": { "anyOf": [ { "type": "string", "maxLength": 8192 }, { "type": ["number", "boolean"] } ] }
             }
           }
         },
         "handler": { "$ref": "#/$defs/handlerReference" },
-        "metadata": { "type": "object", "additionalProperties": { "type": "string" } }
+        "metadata": { "$ref": "#/$defs/metadata" }
       }
     }
   }
