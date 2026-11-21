@@ -45,6 +45,13 @@ internal sealed class CLocalLiveness
         ulong[] liveIn = new ulong[count * words];
         ulong[] liveOut = new ulong[count * words];
 
+        // A protected instruction can fail into its handler before it has written anything, so whatever the
+        // handler reads is live across the whole body: see CTryRegions.
+        CTryRegions regions = CTryRegions.Compute(module, function, typed.EndPoint);
+        int[]? handlers = regions.IsEmpty
+            ? null
+            : Enumerable.Range(entry, count).Select(index => regions.HandlerOf(index) - entry).ToArray();
+
         bool changed = true;
         while (changed)
         {
@@ -85,6 +92,8 @@ internal sealed class CLocalLiveness
                     {
                         value |= 1UL << (instruction.Operand % 64);
                     }
+                    if (handlers is not null && handlers[offset] >= 0)
+                        value |= liveIn[handlers[offset] * words + word];
 
                     if (value != inSet[word])
                     {

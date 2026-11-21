@@ -225,6 +225,7 @@ public sealed class FletCCompiler
         HashSet<int> usedRecords = [];
         SortedSet<int> usedExterns = [];
         Dictionary<string, CValueModel.ListElement> usedLists = new(StringComparer.Ordinal);
+        HashSet<string> usedSums = new(StringComparer.Ordinal);
         CValueModel.CheckRegistry checks = new(_module, recordId => usedRecords.Add(recordId));
         foreach ((int functionId, TypedFunction typed) in typedFunctions.OrderBy(entry => entry.Key))
         {
@@ -263,6 +264,7 @@ public sealed class FletCCompiler
             definitions.Add(definition!);
             usedRecords.UnionWith(emitter.UsedRecords);
             usedExterns.UnionWith(emitter.UsedExterns);
+            usedSums.UnionWith(emitter.UsedSumTypes);
             foreach ((string name, CValueModel.ListElement element) in emitter.UsedLists)
                 usedLists[name] = element;
         }
@@ -285,6 +287,8 @@ public sealed class FletCCompiler
         if (tables!.Length > 0)
             source.Append(tables);
         source.Append(checks.Render());
+        // Enums and Result as value structs, which signatures and every later definition may name.
+        source.Append(CValueModel.RenderSumTypes(_module, usedSums));
 
         // List element definitions come after the record tables: a list of records names its record's
         // definition and sizes its elements by the record's value struct.
