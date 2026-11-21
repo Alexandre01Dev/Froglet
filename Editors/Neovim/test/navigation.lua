@@ -1,7 +1,7 @@
 -- Go to definition on natives, end to end in a headless Neovim with this plugin and the repository's server:
 -- `gd` (vim.lsp.buf.definition) on `print` and on a List member opens the declaration line of the .fleti
--- contract, the opened contract attaches to the server without diagnostics, and references from it reach the
--- workspace.
+-- contract, the opened contract attaches to the server without diagnostics and is read-only (`nomodifiable`),
+-- references from it reach the workspace, and a contract the project writes itself stays editable.
 --
 -- Run from the repository root, after building the server:
 --   dotnet build Tools/FrogletLanguageServer/FrogletLanguageServer.csproj
@@ -27,12 +27,16 @@ end
 -- A project outside the repository, as a user's would be.
 local project = vim.fn.tempname()
 vim.fn.mkdir(project, 'p')
-vim.fn.writefile({ 'include std' }, project .. '/froglet.fletproj')
+vim.fn.writefile({ 'include std', 'include garden' }, project .. '/froglet.fletproj')
 vim.fn.writefile({
   'List<Int> numbers = [1, 2, 3]',
   'numbers.add(4)',
   'print("count:", numbers.length)',
+  'var flowers = bloom()',
 }, project .. '/main.flet')
+-- A contract this project writes itself: it must stay editable.
+vim.fn.mkdir(project .. '/interfaces', 'p')
+vim.fn.writefile({ 'module garden;', '', 'native fun bloom(): Int;' }, project .. '/interfaces/garden.fleti')
 vim.cmd('cd ' .. project)
 
 local command = require("froglet.server").command_for(vim.env.FROGLET_LSP)
@@ -89,6 +93,13 @@ check(#vim.lsp.get_clients({ name = 'froglet_lsp' }) == 1, 'the contract joins t
 vim.wait(3000)
 check(#vim.diagnostic.get(contract) == 0, 'no diagnostics on the contract (' .. #vim.diagnostic.get(contract) .. ')')
 
+-- The bundled std contract is not the user's: the buffer refuses changes.
+vim.wait(5000, function() return not vim.bo[contract].modifiable end, 50)
+check(not vim.bo[contract].modifiable and vim.bo[contract].readonly, 'the std contract is readonly and nomodifiable')
+local refused = not pcall(vim.api.nvim_buf_set_lines, contract, 0, 0, false, { '// edited' })
+check(refused and not vim.bo[contract].modified, 'an edit of the std contract is refused: ' ..
+  tostring(vim.b[contract].froglet_contract_reason))
+
 -- References from the contract's `native fun print` reach main.flet.
 local client = vim.lsp.get_clients({ bufnr = contract, name = 'froglet_lsp' })[1]
 local declaration = vim.api.nvim_buf_get_lines(contract, print_row - 1, print_row, false)[1]
@@ -102,6 +113,14 @@ for _, location in ipairs(response and response.result or {}) do
   table.insert(uses, vim.fn.fnamemodify(vim.uri_to_fname(location.uri), ':t') .. ':' .. (location.range.start.line + 1))
 end
 check(vim.tbl_contains(uses, 'main.flet:3'), 'references from the contract: ' .. table.concat(uses, ', '))
+
+-- The project's own contract opens as an ordinary, editable buffer.
+name, text, contract = go_to_definition(4, 'bloom')
+check(name:match('interfaces/garden%.fleti$') ~= nil, 'gd on bloom opens the project\'s own contract')
+vim.wait(10000, function() return #vim.lsp.get_clients({ bufnr = contract, name = 'froglet_lsp' }) > 0 end, 100)
+vim.wait(1500)
+check(vim.bo[contract].modifiable and not vim.bo[contract].readonly, 'the project\'s own contract stays modifiable')
+check(pcall(vim.api.nvim_buf_set_lines, contract, 0, 0, false, { '// edited by the project' }), 'it accepts an edit')
 
 vim.fn.delete(project, 'rf')
 print(failures == 0 and 'PASSED' or ('FAILED: ' .. failures))
