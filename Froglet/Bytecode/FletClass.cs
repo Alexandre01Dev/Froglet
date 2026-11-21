@@ -9,7 +9,9 @@ public enum FletFieldDefaultKind
     EmptyMap,
     EmptySet,
     EmptyDeque,
-    EmptyPriorityQueue
+    EmptyPriorityQueue,
+    EmptySortedSet,
+    EmptySortedMap
 }
 
 public sealed record FletField(

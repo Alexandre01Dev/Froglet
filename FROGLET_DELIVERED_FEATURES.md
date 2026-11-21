@@ -140,6 +140,9 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
 - [x] `PersistentList<T>` (32-way trie with a tail) and `PersistentMap<K, V>` (canonical CHAMP trie): immutable values
   with structural sharing, structural equality and hashing, usable in records and as Map keys, covariant in their
   elements or values, built empty or from a source; FLET1259 for an indexed write or a dropped update
+- [x] `SortedSet<T>` and `SortedMap<K, V>` on an in-memory B+tree (64 keys per node, linked leaves, subtree counts):
+  ordered iteration, `first`/`last`, `floor`/`ceiling` and `range(from, to)`; number or String keys, compared exactly;
+  FLET1249 for a key type that cannot be ordered and FLET2508 for such a key at run time
 - [x] Deterministic value hashing (`FletHashing`): a value hashes the same in every process, so a hash-ordered
   PersistentMap iterates identically on every run
 - [x] Allocation-free `Optional<T>` view over nullable values

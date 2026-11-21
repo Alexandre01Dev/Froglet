@@ -1730,6 +1730,17 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             }
             return null;
         }
+        if (receiver.Kind == FletValueKind.SortedMap)
+        {
+            if (!receiver.AsSortedMap().TryGetValue(index, out value))
+            {
+                return Error(
+                    "FLET2502",
+                    $"SortedMap does not contain key '{index.ToDisplayString()}'.",
+                    span);
+            }
+            return null;
+        }
         if (receiver.Kind == FletValueKind.Map)
         {
             if (!receiver.AsMap().TryGetValue(index, out value))
@@ -1789,6 +1800,20 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         if (receiver.Kind == FletValueKind.Map)
         {
             receiver.AsMap().Set(index, value);
+            return null;
+        }
+        if (receiver.Kind == FletValueKind.SortedMap)
+        {
+            FletSortedMap sorted = receiver.AsSortedMap();
+            if (!sorted.TryAccept(index))
+            {
+                return Error(
+                    "FLET2508",
+                    $"A SortedMap orders numbers or Strings, one kind per collection, and cannot hold " +
+                    $"'{FletTypeFacts.GetTypeName(index)}' {index.ToDisplayString()} here.",
+                    span);
+            }
+            sorted.Set(index, value);
             return null;
         }
 
@@ -1906,6 +1931,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             FletValueKind.Set => collection.AsSet().GetKeyAt(index),
             FletValueKind.PersistentList => collection.AsPersistentList()[index],
             FletValueKind.PersistentMap => collection.AsPersistentMap().GetKeyAt(index),
+            FletValueKind.SortedSet => collection.AsSortedSet().GetKeyAt(index),
+            FletValueKind.SortedMap => collection.AsSortedMap().GetKeyAt(index),
             _ => collection.AsDeque()[index]
         };
         Push(item);
@@ -1982,6 +2009,18 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
         {
             count = collection.AsPersistentMap().Count;
             version = 0;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.SortedSet)
+        {
+            count = collection.AsSortedSet().Count;
+            version = collection.AsSortedSet().Version;
+            return true;
+        }
+        if (collection.Kind == FletValueKind.SortedMap)
+        {
+            count = collection.AsSortedMap().Count;
+            version = collection.AsSortedMap().Version;
             return true;
         }
 
@@ -2195,7 +2234,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     {
         FletValue index = Pop();
         FletValue receiver = Pop();
-        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque)
+        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque and
+            not FletValueKind.SortedMap)
         {
             return Error(
                 "FLET2503",

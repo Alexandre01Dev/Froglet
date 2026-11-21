@@ -764,3 +764,33 @@ misses at least level with both. What it cost: iteration walks 56-byte entries i
 is 0.3 to 0.8 ns slower per key, still far below the interpreter's own cost per loop iteration. Hits are level within
 the noise. At 1 000 entries the per-entry bytes are dominated by the fixed arrays and move between runs, so they are
 not quoted. The timings say nothing beyond this machine and this load; the byte column is the one to compare against.
+
+### Sorted map layouts: a B+tree against a red-black tree, 2026-11-21
+
+`dotnet run -c Release --project Tools/FrogletBenchmarks -- structures sorted [sizes]` measures the B+tree behind
+SortedMap and SortedSet at four node widths against .NET's `SortedDictionary`, the red-black tree a B-tree is chosen
+over, on the same keys. Integer keys arrive scrambled; String keys (`entity-0000000`…) arrive in ascending order.
+100 000 keys, minimum of fifteen samples, load average 14 to 25, two runs; ranges are the two runs.
+
+| 100 000 keys | Layout | insert ns | hit ns | miss ns | iterate ns/key | remove ns | bytes/entry |
+|---|---|---:|---:|---:|---:|---:|---:|
+| Int | SortedDictionary | 234–241 | 176–190 | 102–105 | 25–46 | 120–122 | 176.3 |
+| Int | B+tree, 16 | 233–237 | 183–185 | 158–163 | 3.5–3.7 | 204–205 | 172.0 |
+| Int | B+tree, 32 | 231 | 157–174 | 162–163 | 3.2–3.3 | 203–206 | 146.1 |
+| Int | **B+tree, 64** | 214–240 | **145–148** | 147–165 | **2.8–2.9** | 214–252 | **134.5** |
+| Int | B+tree, 128 | 254–264 | 149–155 | 151–161 | 2.8–2.9 | 246–268 | 130.4 |
+| String | SortedDictionary | 470–472 | 334–371 | 202–208 | 15.4 | 249–251 | 176.3 |
+| String | B+tree, 16 | 205–213 | 367–388 | 130–138 | 2.9–3.0 | 244–249 | 128.0 |
+| String | B+tree, 32 | 176–180 | 337–339 | 126 | 2.6–2.7 | 245–253 | 111.1 |
+| String | **B+tree, 64** | **163–164** | 324–344 | 115–124 | 2.7 | 246–252 | **103.4** |
+| String | B+tree, 128 | 161–174 | 326–332 | 113–115 | 2.7–2.8 | 298–308 | 100.0 |
+
+Width 64 is the one shipped: the fastest hits on numbers, the cheapest iteration (ten times cheaper than following
+red-black tree pointers), and 24% to 41% fewer bytes than the red-black tree; 128 saves another 3% of bytes but
+starts to lose on removal, which shifts a node's arrays. Where the red-black tree wins is removal and misses on
+numbers: it unlinks one node, where the B+tree shifts up to 64 keys and sometimes rebalances.
+
+The String rows include one change found by this measurement. Keys loaded in ascending order used to fill every leaf
+to exactly half (206.8 bytes per entry at width 64), because an even split leaves the left half behind for good; the
+last leaf now keeps all but one entry when it splits on an append, as SQLite's B-tree does, which halved the bytes for
+a sequential load (103.4) without changing scrambled loads.

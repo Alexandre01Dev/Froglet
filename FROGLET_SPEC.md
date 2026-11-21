@@ -516,6 +516,8 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `PriorityQueue<T>` | mutable min-heap keyed by a numeric priority | `PriorityQueue<Job>()` |
 | `PersistentList<T>` | immutable list value with structural sharing | `PersistentList<Int>([1, 2])` |
 | `PersistentMap<K, V>` | immutable map value with structural sharing | `PersistentMap<String, Int>({hp: 3})` |
+| `SortedSet<T>` | mutable set kept in order (B+tree) | `SortedSet<Int>()` |
+| `SortedMap<K, V>` | mutable map ordered by key (B+tree) | `SortedMap<Int, String>()` |
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
@@ -778,6 +780,21 @@ conversion is needed — a `PersistentList<Int>` is a `PersistentList<Number>` o
 key type stay exact. An indexed write into one, and an update whose result is dropped (`list.add(3);` changes
 nothing), are `FLET1259`.
 
+Two more mutable collections keep their keys **in order**, on an in-memory B+tree whose nodes hold 64 keys each:
+
+- `SortedSet<T>` has `length`, `first`, `last`, `add`, `remove`, `contains`, `floor(value)`, `ceiling(value)`,
+  `range(from, to)` and `clear`, and iterates in ascending order.
+- `SortedMap<K, V>` has `length`, `first`, `last` (keys), `containsKey`, `get`, `set`, `remove`, `floor(key)`,
+  `ceiling(key)`, `range(from, to)` and `clear`, reads and writes `map[key]` like a Map, and iterates its keys in
+  ascending order.
+
+`floor` returns the greatest key not above its argument and `ceiling` the least key not below it, or `null`.
+`range(from, to)` returns the keys from `from` inclusive to `to` exclusive as a `PersistentList`. Keys are all numbers
+or all Strings: numbers compare exactly (an Int and a Float by value, so `2^53 + 1` stays above `2^53.0`), Strings
+ordinally. A key type that cannot be ordered is `FLET1249` (a type parameter, a newtype or `Any` is checked when a key
+arrives); at run time a NaN, a non-number non-String, or a key of the other kind is `FLET2508`. `first` and `last` on
+an empty collection are `FLET2507`. Both are identity values and invariant in their type arguments, like Map.
+
 They are not the planned `ReadList<T>` / `ReadMap<K, V>`: those are read-only *views* of a mutable List or Map, which
 the owner can still change underneath, and which compare by identity. A persistent collection is a value that
 nobody can change.
@@ -795,7 +812,9 @@ forbidden in real-time callbacks. List and Deque indexed replacement is allocati
 growing operation (`add`, `pushFront`, `pushBack`, `push`) remain forbidden there, while reading and shrinking members
 (`contains`, `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, `last`, `length`) are real-time safe. `remove` and
 `clear` keep the List/Map rule and are not. Every persistent update allocates a new version and is forbidden there; a
-persistent collection's reads, iteration, and an empty one declared without an initializer are allowed. The reference implementation supports allocation-free iteration with
+persistent collection's reads, iteration, and an empty one declared without an initializer are allowed. A sorted
+collection's `add`, `set`, `map[key] = value` and `range` may allocate and are forbidden; its `contains`,
+`containsKey`, `get`, `first`, `last`, `floor`, `ceiling`, `length` and iteration are allowed. The reference implementation supports allocation-free iteration with
 `for (item in list)`, `for (key in map)`, `for (value in set)`, and `for (item in deque)`. Maps yield keys and Sets
 values in insertion order. A collection is evaluated once before iteration, and structural or value mutation during
 iteration produces `FLET2504`.

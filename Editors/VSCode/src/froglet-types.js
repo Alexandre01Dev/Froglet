@@ -95,7 +95,7 @@ function typeArguments(typeName) {
 // The collections beside List and Map. The mutable ones are invariant; the persistent ones are immutable values,
 // so their elements (a map's values) may widen, while a map's keys stay exact.
 const PERSISTENT_COLLECTIONS = ["PersistentList", "PersistentMap"];
-const ELEMENT_COLLECTIONS = ["Set", "Deque", "PriorityQueue", ...PERSISTENT_COLLECTIONS];
+const ELEMENT_COLLECTIONS = ["Set", "Deque", "PriorityQueue", "SortedSet", "SortedMap", ...PERSISTENT_COLLECTIONS];
 const MUTABLE_COLLECTIONS = ["List", "Map", ...ELEMENT_COLLECTIONS];
 
 function genericBase(typeName) {

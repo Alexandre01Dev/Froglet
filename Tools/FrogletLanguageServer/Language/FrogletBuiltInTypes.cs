@@ -52,6 +52,12 @@ public static class FrogletBuiltInTypes
         [FletTypeFacts.PersistentList] = new("PersistentList<T>",
             "An immutable list value, such as `PersistentList<Int>([1, 2])`. Updates return a new list and share the " +
             "rest: `list = list.add(3)`. Usable in records; equal contents mean equal lists."),
+        [FletTypeFacts.SortedSet] = new("SortedSet<T>",
+            "A mutable set kept in order, such as `SortedSet<Int>()`: `first`, `last`, `floor`, `ceiling` and " +
+            "`range(from, to)` in O(log n). Values are all numbers or all Strings."),
+        [FletTypeFacts.SortedMap] = new("SortedMap<K, V>",
+            "A mutable map ordered by key, such as `SortedMap<Int, String>()`: iterates keys in order and answers " +
+            "`floor`, `ceiling` and `range(from, to)` in O(log n). Keys are all numbers or all Strings."),
         [FletTypeFacts.PersistentMap] = new("PersistentMap<K, V>",
             "An immutable map value, such as `PersistentMap<String, Int>({hp: 3})`. Updates return a new map: " +
             "`map = map.set(key, value)`. Iterates in hash order, the same in every run."),

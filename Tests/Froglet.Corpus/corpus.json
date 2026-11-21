@@ -674,6 +674,14 @@
       "expected": "expected/collections-persistent.out",
       "source": "lf/collections: PersistentList and PersistentMap as record fields, an undo history",
       "il": "match"
+    },
+    {
+      "id": "collections-sorted",
+      "path": "programs/collections-sorted.flet",
+      "entry": "script",
+      "expected": "expected/collections-sorted.out",
+      "source": "lf/collections: SortedMap floor, ceiling and range, SortedSet order",
+      "il": "match"
     }
   ]
 }

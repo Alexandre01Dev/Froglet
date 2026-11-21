@@ -14,6 +14,8 @@ public static partial class FletTypeFacts
     public const string PriorityQueue = "PriorityQueue";
     public const string PersistentList = "PersistentList";
     public const string PersistentMap = "PersistentMap";
+    public const string SortedSet = "SortedSet";
+    public const string SortedMap = "SortedMap";
 
     /// <summary>The bare names of the element collections, in declaration order.</summary>
     public static IReadOnlyList<string> ElementCollectionTypeNames => ElementCollectionNames;
@@ -41,6 +43,16 @@ public static partial class FletTypeFacts
     /// <summary>Whether a type, bare or parameterised, nullable or not, is one of the element collections.</summary>
     public static bool IsElementCollectionType(string typeName) =>
         TryGetElementCollectionType(typeName, out _, out _);
+
+    /// <summary>Whether a collection keeps its keys in order, which restricts them to numbers or Strings.</summary>
+    public static bool IsSortedCollectionName(string collectionName) => collectionName is SortedSet or SortedMap;
+
+    /// <summary>
+    /// Whether a type can be the key of a sorted collection: a numeric type, <c>Number</c> or <c>String</c>, or
+    /// <c>Any</c>, which defers the check to run time.
+    /// </summary>
+    public static bool IsOrderableKeyType(string typeName) =>
+        typeName is Any or Number or String || TryGetNumericType(typeName, out _);
 
     /// <summary>Whether a collection is an immutable value rather than a mutable container.</summary>
     public static bool IsPersistentCollectionName(string collectionName) =>

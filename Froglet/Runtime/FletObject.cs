@@ -27,6 +27,8 @@ internal sealed class FletObject
         FletFieldDefaultKind.EmptySet => Owner.CreateEmptyCollection(FletValueKind.Set),
         FletFieldDefaultKind.EmptyDeque => Owner.CreateEmptyCollection(FletValueKind.Deque),
         FletFieldDefaultKind.EmptyPriorityQueue => Owner.CreateEmptyCollection(FletValueKind.PriorityQueue),
+        FletFieldDefaultKind.EmptySortedSet => Owner.CreateEmptyCollection(FletValueKind.SortedSet),
+        FletFieldDefaultKind.EmptySortedMap => Owner.CreateEmptyCollection(FletValueKind.SortedMap),
         _ => field.DefaultValue
     };
 

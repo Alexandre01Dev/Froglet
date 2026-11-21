@@ -470,6 +470,13 @@ public static class IlDynamicOperations
                 : throw new InvalidOperationException(
                     $"FLET2502: PersistentMap does not contain key '{index.ToDisplayString()}'.");
         }
+        if (receiver.Kind == FletValueKind.SortedMap)
+        {
+            return receiver.AsSortedMap().TryGetValue(index, out FletValue sortedValue)
+                ? sortedValue
+                : throw new InvalidOperationException(
+                    $"FLET2502: SortedMap does not contain key '{index.ToDisplayString()}'.");
+        }
         if (receiver.Kind == FletValueKind.Map && receiver.AsMap().TryGetValue(index, out FletValue value))
             return value;
         if (receiver.Kind == FletValueKind.Map)
@@ -496,6 +503,18 @@ public static class IlDynamicOperations
             receiver.AsMap().Set(index, value);
             return value;
         }
+        if (receiver.Kind == FletValueKind.SortedMap)
+        {
+            FletSortedMap sorted = receiver.AsSortedMap();
+            if (!sorted.TryAccept(index))
+            {
+                throw new InvalidOperationException(
+                    "FLET2508: A SortedMap orders numbers or Strings, one kind per collection, and cannot hold " +
+                    $"'{FletTypeFacts.GetTypeName(index)}' {index.ToDisplayString()} here.");
+            }
+            sorted.Set(index, value);
+            return value;
+        }
         throw NotIndexable(receiver, "indexed assignment");
     }
 
@@ -508,7 +527,8 @@ public static class IlDynamicOperations
 
     public static FletValue CreateIndexReference(FletValue receiver, FletValue index)
     {
-        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque)
+        if (receiver.Kind is not FletValueKind.List and not FletValueKind.Map and not FletValueKind.Deque and
+            not FletValueKind.SortedMap)
             throw NotIndexable(receiver, "indexed assignment");
         return FletValue.FromIndexReference(receiver, index);
     }
@@ -580,6 +600,8 @@ public static class IlDynamicOperations
             FletValueKind.Set => collection.AsSet().GetKeyAt(normalized),
             FletValueKind.PersistentList => collection.AsPersistentList()[normalized],
             FletValueKind.PersistentMap => collection.AsPersistentMap().GetKeyAt(normalized),
+            FletValueKind.SortedSet => collection.AsSortedSet().GetKeyAt(normalized),
+            FletValueKind.SortedMap => collection.AsSortedMap().GetKeyAt(normalized),
             _ => collection.AsDeque()[normalized]
         };
     }
@@ -775,6 +797,18 @@ public static class IlDynamicOperations
         {
             count = collection.AsPersistentMap().Count;
             version = 0;
+            return;
+        }
+        if (collection.Kind == FletValueKind.SortedSet)
+        {
+            count = collection.AsSortedSet().Count;
+            version = collection.AsSortedSet().Version;
+            return;
+        }
+        if (collection.Kind == FletValueKind.SortedMap)
+        {
+            count = collection.AsSortedMap().Count;
+            version = collection.AsSortedMap().Version;
             return;
         }
         throw new InvalidOperationException(

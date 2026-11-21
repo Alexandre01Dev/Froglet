@@ -105,6 +105,12 @@ internal sealed partial class BytecodeCompiler
             case FletTypeFacts.PriorityQueue:
                 kind = FletFieldDefaultKind.EmptyPriorityQueue;
                 return true;
+            case FletTypeFacts.SortedSet:
+                kind = FletFieldDefaultKind.EmptySortedSet;
+                return true;
+            case FletTypeFacts.SortedMap:
+                kind = FletFieldDefaultKind.EmptySortedMap;
+                return true;
             case FletTypeFacts.PersistentList:
                 value = FletValue.FromPersistentList(FletPersistentList.Empty);
                 return true;
@@ -132,6 +138,8 @@ internal sealed partial class BytecodeCompiler
             FletTypeFacts.PriorityQueue => FletValueKind.PriorityQueue,
             FletTypeFacts.PersistentList => FletValueKind.PersistentList,
             FletTypeFacts.PersistentMap => FletValueKind.PersistentMap,
+            FletTypeFacts.SortedSet => FletValueKind.SortedSet,
+            FletTypeFacts.SortedMap => FletValueKind.SortedMap,
             _ => FletValueKind.Null
         };
         return kind != FletValueKind.Null;
@@ -205,11 +213,12 @@ internal sealed partial class BytecodeCompiler
     private static bool IsIterableElementCollection(string collectionType, out string itemType)
     {
         if (FletTypeFacts.TryGetElementCollectionType(collectionType, out string collectionName, out itemType) &&
-            collectionName is FletTypeFacts.Set or FletTypeFacts.Deque or FletTypeFacts.PersistentList)
+            collectionName is FletTypeFacts.Set or FletTypeFacts.Deque or FletTypeFacts.PersistentList or
+                FletTypeFacts.SortedSet)
         {
             return true;
         }
-        if (FletTypeFacts.TryGetCollectionEntryTypes(collectionType, FletTypeFacts.PersistentMap, out itemType, out _))
+        if (FletTypeFacts.TryGetKeyedCollectionType(collectionType, out _, out itemType, out _))
             return true;
 
         itemType = FletTypeFacts.Any;
@@ -228,6 +237,25 @@ internal sealed partial class BytecodeCompiler
     {
         string member = memberAccess.NameToken.Text;
         string receiver = FletTypeFacts.GetNonNullableTypeName(receiverType);
+        if (TryGetSortedTypes(receiver, out string sortedCollection, out string sortedKey, out string sortedValue))
+        {
+            string? sortedType = member switch
+            {
+                "floor" or "ceiling" when sortedKey != FletTypeFacts.Any =>
+                    TypeAnalysisFacts.MakeSafeResultType(sortedKey, true),
+                "range" => FletTypeFacts.MakeElementCollectionType(FletTypeFacts.PersistentList, sortedKey),
+                "get" when sortedCollection == FletTypeFacts.SortedMap && sortedValue != FletTypeFacts.Any =>
+                    TypeAnalysisFacts.MakeSafeResultType(sortedValue, true),
+                "set" when sortedCollection == FletTypeFacts.SortedMap && sortedValue != FletTypeFacts.Any =>
+                    sortedValue,
+                _ => null
+            };
+            if (sortedType is not null)
+            {
+                type = TypeAnalysisFacts.MakeSafeResultType(sortedType, memberAccess.IsSafe);
+                return true;
+            }
+        }
         if (member is "add" or "set" or "removeLast" &&
                 FletTypeFacts.TryGetCollectionElementType(receiver, FletTypeFacts.PersistentList, out _) ||
             member is "set" or "remove" &&
@@ -271,7 +299,7 @@ internal sealed partial class BytecodeCompiler
         out string type)
     {
         if (memberAccess.NameToken.Text == "get" && call.Arguments.Count > 1 &&
-            FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out _, out string value))
+            FletTypeFacts.TryGetKeyedCollectionType(receiverType, out _, out _, out string value))
         {
             type = TypeAnalysisFacts.MakeSafeResultType(value, memberAccess.IsSafe);
             return true;
@@ -296,6 +324,7 @@ internal sealed partial class BytecodeCompiler
             member == "last" && FletTypeFacts.TryGetListElementType(receiverType, out elementType) ||
             member == "last" &&
                 FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.PersistentList, out elementType) ||
+            member is "first" or "last" && TryGetSortedTypes(receiverType, out _, out elementType, out _) ||
             member is "front" or "back" &&
                 FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.Deque, out elementType);
         if (!returnsElement || elementType == FletTypeFacts.Any)
@@ -323,6 +352,11 @@ internal sealed partial class BytecodeCompiler
 
         string receiverType = InferExpressionType(memberAccess.Receiver);
         string member = memberAccess.NameToken.Text;
+        if (TryGetSortedTypes(receiverType, out string sortedCollection, out string sortedKey, out string sortedValue))
+        {
+            ValidateSortedMemberArguments(call, sortedCollection, member, sortedKey, sortedValue);
+            return;
+        }
         if (FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out string keyType,
                 out string valueType))
         {
@@ -435,9 +469,9 @@ internal sealed partial class BytecodeCompiler
     private bool TryValidateCollectionIndex(ExpressionSyntax receiver, ExpressionSyntax index)
     {
         string receiverType = InferExpressionType(receiver);
-        if (FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out string keyType, out _))
+        if (FletTypeFacts.TryGetKeyedCollectionType(receiverType, out string keyedName, out string keyType, out _))
         {
-            ValidateTypeCompatibility(InferExpressionType(index), keyType, "PersistentMap key", "index", index.Span);
+            ValidateTypeCompatibility(InferExpressionType(index), keyType, $"{keyedName} key", "index", index.Span);
             return true;
         }
         if (!FletTypeFacts.TryGetElementCollectionType(receiverType, out string collectionName, out _) ||
@@ -455,7 +489,7 @@ internal sealed partial class BytecodeCompiler
     /// <summary>What an indexed read yields: a Deque's or PersistentList's element, a PersistentMap's value.</summary>
     private static bool TryInferCollectionIndexType(string receiverType, out string elementType)
     {
-        if (FletTypeFacts.TryGetCollectionEntryTypes(receiverType, FletTypeFacts.PersistentMap, out _, out elementType))
+        if (FletTypeFacts.TryGetKeyedCollectionType(receiverType, out _, out _, out elementType))
             return true;
         return FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.Deque, out elementType) ||
             FletTypeFacts.TryGetCollectionElementType(receiverType, FletTypeFacts.PersistentList, out elementType);
@@ -471,7 +505,7 @@ internal sealed partial class BytecodeCompiler
         if (variable.Type is not { } type || FletTypeFacts.IsNullableType(type.Name))
             return;
         bool buildsMutable = FletTypeFacts.IsListType(type.Name) || FletTypeFacts.IsMapType(type.Name) ||
-            FletTypeFacts.IsElementCollectionType(type.Name) && !IsPersistentCollectionType(type.Name);
+            TryGetCollectionName(type.Name, out _) && !IsPersistentCollectionType(type.Name);
         if (!buildsMutable)
             return;
 
@@ -480,6 +514,83 @@ internal sealed partial class BytecodeCompiler
             $"Declaring '{variable.Identifier.Text}' without a value builds an empty {type.BaseName}, which " +
             "allocates and is not allowed in a real-time callback.",
             variable.Span);
+    }
+
+    /// <summary>
+    /// A SortedSet's element type, or a SortedMap's key and value types. The key of either is what keeps it in
+    /// order, so it is reported as the key type for both.
+    /// </summary>
+    private static bool TryGetSortedTypes(string typeName, out string collectionName, out string keyType,
+        out string valueType)
+    {
+        valueType = FletTypeFacts.Any;
+        if (FletTypeFacts.TryGetCollectionElementType(typeName, FletTypeFacts.SortedSet, out keyType))
+        {
+            collectionName = FletTypeFacts.SortedSet;
+            return true;
+        }
+        if (FletTypeFacts.TryGetCollectionEntryTypes(typeName, FletTypeFacts.SortedMap, out keyType, out valueType))
+        {
+            collectionName = FletTypeFacts.SortedMap;
+            return true;
+        }
+        collectionName = string.Empty;
+        keyType = FletTypeFacts.Any;
+        return false;
+    }
+
+    private void ValidateSortedMemberArguments(
+        CallExpressionSyntax call,
+        string collectionName,
+        string member,
+        string keyType,
+        string valueType)
+    {
+        bool takesKeys = collectionName == FletTypeFacts.SortedSet
+            ? member is "add" or "remove" or "contains" or "floor" or "ceiling" or "range"
+            : member is "containsKey" or "get" or "set" or "remove" or "floor" or "ceiling" or "range";
+        if (!takesKeys)
+            return;
+
+        int keyArguments = member == "range" ? 2 : 1;
+        for (int index = 0; index < keyArguments && index < call.Arguments.Count; index++)
+        {
+            if (keyType == FletTypeFacts.Any)
+                break;
+            if (collectionName == FletTypeFacts.SortedSet)
+                ValidateCollectionElement(collectionName, keyType, call.Arguments[index]);
+            else
+                ValidateTypeCompatibility(InferExpressionType(call.Arguments[index]), keyType, "SortedMap key", "key",
+                    call.Arguments[index].Span);
+        }
+        if (collectionName == FletTypeFacts.SortedMap && member is "set" or "get" && call.Arguments.Count > 1)
+        {
+            ValidateTypeCompatibility(InferExpressionType(call.Arguments[1]), valueType,
+                member == "set" ? "SortedMap value" : "SortedMap fallback",
+                member == "set" ? "value" : "fallback",
+                call.Arguments[1].Span);
+        }
+    }
+
+    /// <summary>
+    /// FLET1249: a SortedSet or SortedMap keeps its keys in order, so its key type must be one Froglet can order: a
+    /// number type or String. A type parameter, a newtype or <c>Any</c> is left to the run-time check (FLET2508).
+    /// </summary>
+    private void ValidateSortedKeyType(TypeReferenceSyntax type)
+    {
+        if (type.BaseName is not (FletTypeFacts.SortedSet or FletTypeFacts.SortedMap) || type.TypeArguments.Count == 0)
+            return;
+        TypeReferenceSyntax key = type.TypeArguments[0];
+        if (key.IsNullable || !FletTypeFacts.IsOrderableKeyType(key.Name) && key.TypeArguments.Count == 0 &&
+            !IsTypeParameterInScope(key.Name) && !_currentModule.Newtypes.ContainsKey(key.Name) ||
+            key.TypeArguments.Count > 0)
+        {
+            Report(
+                "FLET1249",
+                $"A {type.BaseName} keeps its keys in order, so its key type must be a number type or String, " +
+                $"not '{key.Name}'.",
+                key.Span);
+        }
     }
 
     private void ValidateCollectionElement(string collectionName, string elementType, ExpressionSyntax value)

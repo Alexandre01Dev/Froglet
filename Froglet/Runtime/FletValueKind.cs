@@ -23,5 +23,7 @@ public enum FletValueKind : byte
     Deque,
     PriorityQueue,
     PersistentList,
-    PersistentMap
+    PersistentMap,
+    SortedSet,
+    SortedMap
 }

@@ -226,6 +226,10 @@ public sealed class MemoryModelTests
             var dequeRight = Box(item: Deque<Int>());
             var priorityQueueLeft = Box(item: PriorityQueue<Int>());
             var priorityQueueRight = Box(item: PriorityQueue<Int>());
+            var sortedSetLeft = Box(item: SortedSet<Int>());
+            var sortedSetRight = Box(item: SortedSet<Int>());
+            var sortedMapLeft = Box(item: SortedMap<Int, Int>());
+            var sortedMapRight = Box(item: SortedMap<Int, Int>());
             var persistentListLeft = Box(item: PersistentList<Int>([1, 2]));
             var persistentListRight = Box(item: PersistentList<Int>().add(1).add(2));
             var persistentMapLeft = Box(item: PersistentMap<String, Int>({frog: 1, toad: 2}));
@@ -258,6 +262,8 @@ public sealed class MemoryModelTests
             var setItem = setLeft.item;
             var dequeItem = dequeLeft.item;
             var priorityQueueItem = priorityQueueLeft.item;
+            var sortedSetItem = sortedSetLeft.item;
+            var sortedMapItem = sortedMapLeft.item;
             var persistentListItem = persistentListLeft.item;
             var persistentMapItem = persistentMapLeft.item;
             """));
@@ -289,7 +295,9 @@ public sealed class MemoryModelTests
             ("function", FletValueKind.Function),
             ("set", FletValueKind.Set),
             ("deque", FletValueKind.Deque),
-            ("priorityQueue", FletValueKind.PriorityQueue)
+            ("priorityQueue", FletValueKind.PriorityQueue),
+            ("sortedSet", FletValueKind.SortedSet),
+            ("sortedMap", FletValueKind.SortedMap)
         ];
 
         foreach ((string name, FletValueKind kind) in structural)

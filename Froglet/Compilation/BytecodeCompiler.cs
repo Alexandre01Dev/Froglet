@@ -4414,7 +4414,9 @@ internal sealed partial class BytecodeCompiler
                 ValidateRealTimeExpression(assignment.Target.Receiver, visitedFunctions);
                 ValidateRealTimeExpression(assignment.Target.Index, visitedFunctions);
                 ValidateRealTimeExpression(assignment.Expression, visitedFunctions);
-                if (FletTypeFacts.IsMapType(InferExpressionType(assignment.Target.Receiver)))
+                if (FletTypeFacts.IsMapType(InferExpressionType(assignment.Target.Receiver)) ||
+                    FletTypeFacts.TryGetCollectionEntryTypes(InferExpressionType(assignment.Target.Receiver),
+                        FletTypeFacts.SortedMap, out _, out _))
                 {
                     Report(
                         "FLET5004",
@@ -4711,6 +4713,7 @@ internal sealed partial class BytecodeCompiler
             ValidateTypeReference(type.FunctionReturnType);
             return;
         }
+        ValidateSortedKeyType(type);
         if (TryValidateGenericTypeReference(type))
             return;
 

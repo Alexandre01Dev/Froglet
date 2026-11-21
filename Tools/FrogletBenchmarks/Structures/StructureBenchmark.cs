@@ -22,9 +22,13 @@ internal static class StructureBenchmark
 
     public static int Run(string[] args)
     {
-        int[] sizes = args.Length > 1
-            ? args[1].Split(',').Select(value => int.Parse(value, CultureInfo.InvariantCulture)).ToArray()
+        bool sorted = args.Contains("sorted");
+        string[] sizeArguments = args.Skip(1).Where(argument => argument != "sorted").ToArray();
+        int[] sizes = sizeArguments.Length > 0
+            ? sizeArguments[0].Split(',').Select(value => int.Parse(value, CultureInfo.InvariantCulture)).ToArray()
             : [1_000, 100_000];
+        if (sorted)
+            return RunSorted(sizes);
         StringBuilder report = new();
         report.AppendLine(CultureInfo.InvariantCulture,
             $"Map layouts, {DateTime.Now:yyyy-MM-dd HH:mm}, load average {LoadAverage()}, " +
@@ -46,6 +50,45 @@ internal static class StructureBenchmark
             }
         }
 
+        Console.Write(report);
+        return 0;
+    }
+
+    /// <summary>
+    /// <c>structures sorted</c>: the B+tree behind SortedMap at four node widths against .NET's red-black
+    /// SortedDictionary, which is the tree a B-tree is chosen over. The removal column removes the first thousand
+    /// keys inserted, which are scattered through the order.
+    /// </summary>
+    private static int RunSorted(int[] sizes)
+    {
+        StringBuilder report = new();
+        report.AppendLine(CultureInfo.InvariantCulture,
+            $"Sorted map layouts, {DateTime.Now:yyyy-MM-dd HH:mm}, load average {LoadAverage()}");
+        report.AppendLine();
+        report.AppendLine("| Keys | N | Layout | insert ns/op | hit ns/op | miss ns/op | iterate ns/key | " +
+            "remove ns/op | bytes/entry |");
+        report.AppendLine("|---|---:|---|---:|---:|---:|---:|---:|---:|");
+        foreach (bool strings in new[] { false, true })
+        {
+            foreach (int size in sizes)
+            {
+                Keys keys = Keys.Create(size, strings);
+                Stopwatch clock = Stopwatch.StartNew();
+                while (clock.ElapsedMilliseconds < 300)
+                {
+                    WarmOne<SortedDictionaryAdapter>(keys);
+                    WarmOne<BTreeAdapter<Width16>>(keys);
+                    WarmOne<BTreeAdapter<Width32>>(keys);
+                    WarmOne<BTreeAdapter<Width64>>(keys);
+                    WarmOne<BTreeAdapter<Width128>>(keys);
+                }
+                report.Append(Row<SortedDictionaryAdapter>("SortedDictionary (red-black tree)", keys));
+                report.Append(Row<BTreeAdapter<Width16>>("B+tree, width 16", keys));
+                report.Append(Row<BTreeAdapter<Width32>>("B+tree, width 32", keys));
+                report.Append(Row<BTreeAdapter<Width64>>("B+tree, width 64", keys));
+                report.Append(Row<BTreeAdapter<Width128>>("B+tree, width 128", keys));
+            }
+        }
         Console.Write(report);
         return 0;
     }
@@ -277,4 +320,91 @@ internal readonly struct CompactAdapter(FletMap map) : IMapUnderTest<CompactAdap
     public bool Remove(FletValue key) => map.Remove(key);
 
     public FletValue GetKeyAt(int index) => map.GetKeyAt(index);
+}
+
+internal interface IWidth
+{
+    static abstract int Order { get; }
+}
+
+internal readonly struct Width16 : IWidth
+{
+    public static int Order => 16;
+}
+
+internal readonly struct Width32 : IWidth
+{
+    public static int Order => 32;
+}
+
+internal readonly struct Width64 : IWidth
+{
+    public static int Order => 64;
+}
+
+internal readonly struct Width128 : IWidth
+{
+    public static int Order => 128;
+}
+
+internal readonly struct BTreeAdapter<TWidth>(FletSortedMap map) : IMapUnderTest<BTreeAdapter<TWidth>>
+    where TWidth : struct, IWidth
+{
+    public static BTreeAdapter<TWidth> Create() => new(new FletSortedMap(1, TWidth.Order));
+
+    public object Root => map;
+
+    public int Count => map.Count;
+
+    public void Set(FletValue key, FletValue value) => map.Set(key, value);
+
+    public bool TryGetValue(FletValue key, out FletValue value) => map.TryGetValue(key, out value);
+
+    public bool Remove(FletValue key) => map.Remove(key);
+
+    public FletValue GetKeyAt(int index) => map.GetKeyAt(index);
+}
+
+/// <summary>.NET's red-black tree, read by position through a cursor the way the B+tree is iterated.</summary>
+internal readonly struct SortedDictionaryAdapter(SortedDictionaryAdapter.Holder holder)
+    : IMapUnderTest<SortedDictionaryAdapter>
+{
+    public static SortedDictionaryAdapter Create() => new(new Holder());
+
+    public object Root => holder;
+
+    public int Count => holder.Map.Count;
+
+    public void Set(FletValue key, FletValue value) => holder.Map[key] = value;
+
+    public bool TryGetValue(FletValue key, out FletValue value) => holder.Map.TryGetValue(key, out value);
+
+    public bool Remove(FletValue key) => holder.Map.Remove(key);
+
+    public FletValue GetKeyAt(int index)
+    {
+        if (index == 0 || index != holder.CursorIndex + 1)
+        {
+            holder.Cursor = holder.Map.Keys.GetEnumerator();
+            for (int skipped = 0; skipped < index; skipped++)
+                holder.Cursor.MoveNext();
+        }
+        holder.Cursor.MoveNext();
+        holder.CursorIndex = index;
+        return holder.Cursor.Current;
+    }
+
+    internal sealed class Holder
+    {
+        public readonly SortedDictionary<FletValue, FletValue> Map = new(KeyComparer.Instance);
+        public SortedDictionary<FletValue, FletValue>.KeyCollection.Enumerator Cursor;
+        public int CursorIndex = -1;
+    }
+
+    private sealed class KeyComparer : IComparer<FletValue>
+    {
+        public static readonly KeyComparer Instance = new();
+
+        public int Compare(FletValue left, FletValue right) => FletKeyOrder.Compare(left, right);
+    }
 }

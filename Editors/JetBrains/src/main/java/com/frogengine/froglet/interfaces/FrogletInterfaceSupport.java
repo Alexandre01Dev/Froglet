@@ -138,7 +138,7 @@ public final class FrogletInterfaceSupport {
             .map(FrogletGeneratedSyntax.TypeMember::module)
             .findFirst().orElse(typeName.equals("Sprite") ||
                 List.of("String", "List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap",
-                    "Optional").contains(typeName)
+                    "SortedSet", "SortedMap", "Optional").contains(typeName)
                 ? (typeName.equals("Sprite") ? "core" : "std") : null);
     }
 

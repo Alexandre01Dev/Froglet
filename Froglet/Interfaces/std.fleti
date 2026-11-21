@@ -262,6 +262,119 @@ native type Set {
     native fun remove(value: Any): Bool;
 }
 
+native type SortedMap {
+
+    /// Returns the smallest key not below key, or null.
+    /// @param key Lower bound, inclusive.
+    /// Real-time: safe. Allocation: none.
+    native fun ceiling(key: Any): Any;
+
+    /// Removes every entry from this SortedMap.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this SortedMap contains key.
+    /// @param key Key to find.
+    /// Real-time: safe. Allocation: none.
+    native fun containsKey(key: Any): Bool;
+
+    /// Returns the smallest key. Fails on an empty SortedMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property first: Any;
+
+    /// Returns the largest key not above key, or null.
+    /// @param key Upper bound, inclusive.
+    /// Real-time: safe. Allocation: none.
+    native fun floor(key: Any): Any;
+
+    /// Returns the value for key, an optional fallback, or null.
+    /// @param key Key to read.
+    /// @param fallback Value used when missing.
+    /// Real-time: safe. Allocation: none.
+    native fun get(key: Any, fallback?: Any): Any;
+
+    /// Returns the largest key. Fails on an empty SortedMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property last: Any;
+
+    /// Returns the number of entries in this SortedMap.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns the keys from from, inclusive, to to, exclusive, in order.
+    /// @param from Lower bound, inclusive.
+    /// @param to Upper bound, exclusive.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun range(from: Any, to: Any): PersistentList;
+
+    /// Removes key and returns whether it existed.
+    /// @param key Key to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun remove(key: Any): Bool;
+
+    /// Stores a value for key, in key order, and returns the value. Keys are all numbers or all Strings.
+    /// @param key Key to store.
+    /// @param value Value to store.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun set(key: Any, value: Any): Any;
+}
+
+native type SortedSet {
+
+    /// Adds value in order and returns whether it was absent. Values are all numbers or all Strings.
+    /// @param value Value to add.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun add(value: Any): Bool;
+
+    /// Returns the smallest value not below value, or null.
+    /// @param value Lower bound, inclusive.
+    /// Real-time: safe. Allocation: none.
+    native fun ceiling(value: Any): Any;
+
+    /// Removes every value from this SortedSet.
+    /// Real-time: unsafe. Allocation: none.
+    native fun clear(): Void;
+
+    /// Returns whether this SortedSet contains value.
+    /// @param value Value to find.
+    /// Real-time: safe. Allocation: none.
+    native fun contains(value: Any): Bool;
+
+    /// Returns the smallest value. Fails on an empty SortedSet.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property first: Any;
+
+    /// Returns the largest value not above value, or null.
+    /// @param value Upper bound, inclusive.
+    /// Real-time: safe. Allocation: none.
+    native fun floor(value: Any): Any;
+
+    /// Returns the largest value. Fails on an empty SortedSet.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property last: Any;
+
+    /// Returns the number of values in this SortedSet.
+    /// Real-time: safe. Allocation: none.
+    /// Writable: no.
+    native property length: Int;
+
+    /// Returns the values from from, inclusive, to to, exclusive, in order.
+    /// @param from Lower bound, inclusive.
+    /// @param to Upper bound, exclusive.
+    /// Real-time: unsafe. Allocation: possible.
+    native fun range(from: Any, to: Any): PersistentList;
+
+    /// Removes value and returns whether it was present.
+    /// @param value Value to remove.
+    /// Real-time: unsafe. Allocation: none.
+    native fun remove(value: Any): Bool;
+}
+
 native type String {
 
     /// Returns whether this String contains search.

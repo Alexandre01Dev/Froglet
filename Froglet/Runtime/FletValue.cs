@@ -145,6 +145,12 @@ public readonly struct FletValue : IEquatable<FletValue>
     internal static FletValue FromPersistentMap(FletPersistentMap value) =>
         new(FletValueKind.PersistentMap, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
+    internal static FletValue FromSortedSet(FletSortedSet value) =>
+        new(FletValueKind.SortedSet, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
+    internal static FletValue FromSortedMap(FletSortedMap value) =>
+        new(FletValueKind.SortedMap, reference: value ?? throw new ArgumentNullException(nameof(value)));
+
     internal static FletValue FromError(FletRuntimeError value) =>
         new(FletValueKind.Error, reference: value ?? throw new ArgumentNullException(nameof(value)));
 
@@ -330,6 +336,14 @@ public readonly struct FletValue : IEquatable<FletValue>
         ? (FletPersistentMap)_reference!
         : throw new InvalidOperationException($"Expected PersistentMap, found {Kind}.");
 
+    internal FletSortedSet AsSortedSet() => Kind == FletValueKind.SortedSet
+        ? (FletSortedSet)_reference!
+        : throw new InvalidOperationException($"Expected SortedSet, found {Kind}.");
+
+    internal FletSortedMap AsSortedMap() => Kind == FletValueKind.SortedMap
+        ? (FletSortedMap)_reference!
+        : throw new InvalidOperationException($"Expected SortedMap, found {Kind}.");
+
     public FletRuntimeError AsError() => Kind == FletValueKind.Error
         ? (FletRuntimeError)_reference!
         : throw new InvalidOperationException($"Expected Error, found {Kind}.");
@@ -433,7 +447,11 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.PriorityQueue => FormatPriorityQueue(AsPriorityQueue(), context, depth),
             FletValueKind.PersistentList =>
                 FormatSequence(AsPersistentList(), "PersistentList[", AsPersistentList(), "]", context, depth),
-            FletValueKind.PersistentMap => FormatPersistentMap(AsPersistentMap(), context, depth),
+            FletValueKind.PersistentMap =>
+                FormatEntries(AsPersistentMap(), "PersistentMap{", AsPersistentMap().Entries, context, depth),
+            FletValueKind.SortedSet => FormatSequence(AsSortedSet(), "SortedSet{", AsSortedSet().Values, "}", context, depth),
+            FletValueKind.SortedMap =>
+                FormatEntries(AsSortedMap(), "SortedMap{", AsSortedMap().Entries, context, depth),
             FletValueKind.Error => FormatError(AsError(), context),
             FletValueKind.Reference => context.Append("<ref>"),
             FletValueKind.Function => context.Append("<function>"),
@@ -557,7 +575,8 @@ public readonly struct FletValue : IEquatable<FletValue>
             _bits == other._bits && string.Equals(ReferenceText, other.ReferenceText, StringComparison.Ordinal),
         FletValueKind.Object => AsObject().Owner.AreObjectsEqual(AsObject(), other.AsObject()),
         FletValueKind.List or FletValueKind.Map or FletValueKind.Function or FletValueKind.Future or
-            FletValueKind.Set or FletValueKind.Deque or FletValueKind.PriorityQueue =>
+            FletValueKind.Set or FletValueKind.Deque or FletValueKind.PriorityQueue or FletValueKind.SortedSet or
+            FletValueKind.SortedMap =>
             ReferenceEquals(_reference, other._reference),
         FletValueKind.Error => Equals(_reference, other._reference),
         FletValueKind.Reference => _auxiliary == other._auxiliary && _bits == other._bits &&
@@ -664,6 +683,8 @@ public readonly struct FletValue : IEquatable<FletValue>
             FletValueKind.Set => StableIdentityHash(AsSet().Identity),
             FletValueKind.Deque => StableIdentityHash(AsDeque().Identity),
             FletValueKind.PriorityQueue => StableIdentityHash(AsPriorityQueue().Identity),
+            FletValueKind.SortedSet => StableIdentityHash(AsSortedSet().Identity),
+            FletValueKind.SortedMap => StableIdentityHash(AsSortedMap().Identity),
             FletValueKind.Error or FletValueKind.Function => _reference!.GetHashCode(),
             FletValueKind.Future => StableIdentityHash(AsFuture().Identity),
             FletValueKind.Reference => HashCode.Combine(
@@ -769,6 +790,8 @@ public readonly struct FletValue : IEquatable<FletValue>
         FletValueKind.PriorityQueue => AsPriorityQueue().Count != 0,
         FletValueKind.PersistentList => AsPersistentList().Count != 0,
         FletValueKind.PersistentMap => AsPersistentMap().Count != 0,
+        FletValueKind.SortedSet => AsSortedSet().Count != 0,
+        FletValueKind.SortedMap => AsSortedMap().Count != 0,
         _ => true
     };
 
@@ -960,16 +983,21 @@ public readonly struct FletValue : IEquatable<FletValue>
         }
     }
 
-    private static string FormatPersistentMap(FletPersistentMap value, FletValueDisplayContext context, int depth)
+    private static string FormatEntries(
+        object identity,
+        string open,
+        IEnumerable<KeyValuePair<FletValue, FletValue>> entries,
+        FletValueDisplayContext context,
+        int depth)
     {
-        if (!context.EnterComposite(value))
-            return context.Append("PersistentMap{...}");
+        if (!context.EnterComposite(identity))
+            return context.Append(open + "...}");
         try
         {
             StringBuilder result = new();
-            result.Append(context.Append("PersistentMap{"));
+            result.Append(context.Append(open));
             bool first = true;
-            foreach (KeyValuePair<FletValue, FletValue> entry in value.Entries)
+            foreach (KeyValuePair<FletValue, FletValue> entry in entries)
             {
                 if (context.IsLimited)
                     break;
@@ -991,7 +1019,7 @@ public readonly struct FletValue : IEquatable<FletValue>
         }
         finally
         {
-            context.LeaveComposite(value);
+            context.LeaveComposite(identity);
         }
     }
 
