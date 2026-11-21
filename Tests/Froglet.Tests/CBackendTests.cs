@@ -838,6 +838,45 @@ public sealed class CBackendTests
             return total + x.small.c;
         }
         """, 3)]
+    // A list literal read back only by constant indices and its length is never built: its elements are
+    // variables. Negative indices count from the end; a list of records reads its fields; an unread element
+    // is fine; and a list that escapes — passed on, written, iterated — is still a real list.
+    [InlineData("""
+        record Box { value: Int, tag: Int }
+        fun kernel(iterations: Int): Int {
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                var box = Box(value: index % 97, tag: index % 7);
+                var moved = box with { value: box.value + 1 };
+                List<Int> items = [box.value, moved.value, box.tag];
+                checksum += items[0] + items[1] + items[2] + items[-1] * items.length;
+                index += 1;
+            }
+            return checksum;
+        }
+        """, 300)]
+    [InlineData("""
+        record Vec { x: Int, y: Int }
+        fun kernel(iterations: Int): Int {
+            List<Vec> corners = [Vec(x: 0, y: iterations), Vec(x: iterations, y: 1), Vec(x: 2, y: 2)];
+            return corners[1].x * 100 + corners[0].y + corners[-1].x;
+        }
+        """, 7)]
+    [InlineData("""
+        fun total(values: List<Int>): Int {
+            Int sum = 0;
+            for (value in values) { sum += value; }
+            return sum;
+        }
+        fun kernel(iterations: Int): Int {
+            List<Int> kept = [iterations, 2, 3];
+            List<Int> passed = [4, iterations, 6];
+            List<Int> written = [7, 8, 9];
+            written[0] = iterations;
+            return kept[0] + kept[2] + total(passed) * 100 + written[0] * 10000;
+        }
+        """, 5)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)

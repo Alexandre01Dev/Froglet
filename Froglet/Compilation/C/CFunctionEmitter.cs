@@ -452,7 +452,9 @@ internal sealed partial class CFunctionEmitter(
             // loan may be consumed by an operation that reads the list from registers instead, such as an
             // append loop's add.
             bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' && char.IsAsciiDigit(name[1])) ||
-                name.StartsWith("flet_count", StringComparison.Ordinal);
+                name.StartsWith("flet_count", StringComparison.Ordinal) ||
+                // A virtual list's elements are written once each, and the program may read only some.
+                name.StartsWith("vl", StringComparison.Ordinal);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
                 .AppendLine(cType == "FrogletValue" ? " = froglet_null();" : IsStructType(cType) ? " = {0};" : " = 0;");
@@ -563,6 +565,8 @@ internal sealed partial class CFunctionEmitter(
                 _virtualSlots.Clear();
                 _virtualLocals.Clear();
                 _virtualReferences.Clear();
+                _virtualListLocals.Clear();
+                _virtualListSlots.Clear();
                 EnterCarriedLabel(index);
                 _reachable = true;
             }
@@ -598,6 +602,8 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.LoadLocal:
             {
+                if (TryLoadVirtualList(instruction.Operand, depth))
+                    return true;
                 if (!TryGetPushedType(index, out IlValueType pushed, out reason))
                     return false;
                 IlValueType localType = typed.LocalTypes[instruction.Operand] ?? pushed;
@@ -756,9 +762,13 @@ internal sealed partial class CFunctionEmitter(
             }
 
             case OpCode.CreateList:
-                return TryEmitCreateList(index, instruction, state, depth, out reason);
+                if (TryEmitVirtualList(index, instruction, state, depth, out bool virtualList, out reason))
+                    return virtualList || TryEmitCreateList(index, instruction, state, depth, out reason);
+                return false;
 
             case OpCode.GetIndex:
+                if (TryReadVirtualListElement(index, depth, out reason) is { } elementRead)
+                    return elementRead;
                 return TryEmitGetIndex(index, state, depth, out reason);
 
             case OpCode.SetIndex:
@@ -777,6 +787,8 @@ internal sealed partial class CFunctionEmitter(
                 return TryEmitIteration(index, instruction, state, depth, out reason);
 
             case OpCode.GetNativeProperty:
+                if (TryReadVirtualListLength(index, depth, out reason) is { } lengthRead)
+                    return lengthRead;
                 return TryEmitListProperty(index, instruction, state, depth, out reason);
 
             case OpCode.CheckRangeStep:
@@ -1205,6 +1217,7 @@ internal sealed partial class CFunctionEmitter(
 
     private void ForgetSlot(int depth)
     {
+        _virtualListSlots.Remove(depth);
         _virtualSlots.Remove(depth);
         _scalarSlots.Remove(depth);
         _virtualReferences.Remove(depth);
