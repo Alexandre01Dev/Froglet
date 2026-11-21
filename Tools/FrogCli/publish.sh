@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Builds the standalone `frog`: one executable per platform that embeds the .NET runtime, so the people
-# who run it need nothing installed. Output: artifacts/frog/<rid>/frog (frog.exe on Windows) plus a
-# ready-to-share archive next to it.
+# who run it need nothing installed. Output: artifacts/frog/<rid>/frog (frog.exe on Windows), a
+# ready-to-share archive next to it with its .sha256, and the two install scripts: artifacts/frog/ is
+# then exactly what a release offers for download (installer/frog/install.sh reads it from there).
 #
 #   Tools/FrogCli/publish.sh                 # the platform of this machine
 #   Tools/FrogCli/publish.sh osx-arm64 linux-x64 win-x64
@@ -56,7 +57,12 @@ for rid in "${rids[@]}"; do
         tar -C "$OUT/$rid" -czf "$OUT/frog-$rid.tar.gz" "$exe"
         archive="frog-$rid.tar.gz"
     fi
+    # The installers check this before installing; the format is the one `shasum -c` reads.
+    (cd "$OUT" && { shasum -a 256 "$archive" 2>/dev/null || sha256sum "$archive"; } > "$archive.sha256")
     size=$(du -h "$OUT/$rid/$exe" | cut -f1)
     packed=$(du -h "$OUT/$archive" | cut -f1)
     echo "   $OUT/$rid/$exe ($size), archive $archive ($packed)"
 done
+
+cp "$REPO/installer/frog/install.sh" "$REPO/installer/frog/install.ps1" "$OUT/"
+echo "   $OUT/install.sh, $OUT/install.ps1"

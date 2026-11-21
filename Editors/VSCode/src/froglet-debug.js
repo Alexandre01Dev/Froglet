@@ -26,7 +26,7 @@ function register(context, readLoginShellPath) {
         if (!resolved) {
           throw new Error(
             "The Froglet debug adapter was not found. Set froglet.debug.adapterPath to the Froglet CLI " +
-            "(FrogletCli.dll or a froglet executable), set FROGLET_DAP, or build Tools/FrogletCli.");
+            "(frog.dll or a frog executable), set FROGLET_DAP, or build Tools/FrogCli.");
         }
         return new vscode.DebugAdapterExecutable(resolved.command, resolved.args, { cwd: folder });
       },

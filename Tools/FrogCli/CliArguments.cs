@@ -11,12 +11,15 @@ internal sealed class CliArguments
 {
     private static readonly HashSet<string> ValueOptions = new(StringComparer.Ordinal)
     {
-        "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command"
+        "registry", "token", "root", "port", "host", "max-instructions", "entry", "server-command", "template"
     };
+
+    /// <summary>Options that may appear several times, kept in command-line order: <c>--invoke e --arg v</c>.</summary>
+    private static readonly HashSet<string> RepeatableOptions = new(StringComparer.Ordinal) { "invoke", "arg" };
 
     private static readonly HashSet<string> FlagOptions = new(StringComparer.Ordinal)
     {
-        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "force"
+        "plain", "no-color", "help", "version", "frozen", "dry-run", "lib", "showcase-frames", "vm", "il", "native", "force", "json"
     };
 
     private readonly Dictionary<string, string> _values = new(StringComparer.Ordinal);
@@ -28,6 +31,9 @@ internal sealed class CliArguments
 
     /// <summary>Arguments after <c>--</c>, passed through untouched (to <c>frog run</c>).</summary>
     public List<string> Passthrough { get; } = [];
+
+    /// <summary>Every repeatable option, in the order given.</summary>
+    public List<(string Name, string Value)> Repeated { get; } = [];
 
     public bool Flag(string name) => _flags.Contains(name);
 
@@ -63,6 +69,15 @@ internal sealed class CliArguments
                 {
                     inline = name[(equals + 1)..];
                     name = name[..equals];
+                }
+                if (RepeatableOptions.Contains(name))
+                {
+                    // An --arg may be empty or look like an option (--arg -1): the next word is its value.
+                    string? value = inline ?? (index + 1 < args.Length ? args[++index] : null);
+                    if (value is null || (name != "arg" && value.Length == 0))
+                        throw new CliUsageException($"option --{name} needs a value.");
+                    result.Repeated.Add((name, value));
+                    continue;
                 }
                 if (ValueOptions.Contains(name))
                 {
