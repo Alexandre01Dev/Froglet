@@ -49,6 +49,8 @@ public sealed partial class FletVirtualMachine
     private FastFunction[] _fastFunctions = [];
     private FastTypeCheck[] _fastChecks = [];
     private FletRecordDefinition[] _fastRecords = [];
+    private FastSite[] _fastSites = [];
+    private Dictionary<string, FastTypeCheck> _fastChecksByName = new(StringComparer.Ordinal);
     private bool _fastPathEnabled;
 
     /// <summary>The fast path's opcodes. Values below <see cref="FirstSuperinstruction"/> mirror one bytecode instruction.</summary>
@@ -83,6 +85,26 @@ public sealed partial class FletVirtualMachine
         CallFlet,
         Return,
         GetRecordField,
+        GetObjectField,
+        SetObjectField,
+        CreateObjectFieldReference,
+        CreateLocalReference,
+        LoadReference,
+        StoreReference,
+        StoreReferenceDiscard,
+        CallObjectMethod,
+        MakeEnum,
+        IsEnumVariant,
+        GetEnumPayload,
+        MakeRecord,
+        UpdateRecordField,
+        GetIndex,
+        SetIndex,
+        GetIterationCount,
+        GetIterationItem,
+        EnterTry,
+        LeaveTry,
+        LeaveCatch,
 
         /// <summary>Runs the reference handler of the instruction without leaving this loop.</summary>
         Handler,
@@ -167,7 +189,30 @@ public sealed partial class FletVirtualMachine
         public bool IsSimpleCall;
 
         public FastTypeCheck?[] ParameterChecks = [];
+        public bool[] ParameterIsReference = [];
+        public bool HasReferenceParameters;
         public FastTypeCheck? ReturnCheck;
+    }
+
+    /// <summary>
+    /// What one instruction site learnt, or was given, ahead of time: a monomorphic cache for an object
+    /// operation (the last class and what it answered) or the contracts of a construction.
+    /// </summary>
+    /// <remarks>
+    /// A class definition is immutable, so what a site computes from one — a field's compatibility and
+    /// contract, a method's implementation — stays true for it; another class simply recomputes.
+    /// </remarks>
+    private sealed class FastSite
+    {
+        public FletClass? Class;
+        public bool Valid;
+        public bool IsConst;
+        public int CalleeId;
+        public FastTypeCheck? Check;
+        public FastTypeCheck?[] Checks = [];
+        public string? Name;
+        public string? VariantName;
+        public FletRecordDefinition? Record;
     }
 
     /// <summary>
@@ -323,25 +368,26 @@ public sealed partial class FletVirtualMachine
         }
     }
 
+    /// <summary>The check of a written type name, shared by every site that writes the same name.</summary>
+    private FastTypeCheck? CheckFor(string? typeName)
+    {
+        if (typeName is null)
+            return null;
+        if (!_fastChecksByName.TryGetValue(typeName, out FastTypeCheck? check))
+        {
+            check = new FastTypeCheck(_module, typeName);
+            _fastChecksByName.Add(typeName, check);
+        }
+        return check;
+    }
+
     private void InitializeFastPath()
     {
         _instructionArray = _module.Instructions as Instruction[] ?? [.. _module.Instructions];
         _fastConstants = _module.Constants as FletValue[] ?? [.. _module.Constants];
         _fastRecords = _module.Records as FletRecordDefinition[] ?? [.. _module.Records];
 
-        Dictionary<string, FastTypeCheck> checksByName = new(StringComparer.Ordinal);
         List<FastTypeCheck> checks = [];
-        FastTypeCheck? CheckFor(string? typeName)
-        {
-            if (typeName is null)
-                return null;
-            if (!checksByName.TryGetValue(typeName, out FastTypeCheck? check))
-            {
-                check = new FastTypeCheck(_module, typeName);
-                checksByName.Add(typeName, check);
-            }
-            return check;
-        }
 
         int instructionCount = _instructionArray.Length;
         _fastFunctions = new FastFunction[_module.Functions.Count];
@@ -354,6 +400,7 @@ public sealed partial class FletVirtualMachine
                 ParameterCount = function.ParameterCount,
                 LocalCount = function.LocalCount,
                 ParameterChecks = new FastTypeCheck?[function.ParameterCount],
+                ParameterIsReference = new bool[function.ParameterCount],
                 ReturnCheck = CheckFor(function.RuntimeReturnTypeName ?? function.ReturnTypeName)
             };
             bool simple = function.LocalCount >= function.ParameterCount &&
@@ -363,8 +410,8 @@ public sealed partial class FletVirtualMachine
             for (int index = 0; index < function.ParameterCount; index++)
             {
                 FletParameterInfo parameter = function.Parameters[index];
-                if (parameter.IsReference)
-                    simple = false;
+                fast.ParameterIsReference[index] = parameter.IsReference;
+                fast.HasReferenceParameters |= parameter.IsReference;
                 fast.ParameterChecks[index] = CheckFor(parameter.RuntimeTypeName ?? parameter.TypeName);
             }
             fast.IsSimpleCall = simple;
@@ -372,6 +419,7 @@ public sealed partial class FletVirtualMachine
         }
 
         Dictionary<int, int> checkByConstant = [];
+        List<FastSite> sites = [];
         _fastCode = new FastInstruction[instructionCount];
         for (int index = 0; index < instructionCount; index++)
         {
@@ -391,7 +439,15 @@ public sealed partial class FletVirtualMachine
                 }
                 fast.B = checkIndex;
             }
+            else if (fast.Op is FastOp.GetObjectField or FastOp.SetObjectField or FastOp.CreateObjectFieldReference or
+                FastOp.StoreReference or FastOp.StoreReferenceDiscard or FastOp.CallObjectMethod or
+                FastOp.MakeEnum or FastOp.IsEnumVariant or FastOp.MakeRecord or FastOp.UpdateRecordField)
+            {
+                fast.C = sites.Count;
+                sites.Add(CreateSite(fast.Op, instruction));
+            }
         }
+        _fastSites = [.. sites];
 
         _fastChecks = [.. checks];
         FuseSuperinstructions();
@@ -496,6 +552,476 @@ public sealed partial class FletVirtualMachine
         }
     }
 
+    /// <summary>The ahead-of-time part of a site: the contracts a construction checks, the names a match reads.</summary>
+    private FastSite CreateSite(FastOp op, Instruction instruction)
+    {
+        FastSite site = new();
+        switch (op)
+        {
+            case FastOp.CallObjectMethod:
+                site.Name = _fastConstants[instruction.Operand].AsString();
+                break;
+            case FastOp.MakeEnum:
+            {
+                FletEnumVariantDefinition variant = _module.Enums[instruction.Operand].Variants[instruction.Operand2];
+                site.Name = _module.Enums[instruction.Operand].Name;
+                site.VariantName = variant.Name;
+                site.Checks = new FastTypeCheck?[variant.PayloadTypes.Count];
+                for (int index = 0; index < site.Checks.Length; index++)
+                    site.Checks[index] = CheckFor(variant.RuntimePayloadTypes?[index] ?? variant.PayloadTypes[index]);
+                break;
+            }
+            case FastOp.IsEnumVariant:
+                site.Name = _module.Enums[instruction.Operand].Name;
+                site.VariantName = _module.Enums[instruction.Operand].Variants[instruction.Operand2].Name;
+                break;
+            case FastOp.MakeRecord:
+            {
+                FletRecordDefinition record = _fastRecords[instruction.Operand];
+                site.Record = record;
+                site.Checks = new FastTypeCheck?[record.Fields.Count];
+                for (int index = 0; index < site.Checks.Length; index++)
+                    site.Checks[index] = CheckFor(record.Fields[index].RuntimeTypeName ?? record.Fields[index].TypeName);
+                break;
+            }
+            case FastOp.UpdateRecordField:
+            {
+                FletRecordDefinition record = _fastRecords[instruction.Operand2];
+                FletRecordFieldDefinition field = record.Fields[instruction.Operand];
+                site.Record = record;
+                site.Check = CheckFor(field.RuntimeTypeName ?? field.TypeName);
+                break;
+            }
+        }
+        return site;
+    }
+
+    /// <summary>
+    /// Fills an object site's cache for <paramref name="definition"/>: whether the instruction's field
+    /// access is valid for it, whether the field is constant, and the field's contract.
+    /// </summary>
+    private void LearnFieldSite(FastSite site, FletClass definition, int fieldSlot, int classId)
+    {
+        site.Class = definition;
+        site.Valid = definition.IsCompatibleWithClassId(classId) && (uint)fieldSlot < (uint)definition.Fields.Count;
+        if (!site.Valid)
+            return;
+        FletField field = definition.Fields[fieldSlot];
+        site.IsConst = field.IsConst;
+        site.Check = field.TypeName is null ? null : CheckFor(field.RuntimeTypeName ?? field.TypeName);
+    }
+
+    /// <summary>
+    /// Fills a reference site's cache for the field <paramref name="fieldSlot"/> of <paramref name="definition"/>,
+    /// as a ref store reads it: no class compatibility test, only the slot.
+    /// </summary>
+    private void LearnReferenceFieldSite(FastSite site, FletClass definition, int fieldSlot)
+    {
+        site.Class = definition;
+        site.CalleeId = fieldSlot;
+        site.Valid = (uint)fieldSlot < (uint)definition.Fields.Count;
+        if (!site.Valid)
+            return;
+        FletField field = definition.Fields[fieldSlot];
+        site.IsConst = field.IsConst;
+        site.Check = field.TypeName is null ? null : CheckFor(field.RuntimeTypeName ?? field.TypeName);
+    }
+
+    /// <summary>Fills a method site's cache for <paramref name="definition"/>.</summary>
+    private void LearnMethodSite(FastSite site, FletClass definition, int argumentCount)
+    {
+        site.Class = definition;
+        FletMethod? method = definition.FindMethod(site.Name!);
+        site.Valid = method is { IsAbstract: false } &&
+            (uint)method.FunctionId < (uint)_fastFunctions.Length &&
+            _fastFunctions[method.FunctionId].IsSimpleCall &&
+            argumentCount + 1 == _fastFunctions[method.FunctionId].ParameterCount;
+        site.CalleeId = site.Valid ? method!.FunctionId : -1;
+    }
+
+    /// <summary>
+    /// Reads through a ref as <c>ExecuteLoadReference</c> does, for the targets that cannot run code; false
+    /// for a native property, an index, or a target that is no longer valid. <paramref name="stackLimit"/> is
+    /// the stack pointer the reference handler would compare a local ref with.
+    /// </summary>
+    private bool TryLoadReference(in FletValue reference, FletValue[] stack, int stackLimit, out FletValue value)
+    {
+        ulong slot = (ulong)reference.RawBits;
+        switch (reference.ReferenceKind)
+        {
+            case FletReferenceKind.Local:
+                if (slot >= (ulong)stackLimit)
+                    break;
+                value = stack[(int)slot];
+                return true;
+            case FletReferenceKind.Global:
+                if (slot >= (ulong)_globals.Length)
+                    break;
+                value = LoadGlobal((int)slot);
+                return true;
+            case FletReferenceKind.ObjectField:
+            {
+                FletObject target = (FletObject)reference.RawReference!;
+                if (slot >= (ulong)target.ClassDefinition.Fields.Count)
+                    break;
+                value = target.GetField((int)slot);
+                return true;
+            }
+            case FletReferenceKind.External:
+                value = ((FletReferenceCell)reference.RawReference!).Value;
+                return true;
+        }
+        value = default;
+        return false;
+    }
+
+    /// <summary>
+    /// The callee a <c>CallObjectMethod</c> site resolves to for <paramref name="receiver"/>'s class, or -1 when
+    /// the call is not a simple one (the reference handler then reports whatever is wrong).
+    /// </summary>
+    private int FindMethodSite(in FletValue receiver, int siteIndex, int argumentCount)
+    {
+        if (receiver.Kind != FletValueKind.Object)
+            return -1;
+        FletClass definition = ((FletObject)receiver.RawReference!).ClassDefinition;
+        FastSite site = _fastSites[siteIndex];
+        if (!ReferenceEquals(site.Class, definition))
+            LearnMethodSite(site, definition, argumentCount);
+        return site.Valid ? site.CalleeId : -1;
+    }
+
+    /// <summary>
+    /// EnterFunction's argument checks for a callee with ref parameters: a ref argument must be a ref whose
+    /// target can be read without running code, and its contract is checked on the value it reads (the frame
+    /// keeps the ref); any other argument must not be a ref.
+    /// </summary>
+    private bool CheckReferenceArguments(FastFunction callee, FletValue[] stack, int basePointer, int sp)
+    {
+        FastTypeCheck?[] parameterChecks = callee.ParameterChecks;
+        bool[] parameterIsReference = callee.ParameterIsReference;
+        for (int index = 0; index < parameterChecks.Length; index++)
+        {
+            FletValue argument = stack[basePointer + index];
+            if (parameterIsReference[index])
+            {
+                if (argument.Kind != FletValueKind.Reference ||
+                    !TryLoadReference(argument, stack, sp, out FletValue referenced))
+                    return false;
+                argument = referenced;
+            }
+            else if (argument.Kind == FletValueKind.Reference)
+            {
+                return false;
+            }
+            FastTypeCheck? check = parameterChecks[index];
+            if (check is not null && !check.Accepts(argument))
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary><c>GetObjectField</c> in place on the receiver's slot, when the access is valid.</summary>
+    private bool TryGetObjectFieldFast(ref FletValue receiver, in FastInstruction instruction)
+    {
+        if (receiver.Kind != FletValueKind.Object)
+            return false;
+        FletObject target = (FletObject)receiver.RawReference!;
+        FastSite site = _fastSites[instruction.C];
+        if (!ReferenceEquals(site.Class, target.ClassDefinition))
+            LearnFieldSite(site, target.ClassDefinition, instruction.A, instruction.B);
+        if (!site.Valid)
+            return false;
+        receiver = target.GetField(instruction.A);
+        return true;
+    }
+
+    /// <summary><c>CreateObjectFieldReference</c> in place on the receiver's slot, when the field may be referenced.</summary>
+    private bool TryCreateObjectFieldReferenceFast(ref FletValue receiver, in FastInstruction instruction)
+    {
+        if (receiver.Kind != FletValueKind.Object)
+            return false;
+        FletObject target = (FletObject)receiver.RawReference!;
+        FastSite site = _fastSites[instruction.C];
+        if (!ReferenceEquals(site.Class, target.ClassDefinition))
+            LearnFieldSite(site, target.ClassDefinition, instruction.A, instruction.B);
+        if (!site.Valid || site.IsConst)
+            return false;
+        receiver = FletValue.FromObjectFieldReference(target, instruction.A);
+        return true;
+    }
+
+    /// <summary><c>IsEnumVariant</c> in place on the subject's slot. It cannot fail.</summary>
+    private static void IsEnumVariantFast(ref FletValue subject, FastSite site)
+    {
+        bool matches = false;
+        if (subject.Kind == FletValueKind.Enum)
+        {
+            FletEnumValue value = (FletEnumValue)subject.RawReference!;
+            matches = string.Equals(value.EnumName, site.Name, StringComparison.Ordinal) &&
+                string.Equals(value.VariantName, site.VariantName, StringComparison.Ordinal);
+        }
+        subject = FletValue.BooleanOf(matches);
+    }
+
+    /// <summary><c>GetEnumPayload</c> in place on the subject's slot, when the payload exists.</summary>
+    private static bool TryGetEnumPayloadFast(ref FletValue subject, int index)
+    {
+        if (subject.Kind != FletValueKind.Enum)
+            return false;
+        IReadOnlyList<FletValue> payload = ((FletEnumValue)subject.RawReference!).Payload;
+        if ((uint)index >= (uint)payload.Count)
+            return false;
+        subject = payload[index];
+        return true;
+    }
+
+    /// <summary>
+    /// The out-of-line fast operations on the value stack. Each checks everything its reference handler would
+    /// check before changing anything, and returns the new stack pointer, or -1 with nothing changed.
+    /// </summary>
+    private int RunStackOperation(FletValue[] stack, int sp, in FastInstruction instruction)
+    {
+        switch (instruction.Op)
+        {
+            case FastOp.SetObjectField:
+            {
+                if (sp < 2)
+                    return -1;
+                ref FletValue receiver = ref stack[sp - 2];
+                if (receiver.Kind != FletValueKind.Object)
+                    return -1;
+                FletObject target = (FletObject)receiver.RawReference!;
+                FastSite site = _fastSites[instruction.C];
+                if (!ReferenceEquals(site.Class, target.ClassDefinition))
+                    LearnFieldSite(site, target.ClassDefinition, instruction.A, instruction.B);
+                FletValue value = stack[sp - 1];
+                if (!site.Valid || site.IsConst || (site.Check is not null && !site.Check.Accepts(value)))
+                    return -1;
+                target.SetField(instruction.A, value);
+                stack[sp - 1] = default;
+                receiver = value;
+                return sp - 1;
+            }
+
+            case FastOp.LoadReference:
+            {
+                if (sp == 0)
+                    return -1;
+                ref FletValue reference = ref stack[sp - 1];
+                if (reference.Kind != FletValueKind.Reference ||
+                    !TryLoadReference(reference, stack, sp - 1, out FletValue loaded))
+                    return -1;
+                reference = loaded;
+                return sp;
+            }
+
+            case FastOp.StoreReference:
+            case FastOp.StoreReferenceDiscard:
+            {
+                if (sp < 2)
+                    return -1;
+                FletValue reference = stack[sp - 2];
+                FletValue value = stack[sp - 1];
+                if (reference.Kind != FletValueKind.Reference)
+                    return -1;
+                ulong slot = (ulong)reference.RawBits;
+                switch (reference.ReferenceKind)
+                {
+                    case FletReferenceKind.Local:
+                        if (slot >= (ulong)(sp - 2))
+                            return -1;
+                        stack[sp - 1] = default;
+                        stack[sp - 2] = default;
+                        stack[(int)slot] = value;
+                        break;
+                    case FletReferenceKind.ObjectField:
+                    {
+                        FletObject target = (FletObject)reference.RawReference!;
+                        FastSite site = _fastSites[instruction.C];
+                        if (!ReferenceEquals(site.Class, target.ClassDefinition) || (ulong)site.CalleeId != slot)
+                        {
+                            if (slot >= (ulong)target.ClassDefinition.Fields.Count)
+                                return -1;
+                            LearnReferenceFieldSite(site, target.ClassDefinition, (int)slot);
+                        }
+                        if (!site.Valid || site.IsConst || (site.Check is not null && !site.Check.Accepts(value)))
+                            return -1;
+                        stack[sp - 1] = default;
+                        stack[sp - 2] = default;
+                        target.SetField((int)slot, value);
+                        break;
+                    }
+                    case FletReferenceKind.External:
+                        stack[sp - 1] = default;
+                        stack[sp - 2] = default;
+                        ((FletReferenceCell)reference.RawReference!).Value = value;
+                        break;
+                    default:
+                        return -1;
+                }
+                sp -= 2;
+                if (instruction.Op == FastOp.StoreReference)
+                    stack[sp++] = value;
+                return sp;
+            }
+
+            case FastOp.MakeEnum:
+            {
+                FastSite site = _fastSites[instruction.C];
+                FastTypeCheck?[] payloadChecks = site.Checks;
+                int payloadCount = payloadChecks.Length;
+                if (payloadCount > sp || (payloadCount == 0 && sp == stack.Length))
+                    return -1;
+                int start = sp - payloadCount;
+                for (int index = 0; index < payloadCount; index++)
+                {
+                    FastTypeCheck? check = payloadChecks[index];
+                    if (check is not null && !check.Accepts(stack[start + index]))
+                        return -1;
+                }
+                FletValue[] payload = payloadCount == 0 ? [] : stack.AsSpan(start, payloadCount).ToArray();
+                stack.AsSpan(start, payloadCount).Clear();
+                stack[start] = FletValue.FromEnumOwning(site.Name!, site.VariantName!, payload);
+                return start + 1;
+            }
+
+            case FastOp.MakeRecord:
+            {
+                FastSite site = _fastSites[instruction.C];
+                FastTypeCheck?[] fieldChecks = site.Checks;
+                int fieldCount = fieldChecks.Length;
+                if (fieldCount > sp || (fieldCount == 0 && sp == stack.Length))
+                    return -1;
+                int start = sp - fieldCount;
+                for (int index = 0; index < fieldCount; index++)
+                {
+                    FastTypeCheck? check = fieldChecks[index];
+                    if (check is not null && !check.Accepts(stack[start + index]))
+                        return -1;
+                }
+                FletValue[] fields = stack.AsSpan(start, fieldCount).ToArray();
+                stack.AsSpan(start, fieldCount).Clear();
+                stack[start] = FletValue.FromRecordOwning(site.Record!, fields);
+                return start + 1;
+            }
+
+            case FastOp.UpdateRecordField:
+            {
+                if (sp < 2)
+                    return -1;
+                ref FletValue receiver = ref stack[sp - 2];
+                FastSite site = _fastSites[instruction.C];
+                if (receiver.Kind != FletValueKind.Record)
+                    return -1;
+                FletRecordValue record = (FletRecordValue)receiver.RawReference!;
+                FletValue value = stack[sp - 1];
+                if (!ReferenceEquals(record.Definition, site.Record) ||
+                    (site.Check is not null && !site.Check.Accepts(value)))
+                    return -1;
+                stack[sp - 1] = default;
+                receiver = FletValue.FromRecordValue(record.WithField(instruction.A, value));
+                return sp - 1;
+            }
+
+            case FastOp.GetIndex:
+            {
+                if (sp < 2)
+                    return -1;
+                ref FletValue receiver = ref stack[sp - 2];
+                FletValue index = stack[sp - 1];
+                FletValue item;
+                if (receiver.Kind == FletValueKind.List)
+                {
+                    FletList list = (FletList)receiver.RawReference!;
+                    if (!TryGetListIndex(index, list.Count, out int position))
+                        return -1;
+                    item = list[position];
+                }
+                else if (receiver.Kind == FletValueKind.Map &&
+                    index.Kind is FletValueKind.Integer or FletValueKind.String)
+                {
+                    // An Int or String key hashes and compares without running Froglet code: against a key of
+                    // another kind, FletValue.Equals answers false without calling a hook.
+                    if (!((FletMap)receiver.RawReference!).TryGetValue(index, out item))
+                        return -1;
+                }
+                else
+                {
+                    return -1;
+                }
+                stack[sp - 1] = default;
+                receiver = item;
+                return sp - 1;
+            }
+
+            case FastOp.SetIndex:
+            {
+                if (sp < 3)
+                    return -1;
+                ref FletValue receiver = ref stack[sp - 3];
+                FletValue index = stack[sp - 2];
+                FletValue value = stack[sp - 1];
+                if (receiver.Kind == FletValueKind.List)
+                {
+                    FletList list = (FletList)receiver.RawReference!;
+                    if (!TryGetListIndex(index, list.Count, out int position))
+                        return -1;
+                    list[position] = value;
+                }
+                else if (receiver.Kind == FletValueKind.Map &&
+                    index.Kind is FletValueKind.Integer or FletValueKind.String)
+                {
+                    ((FletMap)receiver.RawReference!).Set(index, value);
+                }
+                else
+                {
+                    return -1;
+                }
+                stack[sp - 1] = default;
+                stack[sp - 2] = default;
+                receiver = value;
+                return sp - 2;
+            }
+
+            case FastOp.GetIterationCount:
+            {
+                if (sp < 2)
+                    return -1;
+                ref FletValue collection = ref stack[sp - 2];
+                ref FletValue expectedVersion = ref stack[sp - 1];
+                if (collection.Kind != FletValueKind.List || expectedVersion.Kind != FletValueKind.Integer)
+                    return -1;
+                FletList list = (FletList)collection.RawReference!;
+                if (expectedVersion.RawBits != list.Version)
+                    return -1;
+                expectedVersion = default;
+                collection = FletValue.FromInteger(list.Count);
+                return sp - 1;
+            }
+
+            case FastOp.GetIterationItem:
+            {
+                if (sp < 3)
+                    return -1;
+                ref FletValue collection = ref stack[sp - 3];
+                FletValue index = stack[sp - 2];
+                ref FletValue expectedVersion = ref stack[sp - 1];
+                if (collection.Kind != FletValueKind.List || expectedVersion.Kind != FletValueKind.Integer)
+                    return -1;
+                FletList list = (FletList)collection.RawReference!;
+                if (expectedVersion.RawBits != list.Version || !TryGetListIndex(index, list.Count, out int position))
+                    return -1;
+                expectedVersion = default;
+                stack[sp - 2] = default;
+                collection = list[position];
+                return sp - 2;
+            }
+
+            default:
+                return -1;
+        }
+    }
+
     /// <summary>The fast opcode of one bytecode instruction, or <see cref="FastOp.Slow"/>.</summary>
     /// <remarks>
     /// Every operand that can be checked without running is checked here, so the loop need not check it again:
@@ -575,14 +1101,65 @@ public sealed partial class FletVirtualMachine
                     (uint)operand < (uint)_fastRecords[instruction.Operand2].Fields.Count
                         ? FastOp.GetRecordField
                         : FastOp.Handler;
-            case OpCode.CreateLocalReference:
-            case OpCode.CreateGlobalReference:
+            case OpCode.GetObjectField:
+                return FastOp.GetObjectField;
+            case OpCode.SetObjectField:
+            case OpCode.InitializeObjectField:
+                // The reference handler treats both alike: allowReadOnly is not read.
+                return FastOp.SetObjectField;
             case OpCode.CreateObjectFieldReference:
+                return FastOp.CreateObjectFieldReference;
+            case OpCode.CreateLocalReference:
+                return FastOp.CreateLocalReference;
+            case OpCode.LoadReference:
+                return FastOp.LoadReference;
+            case OpCode.StoreReference:
+                return FastOp.StoreReference;
+            case OpCode.StoreReferenceDiscard:
+                return FastOp.StoreReferenceDiscard;
+            case OpCode.CallObjectMethod:
+                return (uint)operand < (uint)_fastConstants.Length &&
+                    _fastConstants[operand].Kind == FletValueKind.String && instruction.Operand2 >= 0
+                        ? FastOp.CallObjectMethod
+                        : FastOp.Handler;
+            case OpCode.MakeEnum:
+            case OpCode.IsEnumVariant:
+                return (uint)operand < (uint)_module.Enums.Count &&
+                    (uint)instruction.Operand2 < (uint)_module.Enums[operand].Variants.Count
+                        ? instruction.OpCode == OpCode.MakeEnum ? FastOp.MakeEnum : FastOp.IsEnumVariant
+                        : FastOp.Handler;
+            case OpCode.GetEnumPayload:
+                return FastOp.GetEnumPayload;
+            case OpCode.MakeRecord:
+                return (uint)operand < (uint)_fastRecords.Length &&
+                    instruction.Operand2 == _fastRecords[operand].Fields.Count
+                        ? FastOp.MakeRecord
+                        : FastOp.Handler;
+            case OpCode.UpdateRecordField:
+                return (uint)instruction.Operand2 < (uint)_fastRecords.Length &&
+                    (uint)operand < (uint)_fastRecords[instruction.Operand2].Fields.Count
+                        ? FastOp.UpdateRecordField
+                        : FastOp.Handler;
+            case OpCode.GetIndex:
+                return FastOp.GetIndex;
+            case OpCode.SetIndex:
+                return FastOp.SetIndex;
+            case OpCode.GetIterationCount:
+                return FastOp.GetIterationCount;
+            case OpCode.GetIterationItem:
+                return FastOp.GetIterationItem;
+            case OpCode.EnterTry:
+                return (uint)instruction.Operand2 < (uint)_fastConstants.Length &&
+                    _fastConstants[instruction.Operand2].Kind == FletValueKind.String
+                        ? FastOp.EnterTry
+                        : FastOp.Slow;
+            case OpCode.LeaveTry:
+                return FastOp.LeaveTry;
+            case OpCode.LeaveCatch:
+                return FastOp.LeaveCatch;
+            case OpCode.CreateGlobalReference:
             case OpCode.CreateNativePropertyReference:
             case OpCode.CreateIndexReference:
-            case OpCode.LoadReference:
-            case OpCode.StoreReference:
-            case OpCode.StoreReferenceDiscard:
             case OpCode.TypeIs:
             case OpCode.CopyValue:
             case OpCode.MakeClosure:
@@ -592,30 +1169,17 @@ public sealed partial class FletVirtualMachine
             case OpCode.FreshLocalCell:
             case OpCode.FreshGlobalCell:
             case OpCode.CallValue:
-            case OpCode.CallObjectMethod:
             case OpCode.CallNative:
             case OpCode.CallExtern:
             case OpCode.CreateObject:
-            case OpCode.MakeEnum:
-            case OpCode.IsEnumVariant:
-            case OpCode.GetEnumPayload:
-            case OpCode.MakeRecord:
             case OpCode.CopyRecord:
-            case OpCode.UpdateRecordField:
             case OpCode.CreateError:
-            case OpCode.GetObjectField:
-            case OpCode.SetObjectField:
-            case OpCode.InitializeObjectField:
             case OpCode.CreateList:
             case OpCode.AppendChildren:
             case OpCode.CreateMap:
             case OpCode.CreateCollection:
-            case OpCode.GetIndex:
-            case OpCode.SetIndex:
             case OpCode.SliceList:
             case OpCode.GetIterationVersion:
-            case OpCode.GetIterationCount:
-            case OpCode.GetIterationItem:
             case OpCode.CheckRangeStep:
             case OpCode.GetNativeProperty:
             case OpCode.CallNativeMethod:
@@ -650,6 +1214,8 @@ public sealed partial class FletVirtualMachine
         int bp = 0;
         int localCount = 0;
         FletReferenceCell?[]? cells = null;
+        int calleeId = 0;
+        int callArgumentCount = 0;
         if (_callFramePointer > 0)
         {
             ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
@@ -831,42 +1397,96 @@ public sealed partial class FletVirtualMachine
                 }
 
                 case FastOp.CallFlet:
-                {
-                    FastFunction callee = _fastFunctions[instruction.A];
-                    int argumentCount = instruction.B;
-                    if (argumentCount > sp || _callFramePointer == _callFrames.Length)
-                        goto Exit;
-                    int basePointer = sp - argumentCount;
-                    int frameTop = basePointer + callee.LocalCount;
-                    if (frameTop > stack.Length)
-                        goto Exit;
-                    FastTypeCheck?[] parameterChecks = callee.ParameterChecks;
-                    for (int index = 0; index < argumentCount; index++)
-                    {
-                        ref FletValue argument = ref stack[basePointer + index];
-                        if (argument.Kind == FletValueKind.Reference)
-                            goto Exit;
-                        FastTypeCheck? check = parameterChecks[index];
-                        if (check is not null && !check.Accepts(argument))
-                            goto Exit;
-                    }
+                    calleeId = instruction.A;
+                    callArgumentCount = instruction.B;
+                    goto EnterCall;
 
-                    for (int slot = sp; slot < frameTop; slot++)
-                        stack[slot] = default;
-                    _callFrames[_callFramePointer++] = new CallFrame(
-                        ip, basePointer, callee.LocalCount, instruction.A, null, null);
-                    sp = frameTop;
-                    bp = basePointer;
-                    localCount = callee.LocalCount;
-                    cells = null;
-                    count++;
-                    ip = callee.EntryPoint;
-                    continue;
+                case FastOp.CallObjectMethod:
+                {
+                    int argumentCount = instruction.B;
+                    calleeId = argumentCount + 1 > sp
+                        ? -1
+                        : FindMethodSite(stack[sp - argumentCount - 1], instruction.C, argumentCount);
+                    if (calleeId < 0)
+                        goto InvokeHandler;
+                    callArgumentCount = argumentCount + 1;
+                    goto EnterCall;
                 }
+
+                case FastOp.GetObjectField:
+                    if (sp == 0 || !TryGetObjectFieldFast(ref stack[sp - 1], instruction))
+                        goto InvokeHandler;
+                    break;
+
+                case FastOp.CreateObjectFieldReference:
+                    if (sp == 0 || !TryCreateObjectFieldReferenceFast(ref stack[sp - 1], instruction))
+                        goto InvokeHandler;
+                    break;
+
+                case FastOp.CreateLocalReference:
+                {
+                    int slot = instruction.A;
+                    if ((uint)slot >= (uint)localCount || sp == stack.Length)
+                        goto InvokeHandler;
+                    FletReferenceCell? cell = cells?[slot];
+                    stack[sp++] = cell is null
+                        ? FletValue.FromLocalReference(bp + slot)
+                        : FletValue.FromReferenceCell(cell);
+                    break;
+                }
+
+                case FastOp.IsEnumVariant:
+                    if (sp == 0)
+                        goto InvokeHandler;
+                    IsEnumVariantFast(ref stack[sp - 1], _fastSites[instruction.C]);
+                    break;
+
+                case FastOp.GetEnumPayload:
+                    if (sp == 0 || !TryGetEnumPayloadFast(ref stack[sp - 1], instruction.A))
+                        goto InvokeHandler;
+                    break;
+
+                case FastOp.SetObjectField:
+                case FastOp.LoadReference:
+                case FastOp.StoreReference:
+                case FastOp.StoreReferenceDiscard:
+                case FastOp.MakeEnum:
+                case FastOp.MakeRecord:
+                case FastOp.UpdateRecordField:
+                case FastOp.GetIndex:
+                case FastOp.SetIndex:
+                case FastOp.GetIterationCount:
+                case FastOp.GetIterationItem:
+                {
+                    // Out of line, so their temporaries are not this loop's: each returns the new stack
+                    // pointer, or -1 to hand the instruction to its reference handler unchanged.
+                    int next = RunStackOperation(stack, sp, instruction);
+                    if (next < 0)
+                        goto InvokeHandler;
+                    sp = next;
+                    break;
+                }
+
+                case FastOp.EnterTry:
+                    _exceptionHandlers.Add(new ExceptionHandler(
+                        instruction.A, (string)constants[instruction.B].RawReference!, _callFramePointer, sp));
+                    break;
+
+                case FastOp.LeaveTry:
+                    if (_exceptionHandlers.Count == 0)
+                        goto Exit;
+                    _exceptionHandlers.RemoveAt(_exceptionHandlers.Count - 1);
+                    break;
+
+                case FastOp.LeaveCatch:
+                    if (_caughtErrors.Count == 0)
+                        goto Exit;
+                    _caughtErrors.RemoveAt(_caughtErrors.Count - 1);
+                    break;
 
                 case FastOp.Return:
                 {
-                    if (_callFramePointer == 0 || sp == 0 || _exceptionHandlers.Count != 0)
+                    if (_callFramePointer == 0 || sp == 0)
                         goto Exit;
                     ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
                     int returnPointer = frame.ReturnInstructionPointer;
@@ -879,6 +1499,10 @@ public sealed partial class FletVirtualMachine
                     if (returnCheck is not null && !returnCheck.Accepts(stack[sp - 1]))
                         goto Exit;
 
+                    // The reference loop removes this frame's handlers before anything else; nothing above can
+                    // fail after this point, and the removal reads nothing the return changes.
+                    if (_exceptionHandlers.Count != 0)
+                        RemoveHandlersForCurrentFrame();
                     FletValue returnValue = stack[sp - 1];
                     frame = default;
                     _callFramePointer--;
@@ -1098,45 +1722,7 @@ public sealed partial class FletVirtualMachine
                 }
 
                 case FastOp.Handler:
-                {
-                    ref readonly Instruction original = ref _instructionArray[ip];
-                    count++;
-                    _stackPointer = sp;
-                    _executedInstructionCount = count;
-                    _currentSourceIndex = original.SourceIndex;
-                    FletRuntimeError? error = ExecuteHandler(ip, original, out int nextInstructionPointer);
-                    if (error is not null)
-                    {
-                        if (!TryHandleThrownError(error, out nextInstructionPointer))
-                        {
-                            // The reference loop reports the count of this instruction, without the
-                            // instructions a hook it ran may have added.
-                            executedInstructionCount = _executedInstructionCount;
-                            instructionPointer = ip;
-                            result = FletExecutionResult.Failure(error, count);
-                            return true;
-                        }
-                    }
-
-                    stack = _stack;
-                    sp = _stackPointer;
-                    count = _executedInstructionCount;
-                    ip = nextInstructionPointer;
-                    if (_callFramePointer > 0)
-                    {
-                        ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
-                        bp = frame.BasePointer;
-                        localCount = frame.LocalCount;
-                        cells = frame.LocalCells;
-                    }
-                    else
-                    {
-                        bp = 0;
-                        localCount = 0;
-                        cells = null;
-                    }
-                    continue;
-                }
+                    goto InvokeHandler;
 
                 default:
                     goto Exit;
@@ -1144,6 +1730,90 @@ public sealed partial class FletVirtualMachine
 
             count += instruction.Length;
             ip += instruction.Length;
+            continue;
+
+        EnterCall:
+            {
+                // EnterFunction for a callee whose metadata was checked once (IsSimpleCall): only the
+                // arguments' refs and contracts, the frame array and the stack capacity remain to check.
+                FastFunction callee = _fastFunctions[calleeId];
+                int argumentCount = callArgumentCount;
+                if (argumentCount != callee.ParameterCount || argumentCount > sp ||
+                    _callFramePointer == _callFrames.Length)
+                    goto InvokeHandler;
+                int basePointer = sp - argumentCount;
+                int frameTop = basePointer + callee.LocalCount;
+                if (frameTop > stack.Length)
+                    goto InvokeHandler;
+                FastTypeCheck?[] parameterChecks = callee.ParameterChecks;
+                if (!callee.HasReferenceParameters)
+                {
+                    for (int index = 0; index < argumentCount; index++)
+                    {
+                        ref FletValue argument = ref stack[basePointer + index];
+                        FastTypeCheck? check = parameterChecks[index];
+                        if (argument.Kind == FletValueKind.Reference || (check is not null && !check.Accepts(argument)))
+                            goto InvokeHandler;
+                    }
+                }
+                else if (!CheckReferenceArguments(callee, stack, basePointer, sp))
+                {
+                    goto InvokeHandler;
+                }
+
+                for (int slot = sp; slot < frameTop; slot++)
+                    stack[slot] = default;
+                _callFrames[_callFramePointer++] = new CallFrame(
+                    ip, basePointer, callee.LocalCount, calleeId, null, null);
+                sp = frameTop;
+                bp = basePointer;
+                localCount = callee.LocalCount;
+                cells = null;
+                count++;
+                ip = callee.EntryPoint;
+                continue;
+            }
+
+        InvokeHandler:
+            {
+                ref readonly Instruction original = ref _instructionArray[ip];
+                count++;
+                _stackPointer = sp;
+                _executedInstructionCount = count;
+                _currentSourceIndex = original.SourceIndex;
+                FletRuntimeError? error = ExecuteHandler(ip, original, out int nextInstructionPointer);
+                if (error is not null)
+                {
+                    if (!TryHandleThrownError(error, out nextInstructionPointer))
+                    {
+                        // The reference loop reports the count of this instruction, without the
+                        // instructions a hook it ran may have added.
+                        executedInstructionCount = _executedInstructionCount;
+                        instructionPointer = ip;
+                        result = FletExecutionResult.Failure(error, count);
+                        return true;
+                    }
+                }
+
+                stack = _stack;
+                sp = _stackPointer;
+                count = _executedInstructionCount;
+                ip = nextInstructionPointer;
+                if (_callFramePointer > 0)
+                {
+                    ref CallFrame frame = ref _callFrames[_callFramePointer - 1];
+                    bp = frame.BasePointer;
+                    localCount = frame.LocalCount;
+                    cells = frame.LocalCells;
+                }
+                else
+                {
+                    bp = 0;
+                    localCount = 0;
+                    cells = null;
+                }
+                continue;
+            }
         }
 
         Exit:
