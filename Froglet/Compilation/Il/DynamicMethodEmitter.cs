@@ -494,7 +494,25 @@ internal sealed partial class DynamicMethodEmitter(
                 break;
             case FletOpCode.CreateIndexReference:
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                if (GetNextStackType(function, instructionIndex).IsElementReference)
+                {
+                    il.Emit(OpCodes.Newobj, typeof(IlElementReference).GetConstructor([typeof(FletValue), typeof(FletValue)])!);
+                    break;
+                }
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateIndexReference)));
+                break;
+            case FletOpCode.LoadReference when state.Stack[^1].IsElementReference:
+                il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.LoadElement)));
+                EmitConversion(il, IlValueType.Dynamic, state.Stack[^1].ElementType);
+                break;
+            case FletOpCode.StoreReference or FletOpCode.StoreReferenceDiscard when state.Stack[^2].IsElementReference:
+                EmitConversion(il, state.Stack[^1], state.Stack[^2].ElementType);
+                EmitConversion(il, state.Stack[^2].ElementType, IlValueType.Dynamic);
+                il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.StoreElement)));
+                if (instruction.OpCode == FletOpCode.StoreReference)
+                    EmitConversion(il, IlValueType.Dynamic, state.Stack[^2].ElementType);
+                else
+                    il.Emit(OpCodes.Pop);
                 break;
             case FletOpCode.LoadReference:
                 if (state.Stack[^1].IsDynamicReference)
@@ -758,8 +776,15 @@ internal sealed partial class DynamicMethodEmitter(
                 il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.CreateCollection)));
                 break;
             case FletOpCode.GetIndex:
-                EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
-                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIndex)));
+                if (IsInt64(state.Stack[^1]))
+                {
+                    il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.GetIndex)));
+                }
+                else
+                {
+                    EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                    il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIndex)));
+                }
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.SetIndex:
@@ -769,11 +794,13 @@ internal sealed partial class DynamicMethodEmitter(
                 EmitSlice(il, state, contextField);
                 break;
             case FletOpCode.GetIterationVersion:
-                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIterationVersion)));
+                il.Emit(OpCodes.Call,
+                    IlCollectionOperations.Method(nameof(IlCollectionOperations.GetIterationVersion)));
                 break;
             case FletOpCode.GetIterationCount:
                 EmitConversion(il, state.Stack[^1], IntType());
-                il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIterationCount)));
+                il.Emit(OpCodes.Call,
+                    IlCollectionOperations.Method(nameof(IlCollectionOperations.GetIterationCount)));
                 break;
             case FletOpCode.GetIterationItem:
                 EmitIterationItem(il, state);
@@ -818,10 +845,14 @@ internal sealed partial class DynamicMethodEmitter(
             case FletOpCode.GetNativeProperty:
                 // A typed String, Bool or number receiver is boxed into the Froglet value the member takes.
                 EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+                if (TryEmitIntrinsicProperty(il, instruction, GetNextStackType(function, instructionIndex), contextField))
+                    break;
                 EmitNativeProperty(il, instruction, contextField);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
             case FletOpCode.CallNativeMethod:
+                if (TryEmitIntrinsicMethod(il, instruction, state, GetNextStackType(function, instructionIndex), contextField))
+                    break;
                 EmitNativeMethod(il, instruction, state, contextField);
                 EmitConversion(il, IlValueType.Dynamic, GetNextStackType(function, instructionIndex));
                 break;
@@ -1063,12 +1094,31 @@ internal sealed partial class DynamicMethodEmitter(
         EmitConversion(il, IlValueType.Dynamic, resultType);
     }
 
+    /// <summary>
+    /// An indexed store: the receiver, the index and the value go straight to the store, an Int index to the
+    /// list fast path. Packing the three into an array first, as this used to, allocated on every store.
+    /// </summary>
     private static void EmitSetIndex(ILGenerator il, FlowState state, IlValueType resultType)
     {
-        EmitDynamicArray(il, state, 3);
-        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SetIndexValues)));
+        EmitConversion(il, state.Stack[^1], IlValueType.Dynamic);
+        LocalBuilder value = il.DeclareLocal(typeof(FletValue));
+        il.Emit(OpCodes.Stloc, value);
+        if (IsInt64(state.Stack[^2]))
+        {
+            il.Emit(OpCodes.Ldloc, value);
+            il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.SetIndex)));
+        }
+        else
+        {
+            EmitConversion(il, state.Stack[^2], IlValueType.Dynamic);
+            il.Emit(OpCodes.Ldloc, value);
+            il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.SetIndex)));
+        }
         EmitConversion(il, IlValueType.Dynamic, resultType);
     }
+
+    private static bool IsInt64(IlValueType type) =>
+        type.IsNumeric && type.NumericType!.ClrType == typeof(long);
 
     private static void EmitSlice(ILGenerator il, FlowState state, FieldBuilder contextField)
     {
@@ -1098,7 +1148,7 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Stloc, index);
         il.Emit(OpCodes.Ldloc, index);
         il.Emit(OpCodes.Ldloc, version);
-        il.Emit(OpCodes.Call, DynamicMethod(nameof(IlDynamicOperations.GetIterationItem)));
+        il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.GetIterationItem)));
     }
 
     private void EmitNativeProperty(ILGenerator il, Instruction instruction, FieldBuilder contextField)
@@ -1964,7 +2014,7 @@ internal sealed partial class DynamicMethodEmitter(
     {
         if (source == target)
             return;
-        if (source.IsNominal || target.IsNominal || source.IsNominalReference)
+        if (source.IsNominal || target.IsNominal || source.IsNominalReference || source.IsElementReference)
         {
             EmitNominalConversion(il, source, target);
             return;

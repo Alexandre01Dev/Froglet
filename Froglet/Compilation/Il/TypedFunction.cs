@@ -59,9 +59,20 @@ internal readonly record struct IlValueType(
     /// The uniform representation of the same value: a nominal value as the dynamic value it boxes to, named
     /// by its type; anything else unchanged.
     /// </summary>
-    public IlValueType Widen() => Nominal is not null && (IsNominal || IsManagedReference)
-        ? FromDynamic(Nominal.Name)
-        : this;
+    public IlValueType Widen() => IsElementReference
+        ? new IlValueType(typeof(FletValue), null, DynamicTypeName, true)
+        : Nominal is not null && (IsNominal || IsManagedReference)
+            ? FromDynamic(Nominal.Name)
+            : this;
+
+    /// <summary>
+    /// A reference to a collection element held as its receiver and index, not yet the runtime's reference
+    /// object; its element type is that of the dynamic reference it stands for.
+    /// </summary>
+    public static IlValueType FromElementReference(IlValueType dynamicReference) =>
+        new(typeof(IlElementReference), null, dynamicReference.DynamicTypeName, true, IlElementReferenceType.Instance);
+
+    public bool IsElementReference => Nominal is IlElementReferenceType;
 
     /// <summary>
     /// A managed reference to a value the generated module holds as a struct: the address of a struct local,
@@ -128,6 +139,14 @@ internal sealed record IlFieldOrigin(
     System.Reflection.Emit.FieldBuilder Field,
     IlValueType Storage,
     System.Reflection.Emit.FieldBuilder DefinitionField);
+
+/// <summary>The kind every element reference shares: it has no layout, only a .NET struct of its own.</summary>
+internal sealed class IlElementReferenceType() : IlNominalType("Ref")
+{
+    public static IlElementReferenceType Instance { get; } = new();
+
+    public override Type SlotType => typeof(IlElementReference);
+}
 
 /// <summary>
 /// A user-defined Froglet type the IL tier represents with a .NET type it generates. One instance per type per

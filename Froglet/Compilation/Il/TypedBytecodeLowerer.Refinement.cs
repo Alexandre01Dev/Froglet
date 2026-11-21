@@ -64,7 +64,8 @@ internal sealed partial class TypedBytecodeLowerer
                 OpCode.Jump or OpCode.CallFlet or OpCode.CopyValue or OpCode.MakeRecord or OpCode.CopyRecord or
                 OpCode.GetRecordField or OpCode.UpdateRecordField or OpCode.CreateObject or
                 OpCode.GetObjectField or OpCode.SetObjectField or OpCode.InitializeObjectField or
-                OpCode.CreateObjectFieldReference or OpCode.CallObjectMethod => true,
+                OpCode.CreateObjectFieldReference or OpCode.CallObjectMethod or OpCode.LoadReference or
+                OpCode.StoreReference or OpCode.StoreReferenceDiscard => true,
             // A non-aware opcode boxes a nominal operand first; a struct's address is boxed by its value.
             // A type check is nominal-aware only when it checks for a nominal type; any other check sees the
             // boxed value, exactly as it would without refinement.
@@ -107,6 +108,21 @@ internal sealed partial class TypedBytecodeLowerer
     };
 
     private int GetOperandCount(Instruction instruction) => GetOperandCount(_module, instruction);
+
+    /// <summary>The opcodes that take an element reference as it is: a load or a store through it, a copy, a drop.</summary>
+    internal static bool IsElementReferenceAware(Instruction instruction) => instruction.OpCode is
+        OpCode.LoadReference or OpCode.StoreReference or OpCode.StoreReferenceDiscard or OpCode.Duplicate or
+        OpCode.Pop;
+
+    /// <summary>Widens the element references among an opcode's operands into runtime reference objects.</summary>
+    private static void WidenElementReferences(FlowState state, int operandCount)
+    {
+        for (int index = Math.Max(0, state.Stack.Count - operandCount); index < state.Stack.Count; index++)
+        {
+            if (state.Stack[index].IsElementReference)
+                state.Stack[index] = state.Stack[index].Widen();
+        }
+    }
 
     /// <summary>Replaces every nominal value among the top operands by the dynamic value it boxes to.</summary>
     internal static void WidenNominalOperands(List<IlValueType> stack, int operandCount)

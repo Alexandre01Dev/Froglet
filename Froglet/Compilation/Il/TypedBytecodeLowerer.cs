@@ -296,6 +296,8 @@ internal sealed partial class TypedBytecodeLowerer(
         failureReason = null;
         if (Refined && !IsNominalAware(instruction))
             WidenNominalOperands(state, GetOperandCount(instruction));
+        else if (Refined && !IsElementReferenceAware(instruction))
+            WidenElementReferences(state, GetOperandCount(instruction));
         switch (instruction.OpCode)
         {
             case OpCode.LoadUpvalue:
@@ -501,7 +503,9 @@ internal sealed partial class TypedBytecodeLowerer(
                 {
                     return false;
                 }
-                state.Stack.Add(IlValueType.FromDynamicReference(GetIndexedType(indexedReference)));
+                IlValueType elementReference = IlValueType.FromDynamicReference(GetIndexedType(indexedReference));
+                // Refined: held as receiver and index until something needs the runtime's reference object.
+                state.Stack.Add(Refined ? IlValueType.FromElementReference(elementReference) : elementReference);
                 break;
             case OpCode.LoadReference:
                 if (!TryPop(function, instruction, state, out IlValueType loadedReference, out failureReason))

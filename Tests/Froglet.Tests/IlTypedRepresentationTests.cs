@@ -480,6 +480,73 @@ public sealed class IlTypedRepresentationTests
         }
         """);
 
+    /// <summary>
+    /// Lists and maps through the inline paths: indexed reads and writes, compound assignment through an element
+    /// reference, negative indexes, iteration, the standard members, and their errors.
+    /// </summary>
+    [Theory]
+    [InlineData("""
+        List<Int> values = [];
+        Int i = 0;
+        while (i < 10) {
+            values.add(i * 3);
+            i += 1;
+        }
+        values[2] = 100;
+        values[3] += 5;
+        values[-1] = 7;
+        print(str(values) + " " + str(values.length));
+        Int sum = 0;
+        for (v in values) { sum += v; }
+        print(str(sum));
+        Map<String, Int> counts = {};
+        counts["a"] = 1;
+        counts["b"] = counts["a"] + 1;
+        counts["a"] += 10;
+        print(str(counts) + " " + str(counts.containsKey("a")) + " " + str(counts.containsKey("z")) + " " + str(counts.length));
+        Map<Int, Int> m = Map<Int, Int>();
+        m[3] = 4;
+        print(str(m[3]));
+        String s = "frog";
+        print(str(s.length));
+        List<List<Int>> grid = [[1, 2], [3]];
+        grid[0][1] = 9;
+        grid[1].add(4);
+        print(str(grid));
+        Set<Int> set = Set<Int>();
+        set.add(3);
+        set.add(3);
+        print(str(set) + " " + str(set.length));
+        """)]
+    public void Collections_AgreeWithTheVm(string source) => AssertSameAsVm(source);
+
+    [Theory]
+    [InlineData("""
+        List<Int> values = [1, 2, 3];
+        values[5] = 1;
+        """, "FLET2501")]
+    [InlineData("""
+        List<Int> values = [1, 2, 3];
+        print(str(values[-2]));
+        print(str(values[3]));
+        """, "FLET2501")]
+    [InlineData("""
+        List<Int> values = [1, 2, 3];
+        for (v in values) {
+            if (v == 2) { values.add(9); }
+        }
+        """, "FLET2504")]
+    [InlineData("""
+        Map<String, Int> m = {};
+        print(str(m["missing"]));
+        """, "FLET2502")]
+    public void CollectionErrors_FailLikeTheVm(string source, string code)
+    {
+        (_, string? vmCode) = RunVm(source);
+        Assert.Equal(code, vmCode);
+        AssertSameAsVm(source);
+    }
+
     /// <summary>A long-lived object whose methods read and write its fields allocates nothing per call.</summary>
     [Fact]
     public void MethodCalls_AllocateNothingPerIteration() => AssertNoAllocationPerIteration("""

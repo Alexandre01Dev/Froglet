@@ -33,6 +33,15 @@ internal sealed partial class DynamicMethodEmitter
     /// <summary>Converts between a nominal value and its uniform form; refuses anything the lowerer refuses.</summary>
     private static void EmitNominalConversion(ILGenerator il, IlValueType source, IlValueType target)
     {
+        if (source.IsElementReference)
+        {
+            // An element reference becomes the runtime's reference object only where it has to.
+            if (!target.IsDynamicReference || target.IsElementReference)
+                throw new InvalidOperationException(
+                    $"Typed IL accepted a conversion from '{source.DisplayName}' to '{target.DisplayName}'.");
+            il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.MaterializeElement)));
+            return;
+        }
         if (source.IsNominalReference)
         {
             // A struct's address read as its value, and boxed if the value has to be dynamic.
@@ -154,14 +163,20 @@ internal sealed partial class DynamicMethodEmitter
     /// </summary>
     private FlowState BoxNominalOperands(ILGenerator il, Instruction instruction, FlowState state, bool force = false)
     {
-        if (types is null || (!force && TypedBytecodeLowerer.IsNominalAware(module, types, instruction)))
+        if (types is null)
             return state;
+        // A nominal-aware opcode keeps its nominal operands; an element reference is kept only by the
+        // opcodes that load or store through it, and becomes the runtime's reference object for any other.
+        bool nominalAware = !force && TypedBytecodeLowerer.IsNominalAware(module, types, instruction);
+        bool elementAware = !force && TypedBytecodeLowerer.IsElementReferenceAware(instruction);
+        bool MustBox(IlValueType operand) =>
+            (!nominalAware && (operand.IsNominal || operand.IsNominalReference)) ||
+            (!elementAware && operand.IsElementReference);
         int operandCount = Math.Min(TypedBytecodeLowerer.GetOperandCount(module, instruction), state.Stack.Count);
         int deepest = -1;
         for (int depth = 0; depth < operandCount; depth++)
         {
-            IlValueType operand = state.Stack[state.Stack.Count - 1 - depth];
-            if (operand.IsNominal || operand.IsNominalReference)
+            if (MustBox(state.Stack[state.Stack.Count - 1 - depth]))
                 deepest = depth;
         }
         if (deepest < 0)
@@ -174,20 +189,27 @@ internal sealed partial class DynamicMethodEmitter
         else
         {
             LocalBuilder[] parked = new LocalBuilder[deepest + 1];
+            IlValueType[] parkedTypes = new IlValueType[deepest + 1];
             for (int depth = 0; depth <= deepest; depth++)
             {
                 IlValueType type = state.Stack[state.Stack.Count - 1 - depth];
-                EmitConversion(il, type, type.Widen());
-                parked[depth] = il.DeclareLocal(ToSystemType(type.Widen()));
+                parkedTypes[depth] = MustBox(type) ? type.Widen() : type;
+                EmitConversion(il, type, parkedTypes[depth]);
+                parked[depth] = il.DeclareLocal(ToSystemType(parkedTypes[depth]));
                 il.Emit(OpCodes.Stloc, parked[depth]);
             }
             for (int depth = deepest; depth >= 0; depth--)
                 il.Emit(OpCodes.Ldloc, parked[depth]);
         }
 
-        FlowState widened = state.Clone();
-        TypedBytecodeLowerer.WidenNominalOperands(widened.Stack, operandCount);
-        return widened;
+        FlowState boxed = state.Clone();
+        for (int depth = 0; depth < operandCount; depth++)
+        {
+            int index = boxed.Stack.Count - 1 - depth;
+            if (MustBox(boxed.Stack[index]))
+                boxed.Stack[index] = boxed.Stack[index].Widen();
+        }
+        return boxed;
     }
 
     /// <summary>

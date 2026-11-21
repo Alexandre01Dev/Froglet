@@ -525,4 +525,121 @@ internal sealed partial class DynamicMethodEmitter
         EmitConversion(il, storage, result);
         return true;
     }
+
+    /// <summary>
+    /// <c>.length</c> answered inline for a list, a map or a string, when the host's member for each is the
+    /// standard library's. The receiver is already dynamic; any other receiver takes the native call.
+    /// </summary>
+    private bool TryEmitIntrinsicProperty(
+        ILGenerator il,
+        Instruction instruction,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        if (module.Constants[instruction.Operand].AsString() != "length" ||
+            !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.List, "length", "ListLength") ||
+            !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.Map, "length", "MapLength") ||
+            !IlCollectionOperations.IsStandardMember(host, FletTypeFacts.String, "length", "StringLength"))
+        {
+            return false;
+        }
+        LocalBuilder receiver = il.DeclareLocal(typeof(FletValue));
+        LocalBuilder length = il.DeclareLocal(typeof(long));
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.TryLength)));
+        il.Emit(OpCodes.Dup);
+        il.Emit(OpCodes.Stloc, length);
+        il.Emit(OpCodes.Ldc_I4_M1);
+        il.Emit(OpCodes.Conv_I8);
+        il.Emit(OpCodes.Beq, slow);
+        il.Emit(OpCodes.Ldloc, length);
+        EmitConversion(il, IntType(), result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        EmitNativeProperty(il, instruction, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    /// <summary>
+    /// <c>list.add(value)</c> and <c>map.containsKey(key)</c> answered inline when the host's member is the
+    /// standard library's; any other receiver takes the native call with the same operands.
+    /// </summary>
+    private bool TryEmitIntrinsicMethod(
+        ILGenerator il,
+        Instruction instruction,
+        FlowState state,
+        IlValueType result,
+        FieldBuilder contextField)
+    {
+        string name = module.Constants[instruction.Operand].AsString();
+        if (instruction.Operand2 != 1 || state.Stack.Count < 2)
+            return false;
+        IlValueType argumentType = state.Stack[^1];
+        IlValueType receiverType = state.Stack[^2];
+        // The receiver's static type picks the member: a Set has an `add` of its own, returning Bool.
+        string? staticName = receiverType.DynamicTypeName;
+        bool add = name == "add" && result.IsNull && IsCollectionType(staticName, FletTypeFacts.List) &&
+            IlCollectionOperations.IsStandardMember(host, FletTypeFacts.List, "add", "ListAdd");
+        bool containsKey = name == "containsKey" && result.IsBoolean && IsCollectionType(staticName, FletTypeFacts.Map) &&
+            IlCollectionOperations.IsStandardMember(host, FletTypeFacts.Map, "containsKey", "MapContainsKey");
+        if (!add && !containsKey)
+            return false;
+        if (argumentType.IsReference || receiverType.IsReference)
+            return false;
+
+        LocalBuilder argument = il.DeclareLocal(ToSystemType(argumentType));
+        LocalBuilder receiver = il.DeclareLocal(ToSystemType(receiverType));
+        LocalBuilder outcome = il.DeclareLocal(ToSystemType(result));
+        Label slow = il.DefineLabel();
+        Label done = il.DefineLabel();
+        il.Emit(OpCodes.Stloc, argument);
+        il.Emit(OpCodes.Stloc, receiver);
+        il.Emit(OpCodes.Ldloc, receiver);
+        EmitConversion(il, receiverType, IlValueType.Dynamic);
+        il.Emit(OpCodes.Ldloc, argument);
+        EmitConversion(il, argumentType, IlValueType.Dynamic);
+        if (add)
+        {
+            il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.TryListAdd)));
+            il.Emit(OpCodes.Brfalse, slow);
+            il.Emit(OpCodes.Ldnull);
+            EmitConversion(il, IlValueType.Null, result);
+        }
+        else
+        {
+            LocalBuilder answer = il.DeclareLocal(typeof(int));
+            il.Emit(OpCodes.Call, IlCollectionOperations.Method(nameof(IlCollectionOperations.TryContainsKey)));
+            il.Emit(OpCodes.Dup);
+            il.Emit(OpCodes.Stloc, answer);
+            il.Emit(OpCodes.Ldc_I4_M1);
+            il.Emit(OpCodes.Beq, slow);
+            il.Emit(OpCodes.Ldloc, answer);
+            EmitConversion(il, IlValueType.Boolean, result);
+        }
+        il.Emit(OpCodes.Stloc, outcome);
+        il.Emit(OpCodes.Br, done);
+        il.MarkLabel(slow);
+        il.Emit(OpCodes.Ldloc, receiver);
+        il.Emit(OpCodes.Ldloc, argument);
+        EmitNativeMethod(il, instruction, state, contextField);
+        EmitConversion(il, IlValueType.Dynamic, result);
+        il.Emit(OpCodes.Stloc, outcome);
+        il.MarkLabel(done);
+        il.Emit(OpCodes.Ldloc, outcome);
+        return true;
+    }
+
+    private static bool IsCollectionType(string? typeName, string collection) =>
+        typeName is not null &&
+        (typeName == collection || typeName.StartsWith(collection + "<", StringComparison.Ordinal));
 }
