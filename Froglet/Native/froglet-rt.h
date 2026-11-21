@@ -486,7 +486,7 @@ typedef void (*FrogletMethod)(void);
 
 /*
  * A class: its name, the size of its cells, where its counted fields are, its methods by the unit's selector
- * numbers, and its `equals` hook. Identity is the address, as for records.
+ * numbers, and its `equals`, `hashCode` and `toString` hooks. Identity is the address, as for records.
  */
 struct FrogletClassDef {
     const char *name;
@@ -496,6 +496,10 @@ struct FrogletClassDef {
     const uint16_t *reference_offsets;
     const FrogletMethod *methods;
     bool (*equals)(FrogletValue self, FrogletValue other, FrogletStatus *status);
+    /* native-strings-maps: the `hashCode` hook, which a map of keys of any kind runs (froglet-rt-text.h). */
+    int64_t (*hash_code)(FrogletValue self, FrogletStatus *status);
+    /* native-strings-maps: the `toString` hook, which displaying an instance runs (froglet-rt-text.h). */
+    FrogletValue (*to_string)(FrogletValue self, FrogletStatus *status);
 };
 
 /*
@@ -506,8 +510,8 @@ struct FrogletClassDef {
 typedef struct FrogletObject {
     int32_t references;
     uint8_t collector;
-    /* Set while this object's `equals` hook runs: a hook comparing its own receiver again is refused, as the
-     * virtual machine refuses it (FLET2601). */
+    /* Set while this object's `equals` hook runs (bit 0), its `hashCode` (bit 1) or its `toString` (bit 2): a
+     * hook running on its own receiver again is refused, as the virtual machine refuses it (FLET2601). */
     uint8_t hooks;
     uint16_t reserved;
     const FrogletClassDef *klass;

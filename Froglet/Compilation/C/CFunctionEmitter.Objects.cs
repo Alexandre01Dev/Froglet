@@ -214,16 +214,12 @@ internal sealed partial class CFunctionEmitter
                 return TryEmitHookedEquality(index, instruction, state, depth, out reason);
 
             case OpCode.CallNative when nativeFunctionName?.Invoke(instruction.Operand) is "std.str" or "std.print" &&
-                                        DisplaysAnObject(state, depth, instruction.Operand2):
+                                        DisplaysAnObject(state, depth, instruction.Operand2) &&
+                                        !objects!.EveryInstanceHasToString:
                 // The virtual machine displays a class instance as its name and identity number, or through its
                 // `toString` hook: the number counts every list and map the program made, which C does not keep.
+                // native-strings-maps: when every class has the hook, the runtime displays through it.
                 reason = ObjectsUnsupported("the display of a value that can be a class instance");
-                return false;
-
-            case OpCode.CreateMap when HasObjectHooks && CreatesMapWithDynamicKeys(index, state):
-                // The runtime hashes and compares a key of any kind by identity; an `equals` or a `hashCode`
-                // hook would have the virtual machine call it.
-                reason = ObjectsUnsupported("a map with keys of any kind in a unit with an `equals` or `hashCode` hook");
                 return false;
 
             default:

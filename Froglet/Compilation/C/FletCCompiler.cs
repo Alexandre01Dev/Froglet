@@ -431,6 +431,10 @@ public sealed class FletCCompiler
         builder.AppendLine("void flet_program_release(void) {");
         for (int index = 0; index < _module.GlobalNames.Count; index++)
             builder.Append("    froglet_release(&").Append(CTypeNames.GlobalName(index)).AppendLine(");");
+        // native-strings-maps: a cell that can be on a cycle and whose count fell without reaching zero waits in
+        // the collector's buffer, and one released here may be among them: only a collection frees it.
+        builder.AppendLine("    if (froglet_cycle_root_count != 0)");
+        builder.AppendLine("        froglet_collect_cycles();");
         builder.AppendLine("}");
         return builder.ToString();
     }

@@ -1544,6 +1544,16 @@ static inline FrogletValue froglet_expect_map(FrogletValue value, const FrogletM
     return value;
 }
 
+/* Reading a list out of a dynamic value, checked as froglet_expect_map checks a map. */
+static inline FrogletValue froglet_expect_list(FrogletValue value, const FrogletListDef *definition,
+        FrogletStatus *status) {
+    if (value.kind != FROGLET_LIST || ((const FrogletList *)value.payload.reference)->definition != definition) {
+        froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
+        return froglet_null();
+    }
+    return value;
+}
+
 /* Moves the version on, wrapping as .NET's unchecked Version++ does. */
 static inline void froglet_map_touch(FrogletMap *map) {
     map->version = (int32_t)((uint32_t)map->version + 1u);
@@ -1805,6 +1815,9 @@ static inline int64_t froglet_map_find_any(const FrogletMap *map, const FrogletM
     }
 }
 
+static inline int64_t froglet_map_insert_slot(FrogletMap *map, const FrogletMapDef *definition, uint32_t hash,
+        int64_t integer_key, FrogletValue text_key, FrogletStatus *status);
+
 /*
  * The entry slot for a key a store is about to write, adding the key when it is new: at the end of the
  * entries, so insertion order is kept, with its value zeroed — which for a FrogletValue is null. -1 on
@@ -1828,10 +1841,20 @@ static inline int64_t froglet_map_store_slot(FrogletMap *map, const FrogletMapDe
                 return slot;
         }
     }
+    return froglet_map_insert_slot(map, definition, hash, integer_key, text_key, status);
+}
+
+/*
+ * Adds a key a probe did not find: at the end of the entries, with its value zeroed. Its index slot is the
+ * first marker or empty slot on its probe sequence. -1 on failure.
+ */
+static inline int64_t froglet_map_insert_slot(FrogletMap *map, const FrogletMapDef *definition, uint32_t hash,
+        int64_t integer_key, FrogletValue text_key, FrogletStatus *status) {
+    bool text = definition->key_kind == FROGLET_STRING;
+    bool any = definition->key_kind == FROGLET_MAP_ANY;
     if (!froglet_map_reserve_one(map, status))
         return -1;
 
-    /* A new key. Its index slot is the first marker or empty slot on its probe sequence. */
     size_t position = hash & (size_t)map->index_mask;
     while (map->index[position] >= 0)
         position = (position + 1) & (size_t)map->index_mask;
@@ -1865,6 +1888,131 @@ static inline int64_t froglet_map_store_slot_text(FrogletMap *map, const Froglet
 static inline int64_t froglet_map_store_slot_any(FrogletMap *map, const FrogletMapDef *definition,
         FrogletValue key, FrogletStatus *status) {
     return froglet_map_store_slot(map, definition, froglet_hash_value(key), 0, key, status);
+}
+
+/*
+ * Keys under `equals` and `hashCode` hooks.
+ *
+ * In a unit where a class defines either hook, the virtual machine hashes an instance through its `hashCode`
+ * and compares two instances of one class through its `equals`, both running Froglet code. A map of keys of
+ * any kind then runs them exactly when, and as often as, FletOrderedTable does, because a hook's answer, its
+ * failure and their order are all things a program can see:
+ *
+ * - The hash is computed first, once per operation, before the table is looked at — an empty map included.
+ * - `equals` runs on exactly the stored keys whose table hash equals the key's: the hash is the virtual
+ *   machine's own (the hook's result folded to 32 bits, then FletOrderedTable.Hash), with the top bit set
+ *   as every stored hash here has it, which keeps equal and unequal hashes apart exactly.
+ * - Those keys are visited in insertion order, the stored key as the receiver. Both tables visit keys with one
+ *   hash in insertion order as long as no key was removed — after a removal each reuses freed slots its own
+ *   way — so the compiler refuses a removal from such a map.
+ *
+ * The compiler also requires every `equals` and `hashCode` hook of the unit to be pure (no call, no store but
+ * to its own locals), so no hook can change a map while it is being probed, and it refuses keys whose hash the
+ * native runtime cannot reproduce: an instance of a class with `equals` but no `hashCode`, which the virtual
+ * machine hashes by an identity number C does not keep, and a struct, record or enum whose fields can hold
+ * an instance with a hook.
+ */
+
+static inline bool froglet_enter_hash_code(FrogletValue self, const char *message, FrogletStatus *status) {
+    FrogletObject *object = froglet_as_object(self);
+    if (object->hooks & 2u) {
+        froglet_fail(status, FROGLET_HOOK_RECURSION, message);
+        return false;
+    }
+    object->hooks |= 2u;
+    return true;
+}
+
+static inline void froglet_leave_hash_code(FrogletValue self) {
+    froglet_as_object(self)->hooks &= (uint8_t)~2u;
+}
+
+/* The same guard for `toString`, which displaying an instance runs. */
+static inline bool froglet_enter_to_string(FrogletValue self, const char *message, FrogletStatus *status) {
+    FrogletObject *object = froglet_as_object(self);
+    if (object->hooks & 4u) {
+        froglet_fail(status, FROGLET_HOOK_RECURSION, message);
+        return false;
+    }
+    object->hooks |= 4u;
+    return true;
+}
+
+static inline void froglet_leave_to_string(FrogletValue self) {
+    froglet_as_object(self)->hooks &= (uint8_t)~4u;
+}
+
+/* FletOrderedTable.Hash: MurmurHash3's finaliser over a value's hash code, top bit cleared. */
+static inline uint32_t froglet_vm_table_hash(uint32_t code) {
+    code ^= code >> 16;
+    code *= 0x85EBCA6Bu;
+    code ^= code >> 13;
+    code *= 0xC2B2AE35u;
+    code ^= code >> 16;
+    return code & 0x7FFFFFFFu;
+}
+
+/*
+ * A key's hash in a unit with hooks: an instance of a class with `hashCode` is hashed through it, as
+ * GetObjectHashCode folds it — `(int)(hash ^ (hash >> 32))`, whose low 32 bits are the two halves XORed
+ * whatever the sign — and every other key as froglet_hash_value hashes it. 0 when the hook failed.
+ */
+static inline uint32_t froglet_hash_key_hooked(FrogletValue key, FrogletStatus *status) {
+    if (key.kind == FROGLET_OBJECT) {
+        const FrogletClassDef *klass = froglet_as_object(key)->klass;
+        if (klass->hash_code != NULL) {
+            int64_t code = klass->hash_code(key, status);
+            if (froglet_failed(status))
+                return 0;
+            uint32_t folded = (uint32_t)(uint64_t)code ^ (uint32_t)((uint64_t)code >> 32);
+            return froglet_vm_table_hash(folded) | 0x80000000u;
+        }
+    }
+    return froglet_hash_value(key);
+}
+
+/* The entry slot holding a key, comparing under the hooks; -1 when it is missing or a hook failed. */
+static inline int64_t froglet_map_probe_hooked(const FrogletMap *map, const FrogletMapDef *definition,
+        uint32_t hash, FrogletValue key, FrogletStatus *status) {
+    size_t mask = (size_t)map->index_mask;
+    for (size_t position = hash & mask;; position = (position + 1) & mask) {
+        int32_t slot = map->index[position];
+        if (slot == FROGLET_MAP_EMPTY)
+            return -1;
+        if (slot < 0)
+            continue;
+        const char *entry = froglet_map_entry_of(map, definition, slot);
+        uint32_t stored;
+        memcpy(&stored, entry, sizeof stored);
+        if (stored != hash)
+            continue;
+        FrogletValue candidate;
+        memcpy(&candidate, entry + definition->key_offset, sizeof candidate);
+        bool equal = froglet_equals_hooked(candidate, key, status);
+        if (froglet_failed(status))
+            return -1;
+        if (equal)
+            return slot;
+    }
+}
+
+static inline int64_t froglet_map_find_any_hooked(const FrogletMap *map, const FrogletMapDef *definition,
+        FrogletValue key, FrogletStatus *status) {
+    uint32_t hash = froglet_hash_key_hooked(key, status);
+    if (froglet_failed(status))
+        return -1;
+    return froglet_map_probe_hooked(map, definition, hash, key, status);
+}
+
+static inline int64_t froglet_map_store_slot_any_hooked(FrogletMap *map, const FrogletMapDef *definition,
+        FrogletValue key, FrogletStatus *status) {
+    uint32_t hash = froglet_hash_key_hooked(key, status);
+    if (froglet_failed(status))
+        return -1;
+    int64_t slot = froglet_map_probe_hooked(map, definition, hash, key, status);
+    if (slot >= 0 || froglet_failed(status))
+        return slot;
+    return froglet_map_insert_slot(map, definition, hash, 0, key, status);
 }
 
 /* Removes the entry at a slot `find` returned: a tombstone, a marker in the index, and the version moved. */
@@ -2369,6 +2517,31 @@ FROGLET_MAYBE_UNUSED static void froglet_display_value(FrogletDisplay *display, 
             /* native-objects: FletValue.ToDisplayString of any function value. */
             froglet_display_append(display, "<function>", 10);
             return;
+        case FROGLET_OBJECT: {
+            /* native-strings-maps: FormatObject, then GetObjectDisplayString through the class's `toString`:
+             * the instance is a composite of its own for the cycle check, and the hook's answer is displayed
+             * one level deeper in the same rendering. An instance without the hook shows its identity number,
+             * which the native runtime does not keep; the C backend refuses to display one. A hook that fails
+             * ends the rendering at once, as its exception ends FletValue.ToDisplayString. */
+            const FrogletObject *object = froglet_as_object(value);
+            if (object->klass->to_string == NULL) {
+                froglet_fail(display->status, FROGLET_DISPLAY_FAILED, "The native runtime cannot display this value.");
+                display->limited = true;
+                return;
+            }
+            if (!froglet_display_enter(display, object)) {
+                froglet_display_append(display, "<cycle>", 7);
+                return;
+            }
+            FrogletValue shown = object->klass->to_string(value, display->status);
+            if (froglet_failed(display->status))
+                display->limited = true;
+            else
+                froglet_display_value(display, shown, depth + 1);
+            froglet_release(&shown);
+            froglet_display_leave(display);
+            return;
+        }
         default:
             /* A kind this file does not know how the virtual machine displays: never silently wrong. A class
              * instance shows its identity number, which the native runtime does not keep; the C backend
@@ -2416,9 +2589,10 @@ static inline void froglet_print_f64(double value) {
     fwrite(buffer, 1, (size_t)length, stdout);
 }
 
+/* A rendering that failed — a `toString` hook's failure — writes nothing, as print writes nothing for it. */
 static inline void froglet_print_value(FrogletValue value, FrogletStatus *status) {
     FrogletValue text = froglet_text_display_value(value, status);
-    if (text.kind == FROGLET_STRING)
+    if (!froglet_failed(status) && text.kind == FROGLET_STRING)
         froglet_print_whole_text(text);
     froglet_release(&text);
 }
@@ -2426,7 +2600,7 @@ static inline void froglet_print_value(FrogletValue value, FrogletStatus *status
 static inline void froglet_print_record(const FrogletRecordDef *definition, const void *members,
         FrogletStatus *status) {
     FrogletValue text = froglet_text_display_record(definition, members, status);
-    if (text.kind == FROGLET_STRING)
+    if (!froglet_failed(status) && text.kind == FROGLET_STRING)
         froglet_print_whole_text(text);
     froglet_release(&text);
 }
