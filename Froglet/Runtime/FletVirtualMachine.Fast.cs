@@ -2270,15 +2270,9 @@ public sealed partial class FletVirtualMachine
             case OpCode.CreateMap:
                 return ExecuteCreateMap(instruction);
             case OpCode.CreateCollection:
-                if (!TryCreateEmptyCollection((FletValueKind)instruction.Operand, out FletValue createdCollection))
-                {
-                    return Error(
-                        "FLET9032",
-                        "Collection bytecode names a kind that is not a Set, Deque or PriorityQueue.",
-                        instruction.Span);
-                }
-                Push(createdCollection);
-                return null;
+                // The reference handler builds from a source too (PersistentList(items)); this one only knew the
+                // empty collections it predates.
+                return ExecuteCreateCollection(instruction);
             case OpCode.GetIndex:
                 return ExecuteGetIndex(instruction);
             case OpCode.SetIndex:
