@@ -1196,6 +1196,35 @@ static inline double froglet_to_f64(FrogletValue value) {
     return value.kind == FROGLET_INTEGER ? (double)froglet_as_i64(value) : froglet_as_f64(value);
 }
 
+/*
+ * The interpreter's truthiness (FletValue.IsTruthy), for `if`, `while`, `!`, `&&` and `||`: null is false, a
+ * Bool is itself, an Integer is true unless zero, a Float unless its bits are zero — so -0.0 and NaN are true —
+ * and a list unless empty. Every other kind the native runtime holds is true. A kind added to the runtime that
+ * the interpreter treats otherwise (a String, a Map) must be added here with it.
+ */
+static inline bool froglet_f64_truthy(double value) {
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof bits);
+    return bits != 0;
+}
+
+static inline bool froglet_truthy(FrogletValue value) {
+    switch (value.kind) {
+        case FROGLET_NULL:
+            return false;
+        case FROGLET_BOOL:
+            return froglet_as_bool(value);
+        case FROGLET_INTEGER:
+            return froglet_as_i64(value) != 0;
+        case FROGLET_FLOAT:
+            return froglet_f64_truthy(froglet_as_f64(value));
+        case FROGLET_LIST:
+            return froglet_as_list(value)->count != 0;
+        default:
+            return true;
+    }
+}
+
 static inline bool froglet_equals(FrogletValue left, FrogletValue right);
 
 /*

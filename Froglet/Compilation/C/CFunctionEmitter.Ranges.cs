@@ -45,40 +45,46 @@ internal sealed partial class CFunctionEmitter
     }
 
     /// <summary>
-    /// The value at <paramref name="depth"/> as a C bool. A Bool the lowering typed dynamically — a field read
-    /// from a record of records — is unboxed, with the status checked. Anything not statically a Bool is
-    /// refused: a condition or a `!` on another value follows the interpreter's truthiness, which a bool
-    /// conversion would not reproduce.
+    /// The value at <paramref name="depth"/> as a C bool, by the interpreter's truthiness — what <c>if</c>,
+    /// <c>while</c>, <c>!</c>, <c>&amp;&amp;</c> and <c>||</c> all apply: null is false, a Bool is itself, a number is true unless it is zero (a
+    /// Float by its bits, so -0.0 and NaN are true), a collection unless it is empty, anything else true.
+    /// Typed values get the comparison inline; a dynamic one asks the runtime, where the rule lives once.
     /// </summary>
-    private bool TryReadBool(int index, FlowState state, int depth, string where, out string? condition,
+    private bool TryReadTruth(int index, FlowState state, int depth, string where, out string? condition,
         out FletCFallbackReason? reason)
     {
         condition = null;
+        reason = null;
+        if (_virtualSlots.ContainsKey(depth))
+        {
+            condition = "true";
+            return true;
+        }
         if (!TryPeek(state, depth, out string? source, out reason))
             return false;
         IlValueType operand = Effective(state, depth);
-        if (operand.IsBoolean)
+        string? cType = CValueModel.TryGetCType(module, operand);
+        if (operand.IsBoolean || cType == "bool")
         {
             condition = source;
             return true;
         }
-        if (!(operand.IsDynamic && string.Equals(operand.DynamicTypeName, FletTypeFacts.Bool, StringComparison.Ordinal)))
+        if (NumericShape(cType) is { Integer: true })
         {
-            reason = FletCFallbackReason.UnsupportedType(operand.DisplayName, where);
-            return false;
-        }
-        if (!TryConvert(source!, operand, IlValueType.Boolean, out string? converted, out reason))
-            return false;
-        if (!ConversionCanFail(operand, IlValueType.Boolean))
-        {
-            condition = converted;
+            condition = $"({source} != 0)";
             return true;
         }
-        string scratch = $"n{index}";
-        Declare(scratch, "bool", owned: false);
-        _body.Append("    ").Append(scratch).Append(" = ").Append(converted).AppendLine(";");
-        EmitStatusCheck();
-        condition = scratch;
-        return true;
+        if (cType is "double" or "float")
+        {
+            condition = $"froglet_f64_truthy((double){source})";
+            return true;
+        }
+        if (cType == "FrogletValue")
+        {
+            condition = $"froglet_truthy({source})";
+            return true;
+        }
+        reason = FletCFallbackReason.UnsupportedType(operand.DisplayName, where);
+        return false;
     }
 }

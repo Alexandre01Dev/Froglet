@@ -877,6 +877,69 @@ public sealed class CBackendTests
             return kept[0] + kept[2] + total(passed) * 100 + written[0] * 10000;
         }
         """, 5)]
+    // Exact-width arithmetic is done in 64 bits, as the interpreter does it, and narrowed with its check
+    // only where a value meets a width: the suite's widths kernel, an intermediate that leaves the narrow
+    // range but comes back into it, a store that does not fit (FLET2005), and truthiness on every kind.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int32 accumulator = 0;
+            UInt8 small = 0;
+            UInt16 medium = 0;
+            UInt32 large = 0;
+            Int checksum = 0;
+            Int index = 0;
+            while (index < iterations) {
+                small = (small + 7) % 251;
+                medium = (medium + small * 3) % 65000;
+                large = (large + medium) % 4000000000;
+                accumulator = accumulator + medium - 32000;
+                if (accumulator > 1000000 || accumulator < -1000000) {
+                    checksum += accumulator;
+                    accumulator = 0;
+                }
+                index += 1;
+            }
+            return checksum + accumulator + small + medium + large;
+        }
+        """, 20000)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            UInt8 a = 200;
+            UInt8 b = 100;
+            UInt8 c = (a * b) % 251;
+            UInt8 d = 0;
+            if (iterations > 2) {
+                d = a + b;
+            }
+            return c + d;
+        }
+        """, 1)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            UInt8 a = 200;
+            UInt8 b = 100;
+            UInt8 d = 0;
+            if (iterations > 2) {
+                d = a + b;
+            }
+            return d;
+        }
+        """, 3)]
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Int total = 0;
+            Float zero = 0.0;
+            Float negativeZero = 0.0 - 0.0;
+            List<Int> empty = [];
+            List<Int> full = [iterations];
+            if (iterations) { total += 1; }
+            if (!zero) { total += 10; }
+            if (negativeZero) { total += 100; }
+            if (!empty) { total += 1000; }
+            if (full && iterations > 0 || zero) { total += 10000; }
+            return total;
+        }
+        """, 4)]
     public void ANativeBinaryGivesTheSameAnswerAsTheVirtualMachine(string source, long argument)
     {
         if (FindCCompiler() is not { } compiler)
