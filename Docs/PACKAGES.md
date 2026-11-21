@@ -92,6 +92,8 @@ author      Ada Lovelace              # repeatable
 repository  https://example.org/weather
 keywords    weather game              # search terms
 registry    http://localhost:4873     # optional: the registry this project uses
+capabilities net                      # what this package's code reaches: net fs process env ffi
+upstream    https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0   # repackaged code only
 
 include std
 startup main.flet root
@@ -115,6 +117,8 @@ native sqlite3 win-x64    native/win-x64/sqlite3.dll
 | `registry` | URL or folder | relative folders resolve against the manifest. `FLET1518` |
 | `dependency` | `<name> <range>` | the range is the rest of the line; one line per package; a package cannot depend on itself. `FLET1516` |
 | `native` | `<library>` or `<library> <platform> <path>` | see [Native libraries](#native-libraries). `FLET1512` |
+| `capabilities` | `net` `fs` `process` `env` `ffi` | what the package's own code may reach; none without the line. See [Supply-chain defences](#supply-chain-defences). `FLET1519` |
+| `upstream` | `<source-url> <version>` | where repackaged code comes from (an http(s), git or ssh URL, and the upstream version); repeatable. Required by registries for a package that ships native binaries or C/C++/Rust sources. `FLET1520` |
 
 Single-value lines may appear once (`FLET1517`). A project becomes publishable once it has `name` and
 `version`; an application may declare dependencies without either.
@@ -204,7 +208,10 @@ foreach (FletNativeLibrary library in package.NativeLibraries)   // absolute pat
 * `requires` — the manifest's dependency ranges when the lock was computed; a difference means the lock is
   out of date.
 * `packages` — every package of the graph: exact version, `sha256:` of the exact archive bytes, the language
-  version it declared, and the exact version each of its dependencies resolved to.
+  version it declared, the exact version each of its dependencies resolved to, and — only when there is one —
+  `capabilities`, what the project granted the package's code (`["net"]`). A lock without that field, such as one
+  written before capabilities existed, grants nothing; `frog install` asks before granting
+  ([Supply-chain defences](#supply-chain-defences)).
 
 The bytes are a pure function of the content: keys in ordinal order, two-space indentation, LF, final
 newline. The same resolution writes the same file on every machine, regardless of manifest order or registry
@@ -254,6 +261,9 @@ downloads anything:
 | `FLET1733` | a locked package is missing from `.frog/packages` or differs from the lock |
 | `FLET1734` | a module imports a package it does not declare |
 | `FLET1735` | a package auto-includes a native module the host does not register |
+| `FLET1736` | a package's code reaches a host module or an `extern` beyond its `capabilities` (also a project that declares the line, and every library at `frog publish`) |
+| `FLET1737` | an installed package declares a capability `frog.lock` does not grant it |
+| `FLET1738` | a package's path include (`include "../x.flet"`) leaves the package folder |
 
 Each message ends with what to run (`frog install`, `frog add …`). Projects without dependencies and without a
 lock compile exactly as before.
@@ -276,18 +286,20 @@ natives".
 | `frog test [file\|folder…] [--max-instructions N]` | Runs the `*_test.flet` files. Each top-level function named `test…` without parameters is a test, run on a fresh VM after the file's top-level code; it fails by throwing (the standard library has no `assert` yet). What a test prints is shown when it fails. |
 | `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
 | `frog fmt` | Not available yet: Froglet has no formatter, and frog will reuse the language server's. |
-| `frog add <package>[@range]…` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>`. The manifest edit is rolled back if the install fails. |
+| `frog add <package>[@range]… [--allow-new]` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. |
 | `frog remove <package>…` | Removes the lines, then installs (which prunes what is no longer needed). |
-| `frog install [--frozen]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). |
-| `frog update [package…]` | Re-resolves everything, or only the named packages, to the newest versions the ranges allow. |
-| `frog list` | The dependency tree from the lock, flagging packages that are not unpacked. |
+| `frog install [--frozen] [--allow-capability C]… [--allow-new]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). A package that would hold a capability the lock does not grant is refused unless allowed. |
+| `frog update [package[@version]…] [--allow-capability C]… [--allow-new]` | Re-resolves everything, or only the named packages, to the newest versions the ranges allow and the cooldown lets through; `json@1.4.0` takes that exact version. Refuses a version that declares a capability not granted before, unless allowed; reports packages that changed hands or add `extern` functions. |
+| `frog list` | The dependency tree from the lock, with each package's granted capabilities (`json 1.2.0 [net]`), flagging packages that are not unpacked. |
 | `frog search <text>` | Searches names, keywords and descriptions (case- and accent-insensitive). |
 | `frog publish [--dry-run] [--token <token>]` | Checks that `<name>.flet` compiles, packs the project, publishes. Warns about a missing `froglet`, `description`, `license` or declared native file. |
 | `frog run [file.flet] [--vm\|--il\|--native] [--entry F] [--port N] [--invoke E [--arg V]…] [--max-instructions N]` | Runs a file — inside a project or not — or, without a file, the project's `startup` line, else its `main.flet`. In a project, installs dependencies first if needed. See [Running programs](#running-programs). |
 | `frog registry serve [--root D] [--port 4873] [--host H] [--token T]` | Serves a folder registry over HTTP. |
+| `frog registry token add <owner> \| list \| remove <owner> [--root D]` | Publish tokens of a served registry: shown once, stored as SHA-256 in `<root>/tokens.json`. |
 | `frog help [command]`, `frog --version` | Help. |
 
-Global options: `--registry <url|folder>`, `--token <token>` (or `FROG_TOKEN`), `--plain` / `--no-color`.
+Global options: `--registry <url|folder>`, `--token <token>` (or `FROG_TOKEN`), `--plain` / `--no-color`,
+`--allow-capability <net|fs|process|env|ffi>` (repeatable, or comma-separated), `--allow-new`.
 Exit codes: `0` success, `1` failure (a compile error, a failing test, an unknown code), `2` runtime error in
 `frog run`, `64` wrong usage.
 
@@ -317,9 +329,10 @@ files installed packages ship for the current platform are mapped to their logic
 projects of one machine out of the box.
 
 **What an install does.** Resolve if needed → fetch each missing archive (cache first, else registry) →
-verify its SHA-256 against the lock (a mismatch aborts, nothing is unpacked) → unpack each into
+verify its SHA-256 against the lock (a mismatch aborts, nothing is unpacked) → read each archive's declared
+capabilities, check them against the index and the lock's grant, refuse or ask about anything new → unpack each into
 `.frog/packages/<name>` through a temporary folder → check the unpacked manifest declares the expected name and
-version → remove packages no longer in the graph → write `state.json`, then `frog.lock` last.
+version → remove packages no longer in the graph → write `state.json`, then `frog.lock` last. No step runs code.
 
 ## Resolution
 
@@ -360,7 +373,7 @@ to the base URL:
 | `GET  v1/packages/{name}` | the package index (JSON), 404 if unknown |
 | `GET  v1/packages/{name}/{version}.zip` | the archive |
 | `GET  v1/search?q={text}` | an array of `{name, version, description, keywords, versionCount}` |
-| `PUT  v1/packages` | publish; body = archive; `Authorization: Bearer <token>` when the server has one; 201, 401, 409 (already published), 400 |
+| `PUT  v1/packages` | publish; body = archive; `Authorization: Bearer <token>` when the server has one; 201, 400 (invalid archive or manifest), 401 (token), 403 (name owned by someone else, or confusable with someone else's), 409 (already published), 413, 429 (too many attempts; `Retry-After`) |
 | `GET  /` | a plain-text page listing the packages |
 
 Errors are `{"error": "…"}` with a message shown to the user as is. The index carries the dependency
@@ -381,20 +394,191 @@ A package index entry:
   "nativePlatforms": ["linux-x64", "osx-arm64"],
   "size": 847,
   "publishedAt": "2026-11-20T17:16:55+00:00",
-  "yanked": false
+  "yanked": false,
+  "capabilities": ["net"],
+  "publisher": "alice",
+  "upstream": [{ "url": "https://sqlite.org/2024/sqlite-amalgamation-3460000.zip", "version": "3.46.0" }]
 }
 ```
 
+`capabilities` and `upstream` come from the archive's manifest (frog checks the archive agrees before installing);
+`publishedAt` and `publisher` are stamped by the registry, never read from the archive. The fields after `yanked`
+are optional, and the index itself may carry `"owners": ["alice"]`: older indexes read unchanged. An index frog
+cannot use — a version that is not SemVer, an integrity that is not a SHA-256, a missing list — is refused with a
+message, never a crash.
+
 **Publishing rules.** The registry reads the manifest inside the archive (the same validation as the
-compiler), so a folder and a server accept exactly the same archives. Published versions are immutable. The
+compiler), so a folder and a server accept exactly the same archives — and `frog publish` checks the same rules
+first (`FrogPublishRules`), so nothing is sent that would be refused. Published versions are immutable. Every
+package states a `license`. Repackaged code — a package declaring a native library file, or shipping `.c`, `.h`,
+`.cc`, `.cpp`, `.hpp`, `.m`, `.mm`, `.rs`, `.dylib`, `.so`, `.dll`, `.a`, `.lib`, `.o`, `.obj` or `.wasm` files — also
+declares its `upstream`, and a package with an `upstream` carries the upstream's license file at its root (`LICENSE`,
+`LICENCE`, `COPYING`, `UNLICENSE`, any extension). The
 archive is a zip of the project folder with `froglet.fletproj` at its root, packed deterministically (sorted
 entries, fixed timestamps), without `.frog/`, `.git/`, `bin/`, `obj/`, `frog.lock`, dot-files or nested
 `.zip` files. The package must expose its namespace (`<name>.flet` or a `<name>/` folder).
 
 **Trust.** Integrity hashes detect any change relative to a lock or a registry index; they are not publisher
-signatures. Extraction rejects absolute or escaping paths, duplicates and oversized archives (50 MiB packed,
-200 MiB unpacked, 10 000 entries). Packages carry Froglet source and declared native files only; nothing is
-executed at install time.
+signatures. Extraction rejects absolute or escaping paths, duplicates, entries that lie about their size and
+oversized archives (50 MiB packed, 200 MiB unpacked, 10 000 entries), and writes plain files without execute
+permission. Packages carry Froglet source and declared native files only; nothing is executed at install time. The
+rest of the defences — capabilities, the cooldown, owners and tokens — are the next chapter.
+
+## Supply-chain defences
+
+The threat: a maintainer's account is taken over, and a booby-trapped version of a package everyone uses is
+published. frog's answer, decided in `LILLYFRAME_PLAN.md` §7d after an outside review (2026-11-21), is that such a
+version can neither reach more than the package always could without the project saying yes, nor be picked up in
+the first day, nor run anything while it installs — and that publishing makes the attack harder to begin with.
+None of it asks anything of a project whose packages stay as they are.
+
+### Capabilities
+
+A library package declares what its own code reaches outside the program, and nothing else is reachable:
+
+| Capability | What needs it |
+|------------|---------------|
+| `net` | including or importing a host module that declares `net`: `http` today; `std.net`, `std.tls` and a `fetch` client when they exist |
+| `fs` | a module declaring `fs` (a future `std.fs`) |
+| `process` | a module declaring `process` (a future `std.process`) |
+| `env` | a module declaring `env` (environment variables) |
+| `ffi` | any `extern "library" fun …` declaration — native code can do everything the others guard, so it is its own capability |
+
+`std` and `std.sync` need none: computation, collections, text and `print`. The module states its own capability
+(`FletModuleInfo.Capability`): `HttpFletModule` declares `net`. A host module that reaches the network, files,
+processes or the environment must declare one, or packages reach it unchecked; a test lists every module of the
+Froglet assembly with its expected capability, so a new one fails until someone classifies it.
+
+```text
+# the package's froglet.fletproj
+name         weather
+version      1.2.0
+license      MIT
+capabilities net
+```
+
+**The grant lives in `frog.lock`.** `frog add weather` grants what `weather` and the packages it brings in declare,
+and prints it (`granted: weather 1.2.0 may use net (network access: servers, sockets, HTTP)`); the lock records it
+per package (`"capabilities": ["net"]`) and is committed with the project, so a grant shows up in review like any
+other change. Nothing has to be written in `froglet.fletproj`, and transitive packages are covered without a line
+each. The grant follows the version: when a new version declares less, the lock shrinks with it, so a capability
+dropped and asked for again is asked about again.
+
+**The compiler enforces it**, on every tier and in every tool that compiles (frog run, check, test, the language
+server), because everything goes through the module graph:
+
+* `FLET1736` — a package's module reaches, through `include http`, `import http.{…}`, `import http.f`,
+  `include http as web`, its manifest's `include http` line, a host-generated module that itself reaches it, or an
+  `extern`, a capability its manifest does not declare;
+* `FLET1737` — a package declares a capability the lock does not grant it (an old lock, a hand edit): run
+  `frog install`, which asks;
+* `FLET1738` — a package's path include leaves its folder (`include "../../.env" as secrets`), which would read the
+  project's files or launder another package's code;
+* `FLET1851` — a package's `extern` binds a library its own manifest does not list with `native`. The project's
+  consent to native code is the `ffi` grant; it no longer repeats the package's `native` lines.
+
+A project's own code is unrestricted, unless its manifest has a `capabilities` line — then it is held to it too —
+and `frog publish` compiles a library exactly as its users will (`FletCompilation.CompileAsPackage`): no
+`capabilities` line means none, so a library that reaches more than it declares is never published.
+
+**Why compile time is enough, and what was checked.** Froglet has no reflection, no `eval`, no dynamic import and no
+way to name a module in a string, so what a module can reach is written in its declarations. The holes examined:
+
+* *Globally exposed modules.* A host may expose a module's functions without `include` (std is). In a project-governed
+  build, which every build with packages is, the compiler refuses host functions that were not included or imported
+  (`EnforceAutoIncludes`), so a package cannot reach a global `net` module without a declaration the check sees.
+* *Host-generated modules* (`IFletGeneratedModuleProvider`) are host code compiled without a package. A package
+  importing one is charged with everything that module reaches, transitively.
+* *Path includes* could read the project's files or another package's; they are confined to the package (`FLET1738`).
+* *Another package's API.* Package A may call package B, and B may use `net` if the project granted B `net`. That is
+  B's grant, not A's: each package is held to its own. A confused-deputy B is a property of B, visible in the lock.
+* *Values handed over.* A package that receives an `HttpServer` (or a callback) from the project can use it: the
+  project decided to hand it over. Dynamic member calls on `Any` only reach values already held.
+* *Native events.* Handling one (`on …`) is only allowed in the entry module, never in a package, and Froglet code
+  never emits one (`FLET1265`: only its host module does).
+* *A host module that declares nothing* is pure for this check; that is why modules must declare, and why the guard
+  test exists. Hosts outside the Froglet assembly (Core, the Studio, the playground) classify their own modules.
+* *The language server* builds its host from `.fleti` contracts, which carry no capability yet: the editor does not
+  underline FLET1736 in a package's code; `frog check` and every build do.
+
+### Escalation is visible and refused
+
+`frog update`, and `frog install` when the lock is missing or the manifest gained a dependency by hand, refuse any
+package that would hold a capability the lock does not grant it — and say which:
+
+```text
+error: New capabilities need your approval
+  A package would reach more than frog.lock grants it:
+    • weather 1.2.0 → 1.3.0 now wants ffi (native code through extern, which can do anything the program can)
+  frog never grants a capability silently: a version that suddenly wants more is how a taken-over package
+  starts. Only 'frog add' grants without asking, and it prints what it grants.
+  → If you trust it, run the same command again with --allow-capability ffi.
+```
+
+On a terminal frog asks instead (`Grant it? [y/N]`, no by default). Nothing is unpacked and the lock is unchanged
+until the answer is yes. The install also says, without blocking, when a package changed hands (its new version was
+published by another owner than the previous one) and when a new version binds `extern` functions the old one did
+not (`extern c.system`) — read from both versions' sources with the parser, nothing compiled or run.
+
+### The cooldown
+
+A range never picks a version published less than **24 hours** ago, so that a version published from a hijacked
+account has a day to be noticed and yanked before projects pick it up. Exempt: a version already in `frog.lock`
+(even while updating), a version named exactly (`frog add json@1.4.0`, `frog update json@1.4.0`, or an exact range
+`dependency json 1.4.0`), and everything with `--allow-new`. `frog add json` starts from the newest version outside
+the cooldown and says which newer one it passed over; `frog update` lists what it held back and for how long; a
+range only young versions satisfy is explained (`FrogConflictKind.TooNew`) with the command that takes one now.
+
+The publish time is stamped by the registry (`publishedAt`), never by the publisher. The cooldown applies to
+registries reached over HTTP; a folder registry holds files someone with access to this disk put there — on the
+default one, your own `frog publish` — so it is not held back, and publishing a library to use it in your next
+project stays immediate. An index entry without `publishedAt` (an older registry) counts as old.
+
+### Installing runs no code
+
+There are no install scripts and no build step, and there will not be: an install is hashing, unzipping into plain
+files and parsing manifests. Unknown manifest lines (`postinstall …`) are skipped, files are written without execute
+permission whatever the archive says, and `.flet` files are only parsed. Two tests hold this: one installs an
+archive carrying shell scripts, an executable and `postinstall`/`preinstall`/`build` lines and checks nothing ran and
+nothing is executable; the other reads `Froglet.Packages`' metadata and finds no reference to `Process`,
+`ProcessStartInfo`, `NativeLibrary`, `AssemblyLoadContext`, `Assembly.Load*` and no P/Invoke.
+
+### The registry
+
+* **Tokens are stored hashed.** `frog registry token add alice` prints a token once (`frog_…`, 256 random bits) and
+  stores only its SHA-256, with its owner, in `<root>/tokens.json` (mode 600); `list` and `remove alice` manage them,
+  and the running server picks changes up at once. A presented token is hashed and compared with every stored hash
+  in constant time. `--token` still works as one shared, anonymous token, hashed as soon as the server starts.
+* **Owners.** A token's owner owns the names it publishes first (the index records `owners`); only owners publish
+  later versions (403). Anonymous publishers — an open registry, the shared `--token`, a folder — are one owner:
+  anyone can publish there anyway, so ownership means nothing more.
+* **Typosquatting.** A new name confusable with someone else's package is refused (403): equal once `_` is dropped
+  and `0`/`1` read as `o`/`l` (`my_json`, `js0n`); two adjacent letters swapped, one added, dropped or doubled when the
+  longer name has four characters or more (`jsno`, `jsonn`, `jsn`); one letter replaced when both have five or more
+  (`colprs`). Shorter substitutions are how distinct words differ (`path`, `math`) and stay allowed.
+* **Rate limit.** Each client address may attempt 10 publishes a minute, counted before the token is checked, so
+  tokens cannot be guessed at speed (429 with `Retry-After`). Behind a reverse proxy every client has the proxy's
+  address: limit there too.
+* **License and upstream** — the publishing rules above, enforced on the archive received.
+
+### Decisions (2026-11-21)
+
+* *Where the grant lives:* `frog.lock`, not `froglet.fletproj`. The lock is written by frog, committed, reviewed in
+  diffs, and covers transitive packages without a line per package; the manifest stays what the user writes.
+* *Only `frog add` grants without asking*, because the user just named the package and the grant is printed.
+  Installing without a lock, or after a hand-added dependency, asks — a fresh clone without its lock has approved
+  nothing.
+* *`--allow-capability` is per capability, for the whole command*, not per package: the refusal names the packages,
+  and the command is run again knowingly. A per-package form can come later if needed.
+* *Coarse capabilities, one per module.* `http` is `net` even for `escapeHtml`; a module mixing two should be split.
+* *The cooldown applies to HTTP registries only* (folder registries are the user's own disk), and locked versions
+  are always exempt.
+* *Repackaged code* is recognised by what the archive carries (native library declarations, C/C++/Rust sources,
+  binaries), not by a flag the publisher could omit.
+* *Anonymous publishers are one owner*: ownership and typosquatting protection need tokens, and are complete there.
+* *Later:* trusted publishing from CI (OIDC) with a provenance link shown by `frog add`; a command to manage owners
+  (today an administrator edits `owners` in `index.json`); capability information in `.fleti` contracts for the
+  language server; per-package `--allow-capability name:cap`.
 
 ## Output
 
@@ -414,7 +598,9 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | Manifest lines, ranges, lockfile, installed-package view | `Froglet/ProjectSystem/` (`FletPackageMetadata*`, `FletVersionRange`, `FletDependencyLock`, `FletInstalledPackages`) |
 | Import resolution through packages | `Froglet/Compilation/SourceModuleGraph.cs` (`TryLocateModule`) |
 | Resolver, registries, server, archive, installer, publisher | `Froglet.Packages/` |
+| Capabilities: names, manifest line, lock grant, compiler check | `Froglet/ProjectSystem/FletCapabilities.cs`, `FletPackageMetadataBuilder.cs`, `FletDependencyLock.cs`, `FletInstalledPackages.cs`; `Froglet/Compilation/SourceModuleGraph.cs` (`CheckCapabilities`) |
+| Cooldown, escalation, publish rules, tokens, rate limit, extern scan | `FrogResolver.cs` (`FrogCooldown`), `FrogInstaller.cs` (`GrantCapabilities`), `FrogPublishRules.cs` (`FrogNames`), `FrogRegistryTokens.cs` (`FrogRateLimiter`), `FrogSourceScan.cs` |
 | Templates, test runner, diagnostic explanations | `Froglet.Packages/FrogTemplates.cs`, `FrogTestRunner.cs`, `FrogDiagnosticCatalog.cs` |
 | The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` and `install.ps1`; `Tools/FrogletCli` forwards to it |
-| Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs`, `FrogTemplateTests.cs`, `FrogTestRunnerTests.cs`, `FrogDiagnosticCatalogTests.cs` |
+| Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs`, `FrogSupplyChainTests.cs` (capabilities, cooldown, escalation, publishing rules, tokens, no code at install, seeded random input), `FrogTemplateTests.cs`, `FrogTestRunnerTests.cs`, `FrogDiagnosticCatalogTests.cs`; the real `frog` end to end: `Tests/Froglet.Mcp.Tests/FrogSupplyChainCliTests.cs` |
 | Sample | `Examples/FrogPackages/` |

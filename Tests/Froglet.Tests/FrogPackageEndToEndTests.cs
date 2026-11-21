@@ -191,7 +191,7 @@ public sealed class FrogPackageEndToEndTests : IDisposable
         FrogPublishedVersion published = await http.PublishAsync(text, "secret");
         Assert.Equal("0.1.0", published.Version);
         Assert.Equal(FrogArchive.Integrity(text), published.Integrity);
-        await Assert.ThrowsAsync<FrogPackageException>(() => http.PublishAsync(text, "secret"));
+        await Assert.ThrowsAsync<FrogPublishConflictException>(() => http.PublishAsync(text, "secret"));
         await http.PublishAsync(FrogArchive.Pack(JsonProject("1.0.0", "^0.1.0")), "secret");
 
         FrogPackageIndex? index = await http.GetIndexAsync("json");

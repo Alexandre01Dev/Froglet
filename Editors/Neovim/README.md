@@ -210,7 +210,9 @@ require("froglet").setup({
 opens its declaration in the `.fleti` contract that declares it; on a name imported from a package installed with
 `frog`, it opens the package's real source. `:lua vim.lsp.buf.type_definition()` opens the native type of a
 variable or a call, and `grr` inside a contract lists the uses in your project: the contract joins the server of the
-buffer you came from rather than starting a second one. Check it with
+buffer you came from rather than starting a second one. A contract you do not own — bundled with the server,
+generated under `obj/Froglet`, or shipped by a package — opens `readonly` and `nomodifiable` (the server decides;
+the reason is in `b:froglet_contract_reason`); a `.fleti` your project writes itself stays editable. Check it with
 `nvim --headless --clean -l Editors/Neovim/test/navigation.lua` from the repository root.
 
 Dans un projet Studio (`*.frogproj`), la complétion propose en plus **les entités de vos

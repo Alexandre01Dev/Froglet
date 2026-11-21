@@ -188,7 +188,8 @@ internal sealed partial class Cli
             "unless you answer yes on a terminal or pass --allow-capability <c>. frog also says",
             "when a package changes hands or adds extern (native) functions.",
         ]),
-        ["list"] = ("list", ["Shows the dependency tree pinned by frog.lock."]),
+        ["list"] = ("list", ["Shows the dependency tree pinned by frog.lock, with the capabilities granted",
+            "to each package in brackets: json 1.2.0 [net]."]),
         ["search"] = ("search <text>", ["Searches the registry's package names, keywords and descriptions."]),
         ["publish"] = ("publish [--dry-run] [--token <token>]",
         [

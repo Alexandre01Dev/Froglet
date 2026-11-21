@@ -82,6 +82,9 @@ try
         .OnRequest<IntrospectAnalysisParams, IntrospectAnalysisResult>(
             IntrospectionEndpoints.AnalysisMethod,
             request => Task.FromResult(introspection.DescribeAnalysis(request)))
+        .OnRequest<ContractAccessParams, ContractAccessResult>(
+            ContractAccessEndpoint.Method,
+            request => Task.FromResult(ContractAccessEndpoint.Describe(request)))
         .OnInitialize((_, request, _) =>
         {
             ServerLog.Information(
@@ -120,8 +123,12 @@ try
 
             return Task.CompletedTask;
         })
-        .OnInitialized((_, _, _, _) =>
+        .OnInitialized((_, _, response, _) =>
         {
+            // Tells clients they may ask which documents to open read-only (froglet/contractAccess).
+            response.Capabilities.Experimental ??= new Dictionary<string, Newtonsoft.Json.Linq.JToken>();
+            response.Capabilities.Experimental[ContractAccessEndpoint.Capability] = true;
+
             ServerLog.Information("initialized");
             return Task.CompletedTask;
         })

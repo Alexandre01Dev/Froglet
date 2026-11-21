@@ -10,17 +10,23 @@ namespace Froglet.Packages;
 /// </summary>
 public static class FrogSourceScan
 {
+    /// <summary>The largest source file the scan reads; a package's sources are far smaller.</summary>
+    public const int MaxSourceBytes = 32 * 1024 * 1024;
+
     /// <summary>Every <c>extern</c> of the archive's <c>.flet</c> files, as <c>library.symbol</c>, sorted.</summary>
     public static IReadOnlyList<string> ExternsInArchive(byte[] archive)
     {
+        // The same validation as extraction (paths, duplicates, declared sizes) before reading anything.
+        FrogArchive.ListEntries(archive);
         SortedSet<string> externs = new(StringComparer.Ordinal);
         using ZipArchive zip = new(new MemoryStream(archive, writable: false), ZipArchiveMode.Read);
         foreach (ZipArchiveEntry entry in zip.Entries)
         {
-            if (!entry.FullName.EndsWith(".flet", StringComparison.OrdinalIgnoreCase) || entry.Length > FrogArchive.MaxExtractedBytes)
+            if (!entry.FullName.EndsWith(".flet", StringComparison.OrdinalIgnoreCase))
                 continue;
-            using StreamReader reader = new(entry.Open(), Encoding.UTF8);
-            Collect(reader.ReadToEnd(), entry.FullName, externs);
+            if (entry.Length > MaxSourceBytes)
+                throw new FrogPackageException($"'{entry.FullName}' is abnormally large for a Froglet source file.");
+            Collect(FrogArchive.ReadText(entry, MaxSourceBytes), entry.FullName, externs);
         }
         return externs.ToArray();
     }

@@ -195,6 +195,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         string? title = null, IReadOnlyList<string>? headline = null, IReadOnlyCollection<string>? adding = null,
         IReadOnlyDictionary<string, string>? exact = null, bool allowNew = false)
     {
+        IReadOnlyCollection<string> allowed = AllowedCapabilities();
         project ??= FrogProject.Load(Environment.CurrentDirectory);
         using RegistryScope scope = new(OpenRegistry(project));
         FrogInstallReport report;
@@ -209,7 +210,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 Update = update,
                 Progress = new InstallProgress(loader),
                 Cooldown = allowNew || _args.Flag("allow-new") ? TimeSpan.Zero : FrogCooldown.For(scope.Registry),
-                AllowedCapabilities = AllowedCapabilities(),
+                AllowedCapabilities = allowed,
                 Adding = adding ?? [],
                 Exact = exact,
                 ConfirmCapabilities = CanAsk
@@ -314,6 +315,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
     {
         if (_args.Positionals.Count == 0)
             throw new CliUsageException("name at least one package: frog add json  (or json@^1.2)");
+        _ = AllowedCapabilities();
 
         FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
         string original = project.ManifestText;
@@ -439,6 +441,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
 
     private async Task<int> Update()
     {
+        _ = AllowedCapabilities();
         FrogProject project = FrogProject.Load(Environment.CurrentDirectory);
         FletDependencyLock? current = project.ReadLock();
         List<string> names = [];
@@ -504,6 +507,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             bool installed = File.Exists(Path.Combine(FletPackageLayout.PackageDirectory(project.Directory, package.Name),
                 FletProjectManifest.DefaultFileName));
             string label = package.Name + " " + _out.Dim(package.Version) +
+                (package.GrantedCapabilities.Count == 0 ? "" : " " + _out.Cyan("[" + string.Join(" ", package.GrantedCapabilities) + "]")) +
                 (installed ? "" : " " + _out.Yellow("(not installed)"));
             if (!shown.Add(package.Name))
             {

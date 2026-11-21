@@ -375,6 +375,16 @@ public sealed class FrogSupplyChainTests : IDisposable
         FrogResolution exactOption = await Resolve(registry, [("json", "^1.0.0")], exact: new() { ["json"] = "1.2.0" });
         Assert.Equal("1.2.0", exactOption.Packages[0].Version);
         Assert.Empty(exactOption.HeldBack);
+
+        // Regression: updating everything drops the preference for locked versions, but a young locked version is
+        // still the project's own — the update must neither fail nor move back because of the cooldown.
+        TimedRegistry onlyYoung = new TimedRegistry()
+            .Add("json", "1.0.0", Now.AddHours(-5))
+            .Add("json", "1.1.0", Now.AddHours(-1));
+        FrogResolution update = await FrogResolver.ResolveAsync(FrogPackageResolverTests.Roots(("json", "^1.0.0")), onlyYoung,
+            new FrogResolveOptions { Cooldown = FrogCooldown.Default, Now = Now, Locked = new Dictionary<string, string> { ["json"] = "1.0.0" } });
+        Assert.Equal("1.0.0", update.Packages[0].Version);
+        Assert.Equal("1.1.0", Assert.Single(update.HeldBack).Version);
     }
 
     [Fact(Timeout = Timeout)]
@@ -658,6 +668,14 @@ public sealed class FrogSupplyChainTests : IDisposable
         FrogPackageException lying = Assert.Throws<FrogPackageException>(() => FrogArchive.ExtractTo(archive, Path.Combine(_root, "t1")));
         Assert.Contains("lies about its size", lying.Message);
 
+        // Regression: the manifest and the extern scan read entries before extraction, and used to read them to the
+        // end whatever they declared — a small declared size over a large body filled memory instead of failing.
+        FrogPackageException manifest = Assert.Throws<FrogPackageException>(() => FrogArchive.ReadManifestText(
+            PatchedManifest()));
+        Assert.Contains("lies about its size", manifest.Message);
+        FrogPackageException scan = Assert.Throws<FrogPackageException>(() => FrogSourceScan.ExternsInArchive(archive));
+        Assert.Contains("lies about its size", scan.Message);
+
         byte[] bomb = Zip(("froglet.fletproj", "name x\nversion 1.0.0\n", false), ("big.flet", "a", false));
         PatchUncompressedSize(bomb, "big.flet", (uint)FrogArchive.MaxExtractedBytes + 1);
         FrogPackageException tooLarge = Assert.Throws<FrogPackageException>(() => FrogArchive.ExtractTo(bomb, Path.Combine(_root, "t2")));
@@ -814,7 +832,8 @@ public sealed class FrogSupplyChainTests : IDisposable
         Assert.Contains("Missing or invalid publish token", anonymous.Message);
         Assert.Equal("alice", (await http.PublishAsync(Pack(Lib("json", "1.0.0", null, Pure)), alice)).Publisher);
 
-        FrogPackageException squat = await Assert.ThrowsAsync<FrogPackageException>(() => http.PublishAsync(Pack(Lib("jsno", "1.0.0", null, Pure)), bob));
+        FrogPublishForbiddenException squat = await Assert.ThrowsAsync<FrogPublishForbiddenException>(() =>
+            http.PublishAsync(Pack(Lib("jsno", "1.0.0", null, Pure)), bob));
         Assert.Contains("'jsno' is too close to the existing package 'json'", squat.Message);
         HttpResponseMessage forbidden = await PutAsync(raw, server.Address!, Pack(Lib("json", "1.1.0", null, Pure)), bob);
         Assert.Equal(HttpStatusCode.Forbidden, forbidden.StatusCode);
@@ -1085,6 +1104,13 @@ public sealed class FrogSupplyChainTests : IDisposable
             }
         }
         return stream.ToArray();
+    }
+
+    private static byte[] PatchedManifest()
+    {
+        byte[] archive = Zip(("froglet.fletproj", "name x\nversion 1.0.0\n# " + new string('a', 4096) + "\n", false));
+        PatchUncompressedSize(archive, "froglet.fletproj", 16);
+        return archive;
     }
 
     /// <summary>Rewrites the uncompressed size an archive declares for <paramref name="name"/>, in both headers.</summary>
