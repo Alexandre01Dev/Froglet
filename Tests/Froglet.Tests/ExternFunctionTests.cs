@@ -687,8 +687,8 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
 
         FletCCompilationResult emitted = new FletCCompiler(module, host).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        Assert.Equal(1, CountOccurrences(emitted.Source!, "double cos(double);"));
-        Assert.Contains("int64_t ft_mul_i64(int64_t, int64_t);", emitted.Source);
+        Assert.Equal(1, CountOccurrences(emitted.Source!, "double flet_extern_cos(double) FROGLET_EXTERN_SYMBOL(cos);"));
+        Assert.Contains("int64_t flet_extern_ft_mul_i64(int64_t, int64_t) FROGLET_EXTERN_SYMBOL(ft_mul_i64);", emitted.Source);
         Assert.Equal(["m", "frogtest"], emitted.NativeLibraries);
 
         IReadOnlyList<string> link = host.NativeLibraries!.GetLinkerArguments(emitted.NativeLibraries);
@@ -719,7 +719,7 @@ public sealed class ExternFunctionTests(ExternFunctionTests.TestLibrary library)
 
         FletCCompilationResult emitted = new FletCCompiler(module, host).CompileFunction("kernel");
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
-        Assert.Contains("flet_record_0_value ft_vec2_add(flet_record_0_value, flet_record_0_value);", emitted.Source);
+        Assert.Contains("flet_record_0_value flet_extern_ft_vec2_add(flet_record_0_value, flet_record_0_value) FROGLET_EXTERN_SYMBOL(ft_vec2_add);", emitted.Source);
         Assert.DoesNotContain("froglet_record_new", emitted.Source);
     }
 

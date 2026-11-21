@@ -36,6 +36,13 @@ public static partial class FletTypeFacts
     public const string Disposable = "Disposable";
     public const string Never = "Never";
 
+    /// <summary>
+    /// An opaque C pointer (<c>void *</c>) only a native function produces (FROGLET_SPEC.md §14.6.2). Erased to its
+    /// address as an <c>Int</c> at runtime, as a newtype is to its underlying type; the checker keeps it distinct,
+    /// so nothing but a <c>Pointer</c> is assignable to one and it has no literal, constructor, member or arithmetic.
+    /// </summary>
+    public const string Pointer = "Pointer";
+
     private static readonly FletNumericType Int8Type = new(
         Int8, typeof(sbyte), 8, true, true, sbyte.MinValue, sbyte.MaxValue);
     private static readonly FletNumericType Int16Type = new(
@@ -94,7 +101,7 @@ public static partial class FletTypeFacts
     // rejected on length, cost less than building any set.
     private static readonly string[] NamedBuiltInTypes =
         [Any, Null, Bool, Number, String, List, Map, Optional, Void, Error, Disposable, Duration, Angle, Length, LengthUnit,
-            ReadList, ReadMap];
+            ReadList, ReadMap, Pointer];
 
     /// <summary>
     /// Gets every built-in type name a source file can write in a type position without declaring it.
@@ -414,6 +421,8 @@ public static partial class FletTypeFacts
             return value.Kind is FletValueKind.Integer or FletValueKind.Float;
         if (targetTypeName is Duration or Angle)
             return value.Kind == FletValueKind.Float;
+        if (targetTypeName == Pointer)
+            return value.Kind == FletValueKind.Integer;
         if (targetTypeName == Length)
             return value.Kind == FletValueKind.Length;
         if (targetTypeName == LengthUnit)

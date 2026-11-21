@@ -211,7 +211,7 @@ internal sealed partial class BytecodeCompiler
     private string EraseGenericTypeName(ModuleState module, string typeName, IReadOnlyCollection<string> parameters)
     {
         if (parameters.Count == 0 && typeName.IndexOf('<') < 0 && typeName.IndexOf('.') < 0 &&
-            module.Newtypes.Count == 0)
+            module.Newtypes.Count == 0 && !typeName.Contains(FletTypeFacts.Pointer, StringComparison.Ordinal))
             return typeName;
         TypeShape? shape = GenericTypeNames.TryParse(typeName);
         return shape is null ? typeName : Erase(module, shape, parameters).ToString();
@@ -237,6 +237,9 @@ internal sealed partial class BytecodeCompiler
                 return new TypeShape(FletTypeFacts.Any, [], true);
             if (module.Newtypes.ContainsKey(shape.Name))
                 return EraseNewtype(module, shape);
+            // A Pointer is its address: an Int to every runtime contract and every backend (§14.6.2).
+            if (shape.Name == FletTypeFacts.Pointer)
+                return shape with { Name = FletTypeFacts.Int };
             // An enum value carries its declared name at runtime, whatever alias the source spelled it with.
             return module.Enums.TryGetValue(shape.Name, out EnumBuilder? spelledEnum) &&
                 spelledEnum.Name != shape.Name
