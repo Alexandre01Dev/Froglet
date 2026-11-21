@@ -115,8 +115,8 @@ native sqlite3 win-x64    native/win-x64/sqlite3.dll
 | `author` | rest of the line | repeatable. |
 | `keywords` | words | duplicates ignored. |
 | `registry` | URL or folder | relative folders resolve against the manifest. `FLET1518` |
-| `dependency` | `<name> <range>` | the range is the rest of the line; one line per package; a package cannot depend on itself. `FLET1516` |
-| `native` | `<library>` or `<library> <platform> <path>` | see [Native libraries](#native-libraries). `FLET1512` |
+| `dependency` | `<name> <range>` or `<name> git+<url>@<tag-or-commit>` | the range is the rest of the line; one line per package; a package cannot depend on itself; a Git source takes a tag or a commit, never a range ([Froglet packages from Git](#froglet-packages-from-git)). `FLET1516` |
+| `native` | `<library>`, `<library> <platform> <path>`, `<library> <platform> <https-url> sha256:<hex>`, `<library> source <folder> [files] [-D…]`, `<library> cargo <folder>` | see [Native libraries](#native-libraries). `FLET1512` |
 | `capabilities` | `net` `fs` `process` `env` `ffi` | what the package's own code may reach; none without the line. See [Supply-chain defences](#supply-chain-defences). `FLET1519` |
 | `upstream` | `<source-url> <version>` | where repackaged code comes from (an http(s), git or ssh URL, and the upstream version); repeatable. Required by registries for a package that ships native binaries or C/C++/Rust sources. `FLET1520` |
 
@@ -153,28 +153,257 @@ Prereleases are never picked by accident: `1.3.0-beta` only satisfies a range th
 ### Native libraries
 
 ```text
-native <library>                              # authorizes the library for `extern` (C FFI)
-native <library> <platform> <relative-path>   # also declares the file shipped for one platform
+native <library>                                          # authorizes the library for `extern` (C FFI)
+native <library> <platform> <relative-path>               # a file the package ships for one platform
+native <library> <platform> <https-url> sha256:<hex>      # a prebuilt file frog install downloads
+native <library> source <folder> [file.c|file.cpp…] [-DNAME[=value]…]   # C/C++ sources frog builds
+native <library> cargo <folder>                           # a Rust crate with a C ABI, built with cargo
 ```
 
 The short form is the C FFI's project opt-in: it names a library an `extern "…"` declaration may load (a
 logical name such as `m`, or a quoted path), and `FletProjectManifest.NativeLibraries` lists every library a
-`native` line names. The long form declares the file a package ships for a native library on one platform, and
-authorizes that library as well. Platforms are .NET runtime
-identifiers: `osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `browser-wasm`. The path
-is relative to the package root and cannot leave it. One line per (library, platform).
+`native` line names. Every long form authorizes its library too. Platforms are .NET runtime identifiers:
+`osx-arm64`, `osx-x64`, `linux-x64`, `linux-arm64`, `win-x64`, `win-arm64`, `browser-wasm`. Paths and folders are
+relative to the package root and cannot leave it.
 
-The package manager only **declares** them: they travel inside the archive, `frog publish` warns when a declared
-file is missing, `frog install` warns when a package has no build for the current platform. Loading belongs to
-the C FFI, which reads them from the compiler side:
+| Form | What `frog install` does on the installing machine |
+|------|-----------------------------------------------------|
+| shipped file | nothing to fetch: the file came in the archive |
+| downloaded file | downloads **this platform's** file only, over https, checks its SHA-256 before anything else reads it, caches it by hash (`~/.frog/cache/native-files/<sha256>`); the URL and hash of every platform's file go into `frog.lock` |
+| `source` | compiles the listed `.c`/`.cpp`/`.cc`/`.cxx` files (or, with none listed, every one directly in the folder, in ordinal order) with the C and C++ compilers below, into one shared library |
+| `cargo` | runs `cargo rustc --release --lib --crate-type cdylib` on the folder's `Cargo.toml` — only for a package you added by name |
+
+One line per (library, platform) for files; at most one `source` or `cargo` line per library. When a library has
+both a prebuilt file for this platform and sources, the prebuilt file wins; `frog install --from-source` builds
+instead and the project remembers it (`.frog/native/index.json`) until `--prebuilt`. A library with neither for this
+platform is a warning, not an error: the program fails with `FLET3102` only if it calls it.
+
+**Downloads.** HTTPS only — plain `http://` is accepted for `localhost` alone (a local mirror, a test) and refused by
+`frog publish`. No credentials or `#` fragment in the URL. The body streams into a temporary file while it is
+hashed; only a file with the declared SHA-256 gets its cache name, a mismatch deletes it and stops the install
+before anything is unpacked. Redirects are followed by hand, at most 5, each hop held to the same rules: a redirect
+to another host is followed and **reported**, one from https to http refused. A file over 256 MiB is refused, by
+its `Content-Length` before reading and by the bytes received. A cache entry is re-hashed when used. `--frozen`
+downloads nothing `frog.lock` does not list (the project's own `native` lines are pinned by the committed manifest).
+
+**C and C++.** The compiler is the one `frog run --native` uses: `--cc <path>`, else `FROGLET_CC`, else `CC`, else
+the first of clang, gcc and cc on `PATH`; C++ uses `--cxx`, else `FROGLET_CXX`, else `CXX`, else the C++ driver
+next to the C compiler (`clang` → `clang++`), else clang++, g++, c++. A compiler named with `--cc`, `--cxx`,
+`FROGLET_CC` or `FROGLET_CXX` that does not exist is an error naming it, never a silent fallback. frog chooses
+every flag so all machines build the same library: `-O2 -Wall -fPIC`, `-std=c11` or `-std=c++20` (with libc++
+when the compiler is clang; Linux needs libc++ installed, or pass `--cxx g++`), the source folder and frog's
+`froglet_boundary.hpp` on the include path, `-ffile-prefix-map` so no absolute path ends up in the binary, and
+`SOURCE_DATE_EPOCH` fixed. A `source` line takes `-DNAME[=value]` definitions and nothing else (`-O3`, `-lfoo`…
+are `FLET1512`). Warnings are shown; an error stops the install with the compiler's output, and `frog.lock` keeps
+describing what was installed before. On macOS the library's install name is its final path, so a native
+program links it directly; `frog run --native` also adds an `-rpath` for every linked library's folder.
+
+**C++ exceptions never cross into Froglet.** The VM, the IL tier and native C are not C++ and cannot be unwound
+through. frog puts `froglet_boundary.hpp` on the include path of every build: a boundary function is
+`FROGLET_EXPORT … noexcept` and runs its body in `froglet::guard(body, fallback)`, which catches every exception,
+records a code for the thread (`invalid_argument` 2, `out_of_range` 3, `out_of_memory` 4, any other
+`std::exception` 1, anything else 5, a library's own from 100 with `froglet::fail`) and returns the fallback;
+`FROGLET_ERRORS(prefix)` defines `prefix_take_error()`, which the package's Froglet wrapper calls to throw a
+Froglet `Error`. A body that forgot its guard is still `noexcept`, so it ends the process with `std::terminate`
+instead of unwinding through foreign frames. See the [C++ example](#c-from-source-a-header-only-library-behind-a-shim).
+
+**Rust.** cargo runs the crate's `build.rs` and its dependencies' build scripts, so frog builds a crate only for a
+package you **added by name**: `frog add rfnv` grants it, `frog.lock` records the grant (`"cargoAllowed": true`),
+and `frog add` says that cargo runs `build.rs`. A crate that comes in through another package, or a dependency line
+written by hand, is refused with `frog add <name>` as the fix. Builds are `--offline` (path dependencies inside the
+package work). A wrapper whose shipped `Cargo.lock` pins crates from crates.io or Git needs the network: frog
+refuses it before anything is unpacked unless you pass `--allow-network-build` (or answer yes on a terminal), then
+cargo builds `--locked`, downloading exactly what that lock pins with its checksums. `--frozen` builds `--locked`
+too. cargo is `--cargo <path>`, else `cargo` on `PATH`, else `~/.cargo/bin/cargo`.
+
+**Build cache.** A build's stamp hashes the tools and their versions, every flag, every input file and the output
+path. A library whose stamp is unchanged is not rebuilt; a fresh checkout takes it from
+`~/.frog/cache/native-builds/<stamp>/`.
+
+**Where they go, and how programs find them.** Downloaded and built libraries are put in
+`.frog/native/<package>/<library>/`, with `.frog/native/index.json` mapping each logical name to its file for this
+platform. `frog run` maps those names for `extern` on every tier, and installs first when a library is missing or
+its sources changed (`FrogNativeInstaller.NeedsInstall`, which runs no tool). The project's own `native … source`,
+`cargo` and download lines are handled the same way (owner `_project`), so a package's author runs and tests the
+package before publishing it. Other hosts ask for the same map:
 
 ```csharp
-FletInstalledPackage package = …;              // from FletProjectSettings.InstalledPackages
-foreach (FletNativeLibrary library in package.NativeLibraries)   // absolute paths
-    if (library.Platform == FletNativeLibrary.CurrentPlatform) …
+FletInstalledPackageSet? installed = FletInstalledPackageSet.Load(project.Manifest, diagnostics);
+foreach (FletNativeLibrary library in FrogNativeInstaller.LoadableLibraries(project, installed))
+    options.Map(library.Name, library.Path);      // inside FletHostBuilder.AllowNativeLibraries(options => …)
 ```
 
-`FletPackageMetadata.NativeLibrariesFor(platform)` filters the manifest's own declarations.
+**What a native package must declare to be published.** `capabilities ffi` (so whoever adds it sees that it runs
+native code), `license`, at least one `upstream <url> <version>` and a `LICENSE` file (repackaged code says whose
+it is), https download URLs, and every source folder, file and `Cargo.toml` it names. `frog add` and `frog list`
+print each such package's licence, upstream and the kind of native code it carries.
+
+## Libraries for your platform: worked examples
+
+`frog` brings five kinds of library onto the machine it runs on, each for that machine's platform only. The
+[sample](../Examples/FrogForeignLibraries/README.md) runs the C, C++ and prebuilt ones end to end
+(`Examples/FrogForeignLibraries/run-sample.sh`).
+
+### Froglet packages from Git
+
+No registry needed: a Froglet package's repository, at a tag or a commit.
+
+```bash
+frog add git+https://codeberg.org/frogs/colors@v1.2.0
+frog add github:frogs/colors@v1.2.0            # the same, written short
+frog add git+https://codeberg.org/frogs/colors@4b1c0e7d2f9a8c3b6e5d4f3a2b1c0d9e8f7a6b5c   # a commit
+```
+
+`frog` checks the tag out with `git` (a shallow fetch, no prompt, no LFS, no submodules, no hook of the repository
+runs), reads its `froglet.fletproj` — the package names itself — and writes:
+
+```text
+dependency colors git+https://codeberg.org/frogs/colors@v1.2.0
+```
+
+The tree is packed exactly as `frog publish` packs a folder, so its SHA-256 depends on the files only, and
+`frog.lock` records it with the commit:
+
+```json
+"colors": {
+  "version": "1.2.0",
+  "integrity": "sha256:9f2a…",
+  "dependencies": {},
+  "source": "git+https://codeberg.org/frogs/colors@v1.2.0",
+  "commit": "4b1c0e7d2f9a8c3b6e5d4f3a2b1c0d9e8f7a6b5c"
+}
+```
+
+A later install, `--frozen` included, checks that commit out (a moved tag changes nothing) and refuses a tree that
+packs to another hash. A tag or a full commit only: a branch (`@main`) or a range (`@^1.2`) would make the lock
+float and is refused. A Git package may depend on registry packages and on other Git packages; a registry package may
+not depend on a Git one, so a registry stays self-contained. `git+file:///path/to/repo.git@v1.0.0` takes a
+repository on this machine.
+
+### A prebuilt binary, downloaded by hash
+
+The package points to binaries its CI built, one line per platform; only the installing machine's is downloaded.
+
+```text
+name        sqlite_lite
+version     1.0.0
+license     MIT
+upstream    https://example.org/sqlite-lite 3.46.0
+capabilities ffi
+native sqlite_lite osx-arm64   https://example.org/releases/v1.0.0/libsqlite_lite.dylib sha256:5d41402a…
+native sqlite_lite linux-x64   https://example.org/releases/v1.0.0/libsqlite_lite.so    sha256:7c4a8d09…
+native sqlite_lite win-x64     https://example.org/releases/v1.0.0/sqlite_lite.dll      sha256:2fd4e1c6…
+```
+
+Compute a hash with `shasum -a 256 libsqlite_lite.dylib` (macOS, Linux) or `Get-FileHash` (Windows). On macOS, build
+the dylib with `-install_name @rpath/libsqlite_lite.dylib` so native programs find it wherever it is installed.
+
+### C from source
+
+A small C library travels as source and is built on the installing machine, with no CMake, vcpkg or Conan:
+
+```text
+name        fnv
+version     1.0.0
+license     MIT
+upstream    https://example.org/fnv 1.0.0
+capabilities ffi
+include     std
+native fnv source csrc fnv1a.c -DFNV_UNROLL=4
+```
+
+```c
+/* csrc/fnv1a.c */
+#include <stddef.h>
+#include <stdint.h>
+__attribute__((visibility("default")))
+int64_t fnv1a64(const int64_t *values, size_t count) { /* … */ }
+```
+
+```
+// fnv.flet — the package's Froglet API over the C ABI
+extern "fnv" fun fnv1a64(values: List<Int>): Int
+export fun hash(values: List<Int>): Int { return fnv1a64(values); }
+```
+
+`frog add fnv` prints `native: fnv fnv libfnv.dylib — built from 1 C file with clang`, then the package's licence
+and upstream. The same `hash` call gives the same answer on the VM, the IL tier and native C.
+
+### C++ from source: a header-only library behind a shim
+
+Most C++ libraries are headers. The package vendors one and wraps it in a small `extern "C"` shim that keeps every
+exception on the C++ side:
+
+```text
+native stats source shim shim.cpp
+```
+
+```cpp
+// shim/shim.cpp
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+#include <froglet_boundary.hpp>   // supplied by frog on every build
+#include "ministats.hpp"           // the vendored header-only library
+
+FROGLET_ERRORS(stats)              // defines int64_t stats_take_error(void)
+
+FROGLET_EXPORT std::int64_t stats_median(const std::int64_t* values, std::size_t count) noexcept {
+    return froglet::guard([&] {
+        return ministats::median(std::vector<std::int64_t>(values, values + count));   // may throw
+    }, std::int64_t{0});
+}
+```
+
+```
+// stats.flet
+extern "stats" fun stats_median(values: List<Int>): Int
+extern "stats" fun stats_take_error(): Int
+
+export fun median(values: List<Int>): Int {
+    Int result = stats_median(values);
+    Int code = stats_take_error();
+    if (code == 2) { throw Error("STATS_INVALID", "the C++ library refused its argument"); }
+    if (code != 0) { throw Error("STATS_FAILED", "the C++ library failed"); }
+    return result;
+}
+```
+
+`median([])` throws `std::invalid_argument` inside C++, `froglet::guard` catches it, and Froglet sees a
+`STATS_INVALID` error — the same on all three tiers (tested natively under ASan and UBSan).
+
+### A Rust crate through a wrapper crate
+
+The package carries a small crate that exports a C ABI; it may depend on crates inside the package (path
+dependencies) or, with a shipped `Cargo.lock`, on crates.io:
+
+```text
+native rfnv cargo crate
+```
+
+```toml
+# crate/Cargo.toml
+[package]
+name = "rfnv"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+fnvcore = { path = "../fnvcore" }   # or a crates.io crate, pinned by crate/Cargo.lock
+```
+
+```rust
+// crate/src/lib.rs
+#[no_mangle]
+pub unsafe extern "C" fn rfnv1a64(values: *const i64, count: usize) -> i64 {
+    let slice = if count == 0 { &[][..] } else { std::slice::from_raw_parts(values, count) };
+    fnvcore::fnv1a64(slice)
+}
+```
+
+`frog add rfnv` builds it with cargo (offline) and says: `rfnv builds a Rust crate with cargo: cargo runs the crate's
+build.rs and its dependencies' build scripts on this machine.` The grant is in `frog.lock`; a crate that would
+download crates waits for `--allow-network-build` (or your yes), then builds `--locked`.
 
 ## The lockfile: `frog.lock`
 
@@ -211,7 +440,11 @@ foreach (FletNativeLibrary library in package.NativeLibraries)   // absolute pat
   version it declared, the exact version each of its dependencies resolved to, and — only when there is one —
   `capabilities`, what the project granted the package's code (`["net"]`). A lock without that field, such as one
   written before capabilities existed, grants nothing; `frog install` asks before granting
-  ([Supply-chain defences](#supply-chain-defences)).
+  ([Supply-chain defences](#supply-chain-defences)). Also only when present:
+  * `natives` — every downloaded native file the package declares, **for every platform**, as
+    `{ "library", "platform", "sha256", "url" }`, so the lock is the same on every machine;
+  * `cargoAllowed: true` — the project allowed the package's Rust crate to be built with cargo;
+  * `source` and `commit` — a package taken from Git: its `git+…@tag` and the full commit the tag resolved to.
 
 The bytes are a pure function of the content: keys in ordinal order, two-space indentation, LF, final
 newline. The same resolution writes the same file on every machine, regardless of manifest order or registry
@@ -286,9 +519,9 @@ natives".
 | `frog test [file\|folder…] [--max-instructions N]` | Runs the `*_test.flet` files. Each top-level function named `test…` without parameters is a test, run on a fresh VM after the file's top-level code; it fails by throwing (the standard library has no `assert` yet). What a test prints is shown when it fails. |
 | `frog explain [<code>] [--json]` | What a diagnostic code means and how to fix it; thirty common codes come with a failing and a fixed program. |
 | `frog fmt` | Not available yet: Froglet has no formatter, and frog will reuse the language server's. |
-| `frog add <package>[@range]… [--allow-new]` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. |
+| `frog add <package>[@range]… \| git+<url>@<tag> \| github:<user>/<repo>@<tag> [--allow-new]` | Adds or replaces `dependency` lines, then installs. Without a range: `^<latest version>` — the latest outside the cooldown. Grants the packages it brings in the capabilities they declare, and prints them. The manifest edit is rolled back if the install fails. A Git source names the package by its own manifest. A native package's licence, upstream and native code are printed, and a Rust crate's cargo grant. |
 | `frog remove <package>…` | Removes the lines, then installs (which prunes what is no longer needed). |
-| `frog install [--frozen] [--allow-capability C]… [--allow-new]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). A package that would hold a capability the lock does not grant is refused unless allowed. |
+| `frog install [--frozen] [--allow-capability C]… [--allow-new] [--from-source\|--prebuilt] [--allow-network-build] [--cc P] [--cxx P] [--cargo P]` | Makes `frog.lock` and `.frog/packages` match the manifest. A matching lock is used as is, without contacting the registry when the cache has the archives. Otherwise resolution prefers the locked versions that still fit. `--frozen` fails instead of changing the lock (for CI). A package that would hold a capability the lock does not grant is refused unless allowed. |
 | `frog update [package[@version]…] [--allow-capability C]… [--allow-new]` | Re-resolves everything, or only the named packages, to the newest versions the ranges allow and the cooldown lets through; `json@1.4.0` takes that exact version. Refuses a version that declares a capability not granted before, unless allowed; reports packages that changed hands or add `extern` functions. |
 | `frog list` | The dependency tree from the lock, with each package's granted capabilities (`json 1.2.0 [net]`), flagging packages that are not unpacked. |
 | `frog search <text>` | Searches names, keywords and descriptions (case- and accent-insensitive). |
@@ -328,11 +561,15 @@ files installed packages ship for the current platform are mapped to their logic
 `~/.frog/registry` (`$FROG_HOME/registry`), which works offline and makes `publish` → `add` work across the
 projects of one machine out of the box.
 
-**What an install does.** Resolve if needed → fetch each missing archive (cache first, else registry) →
-verify its SHA-256 against the lock (a mismatch aborts, nothing is unpacked) → read each archive's declared
-capabilities, check them against the index and the lock's grant, refuse or ask about anything new → unpack each into
-`.frog/packages/<name>` through a temporary folder → check the unpacked manifest declares the expected name and
-version → remove packages no longer in the graph → write `state.json`, then `frog.lock` last. No step runs code.
+**What an install does.** Check Git sources out and pack them, if any → resolve if needed → fetch each missing
+archive (cache first, else registry, else the locked Git commit) → verify its SHA-256 against the lock (a mismatch
+aborts, nothing is unpacked) → read each archive's declared capabilities, check them against the index and the lock's
+grant, refuse or ask about anything new → plan the native libraries (record downloads in the lock, refuse a cargo
+build nobody allowed or a network build nobody allowed) and download this platform's files, each checked against its
+SHA-256 → unpack each archive into `.frog/packages/<name>` through a temporary folder → check the unpacked manifest
+declares the expected name and version → copy or build the native libraries into `.frog/native` → remove packages no
+longer in the graph → write `state.json`, then `frog.lock` last. No step runs package code, except the `build.rs` of
+a Rust crate you added by name.
 
 ## Resolution
 
@@ -534,14 +771,22 @@ registries reached over HTTP; a folder registry holds files someone with access 
 default one, your own `frog publish` — so it is not held back, and publishing a library to use it in your next
 project stays immediate. An index entry without `publishedAt` (an older registry) counts as old.
 
-### Installing runs no code
+### Installing runs no package code
 
-There are no install scripts and no build step, and there will not be: an install is hashing, unzipping into plain
-files and parsing manifests. Unknown manifest lines (`postinstall …`) are skipped, files are written without execute
-permission whatever the archive says, and `.flet` files are only parsed. Two tests hold this: one installs an
-archive carrying shell scripts, an executable and `postinstall`/`preinstall`/`build` lines and checks nothing ran and
-nothing is executable; the other reads `Froglet.Packages`' metadata and finds no reference to `Process`,
-`ProcessStartInfo`, `NativeLibrary`, `AssemblyLoadContext`, `Assembly.Load*` and no P/Invoke.
+There are no install scripts, and there will not be: unknown manifest lines (`postinstall …`) are skipped, files are
+written without execute permission whatever the archive says, and `.flet` files are only parsed. A test installs an
+archive carrying shell scripts, an executable and `postinstall`/`preinstall`/`build` lines and checks nothing ran
+and nothing is executable.
+
+The only programs an install starts are tools you have installed, for declared reasons: `git` for a
+[Git source](#froglet-packages-from-git) (a shallow fetch and a checkout, which run no hook of the repository), the
+C/C++ compiler for a package that carries C or C++ sources (compiling runs no code of the package), and `cargo` for
+the Rust crate of a package you added by name — the one case where package code runs at install time, `build.rs`,
+which is why it needs that explicit act and `frog add` says so. The package library itself cannot start any of
+them: `Froglet.Packages` references no `Process`, `ProcessStartInfo`, `NativeLibrary`, `AssemblyLoadContext`,
+`Assembly.Load*` and declares no P/Invoke (a test reads its metadata). The builder and the Git fetcher live in
+`Froglet.Packages.Native` and reach the installer only when a host hands them in (`FrogNativeOptions.Builder`,
+`FrogInstallRequest.Git`); `frog` does, other hosts get a refusal that says why.
 
 ### The registry
 
@@ -603,4 +848,7 @@ prefixed with `error:` on standard error; progress lines go to standard error to
 | Templates, test runner, diagnostic explanations | `Froglet.Packages/FrogTemplates.cs`, `FrogTestRunner.cs`, `FrogDiagnosticCatalog.cs` |
 | The CLI | `Tools/FrogCli/` (assembly `frog`); standalone builds `Tools/FrogCli/publish.sh`, install `installer/frog/install.sh` and `install.ps1`; `Tools/FrogletCli` forwards to it |
 | Tests | `Tests/Froglet.Tests/FrogPackageResolverTests.cs`, `FrogPackageEndToEndTests.cs`, `FrogSupplyChainTests.cs` (capabilities, cooldown, escalation, publishing rules, tokens, no code at install, seeded random input), `FrogTemplateTests.cs`, `FrogTestRunnerTests.cs`, `FrogDiagnosticCatalogTests.cs`; the real `frog` end to end: `Tests/Froglet.Mcp.Tests/FrogSupplyChainCliTests.cs` |
-| Sample | `Examples/FrogPackages/` |
+| Native libraries: manifest forms, downloads, builds, the index `frog run` reads | `Froglet/ProjectSystem/FletNativeDeclarations.cs`, `FletPackageMetadataBuilder.Natives.cs`; `Froglet.Packages/FrogNativeInstaller.cs`, `FrogNativeFetcher.cs`, `FrogNativeBuild.cs`; the processes in `Froglet.Packages.Native/` (`FrogNativeBuilder.cs`, `FrogNativeTools.cs`); `Tools/FrogCli/Cli.Natives.cs` |
+| Git sources | `Froglet/ProjectSystem/FletGitSource.cs`; `Froglet.Packages/FrogGitSources.cs`; `Froglet.Packages.Native/FrogGitFetcher.cs` |
+| Foreign-library tests | `Tests/Froglet.Tests/FrogForeignLibraryTests.cs` (HTTPS downloads on a loopback server, C, C++, cargo, refusals, three tiers), `FrogGitSourceTests.cs` (local bare repositories), `ForeignLibraryHarness.cs`; the real `frog`: `Tests/Froglet.Mcp.Tests/FrogForeignLibraryCliTests.cs`. `FROG_TEST_NETWORK=1` enables the one test that reaches crates.io |
+| Sample | `Examples/FrogPackages/`, `Examples/FrogForeignLibraries/` |
