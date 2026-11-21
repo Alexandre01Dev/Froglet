@@ -495,6 +495,35 @@ internal sealed partial class CObjectModel
         return false;
     }
 
+    private Dictionary<string, List<(string Target, bool Mutable)>> _typeEdges = new(StringComparer.Ordinal);
+
+    /// <summary>Whether a value of this written type can lead, through fields, elements and captures, to a list.</summary>
+    internal bool CanReachList(string? typeName)
+    {
+        if (typeName is null)
+            return false;
+        if (typeName.EndsWith('?'))
+            typeName = typeName[..^1];
+        if (typeName == FletTypeFacts.Any || FletTypeFacts.TryGetListElementType(typeName, out _))
+            return true;
+        HashSet<string> seen = new(StringComparer.Ordinal);
+        Stack<string> pending = new(Targets(typeName));
+        while (pending.Count > 0)
+        {
+            string node = pending.Pop();
+            if (!seen.Add(node))
+                continue;
+            if (node == AnyNode || node.StartsWith("list:", StringComparison.Ordinal))
+                return true;
+            if (_typeEdges.TryGetValue(node, out List<(string Target, bool Mutable)>? edges))
+            {
+                foreach ((string target, _) in edges)
+                    pending.Push(target);
+            }
+        }
+        return false;
+    }
+
     private static string ClassNode(int classId) => $"class:{classId}";
 
     private static string RecordNode(int recordId) => $"record:{recordId}";
@@ -578,6 +607,7 @@ internal sealed partial class CObjectModel
                 edges[AnyNode].Add((node, false));
         }
 
+        _typeEdges = edges;
         _cyclicTypes.Clear();
         foreach (List<string> component in StronglyConnectedComponents(nodes, edges))
         {

@@ -1377,6 +1377,9 @@ internal sealed partial class CFunctionEmitter(
         if (!element.IsRecord)
         {
             ForgetSlot(depth);
+            // native-objects: an item a loop variable holds uncounted is lent by the list.
+            if (element.HoldsReferences && _borrowItemAt == index)
+                return TryBorrow(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, out reason);
             return TryStore(index, depth, $"{Items(list, element)}[{slot}]", element.ElementType, owned: false,
                 out reason);
         }
@@ -2174,6 +2177,9 @@ internal sealed partial class CFunctionEmitter(
                 owned: false, out reason);
         }
 
+        // native-objects: a loop counter's `i += 1` under its own `i < bound` test cannot overflow.
+        if (instruction.OpCode == OpCode.Add && suffix == "i64" && IsSafeIncrement(index))
+            return TryStore(index, depth - 2, $"({leftValue} + {rightValue})", pushed, owned: false, out reason);
         if (!TryStore(index, depth - 2, $"froglet_{helper}_{suffix}({leftValue}, {rightValue}, status)",
                 pushed, owned: false, out reason))
             return false;
@@ -2737,7 +2743,8 @@ internal sealed partial class CFunctionEmitter(
     {
         if (!TryGetCType(type, $"local {slot}", out string? cType, out reason))
             return false;
-        Declare(CTypeNames.LocalName(slot), cType!, owned: cType == "FrogletValue");
+        // native-objects: a local whose value is never counted is never released either.
+        Declare(CTypeNames.LocalName(slot), cType!, owned: cType == "FrogletValue" && !IsUncountedLocal(slot));
         return true;
     }
 

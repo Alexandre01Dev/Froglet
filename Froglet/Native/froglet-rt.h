@@ -1733,6 +1733,15 @@ static inline FrogletMethod froglet_method_of(
     return method;
 }
 
+/* The same, for a selector every class of the unit implements: no entry can be missing. */
+static inline FrogletMethod froglet_method_at(FrogletValue receiver, int32_t selector, FrogletStatus *status) {
+    if (receiver.kind != FROGLET_OBJECT) {
+        froglet_fail(status, FROGLET_NO_METHOD, "Method calls on Froglet objects require an object receiver.");
+        return NULL;
+    }
+    return froglet_as_object(receiver)->klass->methods[selector];
+}
+
 /* A capture cell holding a scalar, with a count of one: the frame's. */
 static inline FrogletCell *froglet_cell_new(bool dynamic, FrogletStatus *status) {
     FrogletCell *cell = (FrogletCell *)froglet_cell_take(sizeof(FrogletCell), status);

@@ -103,7 +103,13 @@ internal sealed partial class CFunctionEmitter
                 return TryEmitStoreCell(state, depth, CellExpression(instruction.Operand),
                     (functionId, instruction.Operand), out reason);
 
-            case OpCode.StoreLocal when objects.IsFrameLocal(functionId, instruction.Operand):
+            case OpCode.GetIterationItem when module.Instructions[index + 1] is { OpCode: OpCode.StoreLocal } itemStore &&
+                                              IsItemLocal(itemStore.Operand):
+                // The shared iteration emits it; the item is lent by the list rather than counted.
+                _borrowItemAt = index;
+                return null;
+
+            case OpCode.StoreLocal when objects.IsFrameLocal(functionId, instruction.Operand) || IsItemLocal(instruction.Operand):
                 return TryEmitStoreFrameLocal(instruction.Operand, state, depth, out reason);
 
             case OpCode.StoreLocal when StructReceiver >= 0 && instruction.Operand == 0:
@@ -220,9 +226,15 @@ internal sealed partial class CFunctionEmitter
 
     private HashSet<int>? _lentParameters;
 
-    /// <summary>A local whose value is never counted here: a lent parameter, or a local holding only frame cells.</summary>
+    /// <summary>
+    /// A local whose value is never counted here: a lent parameter, a local holding only frame cells, or a loop
+    /// variable lent its items by a list that cannot change during the loop.
+    /// </summary>
     private bool IsUncountedLocal(int slot) =>
-        IsLentParameter(slot) || objects?.IsFrameLocal(functionId, slot) == true;
+        IsLentParameter(slot) || objects?.IsFrameLocal(functionId, slot) == true || IsItemLocal(slot);
+
+    /// <summary>The GetIterationItem whose item is pushed lent, set for the length of its emission.</summary>
+    private int _borrowItemAt = -1;
 
     /// <summary>
     /// A store into a local that only ever holds frame cells: neither what it held nor what it gets is
@@ -1207,6 +1219,27 @@ internal sealed partial class CFunctionEmitter
                 return false;
         }
 
+        // The virtual machine finds the method by name on the receiver's own class, whatever the static type
+        // said: a receiver of any class with a method of this name runs that method. So every such class
+        // counts, and they must agree on the C signature the call is made with.
+        List<FletClass> allWithName = module.Classes.Where(definition =>
+            !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct &&
+            definition.FindMethod(methodName) is { FunctionId: >= 0, IsAbstract: false }).ToList();
+        bool everyClassHasIt = module.Classes.Where(definition =>
+            !definition.IsInterface && !definition.IsAbstract && !definition.IsStruct).All(allWithName.Contains);
+        foreach (FletClass definition in allWithName)
+        {
+            FletMethod named = definition.FindMethod(methodName)!;
+            if (named.ParameterCount != argumentCount)
+            {
+                reason = ObjectsUnsupported($"a call to '{methodName}', which classes declare with different arities");
+                return false;
+            }
+            targets.Add(named.FunctionId);
+            if (!TryGetClass(definition.Id, out _, out reason))
+                return false;
+        }
+
         int representative = targets.Min();
         if (!TryGetCalleeSignature(representative, out string? returnType, out string[]? parameterTypes))
         {
@@ -1234,7 +1267,8 @@ internal sealed partial class CFunctionEmitter
         if (!TryRenderArguments(representative, state, receiverDepth, 1, out string? rest, out reason))
             return false;
 
-        if (targets.Count == 1 && !anyMissing && staticClass is not null)
+        if (targets.Count == 1 && !anyMissing && staticClass is not null &&
+            allWithName.All(definition => candidates.Contains(definition)))
         {
             // Every class the receiver can be runs the same function: a direct call, after the check the
             // virtual machine's dispatch amounts to.
@@ -1253,8 +1287,9 @@ internal sealed partial class CFunctionEmitter
         int selector = objects!.Selector(methodName);
         string method = $"m{index}";
         Declare(method, "FrogletMethod", owned: false);
-        _body.Append("    ").Append(method).Append(" = froglet_method_of(").Append(receiver).Append(", ")
-            .Append(selector).AppendLine(", status);");
+        // Every class has the method: only the receiver's kind can fail, so the table entry needs no test.
+        _body.Append("    ").Append(method).Append(everyClassHasIt ? " = froglet_method_at(" : " = froglet_method_of(")
+            .Append(receiver).Append(", ").Append(selector).AppendLine(", status);");
         EmitStatusCheck();
         string pointerType = $"{returnType} (*)({string.Join(", ", parameterTypes!)}, FrogletStatus *)";
         return TryEmitCallResult(index, state, receiverDepth, representative,
