@@ -157,7 +157,7 @@ internal static class FletDebugValueFormatter
                         break;
                     if (index >= start)
                     {
-                        string name = $"[{index}] priorité {priority.ToString("G", CultureInfo.InvariantCulture)}";
+                        string name = $"[{index}] priority {priority.ToString("G", CultureInfo.InvariantCulture)}";
                         children.Add(new FletDebugVariable(name, item, elementType, null));
                     }
                     index++;
@@ -337,7 +337,7 @@ internal static class FletDebugValueFormatter
             {
                 FletFunction function = value.AsClosure().Function;
                 string name = FletDebugFrame.DisplayFunctionName(function.Name);
-                text.Append(name == "fonction anonyme" ? "fun" : $"fun {name}");
+                text.Append(name == "anonymous function" ? "fun" : $"fun {name}");
                 text.Append('(');
                 text.Append(string.Join(", ", function.Parameters
                     .Where(parameter => parameter.Name != "this")

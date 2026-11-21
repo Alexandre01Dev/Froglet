@@ -49,7 +49,7 @@ public sealed class DebugAdapterTests : IDisposable
 
         editor.Request("launch", new JsonObject { ["program"] = file });
         editor.WaitForEvent("initialized");
-        Assert.Contains("machine virtuelle (VM)", editor.ConsoleText());
+        Assert.Contains("on the virtual machine (VM)", editor.ConsoleText());
 
         JsonObject breakpoints = editor.Request("setBreakpoints", new JsonObject
         {
@@ -72,7 +72,7 @@ public sealed class DebugAdapterTests : IDisposable
         int frameId = frames[0]!["id"]!.GetValue<int>();
 
         JsonArray scopes = editor.Request("scopes", new JsonObject { ["frameId"] = frameId })["body"]!["scopes"]!.AsArray();
-        Assert.Equal(["Locales", "Globales"], scopes.Select(scope => scope!["name"]!.GetValue<string>()));
+        Assert.Equal(["Locals", "Globals"], scopes.Select(scope => scope!["name"]!.GetValue<string>()));
         JsonArray locals = editor.Variables(scopes[0]!["variablesReference"]!.GetValue<int>());
         Assert.Equal(["p", "factor"], locals.Select(local => local!["name"]!.GetValue<string>()));
         Assert.Equal("Point", locals[0]!["type"]!.GetValue<string>());
@@ -98,7 +98,7 @@ public sealed class DebugAdapterTests : IDisposable
             ["frameId"] = frameId,
             ["context"] = "watch"
         }, expectSuccess: false);
-        Assert.Contains("appels sont refusés", refused["message"]!.GetValue<string>());
+        Assert.Contains("Calls are not allowed", refused["message"]!.GetValue<string>());
 
         editor.Request("next", new JsonObject { ["threadId"] = 1 });
         Assert.Equal("step", editor.WaitForEvent("stopped")["body"]!["reason"]!.GetValue<string>());
@@ -148,7 +148,7 @@ public sealed class DebugAdapterTests : IDisposable
             startup game.flet function main
             """);
         Write("game.flet", """
-            var greeting = "bonjour";
+            var greeting = "hello";
             fun main() {
                 var shout = greeting + "!";
                 print(shout);
@@ -158,7 +158,7 @@ public sealed class DebugAdapterTests : IDisposable
         editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
         editor.Request("launch", new JsonObject { ["program"] = _directory });
         editor.WaitForEvent("initialized");
-        Assert.Contains("puis la fonction main()", editor.ConsoleText());
+        Assert.Contains("then function main()", editor.ConsoleText());
         editor.Request("setBreakpoints", new JsonObject
         {
             ["source"] = new JsonObject { ["path"] = Path.Combine(_directory, "game.flet") },
@@ -175,11 +175,11 @@ public sealed class DebugAdapterTests : IDisposable
             ["frameId"] = frames[0]!["id"]!.GetValue<int>(),
             ["context"] = "hover"
         });
-        Assert.Equal("\"bonjour!\"", shout["body"]!["result"]!.GetValue<string>());
+        Assert.Equal("\"hello!\"", shout["body"]!["result"]!.GetValue<string>());
 
         editor.Request("continue", new JsonObject { ["threadId"] = 1 });
         Assert.Equal(0, editor.WaitForEvent("exited")["body"]!["exitCode"]!.GetValue<int>());
-        Assert.Contains("bonjour!", editor.OutputText("stdout"));
+        Assert.Contains("hello!", editor.OutputText("stdout"));
         editor.Request("disconnect");
     }
 
@@ -212,7 +212,7 @@ public sealed class DebugAdapterTests : IDisposable
         editor.Request("initialize", new JsonObject { ["adapterID"] = "froglet" });
         JsonObject launch = editor.Request("launch", new JsonObject { ["program"] = Path.Combine(_directory, "nope.flet") },
             expectSuccess: false);
-        Assert.Contains("introuvable", launch["message"]!.GetValue<string>());
+        Assert.Contains("does not exist", launch["message"]!.GetValue<string>());
     }
 
     private string Write(string name, string text)

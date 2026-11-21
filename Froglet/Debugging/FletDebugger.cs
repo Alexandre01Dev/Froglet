@@ -147,14 +147,14 @@ public sealed class FletDebugger
                 if (sourceIndex < 0)
                 {
                     results.Add(new FletBreakpointResult(id, false, null,
-                        "Ce fichier ne fait pas partie du programme lancé."));
+                        "This file is not part of the program being debugged."));
                     continue;
                 }
 
                 if (!TryBindLine(sourceIndex, request.Line, out int line, out int[] instructions))
                 {
                     results.Add(new FletBreakpointResult(id, false, null,
-                        "Aucune instruction exécutable à cette ligne ni après."));
+                        "No executable statement on this line or after it."));
                     continue;
                 }
 
@@ -163,7 +163,7 @@ public sealed class FletDebugger
                 if (!string.IsNullOrWhiteSpace(request.HitCondition) &&
                     !HitCondition.TryParse(request.HitCondition, out hitCondition))
                 {
-                    hitProblem = $"Condition de passage illisible : « {request.HitCondition} ».";
+                    hitProblem = $"Unreadable hit condition '{request.HitCondition}'.";
                 }
 
                 bound.Add(new BoundBreakpoint(
@@ -336,7 +336,7 @@ public sealed class FletDebugger
                 FletDebugEvaluation result = EvaluateAt(instruction, depth, condition);
                 if (!result.IsSuccess)
                 {
-                    Output?.Invoke($"Condition du point d'arrêt ligne {breakpoint.Line} : {result.Error}\n");
+                    Output?.Invoke($"Breakpoint condition on line {breakpoint.Line}: {result.Error}\n");
                 }
                 else if (!result.RawValue.IsTruthy())
                 {

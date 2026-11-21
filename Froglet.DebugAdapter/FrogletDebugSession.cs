@@ -168,10 +168,10 @@ public sealed class FrogletDebugSession
                 _channel.SendResponse(request);
                 return false;
             case "source":
-                _channel.SendError(request, "Le code source de ce fichier n'est pas disponible.");
+                _channel.SendError(request, "The source of this file is not available.");
                 return true;
             default:
-                _channel.SendError(request, $"Requête « {command} » non prise en charge par l'adaptateur Froglet.");
+                _channel.SendError(request, $"The Froglet debug adapter does not support the '{command}' request.");
                 return true;
         }
     }
@@ -190,15 +190,15 @@ public sealed class FrogletDebugSession
             new JsonObject
             {
                 ["filter"] = "uncaught",
-                ["label"] = "Erreurs non interceptées",
-                ["description"] = "S'arrêter sur une erreur qu'aucun catch ne traite (FLET2xxx, FLET3xxx…).",
+                ["label"] = "Uncaught errors",
+                ["description"] = "Stop on an error no catch handles (FLET2xxx, FLET3xxx…).",
                 ["default"] = true
             },
             new JsonObject
             {
                 ["filter"] = "all",
-                ["label"] = "Toutes les erreurs",
-                ["description"] = "S'arrêter aussi sur une erreur qu'un catch traitera.",
+                ["label"] = "All errors",
+                ["description"] = "Also stop on an error a catch will handle.",
                 ["default"] = false
             })
     };
@@ -208,8 +208,8 @@ public sealed class FrogletDebugSession
         string? program = arguments["program"]?.GetValue<string>();
         if (string.IsNullOrWhiteSpace(program))
         {
-            _channel.SendError(request, "La configuration de lancement doit indiquer « program » : un fichier .flet ou " +
-                "un projet (froglet.fletproj ou son dossier).");
+            _channel.SendError(request, "The launch configuration needs a 'program': a .flet file or " +
+                "a project (froglet.fletproj or its folder).");
             return;
         }
 
@@ -228,13 +228,13 @@ public sealed class FrogletDebugSession
             out IReadOnlyList<Diagnostic> diagnostics);
         if (launched is null)
         {
-            StringBuilder message = new("La compilation a échoué :\n");
+            StringBuilder message = new("Compilation failed:\n");
             foreach (Diagnostic diagnostic in diagnostics)
                 message.Append(diagnostic).Append('\n');
             stderr.Write(message.ToString());
             stderr.Flush();
-            _channel.SendError(request, $"La compilation de « {Path.GetFileName(target!.EntryFile)} » a échoué " +
-                $"({diagnostics.Count} diagnostic(s)) : voir la console de débogage.");
+            _channel.SendError(request, $"'{Path.GetFileName(target!.EntryFile)}' did not compile " +
+                $"({diagnostics.Count} diagnostic(s)): see the debug console.");
             return;
         }
 
@@ -256,9 +256,9 @@ public sealed class FrogletDebugSession
         }
 
         Console.Write(noDebug
-            ? $"Froglet : « {target!.Description} » s'exécute sur la machine virtuelle, sans débogueur.\n"
-            : $"Froglet : « {target!.Description} » s'exécute sur la machine virtuelle (VM). Le débogueur pilote " +
-              "toujours la VM : les niveaux IL et C natif ne sont pas utilisés pendant une session de débogage.\n");
+            ? $"Froglet: running {target!.Description} on the virtual machine, without the debugger.\n"
+            : $"Froglet: running {target!.Description} on the virtual machine (VM). The debugger always drives " +
+              "the VM: the IL and native C tiers are not used in a debugging session.\n");
         Console.Flush();
 
         _channel.SendResponse(request);
@@ -282,18 +282,18 @@ public sealed class FrogletDebugSession
         catch (FletDebugTerminatedException)
         {
             exitCode = 137;
-            Console.Write("Programme arrêté par le débogueur.\n");
+            Console.Write("Program stopped by the debugger.\n");
         }
         catch (Exception exception)
         {
             exitCode = 70;
             DapOutputWriter stderr = new(_channel, "stderr");
-            stderr.Write($"Erreur interne de l'adaptateur : {exception}\n");
+            stderr.Write($"Internal debug adapter error: {exception}\n");
             stderr.Flush();
         }
 
         program.Flush();
-        Console.Write($"Le programme s'est terminé (code de sortie {exitCode}).\n");
+        Console.Write($"The program exited with code {exitCode}.\n");
         Console.Flush();
         SendExit(exitCode);
         _programExited.Set();
@@ -352,7 +352,7 @@ public sealed class FrogletDebugSession
         };
         if (stop.Error is { } error)
         {
-            body["description"] = $"Erreur {error.Code}";
+            body["description"] = $"Error {error.Code}";
             body["text"] = error.Message;
         }
         if (stop.HitBreakpointIds.Count > 0)
@@ -396,7 +396,7 @@ public sealed class FrogletDebugSession
                 {
                     ["verified"] = false,
                     ["line"] = ToClientLine(breakpoint.Line),
-                    ["message"] = "Aucun programme n'est en cours de débogage."
+                    ["message"] = "No program is being debugged."
                 });
             }
         }
@@ -470,7 +470,7 @@ public sealed class FrogletDebugSession
         [
             new JsonObject
             {
-                ["name"] = frame.IsModule ? "Locales du module" : "Locales",
+                ["name"] = frame.IsModule ? "Module locals" : "Locals",
                 ["presentationHint"] = "locals",
                 ["variablesReference"] = Allocate(new VariableList(locals)),
                 ["namedVariables"] = locals.Count,
@@ -478,7 +478,7 @@ public sealed class FrogletDebugSession
             },
             new JsonObject
             {
-                ["name"] = "Globales",
+                ["name"] = "Globals",
                 ["variablesReference"] = Allocate(new VariableList(globals)),
                 ["namedVariables"] = globals.Count,
                 ["expensive"] = false
@@ -531,7 +531,7 @@ public sealed class FrogletDebugSession
         string expression = arguments["expression"]?.GetValue<string>() ?? "";
         if (_debugger?.CurrentStop is not { } stop)
         {
-            _channel.SendError(request, "Le programme doit être en pause pour évaluer une expression.");
+            _channel.SendError(request, "The program must be paused to evaluate an expression.");
             return;
         }
 
@@ -567,7 +567,7 @@ public sealed class FrogletDebugSession
         FletDebugStop stop = RequireStop();
         if (stop.Error is not { } error)
         {
-            _channel.SendError(request, "Le programme n'est pas arrêté sur une erreur.");
+            _channel.SendError(request, "The program is not stopped on an error.");
             return;
         }
 
@@ -581,13 +581,13 @@ public sealed class FrogletDebugSession
                 ["message"] = error.Message,
                 ["typeName"] = error.Code,
                 ["stackTrace"] = string.Join("\n", stop.Frames.Select(frame =>
-                    $"  à {frame.FunctionName} ({Path.GetFileName(frame.SourcePath)}:{frame.Line}:{frame.Column})"))
+                    $"  at {frame.FunctionName} ({Path.GetFileName(frame.SourcePath)}:{frame.Line}:{frame.Column})"))
             }
         });
     }
 
     private FletDebugStop RequireStop() =>
-        _debugger?.CurrentStop ?? throw new InvalidOperationException("Le programme n'est pas en pause.");
+        _debugger?.CurrentStop ?? throw new InvalidOperationException("The program is not paused.");
 
     private int Allocate(object value)
     {
@@ -607,7 +607,7 @@ public sealed class FrogletDebugSession
                 return typed;
         }
 
-        throw new InvalidOperationException("Cette valeur n'est plus disponible : le programme a repris depuis.");
+        throw new InvalidOperationException("This value is no longer available: the program has resumed since.");
     }
 
     private int ToClientLine(int line) => _linesStartAt1 ? line : line - 1;
@@ -644,7 +644,7 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
             }
             else
             {
-                problem = $"« {path} » ne contient ni froglet.fletproj ni main.flet.";
+                problem = $"'{path}' contains neither froglet.fletproj nor main.flet.";
                 return false;
             }
         }
@@ -657,7 +657,7 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
         {
             if (!File.Exists(manifestPath))
             {
-                problem = $"Le projet « {manifestPath} » est introuvable.";
+                problem = $"The project '{manifestPath}' does not exist.";
                 return false;
             }
 
@@ -665,7 +665,7 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
                 manifestPath);
             if (!manifest.IsSuccess || manifest.Manifest is null)
             {
-                problem = "Le projet ne se lit pas :\n" + string.Join("\n", manifest.Diagnostics);
+                problem = "The project manifest has errors:\n" + string.Join("\n", manifest.Diagnostics);
                 return false;
             }
 
@@ -676,30 +676,30 @@ internal sealed record LaunchTarget(string EntryFile, FletProjectStartup? Startu
                 : Path.Combine(directory, "main.flet");
             if (!File.Exists(entry))
             {
-                problem = $"Rien à exécuter : « {entry} » n'existe pas. Indiquez une ligne « startup » dans " +
-                    "froglet.fletproj ou ajoutez main.flet.";
+                problem = $"Nothing to run: '{entry}' does not exist. Add a 'startup' line to " +
+                    "froglet.fletproj, or a main.flet.";
                 return false;
             }
 
             string description = startup?.Kind switch
             {
-                FletProjectStartupKind.Function => $"{Path.GetFileName(entry)}, puis la fonction {startup.Target}()",
-                FletProjectStartupKind.Event => $"{Path.GetFileName(entry)}, puis l'événement {startup.Target}",
+                FletProjectStartupKind.Function => $"{Path.GetFileName(entry)}, then function {startup.Target}()",
+                FletProjectStartupKind.Event => $"{Path.GetFileName(entry)}, then event {startup.Target}",
                 _ => Path.GetFileName(entry)
             };
-            target = new LaunchTarget(entry, startup, $"projet {Path.GetFileName(directory)} : {description}");
+            target = new LaunchTarget(entry, startup, $"project {Path.GetFileName(directory)} ({description})");
             return true;
         }
 
         if (!File.Exists(path))
         {
-            problem = $"Le fichier « {path} » est introuvable.";
+            problem = $"The file '{path}' does not exist.";
             return false;
         }
 
         if (!string.Equals(Path.GetExtension(path), ".flet", StringComparison.OrdinalIgnoreCase))
         {
-            problem = "Le programme doit être un fichier .flet, un froglet.fletproj ou le dossier d'un projet.";
+            problem = "The program must be a .flet file, a froglet.fletproj, or a project folder.";
             return false;
         }
 
@@ -802,7 +802,7 @@ internal sealed class LaunchedProgram
 
             if (_http.IsServing && !terminating())
             {
-                _console.Write("Serveur HTTP en service ; arrêtez le débogage pour l'arrêter.\n");
+                _console.Write("HTTP server running; stop debugging to stop it.\n");
                 _console.Flush();
                 _eventLoop.RunUntil(() => !_http.IsServing || terminating(), Timeout.InfiniteTimeSpan);
             }

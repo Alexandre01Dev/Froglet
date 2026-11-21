@@ -10,6 +10,12 @@ public sealed partial class FletVirtualMachine
 {
     private FletDebugger? _debugger;
 
+    // The dispatch loop compares the executed count against this one field per instruction: its only debugger
+    // check point. Without a debugger it is the instruction budget, so the loop pays exactly the comparison it
+    // always paid; with one attached it is zero, so every instruction takes the trap (OnInstructionTrap), which
+    // checks the budget and then the debugger.
+    private long _instructionTrap;
+
     /// <summary>The debugger attached to this machine, if any.</summary>
     public FletDebugger? Debugger => _debugger;
 
@@ -40,6 +46,13 @@ public sealed partial class FletVirtualMachine
             throw new InvalidOperationException("A debugger cannot be detached while the Froglet VM is executing.");
         _debugger?.Detach(this);
         _debugger = null;
+    }
+
+    // Called by BeginExecution once the budget is set.
+    private void ArmInstructionTrap()
+    {
+        _instructionTrap = _debugger is null ? _activeInstructionBudget : 0;
+        _debugger?.OnExecutionStarted();
     }
 
     // Kept out of line so the dispatch loop stays as small as it was: the hot path only compares and branches.

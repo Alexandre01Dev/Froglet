@@ -24,9 +24,9 @@ internal static class FletDebugExpressionEvaluator
     {
         string text = expression.Trim();
         if (text.Length == 0)
-            return FletDebugEvaluation.Failure("Expression vide.");
+            return FletDebugEvaluation.Failure("The expression is empty.");
         if (text.Length > MaxLength)
-            return FletDebugEvaluation.Failure("Expression trop longue.");
+            return FletDebugEvaluation.Failure("The expression is too long.");
 
         Parser parser = new(SourceText.From(text, "<watch>"));
         CompilationUnitSyntax unit = parser.ParseCompilationUnit();
@@ -36,7 +36,7 @@ internal static class FletDebugExpressionEvaluator
             if (unit.Statements is [ExpressionStatementSyntax { Expression: var partial }] &&
                 Refusal(partial) is { } refused)
                 return FletDebugEvaluation.Failure(refused);
-            return FletDebugEvaluation.Failure("Ce n'est pas une expression Froglet valide.");
+            return FletDebugEvaluation.Failure("This is not a valid Froglet expression.");
         }
 
         if (Refusal(syntax) is { } refusal)
@@ -61,14 +61,14 @@ internal static class FletDebugExpressionEvaluator
             switch (node)
             {
                 case CallExpressionSyntax or GenericConstructionExpressionSyntax:
-                    return "Les appels sont refusés dans une expression évaluée par le débogueur : " +
-                        "ils pourraient modifier le programme.";
+                    return "Calls are not allowed in an expression the debugger evaluates: " +
+                        "they could change the program.";
                 case AssignmentExpressionSyntax or MemberAssignmentExpressionSyntax or IndexAssignmentExpressionSyntax:
-                    return "Les affectations sont refusées dans une expression évaluée par le débogueur.";
+                    return "Assignments are not allowed in an expression the debugger evaluates.";
                 case AnonymousFunctionExpressionSyntax:
-                    return "Les fonctions anonymes sont refusées dans une expression évaluée par le débogueur.";
+                    return "Anonymous functions are not allowed in an expression the debugger evaluates.";
                 case ThrowExpressionSyntax:
-                    return "« throw » est refusé dans une expression évaluée par le débogueur.";
+                    return "'throw' is not allowed in an expression the debugger evaluates.";
             }
         }
 
@@ -88,7 +88,7 @@ internal static class FletDebugExpressionEvaluator
                 string identifier = name.IdentifierToken.Text;
                 if (frame.TryResolveName(identifier, out FletValue value, out string? type))
                     return (value, type);
-                throw new EvaluationException($"« {identifier} » n'existe pas à cet endroit du programme.");
+                throw new EvaluationException($"'{identifier}' does not exist at this point of the program.");
             }
             case MemberAccessExpressionSyntax member:
                 return Member(frame, member);
@@ -120,9 +120,9 @@ internal static class FletDebugExpressionEvaluator
             case ListExpressionSyntax:
             case MapExpressionSyntax:
                 throw new EvaluationException(
-                    "Créer une liste ou une table est refusé dans une expression évaluée par le débogueur.");
+                    "Creating a list or a map is not allowed in an expression the debugger evaluates.");
             default:
-                throw new EvaluationException("Cette forme d'expression n'est pas prise en charge par le débogueur.");
+                throw new EvaluationException("The debugger does not evaluate this kind of expression.");
         }
     }
 
@@ -135,7 +135,7 @@ internal static class FletDebugExpressionEvaluator
         double value => (FletValue.FromFloat(value), FletTypeFacts.Float),
         float value => (FletValue.FromFloat(value), FletTypeFacts.Float),
         string value => (FletValue.FromString(value), FletTypeFacts.String),
-        _ => throw new EvaluationException("Ce littéral n'est pas pris en charge par le débogueur.")
+        _ => throw new EvaluationException("The debugger does not evaluate this kind of literal.")
     };
 
     private static (FletValue, string?) Member(FletDebugFrame frame, MemberAccessExpressionSyntax member)
@@ -146,7 +146,7 @@ internal static class FletDebugExpressionEvaluator
         {
             if (member.IsSafe)
                 return (FletValue.Null, null);
-            throw new EvaluationException($"Lecture de « {name} » sur null.");
+            throw new EvaluationException($"Cannot read '{name}' on null.");
         }
 
         switch (receiver.Kind)
@@ -163,9 +163,9 @@ internal static class FletDebugExpressionEvaluator
                 if (target.ClassDefinition.FindMethod(name) is not null)
                 {
                     throw new EvaluationException(
-                        $"« {name} » est une méthode : l'appeler est refusé dans une expression évaluée par le débogueur.");
+                        $"'{name}' is a method: calling it is not allowed in an expression the debugger evaluates.");
                 }
-                throw new EvaluationException($"« {target.ClassDefinition.Name} » n'a pas de champ « {name} ».");
+                throw new EvaluationException($"'{target.ClassDefinition.Name}' has no field '{name}'.");
             }
             case FletValueKind.Record:
             {
@@ -176,7 +176,7 @@ internal static class FletDebugExpressionEvaluator
                     if (string.Equals(fields[index].Name, name, StringComparison.Ordinal))
                         return (record.GetField(index), fields[index].TypeName);
                 }
-                throw new EvaluationException($"« {record.RecordName} » n'a pas de champ « {name} ».");
+                throw new EvaluationException($"'{record.RecordName}' has no field '{name}'.");
             }
         }
 
@@ -200,8 +200,8 @@ internal static class FletDebugExpressionEvaluator
         }
 
         throw new EvaluationException(
-            $"« {name} » ne peut pas être lu sur une valeur {FletDebugValueFormatter.RuntimeTypeName(receiver)} " +
-            "par le débogueur.");
+            $"The debugger cannot read '{name}' on a {FletDebugValueFormatter.RuntimeTypeName(receiver)} " +
+            "value.");
     }
 
     private static bool TryCount(FletValue value, out int count)
@@ -229,38 +229,38 @@ internal static class FletDebugExpressionEvaluator
             {
                 FletList list = receiver.AsList();
                 if (index.Kind != FletValueKind.Integer)
-                    throw new EvaluationException("L'indice d'une liste doit être un entier.");
+                    throw new EvaluationException("A list index must be an integer.");
                 long position = index.AsInteger();
                 if (position < 0)
                     position += list.Count;
                 if (position < 0 || position >= list.Count)
-                    throw new EvaluationException($"Indice {index.AsInteger()} hors de la liste (taille {list.Count}).");
+                    throw new EvaluationException($"Index {index.AsInteger()} is outside the list (length {list.Count}).");
                 return (list[(int)position], ElementType(receiverType));
             }
             case FletValueKind.String:
             {
                 string text = receiver.AsString();
                 if (index.Kind != FletValueKind.Integer)
-                    throw new EvaluationException("L'indice d'une chaîne doit être un entier.");
+                    throw new EvaluationException("A string index must be an integer.");
                 long position = index.AsInteger();
                 if (position < 0)
                     position += text.Length;
                 if (position < 0 || position >= text.Length)
-                    throw new EvaluationException($"Indice {index.AsInteger()} hors de la chaîne (longueur {text.Length}).");
+                    throw new EvaluationException($"Index {index.AsInteger()} is outside the string (length {text.Length}).");
                 return (FletValue.FromString(text[(int)position].ToString()), FletTypeFacts.String);
             }
             case FletValueKind.Map:
             {
                 // Map keys hash and compare structurally; a key that is an object would call its hooks.
                 if (index.Kind is FletValueKind.Object)
-                    throw new EvaluationException("Une clé objet est refusée : la comparer appellerait son code.");
+                    throw new EvaluationException("An object key is not allowed: comparing it would run its code.");
                 if (receiver.AsMap().TryGetValue(index, out FletValue value))
                     return (value, null);
-                throw new EvaluationException($"La table ne contient pas la clé {FletDebugValueFormatter.Format(index, 64)}.");
+                throw new EvaluationException($"The map has no key {FletDebugValueFormatter.Format(index, 64)}.");
             }
             default:
                 throw new EvaluationException(
-                    $"Une valeur {FletDebugValueFormatter.RuntimeTypeName(receiver)} ne s'indexe pas.");
+                    $"A {FletDebugValueFormatter.RuntimeTypeName(receiver)} value cannot be indexed.");
         }
     }
 
@@ -283,14 +283,14 @@ internal static class FletDebugExpressionEvaluator
                 }
                 catch (OverflowException)
                 {
-                    throw new EvaluationException("Dépassement de capacité entière.");
+                    throw new EvaluationException("Integer arithmetic overflow.");
                 }
             case SyntaxKind.MinusToken when operand.Kind == FletValueKind.Float:
                 return (FletValue.FromFloat(-operand.AsFloat()), type);
             case SyntaxKind.PlusToken when operand.Kind is FletValueKind.Integer or FletValueKind.Float:
                 return (operand, type);
             default:
-                throw new EvaluationException($"L'opérateur « {unary.OperatorToken.Text} » ne s'applique pas ici.");
+                throw new EvaluationException($"Operator '{unary.OperatorToken.Text}' does not apply here.");
         }
     }
 
@@ -330,7 +330,7 @@ internal static class FletDebugExpressionEvaluator
                 return Arithmetic(l, r, operation, binary.OperatorToken.Text, lType);
             default:
                 throw new EvaluationException(
-                    $"L'opérateur « {binary.OperatorToken.Text} » n'est pas pris en charge par le débogueur.");
+                    $"The debugger does not evaluate operator '{binary.OperatorToken.Text}'.");
         }
     }
 
@@ -341,12 +341,12 @@ internal static class FletDebugExpressionEvaluator
             right.Kind is not (FletValueKind.Integer or FletValueKind.Float))
         {
             throw new EvaluationException(
-                $"L'opérateur « {text} » attend des nombres, pas {FletDebugValueFormatter.RuntimeTypeName(left)} et " +
+                $"Operator '{text}' requires numbers, not {FletDebugValueFormatter.RuntimeTypeName(left)} and " +
                 $"{FletDebugValueFormatter.RuntimeTypeName(right)}.");
         }
 
         if (operation is SyntaxKind.SlashToken or SyntaxKind.PercentToken && right.AsFloat() == 0)
-            throw new EvaluationException("Division par zéro.");
+            throw new EvaluationException("Division by zero.");
 
         if (left.Kind == FletValueKind.Integer && right.Kind == FletValueKind.Integer)
         {
@@ -366,7 +366,7 @@ internal static class FletDebugExpressionEvaluator
             }
             catch (OverflowException)
             {
-                throw new EvaluationException("Dépassement de capacité entière.");
+                throw new EvaluationException("Integer arithmetic overflow.");
             }
         }
 
@@ -393,7 +393,7 @@ internal static class FletDebugExpressionEvaluator
         else if (left.Kind == FletValueKind.String && right.Kind == FletValueKind.String)
             order = string.CompareOrdinal(left.AsString(), right.AsString());
         else
-            throw new EvaluationException($"L'opérateur « {text} » ne compare pas ces valeurs.");
+            throw new EvaluationException($"Operator '{text}' cannot compare these values.");
 
         return operation switch
         {

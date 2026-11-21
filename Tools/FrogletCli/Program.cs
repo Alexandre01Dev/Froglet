@@ -18,7 +18,7 @@ const int inputErrorExitCode = 66;
 Console.OutputEncoding = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
 
 // `froglet debug` speaks the Debug Adapter Protocol on stdin/stdout: an editor starts it and drives a program on
-// the VM through it (breakpoints, stepping, variables). See Docs/guide, "Déboguer".
+// the VM through it (breakpoints, stepping, variables). See the "Debugging" page of Docs/guide.
 if (args.Length > 0 && args[0] == "debug")
 {
     if (args.Length > 1)

@@ -165,11 +165,11 @@ public sealed class DebuggerTests
 
         FletDebugEvaluation call = module.Evaluate("area(1, 2)");
         Assert.False(call.IsSuccess);
-        Assert.Contains("appels sont refusés", call.Error);
-        Assert.Contains("refusées", module.Evaluate("total = 3").Error);
-        Assert.Contains("refusé", module.Evaluate("counter.add(1)").Error);
-        Assert.Contains("n'existe pas", area.Evaluate("missing").Error);
-        Assert.Contains("hors de la liste", module.Evaluate("numbers[7]").Error);
+        Assert.Contains("Calls are not allowed", call.Error);
+        Assert.Contains("Assignments are not allowed", module.Evaluate("total = 3").Error);
+        Assert.Contains("not allowed", module.Evaluate("counter.add(1)").Error);
+        Assert.Contains("does not exist", area.Evaluate("missing").Error);
+        Assert.Contains("outside the list", module.Evaluate("numbers[7]").Error);
 
         // Nothing above ran: the program finishes with the state it would have had anyway.
         harness.Debugger.Continue();
@@ -263,7 +263,7 @@ public sealed class DebuggerTests
             debugger.SetBreakpoints(SourcePath,
             [
                 new FletBreakpointRequest(3, Condition: "i == 7"),
-                new FletBreakpointRequest(5, LogMessage: "somme = {sum}")
+                new FletBreakpointRequest(5, LogMessage: "sum = {sum}")
             ]));
 
         FletDebugStop stop = harness.NextStop();
@@ -271,7 +271,7 @@ public sealed class DebuggerTests
         Assert.Equal("21", stop.Frames[0].Evaluate("sum").Value!.Value);
         harness.Debugger.Continue();
         Assert.True(harness.Finish().IsSuccess);
-        Assert.Equal(["somme = 45\n"], harness.DebuggerOutput);
+        Assert.Equal(["sum = 45\n"], harness.DebuggerOutput);
 
         using DebugHarness counted = DebugHarness.Start(source, debugger =>
             debugger.SetBreakpoints(SourcePath, [new FletBreakpointRequest(3, HitCondition: ">= 9")]));
@@ -352,7 +352,7 @@ public sealed class DebuggerTests
             debugger.SetBreakpoints(SourcePath, [new FletBreakpointRequest(4)]));
 
         FletDebugStop stop = harness.NextStop();
-        Assert.Equal("fonction anonyme", stop.Frames[0].FunctionName);
+        Assert.Equal("anonymous function", stop.Frames[0].FunctionName);
         Assert.Equal(["value=10", "step=2", "bonus=1"],
             stop.Frames[0].GetLocals().Select(local => $"{local.Name}={local.Value}"));
         Assert.Equal("13", stop.Frames[0].Evaluate("value + step + bonus").Value!.Value);

@@ -24,10 +24,6 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
     private long _nextObjectIdentity = 1;
     private long _objectHandleGeneration = 1;
     private long _activeInstructionBudget;
-    // The dispatch loop compares the executed count against this one field per instruction. Without a debugger it
-    // is the instruction budget, so the loop pays exactly the comparison it always paid; with one attached it is
-    // zero, so every instruction takes the trap (OnInstructionTrap), which checks the budget and then the debugger.
-    private long _instructionTrap;
     private long _executedInstructionCount;
     private FletValue? _unhandledErrorValue;
     private bool _isInitialized;
@@ -1182,9 +1178,8 @@ public sealed partial class FletVirtualMachine : IFletRuntimeExports, IFletObjec
             throw new InvalidOperationException("The Froglet VM is already executing.");
         Volatile.Write(ref _executionThreadId, Environment.CurrentManagedThreadId);
         _activeInstructionBudget = options.InstructionBudget;
-        _instructionTrap = _debugger is null ? options.InstructionBudget : 0;
         _executedInstructionCount = 0;
-        _debugger?.OnExecutionStarted();
+        ArmInstructionTrap();
     }
 
     private void EndExecution()

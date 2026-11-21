@@ -95,7 +95,7 @@ public sealed class FletDebugFrame
     /// <summary>Position in the stack, 0 for the innermost frame.</summary>
     public int Index { get; }
 
-    /// <summary>The function, as the source names it (<c>Counter.add</c>, <c>fonction anonyme</c>, <c>(module)</c>).</summary>
+    /// <summary>The function, as the source names it (<c>Counter.add</c>, <c>anonymous function</c>, <c>(module)</c>).</summary>
     public string FunctionName { get; }
 
     /// <summary>True for the module's top-level code.</summary>
@@ -255,7 +255,7 @@ public sealed class FletDebugFrame
     internal static string DisplayFunctionName(string name)
     {
         if (name.StartsWith("$lambda:", StringComparison.Ordinal))
-            return "fonction anonyme";
+            return "anonymous function";
         if (name.StartsWith("$local:", StringComparison.Ordinal))
         {
             int separator = name.IndexOf(':', "$local:".Length);
