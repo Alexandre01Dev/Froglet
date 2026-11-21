@@ -1503,6 +1503,19 @@ static inline FrogletValue froglet_map_new(const FrogletMapDef *definition, Frog
     return value;
 }
 
+/*
+ * Reading a map out of a dynamic value: the kind and the definition are checked, as froglet_unbox_i64 checks
+ * an Int, and the value itself is the map, borrowed from the slot it was read from.
+ */
+static inline FrogletValue froglet_expect_map(FrogletValue value, const FrogletMapDef *definition,
+        FrogletStatus *status) {
+    if (value.kind != FROGLET_MAP || ((const FrogletMap *)value.payload.reference)->definition != definition) {
+        froglet_fail(status, FROGLET_KIND_MISMATCH, "A Froglet value of the wrong kind reached a typed slot.");
+        return froglet_null();
+    }
+    return value;
+}
+
 /* Moves the version on, wrapping as .NET's unchecked Version++ does. */
 static inline void froglet_map_touch(FrogletMap *map) {
     map->version = (int32_t)((uint32_t)map->version + 1u);

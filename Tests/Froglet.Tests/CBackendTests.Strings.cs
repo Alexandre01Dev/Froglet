@@ -485,6 +485,16 @@ public sealed partial class CBackendTests
             return checksum + m.length;
         }
         """, 2)]
+    // A remove whose answer is dropped, and the only Bool of its function.
+    [InlineData("""
+        fun kernel(iterations: Int): Int {
+            Map<String, Int> m = { "a": 1, "b": 2 };
+            m.remove("a");
+            Map loose = { a: 1 };
+            loose.remove("a");
+            return m.length * 10 + loose.length + iterations;
+        }
+        """, 3)]
     public void MapsGiveTheVirtualMachinesAnswerNatively(string source, long argument) =>
         AssertNativeMatchesVirtualMachine(source, argument);
 
@@ -846,6 +856,67 @@ public sealed partial class CBackendTests
         Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
         string native = BuildAndRun(compiler, emitted, 3);
         Assert.Equal(output.ToString().ReplaceLineEndings("\n") + "ok 3", native.ReplaceLineEndings("\n"));
+    }
+
+    [Theory]
+    // A bare Map held by a global: a whole program keeps its globals as dynamic values, and reads it back as
+    // the Map it was declared.
+    [InlineData("""
+        Map values = { frog: 1 };
+        print(values);
+        values["toad"] = "green";
+        values[3] = 4.5;
+        print(values, values["frog"]);
+        fun grow(): Int {
+            values[true] = "yes";
+            return values.length;
+        }
+        Int result = grow() * 10 + values.length;
+        print(values);
+        """)]
+    [InlineData("""
+        Map values = { frog: 1 };
+        values.remove("frog");
+        Int result = values.length;
+        print(values);
+        """)]
+    public void AProgramsGlobalBareMapGivesTheVirtualMachinesAnswer(string source)
+    {
+        if (FindCCompiler() is not { } compiler)
+            return;
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(source, "program.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        BytecodeModule module = compilation.Module!;
+        FletVirtualMachine machine = new(module, host);
+        FletExecutionResult execution = machine.Execute();
+        Assert.True(execution.IsSuccess, execution.Error?.ToString());
+        Assert.True(machine.TryGetGlobal("result", out FletValue result));
+
+        FletCCompilationResult emitted = new FletCCompiler(module, Host).CompileProgram();
+        Assert.True(emitted.IsSuccess, emitted.FailureReason?.ToString());
+        string native = BuildAndRunProgram(compiler, emitted, module.GlobalNames.ToList().IndexOf("result"));
+        Assert.Equal(output.ToString().ReplaceLineEndings("\n") + $"ok {result.AsInteger()}",
+            native.ReplaceLineEndings("\n"));
+    }
+
+    [Fact]
+    public void ATypedMapReadAsABareMapIsRefused()
+    {
+        // The virtual machine accepts any map as a Map; natively a Map<Int, Int> stores its entries as scalars,
+        // so reading it as a map of dynamic values would be wrong, and the program is refused.
+        FletCompilationResult compilation = FletCompilation.Create("""
+            Map<Int, Int> typed = {1: 2};
+            Map values = typed;
+            Int result = values.length;
+            """, "program.flet").Compile(Host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletCCompilationResult emitted = new FletCCompiler(compilation.Module!, Host).CompileProgram();
+        Assert.False(emitted.IsSuccess);
+        Assert.Equal("FLETC1512", emitted.FailureReason!.Code);
     }
 
     [Theory]

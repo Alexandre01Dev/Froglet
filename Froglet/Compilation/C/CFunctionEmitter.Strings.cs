@@ -614,8 +614,11 @@ internal sealed partial class CFunctionEmitter
 
     /// <summary>Whether a conversion reads a String out of a dynamic slot, which checks the kind and can fail.</summary>
     private bool IsCheckedTextConversion(IlValueType source, IlValueType target) =>
-        target.IsString && !source.IsString && !source.IsNull &&
-        CValueModel.TryGetCType(module, source) == "FrogletValue";
+        (target.IsString && !source.IsString && !source.IsNull &&
+         CValueModel.TryGetCType(module, source) == "FrogletValue") ||
+        (CValueModel.TryGetMapLayout(module, target.DynamicTypeName) is not null &&
+         CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is null && !source.IsNull &&
+         CValueModel.TryGetCType(module, source) == "FrogletValue");
 
     /// <summary>
     /// A conversion into a String or a map, or null when neither is involved. Both are dynamic values
@@ -643,9 +646,22 @@ internal sealed partial class CFunctionEmitter
 
         if (CValueModel.TryGetMapLayout(module, target.DynamicTypeName) is { } targetMap)
         {
-            if (CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is { } sourceMap &&
-                sourceMap.DefinitionName == targetMap.DefinitionName)
+            if (CValueModel.TryGetMapLayout(module, source.DynamicTypeName) is { } sourceMap)
+            {
+                if (sourceMap.DefinitionName == targetMap.DefinitionName)
+                    return true;
+                reason = UnsupportedMap($"a conversion from '{source.DisplayName}' to '{target.DisplayName}'");
+                return false;
+            }
+            // A dynamic value read as a map — a global, which a whole program holds as a dynamic value. Every
+            // store of a map of another layout into a slot of this type was refused where it was made, so the
+            // check, like reading an Int out of a dynamic value, only fails on a compiler bug: FLET9031.
+            if (CValueModel.TryGetCType(module, source) == "FrogletValue" && !source.IsNull && !source.IsString)
+            {
+                UseMap(targetMap);
+                converted = $"froglet_expect_map({expression}, &{targetMap.DefinitionName}, status)";
                 return true;
+            }
             reason = UnsupportedMap($"a conversion from '{source.DisplayName}' to '{target.DisplayName}'");
             return false;
         }

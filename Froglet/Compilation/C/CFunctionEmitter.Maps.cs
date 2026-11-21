@@ -29,8 +29,8 @@ internal sealed partial class CFunctionEmitter
 
     private static FletCFallbackReason UnsupportedMap(string where) => new(
         "FLETC1512",
-        $"The C backend does not emit {where}: its maps hold Int or String keys and Int, Float, Bool or String " +
-        "values, stored by type.");
+        $"The C backend does not emit {where}: its maps store keys and values by their declared type, so a map " +
+        "of one type cannot be read as a map of another.");
 
     private bool TryGetMapAt(FlowState state, int depth, out CValueModel.MapLayout? layout)
     {
@@ -535,9 +535,17 @@ internal sealed partial class CFunctionEmitter
                     return false;
                 _mapLookups.Clear();
                 ForgetSlot(receiver);
-                return TryStore(index, receiver,
-                    $"froglet_map_remove({MapOf(map!)}, {FindCall(map!, layout, key)})", BooleanType, owned: false,
-                    out reason);
+                string remove = $"froglet_map_remove({MapOf(map!)}, {FindCall(map!, layout, key)})";
+                // A remove whose answer is dropped — `values.remove(key);` — is a statement: a Bool slot set and
+                // never read is what -Werror rejects. The Pop that follows reads nothing, so the slot is left as
+                // it is: still holding the receiver, owned or lent exactly as before, for the epilogue.
+                if (index + 1 < typed.EndPoint && !_labels.Contains(index + 1) &&
+                    module.Instructions[index + 1].OpCode == OpCode.Pop)
+                {
+                    _body.Append("    (void)").Append(remove).AppendLine(";");
+                    return true;
+                }
+                return TryStore(index, receiver, remove, BooleanType, owned: false, out reason);
             }
 
             case ("clear", 0):
