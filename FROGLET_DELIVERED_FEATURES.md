@@ -135,6 +135,21 @@ Primary evidence: `Froglet/Lexing`, `Froglet/Parsing`, `Froglet/Syntax`, `Frogle
   `popBack`, `front`, `back`, `length`, `clear`, negative indexing and front-to-back iteration
 - [x] `PriorityQueue<T>`: binary min-heap with `push(item, priority)`, `pop`, `peek`, `length` and `clear`; equal
   priorities pop in push order; not iterable (FLET1219)
+- [x] Map and Set on a compact ordered hash table with Swiss-table probing (`Vector128` group matching): 80 bytes per
+  Map entry instead of 125, constant-time removal, insertion-ordered iteration
+- [x] `PersistentList<T>` (32-way trie with a tail) and `PersistentMap<K, V>` (canonical CHAMP trie): immutable values
+  with structural sharing, structural equality and hashing, usable in records and as Map keys, covariant in their
+  elements or values, built empty or from a source; FLET1259 for an indexed write or a dropped update
+- [x] `SortedSet<T>` and `SortedMap<K, V>` on an in-memory B+tree (64 keys per node, linked leaves, subtree counts):
+  ordered iteration, `first`/`last`, `floor`/`ceiling` and `range(from, to)`; number or String keys, compared exactly;
+  FLET1249 for a key type that cannot be ordered and FLET2508 for such a key at run time
+- [x] `SlotMap<T>`: generational Int handles (never 0), O(1) insert, get, set and remove by handle, stale handles
+  detected (FLET2509 when indexed), slots retired before their generation wraps, dense iteration and `handleAt`
+- [x] The collections under A7 generics: construction with inferred type arguments (`Set()`, `PersistentList(xs)`),
+  generic functions over them on VM and IL, contracts erased to the collection's kind, and if/match joins that keep
+  the mutable collections invariant
+- [x] Deterministic value hashing (`FletHashing`): a value hashes the same in every process, so a hash-ordered
+  PersistentMap iterates identically on every run
 - [x] Allocation-free `Optional<T>` view over nullable values
 
 Primary evidence: `Froglet/Compilation/BytecodeCompiler.cs`, `Froglet/StandardLibrary`,

@@ -452,8 +452,10 @@ internal sealed partial class CFunctionEmitter(
             // lent from the steady local when they are emitted, which may turn out to be none of them; and a
             // loan may be consumed by an operation that reads the list from registers instead, such as an
             // append loop's add.
+            // An Error local too: a finally keeps the pending error in one and rethrows from the caught-error
+            // stack instead, so nothing reads it back.
             bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' && char.IsAsciiDigit(name[1])) ||
-                name.StartsWith("flet_count", StringComparison.Ordinal) ||
+                name.StartsWith("flet_count", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
                 // A virtual list's elements are written once each, and the program may read only some.
                 name.StartsWith("vl", StringComparison.Ordinal);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
@@ -471,7 +473,7 @@ internal sealed partial class CFunctionEmitter(
             if (!TryGetCType(typed.ReturnType, "return type", out string? returnType, out reason))
                 return false;
             builder.Append("    ").Append(returnType).Append(' ').Append(ResultName)
-                .AppendLine(returnType == "FrogletValue" ? " = froglet_null();" : " = 0;");
+                .AppendLine(returnType == "FrogletValue" ? " = froglet_null();" : IsStructType(returnType!) ? " = {0};" : " = 0;");
         }
 
         builder.AppendLine();
@@ -535,7 +537,10 @@ internal sealed partial class CFunctionEmitter(
         for (int index = _function.EntryPoint; index < typed.EndPoint; index++)
         {
             Instruction instruction = module.Instructions[index];
-            if (instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse)
+            // A jump the lowering proved unreachable is never emitted, so its target would be a label nothing
+            // jumps to — which -Werror rejects. Code after a `return` inside a catch block is the common case.
+            if (instruction.OpCode is OpCode.Jump or OpCode.JumpIfFalse &&
+                typed.States[index - _function.EntryPoint] is not null)
                 _labels.Add(instruction.Operand);
         }
     }
@@ -582,7 +587,7 @@ internal sealed partial class CFunctionEmitter(
 
             if (_fused.Contains(index))
                 continue;
-            if (!TryEmitInstruction(index, module.Instructions[index], state, out reason))
+            if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
                 return false;
             if (module.Instructions[index].OpCode is OpCode.Jump or OpCode.Return)
                 _reachable = false;
@@ -2805,6 +2810,12 @@ internal sealed partial class CFunctionEmitter(
             return false;
         if (string.Equals(from, to, StringComparison.Ordinal))
             return true;
+        // Enums and Results as value structs: CFunctionEmitter.SumTypes.cs.
+        if (TryConvertSumType(expression, from, to, out string? sum, out reason) is { } handled)
+        {
+            converted = sum;
+            return handled;
+        }
 
         if (to == "FrogletValue")
         {

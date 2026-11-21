@@ -345,12 +345,14 @@ script yet.
 
 #### 2.7.1 Record and enum acyclicity
 
-**Rule.** The structural graph formed by record fields and enum payloads is acyclic. A structural cycle is not
-constructible by any Froglet program.
+**Rule.** The structural graph formed by record fields, enum payloads and the contents of the persistent collections
+is acyclic. A structural cycle is not constructible by any Froglet program.
 
-**Cause.** Structural traversal of a value follows record fields and enum payloads **and nothing else**. A child of
-any other kind — `List`, `Map`, a class instance, a function value — is compared, hashed and traversed as a
-*reference identity*, never entered. Traversal therefore never crosses a mutable container, so it can never come
+**Cause.** Structural traversal of a value follows record fields, enum payloads and the elements of a
+`PersistentList` or the entries of a `PersistentMap`, **and nothing else**. All four are immutable values built from
+values that already existed, so following them cannot come back to where it started. A child of any other kind —
+`List`, `Map`, `Set`, `Deque`, `PriorityQueue`, a class instance, a function value — is compared, hashed and traversed
+as a *reference identity*, never entered. Traversal therefore never crosses a mutable container, so it can never come
 back out through one. Record fields and enum payloads are themselves fixed at construction from values that already
 exist, which rules out a direct self-reference.
 
@@ -512,6 +514,11 @@ always enforced at runtime when a dynamic value crosses an annotated boundary.
 | `Set<T>` | mutable insertion-ordered hash set | `Set<String>()` |
 | `Deque<T>` | mutable double-ended queue (also the queue) | `Deque<Int>()` |
 | `PriorityQueue<T>` | mutable min-heap keyed by a numeric priority | `PriorityQueue<Job>()` |
+| `PersistentList<T>` | immutable list value with structural sharing | `PersistentList<Int>([1, 2])` |
+| `PersistentMap<K, V>` | immutable map value with structural sharing | `PersistentMap<String, Int>({hp: 3})` |
+| `SortedSet<T>` | mutable set kept in order (B+tree) | `SortedSet<Int>()` |
+| `SortedMap<K, V>` | mutable map ordered by key (B+tree) | `SortedMap<Int, String>()` |
+| `SlotMap<T>` | mutable slot map with generational handles | `SlotMap<Enemy>()` |
 | `Optional<T>` | allocation-free explicit view of `T?` | `Optional<Int>(42)` |
 | `Function` | Froglet or native function | `update` |
 | `NativeObject` | explicitly exposed C# object | `Window(...)` |
@@ -751,6 +758,65 @@ without an initializer, and identity equality. None has a literal: `{}` is alrea
   priorities pop in the order they were pushed, so the pop order is deterministic. A NaN or non-numeric priority
   produces `FLET3002`. A PriorityQueue is not iterable (`FLET1219`): its storage order is not its pop order.
 
+Two further collections are **persistent**: immutable values whose updates return a new collection and share every
+unchanged part with the old one, so keeping old versions (an undo history, a replay, a snapshot per frame) costs only
+what changed.
+
+- `PersistentList<T>` is a 32-way trie with a tail (Clojure's persistent vector). It reads `length`, `last`, indexes
+  (negative included, `FLET2501` out of range) and iterates in order; `add(value)`, `set(index, value)` and
+  `removeLast()` return a new list. `contains` searches it.
+- `PersistentMap<K, V>` is a hash array mapped trie in the canonical CHAMP layout. It reads `length`, `containsKey`,
+  `get(key)` (`V?`), `get(key, fallback)` and `map[key]` (`FLET2502` when missing), and iterates its keys;
+  `set(key, value)` and `remove(key)` return a new map. Keys compare and hash as Map keys do. It iterates in an order
+  fixed by its keys' hashes, not by insertion; value hashes are deterministic, so that order is the same in every
+  run, except for Function and Error keys, which hash by identity.
+
+Both are built empty with `PersistentList<T>()` / `PersistentMap<K, V>()`, or from a source:
+`PersistentList<T>(source)` copies a List, Set, Deque or PersistentList, and `PersistentMap<K, V>(source)` a Map or
+PersistentMap. A declaration without an initializer holds the shared empty value. They are values, unlike every other
+collection: two with equal contents are equal (`==`) and hash alike, they can be record fields and Map keys, and an
+immutable record holding one stays a value. Because nothing can write into them they are covariant where no
+conversion is needed — a `PersistentList<Int>` is a `PersistentList<Number>` or a `PersistentList<Any>`, and a
+`PersistentMap<K, Int>` a `PersistentMap<K, Number>` — while concrete numeric widening (`Int` to `Float`) and a map's
+key type stay exact. An indexed write into one, and an update whose result is dropped (`list.add(3);` changes
+nothing), are `FLET1259`.
+
+Two more mutable collections keep their keys **in order**, on an in-memory B+tree whose nodes hold 64 keys each:
+
+- `SortedSet<T>` has `length`, `first`, `last`, `add`, `remove`, `contains`, `floor(value)`, `ceiling(value)`,
+  `range(from, to)` and `clear`, and iterates in ascending order.
+- `SortedMap<K, V>` has `length`, `first`, `last` (keys), `containsKey`, `get`, `set`, `remove`, `floor(key)`,
+  `ceiling(key)`, `range(from, to)` and `clear`, reads and writes `map[key]` like a Map, and iterates its keys in
+  ascending order.
+
+`floor` returns the greatest key not above its argument and `ceiling` the least key not below it, or `null`.
+`range(from, to)` returns the keys from `from` inclusive to `to` exclusive as a `PersistentList`. Keys are all numbers
+or all Strings: numbers compare exactly (an Int and a Float by value, so `2^53 + 1` stays above `2^53.0`), Strings
+ordinally. A key type that cannot be ordered is `FLET1249` (a type parameter, a newtype or `Any` is checked when a key
+arrives); at run time a NaN, a non-number non-String, or a key of the other kind is `FLET2508`. `first` and `last` on
+an empty collection are `FLET2507`. Both are identity values and invariant in their type arguments, like Map.
+
+`SlotMap<T>` is the game-engine standard for things that are created and destroyed while other code holds on to them.
+`insert(value)` returns a **handle**, an `Int` that is never `0`; `get(handle)` (`T?`), `contains`, `set(handle,
+value)` and `remove(handle)` are O(1), and `slots[handle]` reads or writes like a Map key. Removing a value bumps its
+slot's generation, so every handle to it is from then on **stale**: `get` returns `null`, `contains`, `set` and
+`remove` return `false`, and `slots[handle]` is `FLET2509`, instead of silently reaching whatever value reuses the slot.
+A slot whose generation would wrap is retired, so a stale handle never comes back. Values live in one dense array:
+`for (value in slots)` walks it with no holes, and `handleAt(i)` is the handle of the i-th value. Removal moves the
+last value into the hole, so iteration order is insertion order only until the first removal. `insert` and `clear`
+are forbidden in real-time callbacks; every other member, removal included, is allowed.
+
+They are not the planned `ReadList<T>` / `ReadMap<K, V>`: those are read-only *views* of a mutable List or Map, which
+the owner can still change underneath, and which compare by identity. A persistent collection is a value that
+nobody can change.
+
+Every collection in this section can be constructed without writing its type arguments, the way §16.4 instantiates
+generics: `Set()`, `SortedMap()`, `PersistentList(scores)`. The arguments come from the source when there is one
+(`PersistentList([1, 2])` is a `PersistentList<Int>`), else from the type the context expects
+(`Set<Int> seen = Set()`), else the construction is the bare gradual form, as an empty List literal is `List<Any>`.
+Generic functions take and return them like any other type (`fun drain<T>(queue: Deque<T>): List<T>`), and their
+runtime contracts keep only the collection's kind.
+
 `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, and `last` produce `FLET2507` on an empty collection. Element
 arguments are checked against `T` with `FLET1226`, and every member that returns an element returns `T`. The native C
 backend does not emit these collections yet and refuses a function that uses one with a `FLETC15xx` reason.
@@ -759,11 +825,30 @@ Linked lists are deliberately absent. A contiguous array beats a linked list for
 update on current hardware, and under the reference-counted native memory model a doubly linked list forms cycles
 that leak while freeing a long chain recurses.
 
+The cost of every operation, the memory each collection keeps per element, and when to choose which are in
+[`Docs/collections.md`](Docs/collections.md). In brief (*n* elements, *k* returned):
+
+| Collection | Read / lookup | Insert | Remove | Iterate | Bytes per element |
+|---|---|---|---|---|---:|
+| `List<T>` | O(1) index | O(1) amortised at the end | O(1) `pop`, O(n) `removeAt` | O(n) | 25 |
+| `Map<K, V>` | O(1) expected | O(1) amortised | O(1) amortised | O(n), insertion order | 69 |
+| `Set<T>` | O(1) expected | O(1) amortised | O(1) amortised | O(n), insertion order | 52 |
+| `Deque<T>` | O(1) ends and index | O(1) amortised at both ends | O(1) at both ends | O(n) | 25 |
+| `PriorityQueue<T>` | O(1) `peek` | O(log n) | O(log n) `pop` | — | 42 |
+| `SortedMap<K, V>` / `SortedSet<T>` | O(log n), `floor`, `ceiling`; O(1) `first`, `last` | O(log n) | O(log n) | O(n), ascending; `range` O(log n + k) | 68 / 37 |
+| `SlotMap<T>` | O(1) by handle | O(1) amortised | O(1) by handle | O(n), dense | 42 |
+| `PersistentList<T>` | O(log₃₂ n) index, O(1) `last` | O(1) amortised, returns a new list | O(1) amortised `removeLast` | O(n) | 25 |
+| `PersistentMap<K, V>` | O(log₃₂ n) | O(log₃₂ n), returns a new map | O(log₃₂ n) | O(n), hash order | 71 |
+
 Collection literals, collection construction, and declarations that default to an empty collection allocate and are
-forbidden in real-time callbacks. List and Deque indexed replacement is allocation-free; Map insertion and every
+forbidden in real-time callbacks. List and Deque indexed replacement allocates nothing in the collection (the virtual machine currently allocates a
+small reference cell per indexed write, a known defect; `map.set` and the other methods do not); Map insertion and every
 growing operation (`add`, `pushFront`, `pushBack`, `push`) remain forbidden there, while reading and shrinking members
 (`contains`, `pop`, `popFront`, `popBack`, `peek`, `front`, `back`, `last`, `length`) are real-time safe. `remove` and
-`clear` keep the List/Map rule and are not. The reference implementation supports allocation-free iteration with
+`clear` keep the List/Map rule and are not. Every persistent update allocates a new version and is forbidden there; a
+persistent collection's reads, iteration, and an empty one declared without an initializer are allowed. A sorted
+collection's `add`, `set`, `map[key] = value` and `range` may allocate and are forbidden; its `contains`,
+`containsKey`, `get`, `first`, `last`, `floor`, `ceiling`, `length` and iteration are allowed. The reference implementation supports allocation-free iteration with
 `for (item in list)`, `for (key in map)`, `for (value in set)`, and `for (item in deque)`. Maps yield keys and Sets
 values in insertion order. A collection is evaluated once before iteration, and structural or value mutation during
 iteration produces `FLET2504`.
@@ -2331,8 +2416,10 @@ Generic enums take their arguments from the payload or the context only.
 
 **Variance.** Records and enums are immutable, so every generic record or enum is covariant in each argument:
 `Tree<Int>` is assignable to `Tree<Number>` and `Pair<Int, String>` to `Pair<Number, String?>`, never the reverse.
-`List<T>` and `Map<K, V>` stay invariant. `if` and `match` arms of two instances of one generic record or enum join
-argument by argument.
+`List<T>` and `Map<K, V>` stay invariant, as do the other mutable collections (`Set`, `Deque`, `PriorityQueue`,
+`SortedSet`, `SortedMap`); `PersistentList<T>` and `PersistentMap<K, V>` are covariant in their elements and values
+(§8). `if` and `match` arms of two instances of one generic record or enum, or of one persistent collection, join
+argument by argument; two different instantiations of a mutable collection do not join.
 
 **Erasure.** Generics exist only in the checker. In every runtime contract — a parameter or return check, a record field,
 an enum payload, a local's declared type — a type parameter becomes `Any?`, a generic record or enum keeps only its

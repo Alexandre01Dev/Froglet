@@ -29,6 +29,7 @@ const {
   inferUnambiguousAnnotation
 } = require("./froglet-symbols");
 const lspClient = require("./froglet-lsp-client");
+const frogletDebug = require("./froglet-debug");
 
 /**
  * Le serveur de langage porte-t-il déjà cette responsabilité ?
@@ -71,6 +72,9 @@ function activate(context) {
   lspClient.start(context, lspOutput).catch((error) => {
     lspOutput.appendLine(`froglet-lsp : démarrage impossible — ${error.message}`);
   });
+
+  // The debugger: `froglet debug` drives the program on the VM; see src/froglet-debug.js.
+  frogletDebug.register(context, lspClient.readLoginShellPath);
 
   const moduleDiagnosticState = createDiagnosticRefreshState();
   const runFileCommand = vscode.commands.registerCommand("froglet.runFile", () => runFrogletFile());

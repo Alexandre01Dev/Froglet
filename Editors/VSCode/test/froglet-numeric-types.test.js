@@ -54,3 +54,15 @@ test("nullable type references remain recursive and preserve list element nullab
     { kind: "identifier", text: "Null" }, { kind: "punctuation", text: "?" }
   ], 0).invalid, true);
 });
+
+test("collections are invariant, except a persistent collection's elements and values", () => {
+  const { isTypeAssignable } = require("../src/froglet-types");
+  assert.equal(isTypeAssignable("Set<Int>", "Set<Int>"), true);
+  assert.equal(isTypeAssignable("Set<Int>", "Set<Number>"), false);
+  assert.equal(isTypeAssignable("Set<Int>", "Deque<Int>"), false);
+  assert.equal(isTypeAssignable("PersistentList<Int>", "PersistentList<Number>"), true);
+  assert.equal(isTypeAssignable("PersistentList<Int>", "PersistentList<Float>"), false);
+  assert.equal(isTypeAssignable("PersistentMap<String, Int>", "PersistentMap<String, Number>"), true);
+  assert.equal(isTypeAssignable("PersistentMap<String, Int>", "PersistentMap<Any, Int>"), false);
+  assert.equal(isTypeAssignable("PersistentList<Int>", "List<Int>"), false);
+});

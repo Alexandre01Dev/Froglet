@@ -1,0 +1,4 @@
+now PersistentList[x, o, x, o] 2 2
+undo twice PersistentList[x, o, ., .]
+first untouched PersistentList[., ., ., .] 0
+same as rebuilt true

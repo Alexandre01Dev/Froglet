@@ -51,6 +51,11 @@ public sealed class StandardFletModule : IFletModule
         RegisterSetMembers(module);
         RegisterDequeMembers(module);
         RegisterPriorityQueueMembers(module);
+        RegisterPersistentListMembers(module);
+        RegisterPersistentMapMembers(module);
+        RegisterSortedSetMembers(module);
+        RegisterSortedMapMembers(module);
+        RegisterSlotMapMembers(module);
         RegisterErrorMembers(module);
     }
 
@@ -202,6 +207,153 @@ public sealed class StandardFletModule : IFletModule
                 FletTypeFacts.Any));
         module.NativeMethod(FletTypeFacts.PriorityQueue, "clear", 0, 0, PriorityQueueClear, false, false,
             Method("Removes every item from this PriorityQueue.", FletTypeFacts.Void));
+    }
+
+    private static void RegisterPersistentListMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.PersistentList, "length", PersistentListLength, true, false,
+            Property("Returns the number of values in this PersistentList.", FletTypeFacts.Int));
+        module.NativeProperty(FletTypeFacts.PersistentList, "last", PersistentListLast, true, false,
+            Property("Returns the last value. Fails on an empty PersistentList.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.PersistentList, "add", 1, 1, PersistentListAdd, false, true,
+            Method("Returns a new PersistentList with value appended; this one is unchanged.",
+                FletTypeFacts.PersistentList,
+                Parameter("value", FletTypeFacts.Any, "Value to append.")));
+        module.NativeMethod(FletTypeFacts.PersistentList, "set", 2, 2, PersistentListSet, false, true,
+            Method("Returns a new PersistentList with the value at index replaced; this one is unchanged.",
+                FletTypeFacts.PersistentList,
+                Parameter("index", FletTypeFacts.Int, "Zero-based index; negative counts from the end."),
+                Parameter("value", FletTypeFacts.Any, "Replacement value.")));
+        module.NativeMethod(FletTypeFacts.PersistentList, "removeLast", 0, 0, PersistentListRemoveLast, false, true,
+            Method("Returns a new PersistentList without its last value. Fails on an empty PersistentList.",
+                FletTypeFacts.PersistentList));
+        module.NativeMethod(FletTypeFacts.PersistentList, "contains", 1, 1, PersistentListContains, false, false,
+            Method("Returns whether this PersistentList contains value.", FletTypeFacts.Bool,
+                Parameter("value", FletTypeFacts.Any, "Value to find.")));
+    }
+
+    private static void RegisterPersistentMapMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.PersistentMap, "length", PersistentMapLength, true, false,
+            Property("Returns the number of entries in this PersistentMap.", FletTypeFacts.Int));
+        module.NativeMethod(FletTypeFacts.PersistentMap, "containsKey", 1, 1, PersistentMapContainsKey, true, false,
+            Method("Returns whether this PersistentMap contains key.", FletTypeFacts.Bool,
+                Parameter("key", FletTypeFacts.Any, "Key to find.")));
+        module.NativeMethod(FletTypeFacts.PersistentMap, "get", 1, 2, PersistentMapGet, true, false,
+            Method(
+                "Returns the value for key, an optional fallback, or null.",
+                FletTypeFacts.Any,
+                Parameter("key", FletTypeFacts.Any, "Key to read."),
+                Parameter("fallback", FletTypeFacts.Any, "Value used when missing.", isOptional: true)));
+        module.NativeMethod(FletTypeFacts.PersistentMap, "set", 2, 2, PersistentMapSet, false, true,
+            Method("Returns a new PersistentMap with key bound to value; this one is unchanged.",
+                FletTypeFacts.PersistentMap,
+                Parameter("key", FletTypeFacts.Any, "Key to store."),
+                Parameter("value", FletTypeFacts.Any, "Value to store.")));
+        module.NativeMethod(FletTypeFacts.PersistentMap, "remove", 1, 1, PersistentMapRemove, false, true,
+            Method("Returns a new PersistentMap without key; this one is unchanged.", FletTypeFacts.PersistentMap,
+                Parameter("key", FletTypeFacts.Any, "Key to remove.")));
+    }
+
+    private static void RegisterSortedSetMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.SortedSet, "length", SortedSetLength, true, false,
+            Property("Returns the number of values in this SortedSet.", FletTypeFacts.Int));
+        module.NativeProperty(FletTypeFacts.SortedSet, "first", SortedSetFirst, true, false,
+            Property("Returns the smallest value. Fails on an empty SortedSet.", FletTypeFacts.Any));
+        module.NativeProperty(FletTypeFacts.SortedSet, "last", SortedSetLast, true, false,
+            Property("Returns the largest value. Fails on an empty SortedSet.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.SortedSet, "add", 1, 1, SortedSetAdd, false, true,
+            Method("Adds value in order and returns whether it was absent. Values are all numbers or all Strings.",
+                FletTypeFacts.Bool,
+                Parameter("value", FletTypeFacts.Any, "Value to add.")));
+        module.NativeMethod(FletTypeFacts.SortedSet, "remove", 1, 1, SortedSetRemove, false, false,
+            Method("Removes value and returns whether it was present.", FletTypeFacts.Bool,
+                Parameter("value", FletTypeFacts.Any, "Value to remove.")));
+        module.NativeMethod(FletTypeFacts.SortedSet, "contains", 1, 1, SortedSetContains, true, false,
+            Method("Returns whether this SortedSet contains value.", FletTypeFacts.Bool,
+                Parameter("value", FletTypeFacts.Any, "Value to find.")));
+        module.NativeMethod(FletTypeFacts.SortedSet, "floor", 1, 1, SortedSetFloor, true, false,
+            Method("Returns the largest value not above value, or null.", FletTypeFacts.Any,
+                Parameter("value", FletTypeFacts.Any, "Upper bound, inclusive.")));
+        module.NativeMethod(FletTypeFacts.SortedSet, "ceiling", 1, 1, SortedSetCeiling, true, false,
+            Method("Returns the smallest value not below value, or null.", FletTypeFacts.Any,
+                Parameter("value", FletTypeFacts.Any, "Lower bound, inclusive.")));
+        module.NativeMethod(FletTypeFacts.SortedSet, "range", 2, 2, SortedSetRange, false, true,
+            Method("Returns the values from from, inclusive, to to, exclusive, in order.",
+                FletTypeFacts.PersistentList,
+                Parameter("from", FletTypeFacts.Any, "Lower bound, inclusive."),
+                Parameter("to", FletTypeFacts.Any, "Upper bound, exclusive.")));
+        module.NativeMethod(FletTypeFacts.SortedSet, "clear", 0, 0, SortedSetClear, false, false,
+            Method("Removes every value from this SortedSet.", FletTypeFacts.Void));
+    }
+
+    private static void RegisterSortedMapMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.SortedMap, "length", SortedMapLength, true, false,
+            Property("Returns the number of entries in this SortedMap.", FletTypeFacts.Int));
+        module.NativeProperty(FletTypeFacts.SortedMap, "first", SortedMapFirst, true, false,
+            Property("Returns the smallest key. Fails on an empty SortedMap.", FletTypeFacts.Any));
+        module.NativeProperty(FletTypeFacts.SortedMap, "last", SortedMapLast, true, false,
+            Property("Returns the largest key. Fails on an empty SortedMap.", FletTypeFacts.Any));
+        module.NativeMethod(FletTypeFacts.SortedMap, "containsKey", 1, 1, SortedMapContainsKey, true, false,
+            Method("Returns whether this SortedMap contains key.", FletTypeFacts.Bool,
+                Parameter("key", FletTypeFacts.Any, "Key to find.")));
+        module.NativeMethod(FletTypeFacts.SortedMap, "get", 1, 2, SortedMapGet, true, false,
+            Method(
+                "Returns the value for key, an optional fallback, or null.",
+                FletTypeFacts.Any,
+                Parameter("key", FletTypeFacts.Any, "Key to read."),
+                Parameter("fallback", FletTypeFacts.Any, "Value used when missing.", isOptional: true)));
+        module.NativeMethod(FletTypeFacts.SortedMap, "set", 2, 2, SortedMapSet, false, true,
+            Method("Stores a value for key, in key order, and returns the value. Keys are all numbers or all Strings.",
+                FletTypeFacts.Any,
+                Parameter("key", FletTypeFacts.Any, "Key to store."),
+                Parameter("value", FletTypeFacts.Any, "Value to store.")));
+        module.NativeMethod(FletTypeFacts.SortedMap, "remove", 1, 1, SortedMapRemove, false, false,
+            Method("Removes key and returns whether it existed.", FletTypeFacts.Bool,
+                Parameter("key", FletTypeFacts.Any, "Key to remove.")));
+        module.NativeMethod(FletTypeFacts.SortedMap, "floor", 1, 1, SortedMapFloor, true, false,
+            Method("Returns the largest key not above key, or null.", FletTypeFacts.Any,
+                Parameter("key", FletTypeFacts.Any, "Upper bound, inclusive.")));
+        module.NativeMethod(FletTypeFacts.SortedMap, "ceiling", 1, 1, SortedMapCeiling, true, false,
+            Method("Returns the smallest key not below key, or null.", FletTypeFacts.Any,
+                Parameter("key", FletTypeFacts.Any, "Lower bound, inclusive.")));
+        module.NativeMethod(FletTypeFacts.SortedMap, "range", 2, 2, SortedMapRange, false, true,
+            Method("Returns the keys from from, inclusive, to to, exclusive, in order.",
+                FletTypeFacts.PersistentList,
+                Parameter("from", FletTypeFacts.Any, "Lower bound, inclusive."),
+                Parameter("to", FletTypeFacts.Any, "Upper bound, exclusive.")));
+        module.NativeMethod(FletTypeFacts.SortedMap, "clear", 0, 0, SortedMapClear, false, false,
+            Method("Removes every entry from this SortedMap.", FletTypeFacts.Void));
+    }
+
+    private static void RegisterSlotMapMembers(FletModuleBuilder module)
+    {
+        module.NativeProperty(FletTypeFacts.SlotMap, "length", SlotMapLength, true, false,
+            Property("Returns the number of live values in this SlotMap.", FletTypeFacts.Int));
+        module.NativeMethod(FletTypeFacts.SlotMap, "insert", 1, 1, SlotMapInsert, false, true,
+            Method("Adds value and returns its handle, an Int that is never 0.", FletTypeFacts.Int,
+                Parameter("value", FletTypeFacts.Any, "Value to add.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "get", 1, 1, SlotMapGet, true, false,
+            Method("Returns the value a handle names, or null when the handle is stale.", FletTypeFacts.Any,
+                Parameter("handle", FletTypeFacts.Int, "Handle returned by insert.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "contains", 1, 1, SlotMapContains, true, false,
+            Method("Returns whether a handle still names a live value.", FletTypeFacts.Bool,
+                Parameter("handle", FletTypeFacts.Int, "Handle returned by insert.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "set", 2, 2, SlotMapSet, true, false,
+            Method("Replaces the value a handle names; returns false, changing nothing, when the handle is stale.",
+                FletTypeFacts.Bool,
+                Parameter("handle", FletTypeFacts.Int, "Handle returned by insert."),
+                Parameter("value", FletTypeFacts.Any, "Replacement value.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "remove", 1, 1, SlotMapRemove, true, false,
+            Method("Removes the value a handle names, in O(1), and returns whether it was live.", FletTypeFacts.Bool,
+                Parameter("handle", FletTypeFacts.Int, "Handle returned by insert.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "handleAt", 1, 1, SlotMapHandleAt, true, false,
+            Method("Returns the handle of the value at a position in iteration order.", FletTypeFacts.Int,
+                Parameter("index", FletTypeFacts.Int, "Zero-based position.")));
+        module.NativeMethod(FletTypeFacts.SlotMap, "clear", 0, 0, SlotMapClear, false, false,
+            Method("Removes every value; every handle given out so far becomes stale.", FletTypeFacts.Void));
     }
 
     private static void RegisterErrorMembers(FletModuleBuilder module)
@@ -466,6 +618,247 @@ public sealed class StandardFletModule : IFletModule
         arguments[0].AsPriorityQueue().Clear();
         return FletCallResult.Success(FletValue.Null);
     }
+
+    private static FletCallResult PersistentListLength(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsPersistentList().Count));
+
+    private static FletCallResult PersistentListLast(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletPersistentList list = arguments[0].AsPersistentList();
+        return list.Count == 0
+            ? Empty("last requires a non-empty PersistentList.")
+            : FletCallResult.Success(list.Last);
+    }
+
+    private static FletCallResult PersistentListAdd(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromPersistentList(arguments[0].AsPersistentList().Add(arguments[1])));
+
+    private static FletCallResult PersistentListSet(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletPersistentList list = arguments[0].AsPersistentList();
+        if (!TryListIndex(arguments[1], list.Count, out int index))
+            return FletCallResult.Failure("FLET2501", "PersistentList index must be an Int within bounds.");
+        return FletCallResult.Success(FletValue.FromPersistentList(list.Set(index, arguments[2])));
+    }
+
+    private static FletCallResult PersistentListRemoveLast(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        FletPersistentList list = arguments[0].AsPersistentList();
+        return list.Count == 0
+            ? Empty("removeLast() requires a non-empty PersistentList.")
+            : FletCallResult.Success(FletValue.FromPersistentList(list.RemoveLast()));
+    }
+
+    private static FletCallResult PersistentListContains(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsPersistentList().Contains(arguments[1])));
+
+    private static FletCallResult PersistentMapLength(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsPersistentMap().Count));
+
+    private static FletCallResult PersistentMapContainsKey(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsPersistentMap().ContainsKey(arguments[1])));
+
+    private static FletCallResult PersistentMapGet(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments)
+    {
+        if (arguments[0].AsPersistentMap().TryGetValue(arguments[1], out FletValue value))
+            return FletCallResult.Success(value);
+        return FletCallResult.Success(arguments.Length == 3 ? arguments[2] : FletValue.Null);
+    }
+
+    private static FletCallResult PersistentMapSet(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromPersistentMap(
+            arguments[0].AsPersistentMap().Set(arguments[1], arguments[2])));
+
+    private static FletCallResult PersistentMapRemove(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromPersistentMap(arguments[0].AsPersistentMap().Remove(arguments[1])));
+
+    private static FletCallResult SortedSetLength(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsSortedSet().Count));
+
+    private static FletCallResult SortedSetFirst(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletSortedSet set = arguments[0].AsSortedSet();
+        return set.Count == 0 ? Empty("first requires a non-empty SortedSet.") : FletCallResult.Success(set.First);
+    }
+
+    private static FletCallResult SortedSetLast(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletSortedSet set = arguments[0].AsSortedSet();
+        return set.Count == 0 ? Empty("last requires a non-empty SortedSet.") : FletCallResult.Success(set.Last);
+    }
+
+    private static FletCallResult SortedSetAdd(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletSortedSet set = arguments[0].AsSortedSet();
+        return set.TryAccept(arguments[1])
+            ? FletCallResult.Success(FletValue.FromBoolean(set.Add(arguments[1])))
+            : Unordered("SortedSet", arguments[1]);
+    }
+
+    private static FletCallResult SortedSetRemove(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsSortedSet().Remove(arguments[1])));
+
+    private static FletCallResult SortedSetContains(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsSortedSet().Contains(arguments[1])));
+
+    private static FletCallResult SortedSetFloor(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(arguments[0].AsSortedSet().TryFloor(arguments[1], out FletValue floor)
+            ? floor
+            : FletValue.Null);
+
+    private static FletCallResult SortedSetCeiling(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(arguments[0].AsSortedSet().TryCeiling(arguments[1], out FletValue ceiling)
+            ? ceiling
+            : FletValue.Null);
+
+    private static FletCallResult SortedSetRange(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        SortedRange(arguments[0].AsSortedSet(), "SortedSet", arguments[1], arguments[2]);
+
+    private static FletCallResult SortedSetClear(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsSortedSet().Clear();
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    private static FletCallResult SortedMapLength(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsSortedMap().Count));
+
+    private static FletCallResult SortedMapFirst(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletSortedMap map = arguments[0].AsSortedMap();
+        return map.Count == 0 ? Empty("first requires a non-empty SortedMap.") : FletCallResult.Success(map.First);
+    }
+
+    private static FletCallResult SortedMapLast(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletSortedMap map = arguments[0].AsSortedMap();
+        return map.Count == 0 ? Empty("last requires a non-empty SortedMap.") : FletCallResult.Success(map.Last);
+    }
+
+    private static FletCallResult SortedMapContainsKey(
+        ref FletCallContext context,
+        ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsSortedMap().ContainsKey(arguments[1])));
+
+    private static FletCallResult SortedMapGet(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        if (arguments[0].AsSortedMap().TryGetValue(arguments[1], out FletValue value))
+            return FletCallResult.Success(value);
+        return FletCallResult.Success(arguments.Length == 3 ? arguments[2] : FletValue.Null);
+    }
+
+    private static FletCallResult SortedMapSet(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletSortedMap map = arguments[0].AsSortedMap();
+        if (!map.TryAccept(arguments[1]))
+            return Unordered("SortedMap", arguments[1]);
+        map.Set(arguments[1], arguments[2]);
+        return FletCallResult.Success(arguments[2]);
+    }
+
+    private static FletCallResult SortedMapRemove(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[0].AsSortedMap().Remove(arguments[1])));
+
+    private static FletCallResult SortedMapFloor(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(arguments[0].AsSortedMap().TryFloor(arguments[1], out FletValue floor)
+            ? floor
+            : FletValue.Null);
+
+    private static FletCallResult SortedMapCeiling(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(arguments[0].AsSortedMap().TryCeiling(arguments[1], out FletValue ceiling)
+            ? ceiling
+            : FletValue.Null);
+
+    private static FletCallResult SortedMapRange(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        SortedRange(arguments[0].AsSortedMap(), "SortedMap", arguments[1], arguments[2]);
+
+    private static FletCallResult SortedMapClear(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsSortedMap().Clear();
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    // A range is returned as a PersistentList: a value of its own, which needs no identity from the runtime.
+    private static FletCallResult SortedRange<TPayload>(
+        FletSortedTable<TPayload> table,
+        string collectionName,
+        FletValue from,
+        FletValue to)
+    {
+        if (!FletKeyOrder.IsOrderable(from) || !FletKeyOrder.IsOrderable(to) ||
+            !FletKeyOrder.AreComparable(from, to) || table.Count > 0 && !table.TryAccept(from))
+        {
+            return FletCallResult.Failure("FLET2508",
+                $"A {collectionName} range needs two bounds of its own key kind, all numbers or all Strings.");
+        }
+        return FletCallResult.Success(FletValue.FromPersistentList(FletPersistentList.Create(table.Range(from, to))));
+    }
+
+    private static FletCallResult SlotMapLength(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsSlotMap().Count));
+
+    private static FletCallResult SlotMapInsert(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromInteger(arguments[0].AsSlotMap().Insert(arguments[1])));
+
+    private static FletCallResult SlotMapGet(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(arguments[1].Kind == FletValueKind.Integer &&
+            arguments[0].AsSlotMap().TryGet(arguments[1].AsInteger(), out FletValue value)
+                ? value
+                : FletValue.Null);
+
+    private static FletCallResult SlotMapContains(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[1].Kind == FletValueKind.Integer &&
+            arguments[0].AsSlotMap().Contains(arguments[1].AsInteger())));
+
+    private static FletCallResult SlotMapSet(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[1].Kind == FletValueKind.Integer &&
+            arguments[0].AsSlotMap().Set(arguments[1].AsInteger(), arguments[2])));
+
+    private static FletCallResult SlotMapRemove(ref FletCallContext context, ReadOnlySpan<FletValue> arguments) =>
+        FletCallResult.Success(FletValue.FromBoolean(arguments[1].Kind == FletValueKind.Integer &&
+            arguments[0].AsSlotMap().Remove(arguments[1].AsInteger())));
+
+    private static FletCallResult SlotMapHandleAt(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        FletSlotMap slots = arguments[0].AsSlotMap();
+        if (arguments[1].Kind != FletValueKind.Integer || (ulong)arguments[1].AsInteger() >= (ulong)slots.Count)
+            return FletCallResult.Failure("FLET2501", "handleAt index must be an Int within the SlotMap's length.");
+        return FletCallResult.Success(FletValue.FromInteger(slots.HandleAt((int)arguments[1].AsInteger())));
+    }
+
+    private static FletCallResult SlotMapClear(ref FletCallContext context, ReadOnlySpan<FletValue> arguments)
+    {
+        arguments[0].AsSlotMap().Clear();
+        return FletCallResult.Success(FletValue.Null);
+    }
+
+    /// <summary>FLET2508: a key a sorted collection cannot order with the keys it already holds.</summary>
+    private static FletCallResult Unordered(string collectionName, FletValue key) =>
+        FletCallResult.Failure("FLET2508",
+            $"A {collectionName} orders numbers or Strings, one kind per collection, and cannot hold " +
+            $"'{FletTypeFacts.GetTypeName(key)}' {key.ToDisplayString()} here.");
 
     /// <summary>FLET2507: reading or removing an end of an empty collection.</summary>
     private static FletCallResult Empty(string message) => FletCallResult.Failure("FLET2507", message);

@@ -66,6 +66,9 @@ internal abstract class FletObject
         FletFieldDefaultKind.EmptySet => owner.CreateEmptyCollection(FletValueKind.Set),
         FletFieldDefaultKind.EmptyDeque => owner.CreateEmptyCollection(FletValueKind.Deque),
         FletFieldDefaultKind.EmptyPriorityQueue => owner.CreateEmptyCollection(FletValueKind.PriorityQueue),
+        FletFieldDefaultKind.EmptySortedSet => owner.CreateEmptyCollection(FletValueKind.SortedSet),
+        FletFieldDefaultKind.EmptySortedMap => owner.CreateEmptyCollection(FletValueKind.SortedMap),
+        FletFieldDefaultKind.EmptySlotMap => owner.CreateEmptyCollection(FletValueKind.SlotMap),
         _ => field.DefaultValue
     };
 }
@@ -80,9 +83,10 @@ internal sealed class FletArrayObject : FletObject
     {
         Owner = owner;
         ClassDefinition = classDefinition;
-        _fields = new FletValue[classDefinition.Fields.Count];
+        IReadOnlyList<FletField> fields = classDefinition.Fields;
+        _fields = fields.Count == 0 ? [] : new FletValue[fields.Count];
         for (int index = 0; index < _fields.Length; index++)
-            _fields[index] = CreateFieldDefault(owner, classDefinition.Fields[index]);
+            _fields[index] = CreateFieldDefault(owner, fields[index]);
     }
 
     public override FletClass ClassDefinition { get; }

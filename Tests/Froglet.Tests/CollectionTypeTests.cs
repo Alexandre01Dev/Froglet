@@ -665,7 +665,7 @@ public sealed partial class CollectionTypeTests
     /// Runs a program on the VM and on the typed IL tier and holds both to the same output and error code. The
     /// IL tier must accept the program: these collections are not a reason for it to fall back.
     /// </summary>
-    private static void AssertSameOnVmAndIl(string source, string? expectedOutput, string? expectedErrorCode = null)
+    internal static void AssertSameOnVmAndIl(string source, string? expectedOutput, string? expectedErrorCode = null)
     {
         (string vmOutput, string? vmError) = RunOnVm(source);
         if (expectedOutput is not null)
@@ -677,7 +677,7 @@ public sealed partial class CollectionTypeTests
         Assert.Equal(vmError, ilError);
     }
 
-    private static (string Output, string? ErrorCode) RunOnVm(string source)
+    internal static (string Output, string? ErrorCode) RunOnVm(string source)
     {
         StringWriter output = new();
         FletHost host = CreateHost(output);
@@ -688,7 +688,7 @@ public sealed partial class CollectionTypeTests
         return (output.ToString().ReplaceLineEndings("\n"), result.Error?.Code);
     }
 
-    private static (string Output, string? ErrorCode) RunOnIl(string source)
+    internal static (string Output, string? ErrorCode) RunOnIl(string source)
     {
         StringWriter output = new();
         FletHost host = CreateHost(output);
@@ -713,7 +713,7 @@ public sealed partial class CollectionTypeTests
         return (output.ToString().ReplaceLineEndings("\n"), errorCode);
     }
 
-    private static long MeasureAllocatedBytes(Action action)
+    internal static long MeasureAllocatedBytes(Action action)
     {
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -723,20 +723,20 @@ public sealed partial class CollectionTypeTests
         return GC.GetAllocatedBytesForCurrentThread() - before;
     }
 
-    private static FletCompilationResult Compile(string source) =>
+    internal static FletCompilationResult Compile(string source) =>
         FletCompilation.Create(source, "collections.flet").Compile(CreateHost(TextWriter.Null));
 
-    private static FletCompilationResult CompileWithGame(string source) =>
+    internal static FletCompilationResult CompileWithGame(string source) =>
         FletCompilation.Create(source, "collections.flet").Compile(new FletHostBuilder()
             .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
             .AddModule(new TestGameFletModule())
             .Build());
 
-    private static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
+    internal static FletHost CreateHost(TextWriter output) => new FletHostBuilder()
         .AddModule(new StandardFletModule(output), exposeGlobally: true)
         .Build();
 
-    private static string FormatDiagnostics(FletCompilationResult result) =>
+    internal static string FormatDiagnostics(FletCompilationResult result) =>
         string.Join(Environment.NewLine, result.Diagnostics.Select(diagnostic => diagnostic.ToString()));
 
     [GeneratedRegex("^FLET\\d{4}")]

@@ -670,7 +670,8 @@ function moduleForType(typeName, modulesByName) {
       return module.moduleName;
     }
   }
-  return typeName === "Sprite" ? "core" : ["String", "List", "Map", "Set", "Deque", "PriorityQueue", "Optional"].includes(typeName)
+  return typeName === "Sprite" ? "core" : ["String", "List", "Map", "Set", "Deque", "PriorityQueue", "PersistentList", "PersistentMap",
+    "SortedSet", "SortedMap", "SlotMap", "Optional"].includes(typeName)
     ? "std"
     : undefined;
 }

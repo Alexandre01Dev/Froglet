@@ -9,7 +9,10 @@ public enum FletFieldDefaultKind
     EmptyMap,
     EmptySet,
     EmptyDeque,
-    EmptyPriorityQueue
+    EmptyPriorityQueue,
+    EmptySortedSet,
+    EmptySortedMap,
+    EmptySlotMap
 }
 
 public sealed record FletField(
@@ -69,15 +72,34 @@ public sealed record FletClass(
     IReadOnlyList<FletMethod> StaticMethods,
     bool IsExported)
 {
-    public FletMethod? FindMethod(string name) =>
-        Methods.FirstOrDefault(method => string.Equals(method.Name, name, StringComparison.Ordinal));
+    // Plain loops: the LINQ forms allocated a closure, a delegate and an enumerator on every method call
+    // and every class-typed check, about 112 bytes each time.
+    public FletMethod? FindMethod(string name)
+    {
+        IReadOnlyList<FletMethod> methods = Methods;
+        for (int index = 0; index < methods.Count; index++)
+        {
+            if (string.Equals(methods[index].Name, name, StringComparison.Ordinal))
+                return methods[index];
+        }
+        return null;
+    }
 
     public FletMethod? FindStaticMethod(string name) =>
         StaticMethods.FirstOrDefault(method => string.Equals(method.Name, name, StringComparison.Ordinal));
 
-    public bool IsAssignableTo(string typeName) =>
-        string.Equals(Name, typeName, StringComparison.Ordinal) ||
-        AssignableTypeNames.Any(candidate => string.Equals(candidate, typeName, StringComparison.Ordinal));
+    public bool IsAssignableTo(string typeName)
+    {
+        if (string.Equals(Name, typeName, StringComparison.Ordinal))
+            return true;
+        IReadOnlyList<string> assignable = AssignableTypeNames;
+        for (int index = 0; index < assignable.Count; index++)
+        {
+            if (string.Equals(assignable[index], typeName, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
+    }
 
     public bool IsCompatibleWithClassId(int classId) =>
         Id == classId || CompatibleClassIds.Contains(classId);

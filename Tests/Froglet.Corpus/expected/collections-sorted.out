@@ -1,0 +1,8 @@
+last event 60 next event 90
+between 40 and 100 PersistentList[45, 60, 90]
+0 start
+45 chest
+60 door
+90 trap
+120 boss
+SortedSet{eft, frog, newt, toad} eft toad 4

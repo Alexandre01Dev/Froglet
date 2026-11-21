@@ -21,5 +21,10 @@ public enum FletValueKind : byte
     Future,
     Set,
     Deque,
-    PriorityQueue
+    PriorityQueue,
+    PersistentList,
+    PersistentMap,
+    SortedSet,
+    SortedMap,
+    SlotMap
 }
