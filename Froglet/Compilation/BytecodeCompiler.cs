@@ -3692,6 +3692,9 @@ internal sealed partial class BytecodeCompiler
                 call.Span);
         }
 
+        if (TryCompileStandardFunctionCall(call, function))
+            return;
+
         CompileNativeArguments(call, function.Interface);
 
         ValidateNativeFunctionArguments(call, function);
@@ -3749,6 +3752,9 @@ internal sealed partial class BytecodeCompiler
                 $"Function '{functionName}' expects {expected} argument(s), but received {nativeArgumentCount}.",
                 call.Span);
         }
+
+        if (TryCompileStandardFunctionCall(call, function))
+            return;
 
         CompileNativeArguments(call, function.Interface);
         ValidateNativeFunctionArguments(call, function);
@@ -5149,6 +5155,8 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call,
         NativeFunctionDescriptor function)
     {
+        if (TryValidateStandardFunctionArguments(call, function))
+            return;
         FletNativeFunctionInterface? functionInterface = function.Interface;
         if (functionInterface is null)
             return;
@@ -5360,10 +5368,10 @@ internal sealed partial class BytecodeCompiler
             when TryResolveClass(name.IdentifierToken.Text, out ClassBuilder? classBuilder) &&
                  classBuilder is not null =>
             classBuilder.Name,
-        CallExpressionSyntax { Target: NameExpressionSyntax name }
+        CallExpressionSyntax { Target: NameExpressionSyntax name } nativeCall
             when TryResolveNativeFunction(name.IdentifierToken.Text, out NativeFunctionDescriptor? function) &&
                  function is not null =>
-            function.ReturnTypeName ?? FletTypeFacts.Any,
+            InferNativeCallType(nativeCall, function),
         MemberAccessExpressionSyntax memberAccess => InferMemberAccessType(memberAccess),
         IndexExpressionSyntax index => InferIndexExpressionType(index),
         SliceExpressionSyntax slice => InferSliceExpressionType(slice),
@@ -5539,6 +5547,14 @@ internal sealed partial class BytecodeCompiler
             IsGenericFunction(genericFunction))
         {
             return InferFletCallReturnType(call, genericFunction);
+        }
+        if (TryGetQualifiedModuleMemberName(memberAccess, out string? nativeName) &&
+            !TryResolveFunction(nativeName, out _) &&
+            !TryResolveClass(nativeName, out _) &&
+            TryResolveNativeFunction(nativeName, out NativeFunctionDescriptor? qualifiedNative) &&
+            qualifiedNative is not null)
+        {
+            return InferNativeCallType(call, qualifiedNative);
         }
         string receiverType = InferExpressionType(memberAccess.Receiver);
         if (memberAccess.NameToken.Text == "get" && call.Arguments.Count > 1 &&

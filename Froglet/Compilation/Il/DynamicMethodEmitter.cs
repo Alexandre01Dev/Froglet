@@ -3,6 +3,7 @@ using System.Reflection.Emit;
 using Froglet.Bytecode;
 using Froglet.Hosting;
 using Froglet.Runtime;
+using Froglet.StandardLibrary;
 using FletOpCode = Froglet.Bytecode.OpCode;
 
 namespace Froglet.Compilation.Il;
@@ -1646,6 +1647,11 @@ internal sealed partial class DynamicMethodEmitter(
         FieldBuilder contextField)
     {
         NativeFunctionDescriptor descriptor = host!.GetFunction(instruction.Operand);
+        if (descriptor.StandardFunction != FletStandardFunction.None &&
+            TryEmitStandardCall(il, instruction, state, contextField, descriptor))
+        {
+            return;
+        }
         if (descriptor.Parameters.Any(parameter => parameter.IsReference))
         {
             EmitNativeCallWithReferences(il, instruction, state, hostField, contextField, descriptor);

@@ -538,6 +538,8 @@ implemented.
 Unannotated integer and floating-point literals infer `Int` and `Float`, keeping ordinary scripts simple. A literal
 uses its annotation as a checked context, so `UInt8 alpha = 255` needs no suffix or manual cast. Integer-to-integer,
 integer-to-float, and float-to-float assignments are range checked; float-to-integer conversion is not implicit.
+It is written `Int(value)`, which truncates toward zero and fails with `FLET2009` on NaN, the infinities and values
+outside `Int`; `Float(value)` turns any number, a `Number` included, into a `Float` (§13.1).
 Integer arithmetic promotes to at least 32 bits. Signed/unsigned combinations use a wider signed representation when
 one exists, and otherwise have no safe typed promotion.
 
@@ -585,8 +587,8 @@ var next = position + velocity * dt;
 ```
 
 The C# implementation may use `System.Numerics`, SIMD, inline storage, and specialized bytecode while preserving
-portable Froglet semantics. Stateless functions such as `sin`, `cos`, `clamp`, and `lerp` belong to a native `math`
-module. Froglet classes remain the right choice for mutable gameplay concepts such as `Enemy`, `Inventory`, and
+portable Froglet semantics. Stateless functions such as `sin`, `cos`, and `lerp` belong to a native `math`
+module; `clamp`, `min` and `max` are standard-library globals (§13.4). Froglet classes remain the right choice for mutable gameplay concepts such as `Enemy`, `Inventory`, and
 `Quest`. Math value types are planned and are not part of the current executable subset yet.
 
 ```haxe
@@ -1257,6 +1259,12 @@ lack a wildcard or recognized closed Bool/enum coverage, and `FLET1251` reports 
 `FLET1268` reports postfix `?` outside an explicitly Result-returning function or on a statically non-Result operand;
 `FLET1269` reports an error type that cannot propagate to the enclosing Result error type.
 
+The standard-library globals (§13) report `FLET2009` for a number with no `Int` value (`Int` of NaN, an infinity
+or an out-of-range value), `FLET2010` for `panic`, and `FLET2011` for a failed `assert`. Their invalid arguments
+use the codes the rest of the standard library uses: `FLET3002` for a dynamic argument of the wrong kind or a
+`clamp` whose bounds are out of order or NaN, `FLET2507` for `min` or `max` of an empty collection, and `range`
+reports what a range loop reports (`FLET1220`, `FLET1221`, `FLET2005`, `FLET2505`).
+
 `FLET1224` reports an operator whose operands are statically known to be incompatible. Operators involving `Any`
 remain valid at compile time and retain their runtime type checks (`FLET2001`).
 
@@ -1311,7 +1319,8 @@ codes are:
 
 ## 13. Minimal Standard Library
 
-Global functions:
+Global functions (module `std`; a host that adds the standard module with `exposeGlobally` makes them callable
+unqualified, and after `include std as standard` they are also `standard.min(...)`):
 
 ```text
 print(value...)
@@ -1322,12 +1331,118 @@ Int(value)
 Float(value)
 String(value)
 range(start, end, step = 1)
-min(a, b)
-max(a, b)
+min(a, b)        min(values)
+max(a, b)        max(values)
 clamp(value, minimum, maximum)
 panic(message)
 assert(condition, message = "Assertion failed")
 ```
+
+Every one of them runs on the virtual machine and on typed IL with the same results and the same error codes and
+messages; the rules are written once (`Froglet/StandardLibrary/FletStandardFunctions.cs`) and both backends call
+them. Arguments are positional. A source function, class, record or local of the same name takes precedence, as for
+every native function. The native C backend does not emit these calls yet.
+
+### 13.1 Conversions
+
+`Int(value)` converts a number to `Int`. An integer of any width is returned unchanged. A `Float` or `Float32` is
+**truncated toward zero**, as C, C#, Rust's `as` and Python's `int()` truncate: `Int(2.7)` is `2`, `Int(-2.7)` is
+`-2`, `Int(-0.0)` and `Int(-0.9)` are `0`. Rounding is a different operation and is not a conversion. A value with no
+`Int` representation is the runtime error `FLET2009`, never a wrapped or saturated result: NaN, positive and
+negative infinity, and any value whose truncation lies outside `-9223372036854775808..9223372036854775807`. The
+boundary is exact: `-9223372036854775808.0` converts, while `9223372036854775807.0` fails, because that literal is
+the double `2^63`; the largest Float that converts is `9223372036854774784.0`. On typed IL, where a `UInt64` can
+exceed `Int64.MaxValue`, such a value fails with `FLET2009` too.
+
+`Float(value)` converts a number to `Float` (64-bit). An integer becomes the nearest Float: exact up to `2^53` in
+magnitude, rounded to nearest-even beyond. A Float is returned unchanged,
+negative zero, NaN and the infinities included, and a `Float32` widens exactly. `Float` never fails on a number.
+
+Both take a numeric argument: `Int`, `Float`, any exact width, `Number`, or `Any`. A statically non-numeric argument
+(`String`, `Bool`, `Duration`, `Angle`, a nullable number) is `FLET1216`, and a dynamic non-number at runtime is
+`FLET3002`. Neither parses text: `Int("42")` does not compile. Their static types are exactly `Int` and `Float`, so
+`Float f = Float(n)` compiles where `Float f = n` with `n: Number` is `FLET1215`, and `Int i = Int(x)` is the explicit
+spelling of the float-to-integer conversion that is never implicit (§5). Both are real-time safe and allocate nothing.
+
+`String(value)` is the display conversion, identical to `str(value)`: the text `print` and interpolation produce,
+`null`, `-0` for negative zero, `NaN`, `Infinity`, `-Infinity` and an object's `toString()` included. It takes the
+same arguments as `str` (a statically nullable argument is `FLET1216` for both today), its type is `String`, and it
+allocates and is not real-time safe.
+
+### 13.2 Inspection
+
+`typeOf(value)` returns the name of the value's runtime type: `Null`, `Bool`, `Int`, `Float`, `String`, `List`,
+`Map`, `Set`, `Deque`, `PriorityQueue`, `Function`, `Error`, `Length`, `LengthUnit`, `Future`, the class name of an
+object, the declared name of a record or enum (`Result` for `Ok` and `Err`), or the native type name of a native
+object. It reports the runtime representation, never the static annotation: every integer width is `Int`, `Float32`
+is `Float`, a `Duration` or `Angle` is `Float`, a newtype is its underlying type, a read-only view is `List` or
+`Map`, type arguments are erased (`List`, not `List<Int>`), and a nullable value is `Null` or its payload's type. It
+accepts any value, `null` included, allocates nothing, and is real-time safe.
+
+`len(value)` returns, as an `Int`, the UTF-16 code-unit length of a String or the element count of a List, Map,
+Set, Deque, PriorityQueue or read-only view: `len(x)` is always `x.length`, and an empty String or collection is `0`.
+A statically known other type, or a nullable one, is `FLET1216`; a dynamic other value at runtime is `FLET3002`. It
+allocates nothing and is real-time safe.
+
+### 13.3 Ranges
+
+`range(start, end, step = 1)` returns a new `List<Int>` holding exactly the values `for (i in start..end step step)`
+visits: `start` included, `end` excluded, ascending for a positive step and descending for a negative one, and
+empty when the bounds are already crossed (`range(5, 0)` is `[]`, `range(0, -5, -2)` is `[0, -2, -4]`). It follows
+the loop's rules and reports the loop's errors: every argument must be an `Int` (`FLET1220` statically, `FLET2005`
+for a dynamic non-Int), a literal zero step is `FLET1221` and a dynamic zero step `FLET2505`. The values never
+overflow, so `range(9223372036854775806, 9223372036854775807)` is `[9223372036854775806]`. A range holding more values
+than a List can (2,147,483,591) is `FLET3002`.
+
+The two spellings do not overlap. `start..end` is not an expression: it exists only as the collection of a `for`,
+where it lowers to an integer counter and allocates nothing. `range` is the expression form, for when the values
+are needed as a List — stored, passed, sliced, counted or folded. `for (i in range(a, b))` works but builds the whole
+List first; a loop should say `for (i in a..b)`. `range` allocates and is rejected in a real-time callback
+(`FLET5004`).
+
+### 13.4 Minimum, Maximum and Clamp
+
+`min(a, b)` and `max(a, b)` take two numbers:
+
+- Two `Int`s are compared exactly and the result is an `Int`.
+- Otherwise both become Floats and the result is a Float, so `min(1, 2.5)` is `1.0`.
+- NaN propagates: if either argument is NaN, the result is NaN.
+- Negative zero is below positive zero: `min(0.0, -0.0)` is `-0.0` and `max(-0.0, 0.0)` is `0.0`.
+
+These are IEEE 754-2019 `minimum` and `maximum` (C#'s `Math.Min` and `Math.Max`), not C's `fmin` and `fmax`, which
+ignore a NaN. The static type is the arithmetic promotion of the two argument types (§5), the type `a + b` would
+have: two `Int`s give `Int`, an `Int` and a `Float` give `Float`, two `Int32`s give `Int32`, and a `Number` or `Any`
+argument gives `Number`.
+
+`min(values)` and `max(values)` take one List, read-only List view, Set or Deque of numbers and fold the two-number
+rule from the first element to the last, in iteration order. Their static type is the element type (`Number` for a
+raw or `Any` collection). An empty collection is `FLET2507`, the error `pop`, `peek` and `last` report. A Map, a
+PriorityQueue or a single number is not a collection of numbers: `FLET1216` statically, `FLET3002` at runtime.
+
+`clamp(value, minimum, maximum)` is `min(max(value, minimum), maximum)` once the bounds are checked: a NaN bound or
+`minimum > maximum` is `FLET3002`. So a NaN value stays NaN, the zero signs follow `min` and `max`
+(`clamp(-0.0, 0.0, 1.0)` is `0.0`), and the static type is the promotion of the three argument types.
+
+A statically non-numeric argument to any of them is `FLET1216` and a dynamic non-number `FLET3002`. All are
+real-time safe and allocate nothing; on typed IL, two or three typed numbers are compared in their promoted type
+without boxing.
+
+### 13.5 Failing on Purpose
+
+`panic(message)` raises the runtime error `FLET2010` with `message` as its message. Its type is `Never`, the type of
+a `throw` expression, so it fits any expected type: `var x = if (ok) value else panic("unreachable")` has the type
+of `value`, and a function whose last statement is `panic(...)` needs no return after it.
+
+`assert(condition, message = "Assertion failed")` does nothing when `condition` is true and raises the runtime error
+`FLET2011` with `message` when it is false. The condition must be a `Bool` (`FLET1216` statically, `FLET2005` for a
+dynamic non-Bool; truthiness does not apply). The message is evaluated only when the assertion fails, so an
+interpolated message costs nothing while the condition holds. Assertions are always checked; no build mode removes
+them.
+
+Both compile to `throw Error(code, message)`, with the message checked as a `String` (`FLET1216`, `FLET2005`).
+Like every Froglet runtime error they run `defer` actions and `finally` blocks on the way out, and a `catch` clause
+can intercept them — `error.code` is `FLET2010` or `FLET2011` — which is meant for test harnesses and top-level
+reporting, not for control flow. An uncaught one ends the program with that code on both backends.
 
 Initial namespaces are `Math`, `File`, `Json`, and `Memory`. Initial native utility types are `Buffer` and `Pool`.
 Fallible file and JSON operations always return `Result`.

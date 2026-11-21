@@ -138,6 +138,19 @@ function validateGeneratedOutputPaths(outputPaths) {
   }
 }
 
+/**
+ * Whether a native signature's type is built from known types: a name, its type arguments, and an optional nullable
+ * suffix, as in `List<Int>` or `Any?`.
+ */
+function isKnownTypeExpression(typeNames, type) {
+  const match = /^([A-Za-z_][A-Za-z0-9_]*)(?:<(.+)>)?\??$/u.exec(type);
+  if (!match || !typeNames.includes(match[1])) {
+    return false;
+  }
+  return match[2] === undefined ||
+    match[2].split(",").every((argument) => isKnownTypeExpression(typeNames, argument.trim()));
+}
+
 function validateMetadata(value) {
   assert.equal(value.schemaVersion, 14, "Unsupported metadata schema version.");
   assert.equal(value.id, "froglet");
@@ -405,12 +418,14 @@ function validateMetadata(value) {
     memberKeys.add(`${member.type}.${member.name}`);
   }
   for (const symbol of value.nativeSymbols) {
-    assert.ok(typeNames.includes(symbol.returnType), `Unknown native return type: ${symbol.returnType}`);
+    // `Never` is produced by the checker and written by no source file, so it is a return type only: std's panic.
+    assert.ok(symbol.returnType === "Never" || isKnownTypeExpression(typeNames, symbol.returnType),
+      `Unknown native return type: ${symbol.returnType}`);
     assert.equal(typeof symbol.isVariadic, "boolean", `Missing variadic metadata for ${symbol.name}`);
     assert.ok(Array.isArray(symbol.parameters), `Missing parameter metadata for ${symbol.name}`);
     let foundOptional = false;
     for (const parameter of symbol.parameters) {
-      assert.ok(typeNames.includes(parameter.type), `Unknown native parameter type: ${parameter.type}`);
+      assert.ok(isKnownTypeExpression(typeNames, parameter.type), `Unknown native parameter type: ${parameter.type}`);
       assert.ok(parameter.description?.length > 0, `Missing native parameter documentation: ${symbol.name}.${parameter.name}`);
       assert.ok(!foundOptional || parameter.optional,
         `Required native parameter follows an optional parameter: ${symbol.name}.${parameter.name}`);

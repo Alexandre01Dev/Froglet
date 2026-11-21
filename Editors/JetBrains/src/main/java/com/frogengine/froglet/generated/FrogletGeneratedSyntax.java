@@ -160,6 +160,17 @@ public final class FrogletGeneratedSyntax {
     public static final List<String> NATIVE_IMPORT_PATHS = List.of(
         "std.print",
         "std.str",
+        "std.typeOf",
+        "std.len",
+        "std.Int",
+        "std.Float",
+        "std.String",
+        "std.range",
+        "std.min",
+        "std.max",
+        "std.clamp",
+        "std.panic",
+        "std.assert",
         "core.windowWidth",
         "core.windowHeight",
         "core.setBackground",
@@ -483,6 +494,156 @@ public final class FrogletGeneratedSyntax {
             false,
             true,
             "Converts a value to its Froglet display String."
+        ),
+        new NativeSymbol(
+            "typeOf",
+            "std",
+            "typeOf(value: Any?): String",
+            "String",
+            List.of(
+                new NativeParameter("value", "Any?", false, "Value to inspect; null is Null.")
+            ),
+            false,
+            true,
+            false,
+            "Returns the name of the value's runtime type, such as Int, Float, String, List or a class name."
+        ),
+        new NativeSymbol(
+            "len",
+            "std",
+            "len(value: Any): Int",
+            "Int",
+            List.of(
+                new NativeParameter("value", "Any", false, "A String, List, Map, Set, Deque or PriorityQueue.")
+            ),
+            false,
+            true,
+            false,
+            "Returns the length of a String or the number of elements in a collection; len(x) is x.length."
+        ),
+        new NativeSymbol(
+            "Int",
+            "std",
+            "Int(value: Number): Int",
+            "Int",
+            List.of(
+                new NativeParameter("value", "Number", false, "Number to convert.")
+            ),
+            false,
+            true,
+            false,
+            "Converts a number to Int, truncating toward zero; NaN, infinities and out-of-range values fail."
+        ),
+        new NativeSymbol(
+            "Float",
+            "std",
+            "Float(value: Number): Float",
+            "Float",
+            List.of(
+                new NativeParameter("value", "Number", false, "Number to convert.")
+            ),
+            false,
+            true,
+            false,
+            "Converts a number to Float."
+        ),
+        new NativeSymbol(
+            "String",
+            "std",
+            "String(value: Any): String",
+            "String",
+            List.of(
+                new NativeParameter("value", "Any", false, "Value to convert.")
+            ),
+            false,
+            false,
+            true,
+            "Converts a value to its Froglet display String, exactly as str does."
+        ),
+        new NativeSymbol(
+            "range",
+            "std",
+            "range(start: Int, end: Int, step?: Int): List<Int>",
+            "List<Int>",
+            List.of(
+                new NativeParameter("start", "Int", false, "First value, included."),
+                new NativeParameter("end", "Int", false, "Bound, excluded."),
+                new NativeParameter("step", "Int", true, "Increment, 1 by default; negative counts down.")
+            ),
+            false,
+            false,
+            true,
+            "Returns a new List of the Ints that for (i in start..end step step) visits."
+        ),
+        new NativeSymbol(
+            "min",
+            "std",
+            "min(a: Any, b?: Number): Number",
+            "Number",
+            List.of(
+                new NativeParameter("a", "Any", false, "A number, or a collection of numbers when b is omitted."),
+                new NativeParameter("b", "Number", true, "The other number.")
+            ),
+            false,
+            true,
+            false,
+            "Returns the smaller of two numbers, or the smallest number in a List, Set or Deque."
+        ),
+        new NativeSymbol(
+            "max",
+            "std",
+            "max(a: Any, b?: Number): Number",
+            "Number",
+            List.of(
+                new NativeParameter("a", "Any", false, "A number, or a collection of numbers when b is omitted."),
+                new NativeParameter("b", "Number", true, "The other number.")
+            ),
+            false,
+            true,
+            false,
+            "Returns the larger of two numbers, or the largest number in a List, Set or Deque."
+        ),
+        new NativeSymbol(
+            "clamp",
+            "std",
+            "clamp(value: Number, minimum: Number, maximum: Number): Number",
+            "Number",
+            List.of(
+                new NativeParameter("value", "Number", false, "Number to clamp."),
+                new NativeParameter("minimum", "Number", false, "Lower bound, included."),
+                new NativeParameter("maximum", "Number", false, "Upper bound, included.")
+            ),
+            false,
+            true,
+            false,
+            "Returns min(max(value, minimum), maximum); bounds out of order or NaN fail."
+        ),
+        new NativeSymbol(
+            "panic",
+            "std",
+            "panic(message: String): Never",
+            "Never",
+            List.of(
+                new NativeParameter("message", "String", false, "What went wrong.")
+            ),
+            false,
+            true,
+            true,
+            "Stops the program with runtime error FLET2010 carrying message."
+        ),
+        new NativeSymbol(
+            "assert",
+            "std",
+            "assert(condition: Bool, message?: String): Void",
+            "Void",
+            List.of(
+                new NativeParameter("condition", "Bool", false, "What must hold."),
+                new NativeParameter("message", "String", true, "Error message, Assertion failed by default.")
+            ),
+            false,
+            true,
+            true,
+            "Fails with runtime error FLET2011 when condition is false; the message is evaluated only then."
         ),
         new NativeSymbol(
             "windowWidth",
@@ -2540,6 +2701,12 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET2006", "Runtime annotated return type mismatch."),
         new DiagnosticInfo("FLET2007", "Runtime call expected or rejected a ref argument."),
         new DiagnosticInfo("FLET2008", "Runtime reference target is stale."),
+        new DiagnosticInfo(
+            "FLET2009",
+            "A number has no Int value: Int() of NaN, an infinity or a value outside the Int range."
+        ),
+        new DiagnosticInfo("FLET2010", "The program called panic(message)."),
+        new DiagnosticInfo("FLET2011", "An assert(condition, message) condition was false."),
         new DiagnosticInfo("FLET2401", "Invalid runtime object or field access."),
         new DiagnosticInfo("FLET2402", "Runtime assignment to a constant field."),
         new DiagnosticInfo("FLET2403", "Runtime typed-field mismatch."),
