@@ -1127,8 +1127,10 @@ backends only ever see positional calls:
 
 ### Overloads
 
-Status: designed, not implemented yet. The compiler still reports a second `init` as `FLET1402` and a second
-function of the same name as `FLET1207`. The codes below are reserved for this design.
+Status: proposal A, not implemented, and the choice is pending. The alternative is B, named constructors with one
+signature per function name. `Docs/froglet/overloads-vs-named-constructors.md` compares the two and what each
+costs. Until the choice is made, the compiler still reports a second `init` as `FLET1402` and a second function of
+the same name as `FLET1207`, and the codes below are only proposed.
 
 A module may declare several functions with the same name, and a class or struct several methods, static methods or
 `init` constructors with the same name, as long as their parameter lists differ. The parameter list is the
@@ -2998,7 +3000,7 @@ scalar.
 
 ## 17. Out of Scope for Froglet 0.1
 
-- constructor and function overloads (designed in §10, "Overloads"; not implemented yet);
+- several constructors: overloads (§10, "Overloads") or named constructors, choice pending;
 - downloadable packages, version resolution, and re-exports;
 - coroutines beyond `async`/`await` (§10.1): `task`, `after`, `every` and `wait` remain reserved, and async code
   runs on the VM only (typed IL `FLETIL1407`, native C `FLETC15xx`);
