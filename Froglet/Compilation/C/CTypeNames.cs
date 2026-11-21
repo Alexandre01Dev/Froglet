@@ -75,6 +75,9 @@ internal static class CTypeNames
     /// <summary>The C local holding a local slot.</summary>
     internal static string LocalName(int slot) => $"v{slot}";
 
+    /// <summary>The C variable holding global <paramref name="index"/> in a program unit.</summary>
+    internal static string GlobalName(int index) => $"flet_g{index}";
+
     /// <summary>
     /// The C local holding one operand-stack slot. A stack slot is named by its depth *and* its type, because
     /// the same depth carries different types on different paths through a function and a union would make
