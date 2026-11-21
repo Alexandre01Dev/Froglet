@@ -2807,6 +2807,12 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET3004", "Receiver type does not expose the requested property or method."),
         new DiagnosticInfo("FLET3201", "An http server could not listen on the requested address and port."),
         new DiagnosticInfo("FLET3202", "An HttpRequest or HttpResponse was used after its handler returned."),
+        new DiagnosticInfo("FLET3301", "A value has no Apache Fory XLang form, or a fory registration was refused."),
+        new DiagnosticInfo(
+            "FLET3302",
+            "Bytes are not a valid message of the requested type (returned as Err by fory.decode and codec.fromBytes)."
+        ),
+        new DiagnosticInfo("FLET3303", "Unknown codec name; the codecs are Json, Binary and Raw."),
         new DiagnosticInfo("FLET4005", "C# used an invalid or stale Froglet object handle."),
         new DiagnosticInfo("FLET4006", "C# method invocation has the wrong argument count."),
         new DiagnosticInfo("FLET4007", "C# attempted to invoke a Froglet VM that is already executing."),

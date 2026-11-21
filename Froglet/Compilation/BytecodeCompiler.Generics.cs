@@ -659,7 +659,7 @@ internal sealed partial class BytecodeCompiler
                 CreateExplicitTypeArguments(parameters, type.TypeArguments));
             return true;
         }
-        return false;
+        return TryCompileReifiedNativeConstruction(construction);
     }
 
     private void ValidateExplicitFunctionTypeArguments(TypeReferenceSyntax type, IReadOnlyList<string> parameters)
@@ -698,7 +698,7 @@ internal sealed partial class BytecodeCompiler
                     CreateExplicitTypeArguments(_functionTypeParameters[function], type.TypeArguments));
             return true;
         }
-        return false;
+        return TryInferReifiedNativeConstructionType(construction, out typeName);
     }
 
     private static CallExpressionSyntax CreateExplicitCall(GenericConstructionExpressionSyntax construction) =>

@@ -3712,6 +3712,11 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
             return;
         }
+        if (HasReifiedTypeParameters(function))
+        {
+            CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
+            return;
+        }
 
         call = RejectNamedArguments(call, "native functions take positional arguments only.");
         int argumentCount = call.Arguments.Count;
@@ -3770,6 +3775,11 @@ internal sealed partial class BytecodeCompiler
         {
             Report("FLET1204", $"Undefined function '{functionName}'.", nameSpan);
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return;
+        }
+        if (HasReifiedTypeParameters(function))
+        {
+            CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
             return;
         }
 
@@ -6043,9 +6053,26 @@ internal sealed partial class BytecodeCompiler
             return true;
         }
 
+        // A registered native module qualifies its own functions (`fory.encode(value)`) unless a variable or a
+        // type of the same name shadows it, so two modules can both have an `encode`.
+        if (!memberAccess.IsSafe &&
+            memberAccess.Receiver is NameExpressionSyntax nativeReceiver &&
+            IsNativeModuleName(nativeReceiver.IdentifierToken.Text) &&
+            _host.TryResolveFunction($"{nativeReceiver.IdentifierToken.Text}.{memberAccess.NameToken.Text}", out _))
+        {
+            qualifiedName = $"{nativeReceiver.IdentifierToken.Text}.{memberAccess.NameToken.Text}";
+            return true;
+        }
+
         qualifiedName = string.Empty;
         return false;
     }
+
+    private bool IsNativeModuleName(string name) =>
+        _host.TryGetModuleInfo(name, out _) &&
+        !TryLookupVariable(name, out _) &&
+        !TryResolveClass(name, out _) &&
+        !TryResolveRecord(name, out _);
 
     private bool TryResolveClass(string name, out ClassBuilder? classBuilder) =>
         _currentModule.Classes.TryGetValue(name, out classBuilder);
@@ -6159,13 +6186,25 @@ internal sealed partial class BytecodeCompiler
             return false;
         }
 
-        if (_sourceGraph.EnforceAutoIncludes)
+        // Under a governing manifest a module is reached only once this source brought it in (an include, an
+        // import, a manifest auto-include); its functions are then reachable qualified too, as `fory.encode`.
+        if (_sourceGraph.EnforceAutoIncludes && !IncludesNativeModule(function.ModuleName))
         {
             function = null;
             return false;
         }
 
         return true;
+    }
+
+    private bool IncludesNativeModule(string moduleName)
+    {
+        foreach (NativeFunctionDescriptor included in _currentModule.NativeFunctions.Values)
+        {
+            if (string.Equals(included.ModuleName, moduleName, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private void SetCurrentModule(ModuleState module)

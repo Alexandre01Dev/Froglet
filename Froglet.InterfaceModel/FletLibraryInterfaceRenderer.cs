@@ -33,7 +33,9 @@ public static class FletLibraryInterfaceRenderer
                 function.RealTimeSafe,
                 function.MayAllocate);
             builder.Append("native fun ").Append(FormatCallableSignature(
-                function.Name,
+                function.TypeParameters.Count == 0
+                    ? function.Name
+                    : function.Name + "<" + string.Join(", ", function.TypeParameters) + ">",
                 function.ReturnTypeName,
                 function.Parameters,
                 function.IsVariadic)).AppendLine(";");

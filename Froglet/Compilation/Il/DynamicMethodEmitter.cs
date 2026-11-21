@@ -1766,6 +1766,7 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
         il.Emit(OpCodes.Ldstr, descriptor.ReturnTypeName ?? FletTypeFacts.Any);
         il.Emit(OpCodes.Ldloc, argumentArray);
+        il.Emit(OpCodes.Ldsfld, _contextObjectField!);
         il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
 
         TypedBytecodeLowerer.TryMapType(descriptor.ReturnTypeName, out IlValueType returnType);
@@ -1812,6 +1813,7 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
         foreach (LocalBuilder argument in arguments)
             il.Emit(OpCodes.Ldloc, argument);
+        il.Emit(OpCodes.Ldsfld, _contextObjectField!);
         il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod($"Invoke{count}")!);
         if (returnType.IsVoid)
         {
@@ -1939,6 +1941,7 @@ internal sealed partial class DynamicMethodEmitter(
         il.Emit(OpCodes.Ldc_I4, instruction.Span.Length);
         il.Emit(OpCodes.Ldstr, descriptor.ReturnTypeName ?? FletTypeFacts.Any);
         il.Emit(OpCodes.Ldloc, argumentArray);
+        il.Emit(OpCodes.Ldsfld, _contextObjectField!);
         il.Emit(OpCodes.Call, typeof(IlNativeCallOperations).GetMethod(nameof(IlNativeCallOperations.Invoke))!);
         LocalBuilder result = il.DeclareLocal(typeof(object));
         il.Emit(OpCodes.Stloc, result);

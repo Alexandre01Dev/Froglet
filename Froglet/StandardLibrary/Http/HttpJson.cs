@@ -6,8 +6,11 @@ using Froglet.Runtime;
 namespace Froglet.StandardLibrary.Http;
 
 /// <summary>
-/// Writes a Froglet value as JSON: <c>Map</c> as an object, <c>List</c> as an array, a record as an object of its
-/// fields, and scalars as themselves. Escaping is done here, so a script never assembles JSON text by hand.
+/// Writes a Froglet value as JSON: <c>Map</c> as an object, <c>List</c> and <c>Set</c> as arrays, a record as an
+/// object of its fields, an enum variant without payload as its name, a variant with payload externally tagged
+/// (<c>{"Circle": 2.0}</c> for one value, <c>{"Rect": [1, 2]}</c> for several), and scalars as themselves.
+/// Escaping is done here, so a script never assembles JSON text by hand. The <c>Json</c> codec decodes exactly
+/// this form back into typed values.
 /// </summary>
 internal static class HttpJson
 {
@@ -71,6 +74,38 @@ internal static class HttpJson
             return true;
         case FletValueKind.Enum when value.AsEnum().Payload.Count == 0:
             writer.WriteStringValue(value.AsEnum().VariantName);
+            return true;
+        case FletValueKind.Enum when value.AsEnum().EnumName != FletTypeFacts.Result:
+        {
+            FletEnumValue variant = value.AsEnum();
+            writer.WriteStartObject();
+            writer.WritePropertyName(variant.VariantName);
+            if (variant.Payload.Count == 1)
+            {
+                if (!TryWrite(writer, variant.Payload[0], depth + 1, out error))
+                    return false;
+            }
+            else
+            {
+                writer.WriteStartArray();
+                foreach (FletValue item in variant.Payload)
+                {
+                    if (!TryWrite(writer, item, depth + 1, out error))
+                        return false;
+                }
+                writer.WriteEndArray();
+            }
+            writer.WriteEndObject();
+            return true;
+        }
+        case FletValueKind.Set:
+            writer.WriteStartArray();
+            foreach (FletValue item in value.AsSet().Values)
+            {
+                if (!TryWrite(writer, item, depth + 1, out error))
+                    return false;
+            }
+            writer.WriteEndArray();
             return true;
         case FletValueKind.List:
             writer.WriteStartArray();

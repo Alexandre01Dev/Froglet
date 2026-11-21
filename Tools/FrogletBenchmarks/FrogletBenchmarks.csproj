@@ -8,6 +8,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../Froglet/Froglet.csproj" />
+    <ProjectReference Include="../../Froglet.Fory/Froglet.Fory.csproj" />
   </ItemGroup>
 
   <!-- The suite's Froglet kernels and their hand-written C counterparts are real files, so they can be read,
