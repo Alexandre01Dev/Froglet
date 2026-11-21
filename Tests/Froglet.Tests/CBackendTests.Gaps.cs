@@ -187,6 +187,87 @@ public sealed partial class CBackendTests
         Assert.True(new FletCCompiler(CompileProgram(source), Host).CompileProgram().IsSuccess);
     }
 
+    // ───────────── the standard-library globals of FROGLET_SPEC.md §13 ─────────────
+
+    [Fact]
+    public void TheStandardGlobalsGiveTheVirtualMachinesAnswersNaNSignedZerosAndOverflowIncluded() => AssertTiersAgree("""
+        Float big = 100000000000000000000.0;
+        Float infinity = big * big * big * big * big * big * big * big * big * big * big * big * big * big * big * big;
+        Float nan = infinity - infinity;
+        Float negativeZero = 0.0 * -1.0;
+        Int8 small = -7;
+        UInt32 word = 4000000000;
+        Float32 single = 2.5;
+        print(Int(2.7), Int(-2.7), Int(-0.9), Int(small), Int(word), Int(single), Int(-9223372036854775808.0));
+        print(Int(9223372036854774784.0), Float(3), Float(9007199254740993), Float(single), Float(small));
+        try { print(Int(nan)); } catch (e: Error) { print(e.code, e.message); }
+        try { print(Int(infinity)); } catch (e: Error) { print(e.code, e.message); }
+        try { print(Int(-infinity)); } catch (e: Error) { print(e.code, e.message); }
+        try { print(Int(9223372036854775807.0)); } catch (e: Error) { print(e.code); }
+        print(min(3, 7), max(3, 7), min(1, 2.5), max(1, 2.5), min(0.0, negativeZero), max(negativeZero, 0.0));
+        print(min(nan, 1.0), max(2.0, nan), min(small, word), max(single, 1.0), min(-9223372036854775807, 5));
+        print(clamp(15, 0, 10), clamp(-3, 0, 10), clamp(2.5, 0.0, 1.0), clamp(negativeZero, 0.0, 1.0), clamp(nan, 0.0, 1.0));
+        try { print(clamp(1, 10, 0)); } catch (e: Error) { print(e.code); }
+        try { print(clamp(1.0, nan, 2.0)); } catch (e: Error) { print(e.code); }
+        List<Int> ints = [4, -2, 9];
+        List<Float> floats = [1.5, negativeZero, 0.0];
+        List<Int> none = [];
+        print(min(ints), max(ints), min(floats), max(floats));
+        try { print(min(none)); } catch (e: Error) { print(e.code, e.message); }
+        Any boxed = 7;
+        Any boxedFloat = 2.5;
+        Any text = "frog";
+        print(Int(boxed), Int(boxedFloat), Float(boxed), min(boxed, boxedFloat), max(boxed, 3), clamp(boxed, 0, 5));
+        try { print(Int(text)); } catch (e: Error) { print(e.code); }
+        try { print(min(text, 1)); } catch (e: Error) { print(e.code); }
+        print(len("héllo"), len(ints), len({a: 1, b: 2}), len(text), len(Set<Int>()));
+        try { print(len(boxed)); } catch (e: Error) { print(e.code); }
+        record Point { x: Int, y: Int }
+        class Frog { init() { } }
+        print(typeOf(1), typeOf(2.5), typeOf(true), typeOf("s"), typeOf(ints), typeOf(boxed), typeOf(text), typeOf(null));
+        print(typeOf(small), typeOf(single), typeOf({a: 1}), typeOf(Frog()), typeOf(Deque<Int>()));
+        print(range(0, 5), range(5, 0), range(0, -5, -2), range(9223372036854775806, 9223372036854775807), len(range(0, 1000, 7)));
+        Int zeroStep = len(none);
+        try { print(range(0, 5, zeroStep)); } catch (e: Error) { print(e.code, e.message); }
+        print(String(42), String(negativeZero), String(true), String(nan), String(infinity));
+        """);
+
+    [Fact]
+    public void PanicAndAssertFailWithTheProgramsOwnMessage() =>
+        AssertTiersAgree(File.ReadAllText(Path.Combine(FindRepositoryRoot(), "Tests", "Froglet.Corpus", "programs",
+            "stdlib-assert-panic.flet")));
+
+    [Fact]
+    public void AHostFunctionNamedLikeAStandardGlobalIsNotTakenForIt()
+    {
+        // Recognised by the standard module's tag, not by its name: a host's own `clamp` is a host function the C
+        // backend has no implementation of, and says so, rather than being emitted as the standard one.
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: false)
+            .AddModule(new LookalikeModule(), exposeGlobally: true)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("var picked = clamp(5, 1, 3);", "program.flet")
+            .Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        FletCCompilationResult emitted = new FletCCompiler(compilation.Module!, host).CompileProgram();
+        Assert.False(emitted.IsSuccess);
+        Assert.Equal("FLETC1502", emitted.FailureReason!.Code);
+        Assert.Contains("lookalike.clamp", emitted.FailureReason.Message);
+    }
+
+    private sealed class LookalikeModule : IFletModule
+    {
+        public FletModuleInfo Info { get; } = new("lookalike", new Version(1, 0, 0), FletApiVersion.V1);
+
+        public void Register(FletModuleBuilder module) =>
+            module.NativeFunction("clamp", 3, 3, (ref FletCallContext _, ReadOnlySpan<FletValue> arguments) =>
+                    FletCallResult.Success(arguments[0]), realTimeSafe: true, mayAllocate: false,
+                functionInterface: new FletNativeFunctionInterface("Not the standard clamp.", "Int",
+                    [new FletNativeParameterInfo("value", "Int", false, "A value."),
+                        new FletNativeParameterInfo("low", "Int", false, "Ignored."),
+                        new FletNativeParameterInfo("high", "Int", false, "Ignored.")]));
+    }
+
     // ───────────── Float keys in sorted collections ─────────────
 
     [Fact]

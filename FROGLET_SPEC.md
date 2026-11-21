@@ -1624,7 +1624,11 @@ now()            sleep(duration)          (the host clock, §10.3)
 Every one of them but `sleep`, which needs the VM's scheduler (§10.3), runs on the virtual machine and on typed IL
 with the same results and the same error codes and messages; the rules are written once (`Froglet/StandardLibrary/FletStandardFunctions.cs`) and both backends call
 them. Arguments are positional. A source function, class, record or local of the same name takes precedence, as for
-every native function. The native C backend does not emit these calls yet.
+every native function. The native C backend emits all of them but `now` and `sleep` with the same results and codes
+(`Froglet/Compilation/C/CFunctionEmitter.Standard.cs`); a failure message that names a value — the type found, a
+number formatted as .NET formats it — is not rewritten natively, so reading it there is `FLET9032`, while the constant
+ones (`Cannot convert NaN to Int.`, `min() requires a non-empty collection.`, a `panic` or `assert` message) read the
+same.
 
 ### 13.1 Conversions
 

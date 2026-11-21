@@ -140,17 +140,18 @@ public sealed class SortedCollectionTests
     }
 
     [Fact]
-    public void NativeCBackend_EmitsIntAndStringKeysAndRefusesTheRest()
+    public void NativeCBackend_EmitsIntFloatAndStringKeysAndRefusesTheRest()
     {
-        // Native since the C backend's B+tree: Int and String keys, compared as the virtual machine compares them.
-        // A Float key may arrive as an Int the program stored, which the virtual machine keeps as an Integer, so
-        // it is refused; so is the bare gradual form. CBackendTests.Collections compares the native answers.
+        // Native since the C backend's B+tree: Int, Float and String keys, compared as the virtual machine compares
+        // them. A Float key is a double natively, as every Float-typed value is (CValueModel.TryGetSortedLayout); the
+        // bare gradual form is refused. CBackendTests.Collections and .Gaps compare the native answers.
         (string Kernel, bool Native)[] kernels =
         [
             ("fun kernel(n: Int): Int { var set = SortedSet<Int>(); set.add(n); return set.length; }", true),
             ("fun kernel(n: Int): Int { var map = SortedMap<Int, Int>(); map[n] = n; return map.first; }", true),
             ("fun kernel(n: Int): Int { var map = SortedMap<String, Int>(); map[\"k\"] = n; return map.length; }", true),
-            ("fun kernel(n: Int): Int { var map = SortedMap<Float, Int>(); map[1.5] = n; return map.length; }", false),
+            ("fun kernel(n: Int): Int { var map = SortedMap<Float, Int>(); map[1.5] = n; return map.length; }", true),
+            ("fun kernel(n: Int): Int { var set = SortedSet<Float>(); set.add(n); return set.length; }", true),
             ("fun kernel(n: Int): Int { var set = SortedSet(); set.add(n); return set.length; }", false)
         ];
         foreach ((string kernel, bool native) in kernels)

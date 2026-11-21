@@ -349,6 +349,7 @@ public sealed class FletCCompiler
                     NativeFunctionName,
                     objects)
                 {
+                    NativeFunction = NativeFunction,
                     KnownParameterClosures = known,
                     Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId)
                 };
@@ -587,6 +588,21 @@ public sealed class FletCCompiler
         {
             NativeFunctionDescriptor descriptor = _host.GetFunction(id);
             return $"{descriptor.ModuleName}.{descriptor.Name}";
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The host's descriptor of a native function, for the standard library's tag (§13 globals).</summary>
+    private NativeFunctionDescriptor? NativeFunction(int id)
+    {
+        if (_host is null)
+            return null;
+        try
+        {
+            return _host.GetFunction(id);
         }
         catch (ArgumentOutOfRangeException)
         {
