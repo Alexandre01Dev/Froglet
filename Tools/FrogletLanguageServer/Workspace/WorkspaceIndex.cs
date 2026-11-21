@@ -190,7 +190,7 @@ public sealed class WorkspaceIndex
 
         IndexedFile indexed = new(
             full,
-            OmniSharp.Extensions.LanguageServer.Protocol.DocumentUri.FromFileSystemPath(full).ToString(),
+            UriFor(full),
             tree,
             DeclarationIndex.Build(tree.Root),
             new TextCoordinates(source, _documents.Encoding),
@@ -199,6 +199,19 @@ public sealed class WorkspaceIndex
         _files[full] = indexed;
         return indexed;
     }
+
+    /// <summary>The URI a hit is reported under.</summary>
+    /// <remarks>
+    /// The language server spells it exactly as OmniSharp does, since clients compare URIs as
+    /// strings. The MCP server compiles this file without the protocol layer and reports paths,
+    /// so a plain file URI is enough there.
+    /// </remarks>
+    private static string UriFor(string fullPath) =>
+#if FROGLET_LSP_PROTOCOL_FREE
+        new Uri(fullPath).AbsoluteUri;
+#else
+        OmniSharp.Extensions.LanguageServer.Protocol.DocumentUri.FromFileSystemPath(fullPath).ToString();
+#endif
 
     /// <summary>
     /// A value that changes whenever the file's content could have changed.
