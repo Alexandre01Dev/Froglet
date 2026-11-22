@@ -91,9 +91,13 @@ public sealed class InterfaceFileTests : IDisposable
         Assert.Equal(members.Select(item => (item.TypeName, item.Name, item.Signature,
                     Kind: item.Kind == NativeMemberKind.Property ? LibraryEntryKind.Property : LibraryEntryKind.Method))
                 .OrderBy(item => item.TypeName, StringComparer.Ordinal).ThenBy(item => item.Name, StringComparer.Ordinal),
-            parsed.MembersByType.SelectMany(pair => pair.Value.Select(item =>
+            parsed.MembersByType.SelectMany(pair => pair.Value.Where(item => item.Name != "init").Select(item =>
                     (TypeName: pair.Key, item.Name, item.Signature, item.Kind)))
                 .OrderBy(item => item.TypeName, StringComparer.Ordinal).ThenBy(item => item.Name, StringComparer.Ordinal));
+        // The reader lists a constructor as a member named init; std's are exactly those two.
+        Assert.Equal([FletTypeFacts.Worker, FletTypeFacts.WorkerChannel],
+            parsed.MembersByType.Where(pair => pair.Value.Any(item => item.Name == "init")).Select(pair => pair.Key)
+                .Order(StringComparer.Ordinal));
         // The server reader does not expose version, safety, writable, ref or variadic metadata as
         // typed fields. The renderer/descriptor equality test covers those facts without pretending
         // this reader can round-trip them.
