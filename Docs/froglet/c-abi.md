@@ -66,8 +66,9 @@ generated files hold no timestamp and no path but the module's file name.
 
 ## What is exported
 
-Every `export fun` of the module, and the records and enums their signatures use. A function that is not exported is
-compiled in if an export calls it, and is never visible. `export extern` declarations are C functions already and are
+Every `export fun` of the module; every exported class and interface, with its constructors, methods, static methods
+and public fields (see [Classes](#classes)); and every exported record and enum, declared in the header even when no
+function uses it. A function that is not exported is compiled in if an export calls it, and is never visible. `export extern` declarations are C functions already and are
 not wrapped. Every name is prefixed with the library's: `export fun score` is `scoring_score`, `record Jump` is
 `scoring_Jump`, and its variant `Medal.Gold` is `scoring_Medal_Gold`. Froglet names are kept as written (`safeDiv`
 stays `scoring_safeDiv`); a parameter named like a C keyword or one of the wrapper's own names (`runtime`, `result`)
@@ -77,10 +78,34 @@ An exported overload set (FROGLET_SPEC.md §10) gives each overload its own symb
 its Froglet parameter types (`FletOverloadNames.ReadableIdentifier`): `export fun area(shape: Circle)` and
 `export fun area(shape: Square)` become `geo_area_circle` and `geo_area_square`, and `area(width: Float, height:
 Float)` becomes `geo_area_float_float`. A name declared once keeps its plain symbol. The header's comment above each
-function shows its Froglet signature, so the C caller sees which overload a symbol is. An explicit symbol for an
-overload is not available yet.
+function shows its Froglet signature, so the C caller sees which overload a symbol is.
 
-Only the exported functions, the handle types' `_retain`/`_release`, and the runtime's six functions are visible:
+### Explicit symbols: `@symbol`
+
+`@symbol("name")` before an `export fun`, a constructor or a method of an exported class gives it that C symbol instead
+of the generated one — for an overload, or any name the C side prefers:
+
+```flet
+@symbol("geo_area_of_circle")
+export fun area(radius: Float): Float { return radius * radius * 3.0; }
+export fun area(width: Float, height: Float): Float { return width * height; }   // geo_area_float_float
+
+export class Point {
+    @symbol("geo_point_norm2")
+    fun norm2(): Float { return this.x * this.x + this.y * this.y; }
+}
+```
+
+It is a built-in annotation like `@allow`, spelled after `extern … as "symbol"`, its mirror for imports (`@export`
+cannot be one: `export` is a keyword). The virtual machine and the IL tier ignore it. The name is used as written — it
+need not carry the library's prefix, though a prefix keeps two libraries apart — and is checked when the library is
+built: a C identifier of at most 128 characters, not a C keyword, not starting with `__`, `flet` or `froglet`, and no
+other exported symbol, handle function or upcast may have it. Each refusal is FLETC1516 and names the line of the
+`@symbol`: one without a single string argument, one before anything a library exports (a field, a private function),
+two on one declaration, a name that is not valid, a collision.
+
+Only the exported functions and class members, the handle types' `_retain`/`_release`, and the runtime's six functions
+are visible (the upcasts are `static inline` in the header):
 everything else, CCMEL included, is `static` in the library's one translation unit (`FROGLET_RT_PRIVATE`), so two
 Froglet libraries in one process never share or clash over a pool, even linked statically. A test checks the symbol
 tables with `nm`.
@@ -188,6 +213,72 @@ own type, or of a subclass for a class. Destroying the runtime releases the Frog
 — no cell outlives the runtime — and leaves each handle a shell that only its release frees; passing it to a function
 then is `<LIB>_MISUSE`.
 
+### Classes
+
+An exported class or interface is a handle type, `<lib>_<Class>`, with `_retain` and `_release`, and each member is a
+function of the library:
+
+| Froglet | C |
+|---|---|
+| `init(x: Float, y: Float)` (or no `init` at all) | `geo_status geo_Point_new(geo_runtime *, double x, double y, geo_Point **result)` |
+| `init polar(radius: Float, degrees: Float)` | `geo_status geo_Point_polar(geo_runtime *, double radius, double degrees, geo_Point **result)` |
+| `fun scale(by: Float): Point` | `geo_status geo_Point_scale(geo_runtime *, geo_Point *self, double by, geo_Point **result)` |
+| `static fun origin(): Point` | `geo_status geo_Point_origin(geo_runtime *, geo_Point **result)` |
+| `var x: Float` | `geo_Point_get_x(geo_runtime *, geo_Point *self, double *result)` and `geo_Point_set_x(…, double value)` |
+| `readonly label: String`, `const` | a getter only: `geo_Point_get_label(…, geo_string *result)` |
+| `static var made: Int` | `geo_Point_get_made(geo_runtime *, int64_t *result)` and `geo_Point_set_made` |
+| `private var secret` | nothing: a private field is not part of the class's surface |
+
+A method takes its object first, as `self`. Overloaded constructors and methods carry the same readable suffix as
+overloaded functions — `init(x: Float, y: Float)` beside `init(other: Point)` is `geo_Point_new_float_float` and
+`geo_Point_new_point`, `scale(by: Float)` beside `scale(by: String)` is `geo_Point_scale_float` and
+`geo_Point_scale_string` — and `@symbol` names any of them. A static method and a named constructor cannot share a
+name: the compiler already refuses that. A class without `init` is still built with `<lib>_<Class>_new()`; an abstract
+class or an interface has no constructor, only its methods, which a handle of any class implementing it is passed to.
+
+Fields get functions because they are the class's public surface in Froglet: without them a C caller would need a
+method per field. A setter is a Froglet assignment, so it keeps the field's contract — a `readonly` or `const` field
+has no setter, and a value outside an exact-width field's range fails as it does on the VM. A method that changes
+fields and the field functions see one object: two handles to it, or a handle and Froglet code, share it.
+
+**Inheritance.** A subclass is its own handle type, and a handle of it is accepted wherever its base class or an
+interface it implements is expected — the check is the class's own assignability, the same the VM makes. In C, where
+the handle types are distinct, the header converts without a cast and without a count:
+
+```c
+static inline geo_Point *geo_Point3_as_Point(geo_Point3 *handle);   /* in geo.h, for every subclass and base */
+
+geo_point_norm2(runtime, geo_Point3_as_Point(p3), &norm);           /* a Point3 where a Point is expected */
+```
+
+A subclass's own constructors, methods and fields are its functions (`geo_Point3_new`, `geo_Point3_volume`); what it
+inherits is called through the base's (`geo_point_norm2` above), and overriding methods dispatch as in Froglet. The
+reverse — a `Point` passed where a `Point3` is expected — is `<LIB>_MISUSE`.
+
+**Under the hood.** Each member is called through a small Froglet function that `frog build --lib` generates and
+compiles with the module (`FletCLibrary.CompileSource`; `FletCLibraryExports.Glue` is its text): `fun
+__flet_c_7(x: Float, y: Float): Point { return Point(x, y); }`. To the mapping, the C backend and the virtual machine
+a member is then an ordinary function, so it crosses by exactly the rules above and the tests compare each member's
+answer with the VM calling the same function. The names starting with `__flet_c_` are kept for it.
+
+### What is left out: FLETC1518
+
+An exported top-level function whose signature cannot cross fails the build (FLETC1515). A class member that cannot —
+a method taking an `Int?`, a field of a function type, a generic or `async` method, a `ref` parameter, a field without
+a declared type — is left out of its class instead, with a FLETC1518 warning that names it and says why, and the rest
+of the library is built: Froglet methods cannot be made private, so failing would leave no way to export the class. An
+exported `struct` (copied on every assignment, which a handle cannot be) and an exported variable (a global crosses
+only through a function) are FLETC1518 too. `frog build --lib` prints each warning, and the header lists them:
+
+```c
+/*
+ * Exported but not in this library (FLETC1518):
+ * - Left out of the C library: The method 'Point.maybe(x: Int?)' (line 30): parameter 'x' is 'Int?', a nullable type, …
+ */
+```
+
+Nothing exported is left out silently.
+
 ### Result
 
 A `Result<T, E>` return type returns `T` the way `T` returns, and `Err(e)` becomes `<LIB>_ERR` with `e`'s code and
@@ -247,7 +338,8 @@ error: 'maybe.flet' cannot be built as a C library
 FLETC1515: a nullable type (`Int?`, `Point?`), `Any`, a function value, a parameter without a declared type, a `ref`
 parameter, a generic or `async` function, a `struct` (copied on assignment, which a handle cannot be), a `Result`
 parameter. FLETC1516: a module that exports nothing, a library name that is not a C identifier, two names that would
-be one C symbol (a function `runtime_create`, say). A function the C backend itself cannot compile is refused with
+be one C symbol (a function `runtime_create`, a method `release`, say), a wrong `@symbol`. A class member that cannot
+cross is FLETC1518, a warning ([above](#what-is-left-out-fletc1518)). A function the C backend itself cannot compile is refused with
 the backend's own FLETC15xx, the same `frog run --native` reports. `frog explain FLETC1515` describes each.
 
 ## Calling from other languages
@@ -312,7 +404,9 @@ that builds the ABI test library, compiles a caller against the header with `-Wa
 UBSan (`-fno-sanitize-recover`) — as C, and again as C++ linked with the library compiled as C — calls every export — scalars and exact widths, strings with accents, CJK, an emoji
 and a NUL, records by value and nested, enums, `Result`, a throw, overflow and division by zero, handles retained and
 released, every kind of misuse — and compares each answer with the virtual machine's, then checks no cell is alive
-after `destroy`; the same comparison from a Rust crate with no dependency (an `extern "C"` block, `#[repr(C)]`
+after `destroy`; the class shapes — every constructor, overloads, statics, getters and setters, a subclass through its
+upcast, an interface, retain and release, misuse — from C under the sanitizers and from Swift, each against the VM
+calling the same glue function; every `@symbol` refusal and FLETC1518 warning; the same comparison from a Rust crate with no dependency (an `extern "C"` block, `#[repr(C)]`
 structs, the static library linked by `build.rs`, `cargo --offline` into a temporary target) and from Swift (the header
 as a bridging header); a boxed `Result`, whose `Err` text is built at run time; the example called from C, Python and
 Rust; a seeded random test feeding mutated and random bytes through the UTF-8 decoder and comparing with
@@ -327,7 +421,11 @@ timeout. Calling C, C++ and Rust libraries from Froglet, the other direction, is
 
 - Nullable types (`T?`): a nullable handle could be `NULL`, a nullable scalar needs a flag; refused for now.
 - Callbacks: a C function pointer passed where Froglet takes a function value.
-- Reading a handle from C: a record handle's fields, a list's elements. Today a handle is passed back to Froglet.
+- Reading a non-class handle from C: a record handle's fields, a list's elements. A class's public fields have getters;
+  other handles are passed back to Froglet.
+- Exported variables (FLETC1518 today): a getter and a setter per global would follow the field rule.
+- A subclass's inherited members have no functions of their own; they are called through the base class's, which must
+  then be exported by the same module.
 - Enums with payloads as C tagged unions rather than handles.
 - `Result<T, Error>` and `Int(Float)` are not native yet (the C backend's FLETC1501 and FLETC1502), so a library cannot
   use them.
