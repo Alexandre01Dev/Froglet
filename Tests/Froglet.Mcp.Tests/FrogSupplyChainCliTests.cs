@@ -141,7 +141,7 @@ public sealed class FrogSupplyChainCliTests : IDisposable
         string update = (await Frog(null, "help", "update")).Output;
         Assert.Contains("held back", update);
         Assert.Contains("--allow-capability", update);
-        Assert.Contains("Installing never runs code", (await Frog(null, "help", "install")).Output);
+        Assert.Contains("Installing runs no package code: there are no install scripts", (await Frog(null, "help", "install")).Output);
         Assert.Contains("registry token add <owner>", (await Frog(null, "help", "registry")).Output);
         FrogRun wrong = await Frog(null, "install", "--allow-capability", "gpu");
         Assert.Equal(64, wrong.ExitCode);

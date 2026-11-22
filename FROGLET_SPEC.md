@@ -2046,7 +2046,8 @@ them exact in `float`.
 A library is named by a **logical name** so that the same source runs on every platform. A name is resolved, in order:
 
 1. a host mapping — `FletNativeLibraryOptions.Map("sqlite3", "/opt/app/lib/libsqlite3.so.0")` — which is how a
-   package manager binds a package's per-platform files to the name its Froglet code uses;
+   package manager binds a package's per-platform files to the name its Froglet code uses (`frog run` maps what
+   `frog install` shipped, downloaded or built for this platform: `FrogNativeInstaller.LoadableLibraries`);
 2. a file path: a name containing `/` or `\`, or ending in `.dylib`, `.so`, `.so.N` or `.dll`. A relative path is
    resolved against the directory of the source file that declares the extern;
 3. the C runtime and libm, as `c` and `m`: `libSystem.B.dylib` on macOS, `libc.so.6` / `libm.so.6` on Linux and
@@ -2081,6 +2082,11 @@ the process down. Calling native code is therefore opt-in, twice:
 - **A library package** lists the libraries its own externs bind in its own manifest (`FLET1851` otherwise) and
   declares the `ffi` capability; the project consents by granting it, a grant `frog.lock` records (§15.1.2), so a
   dependency cannot start loading native code without the project saying so (`FLET1736`).
+
+A C++ library is called through an `extern "C"` boundary that keeps exceptions on the C++ side: `frog` builds C++
+sources with `froglet_boundary.hpp` on the include path, whose `froglet::guard` catches every exception and records a
+code the package's Froglet wrapper turns into a Froglet `Error`; boundary functions are `noexcept`, so a missed guard
+terminates instead of unwinding through Froglet.
 
 #### 14.6.5 Resolution and failure
 
@@ -2488,7 +2494,11 @@ version     1.2.0                     # full SemVer
 froglet     0.1                       # minimum language version
 description Write JSON                # also license, author (repeatable), repository, keywords, registry
 dependency  texte ^0.3.1              # the range is the rest of the line
-native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so
+dependency  colors git+https://codeberg.org/frogs/colors@v1.2.0   # from Git: a tag or a commit, never a range
+native      sqlite3 linux-x64 native/linux-x64/libsqlite3.so      # a file the package ships
+native      sqlite3 osx-arm64 https://example.org/libsqlite3.dylib sha256:5d41402a…   # downloaded, checked by hash
+native      fnv source csrc fnv1a.c -DFNV_UNROLL=4                # C/C++ sources frog builds for the platform
+native      rfnv cargo crate                                      # a Rust crate with a C ABI, built with cargo
 capabilities ffi                      # what the package's own code reaches: net fs process env ffi
 upstream    https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0   # origin of repackaged code
 ```
@@ -2496,8 +2506,12 @@ upstream    https://sqlite.org/2024/sqlite-amalgamation-3460000.zip 3.46.0   # o
 `name` and `version` make a project publishable. A `froglet` value newer than the compiler is an error.
 Dependency ranges are npm-style (`FletVersionRange`): exact, `^`, `~`, partial and `x`/`*` wildcards,
 comparators joined by spaces, hyphen ranges and `||` alternatives; a prerelease only satisfies a range naming a
-prerelease of the same `major.minor.patch`. `native` declares one shipped file per (library, .NET runtime
-identifier); it is metadata for the C FFI, nothing loads it here. Diagnostics: `FLET1513` name, `FLET1514`
+prerelease of the same `major.minor.patch`. A dependency may instead name a Git repository at a tag or a full commit
+(`git+https://…@v1.2.0`, `github:user/repo@v1.2.0`); `frog` packs the tree at that commit as `frog publish` would.
+`native` declares, per library, files shipped or downloaded per .NET runtime identifier (a download names an https
+URL and its SHA-256), or C/C++ sources or a cargo crate `frog` builds for the installing platform; the compiler only
+reads the names, which authorize the library for `extern` (§14.6), and nothing is loaded or built here.
+`Docs/PACKAGES.md` (Native libraries) has the rules. Diagnostics: `FLET1513` name, `FLET1514`
 version, `FLET1515` language version, `FLET1516` dependency, `FLET1512` native line (shared with the `native
 <library>` authorization form of the C FFI), `FLET1517` repeated or empty metadata line, `FLET1518` registry,
 `FLET1519` capabilities, `FLET1520` upstream (an http(s), git or ssh URL and a version; repeatable).
@@ -2507,8 +2521,11 @@ directive lines.
 **Lock and install.** `frog.lock` (JSON format 1, next to the manifest, committed) records the manifest's ranges
 (`requires`) and every package of the graph with its exact version, `sha256:` archive integrity, declared language
 version, the exact versions of its dependencies and, when there is one, the capabilities the project granted it
-(`"capabilities": ["net"]`); its bytes are deterministic. Packages are unpacked into `.frog/packages/<name>/`
-(not committed). Installing never runs code.
+(`"capabilities": ["net"]`), the downloaded native files of every platform with their SHA-256 (`natives`), whether
+its cargo build was allowed (`cargoAllowed`) and, for a Git package, its `source` and `commit`; its bytes are
+deterministic. Packages are unpacked into `.frog/packages/<name>/` and native libraries put in `.frog/native/`
+(neither committed). Installing runs no package code — no install scripts — except the `build.rs` of a Rust crate
+the user added by name.
 
 **Compilation.** When the manifest declares dependencies or a `frog.lock` exists, the compiler loads the
 installed set before parsing modules: a missing lock (`FLET1730`), a malformed lock (`FLET1731`), a lock that no

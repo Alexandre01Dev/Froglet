@@ -11,6 +11,7 @@ using Froglet.Compilation.Il;
 using Froglet.Diagnostics;
 using Froglet.Hosting;
 using Froglet.Packages;
+using Froglet.Packages.Native;
 using Froglet.ProjectSystem;
 using Froglet.Runtime;
 using Froglet.StandardLibrary.Http;
@@ -217,6 +218,7 @@ internal sealed partial class Cli
     private async Task InstallBeforeRun(FrogProject project)
     {
         using RegistryScope scope = new(OpenRegistry(project));
+        using GitScope git = new(this);
         FrogInstallReport report;
         using (RiverLoader loader = new(_out, "Resolving dependencies"))
         {
@@ -229,6 +231,8 @@ internal sealed partial class Cli
                 // The same rules as frog install: young versions wait, new capabilities are asked about.
                 Cooldown = _args.Flag("allow-new") ? TimeSpan.Zero : FrogCooldown.For(scope.Registry),
                 AllowedCapabilities = AllowedCapabilities(),
+                Native = NativeOptions(loader),
+                Git = GitFetcher,
                 ConfirmCapabilities = CanAsk
                     ? requests =>
                     {
@@ -243,12 +247,17 @@ internal sealed partial class Cli
             $" in {FrogFormat.Duration(report.Elapsed)}"));
         foreach (FrogCapabilityGrant grant in report.Granted)
             _out.Error(_out.Dim($"  granted: {grant.Name} {grant.Version} may use {string.Join(", ", grant.Added)}"));
-        foreach (string notice in report.Notices)
+        foreach (string line in NativeLines(report))
+            _out.Error("  " + line);
+        foreach (string notice in report.Notices.Concat(report.Warnings))
             _out.Error("  " + _out.Yellow(_out.Interactive ? "⚠ " : "warning: ") + notice);
     }
 
     private static bool NeedsInstall(FrogProject project)
     {
+        // Native libraries to download or build, the project's own included, that are not in place for this platform.
+        if (FrogNativeInstaller.NeedsInstall(project))
+            return true;
         if (project.Manifest.Dependencies.Count == 0 && !File.Exists(project.LockPath))
             return false;
         FletDependencyLock? packageLock = project.ReadLock();
@@ -256,21 +265,6 @@ internal sealed partial class Cli
             return true;
         return packageLock.Packages.Any(package => !File.Exists(Path.Combine(
             FletPackageLayout.PackageDirectory(project.Directory, package.Name), FletProjectManifest.DefaultFileName)));
-    }
-
-    /// <summary>The native files the installed packages ship, so <c>extern</c> calls find them.</summary>
-    private static IReadOnlyList<FletNativeLibrary> InstalledNativeLibraries(FrogProject? project)
-    {
-        if (project is null)
-            return [];
-        FletInstalledPackageSet? installed = FletInstalledPackageSet.Load(project.Manifest, new DiagnosticBag());
-        if (installed is null)
-            return [];
-        HashSet<string> mapped = new(StringComparer.Ordinal);
-        return installed.Packages
-            .SelectMany(package => package.NativeLibraries)
-            .Where(library => library.Platform == FletNativeLibrary.CurrentPlatform && mapped.Add(library.Name))
-            .ToArray();
     }
 
     // ───────────────────────────── VM ─────────────────────────────
@@ -430,6 +424,7 @@ internal sealed partial class Cli
         string source = emitted.Source! + NativeMainSource(emitted.EntryPointName!, emitted.EntryFunctionName, returnType);
         IReadOnlyList<string> linkerArguments = run.Host.NativeLibraries?.GetLinkerArguments(
             emitted.NativeLibraries, Path.GetDirectoryName(run.Entry)) ?? [];
+        linkerArguments = [.. linkerArguments, .. RunPathArguments(linkerArguments)];
         string[] flags = ["-std=c11", "-O2"];
         string key = NativeCacheKey(compiler, flags, linkerArguments, source);
         string directory = Path.Combine(FrogPaths.Cache, "native", key);
@@ -645,46 +640,14 @@ internal sealed partial class Cli
     }
 
     /// <summary>
-    /// The C compiler: <c>--cc</c> if given (and then that one or none), else <c>FROGLET_CC</c>, else <c>CC</c>, else the
-    /// first of clang, gcc and cc on the PATH — the order the benchmarks use too.
+    /// The C compiler, found as every frog command finds it (<see cref="FrogNativeTools.FindCCompiler"/>): <c>--cc</c>,
+    /// else <c>FROGLET_CC</c>, else <c>CC</c>, else the first of clang, gcc and cc on the PATH — the order the
+    /// benchmarks use too. A compiler named by <c>--cc</c> or <c>FROGLET_CC</c> that does not exist is an error naming
+    /// it, the same for <c>frog run --native</c>, <c>frog build</c> and native libraries built from sources.
     /// </summary>
-    private static string? FindCCompiler(string? requested = null)
-    {
-        if (requested is { Length: > 0 })
-            return ResolveExecutable(requested);
-        List<string> candidates = [];
-        foreach (string variable in (string[])["FROGLET_CC", "CC"])
-        {
-            if (Environment.GetEnvironmentVariable(variable) is { Length: > 0 } configured)
-                candidates.Add(configured);
-        }
-        candidates.AddRange(["clang", "gcc", "cc"]);
-        foreach (string candidate in candidates)
-        {
-            string? path = ResolveExecutable(candidate);
-            if (path is not null)
-                return path;
-        }
-        return null;
-    }
+    private static string? FindCCompiler(string? requested = null) => FrogNativeTools.FindCCompiler(requested)?.Path;
 
-    private static string? ResolveExecutable(string name)
-    {
-        if (Path.IsPathRooted(name))
-            return File.Exists(name) ? name : null;
-        string[] extensions = OperatingSystem.IsWindows() ? [".exe", ".cmd", ""] : [""];
-        foreach (string directory in (Environment.GetEnvironmentVariable("PATH") ?? "").Split(Path.PathSeparator,
-                     StringSplitOptions.RemoveEmptyEntries))
-        {
-            foreach (string extension in extensions)
-            {
-                string path = Path.Combine(directory, name + extension);
-                if (File.Exists(path))
-                    return path;
-            }
-        }
-        return null;
-    }
+    private static string? ResolveExecutable(string name) => FrogNativeTools.ResolveExecutable(name);
 
     // ───────────────────────────── refused tier ─────────────────────────────
 

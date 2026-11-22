@@ -1,0 +1,112 @@
+using Froglet.Packages;
+using Froglet.ProjectSystem;
+
+namespace Froglet.Packages.Native;
+
+/// <summary>
+/// Checks Git sources out with the installed <c>git</c>, for <see cref="FrogGitSources"/>: a shallow fetch of exactly
+/// the tag (<c>refs/tags/&lt;tag&gt;</c>, never a branch) or the commit, a detached checkout, and the <c>.git</c> folder
+/// removed so only the tree is packed. No prompt (<c>GIT_TERMINAL_PROMPT=0</c>), no LFS download, no line-ending
+/// conversion, no submodules — and nothing in the repository runs: a fetch and a checkout execute no hook of it.
+/// Checkouts live in a temporary folder until the fetcher is disposed; the same source is checked out once.
+/// </summary>
+public sealed class FrogGitFetcher(string? git = null, TimeSpan? timeout = null) : IFrogGitFetcher, IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "frog-git-" + Guid.NewGuid().ToString("N"));
+    private readonly Dictionary<string, FrogGitCheckout> _checkouts = new(StringComparer.Ordinal);
+    private readonly TimeSpan _timeout = timeout ?? TimeSpan.FromMinutes(5);
+    private FrogTool? _git;
+
+    public async Task<FrogGitCheckout> CheckoutAsync(FletGitSource source, string? commit, CancellationToken cancellationToken)
+    {
+        string key = source.Spec + "#" + commit;
+        if (_checkouts.TryGetValue(key, out FrogGitCheckout? known))
+            return known;
+
+        FrogTool tool = _git ??= (git is null ? FrogNativeTools.ResolveExecutable("git") : FrogNativeTools.ResolveExecutable(git)) is { } path
+            ? new FrogTool(path, git is null ? "PATH" : "--git")
+            : throw new FrogPackageException(
+                $"{source.Spec} is a Git source, and git was not found{(git is null ? " on PATH" : $" at '{git}'")}.",
+                OperatingSystem.IsMacOS() ? "Install it with: xcode-select --install" : "Install git with your package manager.");
+
+        string directory = Path.Combine(_root, _checkouts.Count.ToString("D3"));
+        Directory.CreateDirectory(directory);
+        await Git(tool, directory, source, cancellationToken, "init", "-q").ConfigureAwait(false);
+
+        string wanted = commit ?? (source.IsCommit ? source.Ref : "refs/tags/" + source.Ref);
+        string target = "FETCH_HEAD^{commit}";
+        FrogProcessResult fetched = await Run(tool, directory, cancellationToken,
+            "fetch", "-q", "--depth", "1", "--no-tags", source.Url, wanted).ConfigureAwait(false);
+        if (fetched.ExitCode != 0 && (commit is not null || source.IsCommit))
+        {
+            // Some servers do not give out an unadvertised commit: take the tags and look for it among them.
+            fetched = await Run(tool, directory, cancellationToken, "fetch", "-q", "--no-tags", source.Url,
+                "+refs/tags/*:refs/tags/*").ConfigureAwait(false);
+            target = wanted;
+        }
+        if (fetched.ExitCode != 0)
+        {
+            string error = fetched.Error.Trim();
+            if (commit is null && !source.IsCommit && error.Contains("couldn't find remote ref", StringComparison.OrdinalIgnoreCase))
+            {
+                throw new FrogPackageException(
+                    $"'{source.Ref}' is not a tag of {source.Url}. A Git source takes a tag or a commit — never a branch, " +
+                    "which would make the lock float.",
+                    "Tag a release (git tag v1.0.0 && git push --tags), or name a full commit hash.");
+            }
+            throw new FrogPackageException($"git could not fetch {source.Spec}{(commit is null ? "" : $" at {commit[..12]}")}:\n  {error}");
+        }
+
+        await Git(tool, directory, source, cancellationToken, "-c", "advice.detachedHead=false", "checkout", "-q", "--detach",
+            target).ConfigureAwait(false);
+        string resolved = (await Run(tool, directory, cancellationToken, "rev-parse", "HEAD").ConfigureAwait(false)).Output.Trim();
+        if (commit is not null && resolved != commit)
+            throw new FrogPackageException($"git checked out {resolved} for {source.Spec}, not the locked commit {commit}.");
+        DeleteTree(Path.Combine(directory, ".git"));
+
+        FrogGitCheckout checkout = new(directory, resolved);
+        _checkouts[key] = checkout;
+        return checkout;
+    }
+
+    private async Task Git(FrogTool tool, string directory, FletGitSource source, CancellationToken cancellationToken,
+        params string[] arguments)
+    {
+        FrogProcessResult result = await Run(tool, directory, cancellationToken, arguments).ConfigureAwait(false);
+        if (result.ExitCode != 0)
+            throw new FrogPackageException($"git {arguments.Last()} failed for {source.Spec}:\n  {result.Error.Trim()}");
+    }
+
+    private Task<FrogProcessResult> Run(FrogTool tool, string directory, CancellationToken cancellationToken, params string[] arguments) =>
+        FrogProcess.RunAsync(tool.Path,
+            ["-c", "core.autocrlf=false", "-c", "core.symlinks=false", "-c", "submodule.recurse=false", .. arguments],
+            directory, _timeout,
+            new Dictionary<string, string>
+            {
+                ["GIT_TERMINAL_PROMPT"] = "0",
+                ["GIT_LFS_SKIP_SMUDGE"] = "1",
+                ["GIT_CONFIG_NOSYSTEM"] = "1"
+            },
+            cancellationToken);
+
+    /// <summary>Deletes a folder git wrote, whose object files it marks read-only (which Windows refuses to delete).</summary>
+    private static void DeleteTree(string path)
+    {
+        if (!Directory.Exists(path))
+            return;
+        foreach (string file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            File.SetAttributes(file, FileAttributes.Normal);
+        Directory.Delete(path, recursive: true);
+    }
+
+    public void Dispose()
+    {
+        try
+        {
+            DeleteTree(_root);
+        }
+        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+        {
+        }
+    }
+}

@@ -49,6 +49,58 @@ public static class FrogPublishRules
                 $"'{name}' repackages upstream code but carries no license file: the upstream license must travel with it.",
                 "Put the upstream's LICENSE (or COPYING) file at the package root, next to froglet.fletproj.");
         }
+
+        ValidateNatives(package, files, name);
+
+        if (package.Dependencies.FirstOrDefault(dependency => dependency.Git is not null) is { } git)
+        {
+            throw new FrogPackageException(
+                $"'{name}' depends on '{git.Name}' from a Git repository ({git.Git!.Spec}); a registry package depends only " +
+                "on registry packages, so everything it needs comes from the registry and is checked by it.",
+                $"Publish '{git.Name}' to the registry and depend on a version range, or let users take '{name}' from Git too.");
+        }
+    }
+
+    /// <summary>
+    /// The native-library rules: a package that ships, downloads or builds native code declares the <c>ffi</c>
+    /// capability (its users then see it granted); a downloaded file comes from an <c>https</c> URL — the loopback
+    /// form is for local mirrors and tests, never for other machines; and every declared source folder, file and
+    /// crate is in the archive.
+    /// </summary>
+    private static void ValidateNatives(FletPackageMetadata package, IReadOnlyList<string> files, string name)
+    {
+        if (!package.HasNativeCode)
+            return;
+        if (!package.Capabilities.Contains(FletCapabilities.Ffi, StringComparer.Ordinal))
+        {
+            throw new FrogPackageException(
+                $"'{name}' carries native code but does not declare the '{FletCapabilities.Ffi}' capability.",
+                $"Add 'capabilities {FletCapabilities.Ffi}' to froglet.fletproj: whoever adds the package then sees that it " +
+                "runs native code.");
+        }
+        foreach (FletNativeDownload download in package.NativeDownloads)
+        {
+            if (!download.Url.StartsWith("https://", StringComparison.Ordinal))
+            {
+                throw new FrogPackageException(
+                    $"'{name}' downloads '{download.Name}' ({download.Platform}) from {download.Url}, which only this machine " +
+                    "can reach: a published package downloads over https.",
+                    "Upload the file somewhere public over https (a CI release, for example) and use that URL.");
+            }
+        }
+        foreach (FletNativeSource source in package.NativeSources)
+        {
+            string folder = source.Folder + "/";
+            if (!files.Any(file => file.StartsWith(folder, StringComparison.Ordinal)))
+                throw new FrogPackageException($"'{name}' declares the source folder '{source.Folder}' for '{source.Name}', but it is not in the package.");
+            if (source.Kind == FletNativeSourceKind.Cargo && !files.Contains(folder + "Cargo.toml", StringComparer.Ordinal))
+                throw new FrogPackageException($"'{name}' declares the Rust crate '{source.Folder}' for '{source.Name}', but it has no Cargo.toml.");
+            foreach (string file in source.Files)
+            {
+                if (!files.Contains(folder + file, StringComparer.Ordinal))
+                    throw new FrogPackageException($"'{name}' lists '{folder + file}' for '{source.Name}', but the file is not in the package.");
+            }
+        }
     }
 
     /// <summary>Whether a package root holds a license file (<c>LICENSE</c>, <c>LICENSE.md</c>, <c>COPYING</c>…).</summary>
@@ -61,6 +113,10 @@ public static class FrogPublishRules
     {
         if (package.NativeLibraries.Count > 0)
             return $"the native library file '{package.NativeLibraries[0].Path}'";
+        if (package.NativeDownloads.Count > 0)
+            return $"the native library downloaded from {package.NativeDownloads[0].Url}";
+        if (package.NativeSources.Count > 0)
+            return $"the native sources of '{package.NativeSources[0].Name}' ({package.NativeSources[0].Folder})";
         string? file = files.FirstOrDefault(IsForeignCodeFile);
         return file is null ? null : $"'{file}'";
     }

@@ -198,8 +198,10 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         IReadOnlyDictionary<string, string>? exact = null, bool allowNew = false)
     {
         IReadOnlyCollection<string> allowed = AllowedCapabilities();
+        CheckNativeFlags();
         project ??= FrogProject.Load(Environment.CurrentDirectory);
         using RegistryScope scope = new(OpenRegistry(project));
+        using GitScope git = new(this);
         FrogInstallReport report;
         using (RiverLoader loader = new(_out, "Resolving dependencies"))
         {
@@ -215,6 +217,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
                 AllowedCapabilities = allowed,
                 Adding = adding ?? [],
                 Exact = exact,
+                Native = NativeOptions(loader),
+                Git = GitFetcher,
                 ConfirmCapabilities = CanAsk
                     ? requests =>
                     {
@@ -250,6 +254,13 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             lines.Add(_out.Cyan(_out.Interactive ? "◆ " : "granted: ") + $"{grant.Name} {_out.Dim(grant.Version)} may use " +
                 string.Join(", ", grant.Added.Select(capability => _out.Bold(capability) + " " +
                     _out.Dim("(" + FletCapabilities.Describe(capability) + ")"))));
+        }
+        lines.AddRange(NativeLines(report));
+        // Where repackaged code comes from, for every package this install added or changed.
+        foreach (FrogInstallChange change in report.Changes.Where(change => change.To is not null))
+        {
+            if (Provenance(project, change.Name) is { } provenance)
+                lines.Add(_out.Dim($"  {change.Name}: {provenance}"));
         }
 
         Succeed(title ?? (report.Changes.Count == 0 && verb == "install" ? "Already up to date" : verb switch
@@ -326,11 +337,24 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         List<string> names = [];
         List<string> headline = [];
         bool allowNew = _args.Flag("allow-new");
+        using GitScope git = new(this);
         using (RegistryScope scope = new(OpenRegistry(project)))
         {
             TimeSpan cooldown = allowNew ? TimeSpan.Zero : FrogCooldown.For(scope.Registry);
             foreach (string spec in _args.Positionals)
             {
+                if (FletGitSource.LooksLikeGit(spec))
+                {
+                    // Git-first: the package names itself in its manifest, at the tag asked for.
+                    string gitName = await GitPackageName(spec);
+                    if (gitName == project.Package.Name)
+                        throw new FrogPackageException($"Project '{gitName}' cannot depend on itself.");
+                    FletGitSource.TryParse(spec, out FletGitSource? source, out _);
+                    text = FrogManifestEditor.SetDependency(text, gitName, source!.Spec);
+                    added.Add($"{gitName} {source.Spec}");
+                    names.Add(gitName);
+                    continue;
+                }
                 (string name, string? range) = ParseSpec(spec);
                 if (name == project.Package.Name)
                     throw new FrogPackageException($"Project '{name}' cannot depend on itself.");
@@ -485,7 +509,7 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
         if (packageLock is null || !packageLock.MatchesManifest(project.Manifest.Dependencies))
         {
             foreach (FletProjectDependency dependency in project.Manifest.Dependencies)
-                _out.Line($"  {dependency.Name} {_out.Dim(dependency.Range.Text)}");
+                _out.Line($"  {dependency.Name} {_out.Dim(dependency.Requirement)}");
             Warn("frog.lock is out of date: run frog install.");
             return 0;
         }
@@ -518,6 +542,8 @@ internal sealed partial class Cli(Terminal terminal, CliArguments arguments)
             }
             _out.Line(prefix + _out.Dim(branch) + label);
             string childPrefix = prefix + _out.Dim(last ? "    " : "│   ");
+            if (Provenance(project, package.Name) is { } provenance)
+                _out.Line(childPrefix + _out.Dim(provenance));
             List<FletLockedLibrary> children = package.Dependencies.Keys.Order(StringComparer.Ordinal)
                 .Select(name => packageLock.Find(name)!).ToList();
             for (int index = 0; index < children.Count; index++)
