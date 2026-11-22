@@ -85,7 +85,7 @@ public sealed class FletNarrowingAnalysis
 
     /// <summary>
     /// Every fact about <paramref name="path"/> that holds at <paramref name="position"/>, outermost first and, in one
-    /// region, in the order the tests run: applied in turn, `thing is Enemy && thing is Boss` ends at Boss, and an
+    /// region, in the order the tests run: applied in turn, <c>thing is Enemy &amp;&amp; thing is Boss</c> ends at Boss, and an
     /// inner test refines an outer one. A fact cut by a lost narrowing inside it no longer holds there.
     /// </summary>
     public IReadOnlyList<FletNarrowingFact> FindFacts(string path, int position)
