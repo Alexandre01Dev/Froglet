@@ -103,6 +103,52 @@ public sealed class FrogRegistryServerPortTests : IDisposable
         Assert.Null(server.Address);
     }
 
+    [Fact(Timeout = Timeout)]
+    public async Task DisposingNeverBindsThePortAgain()
+    {
+        // Regression: DisposeAsync called HttpListener.Stop() then Close(). In .NET's managed HttpListener, Stop()
+        // already releases the endpoint, so Close() binds the port anew just to unregister its prefix — and threw
+        // "Address already in use" whenever another socket took the port in between (the registry tests that
+        // failed now and then, in Froglet.Tests and Froglet.Mcp.Tests, failed in their await-using dispose). Here a
+        // thief grabs the port the instant it is released, two hundred times.
+        for (int round = 0; round < 200; round++)
+        {
+            FrogRegistryServer server = new(Storage());
+            server.Start();
+            IPAddress bound = Dns.GetHostAddresses("localhost")[0];
+            int port = server.Address!.Port;
+            using CancellationTokenSource stop = new();
+            TcpListener? taken = null;
+            Task thief = Task.Run(() =>
+            {
+                while (!stop.IsCancellationRequested)
+                {
+                    TcpListener attempt = new(bound, port);
+                    try
+                    {
+                        attempt.Start();
+                        taken = attempt;
+                        return;
+                    }
+                    catch (SocketException)
+                    {
+                    }
+                }
+            });
+            try
+            {
+                await server.DisposeAsync();
+            }
+            finally
+            {
+                await Task.Delay(1);
+                stop.Cancel();
+                await thief;
+                taken?.Stop();
+            }
+        }
+    }
+
     // ───────────────────────────── helpers ─────────────────────────────
 
     private FrogFolderRegistry Storage() => new(Path.Combine(_root, Guid.NewGuid().ToString("N")));

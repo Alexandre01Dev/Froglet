@@ -118,20 +118,14 @@ public sealed class FrogRegistryServer : IAsyncDisposable
         _loop = Task.Run(AcceptLoop);
     }
 
-    /// <summary>Binds a fresh listener: one whose <c>Start</c> failed is not reused.</summary>
+    /// <summary>Binds a fresh listener: one whose <c>Start</c> failed is neither reused nor touched again.</summary>
     private void Listen(string prefixHost, int port)
     {
         HttpListener listener = new();
         listener.Prefixes.Add($"http://{prefixHost}:{port}/");
-        try
-        {
-            listener.Start();
-        }
-        catch
-        {
-            listener.Close();
-            throw;
-        }
+        // A listener whose Start fails has already closed itself. It is not closed again here: in .NET's managed
+        // HttpListener a close unregisters the prefixes, and to do so binds the port — the very one just refused.
+        listener.Start();
         _listener.Close();
         _listener = listener;
     }
@@ -375,8 +369,9 @@ public sealed class FrogRegistryServer : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await _stopping.CancelAsync().ConfigureAwait(false);
-        if (_listener.IsListening)
-            _listener.Stop();
+        // Close once, never Stop then Close: in .NET's managed HttpListener (macOS, Linux) Stop() already releases
+        // the endpoint, and the Close() after it then binds the port again just to unregister its prefix — which
+        // throws "Address already in use" whenever another socket took the port in between.
         _listener.Close();
         if (_loop is not null)
             await _loop.ConfigureAwait(false);
