@@ -1,0 +1,13 @@
+// Build the crate (README.md) and copy its library next to this file, then: frog run main.flet
+include frogrs as rust;
+
+print(rust.shout("frogs are loud"));
+print("mean", rust.mean([1.0, 2.0, 4.5]));
+match (rust.divide(10, 0)) {
+    Ok(quotient) => { print(quotient); },
+    Err(message) => { print("Rust panicked and said so:", message); }
+}
+using var counter = rust.Counter(1) {
+    counter.add(41);
+    print(counter.describe());
+}

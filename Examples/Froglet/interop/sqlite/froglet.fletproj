@@ -1,0 +1,3 @@
+# The SQLite facade binds the system library; its externs need the project to say so.
+include std
+native sqlite3

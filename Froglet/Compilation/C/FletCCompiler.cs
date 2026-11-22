@@ -374,6 +374,7 @@ public sealed class FletCCompiler
                     NativeFunctionName,
                     objects)
                 {
+                    NativeFunction = NativeFunction,
                     KnownParameterClosures = known,
                     Name = name ?? CTypeNames.FunctionName(typed.Function.Name, functionId),
                     PrivateLinkage = library is not null
@@ -575,23 +576,36 @@ public sealed class FletCCompiler
         }
 
         HashSet<string> taken = new(emittedNames, StringComparer.Ordinal);
+        // The unit's own names for native functions are flet_extern_<symbol>, which no emitted name takes.
         StringBuilder builder = new();
         builder.AppendLine("/* Native functions declared with extern; each call below is a direct C call. */");
         HashSet<string> declared = new(StringComparer.Ordinal);
         foreach (FletExternFunction declaration in externs)
         {
-            if (taken.Contains(declaration.Symbol) ||
-                declaration.Symbol.StartsWith("froglet_", StringComparison.Ordinal) ||
-                declaration.Symbol.StartsWith("FROGLET_", StringComparison.Ordinal))
+            foreach (string? symbol in (string?[])[declaration.Symbol, declaration.FreeSymbol])
             {
-                reason = new FletCFallbackReason(
-                    "FLETC1509",
-                    $"Extern function '{declaration.Name}' binds to '{declaration.Symbol}', a name this unit or " +
-                    "the native runtime already uses; give the declaration an 'as' symbol that does not collide.");
-                return false;
+                if (symbol is null)
+                    continue;
+                if (taken.Contains(symbol) ||
+                    symbol.StartsWith("froglet_", StringComparison.Ordinal) ||
+                    symbol.StartsWith("FROGLET_", StringComparison.Ordinal))
+                {
+                    reason = new FletCFallbackReason(
+                        "FLETC1509",
+                        $"Extern function '{declaration.Name}' binds to '{symbol}', a name this unit or the " +
+                        "native runtime already uses; give the declaration an 'as' symbol that does not collide.");
+                    return false;
+                }
             }
             if (declared.Add(declaration.Symbol))
                 builder.Append(RenderPrototype(declaration)).AppendLine(";");
+            // The release function's prototype is `void release(void *)`, which an extern binding the same
+            // symbol renders identically; the compiler refused any other declaration of it (FLET1856).
+            if (declaration.FreeSymbol is { } release && declared.Add(release))
+            {
+                builder.Append("void ").Append(CTypeNames.ExternName(release)).Append("(void *) FROGLET_EXTERN_SYMBOL(")
+                    .Append(release).AppendLine(");");
+            }
         }
 
         prototypes = builder.AppendLine().ToString();
@@ -610,7 +624,11 @@ public sealed class FletCCompiler
         string parameters = declaration.Parameters.Count == 0
             ? "void"
             : string.Join(", ", declaration.Parameters.Select(Render));
-        return $"{Render(declaration.ReturnType)} {declaration.Symbol}({parameters})";
+        string result = declaration.ReturnType.IsRecord
+            ? CValueModel.RecordValueName(declaration.ReturnType.RecordId)
+            : declaration.CReturnTypeName;
+        return $"{result} {CTypeNames.ExternName(declaration.Symbol)}({parameters}) " +
+            $"FROGLET_EXTERN_SYMBOL({declaration.Symbol})";
     }
 
     /// <summary>
@@ -625,6 +643,21 @@ public sealed class FletCCompiler
         {
             NativeFunctionDescriptor descriptor = _host.GetFunction(id);
             return $"{descriptor.ModuleName}.{descriptor.Name}";
+        }
+        catch (ArgumentOutOfRangeException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>The host's descriptor of a native function, for the standard library's tag (§13 globals).</summary>
+    private NativeFunctionDescriptor? NativeFunction(int id)
+    {
+        if (_host is null)
+            return null;
+        try
+        {
+            return _host.GetFunction(id);
         }
         catch (ArgumentOutOfRangeException)
         {

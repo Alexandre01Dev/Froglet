@@ -16,6 +16,14 @@ namespace Froglet.Compilation.C;
 /// </remarks>
 internal static class CTypeNames
 {
+    /// <summary>
+    /// The unit's own name for a native function: its prototype binds this name to the library's symbol with an
+    /// assembler label (<c>FROGLET_EXTERN_SYMBOL</c>), so the declaration never meets a system header's — the
+    /// unit includes libc's, and <c>getenv</c> returning <c>const char *</c> or <c>strlen</c> returning
+    /// <c>uint64_t</c> would otherwise be conflicting redeclarations of functions it already declares.
+    /// </summary>
+    internal static string ExternName(string symbol) => $"flet_extern_{symbol}";
+
     /// <summary>The C type for a typed value, or <see langword="null"/> when there is no scalar for it.</summary>
     internal static string? TryGetScalarType(IlValueType type)
     {

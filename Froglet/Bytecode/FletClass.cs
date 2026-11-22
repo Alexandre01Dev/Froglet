@@ -37,6 +37,13 @@ public sealed record FletMethod(
 {
     /// <summary>Nominal runtime return contract, separate from the source-visible return type.</summary>
     internal string? RuntimeReturnTypeName { get; init; }
+
+    /// <summary>
+    /// The name the method is declared with. <see cref="Name"/>, which dispatch uses, is the same unless the
+    /// class sees several methods of that name: an overload is then named by its parameter types,
+    /// <c>describe(Int)</c>.
+    /// </summary>
+    public string SourceName { get; init; } = Name;
 }
 
 public sealed record FletStaticField(
@@ -53,7 +60,11 @@ public sealed record FletStaticField(
 
 public sealed record FletConstructor(
     int FunctionId,
-    IReadOnlyList<FletParameterInfo> Parameters);
+    IReadOnlyList<FletParameterInfo> Parameters)
+{
+    /// <summary>The name of a named constructor (<c>init polar(...)</c>, called <c>Point.polar(...)</c>), or null.</summary>
+    public string? Name { get; init; }
+}
 
 public sealed record FletClass(
     int Id,
@@ -72,6 +83,12 @@ public sealed record FletClass(
     IReadOnlyList<FletMethod> StaticMethods,
     bool IsExported)
 {
+    /// <summary>
+    /// Every constructor, unnamed and named. <see cref="Constructor"/> is the unnamed one when the class has
+    /// exactly one.
+    /// </summary>
+    public IReadOnlyList<FletConstructor> Constructors { get; init; } = Constructor is null ? [] : [Constructor];
+
     // Plain loops: the LINQ forms allocated a closure, a delegate and an enumerator on every method call
     // and every class-typed check, about 112 bytes each time.
     public FletMethod? FindMethod(string name)

@@ -211,7 +211,7 @@ internal sealed partial class BytecodeCompiler
     private string EraseGenericTypeName(ModuleState module, string typeName, IReadOnlyCollection<string> parameters)
     {
         if (parameters.Count == 0 && typeName.IndexOf('<') < 0 && typeName.IndexOf('.') < 0 &&
-            module.Newtypes.Count == 0)
+            module.Newtypes.Count == 0 && !typeName.Contains(FletTypeFacts.Pointer, StringComparison.Ordinal))
             return typeName;
         TypeShape? shape = GenericTypeNames.TryParse(typeName);
         return shape is null ? typeName : Erase(module, shape, parameters).ToString();
@@ -237,6 +237,9 @@ internal sealed partial class BytecodeCompiler
                 return new TypeShape(FletTypeFacts.Any, [], true);
             if (module.Newtypes.ContainsKey(shape.Name))
                 return EraseNewtype(module, shape);
+            // A Pointer is its address: an Int to every runtime contract and every backend (§14.6.2).
+            if (shape.Name == FletTypeFacts.Pointer)
+                return shape with { Name = FletTypeFacts.Int };
             // An enum value carries its declared name at runtime, whatever alias the source spelled it with.
             return module.Enums.TryGetValue(shape.Name, out EnumBuilder? spelledEnum) &&
                 spelledEnum.Name != shape.Name
@@ -347,6 +350,10 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         if (expression is CallExpressionSyntax or MemberAccessExpressionSyntax or GenericConstructionExpressionSyntax)
+            _expectedTypeHints[expression] = expectedType;
+        // A function type picks one overload when an overloaded name is used as a value.
+        else if (expression is NameExpressionSyntax && FletTypeFacts.IsFunctionType(
+                     FletTypeFacts.GetNonNullableTypeName(expectedType)))
             _expectedTypeHints[expression] = expectedType;
     }
 
@@ -477,6 +484,14 @@ internal sealed partial class BytecodeCompiler
     /// <summary>The static result type of a call to a Froglet function, generic or not.</summary>
     private string InferFletCallReturnType(CallExpressionSyntax call, FunctionBuilder function)
     {
+        IReadOnlyList<FunctionBuilder> overloads = VisibleOverloads(function);
+        if (overloads.Count > 1)
+        {
+            return InferOverloadedReturnType(call, overloads.Select(member => FunctionCandidate(member)).ToList(),
+                candidate => ((FunctionBuilder)candidate.Callee).ReturnType is { } returnType
+                    ? ResolveVisibleTypeName(candidate.Module, returnType.Name)
+                    : FletTypeFacts.Any);
+        }
         if (function.ReturnType is null)
             return FletTypeFacts.Any;
         string returnType = ResolveVisibleTypeName(function.Module, function.ReturnType.Name);
@@ -656,7 +671,7 @@ internal sealed partial class BytecodeCompiler
                 CreateExplicitTypeArguments(parameters, type.TypeArguments));
             return true;
         }
-        return false;
+        return TryCompileReifiedNativeConstruction(construction);
     }
 
     private void ValidateExplicitFunctionTypeArguments(TypeReferenceSyntax type, IReadOnlyList<string> parameters)
@@ -695,7 +710,7 @@ internal sealed partial class BytecodeCompiler
                     CreateExplicitTypeArguments(_functionTypeParameters[function], type.TypeArguments));
             return true;
         }
-        return false;
+        return TryInferReifiedNativeConstructionType(construction, out typeName);
     }
 
     private static CallExpressionSyntax CreateExplicitCall(GenericConstructionExpressionSyntax construction) =>

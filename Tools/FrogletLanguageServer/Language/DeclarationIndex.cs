@@ -116,6 +116,19 @@ public static class DeclarationIndex
             Scoped = [.. function.Parameters.Select(DescribeParameter)],
         },
 
+        ConstructorDeclarationSyntax constructor => new Declaration(
+            constructor.NameToken?.Text ?? "init",
+            DeclarationKind.Constructor,
+            constructor.NameToken?.Span ?? constructor.InitKeyword.Span,
+            constructor.Span,
+            $"({string.Join(", ", constructor.Parameters.Select(parameter => parameter.Type is null
+                ? parameter.Identifier.Text
+                : $"{parameter.Identifier.Text}: {DescribeType(parameter.Type)}"))})",
+            Collect(constructor.Body))
+        {
+            Scoped = [.. constructor.Parameters.Select(DescribeParameter)],
+        },
+
         ClassDeclarationSyntax type => new Declaration(
             type.Identifier.Text,
             type.IsStruct ? DeclarationKind.Struct : DeclarationKind.Class,

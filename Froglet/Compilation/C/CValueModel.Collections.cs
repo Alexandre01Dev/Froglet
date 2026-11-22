@@ -1,5 +1,6 @@
 using System.Text;
 using Froglet.Bytecode;
+using Froglet.Compilation.Il;
 using Froglet.Runtime;
 
 namespace Froglet.Compilation.C;
@@ -170,17 +171,34 @@ internal static partial class CValueModel
     }
 
     /// <summary>
-    /// A SortedSet's or a SortedMap's layout: keys that are Ints or Strings — the two families the virtual machine
-    /// orders, numbers held as Int keys only, since a Float key may arrive as an Int the program stored — and a map's
-    /// values. Null for any other key.
+    /// A SortedSet's or a SortedMap's layout: keys that are Ints, Floats or Strings — numbers and Strings being the two
+    /// families the virtual machine orders — and a map's values. Null for any other key.
     /// </summary>
+    /// <remarks>
+    /// A Float key is a double, ordered as <c>double.CompareTo</c> orders it (FletKeyOrder: -0.0 and 0.0 are one key).
+    /// The virtual machine can keep an Int in a Float-typed slot, where it orders exactly against Floats; natively a
+    /// Float-typed value is a double everywhere — locals, fields, list elements, as in typed IL — so a key is too, and
+    /// the two differ only for an Int above 2^53 stored as a Float key. NaN is never a key: storing one fails with the
+    /// virtual machine's FLET2508, and looking one up finds nothing (CFunctionEmitter.SortedCollections.cs).
+    /// </remarks>
     private static CollectionLayout? TryGetSortedLayout(BytecodeModule module, string typeName, string key, string? value)
     {
-        if (key != FletTypeFacts.String && TryGetDynamicScalarType(module, key) != "int64_t")
+        string? keyScalar = key == FletTypeFacts.String ? null : TryGetDynamicScalarType(module, key);
+        bool floatKeys = keyScalar == "double";
+        if (key != FletTypeFacts.String && keyScalar is not ("int64_t" or "double"))
             return null;
-        if (TryGetMapLayout(module, $"Map<{key}, {value ?? FletTypeFacts.Int}>") is not { } map || map.AnyKeys)
+        // The values' representation is a Map's; a Float key, which no hash Map holds by type, takes an Int key's
+        // place in that layout and is then given its own C type.
+        string layoutKey = floatKeys ? FletTypeFacts.Int : key;
+        if (TryGetMapLayout(module, $"Map<{layoutKey}, {value ?? FletTypeFacts.Int}>") is not { } map || map.AnyKeys)
             return null;
-        string keyCode = map.TextKeys ? "text" : "i64";
+        if (floatKeys)
+        {
+            if (!TypedBytecodeLowerer.TryMapType(FletTypeFacts.Float, out IlValueType floatType))
+                return null;
+            map = map with { KeyCType = "double", KeyType = floatType };
+        }
+        string keyCode = map.TextKeys ? "text" : floatKeys ? "f64" : "i64";
         if (value is null)
         {
             string setName = $"flet_sortedset_{keyCode}";

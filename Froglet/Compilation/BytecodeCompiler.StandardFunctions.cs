@@ -182,6 +182,8 @@ internal sealed partial class BytecodeCompiler
     /// </summary>
     private string InferNativeCallType(CallExpressionSyntax call, NativeFunctionDescriptor function)
     {
+        if (HasReifiedTypeParameters(function))
+            return InferReifiedNativeCallType(call, function, null);
         string declared = function.ReturnTypeName ?? FletTypeFacts.Any;
         return function.StandardFunction switch
         {

@@ -1,0 +1,898 @@
+using System.Reflection;
+using System.Text;
+using Froglet.Bytecode;
+using Froglet.Compilation;
+using Froglet.Compilation.C;
+using Froglet.Compilation.Il;
+using Froglet.Hosting;
+using Froglet.Runtime;
+using Froglet.StandardLibrary;
+using Xunit;
+
+namespace Froglet.Tests;
+
+/// <summary>
+/// Froglet calling real foreign libraries through <c>extern</c> — libc, SQLite, zlib and libcurl from the system, a
+/// C++ library behind an <c>extern "C"</c> shim and a Rust crate — with the same program run by the virtual
+/// machine, the typed IL tier and as a native binary (CCMEL), and the three transcripts required to be one.
+/// </summary>
+/// <remarks>
+/// <para>
+/// The SQLite, zlib, curl, C++ and Rust programs drive the facades in <c>Examples/Froglet/interop/</c> — the files
+/// a user reads are the files under test — and the C++ and Rust libraries are built from the sources there into a
+/// temporary folder. Nothing is installed or downloaded: cargo runs with <c>--offline</c>, and a test whose
+/// toolchain or system library is missing is reported as skipped, with the reason.
+/// </para>
+/// <para>
+/// Every native run is under AddressSanitizer and UndefinedBehaviorSanitizer and must end with no live Froglet
+/// cell (<see cref="ForeignLibraryHarness"/>).
+/// </para>
+/// </remarks>
+public sealed class ForeignLibraryTests(ForeignLibraryTests.Libraries libraries) : IClassFixture<ForeignLibraryTests.Libraries>
+{
+    // ------------------------------------------------------------------------------------------------ libc
+
+    [ForeignFact]
+    public void LibcStringsPointersAndOutParametersAgreeOnEveryTier()
+    {
+        // Borrowed strings (getenv), an owned one released with libc's free (strdup), a ref out-parameter
+        // (strtol's char **end), and a Pointer the program allocates and frees.
+        const string source = """
+            extern "c" fun strlen(text: String): Int
+            extern "c" fun getenv(name: String): String?
+            extern "c" fun strdup(text: String): String free "free"
+            extern "c" fun strtol(text: String, ref end: Pointer?, base: Int32): Int
+            extern "c" fun malloc(size: Int): Pointer?
+            extern "c" fun free(memory: Pointer?)
+
+            fun kernel(iterations: Int): Int {
+                print("length ${strlen("héllo")}");
+                print("missing ${getenv("FROGLET_SURELY_UNSET_VARIABLE") == null}");
+                String copy = strdup("frog ${iterations} 🐸");
+                print("copy ${copy} ${copy.length}");
+                Pointer? end = null;
+                Int parsed = strtol("1234xyz", ref end, 10);
+                print("parsed ${parsed} ${end != null}");
+                Pointer? block = malloc(16);
+                print("block ${block != null}");
+                free(block);
+                return parsed + iterations;
+            }
+            """;
+
+        string transcript = new ForeignLibraryHarness().RunEverywhere(source, 3);
+
+        Assert.Equal("""
+            length 6
+            missing true
+            copy frog 3 🐸 9
+            parsed 1234 true
+            block true
+            ok 1237
+            """.ReplaceLineEndings("\n"), transcript);
+    }
+
+    [ForeignFact]
+    public void TheNameFreeIsStillAnOrdinaryNameAndExternsMayCallLibcByItsOwnNames()
+    {
+        // `free` is contextual, like `extern`: only a string literal after a result type makes it the clause.
+        // And natively a libc extern is declared under its own alias, so `strlen(...): Int` and
+        // `getenv(...): String?` never meet the system headers' `size_t` and `char *` declarations.
+        const string source = """
+            extern "c" fun free(memory: Pointer?)
+            extern "c" fun abs(value: Int32): Int32
+            fun doubled(free: Int): Int { return free * 2; }
+            fun kernel(iterations: Int): Int {
+                free(null);
+                return doubled(iterations) + abs(-5);
+            }
+            """;
+
+        Assert.Equal("ok 11", new ForeignLibraryHarness().RunEverywhere(source, 3));
+    }
+
+    // ------------------------------------------------------------------------------- the extern contract
+
+    [ForeignFact]
+    public void AnOwnedResultIsReleasedExactlyOnceAndANullOneNever()
+    {
+        ForeignLibraryHarness harness = libraries.FixtureHarness();
+        const string source = """
+            extern "foreignfx" fun ffx_owned(text: String): String free "ffx_release"
+            extern "foreignfx" fun ffx_owned_null(): String? free "ffx_release"
+            extern "foreignfx" fun ffx_released(): Int
+            fun kernel(iterations: Int): Int {
+                Int before = ffx_released();
+                Int index = 0;
+                while (index < iterations) {
+                    print(ffx_owned("copy ${index}"));
+                    index += 1;
+                }
+                print("null ${ffx_owned_null() == null}");
+                return ffx_released() - before;
+            }
+            """;
+
+        Assert.Equal("copy 0\ncopy 1\ncopy 2\nnull true\nok 3", harness.RunEverywhere(source, 3));
+    }
+
+    [ForeignTheory]
+    [InlineData("extern \"foreignfx\" fun ffx_null_text(): String\nfun kernel(i: Int): Int { return ffx_null_text().length; }")]
+    [InlineData("extern \"foreignfx\" fun ffx_null_pointer(): Pointer\nfun kernel(i: Int): Int { ffx_null_pointer(); return i; }")]
+    [InlineData("extern \"foreignfx\" fun ffx_fill(ref slot: Pointer?)\nextern \"foreignfx\" fun ffx_clear(ref slot: Pointer)\n" +
+        "extern \"foreignfx\" fun ffx_anchor(): Pointer\n" +
+        "fun kernel(i: Int): Int { Pointer p = ffx_anchor(); ffx_clear(ref p); return i; }")]
+    public void NullWhereTheDeclarationPromisesAValueIsFLET3105OnEveryTier(string source)
+    {
+        Assert.Equal("error FLET3105", libraries.FixtureHarness().RunEverywhere(source));
+    }
+
+    [ForeignFact]
+    public void NullableResultsAndRefPointersSeeNullAsNull()
+    {
+        const string source = """
+            extern "foreignfx" fun ffx_null_text(): String?
+            extern "foreignfx" fun ffx_null_pointer(): Pointer?
+            extern "foreignfx" fun ffx_fill(ref slot: Pointer?)
+            extern "foreignfx" fun ffx_clear(ref slot: Pointer?)
+            extern "foreignfx" fun ffx_length(text: String?): Int
+            fun kernel(iterations: Int): Int {
+                Pointer? slot = null;
+                ffx_fill(ref slot);
+                print("filled ${slot != null}");
+                ffx_clear(ref slot);
+                print("cleared ${slot == null}");
+                print("text ${ffx_null_text() == null} pointer ${ffx_null_pointer() == null}");
+                return ffx_length(null) + ffx_length("four");
+            }
+            """;
+
+        Assert.Equal("filled true\ncleared true\ntext true pointer true\nok 3",
+            libraries.FixtureHarness().RunEverywhere(source));
+    }
+
+    [ForeignFact]
+    public void RefScalarsAndARefListAreWrittenBackOnEveryTier()
+    {
+        // `ref x: Int32` is int32_t *, a `ref List<UInt8>` is the elements alone, its count passed separately.
+        const string source = """
+            extern "foreignfx" fun ffx_scale(ref value: Int32, ref factor: Float, ref flag: Bool)
+            extern "foreignfx" fun ffx_reverse(ref bytes: List<UInt8>, count: Int)
+            fun kernel(iterations: Int): Int {
+                Int32 value = 21;
+                Float factor = 5.0;
+                Bool flag = false;
+                ffx_scale(ref value, ref factor, ref flag);
+                print("scaled ${value} ${factor} ${flag}");
+                List<UInt8> bytes = [1, 2, 3, 250];
+                ffx_reverse(ref bytes, bytes.length);
+                print("reversed ${bytes[0]} ${bytes[1]} ${bytes[2]} ${bytes[3]}");
+                return value + iterations;
+            }
+            """;
+
+        Assert.Equal("scaled 42 2.5 true\nreversed 250 3 2 1\nok 43", libraries.FixtureHarness().RunEverywhere(source, 1));
+    }
+
+    [ForeignFact]
+    public void AUInt64WrittenThroughARefThatAnIntCannotHoldIsFLET2003OnEveryTier()
+    {
+        const string source = """
+            extern "foreignfx" fun ffx_big(ref value: UInt64)
+            fun kernel(iterations: Int): Int {
+                UInt64 value = 1;
+                ffx_big(ref value);
+                return iterations;
+            }
+            """;
+
+        Assert.Equal("error FLET2003", libraries.FixtureHarness().RunEverywhere(source));
+    }
+
+    [ForeignFact]
+    public void IllFormedUtf8FromALibraryDecodesAsDotNetDecodesItOnEveryTier()
+    {
+        // Each sample is a classic ill-formed sequence: a lone continuation byte, a truncated two-byte sequence,
+        // an overlong form, a UTF-16 surrogate, a point above U+10FFFF, a cut-off three-byte sequence — and a
+        // valid four-byte frog among them. One U+FFFD per maximal subpart, as .NET and the WHATWG decoder do.
+        const string source = """
+            extern "foreignfx" fun ffx_sample(index: Int32): String
+            extern "foreignfx" fun ffx_sample_count(): Int32
+            fun kernel(iterations: Int): Int {
+                Int total = 0;
+                Int32 index = 0;
+                while (index < ffx_sample_count()) {
+                    String text = ffx_sample(index);
+                    print("${index}: ${text.length} [${text}]");
+                    total += text.length;
+                    index += 1;
+                }
+                return total;
+            }
+            """;
+
+        string transcript = libraries.FixtureHarness().RunEverywhere(source);
+
+        StringBuilder expected = new();
+        int total = 0;
+        for (int index = 0; index < Libraries.Samples.Length; index++)
+        {
+            string decoded = Encoding.UTF8.GetString(Libraries.Samples[index]);
+            expected.Append($"{index}: {decoded.Length} [{decoded}]\n");
+            total += decoded.Length;
+        }
+        Assert.Equal(expected.Append($"ok {total}").ToString(), transcript);
+    }
+
+    [Fact]
+    public void AStringHoldingUPlus0000IsTheContractErrorNotATruncatedCString()
+    {
+        // A C string ends at its first zero byte, so the library would see "a" for "a\0b". No Froglet literal can
+        // hold U+0000, so the host hands it in, on the two tiers whose entry points take a String.
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AllowNativeLibraries()
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create("""
+            extern "c" fun strlen(text: String): Int
+            fun measure(text: String): Int { return strlen(text); }
+            """, "nul.flet").Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+
+        using FletVirtualMachine machine = new(compilation.Module!, host);
+        Assert.True(machine.Execute().IsSuccess);
+        FletExecutionResult fine = machine.InvokeFunction("measure", [FletValue.FromString("frog")]);
+        Assert.Equal(4, fine.Value.AsInteger());
+        FletExecutionResult refused = machine.InvokeFunction("measure", [FletValue.FromString("a\0b")]);
+        Assert.Equal("FLET2005", refused.Error?.Code);
+
+        FletIlCompilationResult il = new FletIlCompiler(compilation.Module!, host).CompileFunction("measure");
+        Assert.True(il.IsSuccess, il.FailureReason);
+        Assert.Equal(4L, il.Function!.Invoke("frog"));
+        TargetInvocationException thrown = Assert.Throws<TargetInvocationException>(() => il.Function.Invoke("a\0b"));
+        Assert.Equal("FLET2005", IlDynamicOperations.GetExceptionValue(thrown.InnerException!).AsError().Code);
+    }
+
+    [ForeignFact]
+    public void TheNativeUtf8DecoderMatchesDotNetOnSeededRandomBytes()
+    {
+        // The decoder froglet-rt.h applies to every string a library returns, against .NET's on the same bytes:
+        // 4000 seeded inputs, biased toward the bytes UTF-8 rules turn on, compared code unit by code unit under
+        // the sanitizers. A difference is printed with its input, so a failure is reproducible.
+        Random random = new(20261122);
+        byte[] interesting = [0x00, 0x7F, 0x80, 0xBF, 0xC0, 0xC1, 0xC2, 0xDF, 0xE0, 0xED, 0xEF, 0xF0, 0xF4, 0xF5, 0xFF, 0x9F, 0xA0, 0x8F, 0x90];
+        List<byte[]> inputs = [];
+        for (int index = 0; index < 4000; index++)
+        {
+            byte[] bytes = new byte[random.Next(0, 12)];
+            for (int at = 0; at < bytes.Length; at++)
+                bytes[at] = random.Next(3) == 0 ? (byte)random.Next(256) : interesting[random.Next(interesting.Length)];
+            inputs.Add(bytes);
+        }
+
+        StringBuilder table = new("static const char *const inputs[] = {\n");
+        StringBuilder lengths = new("static const size_t lengths[] = {\n");
+        StringBuilder expected = new();
+        foreach (byte[] bytes in inputs)
+        {
+            table.Append("    \"").Append(string.Concat(bytes.Select(value => $"\\x{value:x2}"))).Append("\",\n");
+            lengths.Append("    ").Append(bytes.Length).Append(",\n");
+            expected.Append(string.Join(' ', Encoding.UTF8.GetString(bytes).Select(unit => ((int)unit).ToString("x4"))))
+                .Append('\n');
+        }
+
+        string program = $$"""
+            #include "froglet-rt.h"
+            #include <stdio.h>
+            {{table}}};
+            {{lengths}}};
+            int main(void) {
+                for (size_t index = 0; index < sizeof lengths / sizeof lengths[0]; index++) {
+                    FrogletStatus status = FROGLET_OK;
+                    FrogletValue text = froglet_text_from_utf8((const uint8_t *)inputs[index], lengths[index], &status);
+                    if (status.code != NULL) { printf("error %s\n", status.code); return 1; }
+                    const FrogletString *units = froglet_as_text(text);
+                    for (int64_t unit = 0; unit < units->length; unit++)
+                        printf(unit == 0 ? "%04x" : " %04x", froglet_text_unit(units, unit));
+                    printf("\n");
+                    froglet_release(&text);
+                }
+                froglet_pool_drain();
+                return froglet_live_cells == 0 ? 0 : 2;
+            }
+            """;
+
+        string output = Libraries.BuildAndRunC(program);
+        string[] actual = output.Split('\n');
+        string[] wanted = expected.ToString().Split('\n');
+        for (int index = 0; index < inputs.Count; index++)
+        {
+            Assert.True(wanted[index] == actual[index],
+                $"Input {index} ({Convert.ToHexString(inputs[index])}): .NET gives [{wanted[index]}], the native " +
+                $"runtime [{actual[index]}].");
+        }
+    }
+
+    [Theory]
+    [InlineData("Pointer p = 5;", "FLET1215")]
+    [InlineData("Int address = make();", "FLET1215")]
+    [InlineData("String text = make();", "FLET1215")]
+    [InlineData("var next = make() + 1;", "FLET1224")]
+    [InlineData("Pointer p = make();\nvar shown = p.value;", "FLET1213")]
+    public void APointerIsOpaqueToTheChecker(string statement, string code)
+    {
+        // Only a native function makes a Pointer; a program compares it and hands it back, and nothing else.
+        FletCompilationResult result = CompileWithNativeLibraries(
+            $"extern \"c\" fun make(): Pointer as \"malloc\"\n{statement}");
+
+        Assert.False(result.IsSuccess, $"'{statement}' compiled.");
+        Assert.Contains(result.Diagnostics, diagnostic => diagnostic.Code == code);
+    }
+
+    [Fact]
+    public void APointerIsComparedAndStoredLikeAnyValue()
+    {
+        FletCompilationResult result = CompileWithNativeLibraries("""
+            extern "c" fun make(size: Int): Pointer? as "malloc"
+            class Holder { var handle: Pointer? = null; }
+            fun same(a: Pointer?, b: Pointer?): Bool { return a == b; }
+            Holder holder = Holder();
+            holder.handle = make(8);
+            Bool kept = same(holder.handle, holder.handle) && holder.handle != null;
+            """);
+
+        Assert.True(result.IsSuccess, string.Join(Environment.NewLine, result.Diagnostics));
+    }
+
+    private static FletCompilationResult CompileWithNativeLibraries(string source) => FletCompilation
+        .Create(source, "pointer.flet")
+        .Compile(new FletHostBuilder()
+            .AddModule(new StandardFletModule(TextWriter.Null), exposeGlobally: true)
+            .AllowNativeLibraries()
+            .Build());
+
+    [ForeignFact]
+    public void AClassFromAnIncludedModuleIsAResultPayloadNatively()
+    {
+        // Regression: the C backend matched classes by their bare name only, so `Result<shapes.Box, String>`,
+        // written through `include shapes as shapes`, was refused (FLETC1501) — every facade returns one.
+        string directory = Directory.CreateTempSubdirectory("froglet-include-class").FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(directory, "shapes.flet"), """
+                export class Box {
+                    var size: Int = 0;
+                    init(size: Int) { this.size = size; }
+                }
+                export fun make(size: Int): Result<Box, String> {
+                    if (size < 0) { return Err("negative"); }
+                    return Ok(Box(size));
+                }
+                """);
+            const string source = """
+                include shapes as shapes;
+                fun kernel(iterations: Int): Int {
+                    match (shapes.make(iterations)) {
+                        Ok(box) => { return box.size * 2; },
+                        Err(message) => { print(message); return 0; }
+                    }
+                }
+                """;
+            Assert.Equal("ok 6", new ForeignLibraryHarness().RunEverywhereIn(source, Path.Combine(directory, "main.flet"), 3));
+        }
+        finally
+        {
+            Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    [ForeignFact]
+    public void ADiscardedNarrowResultCompilesNatively()
+    {
+        // Regression: a call whose Int32 result is discarded wrote a stack variable nothing read, which -Werror
+        // rejected (`sqlite3_close_v2(db);` as a statement is the everyday case).
+        const string source = """
+            fun narrow(value: Int): Int32 { return 7; }
+            fun kernel(iterations: Int): Int {
+                narrow(iterations);
+                return iterations;
+            }
+            """;
+
+        Assert.Equal("ok 4", new ForeignLibraryHarness().RunEverywhere(source, 4));
+    }
+
+    // ------------------------------------------------------------------------------- system libraries
+
+    [ForeignFact(ForeignRequirement.Sqlite)]
+    public void SqliteOpensInsertsWithBoundParametersAndReadsRowsBack()
+    {
+        // Text that would be an injection if it were ever pasted into SQL goes in as a bound parameter and comes
+        // back as it went in; a NULL column is null; SQLite's own message reaches the program.
+        const string source = """
+            include sqlite as sqlite;
+
+            fun kernel(iterations: Int): Int {
+                print("sqlite ${sqlite.version().startsWith("3.")}");
+                Int total = 0;
+                match (sqlite.open(":memory:")) {
+                    Ok(database) => {
+                        using var db = database {
+                            match (db.execute("CREATE TABLE frogs (id INTEGER PRIMARY KEY, name TEXT, weight REAL, note TEXT)")) {
+                                Ok(changed) => { print("created ${changed}"); },
+                                Err(message) => { print("create failed ${message}"); }
+                            }
+                            match (db.prepare("INSERT INTO frogs (name, weight, note) VALUES (?, ?, ?)")) {
+                                Ok(insert) => {
+                                    using var statement = insert {
+                                        Int index = 0;
+                                        while (index < iterations) {
+                                            statement.bindText(1, "frog ${index} 🐸 '); DROP TABLE frogs; --");
+                                            statement.bindFloat(2, 1.5 * index);
+                                            if (index % 2 == 0) { statement.bindText(3, null); } else { statement.bindText(3, "odd"); }
+                                            statement.step();
+                                            statement.reset();
+                                            index += 1;
+                                        }
+                                    }
+                                },
+                                Err(message) => { print("prepare failed ${message}"); }
+                            }
+                            match (db.prepare("SELECT id, name, weight, note FROM frogs ORDER BY id")) {
+                                Ok(select) => {
+                                    using var rows = select {
+                                        Bool more = true;
+                                        while (more) {
+                                            match (rows.step()) {
+                                                Ok(row) => {
+                                                    more = row;
+                                                    if (row) {
+                                                        total += rows.int(0);
+                                                        String? note = rows.text(3);
+                                                        print("row ${rows.int(0)} ${rows.text(1)} ${rows.float(2)} ${note ?? "none"}");
+                                                    }
+                                                },
+                                                Err(message) => { print("step failed ${message}"); more = false; }
+                                            }
+                                        }
+                                    }
+                                },
+                                Err(message) => { print("prepare failed ${message}"); }
+                            }
+                            match (db.prepare("SELECT nope FROM nowhere")) {
+                                Ok(bad) => { bad.dispose(); print("unexpected"); },
+                                Err(message) => { print("error ${message}"); }
+                            }
+                        }
+                    },
+                    Err(message) => { print("open failed ${message}"); }
+                }
+                return total;
+            }
+            """;
+
+        string transcript = Libraries.SystemHarness().RunEverywhereIn(source, Libraries.Example("sqlite"), 3);
+
+        Assert.Equal("""
+            sqlite true
+            created 0
+            row 1 frog 0 🐸 '); DROP TABLE frogs; -- 0 none
+            row 2 frog 1 🐸 '); DROP TABLE frogs; -- 1.5 odd
+            row 3 frog 2 🐸 '); DROP TABLE frogs; -- 3 none
+            error no such table: nowhere
+            ok 6
+            """.ReplaceLineEndings("\n"), transcript);
+    }
+
+    [ForeignFact(ForeignRequirement.Zlib)]
+    public void ZlibCompressesAStringsBytesBackAndChecksCrc32AgainstKnownValues()
+    {
+        // 0x414FA339 is the CRC-32 of the pangram and 0xCBF43926 of "123456789", the standard check value.
+        const string source = """
+            include zlib as zlib;
+
+            fun kernel(iterations: Int): Int {
+                print("zlib ${zlib.version().startsWith("1.")}");
+                print("crc ${zlib.crc32Of("The quick brown fox jumps over the lazy dog")}");
+                String text = "";
+                Int index = 0;
+                while (index < iterations * 40) { text = text + "frog 🐸 "; index += 1; }
+                List<UInt8> packed = zlib.compress(text, 9);
+                print("packed smaller ${packed.length < 400} header ${packed[0]} ${packed[1]}");
+                match (zlib.decompress(packed, 16)) {
+                    Ok(unpacked) => { print("round trip ${unpacked == text} ${unpacked.length}"); },
+                    Err(message) => { print("decompress failed ${message}"); }
+                }
+                List<UInt8> broken = [1, 2, 3, 4];
+                match (zlib.decompress(broken)) {
+                    Ok(unpacked) => { print("unexpected ${unpacked}"); },
+                    Err(message) => { print("broken ${message}"); }
+                }
+                try {
+                    zlib.compress("x", 42);
+                    print("unexpected");
+                } catch (error) {
+                    print("level ${error.code} ${error.message}");
+                }
+                return zlib.crc32Of("123456789");
+            }
+            """;
+
+        string transcript = Libraries.SystemHarness().RunEverywhereIn(source, Libraries.Example("zlib"), 3);
+
+        Assert.Equal($"""
+            zlib true
+            crc {0x414FA339}
+            packed smaller true header 120 218
+            round trip true 960
+            broken Z_DATA_ERROR: the input is not zlib data
+            level Z_STREAM_ERROR The compression level is outside 0 to 9.
+            ok {0xCBF43926}
+            """.ReplaceLineEndings("\n"), transcript);
+    }
+
+    [ForeignFact(ForeignRequirement.Curl)]
+    public void CurlEscapesAndUnescapesWithoutTheNetwork()
+    {
+        const string source = """
+            include curl as curl;
+
+            fun kernel(iterations: Int): Int {
+                print("libcurl ${curl.version().startsWith("libcurl/")}");
+                Int length = 0;
+                using var client = curl.Curl() {
+                    String? escaped = client.escape("frog pond/🐸?a=${iterations}&b=ü");
+                    print("escaped ${escaped ?? "none"}");
+                    String? back = client.unescape(escaped ?? "");
+                    length = client.unescapedLength;
+                    print("unescaped ${back ?? "none"} ${length}");
+                }
+                return length;
+            }
+            """;
+
+        string transcript = Libraries.SystemHarness().RunEverywhereIn(source, Libraries.Example("curl"), 3);
+
+        Assert.Equal("""
+            libcurl true
+            escaped frog%20pond%2F%F0%9F%90%B8%3Fa%3D3%26b%3D%C3%BC
+            unescaped frog pond/🐸?a=3&b=ü 23
+            ok 23
+            """.ReplaceLineEndings("\n"), transcript);
+    }
+
+    // -------------------------------------------------------------------------------------------- C++ and Rust
+
+    [ForeignFact(ForeignRequirement.CppCompiler)]
+    public void ACppLibraryWorksBehindItsShimAndItsExceptionsNeverCrossTheBoundary()
+    {
+        // std::length_error and std::out_of_range are thrown inside the C++ library and caught by its shim; the
+        // facade sees -1 or NULL and the shim's message. The bag is released by `using` on every tier.
+        const string source = """
+            include wordbag as words;
+
+            fun kernel(iterations: Int): Int {
+                Int total = 0;
+                using var bag = words.WordBag() {
+                    match (bag.add("tadpole frog toad 🐸 newt")) {
+                        Ok(added) => { print("added ${added}"); },
+                        Err(message) => { print("add failed ${message}"); }
+                    }
+                    match (bag.add("a-word-that-is-far-too-long-for-the-bag-to-keep")) {
+                        Ok(added) => { print("unexpected ${added}"); },
+                        Err(message) => { print("refused: ${message}"); }
+                    }
+                    bag.sort();
+                    print("sorted ${bag.join(", ")}");
+                    match (bag.word(iterations)) {
+                        Ok(word) => { print("word ${iterations} ${word}"); },
+                        Err(message) => { print("missing: ${message}"); }
+                    }
+                    match (bag.word(99)) {
+                        Ok(word) => { print("unexpected ${word}"); },
+                        Err(message) => { print("missing: ${message}"); }
+                    }
+                    total = bag.count();
+                }
+                return total;
+            }
+            """;
+
+        string library = libraries.WordBagLibrary;
+        ForeignLibraryHarness harness = new(options => options.Map("wordbag", library));
+        string transcript = harness.RunEverywhereIn(source, Libraries.Example("cpp"), 3);
+
+        Assert.Equal("""
+            added 5
+            refused: a word longer than 32 bytes: a-word-t...
+            sorted frog, newt, tadpole, toad, 🐸
+            word 3 toad
+            missing: index 99 is outside 5 words
+            ok 5
+            """.ReplaceLineEndings("\n"), transcript);
+    }
+
+    [ForeignFact(ForeignRequirement.Cargo)]
+    public void ARustCrateWorksAsACdylibAndAStaticlibAndItsPanicsNeverCrossTheBoundary()
+    {
+        // The VM and the IL tier load the cdylib; the native binary links the staticlib and the system libraries
+        // rustc says it needs. Two panics — a division by zero and an overflowing counter — are caught in Rust.
+        const string source = """
+            include frogrs as rust;
+
+            fun kernel(iterations: Int): Int {
+                match (rust.checkedAdd(40, iterations)) {
+                    Ok(sum) => { print("sum ${sum}"); },
+                    Err(message) => { print("add failed ${message}"); }
+                }
+                match (rust.checkedAdd(9223372036854775807, 1)) {
+                    Ok(sum) => { print("unexpected ${sum}"); },
+                    Err(message) => { print("overflow: ${message}"); }
+                }
+                List<Float> values = [1.5, 2.5, 3.0];
+                print("mean ${rust.mean(values)}");
+                print("shout ${rust.shout("frog 🐸 é")}");
+                match (rust.divide(100, iterations)) {
+                    Ok(quotient) => { print("quotient ${quotient}"); },
+                    Err(message) => { print("divide failed ${message}"); }
+                }
+                match (rust.divide(1, 0)) {
+                    Ok(quotient) => { print("unexpected ${quotient}"); },
+                    Err(message) => { print("caught: ${message}"); }
+                }
+                Int last = 0;
+                using var counter = rust.Counter(iterations) {
+                    counter.add(10);
+                    counter.add(5);
+                    match (counter.add(9223372036854775807)) {
+                        Ok(value) => { print("unexpected ${value}"); },
+                        Err(message) => { print("refused: ${message}"); }
+                    }
+                    print("counter ${counter.describe()}");
+                    match (counter.add(0)) {
+                        Ok(value) => { last = value; },
+                        Err(message) => { print("failed ${message}"); }
+                    }
+                }
+                return last;
+            }
+            """;
+
+        Libraries.RustCrate crate = libraries.Rust;
+        ForeignLibraryHarness harness = new(options => options.Map("frogrs", crate.Cdylib),
+            [crate.Staticlib, .. crate.NativeStaticLibraries]);
+        string transcript = harness.RunEverywhereIn(source, Libraries.Example("rust"), 3);
+
+        Assert.Equal("""
+            sum 43
+            overflow: the sum overflows Int
+            mean 2.3333333333333335
+            shout É 🐸 GORF
+            quotient 33
+            caught: the division panicked in Rust
+            refused: the counter would overflow
+            counter 18 after 2 additions
+            ok 18
+            """.ReplaceLineEndings("\n"), transcript);
+    }
+
+    // ---------------------------------------------------------------------------------- the examples as written
+
+    [ForeignFact(ForeignRequirement.Sqlite | ForeignRequirement.Zlib | ForeignRequirement.Curl)]
+    public void TheSystemLibraryExamplesRunAsWritten()
+    {
+        Assert.Contains("Lily's pond has 12 frogs", RunExample("sqlite", _ => { }));
+        Assert.Contains("round trip: true", RunExample("zlib", _ => { }));
+        Assert.Contains("unescaped: frog pond?size=big&name=Lily 🐸 ( 33 bytes )", RunExample("curl", _ => { }));
+    }
+
+    [ForeignFact(ForeignRequirement.CppCompiler | ForeignRequirement.Cargo)]
+    public void TheCppAndRustExamplesRunAsWritten()
+    {
+        string wordBag = libraries.WordBagLibrary;
+        Assert.Contains("the C++ library refused: a word longer than 32 bytes",
+            RunExample("cpp", options => options.Map("wordbag", wordBag)));
+        string rust = libraries.Rust.Cdylib;
+        string output = RunExample("rust", options => options.Map("frogrs", rust));
+        Assert.Contains("DUOL ERA SGORF", output);
+        Assert.Contains("Rust panicked and said so: the division panicked in Rust", output);
+        Assert.Contains("42 after 1 additions", output);
+    }
+
+    /// <summary>An example's main.flet on the virtual machine, its include and manifest as on disk.</summary>
+    private static string RunExample(string folder, Action<FletNativeLibraryOptions> map)
+    {
+        string path = Path.Combine(RepositoryRoot(), "Examples", "Froglet", "interop", folder, "main.flet");
+        StringWriter output = new();
+        FletHost host = new FletHostBuilder()
+            .AddModule(new StandardFletModule(output), exposeGlobally: true)
+            .AllowNativeLibraries(map)
+            .Build();
+        FletCompilationResult compilation = FletCompilation.Create(File.ReadAllText(path), path).Compile(host);
+        Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
+        using FletVirtualMachine machine = new(compilation.Module!, host);
+        FletExecutionResult run = machine.Execute();
+        Assert.True(run.IsSuccess, $"{run.Error}{Environment.NewLine}{output}");
+        return output.ToString();
+    }
+
+    /// <summary>
+    /// The libraries the tests build: a small C fixture for the edges of the contract, the C++ example and the
+    /// Rust example, each compiled once per run into one temporary folder, and only when a test asks for it.
+    /// </summary>
+    public sealed class Libraries : IDisposable
+    {
+        private readonly string _directory = Directory.CreateTempSubdirectory("froglet-foreign-libs").FullName;
+        private readonly Lazy<string> _fixture;
+        private readonly Lazy<string> _wordBag;
+        private readonly Lazy<RustCrate> _rust;
+
+        public Libraries()
+        {
+            _fixture = new Lazy<string>(BuildFixture);
+            _wordBag = new Lazy<string>(BuildWordBag);
+            _rust = new Lazy<RustCrate>(BuildRust);
+        }
+
+        /// <summary>The ill-formed UTF-8 the fixture returns, in its order.</summary>
+        internal static readonly byte[][] Samples =
+        [
+            "plain"u8.ToArray(), [0x63, 0x61, 0x66, 0xC3, 0xA9], [0xFF], [0x61, 0xC3], [0xE0, 0x80, 0x80],
+            [0xED, 0xA0, 0x80], [0xF4, 0x90, 0x80, 0x80], [0xF0, 0x9F, 0x90, 0xB8], [0xC0, 0xAF], [0x78, 0xE2, 0x82]
+        ];
+
+        public string WordBagLibrary => _wordBag.Value;
+
+        public RustCrate Rust => _rust.Value;
+
+        internal ForeignLibraryHarness FixtureHarness()
+        {
+            string fixture = _fixture.Value;
+            return new ForeignLibraryHarness(options => options.Map("foreignfx", fixture));
+        }
+
+        /// <summary>A harness for the system libraries, which their logical names find on their own.</summary>
+        internal static ForeignLibraryHarness SystemHarness() => new();
+
+        /// <summary>The example folder a test's program is compiled in, so its include and its manifest apply.</summary>
+        public static string Example(string name) =>
+            Path.Combine(RepositoryRoot(), "Examples", "Froglet", "interop", name, "test.flet");
+
+        private string BuildFixture()
+        {
+            StringBuilder samples = new();
+            foreach (byte[] sample in Samples)
+                samples.Append("    \"").Append(string.Concat(sample.Select(value => $"\\x{value:x2}"))).Append("\",\n");
+            string source = $$"""
+                #include <stdbool.h>
+                #include <stdint.h>
+                #include <stdlib.h>
+                #include <string.h>
+                #define FX __attribute__((visibility("default")))
+
+                static int64_t released;
+                static int anchor;
+                static const char *const samples[] = {
+                {{samples}}};
+
+                FX const char *ffx_null_text(void) { return NULL; }
+                FX void *ffx_null_pointer(void) { return NULL; }
+                FX void *ffx_anchor(void) { return &anchor; }
+                FX void ffx_fill(void **slot) { *slot = &anchor; }
+                FX void ffx_clear(void **slot) { *slot = NULL; }
+                FX int32_t ffx_sample_count(void) { return (int32_t)(sizeof samples / sizeof samples[0]); }
+                FX const char *ffx_sample(int32_t index) { return samples[index]; }
+                FX char *ffx_owned(const char *text) { return strdup(text); }
+                FX char *ffx_owned_null(void) { return NULL; }
+                FX void ffx_release(void *text) { if (text != NULL) released++; free(text); }
+                FX int64_t ffx_released(void) { return released; }
+                FX int64_t ffx_length(const char *text) { return text == NULL ? -1 : (int64_t)strlen(text); }
+                FX void ffx_scale(int32_t *value, double *factor, bool *flag) { *value *= 2; *factor /= 2.0; *flag = !*flag; }
+                FX void ffx_reverse(uint8_t *bytes, int64_t count) {
+                    for (int64_t low = 0, high = count - 1; low < high; low++, high--) {
+                        uint8_t swap = bytes[low]; bytes[low] = bytes[high]; bytes[high] = swap;
+                    }
+                }
+                FX void ffx_big(uint64_t *value) { *value = UINT64_MAX; }
+                """;
+            return BuildShared("foreignfx", "foreignfx.c", source, ForeignToolchains.CCompiler!, ["-std=c11"]);
+        }
+
+        private string BuildWordBag() =>
+            BuildShared("wordbag", "wordbag.cpp",
+                File.ReadAllText(Path.Combine(RepositoryRoot(), "Examples", "Froglet", "interop", "cpp", "wordbag.cpp")),
+                ForeignToolchains.CppCompiler!, ["-std=c++17"]);
+
+        private string BuildShared(string name, string fileName, string source, string compiler, string[] standard)
+        {
+            string library = Path.Combine(_directory, OperatingSystem.IsWindows() ? $"{name}.dll"
+                : OperatingSystem.IsMacOS() ? $"lib{name}.dylib" : $"lib{name}.so");
+            string file = Path.Combine(_directory, fileName);
+            File.WriteAllText(file, source);
+            List<string> arguments = [.. standard, "-Wall", "-Wextra", "-Werror", "-O1", "-shared", "-fPIC", file, "-o", library];
+            if (OperatingSystem.IsMacOS())
+                arguments.AddRange(["-install_name", library]);
+            (int exitCode, string _, string error) = BoundedProcess.Run(compiler, arguments, _directory);
+            Assert.True(exitCode == 0, $"{fileName} did not compile:{Environment.NewLine}{error}");
+            return library;
+        }
+
+        private RustCrate BuildRust()
+        {
+            string crate = Path.Combine(RepositoryRoot(), "Examples", "Froglet", "interop", "rust");
+            string target = Path.Combine(_directory, "rust-target");
+            // The note naming the system libraries a staticlib needs comes from rustc itself; this also builds
+            // both crate types the manifest asks for.
+            (int exitCode, string output, string error) = BoundedProcess.Run(ForeignToolchains.Cargo!,
+                ["rustc", "--offline", "--release", "--lib", "--target-dir", target, "--", "--print", "native-static-libs"],
+                crate, TimeSpan.FromMinutes(5));
+            Assert.True(exitCode == 0, $"The Rust crate did not build:{Environment.NewLine}{output}{Environment.NewLine}{error}");
+            string line = (output + "\n" + error).Split('\n')
+                .FirstOrDefault(text => text.Contains("native-static-libs:", StringComparison.Ordinal)) ?? string.Empty;
+            string[] nativeLibraries = line.Length == 0
+                ? []
+                : line[(line.IndexOf("native-static-libs:", StringComparison.Ordinal) + "native-static-libs:".Length)..]
+                    .Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            string release = Path.Combine(target, "release");
+            string cdylib = Path.Combine(release, OperatingSystem.IsWindows() ? "frogrs.dll"
+                : OperatingSystem.IsMacOS() ? "libfrogrs.dylib" : "libfrogrs.so");
+            string staticlib = Path.Combine(release, OperatingSystem.IsWindows() ? "frogrs.lib" : "libfrogrs.a");
+            Assert.True(File.Exists(cdylib) && File.Exists(staticlib), "cargo did not produce both crate types.");
+            return new RustCrate(cdylib, staticlib, nativeLibraries);
+        }
+
+        /// <summary>Builds a C program against the native runtime with the sanitizers and returns its output.</summary>
+        internal static string BuildAndRunC(string program)
+        {
+            string work = Directory.CreateTempSubdirectory("froglet-foreign-utf8").FullName;
+            try
+            {
+                File.WriteAllText(Path.Combine(work, "froglet-rt.h"), FletCCompiler.RuntimeHeaderSource);
+                File.WriteAllText(Path.Combine(work, "froglet-rt.c"), FletCCompiler.RuntimeSource);
+                File.WriteAllText(Path.Combine(work, "main.c"), program);
+                string binary = Path.Combine(work, "decode");
+                (int built, string _, string buildError) = BoundedProcess.Run(ForeignToolchains.CCompiler!,
+                    ["-std=c11", "-Wall", "-Wextra", "-Werror", "-Wno-overlength-strings", "-O1", "-g",
+                        "-fsanitize=address,undefined", "-fno-sanitize-recover=all", "-DFROGLET_TRACK_ALLOCATIONS",
+                        "-I", work, Path.Combine(work, "main.c"), Path.Combine(work, "froglet-rt.c"), "-o", binary, "-lm"],
+                    work);
+                Assert.True(built == 0, $"The decoder test did not compile:{Environment.NewLine}{buildError}");
+                (int exitCode, string output, string error) = BoundedProcess.Run(binary, [], work);
+                Assert.True(exitCode == 0, $"The decoder test failed ({exitCode}):{Environment.NewLine}{error}");
+                return output.Replace("\r\n", "\n");
+            }
+            finally
+            {
+                try
+                {
+                    Directory.Delete(work, recursive: true);
+                }
+                catch (IOException)
+                {
+                }
+            }
+        }
+
+        public void Dispose()
+        {
+            // Loaded libraries stay mapped for the process; a leftover folder is not a failure.
+            try
+            {
+                Directory.Delete(_directory, recursive: true);
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+            }
+        }
+
+        public sealed record RustCrate(string Cdylib, string Staticlib, IReadOnlyList<string> NativeStaticLibraries);
+    }
+
+    internal static string RepositoryRoot()
+    {
+        DirectoryInfo? directory = new(AppContext.BaseDirectory);
+        while (directory is not null && !File.Exists(Path.Combine(directory.FullName, "FrogEngine.sln")))
+            directory = directory.Parent;
+        return directory?.FullName ?? throw new InvalidOperationException("The repository root was not found.");
+    }
+}

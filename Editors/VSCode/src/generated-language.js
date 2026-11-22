@@ -4307,6 +4307,30 @@ module.exports = {
       "summary": "A type does not expose the requested static member."
     },
     {
+      "code": "FLET1441",
+      "summary": "No overload of the called name accepts these arguments."
+    },
+    {
+      "code": "FLET1442",
+      "summary": "Two overloads could both accept the same call: overloads must be disjoint."
+    },
+    {
+      "code": "FLET1443",
+      "summary": "An overloaded name used as a value needs a function type that picks one overload."
+    },
+    {
+      "code": "FLET1444",
+      "summary": "A value hook (toString, equals, hashCode, dispose) cannot be overloaded."
+    },
+    {
+      "code": "FLET1445",
+      "summary": "A generic function cannot be overloaded yet."
+    },
+    {
+      "code": "FLET1446",
+      "summary": "super(...) or super.name(...) is only allowed as the first statement of a constructor."
+    },
+    {
       "code": "FLET1501",
       "summary": "Invalid froglet.fletproj declaration or native module name."
     },
@@ -4461,6 +4485,18 @@ module.exports = {
     {
       "code": "FLET3202",
       "summary": "An HttpRequest or HttpResponse was used after its handler returned."
+    },
+    {
+      "code": "FLET3301",
+      "summary": "A value has no Apache Fory XLang form, or a fory registration was refused."
+    },
+    {
+      "code": "FLET3302",
+      "summary": "Bytes are not a valid message of the requested type (returned as Err by fory.decode and codec.fromBytes)."
+    },
+    {
+      "code": "FLET3303",
+      "summary": "Unknown codec name; the codecs are Json, Binary and Raw."
     },
     {
       "code": "FLET4005",

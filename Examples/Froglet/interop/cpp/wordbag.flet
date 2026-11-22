@@ -1,0 +1,67 @@
+// The Froglet facade over wordbag.cpp's C shim: a WordBag class that owns the C++ object for as long as it lives,
+// releases it on `dispose` (so `using` frees it on every way out), and turns the shim's error convention — -1 or
+// NULL, then wordbag_last_error — into Result values. The C++ exception the library throws never gets here.
+
+extern "wordbag" fun wordbag_create(): Pointer?
+extern "wordbag" fun wordbag_destroy(bag: Pointer)
+extern "wordbag" fun wordbag_add(bag: Pointer, text: String): Int32
+extern "wordbag" fun wordbag_count(bag: Pointer): Int
+extern "wordbag" fun wordbag_sort(bag: Pointer)
+extern "wordbag" fun wordbag_word(bag: Pointer, index: Int): String? free "wordbag_free_string"
+extern "wordbag" fun wordbag_join(bag: Pointer, separator: String): String? free "wordbag_free_string"
+extern "wordbag" fun wordbag_last_error(bag: Pointer): String?
+
+export class WordBag : Disposable {
+    var handle: Pointer? = null;
+
+    init() {
+        this.handle = wordbag_create();
+        if (this.handle == null) {
+            throw Error("WORDBAG_ALLOC", "The C++ library could not allocate a bag.");
+        }
+    }
+
+    fun live(): Pointer {
+        return this.handle ?? throw Error("WORDBAG_CLOSED", "The word bag is disposed.");
+    }
+
+    fun failure(): String {
+        return wordbag_last_error(this.live()) ?? "no error recorded";
+    }
+
+    /// Splits the text on white space and keeps every word; a word over 32 bytes is refused by the C++ side.
+    fun add(text: String): Result<Int, String> {
+        Int32 added = wordbag_add(this.live(), text);
+        if (added < 0) {
+            return Err(this.failure());
+        }
+        return Ok(added);
+    }
+
+    fun count(): Int {
+        return wordbag_count(this.live());
+    }
+
+    fun sort() {
+        wordbag_sort(this.live());
+    }
+
+    fun word(index: Int): Result<String, String> {
+        String? word = wordbag_word(this.live(), index);
+        if (word == null) {
+            return Err(this.failure());
+        }
+        return Ok(word ?? "");
+    }
+
+    fun join(separator: String): String {
+        return wordbag_join(this.live(), separator) ?? "";
+    }
+
+    fun dispose() {
+        if (this.handle != null) {
+            wordbag_destroy(this.live());
+            this.handle = null;
+        }
+    }
+}

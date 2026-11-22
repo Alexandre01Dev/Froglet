@@ -112,6 +112,94 @@ public sealed class InterfaceFileTests : IDisposable
     }
 
     [Fact]
+    public void A_parameter_of_function_type_keeps_its_commas()
+    {
+        // Splitting on every comma read `get(path, handler: fun(HttpRequest, HttpResponse): Void)` as three
+        // parameters, and the old `[^)]*` did not even match the line: `server.get` did not exist.
+        InterfaceModule module = InterfaceFileReader.Parse(
+            File.ReadAllText(Path.Combine(RepositoryLayout.Root, "Froglet", "Interfaces", "http.fleti")), "http");
+
+        IReadOnlyList<InterfaceParameter> get = module.ParametersByName["HttpServer.get"];
+        Assert.Equal(["path", "handler"], get.Select(parameter => parameter.Name));
+        Assert.Equal("fun(HttpRequest, HttpResponse): Void", get[1].TypeName);
+        Assert.Equal("Route path such as /frogs/{name}.", get[0].Description);
+        Assert.Equal(3, module.ParametersByName["HttpServer.route"].Count);
+        Assert.Single(module.ParametersByName["HttpServer.notFound"]);
+        Assert.Contains(module.MembersByType["HttpServer"], member => member.Name == "post");
+        Assert.True(module.Declarations.ContainsKey("HttpServer.get"));
+    }
+
+    [Fact]
+    public void Parameter_markers_are_read_and_a_nullable_type_is_not_an_optional_parameter()
+    {
+        InterfaceModule module = InterfaceFileReader.Parse(
+            "module essai;\nnative fun f(a: String?, b?: Int, c: Int = 1, ref d: Int, e: Map<String, Int>, f?: Any...): Void;\n",
+            "essai");
+
+        Assert.Equal(
+            [
+                new InterfaceParameter("a", "String?", false, null),
+                new InterfaceParameter("b", "Int", true, null),
+                new InterfaceParameter("c", "Int", true, null),
+                new InterfaceParameter("d", "Int", false, null, IsReference: true),
+                new InterfaceParameter("e", "Map<String, Int>", false, null),
+                new InterfaceParameter("f", "Any", true, null, IsVariadic: true),
+            ],
+            module.ParametersByName["f"]);
+    }
+
+    [Fact]
+    public void A_constructor_is_read_under_Type_init_with_its_parameters_and_documentation()
+    {
+        InterfaceModule module = InterfaceFileReader.Parse("""
+            module essai;
+            native type Counter {
+                /// Creates a counter.
+                /// @param start First value.
+                native init(start?: Int);
+
+                /// Adds one.
+                native fun add(step: Int): Void;
+
+                /// Current value.
+                /// Writable: yes.
+                native property value: Int;
+
+                /// Values seen.
+                /// Writable: no.
+                native property history: List<Int>;
+            }
+
+            native fun after(other: Int): Void;
+            """, "essai");
+
+        Assert.Equal(NativeTargetKind.Constructor, module.Declarations["Counter.init"].Kind);
+        Assert.Equal([new InterfaceParameter("start", "Int", true, "First value.")], module.ParametersByName["Counter.init"]);
+        Assert.Equal("Creates a counter.", module.SummaryByName["Counter.init"]);
+
+        // `@param start` belongs to init alone: not to add's `step`, nor to the function after the block.
+        Assert.Null(Assert.Single(module.ParametersByName["Counter.add"]).Description);
+        Assert.Null(Assert.Single(module.ParametersByName["after"]).Description);
+
+        Assert.Equal(["Counter.value"], module.WritableProperties);
+        LibraryEntry history = Assert.Single(module.MembersByType["Counter"], member => member.Name == "history");
+        Assert.Equal(LibraryEntryKind.Property, history.Kind);
+        Assert.Equal("List<Int>", history.ReturnTypeName);
+    }
+
+    [Fact]
+    public void A_line_of_spaces_does_not_stop_the_contract_being_read()
+    {
+        // Found by the seeded mutation test: a whitespace-only line threw from the line-span arithmetic, and the
+        // project's analysis lost every native the contract declares.
+        InterfaceModule module = InterfaceFileReader.Parse(
+            "module essai;\n    \nnative type Box {\n  \t \n    native init();\n}\n   \nnative fun f(): Void;\n", "essai");
+
+        Assert.Equal(NativeTargetKind.Constructor, module.Declarations["Box.init"].Kind);
+        Assert.Contains(module.Globals, entry => entry.Name == "f");
+    }
+
+    [Fact]
     public void Doc_comments_stop_at_the_declaration_they_belong_to()
     {
         InterfaceModule module = InterfaceFileReader.Parse("""

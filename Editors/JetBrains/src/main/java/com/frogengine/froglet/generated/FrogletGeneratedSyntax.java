@@ -3025,6 +3025,18 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET1436", "A struct cannot be abstract or extend a base class."),
         new DiagnosticInfo("FLET1437", "A static method cannot be abstract or override an instance method."),
         new DiagnosticInfo("FLET1438", "A type does not expose the requested static member."),
+        new DiagnosticInfo("FLET1441", "No overload of the called name accepts these arguments."),
+        new DiagnosticInfo("FLET1442", "Two overloads could both accept the same call: overloads must be disjoint."),
+        new DiagnosticInfo(
+            "FLET1443",
+            "An overloaded name used as a value needs a function type that picks one overload."
+        ),
+        new DiagnosticInfo("FLET1444", "A value hook (toString, equals, hashCode, dispose) cannot be overloaded."),
+        new DiagnosticInfo("FLET1445", "A generic function cannot be overloaded yet."),
+        new DiagnosticInfo(
+            "FLET1446",
+            "super(...) or super.name(...) is only allowed as the first statement of a constructor."
+        ),
         new DiagnosticInfo("FLET1501", "Invalid froglet.fletproj declaration or native module name."),
         new DiagnosticInfo("FLET1502", "Duplicate project auto-include."),
         new DiagnosticInfo("FLET1503", "Project manifest cannot be read."),
@@ -3073,6 +3085,12 @@ public final class FrogletGeneratedSyntax {
         new DiagnosticInfo("FLET3004", "Receiver type does not expose the requested property or method."),
         new DiagnosticInfo("FLET3201", "An http server could not listen on the requested address and port."),
         new DiagnosticInfo("FLET3202", "An HttpRequest or HttpResponse was used after its handler returned."),
+        new DiagnosticInfo("FLET3301", "A value has no Apache Fory XLang form, or a fory registration was refused."),
+        new DiagnosticInfo(
+            "FLET3302",
+            "Bytes are not a valid message of the requested type (returned as Err by fory.decode and codec.fromBytes)."
+        ),
+        new DiagnosticInfo("FLET3303", "Unknown codec name; the codecs are Json, Binary and Raw."),
         new DiagnosticInfo("FLET4005", "C# used an invalid or stale Froglet object handle."),
         new DiagnosticInfo("FLET4006", "C# method invocation has the wrong argument count."),
         new DiagnosticInfo("FLET4007", "C# attempted to invoke a Froglet VM that is already executing."),

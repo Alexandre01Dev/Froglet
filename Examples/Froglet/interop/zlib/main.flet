@@ -1,0 +1,10 @@
+// frog run main.flet — the system's zlib, through the facade in zlib.flet.
+include zlib as zlib;
+
+String text = "Ribbit, ribbit, ribbit. 🐸 Ribbit, ribbit, ribbit.";
+List<UInt8> packed = zlib.compress(text, 9);
+print("zlib", zlib.version(), "packed", packed.length, "bytes; CRC-32", zlib.crc32Of(text));
+match (zlib.decompress(packed)) {
+    Ok(unpacked) => { print("round trip:", unpacked == text); },
+    Err(message) => { print("decompress failed:", message); }
+}

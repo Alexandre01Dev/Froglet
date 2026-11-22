@@ -1,5 +1,6 @@
 using Froglet.Bytecode;
 using Froglet.Compilation.Il;
+using Froglet.Runtime;
 
 namespace Froglet.Compilation.C;
 
@@ -216,4 +217,63 @@ internal sealed partial class CFunctionEmitter
         calleeParameters(callee) is { } parameters && module.Functions[callee].Captures.Count == 0 &&
         parameters.All(parameter => !parameter.IsReference && !objects!.CanReachList(parameter.DynamicTypeName) &&
             parameter.DynamicTypeName != Runtime.FletTypeFacts.Any);
+
+    /// <summary>
+    /// Whether the GetIterationItem at <paramref name="index"/> reads the element its loop's header has just tested:
+    /// <c>i &lt; count</c> by GetIterationCount on the same list, index and version variables, with nothing between the
+    /// two but that comparison, its exit jump and the three loads — no jump lands in between, so no other path
+    /// arrives. The version was checked then and nothing since could move it.
+    /// </summary>
+    private bool IsCheckedByLoopHeader(int index)
+    {
+        int count = index - 6;
+        if (count - 3 < _function.EntryPoint)
+            return false;
+        for (int between = count + 1; between <= index; between++)
+        {
+            if (_labels.Contains(between))
+                return false;
+        }
+        IReadOnlyList<Instruction> code = module.Instructions;
+        return code[count].OpCode == OpCode.GetIterationCount &&
+            code[count + 1].OpCode == OpCode.Less && code[count + 2].OpCode == OpCode.JumpIfFalse &&
+            SameVariable(code[count - 2], code[index - 3]) &&   // the list
+            SameVariable(code[count - 3], code[index - 2]) &&   // the index
+            SameVariable(code[count - 1], code[index - 1]);     // the version
+    }
+
+    private static bool SameVariable(Instruction a, Instruction b) =>
+        a.OpCode is OpCode.LoadLocal or OpCode.LoadGlobal && a.OpCode == b.OpCode && a.Operand == b.Operand;
+
+    /// <summary>
+    /// Whether the load at <paramref name="load"/> reads a local that is a loop counter from 0: every store into it in
+    /// this function is the constant 0, or itself plus 1 — the hidden index of a <c>for</c>. Such a local is never
+    /// negative where it was tested below a count, so `(uint64_t)i &lt; count` adds nothing to `i &lt; count`.
+    /// </summary>
+    private bool IsLoopCounterRead(int load)
+    {
+        Instruction read = module.Instructions[load];
+        if (read.OpCode != OpCode.LoadLocal || read.Operand < typed.ParameterTypes.Length ||
+            _function.CapturedLocals.Contains(read.Operand))
+            return false;
+        int local = read.Operand;
+        IReadOnlyList<Instruction> code = module.Instructions;
+        for (int at = _function.EntryPoint; at < typed.EndPoint; at++)
+        {
+            Instruction instruction = code[at];
+            if (instruction.OpCode == OpCode.CreateLocalReference && instruction.Operand == local)
+                return false;
+            if (instruction.OpCode != OpCode.StoreLocal || instruction.Operand != local)
+                continue;
+            bool zero = at >= 1 && code[at - 1] is { OpCode: OpCode.LoadConstant } constant &&
+                module.Constants[constant.Operand] is { Kind: FletValueKind.Integer } value && value.AsInteger() == 0;
+            bool increment = at >= 3 && code[at - 1].OpCode == OpCode.Add &&
+                code[at - 2] is { OpCode: OpCode.LoadConstant } one &&
+                module.Constants[one.Operand] is { Kind: FletValueKind.Integer } step && step.AsInteger() == 1 &&
+                code[at - 3] is { OpCode: OpCode.LoadLocal } self && self.Operand == local;
+            if (!zero && !increment)
+                return false;
+        }
+        return true;
+    }
 }

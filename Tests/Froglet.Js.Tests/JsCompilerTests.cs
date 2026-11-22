@@ -88,6 +88,15 @@ public sealed class JsCompilerTests
         "true 1\nfalse ready 10\n13 4 13\na\nb\n4 5 null null\n");
 
     [Fact]
+    public async Task Overloads_ByArity_EachGetTheirOwnBinding() => await AssertMatchesVm(
+        """
+        fun area(side) { return side * side }
+        fun area(width, height) { return width * height }
+        print(area(3), area(2, 5))
+        """,
+        "9 10\n");
+
+    [Fact]
     public async Task FunctionNamedPrint_UsesCompilerBindingNotBuiltinSpelling() => await AssertMatchesVm(
         """
         var value = print("a")

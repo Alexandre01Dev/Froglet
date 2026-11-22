@@ -126,9 +126,9 @@ internal sealed partial class CFunctionEmitter
             builder.Append(RuntimeErrorDispatch());
         if (IsEntryPoint)
         {
-            // Error-class instances kept for the Errors made from them go back first: they may close cycles.
-            if (HasErrorClasses)
-                builder.AppendLine("    if (froglet_error_objects != NULL) froglet_error_objects_release();");
+            // Error-class instances kept for the Errors made from them go back first: they may close cycles. The
+            // kept texts of Errors whose message was computed (froglet_error_of_text) are in the same list.
+            builder.AppendLine("    if (froglet_error_objects != NULL) froglet_error_objects_release();");
             builder.AppendLine("    if (froglet_cycle_root_count != 0) froglet_collect_cycles();");
         }
         return builder.ToString();

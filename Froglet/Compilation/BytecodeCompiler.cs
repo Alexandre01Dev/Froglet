@@ -26,6 +26,7 @@ internal sealed partial class BytecodeCompiler
     private readonly List<ClassBuilder> _classBuilders = [];
     private readonly List<EnumBuilder> _enumBuilders = [];
     private readonly List<RecordBuilder> _recordBuilders = [];
+    private readonly Dictionary<string, RecordBuilder> _recordsBySignatureName = new(StringComparer.Ordinal);
     private readonly Dictionary<EventContractIdentity, List<FunctionBuilder>> _sourceEventHandlers = [];
     private readonly List<FunctionBuilder> _eventBuilders = [];
     private readonly List<LoopContext> _loopContexts = [];
@@ -42,7 +43,7 @@ internal sealed partial class BytecodeCompiler
         _host = host;
         _edition = edition;
         foreach (SourceModule sourceModule in sourceGraph.Modules)
-            _modules.Add(sourceModule, new ModuleState(sourceModule));
+            _modules.Add(sourceModule, new ModuleState(sourceModule, _recordsBySignatureName));
         _currentModule = _modules[sourceGraph.Entry];
     }
 
@@ -96,7 +97,7 @@ internal sealed partial class BytecodeCompiler
                 switch (declaration)
                 {
                     case FunctionDeclarationSyntax function:
-                        DeclareFunction(function);
+                        DeclareFunction(function, statement is ExportDeclarationSyntax);
                         break;
                     case ClassDeclarationSyntax classDeclaration:
                         DeclareClassMembers(classDeclaration);
@@ -121,6 +122,7 @@ internal sealed partial class BytecodeCompiler
 
         ResolveTypeHierarchies();
         ValidateInheritedValueMethods();
+        ValidateOverloadSets();
 
         SetCurrentModule(_modules[_sourceGraph.Entry]);
         foreach (StatementSyntax statement in _sourceGraph.Entry.SyntaxTree.Root.Statements)
@@ -684,11 +686,11 @@ internal sealed partial class BytecodeCompiler
             classBuilder.CanDefaultConstruct)
         {
             Emit(OpCode.CreateObject, classBuilder.Id, span);
-            if (classBuilder.Constructor is not null)
+            if (classBuilder.DefaultConstructor is { } defaultConstructor)
             {
                 _instructions.Add(new Instruction(
                     OpCode.CallFlet,
-                    classBuilder.Constructor.Id,
+                    defaultConstructor.Id,
                     1,
                     span,
                     _currentModule.Source.SourceIndex));
@@ -926,10 +928,10 @@ internal sealed partial class BytecodeCompiler
         Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), target.Span);
     }
 
-    private void DeclareFunction(FunctionDeclarationSyntax function)
+    private void DeclareFunction(FunctionDeclarationSyntax function, bool isExported = false)
     {
         string name = function.Identifier.Text;
-        if (_currentModule.LocalFunctions.ContainsKey(name) || IsDeclaredUserTypeName(_currentModule, name))
+        if (IsDeclaredUserTypeName(_currentModule, name))
         {
             Report("FLET1207", $"Function '{name}' conflicts with an existing function or type.",
                 function.Identifier.Span);
@@ -946,7 +948,7 @@ internal sealed partial class BytecodeCompiler
         }
         if (function.IsExtern)
         {
-            DeclareExternFunction(function);
+            DeclareExternFunction(function, isExported);
             return;
         }
         if (!function.HasBody)
@@ -963,7 +965,11 @@ internal sealed partial class BytecodeCompiler
             function.Parameters,
             effectiveBody!,
             _currentModule,
-            effectiveReturnType);
+            effectiveReturnType)
+        {
+            IsExported = isExported,
+            DeclarationSpan = function.Identifier.Span
+        };
         IReadOnlyList<string> typeParameters =
             ValidateTypeParameterList(function.TypeParameters, $"function '{name}'");
         if (typeParameters.Count > 0)
@@ -973,8 +979,11 @@ internal sealed partial class BytecodeCompiler
         ValidateParameterDefaults(function.Parameters, allowDefaults: true);
         ValidateTypeReference(function.ReturnType);
         LeaveTypeParameterScope();
-        _currentModule.LocalFunctions.Add(name, builder);
-        _currentModule.Functions.Add(name, builder);
+        if (!TryJoinFunctionOverloads(function, builder))
+        {
+            _functionTypeParameters.Remove(builder);
+            return;
+        }
         _functionBuilders.Add(builder);
     }
 
@@ -1205,7 +1214,7 @@ internal sealed partial class BytecodeCompiler
         if (requiredFields.Count == 0)
             return;
 
-        if (classBuilder.Constructor is null)
+        if (!classBuilder.AllConstructors.Any())
         {
             if (IsDeclaredErrorSubclass(classBuilder))
                 return;
@@ -1220,24 +1229,32 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        ConstructorFlow flow = ControlFlowAnalyzer.AnalyzeConstructorStatements(
-            classBuilder.Constructor.Body.Statements,
-            [new HashSet<string>(StringComparer.Ordinal)],
-            requiredFields);
-        foreach (FieldBuilder field in classBuilder.DeclaredFields.Values
-                     .Where(field => field.RequiresConstructorInitialization))
+        foreach (FunctionBuilder constructor in classBuilder.AllConstructors)
         {
-            bool missingOnAnyExit = flow.Continuing.Any(state => !state.Contains(field.Name)) ||
-                flow.Returning.Any(state => !state.Contains(field.Name));
-            if (!missingOnAnyExit)
-                continue;
+            ConstructorFlow flow = ControlFlowAnalyzer.AnalyzeConstructorStatements(
+                constructor.Body.Statements,
+                [new HashSet<string>(StringComparer.Ordinal)],
+                requiredFields);
+            foreach (FieldBuilder field in classBuilder.DeclaredFields.Values
+                         .Where(field => field.RequiresConstructorInitialization))
+            {
+                bool missingOnAnyExit = flow.Continuing.Any(state => !state.Contains(field.Name)) ||
+                    flow.Returning.Any(state => !state.Contains(field.Name));
+                if (!missingOnAnyExit)
+                    continue;
 
-            Report(
-                "FLET1433",
-                $"Constructor '{classBuilder.Name}.init' must initialize field '{field.Name}' on every path.",
-                classBuilder.Constructor.Body.Span);
+                Report(
+                    "FLET1433",
+                    $"Constructor '{DescribeConstructor(constructor)}' must initialize field '{field.Name}' on " +
+                    "every path.",
+                    constructor.Body.Span);
+            }
         }
     }
+
+    /// <summary>How a constructor is named in messages: <c>Point.init</c> or <c>Point.polar</c>.</summary>
+    private static string DescribeConstructor(FunctionBuilder constructor) =>
+        $"{constructor.DeclaringClass!.Name}.{constructor.ConstructorName ?? "init"}";
 
     private static bool IsDeclaredErrorSubclass(ClassBuilder classBuilder)
     {
@@ -1363,41 +1380,33 @@ internal sealed partial class BytecodeCompiler
             classBuilder.StaticFields.Add(name, field);
         }
 
-        foreach ((string name, MethodBuilder method) in classBuilder.DeclaredMethods)
+        foreach ((string name, List<MethodBuilder> group) in classBuilder.DeclaredMethodGroups)
         {
             if (classBuilder.Fields.ContainsKey(name))
             {
-                Report("FLET1402", $"Class member '{name}' is already declared.", method.DeclarationSpan);
+                Report("FLET1402", $"Class member '{name}' is already declared.", group[0].DeclarationSpan);
                 continue;
             }
 
-            if (classBuilder.Methods.TryGetValue(name, out MethodBuilder? inherited) &&
-                !HaveMatchingSignatures(inherited, method))
-            {
-                Report(
-                    "FLET1425",
-                    $"Method '{classBuilder.Name}.{name}' must match the inherited signature.",
-                    method.DeclarationSpan);
-            }
-            else if (method.IsOverride && inherited is null)
-            {
-                Report(
-                    "FLET1430",
-                    $"Method '{classBuilder.Name}.{name}' is marked override but no inherited method was found.",
-                    method.DeclarationSpan);
-            }
-
-            classBuilder.Methods[name] = method;
+            List<MethodBuilder> inherited = FindMethods(classBuilder.Methods, name);
+            foreach (MethodBuilder method in group)
+                DeclareMethodInTable(classBuilder, name, group, inherited, method);
         }
 
-        foreach ((string name, MethodBuilder method) in classBuilder.DeclaredStaticMethods)
+        foreach ((string name, List<MethodBuilder> group) in classBuilder.DeclaredStaticMethodGroups)
         {
-            if (classBuilder.StaticFields.ContainsKey(name) || classBuilder.StaticMethods.ContainsKey(name))
+            if (classBuilder.StaticFields.ContainsKey(name))
             {
-                Report("FLET1402", $"Static member '{name}' is already declared.", method.DeclarationSpan);
+                Report("FLET1402", $"Static member '{name}' is already declared.", group[0].DeclarationSpan);
                 continue;
             }
-            classBuilder.StaticMethods.Add(name, method);
+            foreach (MethodBuilder method in group)
+            {
+                method.RuntimeName = group.Count == 1 ? name : OverloadName(name, method.Parameters);
+                if (method.Implementation is not null)
+                    method.Implementation.Name = $"{classBuilder.Name}.{method.RuntimeName}";
+                classBuilder.StaticMethods[method.RuntimeName] = method;
+            }
         }
 
         if (!classBuilder.IsInterface && !classBuilder.IsAbstract)
@@ -1406,9 +1415,17 @@ internal sealed partial class BytecodeCompiler
             {
                 if (!method.IsAbstract)
                     continue;
+                // A same-named method with other parameters is an overload, not the implementation: say so.
+                List<MethodBuilder> lookalikes = classBuilder.DeclaredMethodGroups.GetValueOrDefault(method.Name) ?? [];
                 Report(
                     "FLET1426",
-                    $"Class '{classBuilder.Name}' must implement abstract method '{method.Name}'.",
+                    $"Class '{classBuilder.Name}' must implement abstract method '{method.Name}'." +
+                    (lookalikes.Count == 0
+                        ? string.Empty
+                        : $" '{classBuilder.Name}." +
+                          $"{DescribeOverload(method.Name, lookalikes[0].Parameters, classBuilder.Module)}' is a new " +
+                          "overload, not an implementation, because its parameters differ from " +
+                          $"'{DescribeOverload(method.Name, method.Parameters, method.DeclaringType.Module)}'."),
                     classBuilder.NameSpan);
             }
 
@@ -1425,6 +1442,68 @@ internal sealed partial class BytecodeCompiler
 
         classBuilder.HierarchyResolved = true;
         visiting.Remove(classBuilder.Id);
+    }
+
+    /// <summary>
+    /// Puts one declared method in its class's method table. An inherited method with exactly its parameter types is
+    /// overridden and lends its dispatch name; otherwise the method is a new overload, plain-named only when no other
+    /// method of that name is visible in the class. Whether it overlaps an inherited one is checked once every
+    /// hierarchy is known (<see cref="ValidateOverloadSets"/>).
+    /// </summary>
+    private void DeclareMethodInTable(
+        ClassBuilder classBuilder, string name, List<MethodBuilder> group, List<MethodBuilder> inherited,
+        MethodBuilder method)
+    {
+        MethodBuilder? overridden = inherited.FirstOrDefault(candidate => HaveSameParameterTypes(
+            candidate.Parameters, candidate.DeclaringType.Module, method.Parameters, method.DeclaringType.Module));
+        if (overridden is not null)
+        {
+            if (!HaveMatchingSignatures(overridden, method))
+            {
+                Report(
+                    "FLET1425",
+                    $"Method '{classBuilder.Name}.{name}' must match the inherited signature.",
+                    method.DeclarationSpan);
+            }
+            method.Overridden = overridden;
+            method.RuntimeName = overridden.RuntimeName;
+        }
+        else
+        {
+            if (method.IsOverride && inherited.Count == 0)
+            {
+                Report(
+                    "FLET1430",
+                    $"Method '{classBuilder.Name}.{name}' is marked override but no inherited method was found.",
+                    method.DeclarationSpan);
+            }
+            else if (method.IsOverride)
+            {
+                Report(
+                    "FLET1425",
+                    $"Method '{classBuilder.Name}.{name}' must match the inherited signature: it is marked override, " +
+                    "but no inherited overload has its parameter types (" +
+                    string.Join("; ", inherited.Select(candidate =>
+                        $"{candidate.DeclaringType.Name}.{DescribeOverload(name, candidate.Parameters, candidate.DeclaringType.Module)}")) +
+                    ").",
+                    method.DeclarationSpan);
+            }
+            method.RuntimeName = group.Count == 1 && inherited.Count == 0
+                ? name
+                : OverloadName(name, method.Parameters);
+            if (classBuilder.Methods.TryGetValue(method.RuntimeName, out MethodBuilder? taken) &&
+                !ReferenceEquals(taken, method))
+            {
+                Report(
+                    "FLET1425",
+                    $"Method '{classBuilder.Name}.{name}' must match the inherited signature.",
+                    method.DeclarationSpan);
+            }
+        }
+
+        if (method.Implementation is not null)
+            method.Implementation.Name = $"{classBuilder.Name}.{method.RuntimeName}";
+        classBuilder.Methods[method.RuntimeName] = method;
     }
 
     private static void AddBuiltInErrorFields(ClassBuilder classBuilder)
@@ -1456,7 +1535,7 @@ internal sealed partial class BytecodeCompiler
     {
         foreach (MethodBuilder method in interfaceType.Methods.Values)
         {
-            if (classBuilder.Methods.TryGetValue(method.Name, out MethodBuilder? existing))
+            if (classBuilder.Methods.TryGetValue(method.RuntimeName, out MethodBuilder? existing))
             {
                 if (!HaveMatchingSignatures(existing, method))
                 {
@@ -1468,7 +1547,7 @@ internal sealed partial class BytecodeCompiler
                 continue;
             }
 
-            classBuilder.Methods.Add(method.Name, method);
+            classBuilder.Methods.Add(method.RuntimeName, method);
         }
     }
 
@@ -1551,7 +1630,8 @@ internal sealed partial class BytecodeCompiler
 
         string name = field.Identifier.Text;
         if (classBuilder.DeclaredFields.ContainsKey(name) || classBuilder.DeclaredMethods.ContainsKey(name) ||
-            classBuilder.DeclaredStaticFields.ContainsKey(name) || classBuilder.DeclaredStaticMethods.ContainsKey(name))
+            classBuilder.DeclaredStaticFields.ContainsKey(name) || classBuilder.DeclaredStaticMethods.ContainsKey(name) ||
+            classBuilder.NamedConstructors.ContainsKey(name))
         {
             Report("FLET1402", $"Class member '{name}' is already declared.", field.Identifier.Span);
             return;
@@ -1610,11 +1690,38 @@ internal sealed partial class BytecodeCompiler
     private void DeclareMethod(ClassBuilder classBuilder, FunctionDeclarationSyntax method)
     {
         string name = method.Identifier.Text;
-        if (classBuilder.DeclaredFields.ContainsKey(name) || classBuilder.DeclaredMethods.ContainsKey(name) ||
-            classBuilder.DeclaredStaticFields.ContainsKey(name) || classBuilder.DeclaredStaticMethods.ContainsKey(name))
+        Dictionary<string, List<MethodBuilder>> groups = method.IsStatic
+            ? classBuilder.DeclaredStaticMethodGroups
+            : classBuilder.DeclaredMethodGroups;
+        Dictionary<string, List<MethodBuilder>> otherGroups = method.IsStatic
+            ? classBuilder.DeclaredMethodGroups
+            : classBuilder.DeclaredStaticMethodGroups;
+        if (classBuilder.DeclaredFields.ContainsKey(name) || otherGroups.ContainsKey(name) ||
+            classBuilder.DeclaredStaticFields.ContainsKey(name) || classBuilder.NamedConstructors.ContainsKey(name))
         {
             Report("FLET1402", $"Class member '{name}' is already declared.", method.Identifier.Span);
             return;
+        }
+        if (groups.TryGetValue(name, out List<MethodBuilder>? existingGroup))
+        {
+            if (NonOverloadableMethods.Contains(name))
+            {
+                Report("FLET1444",
+                    $"Method '{classBuilder.Name}.{name}' is a value hook the runtime finds by name, so it cannot " +
+                    "be overloaded.",
+                    method.Identifier.Span);
+                return;
+            }
+            MethodBuilder? same = existingGroup.FirstOrDefault(candidate => HaveSameParameterTypes(
+                candidate.Parameters, classBuilder.Module, method.Parameters, classBuilder.Module));
+            if (same is not null)
+            {
+                Report("FLET1402",
+                    $"Class member '{classBuilder.Name}.{DescribeOverload(name, method.Parameters, classBuilder.Module)}' " +
+                    $"is already declared with these parameter types (line {LineOf(classBuilder.Module, same.DeclarationSpan)}).",
+                    method.Identifier.Span);
+                return;
+            }
         }
         RejectTypeParameterList(method.TypeParameters, $"Method '{classBuilder.Name}.{name}'");
         ValidateParameters(method.Parameters);
@@ -1656,16 +1763,23 @@ internal sealed partial class BytecodeCompiler
             _functionBuilders.Add(implementation);
         }
 
-            (method.IsStatic ? classBuilder.DeclaredStaticMethods : classBuilder.DeclaredMethods).Add(name, new MethodBuilder(
-                name,
-                method.Parameters,
-                methodReturnType,
-                implementation,
-                classBuilder.IsInterface || method.IsAbstract,
-                method.IsOverride,
-                method.IsStatic,
-                method.Span,
-                classBuilder));
+        MethodBuilder declared = new(
+            name,
+            method.Parameters,
+            methodReturnType,
+            implementation,
+            classBuilder.IsInterface || method.IsAbstract,
+            method.IsOverride,
+            method.IsStatic,
+            method.Span,
+            classBuilder);
+        if (!groups.TryGetValue(name, out List<MethodBuilder>? group))
+        {
+            group = [];
+            groups.Add(name, group);
+            (method.IsStatic ? classBuilder.DeclaredStaticMethods : classBuilder.DeclaredMethods).Add(name, declared);
+        }
+        group.Add(declared);
     }
 
     private void DeclareConstructor(ClassBuilder classBuilder, ConstructorDeclarationSyntax constructor)
@@ -1675,23 +1789,56 @@ internal sealed partial class BytecodeCompiler
             Report("FLET1419", $"Interface '{classBuilder.Name}' cannot declare a constructor.", constructor.Span);
             return;
         }
-        if (classBuilder.Constructor is not null)
+        string? constructorName = constructor.NameToken?.Text;
+        List<FunctionBuilder>? existing = constructorName is null
+            ? classBuilder.UnnamedConstructors
+            : classBuilder.NamedConstructors.GetValueOrDefault(constructorName);
+        if (existing?.FirstOrDefault(candidate => HaveSameParameterTypes(
+                candidate.Parameters, classBuilder.Module, constructor.Parameters, classBuilder.Module)) is { } same)
         {
-            Report("FLET1402", $"Class '{classBuilder.Name}' already has a constructor.", constructor.Span);
+            string shown = $"{classBuilder.Name}.{constructorName ?? "init"}";
+            Report("FLET1402",
+                $"Constructor '{DescribeOverload(shown, constructor.Parameters, classBuilder.Module)}' is already " +
+                $"declared with these parameter types (line {LineOf(classBuilder.Module, same.DeclarationSpan)}).",
+                constructor.NameToken?.Span ?? constructor.InitKeyword.Span);
             return;
+        }
+        if (constructorName is not null && existing is null)
+        {
+            if (classBuilder.DeclaredFields.ContainsKey(constructorName) ||
+                classBuilder.DeclaredMethods.ContainsKey(constructorName) ||
+                classBuilder.DeclaredStaticFields.ContainsKey(constructorName) ||
+                classBuilder.DeclaredStaticMethods.ContainsKey(constructorName))
+            {
+                Report("FLET1402",
+                    $"Named constructor '{classBuilder.Name}.{constructorName}' conflicts with a member of the " +
+                    "same name; named constructors share the class's static namespace.",
+                    constructor.NameToken!.Span);
+                return;
+            }
         }
 
         FunctionBuilder builder = new(
             _functionBuilders.Count,
-            $"{classBuilder.Name}.init",
+            $"{classBuilder.Name}.{constructorName ?? "init"}",
             constructor.Parameters,
             constructor.Body,
             classBuilder.Module,
             declaringClass: classBuilder,
-            isConstructor: true);
+            isConstructor: true)
+        {
+            ConstructorName = constructorName,
+            DeclarationSpan = constructor.NameToken?.Span ?? constructor.InitKeyword.Span
+        };
         ValidateParameters(constructor.Parameters);
         ValidateParameterDefaults(constructor.Parameters, allowDefaults: true);
-        classBuilder.Constructor = builder;
+        if (existing is null)
+        {
+            existing = [];
+            classBuilder.NamedConstructors.Add(constructorName!, existing);
+        }
+        existing.Add(builder);
+        RenameOverloadedFunctions(existing, $"{classBuilder.Name}.", constructorName ?? "init");
         _functionBuilders.Add(builder);
     }
 
@@ -1862,7 +2009,11 @@ internal sealed partial class BytecodeCompiler
             string? contractType = contract is not null && index < contract.ParameterTypes.Count
                 ? contract.ParameterTypes[index]
                 : null;
-            if (parameter.Type is not null && contractType is not null && parameter.Type.Name != contractType)
+            // The contract names its types as its declaring module does; the handler sees them as this module does.
+            if (contractType is not null && contract!.DeclaringModule is { } declaringModule)
+                contractType = ResolveVisibleTypeName(declaringModule, contractType);
+            if (parameter.Type is not null && contractType is not null &&
+                ResolveVisibleTypeName(_currentModule, parameter.Type.Name) != contractType)
             {
                 Report(
                     "FLET1264",
@@ -2034,6 +2185,7 @@ internal sealed partial class BytecodeCompiler
         int parameterOffset = function.DeclaringClass is null || function.IsStatic ? 0 : 1;
         function.NextLocalSlot = function.Parameters.Count + parameterOffset;
         _currentFunction = function;
+        _leadingSuperConstructorCall = null;
         EnterTypeParameterScope(GetTypeParameterScope(function));
         Dictionary<string, VariableSymbol> functionScope = new(StringComparer.Ordinal);
         _scopes.Add(functionScope);
@@ -2072,8 +2224,13 @@ internal sealed partial class BytecodeCompiler
         {
             CompileExternBody(function);
         }
+        else if (function.ThunkConstructor is { } thunkTarget)
+        {
+            CompileConstructorThunkBody(function, thunkTarget);
+        }
         else
         {
+            _leadingSuperConstructorCall = function.IsConstructor ? FindLeadingSuperConstructorCall(function) : null;
             CompileBlockStatement(function.Body);
             MarkSequencePoint(function.Body.CloseBraceToken.Span);
             if (function.IsConstructor)
@@ -2922,8 +3079,10 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) && function is not null)
         {
-            RejectGenericFunctionValue(function, name.Span);
-            Emit(OpCode.MakeClosure, function.Id, name.Span);
+            if (!TrySelectFunctionValue(name, name.IdentifierToken.Text, function, out FunctionBuilder? chosen))
+                return;
+            RejectGenericFunctionValue(chosen!, name.Span);
+            Emit(OpCode.MakeClosure, chosen!.Id, name.Span);
             return;
         }
 
@@ -3487,10 +3646,19 @@ internal sealed partial class BytecodeCompiler
         Emit(OpCode.Pop, binary.Span);
         CompileExpression(binary.Right);
         string leftType = InferExpressionType(binary.Left);
+        // `T? ?? T` is a T: the type checker says so (InferCoalescingType), and the code says it too, so the
+        // typed tiers see a T where the two paths meet. The fallback is checked against T, and the left value,
+        // which the test above proved is not null, meets the same check — one that cannot fail. A fallback
+        // that may be null (or a dynamic one) keeps the result optional, checked against T? as before.
+        string? coalesced = FletTypeFacts.IsNullableType(leftType)
+            ? CoalescedValueType(leftType, InferCoalescingType(binary))
+            : null;
         if (FletTypeFacts.IsNullableType(leftType))
-            EmitTypeCheck(leftType, binary.Right.Span);
+            EmitTypeCheck(coalesced ?? leftType, binary.Right.Span);
         int end = EmitJump(OpCode.Jump, binary.Span);
         PatchJump(keepLeft, _instructions.Count);
+        if (coalesced is not null)
+            EmitTypeCheck(coalesced, binary.Left.Span);
         PatchJump(end, _instructions.Count);
     }
 
@@ -3642,7 +3810,8 @@ internal sealed partial class BytecodeCompiler
                 CompileQualifiedModuleCall(call, qualifiedName, memberAccess.Span, expectedType);
                 return;
             }
-            if (FletTypeFacts.IsFunctionType(InferMemberAccessType(memberAccess)))
+            if (!IsNamedConstructorReference(memberAccess) &&
+                FletTypeFacts.IsFunctionType(InferMemberAccessType(memberAccess)))
                 CompileCallValue(call);
             else
                 CompileMemberMethodCall(call, memberAccess);
@@ -3659,6 +3828,12 @@ internal sealed partial class BytecodeCompiler
                 return;
             }
             CompileCallValue(call);
+            return;
+        }
+
+        if (name.IdentifierToken.Kind == SyntaxKind.SuperKeyword)
+        {
+            CompileSuperConstructorCall(call, null);
             return;
         }
 
@@ -3709,8 +3884,7 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
         {
-            CompileFletFunctionCall(call, fletFunction, functionName,
-                GetFunctionTypeArguments(call, fletFunction, expectedType));
+            CompileFunctionCallSite(call, fletFunction, functionName, expectedType);
             return;
         }
 
@@ -3718,6 +3892,11 @@ internal sealed partial class BytecodeCompiler
         {
             Report("FLET1204", $"Undefined function '{functionName}'.", name.Span);
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return;
+        }
+        if (HasReifiedTypeParameters(function))
+        {
+            CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
             return;
         }
 
@@ -3769,8 +3948,7 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
         {
-            CompileFletFunctionCall(call, fletFunction, functionName,
-                GetFunctionTypeArguments(call, fletFunction, expectedType));
+            CompileFunctionCallSite(call, fletFunction, functionName, expectedType);
             return;
         }
 
@@ -3778,6 +3956,11 @@ internal sealed partial class BytecodeCompiler
         {
             Report("FLET1204", $"Undefined function '{functionName}'.", nameSpan);
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return;
+        }
+        if (HasReifiedTypeParameters(function))
+        {
+            CompileReifiedNativeCall(call, functionName, function, GetNativeTypeArguments(call, function, expectedType));
             return;
         }
 
@@ -3810,7 +3993,8 @@ internal sealed partial class BytecodeCompiler
     private void CompileClassConstruction(
         CallExpressionSyntax call,
         string visibleTypeName,
-        ClassBuilder classBuilder)
+        ClassBuilder classBuilder,
+        string? constructorName = null)
     {
         if (classBuilder.IsInterface)
         {
@@ -3825,19 +4009,45 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
-        FunctionBuilder? constructor = classBuilder.Constructor;
+        List<FunctionBuilder> constructors = constructorName is null
+            ? classBuilder.UnnamedConstructors
+            : classBuilder.NamedConstructors[constructorName];
+        if (constructors.Count > 1)
+        {
+            CompileOverloadedCall(call,
+                constructorName is null ? visibleTypeName : $"{visibleTypeName}.{constructorName}",
+                constructors.Select(ConstructorCandidate).ToList(), null,
+                (boundCall, _, candidate) => CompileConstructorCall(boundCall, visibleTypeName, classBuilder,
+                    constructorName, (FunctionBuilder)candidate.Callee));
+            return;
+        }
+        FunctionBuilder? constructor = constructors.FirstOrDefault();
         if (classBuilder.ExtendsBuiltInError && constructor is null)
         {
             CompileImplicitErrorConstructor(call, classBuilder);
             return;
         }
+        CompileConstructorCall(call, visibleTypeName, classBuilder, constructorName, constructor);
+    }
+
+    /// <summary>Allocates an instance and runs <paramref name="constructor"/> (none: the fields' defaults only).</summary>
+    private void CompileConstructorCall(
+        CallExpressionSyntax call,
+        string visibleTypeName,
+        ClassBuilder classBuilder,
+        string? constructorName,
+        FunctionBuilder? constructor)
+    {
+        string description = constructorName is null
+            ? $"Constructor '{visibleTypeName}'"
+            : $"Constructor '{visibleTypeName}.{constructorName}'";
         IReadOnlyList<ParameterSyntax> constructorParameters = constructor?.Parameters ?? [];
-        call = BindCallArguments(call, constructorParameters, $"Constructor '{visibleTypeName}'", out bool missing);
+        call = BindCallArguments(call, constructorParameters, description, out bool missing);
         if (!missing && !IsArityValid(call, constructorParameters))
         {
             Report(
                 "FLET1205",
-                $"Constructor '{visibleTypeName}' expects {DescribeExpectedArguments(constructorParameters)} " +
+                $"{description} expects {DescribeExpectedArguments(constructorParameters)} " +
                 $"argument(s), but received {call.Arguments.Count}.",
                 call.Span);
         }
@@ -3923,8 +4133,10 @@ internal sealed partial class BytecodeCompiler
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
         {
-            RejectGenericFunctionValue(function, memberAccess.Span);
-            Emit(OpCode.MakeClosure, function.Id, memberAccess.Span);
+            if (!TrySelectFunctionValue(memberAccess, qualifiedName, function, out FunctionBuilder? chosen))
+                return;
+            RejectGenericFunctionValue(chosen!, memberAccess.Span);
+            Emit(OpCode.MakeClosure, chosen!.Id, memberAccess.Span);
             return;
         }
         if (TryCompileConstantMemberAccess(memberAccess))
@@ -3957,6 +4169,22 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? staticType) && staticType is not null)
         {
+            if (staticType.NamedConstructors.TryGetValue(memberAccess.NameToken.Text,
+                    out List<FunctionBuilder>? namedConstructors))
+            {
+                FunctionBuilder? chosenConstructor = namedConstructors.Count == 1
+                    ? namedConstructors[0]
+                    : SelectOverloadForValue(namedConstructors, GetExpectedTypeHint(memberAccess),
+                        constructor => (constructor.Parameters, constructor.Module));
+                if (chosenConstructor is null)
+                {
+                    ReportOverloadedValue($"{staticType.Name}.{memberAccess.NameToken.Text}",
+                        namedConstructors.Select(ConstructorCandidate).ToList(), memberAccess.Span);
+                    return;
+                }
+                CompileConstructorValue(staticType, chosenConstructor, memberAccess.Span);
+                return;
+            }
             if (!staticType.StaticFields.TryGetValue(memberAccess.NameToken.Text, out FieldBuilder? staticField))
             {
                 Report("FLET1438", $"Type '{staticType.Name}' has no static field '{memberAccess.NameToken.Text}'.",
@@ -4050,12 +4278,22 @@ internal sealed partial class BytecodeCompiler
 
         if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? staticType) && staticType is not null)
         {
+            if (staticType.NamedConstructors.ContainsKey(memberAccess.NameToken.Text))
+            {
+                CompileClassConstruction(call, staticType.Name, staticType, memberAccess.NameToken.Text);
+                return;
+            }
             CompileStaticMethodCall(call, memberAccess, staticType);
             return;
         }
 
         if (memberAccess.Receiver is NameExpressionSyntax { IdentifierToken.Text: "super" })
         {
+            if (TryResolveSuperConstructor(memberAccess.NameToken.Text, out _))
+            {
+                CompileSuperConstructorCall(call, memberAccess.NameToken.Text);
+                return;
+            }
             CompileSuperMethodCall(call, memberAccess);
             return;
         }
@@ -4207,7 +4445,8 @@ internal sealed partial class BytecodeCompiler
         MemberAccessExpressionSyntax memberAccess,
         ClassBuilder classBuilder)
     {
-        if (!classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out MethodBuilder? method))
+        List<MethodBuilder> methods = FindMethods(classBuilder.Methods, memberAccess.NameToken.Text);
+        if (methods.Count == 0)
         {
             Report(
                 "FLET1403",
@@ -4216,27 +4455,44 @@ internal sealed partial class BytecodeCompiler
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
             return;
         }
+        if (methods.Count == 1)
+        {
+            CompileObjectMethodCallTo(call, memberAccess.Receiver, classBuilder, methods[0], memberAccess.NameToken.Text);
+            return;
+        }
+        CompileOverloadedCall(call, $"{classBuilder.Name}.{memberAccess.NameToken.Text}",
+            methods.Select(MethodCandidate).ToList(), memberAccess.Receiver,
+            (boundCall, receiver, candidate) => CompileObjectMethodCallTo(
+                boundCall, receiver!, classBuilder, (MethodBuilder)candidate.Callee, memberAccess.NameToken.Text));
+    }
 
+    private void CompileObjectMethodCallTo(
+        CallExpressionSyntax call,
+        ExpressionSyntax receiver,
+        ClassBuilder classBuilder,
+        MethodBuilder method,
+        string methodName)
+    {
         call = BindCallArguments(
             call,
             method.Parameters,
-            $"Method '{classBuilder.Name}.{memberAccess.NameToken.Text}'",
+            $"Method '{classBuilder.Name}.{methodName}'",
             out bool missing);
         if (!missing && !IsArityValid(call, method.Parameters))
         {
             Report(
                 "FLET1205",
-                $"Method '{memberAccess.NameToken.Text}' expects {DescribeExpectedArguments(method.Parameters)} " +
+                $"Method '{methodName}' expects {DescribeExpectedArguments(method.Parameters)} " +
                 $"argument(s), but received {call.Arguments.Count}.",
                 call.Span);
         }
 
-        CompileExpression(memberAccess.Receiver);
+        CompileExpression(receiver);
         CompileFunctionArguments(call, method.Parameters, method.DeclaringType.Module);
         ValidateFunctionArguments(call, method.Parameters, method.DeclaringType.Module);
         _instructions.Add(new Instruction(
             OpCode.CallObjectMethod,
-            AddConstant(FletValue.FromString(method.Name)),
+            AddConstant(FletValue.FromString(method.RuntimeName)),
             call.Arguments.Count,
             call.Span,
             _currentModule.Source.SourceIndex));
@@ -4247,12 +4503,33 @@ internal sealed partial class BytecodeCompiler
         MemberAccessExpressionSyntax memberAccess,
         ClassBuilder classBuilder)
     {
-        if (!classBuilder.StaticMethods.TryGetValue(memberAccess.NameToken.Text, out MethodBuilder? method) ||
-            method.Implementation is null)
+        List<MethodBuilder> staticMethods = FindMethods(classBuilder.StaticMethods, memberAccess.NameToken.Text);
+        if (staticMethods.Count > 1)
         {
-            Report("FLET1438", $"Type '{classBuilder.Name}' has no static method '{memberAccess.NameToken.Text}'.",
+            CompileOverloadedCall(call, $"{classBuilder.Name}.{memberAccess.NameToken.Text}",
+                staticMethods.Select(MethodCandidate).ToList(), null,
+                (boundCall, _, candidate) => CompileStaticMethodCallTo(boundCall, classBuilder,
+                    (MethodBuilder)candidate.Callee));
+            return;
+        }
+        MethodBuilder? method = staticMethods.FirstOrDefault();
+        if (method?.Implementation is null)
+        {
+            Report("FLET1438",
+                $"Type '{classBuilder.Name}' has no static method or named constructor " +
+                $"'{memberAccess.NameToken.Text}'.",
                 memberAccess.NameToken.Span);
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
+            return;
+        }
+        CompileStaticMethodCallTo(call, classBuilder, method);
+    }
+
+    private void CompileStaticMethodCallTo(CallExpressionSyntax call, ClassBuilder classBuilder, MethodBuilder method)
+    {
+        if (method.Implementation is null)
+        {
+            CompileDiscardedArguments(call);
             return;
         }
         call = BindCallArguments(
@@ -4278,6 +4555,15 @@ internal sealed partial class BytecodeCompiler
 
     private void CompileSuperMethodCall(CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess)
     {
+        if (TryResolveSuperMethods(memberAccess.NameToken.Text, out List<MethodBuilder> overloads) &&
+            overloads.Count > 1)
+        {
+            CompileOverloadedCall(call, $"super.{memberAccess.NameToken.Text}",
+                overloads.Select(MethodCandidate).ToList(), null,
+                (boundCall, _, candidate) => CompileSuperMethodCallTo(boundCall, memberAccess,
+                    (MethodBuilder)candidate.Callee));
+            return;
+        }
         if (!TryResolveSuperMethod(memberAccess.NameToken.Text, out _, out MethodBuilder? method) ||
             method is null)
         {
@@ -4289,6 +4575,12 @@ internal sealed partial class BytecodeCompiler
             return;
         }
 
+        CompileSuperMethodCallTo(call, memberAccess, method);
+    }
+
+    private void CompileSuperMethodCallTo(
+        CallExpressionSyntax call, MemberAccessExpressionSyntax memberAccess, MethodBuilder method)
+    {
         if (method.Implementation is null)
         {
             Report(
@@ -4594,7 +4886,8 @@ internal sealed partial class BytecodeCompiler
                 if (TryResolveFunction(qualifiedName, out FunctionBuilder? aliasedFunction) &&
                     aliasedFunction is not null)
                 {
-                    ValidateRealTimeFunction(aliasedFunction, visitedFunctions);
+                    foreach (FunctionBuilder overload in VisibleOverloads(aliasedFunction))
+                        ValidateRealTimeFunction(overload, visitedFunctions);
                     return;
                 }
                 if (TryResolveNativeFunction(qualifiedName, out NativeFunctionDescriptor? aliasedNative) &&
@@ -4612,23 +4905,39 @@ internal sealed partial class BytecodeCompiler
             {
                 foreach (ExpressionSyntax argument in call.Arguments)
                     ValidateRealTimeExpression(argument, visitedFunctions);
-                if (TryResolveSuperMethod(memberAccess.NameToken.Text, out _, out MethodBuilder? superMethod) &&
-                    superMethod?.Implementation is not null)
+                if (TryResolveSuperMethods(memberAccess.NameToken.Text, out List<MethodBuilder> superMethods))
                 {
-                    ValidateRealTimeFunction(superMethod.Implementation, visitedFunctions);
+                    foreach (MethodBuilder superMethod in superMethods)
+                    {
+                        if (superMethod.Implementation is not null)
+                            ValidateRealTimeFunction(superMethod.Implementation, visitedFunctions);
+                    }
                 }
+                return;
+            }
+            if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? constructedClass) &&
+                constructedClass is not null &&
+                constructedClass.NamedConstructors.ContainsKey(memberAccess.NameToken.Text))
+            {
+                foreach (ExpressionSyntax argument in call.Arguments)
+                    ValidateRealTimeExpression(argument, visitedFunctions);
+                Report(
+                    "FLET5004",
+                    $"Creating '{constructedClass.Name}' allocates and is not allowed in a real-time callback.",
+                    call.Span);
                 return;
             }
             if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? staticReceiver) &&
                 staticReceiver is not null &&
-                staticReceiver.StaticMethods.TryGetValue(
-                    memberAccess.NameToken.Text,
-                    out MethodBuilder? staticMethod))
+                FindMethods(staticReceiver.StaticMethods, memberAccess.NameToken.Text) is { Count: > 0 } staticMethods)
             {
                 foreach (ExpressionSyntax argument in call.Arguments)
                     ValidateRealTimeExpression(argument, visitedFunctions);
-                if (staticMethod.Implementation is not null)
-                    ValidateRealTimeFunction(staticMethod.Implementation, visitedFunctions);
+                foreach (MethodBuilder staticMethod in staticMethods)
+                {
+                    if (staticMethod.Implementation is not null)
+                        ValidateRealTimeFunction(staticMethod.Implementation, visitedFunctions);
+                }
                 return;
             }
             ValidateRealTimeExpression(memberAccess.Receiver, visitedFunctions);
@@ -4637,10 +4946,10 @@ internal sealed partial class BytecodeCompiler
             if (TryResolveReceiverClass(memberAccess.Receiver, out ClassBuilder? classBuilder) &&
                 classBuilder is not null)
             {
-                if (classBuilder.Methods.TryGetValue(memberAccess.NameToken.Text, out MethodBuilder? method) &&
-                    method.Implementation is not null)
+                foreach (MethodBuilder method in FindMethods(classBuilder.Methods, memberAccess.NameToken.Text))
                 {
-                    ValidateRealTimeFunction(method.Implementation, visitedFunctions);
+                    if (method.Implementation is not null)
+                        ValidateRealTimeFunction(method.Implementation, visitedFunctions);
                 }
                 return;
             }
@@ -4670,7 +4979,8 @@ internal sealed partial class BytecodeCompiler
         }
         if (TryResolveFunction(functionName, out FunctionBuilder? fletFunction) && fletFunction is not null)
         {
-            ValidateRealTimeFunction(fletFunction, visitedFunctions);
+            foreach (FunctionBuilder overload in VisibleOverloads(fletFunction))
+                ValidateRealTimeFunction(overload, visitedFunctions);
             return;
         }
 
@@ -5047,7 +5357,9 @@ internal sealed partial class BytecodeCompiler
             string parameterType = SubstituteParameterType(ResolveVisibleTypeName(
                 declaringModule ?? _currentModule,
                 parameter.Type.Name), typeArguments);
-            string declaredParameterType = typeArguments is null || typeArguments.Count == 0
+            // The parameter as written, unless another module wrote it: its spelling may mean nothing here.
+            bool writtenInThisModule = declaringModule is null || ReferenceEquals(declaringModule, _currentModule);
+            string declaredParameterType = writtenInThisModule && (typeArguments is null || typeArguments.Count == 0)
                 ? parameter.Type.Name
                 : parameterType;
             bool isCompatible = parameter.IsReference
@@ -5358,7 +5670,7 @@ internal sealed partial class BytecodeCompiler
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
             symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
         NameExpressionSyntax name when TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) &&
-            function is not null => InferFunctionType(function.Parameters, function.ReturnType, function.Module),
+            function is not null => InferFunctionValueType(name, function),
         AnonymousFunctionExpressionSyntax anonymous => InferLambdaType(anonymous),
         AssignmentExpressionSyntax assignment
             when TryLookupVariable(assignment.IdentifierToken.Text, out VariableSymbol? symbol) =>
@@ -5435,7 +5747,7 @@ internal sealed partial class BytecodeCompiler
             return newtypeMemberType;
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? qualifiedName) &&
             TryResolveFunction(qualifiedName, out FunctionBuilder? function) && function is not null)
-            return InferFunctionType(function.Parameters, function.ReturnType, function.Module);
+            return InferFunctionValueType(memberAccess, function);
         string explicitOptionalType = InferExpressionType(memberAccess.Receiver);
         if (FletTypeFacts.TryGetOptionalValueType(explicitOptionalType, out string optionalValueType))
         {
@@ -5445,6 +5757,19 @@ internal sealed partial class BytecodeCompiler
                 return optionalValueType;
         }
         if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? staticType) &&
+            staticType is not null &&
+            staticType.NamedConstructors.TryGetValue(memberAccess.NameToken.Text,
+                out List<FunctionBuilder>? namedConstructors))
+        {
+            FunctionBuilder? chosenConstructor = namedConstructors.Count == 1
+                ? namedConstructors[0]
+                : SelectOverloadForValue(namedConstructors, GetExpectedTypeHint(memberAccess),
+                    constructor => (constructor.Parameters, constructor.Module));
+            return chosenConstructor is null
+                ? FletTypeFacts.Any
+                : InferConstructorValueType(staticType, chosenConstructor);
+        }
+        if (TryResolveTypeReceiver(memberAccess.Receiver, out staticType) &&
             staticType is not null &&
             staticType.StaticFields.TryGetValue(memberAccess.NameToken.Text, out FieldBuilder? staticField))
         {
@@ -5521,6 +5846,12 @@ internal sealed partial class BytecodeCompiler
         {
             return optionalValueType;
         }
+        if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? constructedType) &&
+            constructedType is not null &&
+            constructedType.NamedConstructors.ContainsKey(memberAccess.NameToken.Text))
+        {
+            return constructedType.Name;
+        }
         if (TryResolveTypeReceiver(memberAccess.Receiver, out ClassBuilder? staticType) &&
             staticType is not null &&
             staticType.StaticMethods.TryGetValue(memberAccess.NameToken.Text, out MethodBuilder? staticMethod))
@@ -5586,6 +5917,8 @@ internal sealed partial class BytecodeCompiler
         CallExpressionSyntax call,
         MemberAccessExpressionSyntax memberAccess)
     {
+        if (TryInferOverloadedMemberCallType(call, memberAccess, out string overloadedType))
+            return overloadedType;
         if (TryGetQualifiedModuleMemberName(memberAccess, out string? genericName) &&
             TryResolveFunction(genericName, out FunctionBuilder? genericFunction) && genericFunction is not null &&
             IsGenericFunction(genericFunction))
@@ -6051,15 +6384,40 @@ internal sealed partial class BytecodeCompiler
             return true;
         }
 
+        // A registered native module qualifies its own functions (`fory.encode(value)`) unless a variable or a
+        // type of the same name shadows it, so two modules can both have an `encode`.
+        if (!memberAccess.IsSafe &&
+            memberAccess.Receiver is NameExpressionSyntax nativeReceiver &&
+            IsNativeModuleName(nativeReceiver.IdentifierToken.Text) &&
+            _host.TryResolveFunction($"{nativeReceiver.IdentifierToken.Text}.{memberAccess.NameToken.Text}", out _))
+        {
+            qualifiedName = $"{nativeReceiver.IdentifierToken.Text}.{memberAccess.NameToken.Text}";
+            return true;
+        }
+
         qualifiedName = string.Empty;
         return false;
     }
+
+    private bool IsNativeModuleName(string name) =>
+        _host.TryGetModuleInfo(name, out _) &&
+        !TryLookupVariable(name, out _) &&
+        !TryResolveClass(name, out _) &&
+        !TryResolveRecord(name, out _);
 
     private bool TryResolveClass(string name, out ClassBuilder? classBuilder) =>
         _currentModule.Classes.TryGetValue(name, out classBuilder);
 
     private string ResolveVisibleTypeName(ModuleState declaringModule, string typeName)
     {
+        // A callback's signature names types too, and a value reaching this module through it must keep them.
+        if (FletTypeFacts.TryGetFunctionType(typeName, out string[] parameterTypes, out string returnType))
+        {
+            return FletTypeFacts.MakeFunctionType(
+                parameterTypes.Select(parameterType => ResolveVisibleTypeName(declaringModule, parameterType)),
+                ResolveVisibleTypeName(declaringModule, returnType));
+        }
+
         bool isNullable = FletTypeFacts.IsNullableType(typeName);
         string concreteType = isNullable ? FletTypeFacts.GetNonNullableTypeName(typeName) : typeName;
         int genericStart = concreteType.IndexOf('<');
@@ -6082,13 +6440,10 @@ internal sealed partial class BytecodeCompiler
         {
             if (!declaringModule.Records.TryGetValue(concreteType, out RecordBuilder? declaredRecord))
                 return typeName;
-            string? visibleRecordName = _currentModule.Records
-                .Where(pair => ReferenceEquals(pair.Value, declaredRecord))
-                .Select(pair => pair.Key)
-                .OrderBy(name => name.Contains('.') ? 1 : 0)
-                .ThenBy(name => name, StringComparer.Ordinal)
-                .FirstOrDefault();
-            return visibleRecordName is null ? typeName : isNullable ? visibleRecordName + "?" : visibleRecordName;
+            // A record the current module never imported still has one identity here: its signature name, which
+            // this module resolves to the same declaration and which no name of this module can shadow.
+            string visibleRecordName = GetVisibleRecordTypeName(declaredRecord);
+            return isNullable ? visibleRecordName + "?" : visibleRecordName;
         }
 
         string? visibleName = _currentModule.Classes
@@ -6139,13 +6494,20 @@ internal sealed partial class BytecodeCompiler
     {
         ClassBuilder? declaringClass = GetLexicalDeclaringClass();
         baseClass = declaringClass?.BaseClass;
+        method = null;
         if (baseClass is null)
-        {
-            method = null;
             return false;
-        }
 
-        return baseClass.Methods.TryGetValue(methodName, out method);
+        List<MethodBuilder> found = FindMethods(baseClass.Methods, methodName);
+        method = found.FirstOrDefault();
+        return method is not null;
+    }
+
+    private bool TryResolveSuperMethods(string methodName, out List<MethodBuilder> methods)
+    {
+        ClassBuilder? baseClass = GetLexicalDeclaringClass()?.BaseClass;
+        methods = baseClass is null ? [] : FindMethods(baseClass.Methods, methodName);
+        return methods.Count > 0;
     }
 
     private bool TryResolveNativeFunction(string name, out NativeFunctionDescriptor? function)
@@ -6162,13 +6524,25 @@ internal sealed partial class BytecodeCompiler
             return false;
         }
 
-        if (_sourceGraph.EnforceAutoIncludes)
+        // Under a governing manifest a module is reached only once this source brought it in (an include, an
+        // import, a manifest auto-include); its functions are then reachable qualified too, as `fory.encode`.
+        if (_sourceGraph.EnforceAutoIncludes && !IncludesNativeModule(function.ModuleName))
         {
             function = null;
             return false;
         }
 
         return true;
+    }
+
+    private bool IncludesNativeModule(string moduleName)
+    {
+        foreach (NativeFunctionDescriptor included in _currentModule.NativeFunctions.Values)
+        {
+            if (string.Equals(included.ModuleName, moduleName, StringComparison.Ordinal))
+                return true;
+        }
+        return false;
     }
 
     private void SetCurrentModule(ModuleState module)
@@ -6223,7 +6597,8 @@ internal sealed partial class BytecodeCompiler
 
     private sealed record ConditionBinding(string Name, VariableSymbol Symbol);
 
-    private sealed class ModuleState(SourceModule source)
+    private sealed class ModuleState(
+        SourceModule source, IReadOnlyDictionary<string, RecordBuilder> recordsBySignatureName)
     {
         public SourceModule Source { get; } = source;
 
@@ -6245,7 +6620,7 @@ internal sealed partial class BytecodeCompiler
 
         public Dictionary<string, EnumBuilder> LocalEnums { get; } = new(StringComparer.Ordinal);
 
-        public Dictionary<string, RecordBuilder> Records { get; } = new(StringComparer.Ordinal);
+        public RecordScope Records { get; } = new(recordsBySignatureName);
 
         public Dictionary<string, RecordBuilder> LocalRecords { get; } = new(StringComparer.Ordinal);
 
@@ -6273,9 +6648,22 @@ internal sealed partial class BytecodeCompiler
     {
         public int Id { get; } = id;
 
-        public string Name { get; } = name;
+        /// <summary>The bytecode name: the source name, or the overload name once the name is overloaded.</summary>
+        public string Name { get; set; } = name;
 
         public IReadOnlyList<ParameterSyntax> Parameters { get; } = parameters;
+
+        /// <summary>
+        /// The overload set this function belongs to, shared by its members in declaration order (module
+        /// functions only; methods and constructors keep their groups on the class).
+        /// </summary>
+        public List<FunctionBuilder>? Overloads { get; set; }
+
+        /// <summary>Whether the declaration is exported, which decides which overloads another module sees.</summary>
+        public bool IsExported { get; init; }
+
+        /// <summary>Where the declaration's name is, for messages that point at it.</summary>
+        public TextSpan DeclarationSpan { get; init; }
 
         public IReadOnlyList<string?> ParameterTypeNames { get; } =
             parameterTypeNames ?? parameters.Select(parameter => parameter.Type?.Name).ToArray();
@@ -6306,6 +6694,15 @@ internal sealed partial class BytecodeCompiler
 
         /// <summary>Whether this function is an <c>extern</c> declaration rather than a Froglet body.</summary>
         public bool IsExtern { get; init; }
+
+        /// <summary>The name of a named constructor (<c>init polar</c>), or null.</summary>
+        public string? ConstructorName { get; init; }
+
+        /// <summary>
+        /// For the function a named constructor becomes when used as a value: the constructor it allocates and
+        /// runs. Its body is generated, not compiled from syntax.
+        /// </summary>
+        public FunctionBuilder? ThunkConstructor { get; init; }
 
         /// <summary>The extern this function's body calls, or -1 when the declaration was refused.</summary>
         public int ExternId { get; init; } = -1;
@@ -6468,9 +6865,16 @@ internal sealed partial class BytecodeCompiler
 
         public Dictionary<string, FieldBuilder> StaticFields { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>The first declaration of each method name; <see cref="DeclaredMethodGroups"/> holds them all.</summary>
         public Dictionary<string, MethodBuilder> DeclaredMethods { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, MethodBuilder> DeclaredStaticMethods { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Every declared instance method, by source name, in declaration order.</summary>
+        public Dictionary<string, List<MethodBuilder>> DeclaredMethodGroups { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>Every declared static method, by source name, in declaration order.</summary>
+        public Dictionary<string, List<MethodBuilder>> DeclaredStaticMethodGroups { get; } = new(StringComparer.Ordinal);
 
         public Dictionary<string, MethodBuilder> Methods { get; } = new(StringComparer.Ordinal);
 
@@ -6478,12 +6882,23 @@ internal sealed partial class BytecodeCompiler
 
         public HashSet<string> ImportedTypeNames { get; } = new(StringComparer.Ordinal);
 
-        public FunctionBuilder? Constructor { get; set; }
+        /// <summary>The unnamed <c>init</c> constructors, in declaration order.</summary>
+        public List<FunctionBuilder> UnnamedConstructors { get; } = [];
+
+        /// <summary>The named constructors (<c>init polar(...)</c>), by name.</summary>
+        public Dictionary<string, List<FunctionBuilder>> NamedConstructors { get; } = new(StringComparer.Ordinal);
+
+        public IEnumerable<FunctionBuilder> AllConstructors =>
+            UnnamedConstructors.Concat(NamedConstructors.Values.SelectMany(constructors => constructors));
+
+        /// <summary>The unnamed constructor that takes no arguments, which default construction runs.</summary>
+        public FunctionBuilder? DefaultConstructor =>
+            UnnamedConstructors.FirstOrDefault(constructor => constructor.Parameters.Count == 0);
 
         public bool CanDefaultConstruct =>
             !IsInterface && !IsAbstract &&
-            (Constructor is not null
-                ? Constructor.Parameters.Count == 0
+            (UnnamedConstructors.Count > 0
+                ? DefaultConstructor is not null
                 : Fields.Values.All(candidate => !candidate.RequiresConstructorInitialization));
 
         public bool HierarchyResolved { get; set; }
@@ -6532,28 +6947,16 @@ internal sealed partial class BytecodeCompiler
                         : null
                 })
                 .ToArray(),
-            Constructor is null
-                ? null
-                : new FletConstructor(
-                    Constructor.Id,
-                    Constructor.Parameters.Select(parameter => new FletParameterInfo(
-                        parameter.Identifier.Text,
-                        parameter.Type?.Name,
-                        parameter.IsReference)
-                    {
-                        RuntimeTypeName = parameter.Type is { } parameterType
-                            ? BytecodeCompiler.NormalizeRuntimeTypeName(
-                                Module, parameterType.Name, normalizeTypeName)
-                            : null
-                    }).ToArray()),
+            UnnamedConstructors.Count == 1 ? ToConstructor(UnnamedConstructors[0], normalizeTypeName) : null,
             Methods.Values
                 .Select(method => new FletMethod(
-                    method.Name,
+                    method.RuntimeName,
                     method.Implementation?.Id ?? -1,
                     method.Parameters.Count,
                     method.ReturnType?.Name,
                     method.IsAbstract)
                 {
+                    SourceName = method.Name,
                     RuntimeReturnTypeName = method.ReturnType is { } returnType
                         ? BytecodeCompiler.NormalizeRuntimeTypeName(
                             method.DeclaringType.Module, returnType.Name, normalizeTypeName)
@@ -6562,19 +6965,40 @@ internal sealed partial class BytecodeCompiler
                 .ToArray(),
             StaticMethods.Values
                 .Select(method => new FletMethod(
-                    method.Name,
+                    method.RuntimeName,
                     method.Implementation?.Id ?? -1,
                     method.Parameters.Count,
                     method.ReturnType?.Name,
                     method.IsAbstract)
                 {
+                    SourceName = method.Name,
                     RuntimeReturnTypeName = method.ReturnType is { } returnType
                         ? BytecodeCompiler.NormalizeRuntimeTypeName(
                             method.DeclaringType.Module, returnType.Name, normalizeTypeName)
                         : null
                 })
                 .ToArray(),
-            IsExported);
+            IsExported)
+        {
+            Constructors = AllConstructors.Select(constructor => ToConstructor(constructor, normalizeTypeName))
+                .ToArray()
+        };
+
+        private FletConstructor ToConstructor(
+            FunctionBuilder constructor, Func<ModuleState, string, string> normalizeTypeName) => new(
+            constructor.Id,
+            constructor.Parameters.Select(parameter => new FletParameterInfo(
+                parameter.Identifier.Text,
+                parameter.Type?.Name,
+                parameter.IsReference)
+            {
+                RuntimeTypeName = parameter.Type is { } parameterType
+                    ? BytecodeCompiler.NormalizeRuntimeTypeName(Module, parameterType.Name, normalizeTypeName)
+                    : null
+            }).ToArray())
+        {
+            Name = constructor.ConstructorName
+        };
 
         private int[] GetCompatibleClassIds()
         {
@@ -6630,6 +7054,15 @@ internal sealed partial class BytecodeCompiler
         ClassBuilder DeclaringType)
     {
         public bool HasImplementation => Implementation is not null;
+
+        /// <summary>
+        /// The name dispatch uses: the source name, or the overload name (<c>describe(Int)</c>) when the class
+        /// sees several methods of that name. An override takes the name of the method it overrides.
+        /// </summary>
+        public string RuntimeName { get; set; } = Name;
+
+        /// <summary>The inherited method this one overrides, if any.</summary>
+        public MethodBuilder? Overridden { get; set; }
     }
 
     private sealed record FieldBuilder(
