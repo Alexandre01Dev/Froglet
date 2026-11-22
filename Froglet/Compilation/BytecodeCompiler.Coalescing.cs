@@ -29,7 +29,7 @@ internal sealed partial class BytecodeCompiler
 
     private string InferCoalescingType(BinaryExpressionSyntax binary)
     {
-        string leftType = InferExpressionType(binary.Left);
+        string leftType = InferCoalescingLeftType(binary.Left);
         if (leftType == FletTypeFacts.Null)
         {
             return InferExpressionType(binary.Right);

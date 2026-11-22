@@ -185,6 +185,19 @@ public sealed class NarrowingTests
     });
 
     [Fact(Timeout = Timeout)]
+    public Task AFallbackWrittenBeforeNarrowingStillCompiles() => Run(() =>
+    {
+        // Regression: code written before Froglet narrowed kept a `??` after a null exit, which narrowing turned
+        // into FLET1236 (examples/interop/sqlite.flet, a C backend test). A variable declared optional keeps it.
+        AssertCompiles("fun f(value: Int?, fallback: Int): Int {\n    if (value == null) { return fallback; }\n" +
+            "    return value ?? 0;\n}");
+        AssertCompiles("fun f(text: String?): Int {\n    if (text == null) { return 0; }\n    return (text ?? \"\").length;\n}");
+        // A value that was never optional still reports it.
+        Assert.Contains("must be optional", Error("fun f(value: Int): Int {\n    return value ?? 0;\n}", "FLET1236"),
+            StringComparison.Ordinal);
+    });
+
+    [Fact(Timeout = Timeout)]
     public Task ATestNeverWidensAndAnUnrelatedTypeKeepsTheDeclaredOne() => Run(() =>
     {
         // `Boss` tested `is Enemy` stays a Boss: narrowing only ever makes a type narrower.
@@ -340,6 +353,21 @@ public sealed class NarrowingTests
                 interfaceKeepsClass(Target()) * 10000000 + fromLocal + iterations;
         }
         """, 1)]
+    // Regression: a `??` written before narrowing, after a null exit (examples/interop/sqlite.flet), keeps the code
+    // it had: its emitted check depends on the left side being optional, and typed IL refused the narrowed join.
+    [InlineData("""
+        fun length(value: String?): Int {
+            if (value == null) { return -1; }
+            return (value ?? "").length;
+        }
+        fun choose(value: Int?, fallback: Int): Int {
+            if (value == null) { return fallback; }
+            return value ?? 0;
+        }
+        fun kernel(iterations: Int): Int {
+            return length("frog") + length(null) * 10 + choose(null, 5) * 100 + choose(iterations, 5) * 1000;
+        }
+        """, 3)]
     // A readonly field of this, and a narrowing that survives a loop whose body never assigns.
     [InlineData("""
         class Holder {

@@ -18,6 +18,13 @@ for (thing in things) {
     print(describe(thing));
 }
 
+// `is` narrows the tested variable itself, and a branch that leaves narrows the rest of the block (§9.1).
+fun damageOf(thing: Entity): Int {
+    if (!(thing is Enemy)) { return 0; }
+    return thing.damage;
+}
+print("damage of each", damageOf(things[0]), damageOf(things[2]));
+
 // `as` checks at run time: this Entity is a Boss, so it is an Enemy.
 Entity second = things[1];
 Enemy enemy = second as Enemy;

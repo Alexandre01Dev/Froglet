@@ -3637,7 +3637,7 @@ internal sealed partial class BytecodeCompiler
         int keepLeft = EmitJump(OpCode.JumpIfFalse, binary.Span);
         Emit(OpCode.Pop, binary.Span);
         CompileExpression(binary.Right);
-        string leftType = InferExpressionType(binary.Left);
+        string leftType = InferCoalescingLeftType(binary.Left);
         // `T? ?? T` is a T: the type checker says so (InferCoalescingType), and the code says it too, so the
         // typed tiers see a T where the two paths meet. The fallback is checked against T, and the left value,
         // which the test above proved is not null, meets the same check — one that cannot fail. A fallback
@@ -3727,7 +3727,7 @@ internal sealed partial class BytecodeCompiler
 
         if (operatorKind == SyntaxKind.QuestionQuestionToken)
         {
-            ValidateCoalescingOperands(binary, leftType, rightType);
+            ValidateCoalescingOperands(binary, InferCoalescingLeftType(binary.Left), rightType);
             return;
         }
         if (leftType == FletTypeFacts.Any || rightType == FletTypeFacts.Any)

@@ -49,7 +49,7 @@ public sealed class ExampleFileTests
         "optional false frog\nscore 12 missing true\nloaded 7\n")]
     [InlineData(
         "casts.flet",
-        "enemy dealing 3\nboss in phase 2\nharmless entity\ndamage 3\nphase 0\nfrog 12 2\n3\n" +
+        "enemy dealing 3\nboss in phase 2\nharmless entity\ndamage of each 3 0\ndamage 3\nphase 0\nfrog 12 2\n3\n" +
         "FLET2012 Cannot cast an 'Enemy' to 'Boss'.\n")]
     [InlineData(
         "source_events.flet",

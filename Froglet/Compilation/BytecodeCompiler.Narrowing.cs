@@ -93,6 +93,25 @@ internal sealed partial class BytecodeCompiler
     }
 
     /// <summary>
+    /// The left side of <c>??</c> as declared, ignoring any narrowing: a `??` written before Froglet narrowed
+    /// (`if (value == null) { return; } … value ?? ""`) stays valid, and compiles to exactly the code it compiled
+    /// to before, since that code depends on whether the left side is optional.
+    /// </summary>
+    private string InferCoalescingLeftType(ExpressionSyntax left)
+    {
+        ExpressionSyntax inner = left;
+        while (inner is ParenthesizedExpressionSyntax parenthesized)
+            inner = parenthesized.Expression;
+        return inner switch
+        {
+            NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
+                symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
+            MemberAccessExpressionSyntax member => InferMemberAccessType(member),
+            _ => InferExpressionType(left)
+        };
+    }
+
+    /// <summary>
     /// The sentence an error appends when <paramref name="receiver"/> was tested and is not narrowed where it is
     /// used: <c> (`thing` is not narrowed here: line 12 assigns it)</c>; empty otherwise.
     /// </summary>
