@@ -222,11 +222,12 @@ internal sealed partial class BytecodeCompiler
                     return MakeDynamicInstanceName(GetVisibleRecordTypeName(record), record.TypeParameters);
                 return nullable && IsStaticallyRecord(valueType, record) ? valueType : null;
             case TypePatternSyntax typePattern:
-                // The arm sees the subject as the tested type, unless that would widen it: `Base b` on an Enemy
-                // only removes absence.
-                return ClassifyCast(valueType, typePattern.Type.Name) == CastKind.Dynamic
-                    ? typePattern.Type.Name
-                    : nullable ? valueType : null;
+            {
+                // The arm sees the subject as the tested type when it is narrower, as an `is` test narrows it:
+                // `Base b` on an Enemy only removes absence, `Hittable h` on a Base keeps the Base.
+                string narrowed = ApplyNarrowing(subjectType, typePattern.Type.Name);
+                return narrowed == subjectType ? null : narrowed;
+            }
             default:
                 return null;
         }

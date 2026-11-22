@@ -4214,7 +4214,8 @@ internal sealed partial class BytecodeCompiler
             {
                 Report(
                     "FLET1403",
-                    $"Class '{classBuilder.Name}' has no field '{memberAccess.NameToken.Text}'.",
+                    $"Class '{classBuilder.Name}' has no field '{memberAccess.NameToken.Text}'" +
+                    NarrowingNote(memberAccess.Receiver) + ".",
                     memberAccess.NameToken.Span);
                 Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), memberAccess.Span);
                 return;
@@ -4440,7 +4441,8 @@ internal sealed partial class BytecodeCompiler
         {
             Report(
                 "FLET1403",
-                $"Class '{classBuilder.Name}' has no method '{memberAccess.NameToken.Text}'.",
+                $"Class '{classBuilder.Name}' has no method '{memberAccess.NameToken.Text}'" +
+                NarrowingNote(memberAccess.Receiver) + ".",
                 memberAccess.NameToken.Span);
             Emit(OpCode.LoadConstant, AddConstant(FletValue.Null), call.Span);
             return;
@@ -5051,7 +5053,7 @@ internal sealed partial class BytecodeCompiler
         {
             Report(
                 "FLET1218",
-                $"Type '{receiverType}' has no {displayKind} '{memberName}'.",
+                $"Type '{receiverType}' has no {displayKind} '{memberName}'" + NarrowingNote(memberAccess.Receiver) + ".",
                 memberAccess.NameToken.Span);
             return;
         }
@@ -5661,7 +5663,7 @@ internal sealed partial class BytecodeCompiler
         NamedArgumentSyntax named => InferExpressionType(named.Expression),
         ChildBlockSyntax => FletTypeFacts.List,
         NameExpressionSyntax name when TryLookupVariable(name.IdentifierToken.Text, out VariableSymbol? symbol) =>
-            symbol?.TypeName ?? symbol?.InferredTypeName ?? FletTypeFacts.Any,
+            GetVariableReferenceType(name, symbol),
         NameExpressionSyntax name when TryResolveFunction(name.IdentifierToken.Text, out FunctionBuilder? function) &&
             function is not null => InferFunctionValueType(name, function),
         AnonymousFunctionExpressionSyntax anonymous => InferLambdaType(anonymous),
@@ -5721,7 +5723,7 @@ internal sealed partial class BytecodeCompiler
             when TryResolveNativeFunction(name.IdentifierToken.Text, out NativeFunctionDescriptor? function) &&
                  function is not null =>
             InferNativeCallType(nativeCall, function),
-        MemberAccessExpressionSyntax memberAccess => InferMemberAccessType(memberAccess),
+        MemberAccessExpressionSyntax memberAccess => NarrowMemberAccessType(memberAccess, InferMemberAccessType(memberAccess)),
         IndexExpressionSyntax index => InferIndexExpressionType(index),
         SliceExpressionSyntax slice => InferSliceExpressionType(slice),
         ListExpressionSyntax list => InferListExpressionType(list),
