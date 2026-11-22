@@ -321,9 +321,44 @@ public sealed class CastTests
             return (half as Int) + iterations;
         }
         """, 1)]
+    // A cast picks one of two disjoint overloads at compile time, on every tier.
+    [InlineData("""
+        fun pick(value: Int): Int { return value * 10; }
+        fun pick(value: Enemy): Int { return value.dmg; }
+        fun kernel(iterations: Int): Int {
+            Any a = Enemy();
+            Any n = iterations;
+            return pick(a as Enemy) + pick(n as Int);
+        }
+        """, 3)]
     public Task EveryTierGivesTheSameAnswer(string kernel, long argument) => Run(() =>
     {
         AssertAgrees(Hierarchy + kernel, argument);
+    });
+
+    [Fact(Timeout = Timeout)]
+    public Task ACastOnAnAnyArgumentSelectsTheOverloadAtCompileTime() => Run(() =>
+    {
+        const string overloads = """
+            fun describe(value: Int): String { return "int"; }
+            fun describe(value: String): String { return "string"; }
+            Any text = "frog";
+            Any number = 3;
+
+            """;
+        // A gradual argument leaves a run-time choice between the overloads (a TYPE_IS per candidate)...
+        Assert.Contains(CompileModule(overloads + "print(describe(text));", appendKernel: false).Instructions,
+            instruction => instruction.OpCode == OpCode.TypeIs);
+        // ...a cast gives it a static type, and the call goes straight to one overload.
+        Assert.DoesNotContain(
+            CompileModule(overloads + "print(describe(text as String), describe(number as Int));", appendKernel: false)
+                .Instructions,
+            instruction => instruction.OpCode == OpCode.TypeIs);
+        Assert.Equal("string int string int",
+            RunProgram(overloads + "print(describe(text), describe(number), describe(text as String), " +
+                "describe(number as Int));").Trim());
+        // The cast is checked before any overload runs: an Int is never handed to the String overload.
+        Assert.Equal("FLET2012", RunAndFail(overloads + "print(describe(number as String));").Error!.Code);
     });
 
     [Fact(Timeout = Timeout)]
@@ -513,10 +548,10 @@ public sealed class CastTests
     private static string Message(string body, string code) =>
         Assert.Single(Compile(Hierarchy + body).Diagnostics, diagnostic => diagnostic.Code == code).Message;
 
-    private static BytecodeModule CompileModule(string source, bool allowWarnings = false)
+    private static BytecodeModule CompileModule(string source, bool allowWarnings = false, bool appendKernel = true)
     {
         FletCompilationResult compilation = FletCompilation
-            .Create($"{source}{Environment.NewLine}var unused = kernel(1);", "casts.flet")
+            .Create(appendKernel ? $"{source}{Environment.NewLine}var unused = kernel(1);" : source, "casts.flet")
             .Compile(CBackendTests.Host);
         Assert.True(compilation.IsSuccess, string.Join(Environment.NewLine, compilation.Diagnostics));
         if (!allowWarnings)

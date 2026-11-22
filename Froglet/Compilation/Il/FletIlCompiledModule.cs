@@ -154,6 +154,34 @@ public sealed class FletIlCompiledModule : IFletRuntimeExports, IFletRuntimeHand
     }
 
     /// <summary>
+    /// Calls the module's top-level function <paramref name="functionName"/> once initialization has completed, as
+    /// <c>FletVirtualMachine.InvokeFunction</c> calls it on the virtual machine: an entry
+    /// function a host starts the program on. A name the module does not declare, or declares more than once, is
+    /// <c>FLET4002</c>.
+    /// </summary>
+    public FletExecutionResult InvokeFunction(
+        string functionName,
+        ReadOnlySpan<FletValue> arguments,
+        FletExecutionOptions? options = null)
+    {
+        ObjectDisposedException.ThrowIf(_isDisposed, this);
+        int found = -1;
+        for (int index = 0; index < _bytecodeModule.Functions.Count; index++)
+        {
+            if (_bytecodeModule.Functions[index].Name != functionName)
+                continue;
+            if (found >= 0)
+                return Failure("FLET4002", $"Function name '{functionName}' is ambiguous.");
+            found = index;
+        }
+        if (found < 0)
+            return Failure("FLET4002", $"Function '{functionName}' was not found.");
+        FletFunction function = _bytecodeModule.Functions[found];
+        FletValue value = FletValue.FromClosure(new FletClosure(null, found, function, []));
+        return InvokeFunctionValue(value, arguments, options);
+    }
+
+    /// <summary>
     /// The error a host sees for a value thrown out of generated code. Froglet may throw any value: an Error is
     /// reported as it is, an object of an Error class by its code and message, and anything else — a String
     /// most often — as <c>FLET4000</c> with its display text, which is what the virtual machine reports.

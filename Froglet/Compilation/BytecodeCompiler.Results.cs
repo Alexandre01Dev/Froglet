@@ -154,6 +154,10 @@ internal sealed partial class BytecodeCompiler
 
         PatchJump(continueWithSuccess, _instructions.Count);
         Emit(OpCode.GetEnumPayload, 0, propagation.Span);
+        // The operand met its Result<T, E> contract above, so its Ok payload is a T: said in the code too, so the
+        // typed tiers hold `parse(a)?` as a T rather than a dynamic value (UnboxedPayloadType).
+        if (hasResultType && UnboxedPayloadType(successType) is { } success)
+            EmitTypeCheck(success, propagation.Span);
     }
 
     private static string GetMatchEnumTypeName(string typeName) =>

@@ -803,11 +803,15 @@ public sealed class ConstructorDeclarationSyntax(
     SyntaxToken openParenthesisToken,
     IReadOnlyList<ParameterSyntax> parameters,
     SyntaxToken closeParenthesisToken,
-    BlockStatementSyntax body) : StatementSyntax
+    BlockStatementSyntax body,
+    SyntaxToken? nameToken = null) : StatementSyntax
 {
     public override SyntaxKind Kind => SyntaxKind.ConstructorDeclaration;
 
     public SyntaxToken InitKeyword { get; } = initKeyword;
+
+    /// <summary>The name of a named constructor (<c>init polar(...)</c>), or null for the unnamed one.</summary>
+    public SyntaxToken? NameToken { get; } = nameToken;
 
     public SyntaxToken OpenParenthesisToken { get; } = openParenthesisToken;
 

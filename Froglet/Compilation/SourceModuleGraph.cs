@@ -239,7 +239,12 @@ internal sealed class SourceModuleGraphBuilder
                 };
                 if (exportName is not null)
                 {
-                    if (!module.Exports.TryAdd(exportName, export.Declaration))
+                    // Several exported functions of one name are an overload set; the compiler checks they are
+                    // disjoint. The first stands for the name here.
+                    bool overload = export.Declaration is FunctionDeclarationSyntax &&
+                        module.Exports.TryGetValue(exportName, out StatementSyntax? exported) &&
+                        exported is FunctionDeclarationSyntax;
+                    if (!overload && !module.Exports.TryAdd(exportName, export.Declaration))
                     {
                         Report(
                             "FLET1304",

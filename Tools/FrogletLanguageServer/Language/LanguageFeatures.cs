@@ -85,13 +85,19 @@ public sealed class LanguageFeatures
         if (includeBuiltInTypes)
             entries.AddRange(FrogletBuiltInTypes.Entries);
 
-        foreach (Declaration declaration in DeclarationIndex.InScopeAt(DeclarationIndex.Build(tree.Root), offset))
+        List<Declaration> inScope = DeclarationIndex.InScopeAt(DeclarationIndex.Build(tree.Root), offset).ToList();
+        foreach (Declaration declaration in inScope)
         {
-            if (declaration.Name.Length == 0)
+            if (declaration.Name.Length == 0 || declaration.Kind == DeclarationKind.Constructor)
                 continue;
 
+            // One entry per name; an overloaded name says how many overloads it has.
+            int overloads = inScope.Count(other => other.Name == declaration.Name && other.Kind == declaration.Kind);
             entries.Add(new CompletionEntry(
-                declaration.Name, ToCompletionKind(declaration.Kind), declaration.Detail, null));
+                declaration.Name, ToCompletionKind(declaration.Kind),
+                overloads > 1 ? $"{declaration.Detail} (+{overloads - 1} overload{(overloads > 2 ? "s" : "")})"
+                    : declaration.Detail,
+                null));
         }
 
         foreach (LibraryEntry entry in library.Globals)
@@ -171,6 +177,10 @@ public sealed class LanguageFeatures
         SyntaxToken? identifier = SyntaxNavigator.IdentifierAt(tree.Root, offset);
         if (identifier is null)
             return null;
+
+        // The callee of a call to an overloaded name is the overload the call reaches.
+        if (CalledOverload(tree, offset, identifier) is { } called)
+            return new HoverInfo($"{DescribeKind(called.Kind)} {called.Label}", called.Documentation, identifier.Span);
 
         // A name declared in this file wins over a native one: shadowing is the user's
         // intent, and reporting the library entry would describe something they cannot reach.
@@ -255,6 +265,9 @@ public sealed class LanguageFeatures
         if (identifier is null)
             return null;
 
+        if (CalledOverload(tree, offset, identifier) is { } called)
+            return called.NameSpan;
+
         List<Declaration> candidates = DeclarationIndex
             .InScopeAt(DeclarationIndex.Build(tree.Root), offset)
             .Where(candidate => string.Equals(candidate.Name, identifier.Text, StringComparison.Ordinal))
@@ -263,6 +276,32 @@ public sealed class LanguageFeatures
             candidates.FirstOrDefault();
 
         return declaration?.NameSpan;
+    }
+
+    private sealed record CalledCallable(string Label, DeclarationKind Kind, TextSpan NameSpan, string? Documentation);
+
+    /// <summary>
+    /// When <paramref name="identifier"/> names the callee of a call (<c>describe(...)</c>, <c>p.move(...)</c>,
+    /// <c>Point.polar(...)</c>) and the file declares several overloads of it, the one the call reaches.
+    /// </summary>
+    private static CalledCallable? CalledOverload(SyntaxTree tree, int offset, SyntaxToken identifier)
+    {
+        CallExpressionSyntax? call = SyntaxNavigator.PathTo(tree.Root, offset)
+            .OfType<CallExpressionSyntax>()
+            .LastOrDefault(candidate => candidate.Target switch
+            {
+                NameExpressionSyntax name => name.IdentifierToken.Span == identifier.Span,
+                MemberAccessExpressionSyntax member => member.NameToken.Span == identifier.Span,
+                _ => false
+            });
+        if (call is null)
+            return null;
+        IReadOnlyList<OverloadPicker.Callable> callables = OverloadPicker.CandidatesFor(tree, call);
+        if (callables.Count < 2)
+            return null;
+        OverloadPicker.Callable picked = callables[OverloadPicker.Pick(tree, call, callables)];
+        return new CalledCallable(picked.Label, picked.Kind, picked.NameSpan,
+            $"*{callables.Count} overloads*");
     }
 
     /// <summary>The declarations of a document, as a tree.</summary>

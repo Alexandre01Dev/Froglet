@@ -301,7 +301,8 @@ internal sealed partial class CFunctionEmitter
         CValueModel.CollectionLayout layout, out FletCFallbackReason? reason)
     {
         CValueModel.MapLayout keys = layout.Keys!;
-        string keyList = FletTypeFacts.MakeListType(keys.TextKeys ? FletTypeFacts.String : FletTypeFacts.Int);
+        string keyList = FletTypeFacts.MakeListType(
+            keys.TextKeys ? FletTypeFacts.String : keys.FloatKeys ? FletTypeFacts.Float : FletTypeFacts.Int);
         if (CValueModel.TryGetListElement(module, keyList) is not { } element)
         {
             reason = UnsupportedCollection($"range of a '{layout.TypeName}'");
@@ -311,6 +312,15 @@ internal sealed partial class CFunctionEmitter
         if (TrySortedKey(index, state, depth - 2, keys, out reason, "_from") is not { } from ||
             TrySortedKey(index, state, depth - 1, keys, out reason, "_to") is not { } to)
             return false;
+        if (keys.FloatKeys)
+        {
+            // A NaN bound is no bound, and the virtual machine says so before it looks at the tree.
+            _body.Append("    if (isnan(").Append(from).Append(") || isnan(").Append(to).AppendLine(")) {");
+            _body.Append("        froglet_fail(status, \"FLET2508\", \"A ").Append(layout.Collection)
+                .AppendLine(" range needs two bounds of its own key kind, all numbers or all Strings.\");");
+            _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+            _body.AppendLine("    }");
+        }
         string pinned = PinCell(index, tree, layout);
         return TryStoreOwnedCall(index, receiver,
             $"froglet_sorted_range({pinned}, &{layout.DefinitionName}, &{from}, &{to}, &{element.DefinitionName}, status)",

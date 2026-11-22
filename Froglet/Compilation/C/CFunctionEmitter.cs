@@ -470,7 +470,9 @@ internal sealed partial class CFunctionEmitter(
             bool fieldVariable = (name.Length > 1 && name[0] is 'r' or 'j' or 'c' or 'b' or 'x' or 's' && char.IsAsciiDigit(name[1])) ||
                 name.StartsWith("flet_count", StringComparison.Ordinal) || cType == CValueModel.ErrorCType ||
                 // A virtual list's elements are written once each, and the program may read only some.
-                name.StartsWith("vl", StringComparison.Ordinal);
+                name.StartsWith("vl", StringComparison.Ordinal) ||
+                // A local the Froglet code writes and never reads.
+                IsNeverReadLocal(name);
             builder.Append("    ").Append(fieldVariable ? "FROGLET_MAYBE_UNUSED " : string.Empty)
                 .Append(cType).Append(' ').Append(name)
                 .AppendLine(cType == "FrogletValue" ? " = froglet_null();" :
@@ -605,7 +607,20 @@ internal sealed partial class CFunctionEmitter(
             if (_fused.Contains(index))
                 continue;
             if (!TryEmitWithSumTypes(index, module.Instructions[index], state, out reason))
+            {
+                if (reason is { Where: null })
+                {
+                    Instruction failed = module.Instructions[index];
+                    reason = reason with
+                    {
+                        Where = $"'{_function.Name}', instruction {index} ({failed.OpCode})",
+                        SourceOffset = failed.Span.Start,
+                        SourceIndex = failed.SourceIndex,
+                        FunctionName = _function.Name
+                    };
+                }
                 return false;
+            }
             if (module.Instructions[index].OpCode is OpCode.Jump or OpCode.Return)
                 _reachable = false;
         }
@@ -719,6 +734,9 @@ internal sealed partial class CFunctionEmitter(
 
             case OpCode.CastType:
                 return TryEmitCastGuard(instruction, state, depth, out reason);
+
+            case OpCode.TypeIs:
+                return TryEmitTypeTest(index, instruction, state, depth, out reason);
 
             case OpCode.Duplicate:
             {
@@ -1677,8 +1695,10 @@ internal sealed partial class CFunctionEmitter(
             reason ??= UnsupportedList("an iteration version that is not an Int");
             return false;
         }
-        // native-objects: in a loop nothing in which can change a list, the version cannot have moved.
-        if (!IsQuietIteration(index, instruction))
+        // native-objects: in a loop nothing in which can change a list, the version cannot have moved. Nor can it
+        // between a loop's header test and the element read right after it (IsCheckedByLoopHeader).
+        bool checkedByHeader = instruction.OpCode == OpCode.GetIterationItem && IsCheckedByLoopHeader(index);
+        if (!checkedByHeader && !IsQuietIteration(index, instruction))
         {
             _body.Append("    if ((int64_t)").Append(ListOf(list!)).Append("->version != ").Append(version).AppendLine(") {");
             _body.AppendLine("        froglet_fail(status, FROGLET_LIST_MODIFIED, \"A collection cannot be modified while it is being iterated.\");");
@@ -1698,8 +1718,12 @@ internal sealed partial class CFunctionEmitter(
             reason ??= UnsupportedList("an iteration index that is not an Int");
             return false;
         }
-        string slot = EmitListSlot(index, list!, position!, "FROGLET_ITERATION_INDEX",
-            "Collection bytecode contains an invalid iteration index.");
+        // The header just tested `index < count` and the index is the loop's own counter, which starts at 0: it
+        // is in bounds, and the read needs no check.
+        string slot = checkedByHeader && IsLoopCounterRead(index - 2)
+            ? position!
+            : EmitListSlot(index, list!, position!, "FROGLET_ITERATION_INDEX",
+                "Collection bytecode contains an invalid iteration index.");
         return TryPushElement(index, listDepth, list!, slot, element!, out reason);
     }
 
@@ -1817,7 +1841,7 @@ internal sealed partial class CFunctionEmitter(
     /// </summary>
     private void EmitTouch(int index, string list, int? loanRoot)
     {
-        if (loanRoot is { } local && _loops.InnermostCalm(index) is { } loop && loop.FoldedTouches.Contains(local))
+        if (loanRoot is { } local && _loops.InnermostFolding(index, local) is { } loop)
         {
             string flag = TouchFlagName(loop, local);
             Declare(flag, "bool", owned: false);
@@ -2108,6 +2132,28 @@ internal sealed partial class CFunctionEmitter(
     // Scalars and arithmetic
     // ---------------------------------------------------------------------------------------------------
 
+    /// <summary>
+    /// <c>TypeIs</c> on a dynamic value: the contract test <see cref="TryEmitTypeCheck"/> makes, answered as a Bool
+    /// instead of failing. This is the test a run-time overload choice is built from (FROGLET_SPEC.md §10). A value
+    /// whose type is already concrete is left to the interpreter, which knows its class hierarchy.
+    /// </summary>
+    private bool TryEmitTypeTest(int index, Instruction instruction, FlowState state, int depth,
+        out FletCFallbackReason? reason)
+    {
+        reason = null;
+        string expectedName = module.Constants[instruction.Operand].AsString();
+        IlValueType sourceType = Effective(state, depth - 1);
+        if (!IsDynamicValue(sourceType) || checkTable(expectedName) is not { } table)
+        {
+            reason = FletCFallbackReason.UnsupportedOpCode(OpCode.TypeIs);
+            return false;
+        }
+        if (!TryPeek(state, depth - 1, out string? value, out reason))
+            return false;
+        return TryStore(index, depth - 1, $"froglet_check_accepts(&{table}, {value})", IlValueType.Boolean,
+            owned: false, out reason);
+    }
+
     private bool TryEmitTypeCheck(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2243,14 +2289,18 @@ internal sealed partial class CFunctionEmitter(
                 operandCType == CValueModel.TryGetCType(module, Effective(state, depth - 1)) &&
                 CValueModel.TryGetHelperSuffix(operandCType) is { } typedSuffix)
             {
-                string typed = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
-                        OpCode.Add or OpCode.Subtract or OpCode.Multiply
+                bool plainOperator = CValueModel.IsFloatingPoint(operandCType) && instruction.OpCode is
+                    OpCode.Add or OpCode.Subtract or OpCode.Multiply;
+                string typed = plainOperator
                     ? $"{dynamicLeft} {(instruction.OpCode == OpCode.Add ? "+" :
                         instruction.OpCode == OpCode.Subtract ? "-" : "*")} {dynamicRight}"
                     : $"froglet_{helper}_{typedSuffix}({dynamicLeft}, {dynamicRight}, status)";
                 if (!TryStore(index, depth - 2, typed, Effective(state, depth - 2), owned: false, out reason))
                     return false;
-                EmitStatusCheck();
+                // A floating +, - or * cannot fail, and the status load after it is not free: it is memory the
+                // element stores may alias, so clang keeps it in every iteration of the loop.
+                if (!plainOperator)
+                    EmitStatusCheck();
                 return true;
             }
             if (!TryConvert(dynamicLeft!, Effective(state, depth - 2), dynamic, out string? boxedLeft, out reason) ||
@@ -2445,6 +2495,31 @@ internal sealed partial class CFunctionEmitter(
             owned: false, out reason);
     }
 
+    /// <summary>
+    /// A dynamic argument meeting a typed parameter is tested against the parameter's contract first, as the
+    /// virtual machine tests it when it enters the call, so a wrong kind fails with the interpreter's FLET2005.
+    /// The conversion that follows would otherwise report it as FLET9031, an internal mismatch.
+    /// </summary>
+    private void EmitParameterContract(int functionId, int argument, string value, IlValueType source,
+        IlValueType parameter)
+    {
+        if (!IsDynamicValue(source) || IsDynamicValue(parameter) || (uint)functionId >= (uint)module.Functions.Count)
+            return;
+        IReadOnlyList<FletParameterInfo> declared = module.Functions[functionId].Parameters;
+        if ((uint)argument >= (uint)declared.Count ||
+            (declared[argument].RuntimeTypeName ?? declared[argument].TypeName) is not { } contract ||
+            checkTable(contract) is not { } table)
+            return;
+        _body.Append("    if (!froglet_check_accepts(&").Append(table).Append(", ").Append(value).AppendLine(")) {");
+        _body.Append("        froglet_fail(status, FROGLET_FIELD_CONTRACT, \"Parameter '")
+            .Append(declared[argument].Name.Replace("\"", "\\\"", StringComparison.Ordinal))
+            .Append("' expects '")
+            .Append(module.GetDisplayTypeName(contract).Replace("\"", "\\\"", StringComparison.Ordinal))
+            .AppendLine("'.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+    }
+
     private bool TryEmitCall(int index, Instruction instruction, FlowState state, int depth,
         out FletCFallbackReason? reason)
     {
@@ -2477,6 +2552,7 @@ internal sealed partial class CFunctionEmitter(
             }
             if (!TryPeek(state, slot, out string? value, out reason))
                 return false;
+            EmitParameterContract(instruction.Operand, argument, value!, Effective(state, slot), parameters[argument]);
             if (!TryConvert(value!, Effective(state, slot), parameters[argument], out string? converted, out reason))
                 return false;
             // native-objects: a conversion that can fail is checked before the callee runs.
@@ -3067,6 +3143,41 @@ internal sealed partial class CFunctionEmitter(
         Declare(CTypeNames.LocalName(slot), cType!, owned: cType == "FrogletValue" && !IsUncountedLocal(slot));
         return true;
     }
+
+    /// <summary>
+    /// The locals some instruction of this function reads — a load, a reference to it, or a closure's capture.
+    /// A Froglet local written and never read (`for (row in rows) { seen += 1; }`, or `Int unused = f();`) is a
+    /// correct program, and its C variable is then set and never read.
+    /// </summary>
+    private HashSet<int> ReadLocals => _readLocals ??= ComputeReadLocals();
+
+    private HashSet<int>? _readLocals;
+
+    private HashSet<int> ComputeReadLocals()
+    {
+        HashSet<int> read = [.. _function.CapturedLocals];
+        for (int index = _function.EntryPoint; index < typed.EndPoint; index++)
+        {
+            Instruction instruction = module.Instructions[index];
+            if (instruction.OpCode is OpCode.LoadLocal or OpCode.CreateLocalReference)
+                read.Add(instruction.Operand);
+            else if (instruction.OpCode == OpCode.MakeClosure &&
+                     instruction.Operand >= 0 && instruction.Operand < module.Functions.Count)
+            {
+                foreach (FletCapture capture in module.Functions[instruction.Operand].Captures)
+                {
+                    if (capture.Source == FletCaptureSource.Local)
+                        read.Add(capture.Slot);
+                }
+            }
+        }
+        return read;
+    }
+
+    /// <summary>Whether <paramref name="name"/> is the C variable of a local no instruction reads.</summary>
+    private bool IsNeverReadLocal(string name) =>
+        name.Length > 1 && name[0] == 'v' && int.TryParse(name.AsSpan(1), out int local) &&
+        CTypeNames.LocalName(local) == name && !ReadLocals.Contains(local);
 
     private void Declare(string name, string cType, bool owned)
     {

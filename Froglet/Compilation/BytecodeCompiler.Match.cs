@@ -613,6 +613,11 @@ internal sealed partial class BytecodeCompiler
             return;
         }
         EmitLoadMatchPath(path, identifier.Span);
+        // A payload read is dynamic to the typed tiers — GetEnumPayload names no variant — while the pattern knows
+        // the variant and so the payload's type: `Ok(value)` of a Result<Int, String> binds an Int. Said with a check
+        // (one that cannot fail on a well-typed value), the binding is an Int on typed IL and in C too.
+        if (path.Count > 0 && !path[^1].IsRecordField && UnboxedPayloadType(type) is { } payloadType)
+            EmitTypeCheck(payloadType, identifier.Span);
         if (_currentFunction is not null)
         {
             int slot = _currentFunction.NextLocalSlot++;

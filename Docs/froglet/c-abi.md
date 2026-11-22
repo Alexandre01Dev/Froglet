@@ -73,6 +73,13 @@ not wrapped. Every name is prefixed with the library's: `export fun score` is `s
 stays `scoring_safeDiv`); a parameter named like a C keyword or one of the wrapper's own names (`runtime`, `result`)
 gets a trailing `_`.
 
+An exported overload set (FROGLET_SPEC.md §10) gives each overload its own symbol, with a readable suffix built from
+its Froglet parameter types (`FletOverloadNames.ReadableIdentifier`): `export fun area(shape: Circle)` and
+`export fun area(shape: Square)` become `geo_area_circle` and `geo_area_square`, and `area(width: Float, height:
+Float)` becomes `geo_area_float_float`. A name declared once keeps its plain symbol. The header's comment above each
+function shows its Froglet signature, so the C caller sees which overload a symbol is. An explicit symbol for an
+overload is not available yet.
+
 Only the exported functions, the handle types' `_retain`/`_release`, and the runtime's six functions are visible:
 everything else, CCMEL included, is `static` in the library's one translation unit (`FROGLET_RT_PRIVATE`), so two
 Froglet libraries in one process never share or clash over a pool, even linked statically. A test checks the symbol

@@ -31,7 +31,24 @@ internal sealed partial class CFunctionEmitter
     /// <summary>A key read where it lies, boxed for a nullable result, or null when the pointer is NULL.</summary>
     private static string BoxedKeyAt(string pointer, CValueModel.MapLayout keys) => keys.TextKeys
         ? $"({pointer} != NULL ? *(FrogletValue *)(void *){pointer} : froglet_null())"
-        : $"({pointer} != NULL ? froglet_from_i64(*(int64_t *)(void *){pointer}) : froglet_null())";
+        : keys.FloatKeys
+            ? $"({pointer} != NULL ? froglet_from_f64(*(double *)(void *){pointer}) : froglet_null())"
+            : $"({pointer} != NULL ? froglet_from_i64(*(int64_t *)(void *){pointer}) : froglet_null())";
+
+    /// <summary>
+    /// NaN is not a sorted key: storing one fails as the virtual machine's TryAccept refuses it, with FLET2508 and the
+    /// same message. Only a Float key can be NaN.
+    /// </summary>
+    private void EmitStorableKeyCheck(string key, CValueModel.CollectionLayout layout)
+    {
+        if (!layout.Keys!.FloatKeys)
+            return;
+        _body.Append("    if (isnan(").Append(key).AppendLine(")) {");
+        _body.Append("        froglet_fail(status, \"FLET2508\", \"A ").Append(layout.Collection)
+            .AppendLine(" orders numbers or Strings, one kind per collection, and cannot hold 'Float' NaN here.\");");
+        _body.Append("        goto ").Append(EpilogueLabel).AppendLine(";");
+        _body.AppendLine("    }");
+    }
 
     private static string KeyAt(string pointer, CValueModel.MapLayout keys) =>
         $"(*({keys.KeyCType} *)(void *)({pointer}))";
@@ -71,6 +88,7 @@ internal sealed partial class CFunctionEmitter
             {
                 if (TrySortedKey(index, state, depth - 1, keys, out reason) is not { } key)
                     return false;
+                EmitStorableKeyCheck(key, layout);
                 string added = $"x{index}_added";
                 Declare(added, "int", owned: false);
                 _body.Append("    ").Append(added).Append(" = froglet_sorted_set_add(").Append(cell).Append(", ")
@@ -110,8 +128,10 @@ internal sealed partial class CFunctionEmitter
                 if (TrySortedKey(index, state, depth - 1, keys, out reason) is not { } key)
                     return false;
                 string address = DeclareAddress(index);
-                _body.Append("    ").Append(address).Append(" = froglet_sorted_").Append(name).Append('(').Append(cell)
-                    .Append(", ").Append(definition).Append(", &").Append(key).AppendLine(");");
+                // The virtual machine answers null for a NaN probe, which the order would place below every key.
+                _body.Append("    ").Append(address).Append(" = ")
+                    .Append(keys.FloatKeys ? $"isnan({key}) ? NULL : " : "").Append("froglet_sorted_").Append(name)
+                    .Append('(').Append(cell).Append(", ").Append(definition).Append(", &").Append(key).AppendLine(");");
                 ForgetSlot(receiver);
                 return TryStore(index, receiver, BoxedKeyAt(address, keys), IlValueType.Dynamic, owned: false,
                     out reason);
@@ -126,6 +146,7 @@ internal sealed partial class CFunctionEmitter
                 if (TrySortedKey(index, state, depth - 2, keys, out reason) is not { } key ||
                     TryMapValue(state, depth - 1, keys, out reason) is not { } value)
                     return false;
+                EmitStorableKeyCheck(key, layout);
                 string stored = EmitSortedStore(index, cell, definition, key, value, keys);
                 ForgetSlot(receiver);
                 if (IsDroppedResult(index))
@@ -231,6 +252,7 @@ internal sealed partial class CFunctionEmitter
             TrySortedKey(index, state, depth - 2, keys, out reason) is not { } key ||
             TryMapValue(state, depth - 1, keys, out reason) is not { } value)
             return false;
+        EmitStorableKeyCheck(key, layout);
         string stored = EmitSortedStore(index, CellOf(tree!, layout), "&" + layout.DefinitionName, key, value, keys);
         ForgetSlot(depth - 3);
         return TryStore(index, depth - 3, stored, keys.ValueType, owned: false, out reason);
@@ -286,6 +308,8 @@ internal sealed partial class CFunctionEmitter
         CValueModel.MapLayout keys = reference.Layout.Keys!;
         if (TryMapValue(state, depth - 1, keys, out reason) is not { } value)
             return false;
+        // `map[key] = value` arrives here as a reference store, with no lookup before it.
+        EmitStorableKeyCheck(reference.Key, reference.Layout);
         string stored = EmitSortedStore(index, CellOf(reference.List, reference.Layout),
             "&" + reference.Layout.DefinitionName, reference.Key, value, keys);
         _virtualReferences.Remove(depth - 2);

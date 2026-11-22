@@ -63,7 +63,8 @@ public sealed class FrogletNativeSourceGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor DuplicateFunction = new(
         "FROGGEN104",
         "Duplicate Froglet native function",
-        "Froglet native function name '{0}' is declared more than once in module '{1}'",
+        "Froglet native function name '{0}' is declared more than once in module '{1}'; C# overloads need a " +
+        "Froglet name each (the attribute's Name), because native modules register one function per name",
         "Froglet",
         DiagnosticSeverity.Error,
         true);

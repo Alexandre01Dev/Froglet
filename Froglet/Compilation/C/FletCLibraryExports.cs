@@ -33,6 +33,14 @@ public sealed record FletCLibraryExports(
         SourceText text = tree.Text;
         List<FletCLibraryExport> functions = [];
         Dictionary<string, string> types = new(StringComparer.Ordinal);
+        // A function declared several times is an overload set, and each member's bytecode name carries its
+        // parameter types (FROGLET_SPEC.md §10): area(Circle). The export is matched by that name.
+        Dictionary<string, int> declared = new(StringComparer.Ordinal);
+        foreach (StatementSyntax statement in tree.Root.Statements)
+        {
+            if ((statement is ExportDeclarationSyntax wrapped ? wrapped.Declaration : statement) is FunctionDeclarationSyntax counted)
+                declared[counted.Identifier.Text] = declared.GetValueOrDefault(counted.Identifier.Text) + 1;
+        }
         foreach (StatementSyntax statement in tree.Root.Statements)
         {
             StatementSyntax declaration = statement is ExportDeclarationSyntax export ? export.Declaration : statement;
@@ -41,7 +49,9 @@ public sealed record FletCLibraryExports(
             {
                 case FunctionDeclarationSyntax function when statement is ExportDeclarationSyntax:
                     functions.Add(new FletCLibraryExport(
-                        function.Identifier.Text,
+                        declared[function.Identifier.Text] > 1
+                            ? OverloadName(function)
+                            : function.Identifier.Text,
                         documentation,
                         text.GetPosition(statement.Span.Start).Line,
                         IsGeneric: function.TypeParameters is not null,
@@ -62,6 +72,12 @@ public sealed record FletCLibraryExports(
 
         return new FletCLibraryExports(functions, types, ModuleDocumentationOf(text));
     }
+
+    /// <summary>The bytecode name of one member of an overload set, as the compiler forms it.</summary>
+    private static string OverloadName(FunctionDeclarationSyntax function) =>
+        $"{function.Identifier.Text}(" + string.Join(",", function.Parameters.Select(parameter =>
+            (parameter.IsReference ? "ref " : string.Empty) +
+            (parameter.Type?.Name ?? "Any").Replace(" ", string.Empty, StringComparison.Ordinal))) + ")";
 
     /// <summary>
     /// The <c>///</c> lines directly above <paramref name="position"/>'s line, joined; a blank line or any other

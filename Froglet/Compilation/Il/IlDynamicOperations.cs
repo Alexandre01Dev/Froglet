@@ -138,29 +138,51 @@ public static class IlDynamicOperations
     /// <summary>Rebuilds a unit constant inside emitted IL, for the same reason as <see cref="MakeLength(double, byte)"/>.</summary>
     public static FletValue MakeLengthUnit(byte unit) => FletValue.FromLengthUnit((LengthUnit)unit);
 
-    public static bool UnboxBoolean(FletValue value) => value.AsBoolean();
+    // A dynamic value meeting a typed slot of another kind is the contract failure the virtual machine and native
+    // C report as FLET2005; without the code it surfaced as FLET4000, an uncaught value, on this tier alone.
+    public static bool UnboxBoolean(FletValue value) =>
+        RequireKind(value, FletValueKind.Bool, FletTypeFacts.Bool).AsBoolean();
 
-    public static sbyte UnboxInt8(FletValue value) => checked((sbyte)value.AsInteger());
+    public static sbyte UnboxInt8(FletValue value) => checked((sbyte)RequireInteger(value).AsInteger());
 
-    public static short UnboxInt16(FletValue value) => checked((short)value.AsInteger());
+    public static short UnboxInt16(FletValue value) => checked((short)RequireInteger(value).AsInteger());
 
-    public static int UnboxInt32(FletValue value) => checked((int)value.AsInteger());
+    public static int UnboxInt32(FletValue value) => checked((int)RequireInteger(value).AsInteger());
 
-    public static long UnboxInt64(FletValue value) => value.AsInteger();
+    public static long UnboxInt64(FletValue value) => RequireInteger(value).AsInteger();
 
-    public static byte UnboxUInt8(FletValue value) => checked((byte)value.AsInteger());
+    public static byte UnboxUInt8(FletValue value) => checked((byte)RequireInteger(value).AsInteger());
 
-    public static ushort UnboxUInt16(FletValue value) => checked((ushort)value.AsInteger());
+    public static ushort UnboxUInt16(FletValue value) => checked((ushort)RequireInteger(value).AsInteger());
 
-    public static uint UnboxUInt32(FletValue value) => checked((uint)value.AsInteger());
+    public static uint UnboxUInt32(FletValue value) => checked((uint)RequireInteger(value).AsInteger());
 
-    public static ulong UnboxUInt64(FletValue value) => checked((ulong)value.AsInteger());
+    public static ulong UnboxUInt64(FletValue value) => checked((ulong)RequireInteger(value).AsInteger());
 
-    public static float UnboxFloat32(FletValue value) => IlNumericConversions.ToFloat32Checked(value.AsFloat());
+    public static float UnboxFloat32(FletValue value) =>
+        IlNumericConversions.ToFloat32Checked(RequireNumber(value).AsFloat());
 
-    public static double UnboxFloat64(FletValue value) => value.AsFloat();
+    public static double UnboxFloat64(FletValue value) => RequireNumber(value).AsFloat();
 
-    public static string? UnboxString(FletValue value) => value.Kind == FletValueKind.Null ? null : value.AsString();
+    private static FletValue RequireKind(FletValue value, FletValueKind kind, string typeName) =>
+        value.Kind == kind
+            ? value
+            : throw new InvalidOperationException(
+                $"FLET2005: Expected a value of type '{typeName}', but received '{FletTypeFacts.GetTypeName(value)}'.");
+
+    private static FletValue RequireInteger(FletValue value) =>
+        RequireKind(value, FletValueKind.Integer, FletTypeFacts.Int);
+
+    private static FletValue RequireNumber(FletValue value) =>
+        value.Kind is FletValueKind.Integer or FletValueKind.Float
+            ? value
+            : throw new InvalidOperationException(
+                $"FLET2005: Expected a value of type '{FletTypeFacts.Float}', but received " +
+                $"'{FletTypeFacts.GetTypeName(value)}'.");
+
+    public static string? UnboxString(FletValue value) => value.Kind == FletValueKind.Null
+        ? null
+        : RequireKind(value, FletValueKind.String, FletTypeFacts.String).AsString();
 
     public static object? UnboxNull(FletValue value) => value.Kind == FletValueKind.Null
         ? null

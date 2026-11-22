@@ -547,10 +547,11 @@ and gets its dependencies installed first. `--help` only shows help when it is p
 | Tier | What runs | Notes |
 |------|-----------|-------|
 | `--vm` (default) | the bytecode virtual machine | runs every Froglet program |
-| `--il` | the typed IL tier, JIT-compiled by .NET | refuses what it cannot type; cannot yet start on a `startup … function` |
-| `--native` | the C backend: emitted C built by `$CC`, else clang, gcc or cc, cached in `~/.frog/cache/native/<hash>` | starts from a parameterless function (`main`, `--entry`, or the `startup … function` line) and prints its result; the backend has no strings yet, so `print` programs are refused |
+| `--il` | the typed IL tier, JIT-compiled by .NET | refuses what it cannot type; runs the top-level code, then the entry function (`--entry` or the `startup … function` line) and prints its result, as the VM does |
+| `--native` | the C backend: emitted C built by `$CC`, else clang, gcc or cc, cached in `~/.frog/cache/native/<hash>` | runs the top-level code, then a parameterless entry function (`main`, `--entry`, or the `startup … function` line) and prints its result; strings, `print`, maps, classes, the collections and the §13 globals are native |
 
-When a tier refuses a program, frog says why (with the backend's reason code as a detail) and, on a
+When a tier refuses a program, frog says why — for the native tier the headline is the backend's own code and message
+(`FLETC1513: …`), where it stopped, and the `frog explain` to run — and, on a
 terminal, offers to run it on the VM instead (`[Y/n]`); elsewhere it prints the `--vm` command and exits 1.
 An entry function's result (`--entry`, `startup … function`) is printed on every tier, so the tiers can be
 compared directly. A program that starts an `http` server keeps serving until Ctrl+C or SIGTERM, `--port` imposes

@@ -22,6 +22,10 @@ public sealed class ExampleFileTests
         "frog player 12 8\nplayers created 1\n")]
     [InlineData("classes.flet", "score 6\n")]
     [InlineData(
+        "constructors.flet",
+        "point 3 4\npoint -3 -4\ntext frog\n25\nno distance to the moon\npoint 1 1 255\n" +
+        "text lily pad\npoint 5 0\n")]
+    [InlineData(
         "error_handling.flet",
         "Save failed: saves/slot-1.json\nSave attempt finished\nRequired score: 7\n" +
         "Missing score: SCORE_REQUIRED A score is required\n" +
