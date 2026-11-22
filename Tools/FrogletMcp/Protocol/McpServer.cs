@@ -100,8 +100,25 @@ public sealed class McpServer
         finally
         {
             foreach (CancellationTokenSource pending in _inFlight.Values)
-                pending.Cancel();
+                CancelUnlessFinished(pending);
             await Task.WhenAll(_running.Keys);
+        }
+    }
+
+    /// <summary>
+    /// Cancels a call's source, which the call itself disposes in its <c>finally</c> once it has answered: between
+    /// looking the source up and cancelling it, the call may have finished. That is a call that needs no cancelling,
+    /// not an error — it used to throw <see cref="ObjectDisposedException"/> out of the server.
+    /// </summary>
+    private static void CancelUnlessFinished(CancellationTokenSource pending)
+    {
+        try
+        {
+            pending.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The call completed and disposed its source in the meantime.
         }
     }
 
@@ -182,7 +199,7 @@ public sealed class McpServer
                         ? parameters["reason"]!.GetValue<string>()
                         : "no reason given";
                     ServerLog.Information($"mcp: request {requestId.ToJsonString()} cancelled by the client ({reason})");
-                    pending.Cancel();
+                    CancelUnlessFinished(pending);
                 }
                 break;
             default:
